@@ -12,14 +12,14 @@
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 
-#include "iresearch/utils/geo/accessors.hpp"
-#include "iresearch/utils/geo/boxes.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/geo/accessors.hpp"
+#include "iresearch/utils/geo/boxes.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/execution/expression/executor.hpp"

@@ -23,7 +23,6 @@
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/rules.hpp"
@@ -40,6 +39,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"

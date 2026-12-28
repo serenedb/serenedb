@@ -22,10 +22,10 @@
 
 #include <vector>
 
+#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
-#include "iresearch/types/string_heap.hpp"
 
 namespace irs::geo {
 

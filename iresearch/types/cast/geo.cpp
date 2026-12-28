@@ -13,13 +13,13 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 
 namespace duckdb {
 namespace {

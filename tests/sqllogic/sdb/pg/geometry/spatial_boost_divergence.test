@@ -48,10 +48,11 @@ t
 
 # --- 3. GEOMETRYCOLLECTION arguments ---
 
-statement error
-SELECT ST_Contains('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY, 'GEOMETRYCOLLECTION(POINT(1 1),POINT(2 2))'::GEOMETRY);
+query
+SELECT ST_Contains('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY, 'GEOMETRYCOLLECTION(POINT(1 1),POINT(2 2))'::GEOMETRY) AS contains;
 ----
-db error: ERROR: this predicate does not support GEOMETRYCOLLECTION arguments
+contains
+t
 
 
 statement error

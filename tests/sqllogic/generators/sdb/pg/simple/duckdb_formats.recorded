@@ -1563,17 +1563,17 @@ c33ad076f2640a83
 	STRUCT(num BIGINT, str VARCHAR)	STRUCT(num BIGINT, str VARCHAR)[]
 2d7fd96a3a3fee7f
 	id	v	a
-	1	POINT (1 2)	['POINT (1 2)', NULL]
-	2	LINESTRING (0 0, 1 1)	['LINESTRING (0 0, 1 1)', NULL]
+	1	POINT(1 2)	['POINT(1 2)', NULL]
+	2	LINESTRING(0 0,1 1)	['LINESTRING(0 0,1 1)', NULL]
 	3	NULL	NULL
 caef543a00445d4b
 	id	v	a
-	1	"POINT (1 2)"	["POINT (1 2)",null]
-	2	"LINESTRING (0 0, 1 1)"	["LINESTRING (0 0, 1 1)",null]
+	1	{"type":"Point","coordinates":[1,2]}	[{"type":"Point","coordinates":[1,2]},null]
+	2	{"type":"LineString","coordinates":[[0,0],[1,1]]}	[{"type":"LineString","coordinates":[[0,0],[1,1]]},null]
 	3	NULL	NULL
 61ade55d788d8fe3
 	v	a
 	VARCHAR	VARCHAR
 8b8db0f1f6cb23a1
 	v	a
-	VARCHAR	VARCHAR[]
+	STRUCT(type VARCHAR, coordinates JSON[])	STRUCT(type VARCHAR, coordinates JSON[])[]

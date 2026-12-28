@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 
 namespace irs::geo {
 

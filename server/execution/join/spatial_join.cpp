@@ -19,11 +19,11 @@
 #include <queue>
 #include <span>
 
-#include "iresearch/utils/geo/box_rows.hpp"
-#include "iresearch/utils/geo/hilbert.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/geo/box_rows.hpp"
+#include "iresearch/utils/geo/hilbert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"

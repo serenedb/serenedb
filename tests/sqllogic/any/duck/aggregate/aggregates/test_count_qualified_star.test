@@ -223,12 +223,26 @@ NULL	0	0
 
 # ---- unsupported qualified stars ----
 
+skipif duckdb
+query
+SELECT min(r.*) FROM r;
+----
+(2,)
+
+onlyif duckdb
 statement error
 SELECT min(r.*) FROM r;
 ----
 <REGEX>:.*STAR expression is only allowed as the root element.*
 
 
+skipif duckdb
+query
+SELECT count(DISTINCT r.*) FROM r;
+----
+2
+
+onlyif duckdb
 statement error
 SELECT count(DISTINCT r.*) FROM r;
 ----

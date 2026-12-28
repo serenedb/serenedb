@@ -17,11 +17,11 @@ query
 SELECT id, pg_typeof(g::bytea::geography) AS type, ST_AsText(g::bytea::geography) AS text, g::bytea::geography = g AS same FROM geog_bytes ORDER BY id;
 ----
 id	type	text	same
-1	geography	POINT (0 1)	t
-2	geography	LINESTRING Z (0 0 1, 1 1 2)	t
-3	geography	POLYGON M ((0 0 1, 4 0 2, 4 4 3, 0 4 4, 0 0 1))	t
-4	geography	MULTIPOINT ZM (1 1 1 1, 2 2 2 2)	t
-5	geography	GEOMETRYCOLLECTION (POINT (1 1), LINESTRING (0 0, 1 1))	t
+1	geography	POINT(0 1)	t
+2	geography	LINESTRING Z (0 0 1,1 1 2)	t
+3	geography	POLYGON M ((0 0 1,4 0 2,4 4 3,0 4 4,0 0 1))	t
+4	geography	MULTIPOINT ZM ((1 1 1 1),(2 2 2 2))	t
+5	geography	GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,1 1))	t
 6	geography	POINT EMPTY	t
 7	geography	NULL	NULL
 
@@ -40,7 +40,7 @@ SELECT ST_AsText('\x00000000013FF00000000000004000000000000000'::bytea::geograph
        typeof('\x0101000000000000000000F03F0000000000000040'::bytea::geography('OGC:CRS84')) AS type;
 ----
 big_endian	with_srid	wrapped	type
-POINT (1 2)	POINT (1 2)	POINT (-160 1)	GEOGRAPHY
+POINT(1 2)	POINT(1 2)	POINT(-160 1)	GEOGRAPHY
 
 
 statement error
@@ -68,10 +68,10 @@ FROM (VALUES (1, '\x0101000000000000000000F03F0000000000000040'::bytea), (2, '\x
 ORDER BY id;
 ----
 id	text
-1	POINT (1 2)
+1	POINT(1 2)
 2	NULL
 3	NULL
-4	POINT (-160 1)
+4	POINT(-160 1)
 5	NULL
 
 

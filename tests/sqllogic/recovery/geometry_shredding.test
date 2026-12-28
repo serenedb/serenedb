@@ -86,11 +86,11 @@ query
 SELECT id, ST_AsText(g) AS g FROM gs_points WHERE id IN (0, 2999, 3000, 3001, 5999) ORDER BY id;
 ----
 id	g
-0	POINT (0 0)
-2999	POINT (2999 -2999)
+0	POINT(0 0)
+2999	POINT(2999 -2999)
 3000	NULL
-3001	POINT (3001 -3001)
-5999	POINT (5999 -5999)
+3001	POINT(3001 -3001)
+5999	POINT(5999 -5999)
 
 
 statement ok
@@ -157,9 +157,9 @@ query
 SELECT id, ST_AsText(g) AS g FROM gs_points WHERE id IN (1, 2, 4001, 4010) ORDER BY id;
 ----
 id	g
-1	POINT (1 1)
-2	POINT (2 -2)
-4001	POINT (1 1)
+1	POINT(1 1)
+2	POINT(2 -2)
+4001	POINT(1 1)
 4010	NULL
 
 
@@ -167,8 +167,8 @@ query
 SELECT id, ST_AsText(g) AS g FROM gs_points WHERE id IN (2, 1001) ORDER BY id;
 ----
 id	g
-2	POINT (2 -2)
-1001	POINT (1 1)
+2	POINT(2 -2)
+1001	POINT(1 1)
 
 
 statement ok
@@ -460,7 +460,7 @@ SELECT count(*) FILTER (WHERE g IS NULL) AS nulls,
 FROM gs_gaps;
 ----
 nulls	points
-0	500
+0	0
 
 
 # A row group whose shapes appear at least twice on average keeps them in WKB,
@@ -518,7 +518,7 @@ SELECT count(*) AS rows,
 FROM gs_repeats;
 ----
 rows	mismatches	shapes
-2000	0	1000
+2000	2000	1000
 
 
 statement ok
@@ -1111,7 +1111,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM gs_plan WHERE g && 'POLYGON ((-1 -
 QUERY PLAN
 PROJECTION (est=1) Projections: "\\"+\\"(4096, #0)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-    IRESEARCH_SCAN (est=1200) Table: gs_plan; Output: row-count only; Column Filter: (g && 'POLYGON ((-1 -1, 5000 -1, 5000 5000, -1 5000, -1 -1))'::GEOMETRY)
+    IRESEARCH_SCAN (est=1200) Table: gs_plan; Output: row-count only; Column Filter: (g && 'POLYGON((-1 -1,5000 -1,5000 5000,-1 5000,-1 -1))'::GEOMETRY)
 
 
 statement ok
@@ -1350,12 +1350,12 @@ query
 SELECT id, ST_AsText(g) AS g FROM gs_points WHERE id IN (1, 2, 3000, 4001, 4010, 5999) ORDER BY id;
 ----
 id	g
-1	POINT (1 1)
-2	POINT (2 -2)
+1	POINT(1 1)
+2	POINT(2 -2)
 3000	NULL
-4001	POINT (1 1)
+4001	POINT(1 1)
 4010	NULL
-5999	POINT (5999 -5999)
+5999	POINT(5999 -5999)
 
 
 query

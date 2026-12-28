@@ -36,7 +36,7 @@ A longitude below -180 or above 180 goes on around the globe, and a latitude bey
 
 <SqlLogicTest id="reference/sql/types/geography/wrap" />
 
-A PostgreSQL client gets geographies as hexadecimal EWKB with the SRID of their [coordinate reference system](#coordinate-reference-systems), 4326 for WGS 84, the form PostGIS sends. An SRID in the input is checked and then dropped: the SRID of a projected coordinate system, such as 3857, is an error.
+A PostgreSQL client gets geographies as hexadecimal EWKB with the SRID of their [coordinate reference system](#coordinate-reference-systems), 4326 for WGS 84, the form PostGIS sends. The SRID of a projected coordinate system, such as 3857, is an error in the input.
 
 ## Casting between GEOMETRY and GEOGRAPHY
 
@@ -50,7 +50,7 @@ A `GEOGRAPHY` is in WGS 84, the system of GPS, whose identifier is `OGC:CRS84`. 
 
 <SqlLogicTest id="reference/sql/types/geography/crs" />
 
-A cast between systems is an error, because it wouldn't convert the coordinates. [`ST_SetCRS`](../functions/geometry.md#coordinate-reference-systems) replaces the system and keeps the coordinates as they are.
+A cast to a type that names no system keeps the one of its source. A cast between systems is an error, because it wouldn't convert the coordinates. [`ST_SetCRS`](../functions/geometry.md#coordinate-reference-systems) replaces the system and keeps the coordinates as they are.
 
 ## Bounding Boxes and Statistics
 

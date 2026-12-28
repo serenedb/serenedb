@@ -20,7 +20,6 @@
 
 #include "iresearch/utils/geo/sphere.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -28,13 +27,13 @@
 #include <absl/strings/numbers.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
 
+#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
@@ -430,17 +429,8 @@ std::optional<uint32_t> SridOf(std::string_view input) {
 }
 
 bool HasProjectedSrid(std::string_view input) {
-  constexpr std::array<uint32_t, 5> kLonLatAmongProjected = {3819, 3821, 3824,
-                                                             3889, 3906};
-  constexpr std::array<uint32_t, 3> kWebMercator = {102100, 102113, 900913};
   const auto srid = SridOf(input);
-  if (!srid) {
-    return false;
-  }
-  return (*srid >= 2000 && *srid < 4000 &&
-          !absl::c_linear_search(kLonLatAmongProjected, *srid)) ||
-         (*srid >= 20000 && *srid < 33000) ||
-         absl::c_linear_search(kWebMercator, *srid);
+  return srid && duckdb::CoordinateReferenceSystem::IsProjected(*srid);
 }
 
 duckdb::string_t OntoGlobe(const duckdb::string_t& wkb,

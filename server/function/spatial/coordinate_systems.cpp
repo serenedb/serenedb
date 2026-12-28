@@ -12,6 +12,7 @@
 #include "server/function/spatial/coordinate_systems.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -108,9 +109,17 @@ std::unique_ptr<CoordinateReferenceSystem> TryIdentifyCoordinateSystem(
         source, CoordinateReferenceSystemType::AUTH_CODE)) {
     return known;
   }
-  return source.IsComplete()
-           ? std::make_unique<CoordinateReferenceSystem>(std::move(source))
-           : nullptr;
+  if (source.IsComplete()) {
+    return std::make_unique<CoordinateReferenceSystem>(std::move(source));
+  }
+  const auto srid = source.GetSrid();
+  if (srid == 0) {
+    return nullptr;
+  }
+  const bool is_esri =
+    absl::StartsWithIgnoreCase(source.GetIdentifier(), "ESRI:");
+  return std::make_unique<CoordinateReferenceSystem>(
+    absl::StrCat(is_esri ? "ESRI:" : "EPSG:", srid));
 }
 
 }  // namespace duckdb

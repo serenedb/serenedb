@@ -22,16 +22,16 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <optional>
+
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/box_shape.hpp"
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/shape_text.hpp"
-#include <optional>
-
-#include "iresearch/types/cast/function_set.hpp"
-#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"

@@ -13,8 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"

@@ -9,36 +9,36 @@ query
 SELECT 'POINT(30 10)'::GEOMETRY::TEXT AS wkt;
 ----
 wkt
-POINT (30 10)
+POINT(30 10)
 
 query
 SELECT 'POINT(100 5)'::GEOMETRY::TEXT AS wkt;
 ----
 wkt
-POINT (100 5)
+POINT(100 5)
 
 query
 SELECT 'POINT(4500 200)'::GEOMETRY::TEXT AS wkt;
 ----
 wkt
-POINT (4500 200)
+POINT(4500 200)
 
 query
 SELECT 'LINESTRING(30 10, 10 30, 40 40)'::GEOMETRY::TEXT AS wkt;
 ----
 wkt
-LINESTRING (30 10, 10 30, 40 40)
+LINESTRING(30 10,10 30,40 40)
 
 # Fractional coordinates must be preserved exactly (no over-stripping).
 query
 SELECT 'POINT(30.5 10.25)'::GEOMETRY::TEXT AS wkt;
 ----
 wkt
-POINT (30.5 10.25)
+POINT(30.5 10.25)
 
 # ST_AsText goes through the same WKT writer.
 query
 SELECT ST_AsText('POINT(30 10)'::GEOMETRY) AS wkt;
 ----
 wkt
-POINT (30 10)
+POINT(30 10)

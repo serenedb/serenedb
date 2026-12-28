@@ -37,6 +37,7 @@ struct Range {
   static constexpr auto kInfinity = std::numeric_limits<double>::infinity();
 
   bool IsEmpty() const noexcept { return min > max; }
+  bool HasNoValue() const noexcept { return IsEmpty() && !nan; }
 
   void Add(double value) noexcept {
     min = value < min ? value : min;
@@ -130,14 +131,15 @@ using Box3d = BoxRow<3>;
 
 template<size_t Axes>
 std::optional<BoxRow<Axes>> BoxOf(const RangesSink<Axes>& sink) noexcept {
-  if (sink.ranges[0].IsEmpty()) {
+  if (sink.ranges[0].HasNoValue()) {
     return std::nullopt;
   }
   BoxRow<Axes> box;
   for (size_t axis = 0; axis != Axes; ++axis) {
     const auto& range = sink.ranges[axis];
-    box.low[axis] = range.IsEmpty() ? 0 : range.min;
-    box.high[axis] = range.IsEmpty() ? 0 : range.max;
+    const auto other = range.nan ? std::numeric_limits<double>::quiet_NaN() : 0;
+    box.low[axis] = range.IsEmpty() ? other : range.min;
+    box.high[axis] = range.IsEmpty() ? other : range.max;
   }
   return box;
 }

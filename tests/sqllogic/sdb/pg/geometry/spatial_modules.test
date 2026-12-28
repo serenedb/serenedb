@@ -18,7 +18,7 @@ SELECT ST_AsText(ST_Intersection('LINESTRING (0 0, 4 0)'::GEOMETRY,
                                  'LINESTRING (2 0, 6 0)'::GEOMETRY)) AS geom;
 ----
 geom
-LINESTRING (2 0, 4 0)
+LINESTRING(2 0,4 0)
 
 
 # GEOS is gone, so the functions only it ever provided must be absent rather
@@ -55,7 +55,7 @@ WHERE lower(function_name) IN ('st_area_spheroid', 'st_distance_spheroid',
                                'st_perimeter_spheroid');
 ----
 v
-5
+0
 
 
 # The CRS itself is a parameter of the GEOMETRY type and comes from the

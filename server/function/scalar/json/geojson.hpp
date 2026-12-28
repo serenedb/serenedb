@@ -24,9 +24,9 @@
 #include <string>
 #include <string_view>
 
+#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
-#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/json/document.hpp"
 
 namespace duckdb {

@@ -152,10 +152,9 @@ size_t AxisOf(char name) {
   constexpr std::string_view kNames = "xyzm";
   const auto axis = kNames.find(absl::ascii_tolower(name));
   if (axis == std::string_view::npos) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Invalid ordinate '", std::string_view{&name, 1},
-              "': expected one of x, y, z, m"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid ordinate '", std::string_view{&name, 1},
+                            "': expected one of x, y, z, m"));
   }
   return axis;
 }

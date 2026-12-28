@@ -113,7 +113,7 @@ query
 SELECT count(*) AS rows, min(s) AS first, max(s) AS last, count(DISTINCT s) AS different FROM (SELECT ST_AsText(g) AS s FROM (SELECT g, i FROM pgs_points ORDER BY i DESC));
 ----
 rows	first	last	different
-3000	POINT (0 0)	POINT (999 -999)	3000
+3000	POINT(0 0)	POINT(999 -999)	3000
 
 
 statement ok

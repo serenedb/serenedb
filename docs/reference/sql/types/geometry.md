@@ -30,7 +30,7 @@ The `GEOMETRY` type follows the data model of the [Simple Features](https://en.w
 | **MultiPolygon**       | Several Polygons.                                                                                                                                                                            |
 | **GeometryCollection** | Geometries of different types in one value, such as points mixed with lines and polygons. A collection can also hold other geometry collections.                                             |
 
-As text, a geometry is written in the [Well-Known Text (WKT)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry) format. A WKT string casts to `GEOMETRY` and back, so a string literal in a statement can give a geometry. Casts, `COPY`, query parameters and strings in JSON read the same WKT as [`ST_GeomFromText`](../functions/geometry.md#st_geomfromtext-function), in any letter case, and drop an `SRID=4326;` in front of it. This table holds one geometry of each of the seven types:
+As text, a geometry is written in the [Well-Known Text (WKT)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry) format. A WKT string casts to `GEOMETRY` and back, so a string literal in a statement can give a geometry. Casts, `COPY`, query parameters and strings in JSON read the same WKT as [`ST_GeomFromText`](../functions/geometry.md#st_geomfromtext-function), in any letter case. An `SRID=4326;` in front of the text names the [coordinate reference system](#coordinate-reference-systems). This table holds one geometry of each of the seven types:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_001" />
 
@@ -105,19 +105,19 @@ To prevent such mistakes, a `GEOMETRY` column can carry a CRS. It is a parameter
 
 A CRS identifier is always a string. `OGC:CRS84` stands for a common geographic CRS that covers the whole globe, with the longitude in `X` and the latitude in `Y`. SereneDB knows that only because `OGC:CRS84` is registered in the system catalog as a _known_ CRS.
 
-The catalog registers just two shorthand identifiers, `OGC:CRS84` and `OGC:CRS83`. SereneDB ships no database of coordinate system definitions, so it can't resolve the identifiers of other authorities, `EPSG:4326` among them. Give the full definition of such a CRS instead, as described below.
+The identifiers `EPSG:<number>` and `ESRI:<number>` name the systems of these two registries, such as `EPSG:4326` and `EPSG:3857`. SereneDB keeps the number, the SRID, but has no definition for it. The catalog holds the definitions of `OGC:CRS84` and `OGC:CRS83`.
 
-The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coordinate_systems) function lists every CRS SereneDB knows:
+An SRID stands for the same identifier: `'SRID=3857;POINT(1 2)'`, [`ST_SetSRID(geom, 3857)`](../functions/geometry.md#coordinate-reference-systems) and `GEOMETRY('EPSG:3857')` give the same type, and `ST_SRID` returns the number. The SRID of a query parameter counts too, whether it is a parameter of its own or stands in the text of one. In the rows of a column of text or WKB, which can't all name one type, an SRID is dropped: set it with `ST_SetSRID`.
+
+The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coordinate_systems) function lists every CRS with a definition:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_006" />
 
 ### Handling Unknown Coordinate Reference Systems
 
-A `GEOMETRY` type can name only a CRS that is registered in the system catalog, and so known to SereneDB. An unknown CRS identifier fails with an error, whether you write the type yourself or it comes with a geospatial dataset you import:
+A `GEOMETRY` type can name a CRS of the system catalog or one by its `EPSG` or `ESRI` number. Another identifier fails with an error, whether you write the type yourself or it comes with a geospatial dataset you import:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_007" />
-
-SereneDB refuses an unknown identifier because it writes the full CRS definition into formats that store it with the data, such as GeoParquet. Only an entry of the system catalog turns an identifier into its full definition.
 
 With the setting `ignore_unknown_crs` set to `true`, SereneDB drops an unknown CRS, and the `GEOMETRY` column it creates has no CRS:
 
@@ -137,7 +137,7 @@ SereneDB records and checks the CRS, but it doesn't convert coordinates from one
 
 <SqlLogicTest id="reference/sql/types/geometry/example_010" />
 
-To drop the CRS of a geometry, cast it to plain `GEOMETRY`, or set its CRS to `''`:
+A cast to plain `GEOMETRY` keeps the CRS of its source. To drop it, set the SRID to 0 or the CRS to `''`:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_011" />
 

@@ -8,6 +8,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
 # A geometry whose coordinates are not numbers cannot be read
 statement error
 SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/malformed.geojsonl');
@@ -17,7 +20,7 @@ SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/ge
 
 # ignore_errors turns the bad row into NULL
 query rowsort
-SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/malformed.geojsonl', ignore_errors=true);
+SELECT wkt(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/malformed.geojsonl', ignore_errors=true);
 ----
 NULL
 POINT (1 2)
@@ -31,7 +34,7 @@ SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/ge
 
 
 query rowsort
-SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/malformed.geojsonl', records='false', ignore_errors=true, columns={geometry: 'GEOMETRY'});
+SELECT wkt(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/malformed.geojsonl', records='false', ignore_errors=true, columns={geometry: 'GEOMETRY'});
 ----
 NULL
 POINT (1 2)
@@ -62,7 +65,7 @@ COPY (SELECT line FROM (VALUES
 ) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/broken_feature.geojsonl' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 
 query rowsort
-SELECT name, ST_AsText(geometry) FROM read_json('${__TEST_DIR__}/broken_feature.geojsonl', ignore_errors=true);
+SELECT name, wkt(geometry) FROM read_json('${__TEST_DIR__}/broken_feature.geojsonl', ignore_errors=true);
 ----
 NULL	NULL
 a	POINT (1 2)

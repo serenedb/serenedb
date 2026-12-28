@@ -11,7 +11,6 @@
 
 #include "iresearch/types/cast/statistics.hpp"
 
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/cast/fidelity.hpp"
 #include "iresearch/types/statistics/array.hpp"
 #include "iresearch/types/statistics/base.hpp"
@@ -20,6 +19,7 @@
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 
 namespace duckdb {
 

@@ -26,9 +26,9 @@
 #include <cmath>
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 

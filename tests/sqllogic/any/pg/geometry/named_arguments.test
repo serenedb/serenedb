@@ -1,0 +1,75 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_AsText(ST_TileEnvelope(3, 1, 1), 6), ST_AsEWKT(ST_TileEnvelope(3, 1, 1, margin => 0.1), 6), ST_AsText(ST_TileEnvelope(3, 1, 1, ST_MakeEnvelope(-180, -90, 180, 90, 4326))), ST_AsEWKT(ST_TileEnvelope(3, 1, 1, bounds => ST_MakeEnvelope(-180, -90, 180, 90, 4326), margin => 0.5));
+----
+st_astext	st_asewkt	st_astext	st_asewkt
+POLYGON((-15028131.257092 10018754.171395,-15028131.257092 15028131.257092,-10018754.171395 15028131.257092,-10018754.171395 10018754.171395,-15028131.257092 10018754.171395))	SRID=3857;POLYGON((-15529068.965662 9517816.462825,-15529068.965662 15529068.965662,-9517816.462825 15529068.965662,-9517816.462825 9517816.462825,-15529068.965662 9517816.462825))	POLYGON((-135 45,-135 67.5,-90 67.5,-90 45,-135 45))	SRID=4326;POLYGON((-157.5 33.75,-157.5 78.75,-67.5 78.75,-67.5 33.75,-157.5 33.75))
+
+
+query
+SELECT ST_AsText(ST_Force3D('POINT(1 2)'::geometry)), ST_AsText(ST_Force3D('POINT(1 2)'::geometry, zvalue => 3)), ST_AsText(ST_Force4D('POINT(1 2)'::geometry, mvalue => 3)), ST_AsText(ST_Force3DM('POINT(1 2)'::geometry, 4)), ST_AsText(ST_Force3DZ('POINT M (1 2 3)'::geometry, 4));
+----
+st_astext	st_astext	st_astext	st_astext	st_astext
+POINT Z (1 2 0)	POINT Z (1 2 3)	POINT ZM (1 2 0 3)	POINT M (1 2 4)	POINT Z (1 2 4)
+
+
+query
+SELECT ST_AsText(ST_Expand('LINESTRING(0 0,1 1)'::geometry, 1)), ST_AsText(ST_Expand('LINESTRING(0 0,1 1)'::geometry, 1, 2)), ST_AsText(ST_Expand('LINESTRING Z (0 0 0,1 1 1)'::geometry, 1, 2, 3)), ST_AsText(ST_Expand('LINESTRING ZM (0 0 0 0,1 1 1 1)'::geometry, 1, 2, dm => 3)), ST_Expand('BOX(0 0,1 1)'::box2d, 1, 2)::text, ST_Expand('BOX3D(0 0 0,1 1 1)'::box3d, 1, 2)::text, ST_Expand('BOX3D(0 0 0,1 1 1)'::box3d, 3)::text;
+----
+st_astext	st_astext	st_astext	st_astext	st_expand	st_expand	st_expand
+POLYGON((-1 -1,-1 2,2 2,2 -1,-1 -1))	POLYGON((-1 -2,-1 3,2 3,2 -2,-1 -2))	POLYGON Z ((-1 -2 -3,-1 3 -3,2 3 4,2 -2 4,-1 -2 -3))	POLYGON ZM ((-1 -2 0 -3,-1 3 0 -3,2 3 1 4,2 -2 1 4,-1 -2 0 -3))	BOX(-1 -2,2 3)	BOX3D(-1 -2 0,2 3 1)	BOX3D(-3 -3 -3,4 4 4)
+
+
+query
+SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0,10 0)'::geometry, 0.3, repeat => false)), ST_AsText(ST_SnapToGrid(ST_LineInterpolatePoints('LINESTRING(0 0,10 0)'::geography, 0.3, repeat => false)::geometry, 1e-6)), ST_AsText(ST_SnapToGrid(ST_LineInterpolatePoints('LINESTRING(0 0,10 0)'::geography, 0.3, use_spheroid => false)::geometry, 1e-6));
+----
+st_astext	st_astext	st_astext
+POINT(3 0)	POINT(3 0)	MULTIPOINT((3 0),(6 0),(9 0))
+
+
+query
+SELECT u, round(ST_Length('LINESTRING(0 0,10 10)'::geography, u)::numeric, 6), ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0,10 10)'::geography, 0.3, u), 8), ST_Distance('POINT(0 0)'::geography, 'POINT(1 1)'::geography, u), ST_DWithin('POINT(0 0)'::geography, 'POINT(1 1)'::geography, 157000, u) FROM (VALUES (true), (false), (null)) t(u);
+----
+u	round	st_astext	st_distance	st_dwithin
+t	1565109.099218	POINT(2.97227763 3.01417971)	156899.56829134	t
+f	1568522.716294	POINT(2.97209529 3.01380872)	157249.59776851	f
+NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT ST_Distance('POINT(0 0)'::geography, 'POINT(1 1)'::geography, use_spheroid => false), ST_DWithin('POINT(0 0)'::geography, 'POINT(1 1)'::geography, tolerance => 1000);
+----
+st_distance	st_dwithin
+157249.59776851	f
+
+
+query
+SELECT ST_AsText(ST_Translate('POINT(1 2)'::geometry, 1, 2)), ST_AsText(ST_Translate('POINT Z (1 2 3)'::geometry, 1, 2, 3)), ST_AsText(ST_Scale('POINT Z (1 2 3)'::geometry, 2, 3)), ST_AsText(ST_Scale('POINT Z (1 2 3)'::geometry, 2, 3, 4)), ST_AsText(ST_Scale('POINT Z (1 2 3)'::geometry, 'POINT(2 3)'::geometry)), ST_AsText(ST_Scale('LINESTRING(1 1,2 2)'::geometry, 'POINT(2 3)'::geometry, 'POINT(1 1)'::geometry));
+----
+st_astext	st_astext	st_astext	st_astext	st_astext	st_astext
+POINT(2 4)	POINT Z (2 4 6)	POINT Z (2 6 3)	POINT Z (2 6 12)	POINT Z (2 6 3)	LINESTRING(1 1,3 4)
+
+
+query
+SELECT ST_AsEWKT(ST_Point(1, 2)), ST_AsEWKT(ST_Point(1, 2, 4326)), ST_AsEWKT(ST_PointZ(1, 2, 3)), ST_AsEWKT(ST_PointM(1, 2, 3, srid => 3857)), ST_AsEWKT(ST_MakeEnvelope(0, 0, 1, 1)), ST_AsEWKT(ST_MakeEnvelope(0, 0, 1, 1, 4326)), ST_SRID(ST_Point(1, 2));
+----
+st_asewkt	st_asewkt	st_asewkt	st_asewkt	st_asewkt	st_asewkt	st_srid
+POINT(1 2)	SRID=4326;POINT(1 2)	POINT(1 2 3)	SRID=3857;POINTM(1 2 3)	POLYGON((0 0,0 1,1 1,1 0,0 0))	SRID=4326;POLYGON((0 0,0 1,1 1,1 0,0 0))	0
+
+
+query
+SELECT ST_AsSVG('POINT(1.234 2)'::geometry, maxdecimaldigits => 1), ST_AsSVG('POINT(1.234 2)'::geometry, 1), ST_AsSVG('POINT(1.234 2)'::geography, 1, 2), encode(ST_AsBinary('POINT(1 2)'::geometry), 'hex'), encode(ST_AsEWKB('POINT(1 2)'::geometry, 'XDR'), 'hex'), ST_AsLatLonText('POINT(13.4 52.5)'::geometry), ST_AsLatLonText('POINT(13.4 52.5)'::geometry, tmpl => 'D M'), ST_GeoHash('POINT(13.4 52.5)'::geometry), ST_GeoHash('POINT(13.4 52.5)'::geometry, maxchars => 4), ST_AsText(ST_PointFromGeoHash('u33d8')), ST_AsText(ST_PointFromGeoHash('u33d8', 2));
+----
+st_assvg	st_assvg	st_assvg	encode	encode	st_aslatlontext	st_aslatlontext	st_geohash	st_geohash	st_astext	st_astext
+cx="1.2" cy="-2"	x="1.234" y="-2"	x="1.23" y="-2"	0101000000000000000000f03f0000000000000040	00000000013ff00000000000004000000000000000	52°30'0.000"N 13°24'0.000"E	52 30 13 24	u33d8vmddtk4wm24xvqf	u33d	POINT(13.38134765625 52.49267578125)	POINT(16.875 53.4375)
+
+
+query
+SELECT ST_AsText(ST_LocateAlong('LINESTRING M (0 0 0,10 0 10)'::geometry, 5)), ST_AsText(ST_LocateAlong('LINESTRING M (0 0 0,10 0 10)'::geometry, 5, leftrightoffset => 2)), ST_AsText(ST_LocateBetween('LINESTRING M (0 0 0,10 0 10)'::geometry, 5, 7)), ST_AsText(ST_AddPoint('LINESTRING(0 0,1 1)'::geometry, 'POINT(2 2)'::geometry)), ST_AsText(ST_LineExtend('LINESTRING(0 0,0 10)'::geometry, 5)), ST_AsText(ST_LineExtend('LINESTRING(0 0,0 10)'::geometry, 5, distance_backward => 6)), ST_AsText(ST_RemoveRepeatedPoints('LINESTRING(0 0,0 0,1 1)'::geometry, tolerance => 0));
+----
+st_astext	st_astext	st_astext	st_astext	st_astext	st_astext	st_astext
+MULTIPOINT M ((5 0 5))	MULTIPOINT M ((5 2 5))	MULTILINESTRING M ((5 0 5,7 0 7))	LINESTRING(0 0,1 1,2 2)	LINESTRING(0 0,0 10,0 15)	LINESTRING(0 -6,0 0,0 10,0 15)	LINESTRING(0 0,1 1)

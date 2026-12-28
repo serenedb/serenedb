@@ -9,6 +9,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
+statement ok
 COPY (SELECT ('[1, 2]' || repeat(' ', 70000) || chr(10) || '[3]' || chr(10))::BLOB) TO '${__TEST_DIR__}/detect_array_lines.json' (FORMAT BLOB);
 
 query rowsort
@@ -99,6 +102,6 @@ statement ok
 COPY (SELECT ('{"type": "FeatureCollection", "name": "' || repeat('x', 70000) || '", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [1, 2]}, "properties": {"name": "a"}}]}')::BLOB) TO '${__TEST_DIR__}/detect_feature_collection.json' (FORMAT BLOB);
 
 query
-SELECT ST_AsText(geometry), name FROM read_json('${__TEST_DIR__}/detect_feature_collection.json', geojson = true)
+SELECT wkt(geometry), name FROM read_json('${__TEST_DIR__}/detect_feature_collection.json', geojson = true)
 ----
 POINT (1 2)	a

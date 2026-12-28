@@ -153,7 +153,7 @@
       "url": "https://geographiclib.sourceforge.io",
       "license": "MIT",
       "files": ["resources/licenses/geographiclib/LICENSE"],
-      "paths": ["iresearch/geo/spheroid.cpp", "iresearch/geo/spheroid.hpp"]
+      "paths": ["iresearch/utils/geo/spheroid.cpp", "iresearch/utils/geo/spheroid.hpp"]
     },
     {
       "name": "GNU C Library",
@@ -200,6 +200,12 @@
       "license": "BSD-2-Clause",
       "files": ["third_party/jemalloc/COPYING"],
       "paths": ["third_party/jemalloc", "third_party/jemalloc-cmake"]
+    },
+    {
+      "name": "JTS Topology Suite",
+      "url": "https://github.com/locationtech/jts",
+      "license": "BSD-3-Clause",
+      "files": ["resources/licenses/jts/LICENSE"]
     },
     {
       "name": "LAPACK",

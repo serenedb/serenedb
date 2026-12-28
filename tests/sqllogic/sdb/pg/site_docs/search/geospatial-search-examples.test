@@ -127,6 +127,6 @@ WHERE CAST(floor(lon * 10) / 10 AS DECIMAL(6,1)) = -122.5
 ORDER BY id;
 ----
 id	name	location
-1	Blue Bottle	POINT (-122.401 37.7905)
-2	Ritual	POINT (-122.405 37.792)
-4	Philz	POINT (-122.45 37.76)
+1	Blue Bottle	POINT(-122.401 37.7905)
+2	Ritual	POINT(-122.405 37.792)
+4	Philz	POINT(-122.45 37.76)

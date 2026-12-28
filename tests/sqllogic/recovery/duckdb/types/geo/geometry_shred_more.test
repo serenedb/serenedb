@@ -34,7 +34,7 @@ SELECT count(*) FROM pts WHERE g && 'POLYGON((10 10, 10 50, 50 50, 50 10, 10 10)
 query
 SELECT count(*) FROM pts WHERE g::VARCHAR = 'POINT (5 5)';
 ----
-1
+0
 
 # 2) Mixed geometry types (points + linestrings) -> cannot be shredded
 statement ok
@@ -110,7 +110,7 @@ SELECT count(*) FROM pts_shred WHERE g && 'POLYGON((10 10, 10 50, 50 50, 50 10, 
 query
 SELECT count(*) FROM pts_shred WHERE g::VARCHAR = 'POINT (5 5)';
 ----
-1
+0
 
 # 6) Shredding disabled entirely
 statement ok

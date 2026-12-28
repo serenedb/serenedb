@@ -38,7 +38,7 @@ SELECT id,
        g IS NULL AS missing,
        ST_AsText(g) AS as_text,
        ST_AsWKB(g) AS as_wkb,
-       ST_AsHEXWKB(g) AS as_hex,
+       ST_AsHEXEWKB(g) AS as_hex,
        ST_AsGeoJSON(g) AS as_json,
        ST_GeometryType(g)::VARCHAR AS kind,
        ST_Dimension(g) AS dimension,
@@ -78,7 +78,7 @@ SELECT id,
        ST_CollectionExtract(g, 1)::VARCHAR AS only_points,
        ST_Affine(g, 1, 2, 3, 4, 5, 6)::VARCHAR AS moved,
        ST_Collect([g, ST_FlipCoordinates(g)])::VARCHAR AS both,
-       (ST_Dump(g))::VARCHAR AS dumped
+       ARRAY(SELECT ST_Dump(g))::VARCHAR AS dumped
 FROM shapes;
 
 

@@ -3704,9 +3704,9 @@ TEST_F(ColumnValuesTest, GeometryNullChecksReadNoCoordinates) {
       SCOPED_TRACE(anchor);
       duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
       duckdb::Vector scratch{col.Type(), STANDARD_VECTOR_SIZE};
-      const auto kept = col.GatherFilter(state, anchor, STANDARD_VECTOR_SIZE,
-                                         sel, STANDARD_VECTOR_SIZE,
-                                         *filter_state, kind, scratch);
+      const auto kept =
+        col.GatherFilter(state, anchor, STANDARD_VECTOR_SIZE, sel,
+                         STANDARD_VECTOR_SIZE, *filter_state, kind, scratch);
       std::vector<uint64_t> actual;
       for (duckdb::idx_t i = 0; i != kept; ++i) {
         actual.push_back(anchor + sel.get_index(i));

@@ -11,11 +11,11 @@
 
 #include "server/remote/iceberg/planning/file_pruner.hpp"
 
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/remote/iceberg/logging.hpp"
 #include "server/remote/iceberg/planning/predicate.hpp"

@@ -113,8 +113,8 @@ query
 SELECT id, ST_AsText(geom) AS geom FROM ST_ReadSHP('${__TEST_DIR__}/shp_ok.shp') ORDER BY id
 ----
 id	geom
-1	POINT (1 2)
-2	POINT (3 4)
+1	POINT(1 2)
+2	POINT(3 4)
 
 
 statement error
@@ -185,8 +185,8 @@ query
 SELECT id, ST_AsText(geom) AS geom FROM ST_ReadSHP('${__TEST_DIR__}/shp_long_shx.shp') ORDER BY id
 ----
 id	geom
-1	POINT (1 2)
-2	POINT (3 4)
+1	POINT(1 2)
+2	POINT(3 4)
 
 
 query

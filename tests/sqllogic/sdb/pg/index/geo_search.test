@@ -996,7 +996,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM geo_data_g_idx WHERE geo <-> 'POINT(37.616 55.704)' < 0.01
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: geo_data_g_idx; Lookup: search; Projections: id; Column Filter: ((geo <-> 'POINT (37.616 55.704)'::GEOMETRY) < 0.01)
+IRESEARCH_SCAN (est=1) Index: geo_data_g_idx; Lookup: search; Projections: id; Column Filter: ((geo <-> 'POINT(37.616 55.704)'::GEOMETRY) < 0.01)
 
 
 query error
@@ -1010,6 +1010,7 @@ db error: ERROR: No function matches the given name and argument types '<->(JSON
 	"<->"(list1 DOUBLE[], list2 DOUBLE[]) -> DOUBLE
 	"<->"(array1 DOUBLE[ANY], array2 DOUBLE[ANY]) -> DOUBLE
 	"<->"(geom1 GEOMETRY, geom2 GEOMETRY) -> DOUBLE
+	"<->"(geog1 GEOGRAPHY, geog2 GEOGRAPHY) -> DOUBLE
 
 
 # --- EXPLAIN: geo predicate composes with @@ inside IRESEARCH_SCAN ---

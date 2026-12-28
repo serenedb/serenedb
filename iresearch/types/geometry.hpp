@@ -20,13 +20,13 @@
 #include <vector>
 
 #include "iresearch/types/geometry_type.hpp"
-#include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {

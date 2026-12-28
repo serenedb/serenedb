@@ -13,8 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"

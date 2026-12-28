@@ -103,7 +103,7 @@ query
 SELECT ST_AsText(geometry) AS geometry, b FROM '${__TEST_DIR__}/cfx.geojson';
 ----
 geometry	b
-POINT (1 2)	x
+POINT(1 2)	x
 
 
 statement count 1
@@ -114,7 +114,7 @@ query
 SELECT ST_AsText(geometry) AS geometry, b FROM '${__TEST_DIR__}/cfx.geojsonl';
 ----
 geometry	b
-POINT (1 2)	x
+POINT(1 2)	x
 
 
 statement count 2

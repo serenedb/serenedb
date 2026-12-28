@@ -34,13 +34,16 @@ SELECT typeof('POINT(1 2)'::geometry::geography) AS without, typeof('POINT(1 2)'
        typeof('POINT(1 2)'::geography::geometry) AS flat, typeof('POINT(1 2)'::geography::geometry('OGC:CRS84')) AS flat_same;
 ----
 without	same	other	flat	flat_same
-GEOGRAPHY	GEOGRAPHY	GEOGRAPHY('OGC:CRS83')	GEOMETRY	GEOMETRY('OGC:CRS84')
+GEOGRAPHY	GEOGRAPHY	GEOGRAPHY('OGC:CRS83')	GEOMETRY('OGC:CRS84')	GEOMETRY('OGC:CRS84')
 
 
-statement error
-SELECT 'POINT(1 2)'::geometry('OGC:CRS83')::geography;
+# A cast that names no coordinate system keeps the one of its source.
+query
+SELECT typeof('POINT(1 2)'::geometry('OGC:CRS83')::geography) AS onto_the_globe, typeof('POINT(1 2)'::geography('OGC:CRS83')::geography) AS same_type,
+       typeof('POINT(1 2)'::geography('OGC:CRS83')::geometry) AS flat;
 ----
-db error: ERROR: Cannot cast GEOMETRY with CRS 'OGC:CRS83' to GEOGRAPHY with different CRS 'OGC:CRS84'
+onto_the_globe	same_type	flat
+GEOGRAPHY('OGC:CRS83')	GEOGRAPHY('OGC:CRS83')	GEOMETRY('OGC:CRS83')
 
 
 statement error
@@ -50,9 +53,9 @@ db error: ERROR: Cannot cast GEOGRAPHY with CRS 'OGC:CRS84' to GEOMETRY with dif
 
 
 statement error
-SELECT 'POINT(1 2)'::geography('OGC:CRS83')::geography;
+SELECT 'POINT(1 2)'::geography('EPSG:4267')::geography('OGC:CRS83');
 ----
-db error: ERROR: Cannot cast GEOGRAPHY with CRS 'OGC:CRS83' to GEOGRAPHY with different CRS 'OGC:CRS84'
+db error: ERROR: Cannot cast GEOGRAPHY with CRS 'EPSG:4267' to GEOGRAPHY with different CRS 'OGC:CRS83'
 
 
 # Only longitudes and latitudes.
@@ -65,7 +68,7 @@ db error: ERROR: Only lon/lat coordinate systems are supported in geography
 statement error
 SELECT 'POINT(1 2)'::geometry('{"type":"ProjectedCRS","name":"WGS 84 / Pseudo-Mercator","id":{"authority":"EPSG","code":3857}}')::geography;
 ----
-db error: ERROR: Cannot cast GEOMETRY with CRS 'EPSG:3857' to GEOGRAPHY with different CRS 'OGC:CRS84'
+db error: ERROR: Only lon/lat coordinate systems are supported in geography
 
 
 statement error
@@ -100,7 +103,7 @@ query
 SELECT typeof(g) AS g, typeof(missing) AS missing, typeof(wgs84) AS wgs84, ST_AsText(g) AS text FROM geog_nad83;
 ----
 g	missing	wgs84	text
-GEOGRAPHY('OGC:CRS83')	GEOGRAPHY('OGC:CRS83')	GEOGRAPHY	POINT (1 2)
+GEOGRAPHY('OGC:CRS83')	GEOGRAPHY('OGC:CRS83')	GEOGRAPHY	POINT(1 2)
 
 
 statement ok

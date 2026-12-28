@@ -17,7 +17,6 @@
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 
-#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/null_value.hpp"
@@ -25,6 +24,7 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"

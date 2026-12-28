@@ -2,25 +2,28 @@ show-column-names false
 
 # description: Test casting between JSON and GEOMETRY
 
+statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
 # A JSON object is never valid WKT, so GeoJSON fragments can always be cast to GEOMETRY
 query
-SELECT ST_AsText('{"type":"Point","coordinates":[1,2]}'::JSON::GEOMETRY);
+SELECT wkt('{"type":"Point","coordinates":[1,2]}'::JSON::GEOMETRY);
 ----
 POINT (1 2)
 
 query
-SELECT ST_AsText('{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}'::JSON::GEOMETRY);
+SELECT wkt('{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}'::JSON::GEOMETRY);
 ----
 POLYGON ((0 0, 1 0, 1 1, 0 0))
 
 # WKT strings inside JSON still work
 query
-SELECT ST_AsText('"POINT(9 9)"'::JSON::GEOMETRY);
+SELECT wkt('"POINT(9 9)"'::JSON::GEOMETRY);
 ----
 POINT (9 9)
 
 query
-SELECT '{"type":"Point","coordinates":[1,2]}'::JSON::GEOMETRY::VARCHAR;
+SELECT wkt('{"type":"Point","coordinates":[1,2]}'::JSON::GEOMETRY);
 ----
 POINT (1 2)
 
@@ -32,28 +35,56 @@ statement ok
 INSERT INTO mixed VALUES ('{"type":"Point","coordinates":[1,2]}'), ('"LINESTRING(0 0, 1 1)"'), (NULL);
 
 query rowsort
-SELECT ST_AsText(j::GEOMETRY) FROM mixed;
+SELECT wkt(j::GEOMETRY) FROM mixed;
 ----
 LINESTRING (0 0, 1 1)
 NULL
 POINT (1 2)
 
 # Writing GEOMETRY to JSON still produces WKT - GeoJSON output is opt-in via ST_AsGeoJSON or FORMAT GEOJSON
+skipif duckdb
+query
+SELECT to_json('POINT(1 2)'::GEOMETRY);
+----
+{"type":"Point","coordinates":[1,2]}
+
+onlyif duckdb
 query
 SELECT to_json('POINT(1 2)'::GEOMETRY);
 ----
 "POINT (1 2)"
 
+skipif duckdb
+query
+SELECT 'POINT(1 2)'::GEOMETRY::JSON;
+----
+{"type":"Point","coordinates":[1,2]}
+
+onlyif duckdb
 query
 SELECT 'POINT(1 2)'::GEOMETRY::JSON;
 ----
 "POINT (1 2)"
 
+skipif duckdb
+query
+SELECT to_json({a: 1, g: 'POINT(3 4)'::GEOMETRY});
+----
+{"a":1,"g":{"type":"Point","coordinates":[3,4]}}
+
+onlyif duckdb
 query
 SELECT to_json({a: 1, g: 'POINT(3 4)'::GEOMETRY});
 ----
 {"a":1,"g":"POINT (3 4)"}
 
+skipif duckdb
+query
+SELECT to_json(['POINT(1 2)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY]);
+----
+[{"type":"Point","coordinates":[1,2]},{"type":"Point","coordinates":[3,4]}]
+
+onlyif duckdb
 query
 SELECT to_json(['POINT(1 2)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY]);
 ----
@@ -66,7 +97,7 @@ NULL
 
 # json_transform into a GEOMETRY column
 query
-SELECT ST_AsText(from_json('{"g":{"type":"Point","coordinates":[5,6]}}', '{"g":"GEOMETRY"}').g);
+SELECT wkt(from_json('{"g":{"type":"Point","coordinates":[5,6]}}', '{"g":"GEOMETRY"}').g);
 ----
 POINT (5 6)
 

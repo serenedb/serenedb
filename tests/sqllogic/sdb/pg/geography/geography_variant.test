@@ -3,7 +3,7 @@ SELECT variant_type(g::variant) AS type, ST_AsText(g::variant::geography) AS bac
 FROM (VALUES ('POINT(1 2)'::geography)) v(g);
 ----
 type	back	json	text
-GEOGRAPHY	POINT (1 2)	"POINT (1 2)"	POINT (1 2)
+GEOGRAPHY	POINT(1 2)	"POINT(1 2)"	POINT(1 2)
 
 
 query
@@ -11,7 +11,7 @@ SELECT variant_type(v, 'g') AS type, ST_AsText(variant_extract(v, 'g')::geograph
 FROM (SELECT {'g': 'LINESTRING(0 0, 10 10)'::geography}::variant AS v);
 ----
 type	line	missing
-GEOGRAPHY	LINESTRING (0 0, 10 10)	t
+GEOGRAPHY	LINESTRING(0 0,10 10)	t
 
 
 query
@@ -28,7 +28,7 @@ query
 SELECT ST_AsText('POINT(200 95)'::geometry::variant::geography) AS wrapped, ST_AsText('POINT(1 2)'::geography::variant::geometry) AS flat;
 ----
 wrapped	flat
-POINT (-160 85)	POINT (1 2)
+POINT(-160 85)	POINT(1 2)
 
 
 statement ok

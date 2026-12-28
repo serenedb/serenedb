@@ -25,11 +25,11 @@
 #include <optional>
 #include <string_view>
 
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
-#include "iresearch/types/geometry.hpp"
-#include "iresearch/types/string_heap.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs::geo {

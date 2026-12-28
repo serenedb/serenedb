@@ -43,5 +43,5 @@ CHECKPOINT
 query
 SELECT id, ST_AsText(geo) FROM t ORDER BY id;
 ----
-1	POINT (0 1)
-2	POINT (1 2)
+1	POINT(0 1)
+2	POINT(1 2)

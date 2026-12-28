@@ -100,9 +100,9 @@ write_shapefile(
     bounds=(1, -4, 3.5, 2))
 t.expect(read("pts", "n, name, id, big, val, f, d, l, ST_AsText(geom) AS geom"),
          ["n", "name", "id", "big", "val", "f", "d", "l", "geom"],
-         [[1, "alpha", 1, 123456789012345678, 2.5, 1.25, "2024-02-29", "t", "POINT (1 2)"],
+         [[1, "alpha", 1, 123456789012345678, 2.5, 1.25, "2024-02-29", "t", "POINT(1 2)"],
           [2, "NULL", "NULL", "NULL", "NULL", 0, "NULL", "NULL", "NULL"],
-          [3, "café", -3, 1500, -0.125, "NULL", "NULL", "t", "POINT (3.5 -4)"]])
+          [3, "café", -3, 1500, -0.125, "NULL", "NULL", "t", "POINT(3.5 -4)"]])
 t.expect("SELECT typeof(n) AS n, typeof(name) AS name, typeof(id) AS id, typeof(big) AS big, "
          "typeof(val) AS val, typeof(f) AS f, typeof(d) AS d, typeof(l) AS l "
          "FROM ST_ReadSHP('${__TEST_DIR__}/pts.shp') LIMIT 1",
@@ -116,8 +116,8 @@ write_shapefile("lines", POLYLINE,
                  with_parts(POLYLINE, [[(0, 0), (1, 1)], [(2, 2), (3, 3), (4, 4)]])],
                 [N], [[b"1"], [b"2"]])
 t.expect(read("lines", "n, ST_AsText(geom) AS geom"), ["n", "geom"],
-         [[1, "LINESTRING (0 0, 1 1)"],
-          [2, "MULTILINESTRING ((0 0, 1 1), (2 2, 3 3, 4 4))"]])
+         [[1, "LINESTRING(0 0,1 1)"],
+          [2, "MULTILINESTRING((0 0,1 1),(2 2,3 3,4 4))"]])
 
 t.section("Polygons: a clockwise ring starts a polygon, the rings after it are its holes.")
 square = [(0, 0), (0, 4), (4, 4), (4, 0), (0, 0)]
@@ -131,21 +131,21 @@ write_shapefile("polys", POLYGON,
                  with_parts(POLYGON, [stray, square, far]),
                  with_parts(POLYGON, [hole])],
                 [N], [[b"1"], [b"2"], [b"3"], [b"4"], [b"5"]])
-square_wkt = "(0 0, 0 4, 4 4, 4 0, 0 0)"
-hole_wkt = "(1 1, 2 1, 2 2, 1 2, 1 1)"
-far_wkt = "(10 10, 10 11, 11 11, 11 10, 10 10)"
+square_wkt = "(0 0,0 4,4 4,4 0,0 0)"
+hole_wkt = "(1 1,2 1,2 2,1 2,1 1)"
+far_wkt = "(10 10,10 11,11 11,11 10,10 10)"
 t.expect(read("polys", "n, ST_AsText(geom) AS geom"), ["n", "geom"],
-         [[1, f"POLYGON ({square_wkt})"],
-          [2, f"POLYGON ({square_wkt}, {hole_wkt})"],
-          [3, f"MULTIPOLYGON (({square_wkt}, {hole_wkt}), ({far_wkt}))"],
-          [4, f"MULTIPOLYGON (({square_wkt}), ({far_wkt}))"],
-          [5, f"POLYGON ({hole_wkt})"]])
+         [[1, f"POLYGON({square_wkt})"],
+          [2, f"POLYGON({square_wkt},{hole_wkt})"],
+          [3, f"MULTIPOLYGON(({square_wkt},{hole_wkt}),({far_wkt}))"],
+          [4, f"MULTIPOLYGON(({square_wkt}),({far_wkt}))"],
+          [5, f"POLYGON({hole_wkt})"]])
 
 t.section("Multipoints, also without points.")
 write_shapefile("mpts", MULTIPOINT, [multipoint([(1, 2), (3, 4)]), multipoint([])],
                 [N], [[b"1"], [b"2"]])
 t.expect(read("mpts", "n, ST_AsText(geom) AS geom"), ["n", "geom"],
-         [[1, "MULTIPOINT (1 2, 3 4)"], [2, "MULTIPOINT EMPTY"]])
+         [[1, "MULTIPOINT((1 2),(3 4))"], [2, "MULTIPOINT EMPTY"]])
 
 t.section("A file of NULL shapes.")
 write_shapefile("nulls", NULL_SHAPE, [null(), null()], [N], [[b"1"], [b"2"]])
@@ -162,14 +162,14 @@ t.expect(f"SELECT count(geom) AS c FROM {many}", ["c"], [[COUNT]])
 t.expect(f"SELECT count(*) AS c FROM {many}", ["c"], [[COUNT]])
 t.expect(f"SELECT n, ST_AsText(geom) AS geom FROM {many} WHERE n IN (1, 2048, 2049, {COUNT}) ORDER BY n",
          ["n", "geom"],
-         [[i, f"POINT ({i} -{i})"] for i in (1, 2048, 2049, COUNT)])
+         [[i, f"POINT({i} -{i})"] for i in (1, 2048, 2049, COUNT)])
 
 t.section("A .dbf with fewer records than shapes gives the rest no attributes.")
 write_shapefile("fewer", POINT, [point(1, 1), point(2, 2), point(3, 3)], [N, ("v", "N", 4, 0)],
                 [[b"1", b"10"], [b"2", b"20"]])
 t.expect("SELECT v, ST_AsText(geom) AS geom FROM ST_ReadSHP('${__TEST_DIR__}/fewer.shp') "
          "ORDER BY ST_X(geom)",
-         ["v", "geom"], [[10, "POINT (1 1)"], [20, "POINT (2 2)"], ["NULL", "POINT (3 3)"]])
+         ["v", "geom"], [[10, "POINT(1 1)"], [20, "POINT(2 2)"], ["NULL", "POINT(3 3)"]])
 
 t.section("Encodings: ISO-8859-1 by default, a .cpg's UTF-8, any other .cpg reads bytes, "
           "and the encoding argument over both.")
@@ -188,16 +188,16 @@ t.section("Field names that repeat, also the geometry's, get a suffix.")
 write_shapefile("dups", POINT, [point(5, 6)], [("x", "N", 2, 0), ("x", "N", 2, 0), ("geom", "N", 2, 0)],
                 [[b"1", b"2", b"3"]])
 t.expect("SELECT x, x_1, geom, ST_AsText(geom_1) AS shape FROM ST_ReadSHP('${__TEST_DIR__}/dups.shp')",
-         ["x", "x_1", "geom", "shape"], [[1, 2, 3, "POINT (5 6)"]])
+         ["x", "x_1", "geom", "shape"], [[1, 2, 3, "POINT(5 6)"]])
 
 t.section("Files with uppercase extensions.")
 write_shapefile("upper", POINT, [point(7, 8)], [N], [[b"1"]], extensions=("SHP", "SHX", "DBF"))
-t.expect(read("upper", "n, ST_AsText(geom) AS geom"), ["n", "geom"], [[1, "POINT (7 8)"]])
+t.expect(read("upper", "n, ST_AsText(geom) AS geom"), ["n", "geom"], [[1, "POINT(7 8)"]])
 
 t.section("shapefile_meta reads the type, the bounds and the count from each file's header.")
 write_shapefile("meta_z", POINTZ, [], [N], [], bounds=(-1.5, -2.5, 1.5, 2.5))
-t.expect("SELECT regexp_replace(name, '.*/', '') AS file, shape_type, (bounds).min_x AS min_x, "
-         "(bounds).min_y AS min_y, (bounds).max_x AS max_x, (bounds).max_y AS max_y, count "
+t.expect("SELECT regexp_replace(name, '.*/', '') AS file, shape_type, ST_XMin(bounds) AS min_x, "
+         "ST_YMin(bounds) AS min_y, ST_XMax(bounds) AS max_x, ST_YMax(bounds) AS max_y, count "
          "FROM shapefile_meta('${__TEST_DIR__}/*.shp') "
          "WHERE regexp_replace(name, '.*/', '') IN ('pts.shp', 'lines.shp', 'polys.shp', 'mpts.shp', "
          "'nulls.shp', 'meta_z.shp') ORDER BY file",

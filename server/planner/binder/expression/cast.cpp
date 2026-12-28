@@ -13,8 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/function.hpp"
 #include "server/planner/binder.hpp"
@@ -34,10 +34,14 @@ bool TakesLambdaSource(const LogicalType& type) {
          casts.ImplicitCastCost(source, type) >= 0;
 }
 
-LogicalType GeoTypeOfConstant(ClientContext& context, const Expression& child,
-                              const LogicalType& type) {
-  if (child.GetReturnType().InternalType() != PhysicalType::VARCHAR ||
-      GeoType::IsGeo(child.GetReturnType()) || !child.IsFoldable()) {
+LogicalType KeepSrid(ClientContext& context, const Expression& child,
+                     const LogicalType& type) {
+  const auto& source = child.GetReturnType();
+  if (GeoType::IsGeo(source)) {
+    const auto* crs = GeoType::GetCRS(source);
+    return crs ? GeoType::WithCRS(type, *crs) : type;
+  }
+  if (source.InternalType() != PhysicalType::VARCHAR || !child.IsFoldable()) {
     return type;
   }
   Value constant;
@@ -75,7 +79,7 @@ BindResult ExpressionBinder::BindExpression(CastExpression& expr, idx_t depth) {
   // the children have been successfully resolved
   auto child = std::move(result.expression);
   if (GeoType::IsGeo(target_type) && !GeoType::NamesCRS(target_type)) {
-    target_type = GeoTypeOfConstant(context, *child, target_type);
+    target_type = KeepSrid(context, *child, target_type);
   }
   if (expr.IsTryCast()) {
     if (ExpressionBinder::GetExpressionReturnType(*child) == target_type) {

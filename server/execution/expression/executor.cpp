@@ -13,11 +13,11 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"

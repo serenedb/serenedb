@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include "iresearch/types/geometry_type.hpp"
 #include <limits>
 #include <memory>
 #include <span>
@@ -34,6 +33,7 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"

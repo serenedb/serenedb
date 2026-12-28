@@ -47,7 +47,7 @@ select stats(g) from t1;
 query
 SELECT ST_AsText(g) FROM t1;
 ----
-POINT (1 2)
+POINT(1 2)
 
 # If we insert a non-point geometry, it should not be shredded
 statement ok

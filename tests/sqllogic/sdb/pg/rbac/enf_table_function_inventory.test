@@ -174,7 +174,6 @@ shapefile_meta
 sniff_csv
 sql_auto_complete
 sql_tokenize
-st_generatepoints
 st_readosm
 st_readshp
 summary

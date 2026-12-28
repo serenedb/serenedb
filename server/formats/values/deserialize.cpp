@@ -32,7 +32,6 @@
 
 #include <cstdint>
 #include <cstring>
-#include "iresearch/utils/geo/sphere.hpp"
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
@@ -67,6 +66,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"

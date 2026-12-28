@@ -156,8 +156,7 @@ WHERE name IN ('Calendar', 'binary_as_string', 'geometry_always_xy', 'json_geome
 name	setting	context
 Calendar	japanese	user
 binary_as_string	off	user
-geometry_always_xy	(empty)	user
-json_geometry_format	wkt	user
+json_geometry_format	geojson	user
 json_strict_paths	on	user
 pg_numeric_nan_as_null	on	user
 
@@ -464,7 +463,6 @@ explain_output
 explain_output_format
 extra_float_digits
 filter_reorder
-geometry_always_xy
 iceberg_default_format_version
 iceberg_use_server_side_scan_planning
 idle_in_transaction_session_timeout

@@ -22,9 +22,6 @@
 
 #include <array>
 #include <cstring>
-#include "iresearch/types/geometry_type.hpp"
-#include "iresearch/utils/geo/shredding.hpp"
-#include "iresearch/utils/geo/statistics.hpp"
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -35,10 +32,13 @@
 #include <vector>
 
 #include "iresearch/types/geometry.hpp"
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
+#include "iresearch/utils/geo/statistics.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"

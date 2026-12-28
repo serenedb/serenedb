@@ -11,6 +11,7 @@
 
 #include "iresearch/types/geometry_crs.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
@@ -351,8 +352,17 @@ uint32_t SridOf(std::string_view identifier) {
   if (absl::EqualsIgnoreCase(identifier, "OGC:CRS83")) {
     return kNad83;
   }
+  constexpr std::array<std::string_view, 4> kNumbered = {"", "EPSG", "ESRI",
+                                                         "SRID"};
+  const auto colon = identifier.find(':');
+  const auto authority =
+    colon == std::string_view::npos ? "" : identifier.substr(0, colon);
   uint32_t srid = 0;
-  return absl::SimpleAtoi(identifier.substr(identifier.find(':') + 1), &srid)
+  return absl::c_any_of(kNumbered,
+                        [&](std::string_view known) {
+                          return absl::EqualsIgnoreCase(authority, known);
+                        }) &&
+             absl::SimpleAtoi(identifier.substr(colon + 1), &srid)
            ? srid
            : 0;
 }
@@ -515,8 +525,18 @@ bool CoordinateReferenceSystem::IsProjected() const {
                doc->GetRoot().GetMember("type").GetString(), "ProjectedCRS");
     }
     default:
-      return false;
+      return IsProjected(srid);
   }
+}
+
+bool CoordinateReferenceSystem::IsProjected(uint32_t srid) {
+  constexpr std::array<uint32_t, 5> kLonLatAmongProjected = {3819, 3821, 3824,
+                                                             3889, 3906};
+  constexpr std::array<uint32_t, 3> kWebMercator = {102100, 102113, 900913};
+  return (srid >= 2000 && srid < 4000 &&
+          !absl::c_linear_search(kLonLatAmongProjected, srid)) ||
+         (srid >= 20000 && srid < 33000) ||
+         absl::c_linear_search(kWebMercator, srid);
 }
 
 bool CoordinateReferenceSystem::TryParseWKT2(

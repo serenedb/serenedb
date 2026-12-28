@@ -32,4 +32,4 @@ query
 SELECT current_setting('s3_url_style') AS url_style, current_setting('iceberg_default_format_version') AS iceberg, current_setting('json_geometry_format') AS geometry;
 ----
 url_style	iceberg	geometry
-vhost	2	wkt
+vhost	2	geojson

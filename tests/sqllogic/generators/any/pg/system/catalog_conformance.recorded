@@ -4841,7 +4841,7 @@ e52849618e931607
 	app.mood	happy
 	app.mood	ok
 	app.mood	sad
-d5f3089f654ed0c5
+595ae81404c40f78
 	nspname	oid	typname	typtype	typnotnull	elemtypoid
 	pg_catalog	aclitem[]	_aclitem	a	f	aclitem
 	app	app.address[]	_address	a	f	app.address
@@ -5019,14 +5019,18 @@ d5f3089f654ed0c5
 	pg_catalog	xid8	xid8	b	f	NULL
 	pg_catalog	xml	xml	b	f	NULL
 	information_schema	information_schema.yes_or_no	yes_or_no	d	f	character varying
-52436f8b8a589b96
+a1ad4c21212d18c1
 	nspname	oid	typname	typtype	typnotnull	elemtypoid
-e552cba05ab5fd9a
+3d90d4bb15ac6236
 	nspname	oid	typname	typtype	typnotnull	elemtypoid
+	pg_catalog	box2d[]	_box2d	a	f	box2d
+	pg_catalog	box3d[]	_box3d	a	f	box3d
 	pg_catalog	geography[]	_geography	a	f	geography
 	pg_catalog	geometry[]	_geometry	a	f	geometry
 	pg_catalog	"union"[]	_union	a	f	"union"
 	pg_catalog	variant[]	_variant	a	f	variant
+	pg_catalog	box2d	box2d	b	f	NULL
+	pg_catalog	box3d	box3d	b	f	NULL
 	pg_catalog	geography	geography	b	f	NULL
 	pg_catalog	geometry	geometry	b	f	NULL
 	pg_catalog	"union"	union	b	f	NULL
@@ -5229,7 +5233,7 @@ f496de4efddb4179
 451564e9bfedc907
 	oid	?column?	nspname	typname
 	23	t	pg_catalog	int4
-e191ab33271ee502
+57b308b816fe357f
 	oid	typarray
 	"char"	"char"[]
 	aclitem	aclitem[]
@@ -5537,11 +5541,13 @@ e191ab33271ee502
 	xid	xid[]
 	xid8	xid8[]
 	xml	xml[]
-95ca1b29a1a705be
+0f1f658bfc4f5555
 	oid	typarray
-105cf08dde9cda54
+ef45eb83595316cf
 	oid	typarray
 	"union"	"union"[]
+	box2d	box2d[]
+	box3d	box3d[]
 	geography	geography[]
 	geometry	geometry[]
 	variant	variant[]
@@ -5622,7 +5628,7 @@ b7773b9ad18addec
 	relname	indisunique	indkey	oid	comment	indisvalid	pg_get_indexdef
 	orders_amount_desc_idx	f	3	orders	NULL	t	CREATE INDEX orders_amount_desc_idx ON public.orders USING btree (amount DESC)
 	orders_customer_idx	f	2	orders	Orders by customer	t	CREATE INDEX orders_customer_idx ON public.orders USING btree (customer_id)
-b182612d107c1d4f
+747bfe7112113e1d
 	oid	typname	typelem	typdelim	typinput	rngsubtype	typtype	typbasetype
 	information_schema._pg_foreign_data_wrappers[]	__pg_foreign_data_wrappers	information_schema._pg_foreign_data_wrappers	,	array_in	NULL	b	0
 	information_schema._pg_foreign_servers[]	__pg_foreign_servers	information_schema._pg_foreign_servers	,	array_in	NULL	b	0
@@ -5960,10 +5966,12 @@ b182612d107c1d4f
 	tsrange	tsrange	-	,	range_in	1114	r	0
 	tstzrange	tstzrange	-	,	range_in	1184	r	0
 	information_schema.yes_or_no	yes_or_no	-	,	domain_in	NULL	d	1043
-b3289f4b3b1eace0
+8e7f0bd6975c31c4
 	oid	typname	typelem	typdelim	typinput	rngsubtype	typtype	typbasetype
-fb23a79a9b45cf0b
+c75a4eb8c305f4fa
 	oid	typname	typelem	typdelim	typinput	rngsubtype	typtype	typbasetype
+	box2d[]	_box2d	box2d	,	array_in	NULL	b	0
+	box3d[]	_box3d	box3d	,	array_in	NULL	b	0
 	geography[]	_geography	geography	:	array_in	NULL	b	0
 	geometry[]	_geometry	geometry	:	array_in	NULL	b	0
 	"union"[]	_union	"union"	,	array_in	NULL	b	0

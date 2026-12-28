@@ -24,13 +24,13 @@
 
 #include <array>
 #include <cstring>
-#include "iresearch/types/geometry_type.hpp"
 #include <string_view>
 
-#include "iresearch/utils/geo/geometry_rows.hpp"
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {

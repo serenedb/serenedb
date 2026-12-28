@@ -23,9 +23,9 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include "iresearch/types/geometry_type.hpp"
 #include <span>
 
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/vector/vector.hpp"
 

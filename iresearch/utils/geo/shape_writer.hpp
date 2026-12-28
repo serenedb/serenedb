@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include "iresearch/types/geometry_type.hpp"
 #include <span>
 #include <string_view>
 
+#include "iresearch/types/geometry_type.hpp"
+#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/plane.hpp"
-#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {

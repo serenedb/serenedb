@@ -44,8 +44,8 @@ Foot FootOf(const Point& point, const Point& from, const Point& to) noexcept {
   const auto py = point.y - from.y;
   const auto along = px * dx + py * dy;
   const auto length = dx * dx + dy * dy;
-  if (along <= 0 || along >= length) {
-    const auto& end = along <= 0 ? from : to;
+  if (!(along > 0 && along < length)) {
+    const auto& end = along >= length || std::isnan(px + py) ? to : from;
     const auto ex = point.x - end.x;
     const auto ey = point.y - end.y;
     return {std::sqrt(ex * ex + ey * ey), end};
@@ -73,13 +73,22 @@ Candidate NearestVertex(const PlaneShape& vertices,
   const auto next = edge_leaf.connected ? 1 : 0;
   const auto* __restrict xs = edges.Xs() + edge_leaf.first;
   const auto* __restrict ys = edges.Ys() + edge_leaf.first;
+  std::array<double, EdgeTree::kFanout> from_xs;
+  std::array<double, EdgeTree::kFanout> from_ys;
   std::array<double, EdgeTree::kFanout> dxs;
   std::array<double, EdgeTree::kFanout> dys;
   std::array<double, EdgeTree::kFanout> lengths;
   for (uint32_t edge = 0; edge != count; ++edge) {
-    dxs[edge] = xs[edge + next] - xs[edge];
-    dys[edge] = ys[edge + next] - ys[edge];
-    lengths[edge] = dxs[edge] * dxs[edge] + dys[edge] * dys[edge];
+    const auto dx = xs[edge + next] - xs[edge];
+    const auto dy = ys[edge + next] - ys[edge];
+    const auto length = dx * dx + dy * dy;
+    const bool has_ends = !std::isnan(length);
+    const auto from = std::isnan(xs[edge] + ys[edge]) ? edge + next : edge;
+    from_xs[edge] = xs[from];
+    from_ys[edge] = ys[from];
+    dxs[edge] = has_ends ? dx : 0;
+    dys[edge] = has_ends ? dy : 0;
+    lengths[edge] = has_ends ? length : 0;
   }
   Candidate nearest{.squared = limit, .vertex = 0, .edge = 0};
   const auto last =
@@ -88,8 +97,8 @@ Candidate NearestVertex(const PlaneShape& vertices,
     const auto [x, y] = vertices.At(vertex);
     std::array<double, EdgeTree::kFanout> squared;
     for (uint32_t edge = 0; edge != count; ++edge) {
-      const auto px = x - xs[edge];
-      const auto py = y - ys[edge];
+      const auto px = x - from_xs[edge];
+      const auto py = y - from_ys[edge];
       const auto along = px * dxs[edge] + py * dys[edge];
       const auto across = px * dys[edge] - py * dxs[edge];
       const auto qx = px - dxs[edge];

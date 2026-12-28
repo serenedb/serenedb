@@ -22,11 +22,11 @@
 #include <array>
 
 #include "fast_float/fast_float.h"
-#include "iresearch/utils/geo/shape_text.hpp"
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/geo/shape_text.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -95,6 +95,8 @@ class GeometryTextParser {
                                  " at offset ", pos - beg);
     return false;
   }
+
+  std::string& GetErrorMessage() { return error_message; }
 
   bool HasTrailingText() const { return has_trailing_text; }
 
@@ -781,9 +783,8 @@ bool TryNormalizeBinary(const string_t& wkb, string_t& result, StringHeap& heap,
 bool TryParseText(const string_t& text, GeometryTextParser& parser,
                   string_t& result, StringHeap& heap) {
   if (text.GetSize() > 0 && text.GetData()[0] == '0') {
-    std::string error;
-    return Geometry::TryFromHexBinary(text, result, heap, error) ||
-           parser.SetError("Invalid hexadecimal WKB");
+    return Geometry::TryFromHexBinary(text, result, heap,
+                                      parser.GetErrorMessage());
   }
   return parser.Parse(result);
 }
@@ -837,7 +838,9 @@ void Geometry::FromStoredBinary(const Vector& source, Vector& result,
 bool Geometry::TryFromHexBinary(const string_t& hex, string_t& result,
                                 StringHeap& heap, std::string& error_message) {
   if (hex.GetSize() % 2 != 0) {
-    error_message = "Invalid HEX WKB string, length must be even.";
+    error_message =
+      "Failed to parse geometry: Hexadecimal WKB needs an even number of "
+      "digits";
     return false;
   }
   auto wkb = heap.EmptyString(hex.GetSize() / 2);
@@ -847,8 +850,9 @@ bool Geometry::TryFromHexBinary(const string_t& hex, string_t& result,
     const auto high = digits[2 * i];
     const auto low = digits[2 * i + 1];
     if (!absl::IsHexDigit(high) || !absl::IsHexDigit(low)) {
-      error_message = StringUtil::Format(
-        "Invalid character in HEX WKB string: '%c%c'", high, low);
+      error_message = absl::StrCat(
+        "Failed to parse geometry: '", hex.AsView().substr(2 * i, 2),
+        "' are no hexadecimal digits of WKB at offset ", 2 * i);
       return false;
     }
     out[i] = static_cast<char>(absl::HexDigitValue(high) << 4 |
@@ -857,8 +861,7 @@ bool Geometry::TryFromHexBinary(const string_t& hex, string_t& result,
   wkb.Finalize();
   if (!TryNormalizeBinary(wkb, result, heap, BrokenShapes::KEEP,
                           error_message)) {
-    error_message =
-      absl::StrCat("Could not parse HEX WKB string: ", error_message);
+    error_message = absl::StrCat("Failed to parse geometry: ", error_message);
     return false;
   }
   return true;

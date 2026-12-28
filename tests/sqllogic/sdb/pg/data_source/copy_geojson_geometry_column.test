@@ -29,9 +29,9 @@ query
 SELECT id, name, ST_AsText(place) AS place, ST_AsText(area) AS area FROM cggc_in ORDER BY id;
 ----
 id	name	place	area
-1	a	POINT (1 2)	POLYGON ((0 0, 4 0, 4 4, 0 0))
-2	b	NULL	POINT (5 6)
-3	NULL	LINESTRING (0 0, 1 1)	NULL
+1	a	POINT(1 2)	POLYGON((0 0,4 0,4 4,0 0))
+2	b	NULL	POINT(5 6)
+3	NULL	LINESTRING(0 0,1 1)	NULL
 
 
 statement ok
@@ -55,7 +55,7 @@ query
 SELECT ST_AsText(place) AS place, ST_AsText(area) AS area FROM cggc_in;
 ----
 place	area
-POINT (3 4)	POINT (1 2)
+POINT(3 4)	POINT(1 2)
 
 
 statement ok
@@ -70,8 +70,8 @@ query
 SELECT ST_AsText(shape) AS shape, ST_AsText(geometry) AS geometry FROM cggc_named ORDER BY 2;
 ----
 shape	geometry
-NULL	LINESTRING (0 0, 1 1)
-NULL	POINT (1 2)
+NULL	LINESTRING(0 0,1 1)
+NULL	POINT(1 2)
 NULL	NULL
 
 

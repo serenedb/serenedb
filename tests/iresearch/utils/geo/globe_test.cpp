@@ -33,10 +33,6 @@
 
 #include <array>
 #include <cmath>
-#include "iresearch/utils/geo/longitudes.hpp"
-#include "iresearch/utils/geo/shredding.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
-#include "iresearch/utils/geo/statistics.hpp"
 #include <limits>
 #include <numbers>
 #include <random>
@@ -48,6 +44,10 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/utils/geo/longitudes.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/utils/geo/statistics.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"

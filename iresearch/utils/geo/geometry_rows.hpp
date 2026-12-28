@@ -25,9 +25,9 @@
 #include <cstdint>
 #include <optional>
 
-#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/vector.hpp"
 

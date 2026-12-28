@@ -5,6 +5,9 @@ show-column-names false
 # The high-bit bytes of 'ä' (0xC3 0xA4) used to reach tolower/isspace/isalpha
 # as negative chars while parsing the WKT string, which is undefined behavior.
 
+statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
 statement error
 select 'pä int(0 1)'::GEOMETRY
 
@@ -13,7 +16,7 @@ select 'ä POINT(0 1)'::GEOMETRY
 
 # valid geometry still parses
 query
-select 'POINT(0 1)'::GEOMETRY::VARCHAR
+select wkt('POINT(0 1)'::GEOMETRY)
 ----
 POINT (0 1)
 

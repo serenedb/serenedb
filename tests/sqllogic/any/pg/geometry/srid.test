@@ -1,0 +1,141 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_SRID('SRID=4326;POINT(1 2)'::geometry) AS written, ST_SRID('POINT(1 2)'::geometry) AS not_written, ST_SRID('SRID=0;POINT(1 2)'::geometry) AS zero, ST_SRID(ST_GeomFromText('POINT(1 2)', 3857)) AS given;
+----
+written	not_written	zero	given
+4326	0	0	3857
+
+
+# A cast keeps the SRID.
+query
+SELECT ST_SRID(('SRID=4326;POINT(1 2)'::geometry)::geometry) AS geometry, ST_SRID('POINT(1 2)'::geography::geometry) AS of_geography, ST_SRID('SRID=4267;POINT(1 2)'::geography::geometry) AS of_another_datum, ST_SRID(ST_SetSRID(ST_Point(1, 2), 4326)::geography) AS onto_the_globe;
+----
+geometry	of_geography	of_another_datum	onto_the_globe
+4326	4326	4267	4326
+
+
+query
+SELECT ST_SRID(ST_SetSRID('SRID=4326;POINT(1 2)'::geometry, 0)) AS removed, ST_SRID(ST_Reverse(ST_SetSRID(ST_Point(1, 2), 3857))) AS through_a_function;
+----
+removed	through_a_function
+0	3857
+
+
+onlyif postgres
+statement error
+SELECT ST_SetSRID(ST_Point(1, 2), 3857)::geography;
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography.
+
+
+
+skipif postgres
+statement error
+SELECT ST_SetSRID(ST_Point(1, 2), 3857)::geography;
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography
+
+
+
+onlyif postgres
+statement error
+SELECT 'SRID=3857;POINT(1 2)'::geography;
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography.
+
+
+
+skipif postgres
+statement error
+SELECT 'SRID=3857;POINT(1 2)'::geography;
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Distance('SRID=4326;POINT(1 2)'::geometry, 'SRID=3857;POINT(1 2)'::geometry);
+----
+db error: ERROR: ST_Distance: Operation on mixed SRID geometries (Point, 4326) != (Point, 3857)
+
+
+
+skipif postgres
+statement error
+SELECT ST_Distance('SRID=4326;POINT(1 2)'::geometry, 'SRID=3857;POINT(1 2)'::geometry);
+----
+db error: ERROR: Cannot call function "st_distance" with geometries of different coordinate reference systems (CRS).
+First geometry type is in 'EPSG:4326' which is not compatible with 'EPSG:3857'.
+ * Use 'ST_SetCRS' to explicitly override the CRS of a geometry expression, without performing a transformation.
+
+
+
+# An SRID can be a parameter, or stand in the text of one.
+statement ok
+PREPARE srid_given AS SELECT ST_AsEWKT(ST_GeomFromText($1, $2)) AS shape;
+
+
+query
+EXECUTE srid_given('POINT(1 2)', 4326);
+----
+shape
+SRID=4326;POINT(1 2)
+
+
+query
+EXECUTE srid_given('POINT(3 4)', 3857);
+----
+shape
+SRID=3857;POINT(3 4)
+
+
+statement ok
+PREPARE srid_set AS SELECT ST_AsEWKT(ST_SetSRID(ST_MakePoint($1, $2), $3)) AS shape;
+
+
+query
+EXECUTE srid_set(1.5, 2.5, 4326);
+----
+shape
+SRID=4326;POINT(1.5 2.5)
+
+
+statement ok
+PREPARE srid_in_text(text) AS SELECT ST_AsEWKT(ST_GeomFromEWKT($1)) AS shape;
+
+
+query
+EXECUTE srid_in_text('SRID=4326;POINT(1 2)');
+----
+shape
+SRID=4326;POINT(1 2)
+
+
+query
+EXECUTE srid_in_text('POINT(1 2)');
+----
+shape
+POINT(1 2)
+
+
+statement ok
+PREPARE srid_in_bytes(bytea) AS SELECT ST_AsEWKT(ST_GeomFromEWKB($1)) AS shape;
+
+
+query
+EXECUTE srid_in_bytes('\x0101000020E6100000000000000000F03F0000000000000040');
+----
+shape
+SRID=4326;POINT(1 2)
+
+
+query
+EXECUTE srid_in_bytes('\x0101000000000000000000F03F0000000000000040');
+----
+shape
+POINT(1 2)

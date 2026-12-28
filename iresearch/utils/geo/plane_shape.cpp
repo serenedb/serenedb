@@ -24,8 +24,8 @@
 #include <cstring>
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
-#include "iresearch/utils/geo/orientation.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/geo/orientation.hpp"
 
 #pragma clang fp contract(off)
 

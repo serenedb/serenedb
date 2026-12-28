@@ -20,7 +20,6 @@
 #include <vector>
 
 #include "common/xxhash.h"
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
@@ -42,6 +41,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"

@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/geometry.hpp"
@@ -22,6 +21,7 @@
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/vector.hpp"

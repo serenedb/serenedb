@@ -87,26 +87,26 @@ Wraps a single geometry in the matching multi-geometry. A geometry that is alrea
 
 | Name | Description | Aliases |
 | :--- | :---------- | :------ |
-| [`ST_GeomFromText(wkt[, ignore_invalid])`](#st_geomfromtext-function) | Creates a geometry from Well-Known Text (WKT) | |
+| [`ST_GeomFromText(wkt[, srid])`](#st_geomfromtext-function) | Creates a geometry from Well-Known Text (WKT) | |
 | [`ST_GeomFromWKB(wkb)`](#st_geomfromwkb-function) | Creates a geometry from Well-Known Binary (WKB) | |
 | [`ST_GeomFromGeoJSON(geojson)`](#st_geomfromgeojson-function) | Creates a geometry from a GeoJSON object | |
 | [`ST_GeogFromText(wkt)`](#st_geogfromtext-function) | Creates a geography from Well-Known Text (WKT) | `ST_GeographyFromText` |
 | [`ST_GeogFromWKB(wkb)`](#st_geogfromwkb-function) | Creates a geography from Well-Known Binary (WKB) | |
 | [`ST_AsWKT(geom)`](#st_aswkt-function) | Returns the Well-Known Text (WKT) representation | `ST_AsText` |
 | [`ST_AsWKB(geom)`](#st_aswkb-function) | Returns the Well-Known Binary (WKB) representation | `ST_AsBinary` |
-| [`ST_AsHEXWKB(geom)`](#st_ashexwkb-function) | Returns the WKB representation as a hexadecimal string | |
+| [`ST_AsHEXEWKB(geom)`](#st_ashexewkb-function) | Returns the EWKB representation as a hexadecimal string | |
 | [`ST_AsGeoJSON(geom)`](#st_asgeojson-function) | Returns the GeoJSON representation | |
-| [`ST_AsSVG(geom, relative, precision)`](#st_assvg-function) | Returns the SVG path data for the geometry | |
+| [`ST_AsSVG(geom[, rel, maxdecimaldigits])`](#st_assvg-function) | Returns the SVG path data for the geometry | |
 
-#### `ST_GeomFromText(wkt[, ignore_invalid])` {#st_geomfromtext-function}
+#### `ST_GeomFromText(wkt[, srid])` {#st_geomfromtext-function}
 
 Creates a geometry from Well-Known Text (WKT). It reads the same WKT as a [cast to `GEOMETRY`](../types/geometry.md#types-of-geometries), but not the hexadecimal WKB that a cast takes too. A coordinate too large for a `DOUBLE` becomes infinity, and text that can't be read is an error that gives the offset of the problem.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext" />
 
-Pass `ignore_invalid := true` to get `NULL` for text that does not parse instead of an error. The argument must have the same value for every row.
+`TRY` gives `NULL` instead of an error for text that does not parse.
 
-<SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext_ignore_invalid" />
+<SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext_try" />
 
 #### `ST_GeomFromWKB(wkb)` {#st_geomfromwkb-function}
 
@@ -144,11 +144,13 @@ Returns the Well-Known Binary (WKB) representation of the geometry. Alias: `ST_A
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_aswkb" />
 
-#### `ST_AsHEXWKB(geom)` {#st_ashexwkb-function}
+<a id="st_ashexwkb-function"></a>
 
-Returns the WKB representation as a hexadecimal string.
+#### `ST_AsHEXEWKB(geom)` {#st_ashexewkb-function}
 
-<SqlLogicTest id="reference/sql/functions/geometry/st_ashexwkb" />
+Returns the EWKB representation of the geometry, WKB with the SRID in it, as a hexadecimal string.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_ashexewkb" />
 
 #### `ST_AsGeoJSON(geom)` {#st_asgeojson-function}
 
@@ -156,9 +158,9 @@ Returns the GeoJSON representation of the geometry.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_asgeojson" />
 
-#### `ST_AsSVG(geom, relative, precision)` {#st_assvg-function}
+#### `ST_AsSVG(geom[, rel, maxdecimaldigits])` {#st_assvg-function}
 
-Returns the SVG path data for the geometry. `relative` selects relative moves and `precision` sets the number of decimal digits.
+Returns the geometry as SVG path data, with absolute coordinates or, when `rel` is 1, relative ones, and at most `maxdecimaldigits` digits after the decimal point, 15 by default. A point becomes the `cx` and `cy` attributes, or `x` and `y` when `rel` is 1. Y is negated, because it grows downwards in SVG.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_assvg" />
 
@@ -767,40 +769,48 @@ Sets the Coordinate Reference System (CRS) identifier of the geometry. The coord
 
 ## Spheroidal Measurements
 
-These functions measure on the earth rather than in the coordinate plane and return metres. They take **X as the latitude and Y as the longitude**, which is the opposite of the order used by the planar functions on this page.
+The functions of this section measure on the earth rather than in the coordinate plane, and return meters. `X` is the longitude and `Y` the latitude.
 
-`ST_Distance_Sphere` treats the earth as a sphere, which is fast and approximate. The `*_Spheroid` functions use the WGS84 ellipsoid, which is slower and accurate.
+`ST_Area`, `ST_Length`, `ST_Perimeter`, `ST_Distance` and `ST_DWithin` of a [`GEOGRAPHY`](../types/geography.md) use the ellipsoid of its coordinate reference system, WGS 84 by default. Their last argument, `use_spheroid`, takes a sphere instead when it is `false`, which is faster and less accurate. `ST_DistanceSphere` measures between geometries of longitudes and latitudes on that sphere.
 
 | Name | Description |
 | :--- | :---------- |
-| [`ST_Distance_Sphere(geom1, geom2)`](#st_distance_sphere-function) | Returns the great-circle distance between two points |
-| [`ST_Length_Spheroid(geom)`](#st_length_spheroid-function) | Returns the length of a line on the WGS84 spheroid |
-| [`ST_Area_Spheroid(geom)`](#st_area_spheroid-function) | Returns the area of a polygon on the WGS84 spheroid |
-| [`ST_Perimeter_Spheroid(geom)`](#st_perimeter_spheroid-function) | Returns the perimeter of a polygon on the WGS84 spheroid |
+| [`ST_DistanceSphere(geom1, geom2)`](#st_distancesphere-function) | Returns the great-circle distance between two geometries |
+| [`ST_Length(geog[, use_spheroid])`](#st_length_geography-function) | Returns the length of the lines of a geography |
+| [`ST_Area(geog[, use_spheroid])`](#st_area_geography-function) | Returns the area of a geography |
+| [`ST_Perimeter(geog[, use_spheroid])`](#st_perimeter_geography-function) | Returns the perimeter of the polygons of a geography |
 
-#### `ST_Distance_Sphere(geom1, geom2)` {#st_distance_sphere-function}
+<a id="st_distance_sphere-function"></a>
 
-Returns the great-circle distance between two points in metres, treating the earth as a sphere. The example measures one degree along the equator.
+#### `ST_DistanceSphere(geom1, geom2)` {#st_distancesphere-function}
 
-<SqlLogicTest id="reference/sql/functions/geometry/st_distance_sphere" />
+Returns the great-circle distance between two geometries in meters, treating the earth as a sphere. The example measures one degree along the equator.
 
-#### `ST_Length_Spheroid(geom)` {#st_length_spheroid-function}
+<SqlLogicTest id="reference/sql/functions/geometry/st_distancesphere" />
 
-Returns the length of a line in metres on the WGS84 spheroid. The example spans one degree of latitude, which is why the result is close to 110.6 km rather than the 111.3 km of a degree of longitude at the equator.
+<a id="st_length_spheroid-function"></a>
 
-<SqlLogicTest id="reference/sql/functions/geometry/st_length_spheroid" />
+#### `ST_Length(geog[, use_spheroid])` {#st_length_geography-function}
 
-#### `ST_Area_Spheroid(geom)` {#st_area_spheroid-function}
+Returns the length of the lines of a geography in meters. The example spans one degree of longitude at the equator.
 
-Returns the area of a polygon in square metres on the WGS84 spheroid.
+<SqlLogicTest id="reference/sql/functions/geometry/st_length_geography" />
 
-<SqlLogicTest id="reference/sql/functions/geometry/st_area_spheroid" />
+<a id="st_area_spheroid-function"></a>
 
-#### `ST_Perimeter_Spheroid(geom)` {#st_perimeter_spheroid-function}
+#### `ST_Area(geog[, use_spheroid])` {#st_area_geography-function}
 
-Returns the perimeter of a polygon in metres on the WGS84 spheroid.
+Returns the area of a geography in square meters.
 
-<SqlLogicTest id="reference/sql/functions/geometry/st_perimeter_spheroid" />
+<SqlLogicTest id="reference/sql/functions/geometry/st_area_geography" />
+
+<a id="st_perimeter_spheroid-function"></a>
+
+#### `ST_Perimeter(geog[, use_spheroid])` {#st_perimeter_geography-function}
+
+Returns the perimeter of the polygons of a geography in meters.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_perimeter_geography" />
 
 ## Spatial Ordering and Tiling
 
@@ -837,6 +847,23 @@ Returns the Bing Maps quadkey for a longitude and latitude at zoom level `level`
 Returns the extent of an XYZ tile as a polygon in Web Mercator coordinates.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_tileenvelope" />
+
+## Names of DuckDB's Spatial Extension
+
+Functions have the names and arguments of PostGIS. For a query written for the spatial extension of DuckDB, use these:
+
+| In DuckDB | In SereneDB |
+| :-------- | :---------- |
+| `ST_Area_Spheroid(geom)`, `ST_Length_Spheroid(geom)`, `ST_Perimeter_Spheroid(geom)` | `ST_Area(geom::GEOGRAPHY)`, `ST_Length(geom::GEOGRAPHY)`, `ST_Perimeter(geom::GEOGRAPHY)`, with the longitude in `X` |
+| `ST_Distance_Spheroid(a, b)`, `ST_DWithin_Spheroid(a, b, distance)` | `ST_Distance(a::GEOGRAPHY, b::GEOGRAPHY)`, `ST_DWithin(a::GEOGRAPHY, b::GEOGRAPHY, distance)`, with the longitude in `X` |
+| `ST_Distance_Sphere(a, b)` | `ST_DistanceSphere(a, b)`, with the longitude in `X` |
+| `ST_Extent_Agg(geom)`, `ST_Envelope_Agg(geom)` | `ST_Extent(geom)`, an aggregate that returns a `BOX2D`. Cast it to `GEOMETRY` for a polygon |
+| `ST_Extent(geom)`, `ST_Extent_Approx(geom)` | `Box2D(geom)` |
+| `ST_AsHEXWKB(geom)` | `ST_AsHEXEWKB(geom)`, or `encode(ST_AsBinary(geom), 'hex')` for WKB without an SRID |
+| `ST_GeomFromHEXWKB(text)`, `ST_GeomFromHEXEWKB(text)` | `text::GEOMETRY` |
+| `ST_GeomFromText(text, ignore_invalid := true)` | `TRY(ST_GeomFromText(text))` |
+| `unnest(ST_Dump(geom))` | `ST_Dump(geom)`, which returns a row per part |
+| `POINT_2D`, `LINESTRING_2D`, `POLYGON_2D`, `BOX_2D`, `WKB_BLOB` | `GEOMETRY` for the shapes, `BOX2D` for the box and `BYTEA` for WKB |
 
 ## Differences from PostGIS
 

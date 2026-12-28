@@ -47,6 +47,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### BSD-3-Clause
 
 * [GoogleTest](https://github.com/google/googletest): `third_party/googletest/LICENSE`
+* [JTS Topology Suite](https://github.com/locationtech/jts): `resources/licenses/jts/LICENSE`
 * [LAPACK](https://www.netlib.org/lapack): `third_party/OpenBLAS/lapack-netlib/LICENSE`
 * [OpenBLAS](https://www.openblas.net): `third_party/OpenBLAS/LICENSE`
 * [RE2](https://github.com/google/re2): `third_party/re2/LICENSE`
@@ -87,7 +88,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [duckdb-spatial](https://github.com/duckdb/duckdb-spatial): `resources/licenses/duckdb-spatial/LICENSE`
 * [fmt](https://fmt.dev): `third_party/fmt/LICENSE`
 * [FSST](https://github.com/cwida/fsst): `resources/licenses/fsst/LICENSE`
-* [GeographicLib](https://geographiclib.sourceforge.io): `iresearch/LICENSE.geographiclib`
+* [GeographicLib](https://geographiclib.sourceforge.io): `resources/licenses/geographiclib/LICENSE`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`
 * [magic_enum](https://github.com/Neargye/magic_enum): `third_party/magic_enum/LICENSE`

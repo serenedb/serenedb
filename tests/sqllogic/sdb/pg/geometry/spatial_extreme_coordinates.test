@@ -4,7 +4,7 @@ SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, 1e200 0)'::GEOMETRY, 
        ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, inf 0)'::GEOMETRY, 0.5, true)) AS endless_line;
 ----
 long_line	endless_line
-MULTIPOINT (1e+200 0, 1e+200 0, 1e+200 0, 1e+200 0)	MULTIPOINT (inf 0, inf 0)
+MULTIPOINT((1e+200 0),(1e+200 0),(1e+200 0),(1e+200 0))	MULTIPOINT((Infinity 0),(Infinity 0))
 
 
 query

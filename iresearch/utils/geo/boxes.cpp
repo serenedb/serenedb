@@ -25,10 +25,10 @@
 #include <optional>
 #include <utility>
 
+#include "iresearch/types/geometry.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
-#include "iresearch/types/geometry.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 

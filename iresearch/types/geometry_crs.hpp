@@ -83,6 +83,7 @@ class CoordinateReferenceSystem {
   uint32_t GetSrid() const { return srid; }
   Ellipsoid GetEllipsoid() const;
   bool IsProjected() const;
+  static bool IsProjected(uint32_t srid);
   bool IsWgs84() const { return srid == kWgs84; }
 
   //! Attempt to determine if this CRS is equivalent to another CRS

@@ -24,7 +24,6 @@
 
 #include <cmath>
 
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -34,6 +33,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/vector/array.hpp"

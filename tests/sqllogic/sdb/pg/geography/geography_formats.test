@@ -70,7 +70,7 @@ query
 SELECT id, ST_AsText(g) AS text FROM geog_in WHERE id = 5;
 ----
 id	text
-5	POINT (-179 89)
+5	POINT(-179 89)
 
 
 statement ok
@@ -86,10 +86,10 @@ query
 SELECT id, typeof(g) AS type, ST_AsText(g) AS text FROM '${__TEST_DIR__}/geog.arrow' ORDER BY id;
 ----
 id	type	text
-1	GEOGRAPHY	POINT (1 2)
-2	GEOGRAPHY	LINESTRING Z (170 0 1, -170 0 2)
+1	GEOGRAPHY	POINT(1 2)
+2	GEOGRAPHY	LINESTRING Z (170 0 1,-170 0 2)
 3	GEOGRAPHY	NULL
-4	GEOGRAPHY	POLYGON ((0 0, 4 0, 4 4, 0 0))
+4	GEOGRAPHY	POLYGON((0 0,4 0,4 4,0 0))
 
 
 # JSON
@@ -97,10 +97,10 @@ query
 SELECT id, to_json(g) AS json, ST_AsGeoJSON(g) AS geojson, row_to_json(geog_out) AS row FROM geog_out ORDER BY id;
 ----
 id	json	geojson	row
-1	"POINT (1 2)"	{"type":"Point","coordinates":[1.0,2.0]}	{"id":1,"g":"POINT (1 2)"}
-2	"LINESTRING Z (170 0 1, -170 0 2)"	{"type":"LineString","coordinates":[[170.0,0.0,1.0],[-170.0,0.0,2.0]]}	{"id":2,"g":"LINESTRING Z (170 0 1, -170 0 2)"}
+1	{"type":"Point","coordinates":[1,2]}	{"type":"Point","coordinates":[1,2]}	{"id":1,"g":{"type":"Point","coordinates":[1,2]}}
+2	{"type":"LineString","coordinates":[[170,0,1],[-170,0,2]]}	{"type":"LineString","coordinates":[[170,0,1],[-170,0,2]]}	{"id":2,"g":{"type":"LineString","coordinates":[[170,0,1],[-170,0,2]]}}
 3	NULL	NULL	{"id":3,"g":null}
-4	"POLYGON ((0 0, 4 0, 4 4, 0 0))"	{"type":"Polygon","coordinates":[[[0.0,0.0],[4.0,0.0],[4.0,4.0],[0.0,0.0]]]}	{"id":4,"g":"POLYGON ((0 0, 4 0, 4 4, 0 0))"}
+4	{"type":"Polygon","coordinates":[[[0,0],[4,0],[4,4],[0,0]]]}	{"type":"Polygon","coordinates":[[[0,0],[4,0],[4,4],[0,0]]]}	{"id":4,"g":{"type":"Polygon","coordinates":[[[0,0],[4,0],[4,4],[0,0]]]}}
 
 
 query
@@ -109,7 +109,7 @@ SELECT ST_AsText(json_transform('"POINT(181 91)"', '"GEOGRAPHY"')) AS from_wkt,
        ST_AsText('{"type":"Point","coordinates":[1,2]}'::json::geography) AS from_json;
 ----
 from_wkt	from_geojson	from_json
-POINT (-179 89)	POINT (-179 89)	POINT (1 2)
+POINT(-179 89)	POINT(-179 89)	POINT(1 2)
 
 
 statement ok
@@ -120,7 +120,7 @@ query
 SELECT replace(replace(trim(content, chr(10)), chr(10), ' '), chr(9), '') AS content FROM read_text('${__TEST_DIR__}/geog.geojson');
 ----
 content
-{"type":"FeatureCollection","features":[ {"type":"Feature","id":1,"geometry":{"type":"Point","coordinates":[1.0,2.0]},"properties":{}}, {"type":"Feature","id":3,"geometry":null,"properties":{}} ]}
+{"type":"FeatureCollection","features":[ {"type":"Feature","id":1,"geometry":{"type":"Point","coordinates":[1,2]},"properties":{}}, {"type":"Feature","id":3,"geometry":null,"properties":{}} ]}
 
 
 statement ok
@@ -131,7 +131,7 @@ query
 SELECT id, ST_AsText(g) AS text FROM geog_in ORDER BY id;
 ----
 id	text
-1	POINT (1 2)
+1	POINT(1 2)
 3	NULL
 
 

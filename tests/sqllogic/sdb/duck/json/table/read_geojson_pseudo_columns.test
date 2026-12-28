@@ -25,4 +25,4 @@ query
 SELECT ST_AsText(geometry), id, id_2, id_1, name, geometry_1
 FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/pseudo_columns_nasty.geojsonl');
 ----
-POINT (1 2)	FEATURE	P-collides	P-collides-again	P-plain	P-geom
+POINT(1 2)	FEATURE	P-collides	P-collides-again	P-plain	P-geom

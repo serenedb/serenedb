@@ -9,6 +9,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
+statement ok
 CREATE TABLE big AS
 SELECT i AS idx,
        ('POINT(' || (i % 180) || ' ' || (i % 80) || ')')::GEOMETRY AS geom,
@@ -26,12 +29,12 @@ SELECT count(*), min(idx), max(idx), count(geometry) FROM read_json('${__TEST_DI
 
 # The last feature in the file must survive the end-of-array handling
 query
-SELECT ST_AsText(geometry), label FROM read_json('${__TEST_DIR__}/big.geojson') WHERE idx = 399999;
+SELECT wkt(geometry), label FROM read_json('${__TEST_DIR__}/big.geojson') WHERE idx = 399999;
 ----
 POINT (39 79)	row-399999
 
 query
-SELECT ST_AsText(geometry), label FROM read_json('${__TEST_DIR__}/big.geojson') WHERE idx = 0;
+SELECT wkt(geometry), label FROM read_json('${__TEST_DIR__}/big.geojson') WHERE idx = 0;
 ----
 POINT (0 0)	row-0
 

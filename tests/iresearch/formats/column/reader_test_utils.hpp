@@ -149,11 +149,10 @@ inline std::shared_ptr<const irs::ColumnPatch> MergePatch(
   return irs::ColumnPatch::Merge(base, type, rows, values);
 }
 
-inline void CheckPatchedFilter(const irs::ColumnReader& col, irs::ReadContext& ctx,
-                        const ValueOf& value_of,
-                        const tests::ColumnFilter& filter,
-                        irs::NullCheckKind null_check,
-                        const std::function<bool(const duckdb::Value&)>& keep) {
+inline void CheckPatchedFilter(
+  const irs::ColumnReader& col, irs::ReadContext& ctx, const ValueOf& value_of,
+  const tests::ColumnFilter& filter, irs::NullCheckKind null_check,
+  const std::function<bool(const duckdb::Value&)>& keep) {
   const auto filter_state = filter.State();
   auto state = col.InitScan(ctx);
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};

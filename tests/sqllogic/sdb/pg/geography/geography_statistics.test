@@ -47,7 +47,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM geog_across WHERE g && 'POINT(180 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=1) Table: geog_across; Output: row-count only; Column Filter: (g && 'POINT (180 15)'::GEOGRAPHY)
+  IRESEARCH_SCAN (est=1) Table: geog_across; Output: row-count only; Column Filter: (g && 'POINT(180 15)'::GEOGRAPHY)
 
 
 query
@@ -334,7 +334,7 @@ query
 SELECT ST_AsText(g) AS found FROM geog_unknown WHERE g && 'POINT(-100 -50)';
 ----
 found
-LINESTRING (0 0, nan 0, 5 5)
+LINESTRING(0 0,NaN 0,5 5)
 
 
 statement ok

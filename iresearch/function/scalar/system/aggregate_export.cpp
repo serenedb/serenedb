@@ -401,8 +401,11 @@ class StateSource {
   }
 
   std::string ToString() const {
-    return absl::StrCat(_function, "(",
-                        absl::StrJoin(_arguments, ", ", ToStringFormatter()),
+    const auto print = [](std::string* out, const LogicalType& argument) {
+      absl::StrAppend(out,
+                      TypeExpression::FromLogicalType(argument)->ToString());
+    };
+    return absl::StrCat(_function, "(", absl::StrJoin(_arguments, ", ", print),
                         ")");
   }
 

@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <array>
 #include <cstring>
 
 #include "iresearch/common/swar.hpp"
@@ -91,40 +90,12 @@ struct SortKeyVarcharOperator {
     // now allocate the string data and fill it with the decoded data
     result_value = StringVector::EmptyString(result, str_len);
     auto str_data = data_ptr_cast(result_value.GetDataWriteable());
-    if (str_len >= 4 * SwarWord::SIZE) {
-      DecodeBlocks<FLIP_BYTES, 4 * SwarWord::SIZE>(input, str_len, str_data);
-    } else if (str_len >= SwarWord::SIZE) {
-      DecodeBlocks<FLIP_BYTES, SwarWord::SIZE>(input, str_len, str_data);
-    } else if (str_len >= SwarWord::SIZE / 2) {
-      DecodeBlocks<FLIP_BYTES, SwarWord::SIZE / 2>(input, str_len, str_data);
-    } else {
-      for (idx_t pos = 0; pos < str_len; pos++) {
-        DecodeBlock<FLIP_BYTES, 1>(input + pos, str_data + pos);
-      }
+    for (idx_t pos = 0; pos < str_len; pos++) {
+      str_data[pos] =
+        static_cast<data_t>(SortKeyWord::FlipByte<FLIP_BYTES>(input[pos]) - 1);
     }
     result_value.Finalize();
     return str_len + 1;
-  }
-
- private:
-  template<bool FLIP_BYTES, idx_t SIZE>
-  static void DecodeBlock(const_data_ptr_t input, data_ptr_t result) {
-    std::array<data_t, SIZE> block;
-    std::memcpy(block.data(), input, SIZE);
-    for (auto& byte : block) {
-      byte = static_cast<data_t>(SortKeyWord::FlipByte<FLIP_BYTES>(byte) - 1);
-    }
-    std::memcpy(result, block.data(), SIZE);
-  }
-
-  template<bool FLIP_BYTES, idx_t SIZE>
-  static void DecodeBlocks(const_data_ptr_t input, idx_t size,
-                           data_ptr_t result) {
-    const auto last = size - SIZE;
-    for (idx_t pos = 0; pos < last; pos += SIZE) {
-      DecodeBlock<FLIP_BYTES, SIZE>(input + pos, result + pos);
-    }
-    DecodeBlock<FLIP_BYTES, SIZE>(input + last, result + last);
   }
 };
 

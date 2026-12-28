@@ -137,11 +137,14 @@ irs::NullCheckKind DetectNullCheck(const duckdb::Expression& expr) {
     return irs::NullCheckKind::None;
   }
   const auto* ref = children.front().get();
-  while (duckdb::BoundCastExpression::IsCast(*ref) &&
-         !duckdb::BoundCastExpression::IsTryCast(
-           irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref))) {
-    ref = &duckdb::BoundCastExpression::Child(
+  while (duckdb::BoundCastExpression::IsCast(*ref)) {
+    const auto& child = duckdb::BoundCastExpression::Child(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref));
+    if (duckdb::BoundCastExpression::CastCanThrow(
+          child.GetReturnType(), ref->GetReturnType(), false)) {
+      return irs::NullCheckKind::None;
+    }
+    ref = &child;
   }
   if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF) {
     return irs::NullCheckKind::None;

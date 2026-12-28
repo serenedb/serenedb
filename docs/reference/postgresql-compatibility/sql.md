@@ -236,7 +236,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | trim_scale       | Partial       | Trims a constant; a column's value keeps the scale of its type          |
 | trunc            | Yes           |                                                                         |
 | width_bucket     | Yes           |                                                                         |
-| random           | Yes           |                                                                         |
+| random           | Partial       | The bounds of `random(min, max)` are integers, not `numeric`            |
 | random_normal    | Yes           |                                                                         |
 | setseed          | Yes           |                                                                         |
 | acos             | Yes           |                                                                         |
@@ -359,9 +359,9 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | bit_length    | Yes           |         |
 | length        | Yes           |         |
 | octet_length  | Yes           |         |
-| overlay       | No            |         |
-| position      | No            |         |
-| substring     | No            |         |
+| overlay       | Yes           |         |
+| position      | Yes           |         |
+| substring     | Yes           |         |
 | get_bit       | Yes           |         |
 | set_bit       | Yes           |         |
 
@@ -377,7 +377,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | regexp_matches            | Partial       | Returns `BOOLEAN`, as `regexp_like` does             |
 | regexp_replace            | Partial       | The `start` and `N` arguments are not supported      |
 | regexp_split_to_array     | Yes           |                                                     |
-| regexp_split_to_table     | Partial       | The `flags` argument is not supported               |
+| regexp_split_to_table     | Yes           |                          |
 | regexp_substr             | Partial       | The `flags` and `subexpr` arguments are not supported |
 
 #### Data Type Formatting
@@ -392,35 +392,35 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Feature                | Support State | Details                  |
 |------------------------|---------------|--------------------------|
 | +                      | Partial       | Adding an interval with a negative part to a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
-| -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
+| -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day. The difference of two timestamps fails when one of them is infinite |
 | *                      | Yes           |                          |
 | /                      | Yes           |                          |
 | age                    | Yes           |                          |
-| clock_timestamp        | Partial       | Returns the start time of the transaction, as `now()` does |
-| pg_sleep_for           | Partial       | Also `pg_sleep_until`, which counts from the start of the transaction, so later in a transaction it sleeps past the given time |
+| clock_timestamp        | Yes           |                          |
+| pg_sleep_for           | Yes           | Also `pg_sleep_until`    |
 | current_date           | Yes           |                          |
 | current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
-| current_timestamp      | Partial       | A precision is not accepted: `current_timestamp(3)` fails |
+| current_timestamp      | Yes           |                          |
 | date_add               | Partial       | possible with +. The form with a time zone, `date_add(timestamptz, interval, text)`, is missing |
 | date_bin               | Partial       | `timestamp` only: no `timestamptz` form |
 | date_part              | Yes           | Returns `bigint` for every part but `epoch` and `julian`, where PostgreSQL returns `double precision`: `second` is whole seconds, so `date_part('second', TIMESTAMP '2020-01-01 12:00:00.5')` is `0`, not `0.5` |
 | date_subtract          | Yes           |                          |
 | date_trunc             | Yes           |                          |
 | extract                | Yes           | `pg_catalog.extract(field, source)` returns `numeric`. An infinite source gives `NULL` where PostgreSQL gives `Infinity`, `julian` of a timestamp has 20 fractional digits, and a field that is not a constant gives six fractional digits |
-| isfinite               | Partial       | No `interval` form       |
+| isfinite               | Yes           |                          |
 | justify_days           | Yes           |                          |
 | justify_hours          | Yes           |                          |
 | justify_interval       | Yes           |                          |
 | localtime              | Partial       | A precision is not accepted: `localtime(1)` fails |
-| localtimestamp         | Partial       | A precision is not accepted: `localtimestamp(0)` fails |
-| make_date              | Yes           |                          |
+| localtimestamp         | Yes           |                          |
+| make_date              | Yes           | The year 0 is 1 BC, where PostgreSQL gives an error |
 | make_interval          | Yes           |                          |
 | make_time              | Yes           |                          |
 | make_timestamp         | Yes           |                          |
 | make_timestamptz       | Yes           | With time zone name      |
 | now                    | Yes           |                          |
 | statement_timestamp    | Yes           |                          |
-| timeofday              | Partial       | Returns the start time of the transaction in whole seconds, in the session's time zone but labelled `UTC` |
+| timeofday              | Partial       | A time zone other than UTC is written as its offset, such as `+01`, instead of an abbreviation such as `CET` |
 | timestamp              | Yes           | Also `timestamptz`: the casts as functions, and `timestamp(value, precision)` rounds to the precision |
 | transaction_timestamp  | Yes           |                          |
 | to_timestamp           | Yes               |                          |

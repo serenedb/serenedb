@@ -12,7 +12,7 @@ FAMILIES = (
       "time_bucket(INTERVAL '15 minutes', ts)", "time_bucket(INTERVAL '1 day', ts, TIMESTAMP '2000-01-01 06:00')",
       "date_bin(INTERVAL '2 hours', ts, TIMESTAMP '2000-01-01 01:00')", "date_trunc('day', ts) + INTERVAL '6 hours'",
       "d::TIMESTAMP", "ts::DATE::TIMESTAMP", "date_trunc('day', tsms)::TIMESTAMP", "ts + INTERVAL '90 minutes'",
-      "ts - INTERVAL '1 month'"),
+      "ts - INTERVAL '1 month'", "date_trunc('hour', d)"),
      ("=", ">=", ">", "<", "<=", "<>"),
      ("TIMESTAMP '2025-01-15'", "TIMESTAMP '2025-01-15 12:00'", "TIMESTAMP '2024-01-01'", "TIMESTAMP '2030-01-01'",
       "'infinity'::TIMESTAMP", "'-infinity'::TIMESTAMP", "NULL::TIMESTAMP")),
@@ -33,6 +33,19 @@ FAMILIES = (
       "v::DOUBLE / 1000", "sev::BIGINT * 1000"),
      ("=", ">=", "<"),
      ("3", "0", "-1", "NULL")),
+    (("date_trunc('hour', ts - INTERVAL '1 month')",), (), ("TIMESTAMP '2025-02-28 12:00'",)),
+)
+RANGE_ENDS = (
+    (("date_trunc('month', d)", "date_trunc('month', ts)", "tsns::TIMESTAMP",
+      "date_bin(INTERVAL '2 hours', ts, TIMESTAMP '2000-01-01 01:00')"),
+     ("=", ">=", ">", "<", "<=", "<>"),
+     ("TIMESTAMP '294247-01-01'", "TIMESTAMP '294247-01-05'", "TIMESTAMP '3000-01-01'", "TIMESTAMP '1000-01-01'",
+      "TIMESTAMP '290300-01-01 BC'")),
+    (("d + 5",), ("=", ">=", "<", "<>"), ("DATE '5881580-07-10'",)),
+    (("date_trunc('century', d)", "date_trunc('century', ts)"), ("=", ">=", ">", "<", "<=", "<>"),
+     ("TIMESTAMP '0001-01-01 BC'", "TIMESTAMP '0050-01-01 BC'", "TIMESTAMP '290305-01-01 BC'")),
+    (("date_trunc('era', tstz)",), ("=", ">=", "<"),
+     ("TIMESTAMPTZ '0001-01-01 00:00:00+00'", "TIMESTAMPTZ '0001-01-01 00:00:00+00 BC'")),
 )
 SHAPES = (
     ("between day", "date_trunc('day', ts) BETWEEN TIMESTAMP '2025-01-15' AND TIMESTAMP '2025-01-20'"),
@@ -57,8 +70,6 @@ SHAPES = (
     ("nested not", "NOT (year(ts) = 2025 OR sev = 3)"),
     ("case in filter", "CASE WHEN date_trunc('day', ts) = TIMESTAMP '2025-01-15' THEN sev = 1 ELSE sev = 2 END"),
     ("coalesce in filter", "coalesce(year(ts) = 2025, false)"),
-    ("is distinct", "date_trunc('day', ts) IS DISTINCT FROM TIMESTAMP '2025-01-15'"),
-    ("is not distinct", "date_trunc('day', ts) IS NOT DISTINCT FROM TIMESTAMP '2025-01-15'"),
     ("reversed", "TIMESTAMP '2025-01-15' = date_trunc('day', ts)"),
     ("reversed lt", "TIMESTAMP '2025-01-15' < date_trunc('day', ts)"),
     ("cast const", "date_trunc('day', ts) = '2025-01-15'::TIMESTAMP"),
@@ -76,7 +87,8 @@ TRANSITIONS = (
     ("America/Sao_Paulo", "2018-02-18 02:00:00+00"),
 )
 OFFSETS = ("- INTERVAL '1 day'", "", "+ INTERVAL '1 day'")
-OPERATORS = ("=", ">=", "<", "<=", ">")
+NULL_SAFE = ("IS DISTINCT FROM", "IS NOT DISTINCT FROM")
+OPERATORS = ("=", ">=", "<", "<=", ">", *NULL_SAFE)
 ZONED = (
     ("date_trunc('day', tstz)", "date_trunc('day', {at})"),
     ("date_trunc('hour', tstz)", "date_trunc('hour', {at})"),
@@ -90,15 +102,15 @@ ZONED = (
 )
 
 
-def constant_shapes():
+def constant_shapes(families, table):
     out = []
-    for exprs, operators, constants in FAMILIES:
+    for exprs, operators, constants in families:
         for constant in constants:
-            for op in operators:
+            for op in (*operators, *NULL_SAFE):
                 for expr in exprs:
                     where = f"{expr} {op} {constant}"
-                    out.append(predicate(where, where, "g"))
-    return out + [predicate(label, where, "g") for label, where in SHAPES]
+                    out.append(predicate(where, where, table))
+    return out
 
 
 def transition_shapes(zone, ts):
@@ -134,7 +146,17 @@ t.statement("INSERT INTO g VALUES (NULL, NULL, NULL, NULL, NULL, -1, NULL), ('in
             "'infinity', 'inf', 1, -2, NULL), ('-infinity', '-infinity', '-infinity', '-inf', 2, -3, NULL), "
             "(TIMESTAMP '2025-01-15 12:00:00', TIMESTAMPTZ '2025-01-15 12:00:00+00', DATE '2025-01-15', "
             "'nan', 3, -4, TIMESTAMP '2025-01-15 12:00:00');")
-diff(t, "p", constant_shapes(), "expression_rewriter", ["shape", "c", "s"])
+diff(t, "p", constant_shapes(FAMILIES, "g") + [predicate(label, where, "g") for label, where in SHAPES],
+     "expression_rewriter", ["shape", "c", "s"])
+t.statement("SET TimeZone = 'UTC';")
+t.statement("CREATE TABLE ends (v INTEGER, d DATE, ts TIMESTAMP, tsns TIMESTAMP_NS, tstz TIMESTAMPTZ);")
+t.statement("INSERT INTO ends VALUES (1, '-infinity', '-infinity', '-infinity', '-infinity'), "
+            "(2, '2025-01-15', '2025-01-15', '2025-01-15', '2025-01-15'), "
+            "(4, '294247-01-05', '294247-01-05', NULL, NULL), (8, 'infinity', 'infinity', 'infinity', 'infinity'), "
+            "(16, '0099-06-01 BC', '0099-06-01 BC', NULL, '0099-06-01 00:00:00+00 BC'), "
+            "(32, '290250-06-01 BC', NULL, NULL, NULL);")
+diff(t, "ends", constant_shapes(RANGE_ENDS, "ends"), "expression_rewriter", ["shape", "c", "s"])
+t.statement("SET TimeZone = 'Europe/Berlin';")
 t.query("SELECT sum(CASE WHEN date_trunc('day', ts) = TIMESTAMP '2025-01-15' THEN 1 ELSE 0 END), "
         "sum(CASE WHEN year(ts) = 2025 THEN 1 ELSE 0 END), count(*) FILTER (WHERE date_trunc('day', ts) >= "
         "TIMESTAMP '2025-01-15'), bool_or(year(ts) >= 2030), bool_and(coalesce(date_trunc('hour', ts) < "

@@ -373,20 +373,20 @@ void PrepWork::Finish(size_t unit) {
   Advance(group);
 }
 
-MergeStages::MergeStages(const MergePlan& plan, size_t threads, bool shuffled)
-  : _plan{plan}, _threads{threads}, _shuffled{shuffled} {
+MergeStages::MergeStages(MergePlan& plan, size_t threads, bool shuffled)
+  : _plan{plan}, _parts{plan.Parts()}, _threads{threads}, _shuffled{shuffled} {
   switch (plan.Stage()) {
     case MergeStage::Setup:
       _setup = true;
-      Plan(1);
+      _parts.Plan(1);
       return;
     case MergeStage::Prep:
       _prep.emplace(plan.PrepUnits(), shuffled);
-      Plan(plan.PrepUnits().size());
+      _parts.Plan(plan.PrepUnits().size());
       return;
     case MergeStage::Work:
       _work.emplace(plan.Units(), plan.Ivf(), threads, shuffled);
-      Plan(plan.Units().size());
+      _parts.Plan(plan.Units().size());
       return;
   }
 }
@@ -428,21 +428,21 @@ void MergeStages::Start(StageUnit unit) {
 }
 
 void MergeStages::Finish(StageUnit unit) {
-  _parts_done.fetch_add(1, std::memory_order_relaxed);
+  _parts.Finish();
   switch (unit.stage) {
     case MergeStage::Setup:
       _setup = false;
       _setup_running = false;
       if (_plan.Stage() == MergeStage::Prep) {
         _prep.emplace(_plan.PrepUnits(), _shuffled);
-        Plan(_plan.PrepUnits().size());
+        _parts.Plan(_plan.PrepUnits().size());
       }
       return;
     case MergeStage::Prep:
       _prep->Finish(unit.unit);
       if (_prep->Done() && _plan.Stage() == MergeStage::Work) {
         _work.emplace(_plan.Units(), _plan.Ivf(), _threads, _shuffled);
-        Plan(_plan.Units().size());
+        _parts.Plan(_plan.Units().size());
       }
       return;
     case MergeStage::Work:

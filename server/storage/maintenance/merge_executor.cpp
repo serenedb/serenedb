@@ -20,6 +20,7 @@
 
 #include "server/storage/maintenance/merge_executor.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
@@ -152,6 +153,7 @@ RunningMerge::RunningMerge(duckdb::ClientContext& context,
                            const SegmentWriterOptions& options,
                            const MergeProgress& progress, bool presorted)
   : _merge{std::move(directory), id, doc_map, options, progress, presorted},
+    _threads{MergeThreads(context, _merge.Plan())},
     _statement{context, _merge.Plan()} {}
 
 RunningMerge::~RunningMerge() { _merge.Plan().Abort(); }
@@ -161,8 +163,9 @@ void RunningMerge::OnFinished(std::function<void()> callback) {
 }
 
 MergeStatus RunningMerge::Status() const noexcept {
-  const auto parts = _statement->Parts();
-  const auto& memory = _plan.Memory();
+  const auto& plan = _merge.Plan();
+  const auto parts = plan.Parts().Counts();
+  const auto& memory = plan.Memory();
   // Relaxed loads of two counters: the peak may read stale after the
   // usage it follows, so clamp to keep memory <= peak.
   const auto used = memory.Used();

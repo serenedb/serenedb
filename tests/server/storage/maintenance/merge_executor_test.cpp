@@ -533,7 +533,7 @@ TEST_F(EngineMergeExecutorTest, AMergeReportsThePartsItPlannedAndFinished) {
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
-  const tests::merge::MergeSession session{4};
+  const MergeSession session{4};
   Finished finished;
   absl::Notification installed;
   std::unique_ptr<irs::RunningMerge> merge;
@@ -564,7 +564,7 @@ TEST_F(EngineMergeExecutorTest,
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
-  const tests::merge::MergeSession session{4};
+  const MergeSession session{4};
   Finished finished;
   const auto merge = Start(session, doc_map, out);
   merge->OnFinished(finished.Callback());

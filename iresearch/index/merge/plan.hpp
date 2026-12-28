@@ -187,6 +187,8 @@ class MergePlan {
 
   auto& Memory(this auto& self) noexcept { return self._memory; }
 
+  auto& Parts(this auto& self) noexcept { return self._part_counter; }
+
   const MergeProfile& Profile() const noexcept { return _profile; }
 
   uint32_t Docs() const noexcept { return _docs; }
@@ -285,6 +287,7 @@ class MergePlan {
   MergeProgress _progress;
   size_t _threads = 1;
   MergeMemory _memory;
+  PartCounter _part_counter;
   MergeProfile _profile;
   uint32_t _docs = 0;
   IndexFeatures _index_features{IndexFeatures::None};

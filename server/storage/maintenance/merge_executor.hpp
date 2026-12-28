@@ -49,10 +49,6 @@ class MergeStatement {
 
   void Finish();
 
-  PartCounts Parts() const noexcept { return _run.stages.Parts(); }
-
-  size_t Threads() const noexcept { return _run.threads; }
-
  private:
   std::unique_ptr<duckdb::QueryResult> _result;
 };
@@ -84,10 +80,11 @@ class RunningMerge {
 
   MergeStatus Status() const noexcept;
 
-  size_t Threads() const noexcept { return _statement->Threads(); }
+  size_t Threads() const noexcept { return _threads; }
 
  private:
   SegmentMerge _merge;
+  size_t _threads;
   MergeStatement _statement;
 };
 

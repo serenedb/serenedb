@@ -22,7 +22,7 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
 
 namespace irs {
 

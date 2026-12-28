@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/pg/conninfo.hpp>
 #include <optional>
 
-#include "network/listen_spec.hpp"
+#include "server/network/listen_spec.hpp"
+#include "server/network/pg/conninfo.hpp"
 
 namespace sdb::network {
 

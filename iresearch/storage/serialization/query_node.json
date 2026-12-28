@@ -80,7 +80,7 @@
         "nullable": true
       }
     ],
-    "verify": "VerifyGroups"
+    "verify": "FinishDeserialize"
   },
   {
     "class": "SetOperationNode",

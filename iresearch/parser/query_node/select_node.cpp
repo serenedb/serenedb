@@ -18,6 +18,7 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -183,7 +184,10 @@ std::unique_ptr<QueryNode> SelectNode::Copy() const {
   return std::move(result);
 }
 
-void SelectNode::VerifyGroups(const Deserializer& deserializer) const {
+void SelectNode::FinishDeserialize(const Deserializer& deserializer) {
+  if (!from_table) {
+    from_table = std::make_unique<EmptyTableRef>();
+  }
   const ProjectionIndex count(groups.group_expressions.size());
   if (absl::c_any_of(groups.grouping_sets, [&](const GroupingSet& set) {
         return !set.empty() && *set.rbegin() >= count;

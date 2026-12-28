@@ -32,6 +32,9 @@ class PhysicalPositionalJoin : public PhysicalOperator {
   OperatorResultType Execute(ExecutionContext& context, DataChunk& input,
                              DataChunk& chunk, GlobalOperatorState& gstate,
                              OperatorState& state) const override;
+  OrderPreservationType OperatorOrder() const override {
+    return OrderPreservationType::FIXED_ORDER;
+  }
 
  public:
   // Source interface
@@ -53,6 +56,7 @@ class PhysicalPositionalJoin : public PhysicalOperator {
                       OperatorSinkInput& input) const override;
 
   bool IsSink() const override { return true; }
+  bool SinkOrderDependent() const override { return true; }
 
  public:
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;

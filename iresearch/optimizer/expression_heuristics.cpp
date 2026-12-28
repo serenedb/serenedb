@@ -11,6 +11,8 @@
 
 #include "iresearch/optimizer/expression_heuristics.hpp"
 
+#include <ranges>
+
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/main/settings.hpp"
@@ -18,6 +20,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression/list.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
@@ -36,7 +39,7 @@ struct ExpressionCosts {
 };
 
 std::vector<ExpressionCosts> ReorderAlways(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   std::vector<ExpressionCosts> expression_costs;
   expression_costs.reserve(expressions.size());
   for (auto& expr : expressions) {
@@ -48,7 +51,7 @@ std::vector<ExpressionCosts> ReorderAlways(
 }
 
 std::vector<ExpressionCosts> ReorderSafe(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   std::vector<ExpressionCosts> expression_costs;
   expression_costs.reserve(expressions.size());
   idx_t block = 0;
@@ -69,7 +72,7 @@ std::vector<ExpressionCosts> ReorderSafe(
 }
 
 std::vector<ExpressionCosts> ReorderFast(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   std::vector<idx_t> costs(expressions.size());
   std::vector<idx_t> non_failing;
   std::vector<std::pair<idx_t, idx_t>> failing;
@@ -133,12 +136,19 @@ void ExpressionHeuristics::VisitOperator(LogicalOperator& op) {
 
 std::unique_ptr<Expression> ExpressionHeuristics::VisitReplace(
   BoundConjunctionExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
-  ReorderExpressions(expr.GetChildrenMutable());
+  const auto sortable = [](const std::unique_ptr<Expression>& left,
+                           const std::unique_ptr<Expression>& right) {
+    return !left->IsVolatile() && !right->IsVolatile();
+  };
+  for (auto operands :
+       expr.GetChildrenMutable() | std::views::chunk_by(sortable)) {
+    ReorderExpressions(operands);
+  }
   return nullptr;
 }
 
 void ExpressionHeuristics::ReorderExpressions(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   for (auto& expr : expressions) {
     if (ExpressionBarrier::Contains(*expr)) {
       return;
@@ -235,12 +245,25 @@ idx_t ExpressionHeuristics::ExpressionCost(
     return CastExpressionCost(expr);
   }
   static const irs::containers::FlatHashMap<std::string_view, idx_t>
-    function_costs = {
-      {"+", 5},       {"-", 5},    {"&", 5},          {"#", 5},
-      {">>", 5},      {"<<", 5},   {"abs", 5},        {"*", 10},
-      {"%", 10},      {"/", 15},   {"date_part", 20}, {"year", 20},
-      {"round", 100}, {"~~", 200}, {"!~~", 200},      {"regexp_matches", 200},
-      {"||", 200}};
+    function_costs = {{SubqueryValue::NAME, 0},
+                      {"+", 5},
+                      {"-", 5},
+                      {"&", 5},
+                      {"xor", 5},
+                      {">>", 5},
+                      {"<<", 5},
+                      {"@", 5},
+                      {"*", 10},
+                      {"%", 10},
+                      {"/", 15},
+                      {"//", 15},
+                      {"date_part", 20},
+                      {"year", 20},
+                      {"round", 100},
+                      {"~~", 200},
+                      {"!~~", 200},
+                      {"regexp_matches", 200},
+                      {"||", 200}};
 
   idx_t cost_children = 0;
   for (auto& child : expr.GetChildren()) {
@@ -253,8 +276,7 @@ idx_t ExpressionHeuristics::ExpressionCost(
     }
   }
 
-  auto cost_function =
-    function_costs.find(expr.Function().GetName().GetIdentifierName());
+  auto cost_function = function_costs.find(expr.Function().GetPrimaryName());
   if (cost_function != function_costs.end()) {
     return cost_children + cost_function->second;
   } else {

@@ -131,12 +131,6 @@ using aggregate_cluster_update_t = void (*)(Vector inputs[],
                                             idx_t input_count,
                                             const ClusteredAggr& clustered,
                                             idx_t count);
-using aggregate_window_t = void (*)(AggregateInputData& aggr_input_data,
-                                    const WindowPartitionInput& partition,
-                                    const_data_ptr_t g_state,
-                                    data_ptr_t l_state,
-                                    const SubFrames& subframes, Vector& result,
-                                    idx_t rid);
 using aggregate_window_batch_t = void (*)(AggregateInputData& aggr_input_data,
                                           const WindowPartitionInput& partition,
                                           const_data_ptr_t g_state,
@@ -235,6 +229,11 @@ class AggregateFunctionCallbacks {
   void SetStateFinalizeCallback(aggregate_finalize_t callback) noexcept {
     finalize = callback;
     frame_kernels = nullptr;
+    state_value_read = nullptr;
+  }
+
+  const AggregateStateValueRead* GetStateValueRead() const noexcept {
+    return state_value_read;
   }
 
   bool HasInitLocalStateFinalizeCallback() const noexcept {
@@ -257,10 +256,6 @@ class AggregateFunctionCallbacks {
     destructor = callback;
   }
 
-  aggregate_window_t GetWindowCallback() const noexcept { return window; }
-  void SetWindowCallback(aggregate_window_t callback) noexcept {
-    window = callback;
-  }
   bool HasWindowInitCallback() const noexcept { return window_init; }
   aggregate_wininit_t GetWindowInitCallback() const noexcept {
     return window_init;
@@ -268,7 +263,6 @@ class AggregateFunctionCallbacks {
   void SetWindowInitCallback(aggregate_wininit_t callback) noexcept {
     window_init = callback;
   }
-  bool HasWindowBatchCallback() const noexcept { return window_batch; }
   aggregate_window_batch_t GetWindowBatchCallback() const noexcept {
     return window_batch;
   }
@@ -365,7 +359,7 @@ class AggregateFunctionCallbacks {
   }
 
   bool CanAggregate() const noexcept { return update || combine || finalize; }
-  bool CanWindow() const noexcept { return window || window_batch; }
+  bool CanWindow() const noexcept { return window_batch; }
 
  protected:
   aggregate_size_t state_size = nullptr;
@@ -375,7 +369,6 @@ class AggregateFunctionCallbacks {
   aggregate_finalize_t finalize = nullptr;
   aggregate_init_local_state_finalize_t init_local_state_finalize = nullptr;
   aggregate_cluster_update_t cluster_update = nullptr;
-  aggregate_window_t window = nullptr;
   aggregate_wininit_t window_init = nullptr;
   aggregate_window_batch_t window_batch = nullptr;
   const AggregateFrameKernels* frame_kernels = nullptr;
@@ -389,6 +382,7 @@ class AggregateFunctionCallbacks {
   aggregate_rewrite_t rewrite = nullptr;
   aggregate_rewrite_cost_t rewrite_cost = nullptr;
   aggregate_get_state_type_t get_state_type = nullptr;
+  const AggregateStateValueRead* state_value_read = nullptr;
   aggregate_finalize_t export_aggregate_state = nullptr;
   aggregate_import_state_t import_aggregate_state = nullptr;
   AggregateRewritePolicy rewrite_policy = AggregateRewritePolicy::UNCONDITIONAL;
@@ -684,6 +678,23 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
 
   template<typename State>
   static void WireStructStateType(AggregateFunction& result);
+
+  template<typename State>
+  AggregateFunction& SetPlainStateValue() {
+    static_assert(HasScalarStateLayoutValue<State>::value,
+                  "The layout of the state must hold a single plain value");
+    static const auto kRead = AggregateStateValueRead::FromField(
+      [] {
+        if constexpr (HasStructStateType<State>::value) {
+          return BuildStateField<typename State::STATE_TYPE>();
+        } else {
+          return BuildStateField<State>();
+        }
+      }(),
+      sizeof(State));
+    state_value_read = &kRead;
+    return *this;
+  }
 
   template<typename State>
   static idx_t StateSize(AggregateStateInput&) {

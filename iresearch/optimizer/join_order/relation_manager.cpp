@@ -25,6 +25,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -84,7 +85,7 @@ bool RelationManager::AddRelation(LogicalOperator& op,
     std::make_unique<SingleJoinRelation>(op, parent, std::move(*aligned_stats));
   RelationIndex relation_id(relations.size());
 
-  irs::containers::NodeHashSet<TableIndex> relation_bindings;
+  irs::containers::FlatHashSet<TableIndex> relation_bindings;
   auto table_indexes = op.GetTableIndex();
   auto is_mark =
     op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
@@ -173,7 +174,6 @@ static bool OperatorNeedsRelation(LogicalOperatorType op_type) {
     case LogicalOperatorType::LOGICAL_CHUNK_GET:
     case LogicalOperatorType::LOGICAL_GET:
     case LogicalOperatorType::LOGICAL_UNNEST:
-    case LogicalOperatorType::LOGICAL_DELIM_GET:
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
     case LogicalOperatorType::LOGICAL_WINDOW:
     case LogicalOperatorType::LOGICAL_SAMPLE:
@@ -251,6 +251,16 @@ static bool ContainsRecurringCTERef(const LogicalOperator& op) {
     }
   }
   return false;
+}
+
+static bool IsMarkFilterInPlace(const LogicalOperator& op) {
+  if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    return false;
+  }
+  auto& join = downCast<LogicalComparisonJoin>(op);
+  return (join.join_type == JoinType::SEMI ||
+          join.join_type == JoinType::ANTI) &&
+         join.mark_index.IsValid() && join.HasProjectionMap();
 }
 
 static bool JoinIsReorderable(LogicalOperator& op, bool in_recursive_cte) {
@@ -464,6 +474,11 @@ bool RelationManager::AddRelationWithChildren(
   return AddRelation(input_op, parent, *operator_stats);
 }
 
+static bool RemovesDuplicates(const LogicalOperator& op) {
+  return op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
+         downCast<LogicalAggregate>(op).removes_duplicates;
+}
+
 static bool PassesThrough(const LogicalOperator& op) {
   return op.children.size() == 1 && !OperatorNeedsRelation(op.type) &&
          !OperatorIsNonReorderable(op.type);
@@ -543,12 +558,15 @@ bool RelationManager::ExtractRelations(
       stats_complete = false;
       return false;
     }
-    op->SetEstimatedCardinality(combined_stats->cardinality);
-    if (!datasource_filters.empty()) {
+    const bool filters_in_place = IsMarkFilterInPlace(*op);
+    const auto unfiltered = combined_stats->cardinality;
+    if (filters_in_place || !datasource_filters.empty()) {
       combined_stats->cardinality = (idx_t)std::max(
-        (double)1, double(combined_stats->cardinality) *
-                     RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+        (double)1,
+        double(unfiltered) * RelationStatisticsHelper::DEFAULT_SELECTIVITY);
     }
+    op->SetEstimatedCardinality(filters_in_place ? combined_stats->cardinality
+                                                 : unfiltered);
     return AddRelation(input_op, parent, *combined_stats);
   }
 
@@ -559,20 +577,22 @@ bool RelationManager::ExtractRelations(
       auto child_optimizer = optimizer.CreateChildOptimizer();
       OptimizeChild(child_optimizer, *op, 0, child_stats);
       auto& aggr = downCast<LogicalAggregate>(*op);
-      auto operator_stats =
-        RelationStatisticsHelper::ExtractAggregationStats(aggr, child_stats);
+      const bool counts_duplicates =
+        optimizer.counts_duplicates || &input_op != op.get();
+      auto operator_stats = RelationStatisticsHelper::ExtractAggregationStats(
+        aggr, child_stats, counts_duplicates);
       if (!operator_stats) {
         stats_complete = false;
         return false;
       }
       // the extracted cardinality should be set for aggregate
       aggr.SetEstimatedCardinality(operator_stats->cardinality);
-      if (!datasource_filters.empty()) {
+      if (!datasource_filters.empty() && !aggr.removes_duplicates) {
         operator_stats->cardinality = LossyNumericCast<idx_t>(
           static_cast<double>(operator_stats->cardinality) *
           RelationStatisticsHelper::DEFAULT_SELECTIVITY);
       }
-      ModifyStatsIfLimit(limit_op.get(), child_stats);
+      ModifyStatsIfLimit(limit_op.get(), *operator_stats);
       return AddRelation(input_op, parent, *operator_stats);
     }
     case LogicalOperatorType::LOGICAL_WINDOW: {
@@ -594,7 +614,7 @@ bool RelationManager::ExtractRelations(
           static_cast<double>(operator_stats->cardinality) *
           RelationStatisticsHelper::DEFAULT_SELECTIVITY);
       }
-      ModifyStatsIfLimit(limit_op.get(), child_stats);
+      ModifyStatsIfLimit(limit_op.get(), *operator_stats);
       return AddRelation(input_op, parent, *operator_stats);
     }
     case LogicalOperatorType::LOGICAL_SECURE_VIEW: {
@@ -732,6 +752,8 @@ bool RelationManager::ExtractRelations(
       RelationStats child_stats;
       // optimize the child and copy the stats
       auto child_optimizer = optimizer.CreateChildOptimizer();
+      child_optimizer.counts_duplicates =
+        &input_op != op.get() && RemovesDuplicates(*op->children[0]);
       OptimizeChild(child_optimizer, *op, 0, child_stats);
       auto& proj = downCast<LogicalProjection>(*op);
       // Projection can create columns so we need to add them here
@@ -853,89 +875,6 @@ bool RelationManager::ExtractRelations(
       }
       return true;
     }
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-      auto& delim_join = downCast<LogicalComparisonJoin>(*op);
-
-      // optimize LHS (duplicate-eliminated) child
-      RelationStats lhs_stats;
-      auto lhs_optimizer = optimizer.CreateChildOptimizer();
-      OptimizeChild(lhs_optimizer, *op, 0, lhs_stats);
-
-      // create dummy aggregation for the duplicate elimination
-      auto dummy_aggr = std::make_unique<LogicalAggregate>(
-        TableIndex(DConstants::INVALID_INDEX - 1), TableIndex(),
-        std::vector<std::unique_ptr<Expression>>());
-      dummy_aggr->grouping_sets.emplace_back();
-      for (auto& delim_col : delim_join.duplicate_eliminated_columns) {
-        dummy_aggr->grouping_sets.back().insert(
-          ProjectionIndex(dummy_aggr->groups.size()));
-        dummy_aggr->groups.push_back(delim_col->Copy());
-      }
-      auto lhs_delim_stats = RelationStatisticsHelper::ExtractAggregationStats(
-        *dummy_aggr, lhs_stats);
-      if (!lhs_delim_stats) {
-        stats_complete = false;
-        return false;
-      }
-
-      // optimize the other child, which will now have access to the stats
-      RelationStats rhs_stats;
-      auto rhs_optimizer = optimizer.CreateChildOptimizer();
-      rhs_optimizer.AddDelimScanStats(*lhs_delim_stats);
-      OptimizeChild(rhs_optimizer, *op, 1, rhs_stats);
-
-      RelationStats dj_stats;
-      switch (delim_join.join_type) {
-        case JoinType::LEFT:
-        case JoinType::INNER:
-        case JoinType::OUTER:
-        case JoinType::SINGLE:
-        case JoinType::MARK:
-        case JoinType::SEMI:
-        case JoinType::ANTI:
-          dj_stats = lhs_stats;
-          break;
-        case JoinType::RIGHT:
-        case JoinType::RIGHT_SEMI:
-        case JoinType::RIGHT_ANTI:
-          dj_stats = rhs_stats;
-          break;
-        default:
-          throw NotImplementedException("Unsupported join type");
-      }
-
-      if (delim_join.join_type == JoinType::SEMI ||
-          delim_join.join_type == JoinType::ANTI ||
-          delim_join.join_type == JoinType::RIGHT_SEMI ||
-          delim_join.join_type == JoinType::RIGHT_ANTI) {
-        dj_stats.cardinality = std::max<idx_t>(
-          LossyNumericCast<idx_t>(
-            static_cast<double>(dj_stats.cardinality) /
-            CardinalityEstimator::DEFAULT_SEMI_ANTI_SELECTIVITY),
-          1);
-      }
-
-      if (!AddRelation(input_op, parent, dj_stats)) {
-        return false;
-      }
-
-      return false;
-    }
-    case LogicalOperatorType::LOGICAL_DELIM_GET: {
-      // Used to not be possible to reorder these. We added reordering (without
-      // stats) before, but ran into terrible join orders (see internal issue
-      // #596), so we removed it again We now have proper statistics for
-      // DelimGets, and get an even better query plan for #596
-      auto delim_scan_stats = optimizer.GetDelimScanStats();
-      auto rebound_stats =
-        RelationStatisticsHelper::RebindOutputStats(delim_scan_stats, *op);
-      if (!rebound_stats) {
-        stats_complete = false;
-        return false;
-      }
-      op->SetEstimatedCardinality(delim_scan_stats.cardinality);
-      return AddRelation(input_op, parent, *rebound_stats);
-    }
     default:
       return false;
   }
@@ -975,6 +914,26 @@ void RelationManager::GetColumnBindingsFromOperator(
   }
 }
 
+void RelationManager::BindToJoinInputs(FilterInfo& condition,
+                                       LogicalComparisonJoin& join,
+                                       JoinRelationSetManager& set_manager) {
+  column_binding_set_t left_bindings;
+  column_binding_set_t right_bindings;
+  GetColumnBindingsFromOperator(*join.children[0], left_bindings);
+  GetColumnBindingsFromOperator(*join.children[1], right_bindings);
+  auto left = GetJoinRelations(left_bindings, set_manager);
+  auto right = GetJoinRelations(right_bindings, set_manager);
+  if (!JoinRelationSet::Intersects(condition.set, *left) ||
+      !JoinRelationSet::Intersects(condition.set, *right)) {
+    return;
+  }
+  condition.set = set_manager.Union(*left, *right);
+  if (!condition.from_residual_predicate) {
+    condition.SetLeftSet(left);
+    condition.SetRightSet(right);
+  }
+}
+
 static bool BindingsAreSubset(const column_binding_set_t& bindings,
                               const column_binding_set_t& super) {
   if (bindings.empty()) {
@@ -1002,7 +961,7 @@ optional_ptr<JoinRelationSet> RelationManager::GetJoinRelations(
 
 bool RelationManager::ExtractBindings(
   const Expression& expression,
-  irs::containers::NodeHashSet<RelationIndex>& bindings) {
+  irs::containers::FlatHashSet<RelationIndex>& bindings) {
   if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     auto& colref = downCast<BoundColumnRefExpression>(expression);
     D_ASSERT(colref.Depth() == 0);
@@ -1268,13 +1227,16 @@ JoinOrderExtraction RelationManager::ExtractEdges(
             }
 
             if (is_new_filter(*expr)) {
-              irs::containers::NodeHashSet<RelationIndex> bindings;
+              irs::containers::FlatHashSet<RelationIndex> bindings;
               ExtractBindings(*expr, bindings);
               auto& set = set_manager.GetJoinRelation(bindings);
               auto filter_info = std::make_unique<FilterInfo>(
                 std::move(expr), set, filters_and_bindings.size(),
                 join.join_type);
               filter_info->from_residual_predicate = is_residual;
+              if (filter_info->filter->IsVolatile()) {
+                BindToJoinInputs(*filter_info, join, set_manager);
+              }
               filters_and_bindings.push_back(std::move(filter_info));
               operator_predicates[f_op].push_back(filters_and_bindings.size() -
                                                   1);
@@ -1288,7 +1250,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
       // handle filters from logical filters
       for (auto& expression : f_op.expressions) {
         if (is_new_filter(*expression)) {
-          irs::containers::NodeHashSet<RelationIndex> bindings;
+          irs::containers::FlatHashSet<RelationIndex> bindings;
           ExtractBindings(*expression, bindings);
           if (bindings.empty()) {
             // the filter is on a column that is not in our relational map.
@@ -1366,7 +1328,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     if (conditions_entry != operator_conditions.end()) {
       conditions = std::move(conditions_entry->second);
     }
-    irs::containers::NodeHashSet<RelationIndex> syntactic_relations;
+    irs::containers::FlatHashSet<RelationIndex> syntactic_relations;
     for (auto& condition : conditions) {
       if (condition.IsComparison()) {
         ExtractBindings(condition.GetLHS(), syntactic_relations);
@@ -1386,6 +1348,11 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     descriptor->left_operators = left.operators;
     descriptor->right_operators = right.operators;
     descriptor->costing_predicate_indices = std::move(predicate_indices);
+    if (current.type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
+      auto& join = downCast<LogicalComparisonJoin>(current);
+      descriptor->selects_outer_rows = join.selects_outer_rows;
+      descriptor->looks_up_outer_rows = join.looks_up_outer_rows;
+    }
     for (auto predicate_index : descriptor->costing_predicate_indices) {
       filters_and_bindings[predicate_index]->source_operator_index =
         optional_idx(descriptor->index);

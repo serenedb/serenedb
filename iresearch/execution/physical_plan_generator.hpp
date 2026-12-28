@@ -11,18 +11,21 @@
 
 #pragma once
 
+#include <ranges>
 #include <span>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/execution/operator/set/physical_cte.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_tokens.hpp"
 #include "iresearch/storage/buffer/session_memory.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -71,6 +74,11 @@ class PhysicalPlan {
     return *root;
   }
   void SetRoot(PhysicalOperator& op) { root = op; }
+  void ClearStates() {
+    for (auto& op : std::views::reverse(ops)) {
+      op.get().ClearStates();
+    }
+  }
   //! Get a reference to the arena.
   ArenaAllocator& ArenaRef() { return arena; }
 
@@ -93,34 +101,33 @@ class PhysicalPlanGenerator {
 
   //! Recursive CTEs require at least one ChunkScan, referencing the
   //! working_table. This data structure is used to establish it.
-  irs::containers::NodeHashMap<TableIndex,
+  irs::containers::FlatHashMap<TableIndex,
                                std::shared_ptr<ColumnDataCollection>>
     recursive_cte_tables;
   //! Materialized CTEs that are executed through a streaming exchange
-  irs::containers::NodeHashMap<TableIndex,
+  irs::containers::FlatHashMap<TableIndex,
                                std::shared_ptr<PipelineBroadcastExchange>>
     materialized_cte_exchanges;
   //! Used to reference the recurring tables
-  irs::containers::NodeHashMap<TableIndex,
+  irs::containers::FlatHashMap<TableIndex,
                                std::shared_ptr<ColumnDataCollection>>
     recurring_cte_tables;
   //! Physical planning information for recursive CTE state references.
   irs::containers::NodeHashMap<TableIndex, RecursiveCTEPlanningInfo>
     recursive_cte_planning;
   //! Materialized CTE ids must be collected.
-  irs::containers::NodeHashMap<
+  irs::containers::FlatHashMap<
     TableIndex, std::vector<std::reference_wrapper<const PhysicalOperator>>>
     materialized_ctes;
-  irs::containers::NodeHashMap<TableIndex, OrderPreservationType>
+  irs::containers::FlatHashMap<TableIndex, OrderPreservationType>
     materialized_cte_orders;
+  std::vector<std::reference_wrapper<PhysicalCTE>> insertion_ordered_ctes;
   struct MaterializedCTEShape {
     bool definition_has_side_effects;
     bool contains_recursive_cte;
   };
-  irs::containers::NodeHashMap<TableIndex, MaterializedCTEShape>
+  irs::containers::FlatHashMap<TableIndex, MaterializedCTEShape>
     materialized_cte_shapes;
-  //! The index for duplicate eliminated joins.
-  idx_t delim_index = 0;
   //! Tracks whether we are planning the recursive member of a recursive CTE.
   idx_t planning_recursive_cte_depth = 0;
 
@@ -165,8 +172,6 @@ class PhysicalPlanGenerator {
   PhysicalOperator& CreatePlan(LogicalComparisonJoin& op);
   PhysicalOperator& CreatePlan(LogicalCrossProduct& op);
   PhysicalOperator& CreatePlan(LogicalDelete& op);
-  PhysicalOperator& CreatePlan(LogicalDelimGet& op);
-  PhysicalOperator& CreatePlan(LogicalDistinct& op);
   PhysicalOperator& CreatePlan(LogicalDummyScan& expr);
   PhysicalOperator& CreatePlan(LogicalEmptyResult& op);
   PhysicalOperator& CreatePlan(LogicalExpressionGet& op);
@@ -217,7 +222,6 @@ class PhysicalPlanGenerator {
   PhysicalOperator& RestorePrunedJoinProjection(LogicalJoin& op,
                                                 PhysicalOperator& join,
                                                 PrunedJoinProjection info);
-  PhysicalOperator& PlanDelimJoin(LogicalComparisonJoin& op);
   PhysicalOperator& ExtractAggregateExpressions(
     PhysicalOperator& child, std::span<std::unique_ptr<Expression>> expressions,
     std::span<std::unique_ptr<Expression>> groups,
@@ -233,6 +237,7 @@ class PhysicalPlanGenerator {
   PhysicalOperator& CreatePlanInternal(LogicalOperator& op);
   PhysicalOperator& ResolveAndPlan(std::unique_ptr<LogicalOperator> logical);
   std::unique_ptr<PhysicalPlan> PlanInternal(LogicalOperator& logical);
+  void DropUnusedCTEOrders();
   bool PreserveInsertionOrder(PhysicalOperator& plan);
   bool UseBatchIndex(PhysicalOperator& plan);
   optional_ptr<PhysicalOperator> TryConsumeTopN(

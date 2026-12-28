@@ -1,0 +1,7 @@
+# An empty string adds nothing to a concatenation but its collation.
+
+query
+SELECT ('' COLLATE nocase || a || b) = 'XY' AS three, ('' COLLATE nocase || a) = 'X' AS two, (a || '' || b) = 'XY' AS plain FROM (VALUES ('x', 'y')) t(a, b);
+----
+three	two	plain
+t	t	f

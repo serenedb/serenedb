@@ -1,0 +1,98 @@
+# A volatile function in a join condition of a LATERAL subquery runs for each row of the outer query.
+
+statement ok
+CREATE SEQUENCE vjc_seq;
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (1), (1)) o(k),
+  LATERAL (SELECT r.ts FROM (SELECT o.k + 2 AS x) v JOIN (VALUES (2)) r(ts) ON v.x >= r.ts + nextval('vjc_seq')) q;
+----
+n
+1
+
+
+query
+SELECT currval('vjc_seq') AS calls;
+----
+calls
+3
+
+
+# The same with other tables around it, whose joins can still change places.
+
+statement ok
+CREATE TABLE vjc_a(id INT, x INT);
+
+
+statement ok
+CREATE TABLE vjc_b(id INT, y INT);
+
+
+statement ok
+CREATE TABLE vjc_c(id INT, z INT);
+
+
+statement ok
+INSERT INTO vjc_a SELECT i, i % 10 FROM generate_series(1, 1000) AS r(i);
+
+
+statement ok
+INSERT INTO vjc_b SELECT i, i % 7 FROM generate_series(1, 100) AS r(i);
+
+
+statement ok
+INSERT INTO vjc_c SELECT i, i % 3 FROM generate_series(1, 10) AS r(i);
+
+
+query
+SELECT count(*) AS n FROM vjc_a a JOIN vjc_b b ON b.id = a.id AND a.x + random() >= b.y JOIN vjc_c c ON c.id = b.id;
+----
+n
+9
+
+
+query
+SELECT count(*) AS n FROM vjc_a a JOIN vjc_b b ON b.id = a.id JOIN vjc_c c ON c.id = b.id AND a.x = c.id - (random() * 0)::INT;
+----
+n
+9
+
+
+query
+SELECT count(*) AS n FROM vjc_a a JOIN vjc_b b ON b.id = a.id JOIN vjc_c c ON c.id = b.id AND (a.x + c.z) * (1 + random() * 0) = b.y + c.z;
+----
+n
+6
+
+
+query
+SELECT count(*) AS n FROM vjc_a a JOIN (vjc_b b JOIN vjc_c c ON c.id = b.id) ON a.id = c.id AND a.x - b.y + random() * 0 = 0;
+----
+n
+6
+
+
+query
+SELECT count(*) AS n FROM vjc_a a LEFT JOIN vjc_b b ON b.id = a.id AND a.x + random() * 0 = b.y LEFT JOIN vjc_c c ON c.id = b.id;
+----
+n
+1000
+
+
+query
+SELECT o.k, count(*) AS n FROM (VALUES (1), (2), (2)) o(k),
+  LATERAL (SELECT 1 FROM vjc_b b JOIN vjc_c c ON c.id = b.id AND b.y + random() * 0 >= c.z JOIN vjc_a a ON a.id = c.id AND a.x > o.k) q
+GROUP BY o.k ORDER BY o.k;
+----
+k	n
+1	6
+2	10
+
+
+statement ok
+DROP TABLE vjc_a, vjc_b, vjc_c;
+
+
+statement ok
+DROP SEQUENCE vjc_seq;

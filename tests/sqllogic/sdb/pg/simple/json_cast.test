@@ -77,3 +77,14 @@ j
 
 statement error invalid input syntax for type json
 SELECT jsonin('{"a": }');
+
+# A number of a type of the user stays a number, a number of an object becomes
+# its text.
+statement ok
+CREATE TYPE jc_amount AS int;
+
+query
+SELECT to_json(5::jc_amount) AS amount, 5::jc_amount::json AS cast_amount, to_json(1259::oid) AS oid, to_json('pg_class'::regclass) AS name;
+----
+amount	cast_amount	oid	name
+5	5	"1259"	"pg_class"

@@ -405,10 +405,10 @@ IcebergOutcome CommitTables(
       call,
       {
         .method = irs::http::Method::Post,
+        .delegates = true,
         .path = together ? "/transactions/commit"
                          : rest.PathOf(changes.front()->Path(), "tables"),
         .body = body,
-        .delegates = true,
       },
       &conflict);
     if (outcome != IcebergOutcome::Conflict) {

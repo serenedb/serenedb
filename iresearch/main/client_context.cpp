@@ -146,7 +146,7 @@ const sdb::catalog::RoleAccess& ClientContext::Role(
 }
 
 void ClientContext::OnSettingChange(std::string_view name, SetScope scope,
-                                    const Value& previous) {
+                                    OwnSetting previous) {
   _session->SettingChanged();
 }
 
@@ -265,6 +265,22 @@ std::shared_ptr<PreparedStatementEntry> ClientContext::AddUnplanned(
     ThrowPreparedExists(name);
   }
   return entry;
+}
+
+std::shared_ptr<const PreparedStatementData> ClientContext::BindStatement(
+  std::unique_ptr<SQLStatement> statement) {
+  auto bound = std::make_shared<PreparedStatementData>(statement->type);
+  RunFunctionInTransaction([&] {
+    Planner planner{*this};
+    planner.CreatePlan(std::move(statement));
+    if (planner.plan) {
+      OnShownPlan(*planner.binder, *planner.plan, *bound);
+    }
+    bound->names = std::move(planner.names);
+    bound->types = std::move(planner.types);
+    bound->properties = planner.properties;
+  });
+  return bound;
 }
 
 std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
@@ -544,7 +560,7 @@ SettingLookupResult ClientContext::TryGetCurrentSetting(std::string_view name,
   if (custom == config.custom_settings.end()) {
     return {};
   }
-  result = custom->second;
+  result = custom->second.value;
   return {SettingScope::LOCAL};
 }
 

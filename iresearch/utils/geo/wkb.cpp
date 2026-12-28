@@ -30,8 +30,10 @@
 #include <s2/s2polygon.h>
 #include <s2/s2polyline.h>
 
-#include <cstring>
+#include <algorithm>
+#include <limits>
 #include <memory>
+#include <numbers>
 #include <utility>
 
 #include "iresearch/utils/containers/reserve.hpp"
@@ -129,6 +131,14 @@ class WkbCursor {
     return true;
   }
 
+  bool Skip(size_t size) noexcept {
+    if (Remaining() < size) {
+      return false;
+    }
+    _ptr += size;
+    return true;
+  }
+
   bool Empty() const noexcept { return _ptr >= _end; }
 
   size_t Remaining() const noexcept { return static_cast<size_t>(_end - _ptr); }
@@ -172,7 +182,8 @@ class WkbReader {
   // WKB coordinate order is (lng, lat).
   bool ReadLatLng(S2LatLng& out) noexcept {
     double lng, lat;
-    if (!ReadDouble(lng) || !ReadDouble(lat)) {
+    if (!ReadDouble(lng) || !ReadDouble(lat) ||
+        !_cursor->Skip(_point_size - kWkbPointSize)) {
       return false;
     }
     out = S2LatLng::FromDegrees(lat, lng).Normalized();
@@ -181,8 +192,13 @@ class WkbReader {
 
   WkbCursor& cursor() noexcept { return *_cursor; }
 
+  size_t PointSize() const noexcept { return _point_size; }
+
+  void SetPointSize(size_t size) noexcept { _point_size = size; }
+
  private:
   WkbCursor* _cursor;
+  size_t _point_size = kWkbPointSize;
 };
 
 // Reads the byte-order byte from the cursor (1 = LE, 0 = BE per OGC),
@@ -209,24 +225,24 @@ void WithGeometryReader(WkbCursor& cursor, Func&& func) {
 // Read the type word + optional SRID and return the bare geometry type.
 // The byte-order byte is consumed by WithGeometryReader before this is
 // called -- the templated reader's Byteswap value already reflects it.
-// Rejects Z/M dimensions and non-CRS84 SRIDs.
+// Rejects non-CRS84 SRIDs.
 template<typename R>
 void ReadHeader(R& r, WkbType& type) {
   uint32_t raw_type;
   if (!r.ReadU32(raw_type)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated type word"));
   }
-  if ((raw_type & (kEwkbZFlag | kEwkbMFlag)) != 0) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: Z/M dimensions not supported (CRS84 is 2D)"));
-  }
   const bool has_srid = (raw_type & kEwkbSridFlag) != 0;
-  const uint32_t bare = raw_type & 0x000000FF;  // ISO WKB PointZ=1001 also
-                                                // lands here after masking,
-                                                // but Z/M check above rejects.
+  const uint32_t code = raw_type & 0x0000FFFF;
+  const uint32_t bare = code % 1000;
+  const uint32_t dimensions = code / 1000;
   if (bare < std::to_underlying(WkbType::Min) ||
-      bare > std::to_underlying(WkbType::Max)) {
+      bare > std::to_underlying(WkbType::Max) || dimensions > 3) {
     THROW_SQL_ERROR(ERR_MSG("WKB: unsupported geometry type"));
   }
+  const bool has_z = (dimensions & 1) != 0 || (raw_type & kEwkbZFlag) != 0;
+  const bool has_m = (dimensions & 2) != 0 || (raw_type & kEwkbMFlag) != 0;
+  r.SetPointSize(kWkbPointSize + (has_z + has_m) * sizeof(double));
   if (has_srid) {
     uint32_t srid;
     if (!r.ReadU32(srid)) {
@@ -250,7 +266,7 @@ void ReadPoint(R& r, S2LatLng& out) {
 template<typename R>
 void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
   uint32_t count;
-  if (!r.ReadCount(count, kWkbPointSize)) {
+  if (!r.ReadCount(count, r.PointSize())) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex count"));
   }
   cache.clear();
@@ -260,31 +276,30 @@ void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
     if (!r.ReadLatLng(ll)) {
       THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex ", i));
     }
-    cache.push_back(ll);
+    if (cache.empty() || cache.back() != ll) {
+      cache.push_back(ll);
+    }
+  }
+  if (count > 1 && cache.size() == 1) {
+    THROW_SQL_ERROR(ERR_MSG("WKB: LineString has identical vertices only"));
   }
 }
 
 // Polygon = ring count + (ring = vertex count + vertices). First ring is
 // outer; remaining rings are holes. S2Loop expects open rings (no duplicate
 // closing vertex) -- WKB always includes it, so we drop the last vertex.
-//
-// Orientation strategy mirrors iresearch/utils/geo/geo_json.cpp ParseLoopImpl
-// so WKB and GeoJSON ingest produce the same S2Polygon for equivalent
-// coordinates: the outer loop is left as-given (so polygons whose intended
-// interior covers more than half the earth survive), and subsequent loops are
-// inverted only when they aren't already contained in the outer.
 template<typename R>
 void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
   uint32_t ring_count;
   if (!r.ReadCount(ring_count,
-                   sizeof(uint32_t) + kMinRingVertices * kWkbPointSize)) {
+                   sizeof(uint32_t) + kMinRingVertices * r.PointSize())) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated Polygon ring count"));
   }
   irs::containers::ReserveMore(out, ring_count);
   S2Loop* first = nullptr;
   for (uint32_t i = 0; i < ring_count; ++i) {
     uint32_t vcount;
-    if (!r.ReadCount(vcount, kWkbPointSize) ||
+    if (!r.ReadCount(vcount, r.PointSize()) ||
         !std::in_range<int32_t>(vcount)) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: truncated Polygon ring-", i, " vertex count"));
@@ -294,28 +309,38 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
         ERR_MSG("WKB: Polygon ring must have >= 4 vertices (closed); ring ", i,
                 " has ", vcount));
     }
-    const auto count = static_cast<int32_t>(vcount - 1);
-    auto pts = s2internal::MakeS2PointArrayForOverwrite(count);
+    auto pts =
+      s2internal::MakeS2PointArrayForOverwrite(static_cast<int32_t>(vcount));
+    int32_t count = 0;
+    double west = std::numeric_limits<double>::infinity();
+    double east = -west;
     S2LatLng ll;
     for (uint32_t v = 0; v < vcount; ++v) {
       if (!r.ReadLatLng(ll)) {
         THROW_SQL_ERROR(
           ERR_MSG("WKB: truncated Polygon ring-", i, " vertex ", v));
       }
-      // Skip the last vertex: WKB closes the ring, S2Loop must be open.
-      if (v + 1 < vcount) {
-        pts[v] = ll.ToPoint();
+      west = std::min(west, ll.lng().radians());
+      east = std::max(east, ll.lng().radians());
+      if (const auto point = ll.ToPoint();
+          count == 0 || pts[count - 1] != point) {
+        pts[count++] = point;
       }
     }
     auto loop =
-      std::make_unique<S2Loop>(count, std::move(pts), S2Debug::DISABLE);
-    if (r.cursor().NeedsValidation() && !loop->IsValid()) {
+      std::make_unique<S2Loop>(count - 1, std::move(pts), S2Debug::DISABLE);
+    if (r.cursor().NeedsValidation() &&
+        (loop->is_empty_or_full() || !loop->IsValid())) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: Polygon ring-", i, " is not a valid ", "S2 loop"));
     }
     auto* current = loop.get();
     out.push_back(std::move(loop));
     if (!first) {
+      const bool less_than_half_the_globe = east - west < std::numbers::pi;
+      if (less_than_half_the_globe) {
+        current->Normalize();
+      }
       first = current;
       continue;
     }

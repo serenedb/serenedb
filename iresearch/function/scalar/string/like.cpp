@@ -36,7 +36,7 @@ namespace {
 IRS_NO_INLINE bool GlobMultiByteCharacter(const char* data, idx_t size,
                                           idx_t& pos, uint32_t& character) {
   const auto* bytes = reinterpret_cast<const irs::byte_type*>(data);
-  auto end = pos;
+  size_t end = pos;
   while (end > 0 && pos - end < 3 &&
          irs::utf8_utils::IsContinuation(data[end])) {
     end--;
@@ -47,7 +47,9 @@ IRS_NO_INLINE bool GlobMultiByteCharacter(const char* data, idx_t size,
       return false;
     }
   }
-  character = irs::utf8_utils::DecodeReplacing(bytes, size, pos);
+  end = pos;
+  character = irs::utf8_utils::DecodeReplacing(bytes, size, end);
+  pos = end;
   return true;
 }
 

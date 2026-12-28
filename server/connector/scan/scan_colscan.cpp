@@ -34,6 +34,11 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   if (l.full_scanners.size() < reader.size()) {
     l.full_scanners.resize(reader.size());
   }
+  const auto read_share = l.scanner ? l.scanner->ReadShare() : 0;
+  if (l.scanner && l.scanner_seg != l.unit.seg && !g.Ordered()) {
+    l.full_scanners[l.scanner_seg].reset();
+  }
+  l.scanner_seg = l.unit.seg;
   auto& slot = l.full_scanners[l.unit.seg];
   if (!slot || l.doc_cursor < slot->ScannedEnd()) {
     const auto& segment = reader[l.unit.seg];
@@ -41,8 +46,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     BuildMultiColumnChecks(g, segment, multi);
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
-      l.filter_states, g.Bind().share_payloads,
-      l.scanner ? l.scanner->ReadShare() : 0);
+      l.filter_states, g.Bind().share_payloads, read_share);
   }
   l.scanner = slot.get();
 }
@@ -158,11 +162,10 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
       break;
     }
     const auto& sub = g.reader[l.unit.seg];
-    const auto rows = g.RowsOf(l.unit);
-    l.doc_cursor = rows.begin;
-    l.doc_end = rows.end;
-    l.counted_end = 0;
-    l.counted_rows = g.segments[l.unit.seg].first_row;
+    l.doc_cursor = l.unit.rows.begin;
+    l.doc_end = l.unit.rows.end;
+    l.counted_end = g.units.FirstRow(l.claimed_run);
+    l.counted_rows = g.units.RowsBefore(l.claimed_run);
     l.has_mask = static_cast<bool>(sub.Deleted());
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);

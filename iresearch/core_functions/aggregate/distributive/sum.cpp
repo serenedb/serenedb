@@ -15,7 +15,6 @@
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/core_functions/aggregate/sum_helpers.hpp"
-#include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
@@ -24,6 +23,9 @@ namespace duckdb {
 namespace {
 
 struct SumSetOperation {
+  using RepeatedState = RepeatedSumState;
+  static constexpr bool COUNTS_VALUES = false;
+
   template<typename STATE>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     if (!source.is_set) {
@@ -38,7 +40,7 @@ struct SumSetOperation {
   }
   template<typename STATE>
   static void AddValues(STATE& state, idx_t count) {
-    state.is_set = true;
+    state.is_set |= count != 0;
   }
 };
 
@@ -53,217 +55,23 @@ struct KahanSumSetOperation {
   }
 };
 
-template<typename BASE>
-struct ClusteredSumStateCopy : public BASE, public ClusteredStateCopy {
-  template<typename STATE>
-  static void FlushClusteredLocal(STATE& state, STATE& local, bool saw_value) {
-    if (saw_value) {
-      local.is_set = true;
-    }
-    state = local;
-  }
-};
-
-template<typename ADD_OP>
-struct ClusteredAddOp {
-  template<typename STATE, typename INPUT_TYPE>
-  static void Execute(STATE& local, const INPUT_TYPE& input) {
-    ADD_OP::template AddNumber<STATE, INPUT_TYPE>(local, input);
-  }
-
-  template<typename STATE, typename INPUT_TYPE>
-  static void Execute(STATE& local, const INPUT_TYPE& input, idx_t count) {
-    ADD_OP::template AddConstant<STATE, INPUT_TYPE>(local, input, count);
-  }
-
-  template<typename STATE, typename INPUT_TYPE>
-  static void ExecuteRun(STATE& local, const INPUT_TYPE* input, idx_t count) {
-    if constexpr (std::is_same<ADD_OP, RegularAdd>::value &&
-                  std::is_integral<INPUT_TYPE>::value &&
-                  sizeof(INPUT_TYPE) <= sizeof(int16_t)) {
-      constexpr idx_t BLOCK = 32768;
-      for (idx_t start = 0; start < count; start += BLOCK) {
-        const auto end = std::min<idx_t>(count, start + BLOCK);
-        int32_t partial = 0;
-        for (idx_t i = start; i < end; i++) {
-          partial += input[i];
-        }
-        ADD_OP::template AddNumber<STATE, int32_t>(local, partial);
-      }
-    } else if constexpr (std::is_same<ADD_OP, AddToHugeint>::value &&
-                         std::is_integral<INPUT_TYPE>::value) {
-      HugeintHalves halves;
-      for (idx_t i = 0; i < count; i++) {
-        halves.Add(static_cast<int64_t>(input[i]));
-      }
-      local.value = Hugeint::Add(local.value, halves.Total());
-    } else {
-      for (idx_t i = 0; i < count; i++) {
-        ADD_OP::template AddNumber<STATE, INPUT_TYPE>(local, input[i]);
-      }
-    }
-  }
-};
-
-template<typename BASE, typename LOCAL_OP>
-struct ClusteredSumOperation : public ClusteredSumStateCopy<BASE> {
-  static constexpr bool ClusteredI64HugeintSum =
-    std::is_same<LOCAL_OP, ClusteredAddOp<AddToHugeint>>::value;
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    LOCAL_OP::template Execute<STATE>(local, input);
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    LOCAL_OP::template Execute<STATE>(local, input, count);
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocalRun(STATE& local, const INPUT_TYPE* input,
-                                      idx_t count) {
-    LOCAL_OP::template ExecuteRun<STATE>(local, input, count);
-  }
-
+template<typename ADDOP>
+struct SumOperation : public ClusteredSumOperation<SumSetOperation, ADDOP> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
     if (!state.is_set) {
       finalize_data.ReturnNull();
-    } else {
+    } else if constexpr (std::is_same_v<decltype(state.value), T>) {
       target = state.value;
-    }
-  }
-
-  template<typename STATE_TYPE, typename INPUT_TYPE>
-  static void ExecuteFlatI64HugeintSum(const INPUT_TYPE* vals,
-                                       const ClusteredAggr& clustered,
-                                       const SelectionVector* isel,
-                                       const sel_t* cluster_iter) {
-    idx_t pos = 0;
-    for (auto& run : clustered.runs()) {
-      auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
-      const auto* run_sel = run.sel;
-      const idx_t run_count = run.count;
-      if (run_count == 0) {
-        continue;
-      }
-      state.is_set = true;
-      HugeintHalves halves;
-      auto add_row = [&](idx_t idx) {
-        halves.Add(static_cast<int64_t>(vals[idx]));
-      };
-      if (cluster_iter) {
-        for (idx_t k = 0; k < run_count; k++) {
-          add_row(cluster_iter[pos + k]);
-        }
-      } else if (isel && run_sel) {
-        for (idx_t k = 0; k < run_count; k++) {
-          add_row(isel->get_index(run_sel[k]));
-        }
-      } else if (isel) {
-        for (idx_t k = 0; k < run_count; k++) {
-          add_row(isel->get_index(k));
-        }
-      } else if (run_sel) {
-        for (idx_t k = 0; k < run_count; k++) {
-          add_row(run_sel[k]);
-        }
-      } else {
-        for (idx_t k = 0; k < run_count; k++) {
-          add_row(k);
-        }
-      }
-      pos += run_count;
-      state.value = Hugeint::Add(state.value, halves.Total());
-    }
-  }
-
-  template<typename STATE_TYPE>
-  static void ExecuteDictI64HugeintSum(Vector& input,
-                                       const ClusteredAggr& clustered,
-                                       const int64_t* safe_vals) {
-    UnifiedVectorFormat idata;
-    input.ToUnifiedFormat(idata);
-    const auto* dict_sel = idata.sel->data();
-    auto& validity = idata.validity;
-    for (auto& run : clustered.runs()) {
-      auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
-      const auto* run_sel = run.sel;
-      const idx_t run_count = run.count;
-      int64_t local64 = 0;
-      if (run_sel) {
-        for (idx_t k = 0; k < run_count; k++) {
-          local64 += safe_vals[dict_sel[run_sel[k]]];
-        }
-      } else {
-        for (idx_t k = 0; k < run_count; k++) {
-          local64 += safe_vals[dict_sel[k]];
-        }
-      }
-      if (local64 != 0) {
-        state.is_set = true;
-        state.value = Hugeint::Add(state.value, local64);
-      } else if (!state.is_set) {  // rare: we added 0 -- were all values NULL?
-        if (!validity.CanHaveNull()) {
-          state.is_set = true;
-        } else {
-          for (idx_t k = 0; k < run_count; k++) {
-            const idx_t i = dict_sel[run_sel ? run_sel[k] : k];
-            if (validity.RowIsValidUnsafe(i)) {  // we added non-NULL
-              state.is_set = true;
-              break;
-            }
-          }
-        }
-      }
-    }
-  }
-};
-
-struct IntegerSumOperation
-  : public ClusteredSumOperation<BaseSumOperation<SumSetOperation, RegularAdd>,
-                                 ClusteredAddOp<RegularAdd>> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedSumState::Combine(source, target, input, count);
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    if (!state.is_set) {
-      finalize_data.ReturnNull();
     } else {
       target = Hugeint::Convert(state.value);
     }
   }
 };
 
-struct SumToHugeintOperation
-  : public ClusteredSumOperation<
-      BaseSumOperation<SumSetOperation, AddToHugeint>,
-      ClusteredAddOp<AddToHugeint>>,
-    public SmallHugeintInputs<SumSetOperation> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedSumState::Combine(source, target, input, count);
-  }
-};
-
-struct NumericSumOperation
-  : public ClusteredSumOperation<BaseSumOperation<SumSetOperation, RegularAdd>,
-                                 ClusteredAddOp<RegularAdd>> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedSumState::Combine(source, target, input, count);
-  }
-};
+struct SumToHugeintOperation : public SumOperation<AddToHugeint>,
+                               public SmallHugeintInputs<SumSetOperation> {};
 
 struct KahanSumOperation
   : public BaseSumOperation<KahanSumSetOperation, KahanAdd> {
@@ -275,26 +83,6 @@ struct KahanSumOperation
     } else {
       target = state.value;
     }
-  }
-};
-
-struct HugeintSumOperation
-  : public ClusteredSumOperation<BaseSumOperation<SumSetOperation, HugeintAdd>,
-                                 ClusteredAddOp<HugeintAdd>> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedSumState::Combine(source, target, input, count);
-  }
-};
-
-struct IntervalSumOperation
-  : public ClusteredSumOperation<BaseSumOperation<SumSetOperation, IntervalAdd>,
-                                 ClusteredAddOp<IntervalAdd>> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedSumState::Combine(source, target, input, count);
   }
 };
 
@@ -338,7 +126,7 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
     case PhysicalType::INT32: {
       auto function =
         AggregateFunction::UnaryAggregate<SumState<int64_t>, int32_t, hugeint_t,
-                                          IntegerSumOperation>(
+                                          SumOperation<RegularAdd>>(
           LogicalType::INTEGER, LogicalType::HUGEINT);
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetName("sum_no_overflow");
@@ -351,7 +139,7 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
     case PhysicalType::INT64: {
       auto function =
         AggregateFunction::UnaryAggregate<SumState<int64_t>, int64_t, hugeint_t,
-                                          IntegerSumOperation>(
+                                          SumOperation<RegularAdd>>(
           LogicalType::BIGINT, LogicalType::HUGEINT);
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetName("sum_no_overflow");
@@ -449,7 +237,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
     case PhysicalType::BOOL: {
       auto function =
         AggregateFunction::UnaryAggregate<SumState<int64_t>, bool, hugeint_t,
-                                          IntegerSumOperation>(
+                                          SumOperation<RegularAdd>>(
           LogicalType::BOOLEAN, LogicalType::HUGEINT);
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
@@ -459,7 +247,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
     case PhysicalType::INT16: {
       auto function =
         AggregateFunction::UnaryAggregate<SumState<int64_t>, int16_t, hugeint_t,
-                                          IntegerSumOperation>(
+                                          SumOperation<RegularAdd>>(
           LogicalType::SMALLINT, LogicalType::HUGEINT);
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
@@ -490,7 +278,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
     case PhysicalType::INT128: {
       auto function =
         AggregateFunction::UnaryAggregate<SumState<hugeint_t>, hugeint_t,
-                                          hugeint_t, HugeintSumOperation>(
+                                          hugeint_t, SumOperation<HugeintAdd>>(
           LogicalType::HUGEINT, LogicalType::HUGEINT);
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
@@ -584,8 +372,8 @@ AggregateFunctionSet SumFun::GetFunctions() {
   sum.AddFunction(GetSumAggregate(PhysicalType::INT128));
   auto sum_double =
     AggregateFunction::UnaryAggregate<SumState<double>, double, double,
-                                      NumericSumOperation>(LogicalType::DOUBLE,
-                                                           LogicalType::DOUBLE);
+                                      SumOperation<RegularAdd>>(
+      LogicalType::DOUBLE, LogicalType::DOUBLE);
   sum_double.GetSignature().GetParameter(0).SetName("arg");
   sum.AddFunction(sum_double);
   auto sum_bignum =
@@ -596,7 +384,7 @@ AggregateFunctionSet SumFun::GetFunctions() {
   sum.AddFunction(sum_bignum);
   auto sum_interval =
     AggregateFunction::UnaryAggregate<SumState<interval_t>, interval_t,
-                                      interval_t, IntervalSumOperation>(
+                                      interval_t, SumOperation<IntervalAdd>>(
       LogicalType::INTERVAL, LogicalType::INTERVAL);
   sum_interval.GetSignature().GetParameter(0).SetName("arg");
   sum_interval.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);

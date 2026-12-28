@@ -35,6 +35,7 @@ class AggregateRuns {
                      DataChunk& arguments, AggregateInputData& input,
                      data_ptr_t state);
 
+  void Clear() { runs = 0; }
   void Add(const idx_t row, const data_ptr_t state) {
     starts[runs] = UnsafeNumericCast<sel_t>(row);
     states[runs++] = state;

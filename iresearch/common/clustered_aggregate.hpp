@@ -84,6 +84,8 @@ struct ClusteredAggr {
 
   const ClusteredAggrState* state = nullptr;
 
+  bool HasRanges() const { return has_ranges; }
+
   //! Initialize a single run covering 0..count-1 for one aggregate state.
   void SetSingleRun(data_ptr_t state_ptr, idx_t count);
 
@@ -108,6 +110,7 @@ struct ClusteredAggr {
   bool TryClustered(const uint64_t* group_ids, sel_t count, sel_t* arena,
                     uint64_t* slots, GroupRun* runs);
 
+  bool has_ranges = false;
   idx_t n_group_runs = 0;
   GroupRun single_run;
   GroupRun* group_runs;

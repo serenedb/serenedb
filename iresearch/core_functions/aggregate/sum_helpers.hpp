@@ -11,15 +11,20 @@
 
 #pragma once
 
+#include <algorithm>
+#include <limits>
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/vector/unified_vector_format.hpp"
+#include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/function/aggregate_state_layout.hpp"
 
@@ -301,6 +306,141 @@ struct BaseSumOperation {
     ADDOP::template AddConstant<STATE, INPUT_TYPE>(state, input, count);
   }
   static bool IgnoreNull() { return true; }
+};
+
+template<typename STATEOP, typename ADDOP>
+struct ClusteredSumOperation : public BaseSumOperation<STATEOP, ADDOP>,
+                               public ClusteredStateCopy {
+  static constexpr bool ClusteredI64HugeintSum =
+    std::is_same_v<ADDOP, AddToHugeint>;
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& input, idx_t count) {
+    STATEOP::RepeatedState::Combine(source, target, input, count);
+  }
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
+    STATEOP::AddValues(local, 1);
+    ADDOP::template AddNumber<STATE, INPUT_TYPE>(local, input);
+  }
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
+                                   idx_t count) {
+    STATEOP::AddValues(local, count);
+    ADDOP::template AddConstant<STATE, INPUT_TYPE>(local, input, count);
+  }
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocalRun(STATE& local, const INPUT_TYPE* input,
+                                      idx_t count) {
+    STATEOP::AddValues(local, count);
+    if constexpr (std::is_same_v<ADDOP, RegularAdd> &&
+                  std::is_integral_v<INPUT_TYPE> &&
+                  sizeof(INPUT_TYPE) <= sizeof(int16_t)) {
+      constexpr idx_t BLOCK = 32768;
+      for (idx_t start = 0; start < count; start += BLOCK) {
+        const auto end = std::min<idx_t>(count, start + BLOCK);
+        int32_t partial = 0;
+        for (idx_t i = start; i < end; i++) {
+          partial += input[i];
+        }
+        ADDOP::template AddNumber<STATE, int32_t>(local, partial);
+      }
+    } else if constexpr (ClusteredI64HugeintSum &&
+                         std::is_integral_v<INPUT_TYPE>) {
+      HugeintHalves halves;
+      for (idx_t i = 0; i < count; i++) {
+        halves.Add(static_cast<int64_t>(input[i]));
+      }
+      local.value = Hugeint::Add(local.value, halves.Total());
+    } else {
+      for (idx_t i = 0; i < count; i++) {
+        ADDOP::template AddNumber<STATE, INPUT_TYPE>(local, input[i]);
+      }
+    }
+  }
+
+  template<typename STATE_TYPE, typename INPUT_TYPE>
+  static void ExecuteFlatI64HugeintSum(const INPUT_TYPE* vals,
+                                       const ClusteredAggr& clustered,
+                                       const SelectionVector* isel,
+                                       const sel_t* cluster_iter) {
+    idx_t pos = 0;
+    for (auto& run : clustered.runs()) {
+      auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
+      const auto* run_sel = run.sel;
+      const idx_t run_count = run.count;
+      if (run_count == 0) {
+        continue;
+      }
+      STATEOP::AddValues(state, run_count);
+      HugeintHalves halves;
+      auto add_row = [&](idx_t idx) {
+        halves.Add(static_cast<int64_t>(vals[idx]));
+      };
+      if (cluster_iter) {
+        for (idx_t k = 0; k < run_count; k++) {
+          add_row(cluster_iter[pos + k]);
+        }
+      } else if (isel && run_sel) {
+        for (idx_t k = 0; k < run_count; k++) {
+          add_row(isel->get_index(run_sel[k]));
+        }
+      } else if (isel) {
+        for (idx_t k = 0; k < run_count; k++) {
+          add_row(isel->get_index(k));
+        }
+      } else if (run_sel) {
+        for (idx_t k = 0; k < run_count; k++) {
+          add_row(run_sel[k]);
+        }
+      } else {
+        for (idx_t k = 0; k < run_count; k++) {
+          add_row(k);
+        }
+      }
+      pos += run_count;
+      state.value = Hugeint::Add(state.value, halves.Total());
+    }
+  }
+
+  template<typename STATE_TYPE>
+  static void ExecuteDictI64HugeintSum(Vector& input,
+                                       const ClusteredAggr& clustered,
+                                       const int64_t* safe_vals) {
+    UnifiedVectorFormat idata;
+    input.ToUnifiedFormat(idata);
+    const auto* dict_sel = idata.sel->data();
+    auto& validity = idata.validity;
+    for (auto& run : clustered.runs()) {
+      auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
+      const auto* run_sel = run.sel;
+      const idx_t run_count = run.count;
+      int64_t local64 = 0;
+      if (run_sel) {
+        for (idx_t k = 0; k < run_count; k++) {
+          local64 += safe_vals[dict_sel[run_sel[k]]];
+        }
+      } else {
+        for (idx_t k = 0; k < run_count; k++) {
+          local64 += safe_vals[dict_sel[k]];
+        }
+      }
+      idx_t values = run_count;
+      if (validity.CanHaveNull() && (STATEOP::COUNTS_VALUES || local64 == 0)) {
+        values = 0;
+        for (idx_t k = 0; k < run_count; k++) {
+          values +=
+            validity.RowIsValidUnsafe(dict_sel[run_sel ? run_sel[k] : k]);
+        }
+      }
+      STATEOP::AddValues(state, values);
+      state.value = Hugeint::Add(state.value, local64);
+    }
+  }
 };
 
 template<typename STATEOP>

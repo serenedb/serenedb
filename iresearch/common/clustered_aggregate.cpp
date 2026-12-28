@@ -124,6 +124,7 @@ static inline uint64_t slot_hash(uint64_t gid) {
 bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
                                  sel_t* arena, uint64_t* slots,
                                  GroupRun* runs) {
+  has_ranges = false;
   group_runs = runs;
 
   constexpr sel_t HALF_VEC = STANDARD_VECTOR_SIZE / 2;
@@ -307,6 +308,7 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
 
 void ClusteredAggr::SetSingleRun(data_ptr_t state_ptr, idx_t count) {
   D_ASSERT(group_runs == &single_run);
+  has_ranges = true;
   n_group_runs = 1;
   group_runs[0].state = state_ptr;
   group_runs[0].sel = nullptr;
@@ -414,6 +416,7 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
     group_runs[run] = {groups[run] + state_offset, rows.data() + starts[run],
                        run, idx_t(starts[run + 1] - starts[run])};
   }
+  clustered.has_ranges = true;
   clustered.group_runs = group_runs.get();
   clustered.n_group_runs = runs;
   clustered.state = this;

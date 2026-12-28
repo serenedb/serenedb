@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <type_traits>
 #include <utility>
@@ -472,16 +474,29 @@ class AggregateExecutor {
   }
 
   template<typename LOCAL_TYPE, typename INPUT_TYPE, typename OP>
-  static inline bool UpdateUnaryClusteredDispatch(
-    const INPUT_TYPE* __restrict vals, LOCAL_TYPE& local, idx_t count,
-    const ValidityMask& mask, const sel_t* sel = nullptr,
-    const SelectionVector* isel = nullptr) {
-    if (OP::IgnoreNull() && mask.CanHaveNull()) {
-      return UpdateUnaryClusteredOpt<true, LOCAL_TYPE, INPUT_TYPE, OP>(
-        vals, local, count, mask, sel, isel);
+  static bool UpdateUnaryClusteredRange(const INPUT_TYPE* __restrict vals,
+                                        LOCAL_TYPE& local, idx_t begin,
+                                        idx_t count, const ValidityMask& mask) {
+    if (!OP::IgnoreNull() || mask.CannotHaveNull()) {
+      return UpdateUnaryClusteredOpt<false, LOCAL_TYPE, INPUT_TYPE, OP>(
+        vals + begin, local, count, mask);
     }
-    return UpdateUnaryClusteredOpt<false, LOCAL_TYPE, INPUT_TYPE, OP>(
-      vals, local, count, mask, sel, isel);
+    std::array<INPUT_TYPE, 256> valid;
+    bool saw_value = false;
+    const auto end = begin + count;
+    for (idx_t block = begin; block < end; block += valid.size()) {
+      const auto block_end = std::min<idx_t>(end, block + valid.size());
+      idx_t valid_count = 0;
+      for (idx_t row = block; row < block_end; row++) {
+        valid[valid_count] = vals[row];
+        valid_count += mask.RowIsValidUnsafe(row);
+      }
+      if (valid_count != 0) {
+        saw_value |= UpdateUnaryClusteredOpt<false, LOCAL_TYPE, INPUT_TYPE, OP>(
+          valid.data(), local, valid_count, mask);
+      }
+    }
+    return saw_value;
   }
 
   template<typename LOCAL_TYPE, typename INPUT_TYPE, typename OP>
@@ -570,12 +585,6 @@ class AggregateExecutor {
     }
   }
 
-  static inline bool IsDenseSingleRun(const ClusteredAggr& clustered,
-                                      idx_t count) {
-    auto runs = clustered.runs();
-    return runs.size() == 1 && runs[0].count == count && runs[0].sel == nullptr;
-  }
-
   template<bool SIMPLE_DICT, typename STATE_TYPE, typename INPUT_TYPE,
            typename OP>
   static void ExecuteUnaryClusteredDictOpt(
@@ -595,19 +604,20 @@ class AggregateExecutor {
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   static void ExecuteUnaryClusteredOpt(Vector& input,
-                                       const ClusteredAggr& clustered,
-                                       idx_t count) {
+                                       const ClusteredAggr& clustered) {
     auto vals = FlatVector::GetData<INPUT_TYPE>(input);
     auto& validity = FlatVector::Validity(input);
-    if (IsDenseSingleRun(clustered, count)) {
-      auto runs = clustered.runs();
-      auto& state = *reinterpret_cast<STATE_TYPE*>(runs[0].state);
+    if (clustered.HasRanges()) {
       using local_type = clustered_local_state_t<OP, STATE_TYPE>;
-      local_type local;
-      OP::template InitializeClusteredLocal<STATE_TYPE>(local, state);
-      auto saw_value = UpdateUnaryClusteredDispatch<local_type, INPUT_TYPE, OP>(
-        vals, local, count, validity);
-      OP::template FlushClusteredLocal<STATE_TYPE>(state, local, saw_value);
+      for (auto& run : clustered.runs()) {
+        auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
+        local_type local;
+        OP::template InitializeClusteredLocal<STATE_TYPE>(local, state);
+        const auto saw_value =
+          UpdateUnaryClusteredRange<local_type, INPUT_TYPE, OP>(
+            vals, local, run.sel ? *run.sel : 0, run.count, validity);
+        OP::template FlushClusteredLocal<STATE_TYPE>(state, local, saw_value);
+      }
       return;
     }
     ExecuteUnaryClusteredDispatch<STATE_TYPE, INPUT_TYPE, OP>(vals, clustered,
@@ -719,8 +729,8 @@ class AggregateExecutor {
     if constexpr (HasClusteredLocalState<OP, STATE_TYPE>::value) {
       switch (input.GetVectorType()) {
         case VectorType::FLAT_VECTOR:
-          ExecuteUnaryClusteredOpt<STATE_TYPE, INPUT_TYPE, OP>(input, clustered,
-                                                               count);
+          ExecuteUnaryClusteredOpt<STATE_TYPE, INPUT_TYPE, OP>(input,
+                                                               clustered);
           return;
         case VectorType::CONSTANT_VECTOR:
           ExecuteUnaryClusteredConstantOpt<STATE_TYPE, INPUT_TYPE, OP>(

@@ -221,9 +221,7 @@ class Store final : public catalog::Running,
   std::shared_ptr<const StoreVersion> HeadState() const
     ABSL_LOCKS_EXCLUDED(_state_mutex);
 
-  void Recover(std::vector<std::shared_ptr<StoreEntry>> entries,
-               uint64_t memory_end,
-               std::shared_ptr<const FileManifest> manifest);
+  void Recover(StoreReplay&& replay);
 
   struct Piece {
     irs::SegmentSession session;

@@ -38,6 +38,7 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <random>
@@ -58,6 +59,7 @@
 namespace {
 
 using sdb::search::LoggedRows;
+using sdb::search::RowRuns;
 using sdb::search::SegmentDelta;
 using sdb::search::StoreDelta;
 
@@ -393,7 +395,11 @@ TEST(SearchLogEntry, AReplayCountsTheFilesAddedAndDropped) {
   EXPECT_EQ(replay.FileBytes(), 0);
 }
 
-std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes) {
+using Places = std::vector<std::pair<uint64_t, uint64_t>>;
+using Runs = std::map<uint64_t, Places>;
+
+std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes,
+                      std::span<const Places> runs = {}) {
   sdb::catalog::RecordBuffer out;
   duckdb::BinarySerializer object{out};
   object.Begin();
@@ -409,6 +415,23 @@ std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes) {
             listed.WriteObject([&](duckdb::BinarySerializer& file) {
               file.WriteProperty<uint64_t>(101, "size", sizes[i]);
             });
+          });
+      });
+    });
+  object.WriteOptionalList(
+    108, "runs", runs.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      const auto& places = runs[i];
+      list.WriteObject([&](duckdb::BinarySerializer& segment) {
+        segment.WriteList(
+          100, "rows", places.size(),
+          [&](duckdb::BinarySerializer::List& rows, duckdb::idx_t run) {
+            rows.WriteElement<uint64_t>(places[run].first);
+          });
+        segment.WriteList(
+          101, "places", places.size(),
+          [&](duckdb::BinarySerializer::List& listed, duckdb::idx_t run) {
+            listed.WriteElement<uint64_t>(places[run].second);
           });
       });
     });
@@ -428,6 +451,147 @@ TEST(SearchLogEntry, AnAddedSegmentRecordsItsFiles) {
   EXPECT_EQ(delta.add.front().files, logged->files);
   EXPECT_EQ(5, logged->rows);
   EXPECT_EQ(written, logged->version);
+}
+
+class RunsReplay {
+ public:
+  void Replay(const StoreDelta& delta) {
+    auto record = Record(delta);
+    duckdb::MemoryStream stream{
+      reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
+    duckdb::BinaryDeserializer object{stream};
+    object.Begin();
+    sdb::search::ReplayStoreDelta(*_connection.context, _replay, object, stream,
+                                  irs::BuildVersions().written);
+    object.End();
+  }
+
+  Runs Segments() {
+    Runs runs;
+    for (const auto& [id, segment] : _replay.Segments()) {
+      auto& places = runs[id];
+      for (const auto& run : segment.runs) {
+        places.emplace_back(run.row, run.place);
+      }
+    }
+    return runs;
+  }
+
+  const sdb::search::StoreReplay& State() const { return _replay; }
+
+ private:
+  duckdb::Connection _connection;
+  sdb::search::StoreReplay _replay;
+};
+
+StoreDelta AddedSegments(const Runs& segments) {
+  StoreDelta delta;
+  for (const auto& [id, places] : segments) {
+    auto entry = Added(irs::BuildVersions().written).add.front();
+    entry.files.id = id;
+    delta.add.push_back(std::move(entry));
+    if (places.empty()) {
+      continue;
+    }
+    RowRuns runs;
+    for (const auto& [row, place] : places) {
+      runs.push_back({.row = row, .place = place});
+    }
+    delta.runs.push_back(std::make_shared<const RowRuns>(std::move(runs)));
+  }
+  return delta;
+}
+
+TEST(SearchLogEntry, SegmentsWithoutAnInsertionOrderHaveNoRuns) {
+  RunsReplay replay;
+  const Runs segments{{4, {}}, {9, {}}};
+  replay.Replay(AddedSegments(segments));
+  EXPECT_FALSE(replay.State().InsertionOrder());
+  EXPECT_EQ(segments, replay.Segments());
+  EXPECT_EQ(0, replay.State().MemoryEnd());
+}
+
+TEST(SearchLogEntry, AnInsertionOrderPutsTheOldSegmentsInFront) {
+  RunsReplay replay;
+  replay.Replay(AddedSegments({{4, {}}, {9, {}}}));
+  auto delta = AddedSegments({{11, {{0, 113}}}, {12, {{0, 110}, {3, 118}}}});
+  delta.insertion_order = 100;
+  replay.Replay(delta);
+  EXPECT_TRUE(replay.State().InsertionOrder());
+  EXPECT_EQ((Runs{{4, {{0, 100}}},
+                  {9, {{0, 105}}},
+                  {11, {{0, 113}}},
+                  {12, {{0, 110}, {3, 118}}}}),
+            replay.Segments());
+  EXPECT_EQ(120, replay.State().MemoryEnd());
+}
+
+TEST(SearchLogEntry, AMergeTakesTheRunsTheLogGivesIt) {
+  RunsReplay replay;
+  auto written = AddedSegments({{1, {{0, 0}}}, {2, {{0, 5}}}, {3, {{0, 10}}}});
+  written.insertion_order = 0;
+  replay.Replay(written);
+  auto merged = AddedSegments({{4, {{0, 0}, {2, 7}}}});
+  merged.drop = {1, 2};
+  replay.Replay(merged);
+  EXPECT_EQ((Runs{{3, {{0, 10}}}, {4, {{0, 0}, {2, 7}}}}), replay.Segments());
+  EXPECT_EQ(15, replay.State().MemoryEnd());
+}
+
+TEST(SearchLogEntry, ReplacedRowsMayLeaveATableWithoutAnInsertionOrder) {
+  RunsReplay replay;
+  auto written = AddedSegments({{1, {{0, 0}}}});
+  written.insertion_order = 0;
+  replay.Replay(written);
+  auto replaced = AddedSegments({{2, {}}});
+  replaced.any_order = true;
+  replaced.drop = {1};
+  replay.Replay(replaced);
+  EXPECT_FALSE(replay.State().InsertionOrder());
+  EXPECT_EQ((Runs{{2, {}}}), replay.Segments());
+}
+
+TEST(SearchLogEntry, ReplacedRowsStartTheirPlacesBehindTheOldOnes) {
+  RunsReplay replay;
+  auto written = AddedSegments({{1, {{0, 0}}}});
+  written.insertion_order = 0;
+  replay.Replay(written);
+  EXPECT_EQ(0, replay.State().FirstPlace());
+  auto replaced = AddedSegments({{2, {{0, 5}}}, {3, {{0, 10}}}});
+  replaced.first_place = 5;
+  replaced.drop = {1};
+  replay.Replay(replaced);
+  EXPECT_TRUE(replay.State().InsertionOrder());
+  EXPECT_EQ(5, replay.State().FirstPlace());
+  EXPECT_EQ((Runs{{2, {{0, 5}}}, {3, {{0, 10}}}}), replay.Segments());
+  EXPECT_EQ(15, replay.State().MemoryEnd());
+  auto unordered = AddedSegments({{4, {}}});
+  unordered.any_order = true;
+  unordered.drop = {2, 3};
+  replay.Replay(unordered);
+  EXPECT_FALSE(replay.State().InsertionOrder());
+  EXPECT_EQ(0, replay.State().FirstPlace());
+}
+
+TEST(SearchLogEntry, ReplayRefusesSegmentsWithoutTheRunsOfTheirRows) {
+  const auto written = irs::BuildVersions().written;
+  const uint64_t sizes[] = {50};
+  const auto refusal = [&](const std::vector<Places>& runs) {
+    return Refusal(AddRecord(irs::kSegFile, sizes, runs), written);
+  };
+  constexpr std::string_view kUnplaced =
+    "search WAL: segments without the places of their rows";
+  EXPECT_EQ("", refusal({{{0, 0}, {3, 7}}}));
+  EXPECT_EQ(kUnplaced, refusal({{{0, 0}}, {{0, 5}}}));
+  auto ordered = AddedSegments({{4, {}}});
+  EXPECT_EQ("", Refusal(Record(ordered), written));
+  ordered.insertion_order = 0;
+  EXPECT_EQ(kUnplaced, Refusal(Record(ordered), written));
+  constexpr std::string_view kPlaces =
+    "search WAL: the places of a segment's rows";
+  EXPECT_EQ(kPlaces, refusal({{}}));
+  EXPECT_EQ(kPlaces, refusal({{{1, 0}}}));
+  EXPECT_EQ(kPlaces, refusal({{{0, 0}, {3, 7}, {3, 9}}}));
 }
 
 TEST(SearchLogEntry, AFileRecordsItsIdOnlyWhenItDiffersFromItsSegment) {

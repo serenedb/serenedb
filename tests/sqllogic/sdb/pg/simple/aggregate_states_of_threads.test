@@ -118,7 +118,7 @@ statement ok
 SET threads = 8;
 
 statement ok
-SET preserve_insertion_order = true;
+SET SESSION preserve_insertion_order = true;
 
 loop i 0 10
 
@@ -143,7 +143,7 @@ ab	a
 endloop
 
 statement ok
-RESET preserve_insertion_order;
+RESET SESSION preserve_insertion_order;
 
 statement ok
 RESET threads;

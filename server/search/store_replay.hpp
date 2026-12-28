@@ -45,6 +45,7 @@ class StoreReplay {
  public:
   struct Segment {
     irs::SegmentEntry logged;
+    RowRuns runs;
     irs::DocumentMaskBuilder deleted;
     std::vector<irs::FieldPatch> patches;
     irs::WrittenSegment opened;
@@ -63,9 +64,19 @@ class StoreReplay {
     irs::WrittenSegment written;
   };
 
+  void KeepInsertionOrder(uint64_t place);
+  void ForgetInsertionOrder() noexcept {
+    _replayed = true;
+    _insertion_order = false;
+    _first_place = 0;
+  }
+  void StartPlaces(uint64_t place) noexcept {
+    _replayed = true;
+    _first_place = place;
+  }
   void Drop(std::span<const uint64_t> segments, uint64_t memory_below,
             irs::ChangedFiles& files);
-  void Add(const irs::SegmentEntry& segment);
+  void Add(const irs::SegmentEntry& segment, RowRuns runs);
   void Append(uint64_t first,
               std::shared_ptr<const std::vector<connector::ColumnId>> columns,
               std::unique_ptr<duckdb::DataChunk> rows);
@@ -79,8 +90,10 @@ class StoreReplay {
   }
 
   bool Replayed() const noexcept { return _replayed; }
+  bool InsertionOrder() const noexcept { return _insertion_order; }
+  uint64_t FirstPlace() const noexcept { return _first_place; }
   uint64_t Top() const noexcept { return _top; }
-  uint64_t MemoryEnd() const noexcept { return _memory_end; }
+  uint64_t MemoryEnd() const noexcept;
   uint64_t FileBytes() const noexcept;
   const std::shared_ptr<const FileManifest>& Manifest() const noexcept {
     return _manifest;
@@ -102,8 +115,10 @@ class StoreReplay {
   std::vector<Piece> _pieces;
   std::shared_ptr<const FileManifest> _manifest;
   uint64_t _memory_end = 0;
+  uint64_t _first_place = 0;
   uint64_t _top = 0;
   bool _replayed = false;
+  bool _insertion_order = false;
 };
 
 }  // namespace sdb::search

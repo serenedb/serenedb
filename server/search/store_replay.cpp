@@ -50,6 +50,26 @@ uint64_t StoreReplay::FileBytes() const noexcept {
   return bytes;
 }
 
+void StoreReplay::KeepInsertionOrder(uint64_t place) {
+  _replayed = true;
+  _insertion_order = true;
+  for (auto& [_, segment] : _segments) {
+    segment.runs.assign(1, {.place = place});
+    place += segment.logged.rows;
+  }
+}
+
+uint64_t StoreReplay::MemoryEnd() const noexcept {
+  auto memory_end = _memory_end;
+  for (const auto& [_, segment] : _segments) {
+    ForEachRun(segment.runs, segment.logged.rows,
+               [&](uint64_t begin, uint64_t end, uint64_t place) {
+                 memory_end = std::max(memory_end, place + (end - begin));
+               });
+  }
+  return memory_end;
+}
+
 void StoreReplay::Drop(std::span<const uint64_t> segments,
                        uint64_t memory_below, irs::ChangedFiles& files) {
   _replayed = true;
@@ -69,11 +89,13 @@ void StoreReplay::Drop(std::span<const uint64_t> segments,
              ", inside the chunk of rows from ", _chunks.front().first);
 }
 
-void StoreReplay::Add(const irs::SegmentEntry& segment) {
+void StoreReplay::Add(const irs::SegmentEntry& segment, RowRuns runs) {
   _replayed = true;
   const auto id = segment.Id();
   _top = std::max(_top, id);
-  _segments[id].logged = segment;
+  auto& added = _segments[id];
+  added.logged = segment;
+  added.runs = std::move(runs);
 }
 
 void StoreReplay::Append(
@@ -198,6 +220,9 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
     SDB_ENSURE(entry->Id() == id && entry->Docs() == segment.logged.rows,
                "the WAL gives segment ", id, " ", segment.logged.rows,
                " rows, its files segment ", entry->Id(), " ", entry->Docs());
+    if (_insertion_order) {
+      entry->runs = std::make_shared<const RowRuns>(std::move(segment.runs));
+    }
     finish(std::move(entry), segment.deleted, segment.patches);
   }
   for (auto& piece : _pieces) {
@@ -205,6 +230,9 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
     auto entry = store.PieceEntry(
       {.written = std::move(piece.written), .holds = layout.Holds()},
       chunks.front().first, layout, {});
+    if (_insertion_order) {
+      entry->runs = OneRun(entry->first);
+    }
     irs::DocumentMaskBuilder deleted;
     uint32_t offset = 0;
     for (auto& chunk : chunks) {

@@ -23,6 +23,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/io/buffer/pool_reservation.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -90,8 +91,7 @@ std::shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(
       return nullptr;
     }
     slot->waiters++;
-    registry->lock.Await(
-      absl::Condition(+[](Slot* waited) { return !waited->building; }, slot));
+    TaskScheduler::Await(registry->lock, [&] { return !slot->building; });
     slot->waiters--;
   }
 }

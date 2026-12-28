@@ -48,7 +48,7 @@
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/network/http/client_settings.hpp"
-#include "server/network/http/status_code.hpp"
+#include "server/network/http/status.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/cloud/gcp/credentials.hpp"
 #include "server/remote/iceberg/logging.hpp"
@@ -139,9 +139,8 @@ void AppendParameter(std::string& query, std::string_view name,
 }
 
 std::string DescribeStatus(uint16_t status) {
-  return absl::StrCat(
-    "HTTP ", status, " (",
-    duckdb::HTTPStatusMessage(duckdb::ToHTTPStatusCode(status)), ")");
+  return absl::StrCat("HTTP ", status, " (",
+                      sdb::network::http::ReasonPhrase(status), ")");
 }
 
 int SqlStateOf(uint16_t status) noexcept {

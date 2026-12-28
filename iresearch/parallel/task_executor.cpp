@@ -282,8 +282,7 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
             return UnfinishedTasks() == 0 || token->epoch != epoch ||
                    interrupted.Raised();
           };
-        TaskScheduler::BlockingScope blocking;
-        token->producer_lock.Await(absl::Condition(&progressed));
+        TaskScheduler::Await(token->producer_lock, progressed);
         continue;
       }
     }

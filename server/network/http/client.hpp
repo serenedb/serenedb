@@ -39,6 +39,7 @@
 
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "server/network/http/method.hpp"
 
 namespace duckdb {
 
@@ -50,20 +51,7 @@ namespace irs::http {
 
 using Clock = std::chrono::steady_clock;
 
-enum class Method : uint8_t {
-  Get,
-  Head,
-  Put,
-  Post,
-  Delete,
-  Options,
-  Patch,
-};
-
-inline constexpr size_t kMethods = 7;
 inline constexpr uint64_t kUnknownSize = std::numeric_limits<uint64_t>::max();
-
-std::string_view MethodName(Method method) noexcept;
 
 struct Header {
   std::string_view name;

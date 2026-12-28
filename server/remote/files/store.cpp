@@ -31,7 +31,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
-#include "server/network/http/status_code.hpp"
+#include "server/network/http/status.hpp"
 #include "server/remote/files/http_exception.hpp"
 
 namespace irs::httpfs {
@@ -158,17 +158,17 @@ void Store::Throw(const Call& call, const Failure& failure) const {
                               std::string{method},
                               failure.url.empty() ? display : failure.url);
   }
-  const auto code = duckdb::ToHTTPStatusCode(failure.status);
+  const std::string reason{sdb::network::http::ReasonPhrase(failure.status)};
   std::vector<std::pair<std::string, std::string>> headers;
   headers.reserve(failure.headers.size());
   for (const auto& [name, value] : failure.headers) {
     headers.emplace_back(name, value);
   }
-  throw duckdb::HTTPException(
-    failure.status, failure.body, headers, duckdb::HTTPStatusMessage(code),
-    "HTTP %s error %s '%s' (HTTP %d %s)%s", std::string{method},
-    std::string{Verb(call.op)}, display, static_cast<int>(failure.status),
-    duckdb::HTTPStatusMessage(code), Explain(call, failure));
+  throw duckdb::HTTPException(failure.status, failure.body, headers, reason,
+                              "HTTP %s error %s '%s' (HTTP %d %s)%s",
+                              std::string{method}, std::string{Verb(call.op)},
+                              display, static_cast<int>(failure.status), reason,
+                              Explain(call, failure));
 }
 
 bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {

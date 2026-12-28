@@ -681,10 +681,8 @@ std::shared_ptr<const Provider> GetProvider(
       if (cached && !entry->idle) {
         return cached;
       }
-      if (!entry->idle) {
-        duckdb::TaskScheduler::BlockingScope blocking;
-        providers.mutex.Await(absl::Condition(&entry->idle));
-      }
+      duckdb::TaskScheduler::Await(providers.mutex,
+                                   [&] { return entry->idle; });
       cached = current();
       now = std::chrono::steady_clock::now();
       if ((cached && !refresh && Lasts(*cached, now)) ||
@@ -1166,10 +1164,11 @@ void StopKeySetRefreshes() {
   if (account) {
     account->interrupts.Interrupt();
   }
-  duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{&providers.mutex};
-  providers.mutex.Await(absl::Condition(
-    +[](size_t* refreshes) { return *refreshes == 0; }, &providers.refreshes));
+  duckdb::TaskScheduler::Await(
+    providers.mutex, [&]() ABSL_SHARED_LOCKS_REQUIRED(providers.mutex) {
+      return providers.refreshes == 0;
+    });
   providers.account.reset();
 }
 

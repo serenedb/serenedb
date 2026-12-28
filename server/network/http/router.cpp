@@ -55,7 +55,7 @@ std::string_view Decode(std::string_view raw, bool plus_is_space,
 
 }  // namespace
 
-void HttpRouter::Add(HttpMethod method, std::string_view pattern,
+void HttpRouter::Add(irs::http::Method method, std::string_view pattern,
                      std::unique_ptr<HttpHandler> handler,
                      SessionScope session) {
   SDB_ASSERT(pattern.starts_with('/') &&

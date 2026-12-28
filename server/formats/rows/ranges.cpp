@@ -636,16 +636,8 @@ bool RowRanges::ClaimRead(idx_t range, idx_t& from) {
     return failed || intake_drained ||
            (reading == range && range <= serving + INTAKE_AHEAD);
   };
-  {
-    const absl::MutexLock guard(&lock);
-    if (turn()) {
-      from = read_pos;
-      return !failed;
-    }
-  }
-  TaskScheduler::BlockingScope blocking;
   const absl::MutexLock guard(&lock);
-  lock.Await(absl::Condition(&turn));
+  TaskScheduler::Await(lock, turn);
   from = read_pos;
   return !failed;
 }
@@ -704,15 +696,8 @@ bool RowRanges::ClaimCut(idx_t range, RowClaim& claim) {
     }
     return true;
   };
-  {
-    const absl::MutexLock guard(&lock);
-    if (turn()) {
-      return take();
-    }
-  }
-  TaskScheduler::BlockingScope blocking;
   const absl::MutexLock guard(&lock);
-  lock.Await(absl::Condition(&turn));
+  TaskScheduler::Await(lock, turn);
   return take();
 }
 

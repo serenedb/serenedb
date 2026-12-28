@@ -230,9 +230,6 @@ class Log {
   std::string ChunkPath(uint64_t number) const;
   std::unique_ptr<duckdb::FileHandle> OpenChunk(uint64_t number) const;
   void StartChunk() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  bool NotPreparing() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
-    return !_preparing;
-  }
   void SyncDirectory() const;
   void AdvanceWritten() noexcept;
   void SyncTo(Lsn target);

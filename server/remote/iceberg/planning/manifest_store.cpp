@@ -12,6 +12,7 @@
 #include "server/remote/iceberg/planning/manifest_store.hpp"
 
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -389,8 +390,7 @@ void IcebergManifestStore::ReadDeleteManifests(
 
   for (auto& load : required_loads) {
     absl::MutexLock guard(load->lock);
-    auto complete = [&load] { return load->complete; };
-    load->lock.Await(absl::Condition(&complete));
+    TaskScheduler::Await(load->lock, [&] { return load->complete; });
     if (load->error.HasError()) {
       load->error.Throw();
     }

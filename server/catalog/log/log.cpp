@@ -42,6 +42,7 @@
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/io/files/buffered_file_reader.hpp"
 #include "iresearch/io/files/path.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -783,7 +784,8 @@ Log::Range Log::Reserve(size_t payload_size) {
       break;
     }
     if (_preparing) {
-      _mutex.Await(absl::Condition{this, &Log::NotPreparing});
+      duckdb::TaskScheduler::Await(_mutex, [this]() ABSL_SHARED_LOCKS_REQUIRED(
+                                             _mutex) { return !_preparing; });
       continue;
     }
     StartChunk();

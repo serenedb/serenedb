@@ -32,6 +32,7 @@
 #include "iresearch/io/files/opener.hpp"
 #include "iresearch/io/files/path.hpp"
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
@@ -1913,7 +1914,7 @@ bool CopyDirectoryManager::EnsureDirectory(FileSystem& fs,
       const auto settled = [entry] {
         return entry->state != CopyDirectoryState::PENDING;
       };
-      lock.Await(absl::Condition(&settled));
+      TaskScheduler::Await(lock, settled);
       if (entry->state == CopyDirectoryState::FAILED) {
         std::rethrow_exception(entry->error);
       }

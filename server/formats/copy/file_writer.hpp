@@ -96,6 +96,7 @@ class CopyFileWriter {
   idx_t Close();
 
  private:
+  void AwaitWriter();
   void AwaitIdle();
   void Separate();
   void Enqueue(std::unique_ptr<AsyncWritePayload> payload);

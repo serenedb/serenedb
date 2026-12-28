@@ -1131,11 +1131,10 @@ void Stream::PostWakeCancel() {
 }
 
 void Stream::AwaitWakeCancels() {
-  if (_wake_cancels != 0) {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    _wake_mutex.Await(absl::Condition(
-      +[](size_t* cancels) { return *cancels == 0; }, &_wake_cancels));
-  }
+  duckdb::TaskScheduler::Await(
+    _wake_mutex, [this]() ABSL_SHARED_LOCKS_REQUIRED(_wake_mutex) {
+      return _wake_cancels == 0;
+    });
 }
 
 ptrdiff_t Stream::ReadSome(std::span<char> into) {

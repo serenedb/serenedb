@@ -16,6 +16,7 @@
 
 #include <map>
 
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -257,8 +258,7 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
     IcebergEqualityDeleteFastFilter::LayoutBuildResult cached;
     {
       absl::MutexLock guard(load->lock);
-      auto complete = [&load] { return load->complete; };
-      load->lock.Await(absl::Condition(&complete));
+      TaskScheduler::Await(load->lock, [&] { return load->complete; });
       if (load->error.HasError()) {
         load->error.Throw(load->error_context);
       }

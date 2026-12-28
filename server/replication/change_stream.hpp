@@ -69,9 +69,10 @@ class ReplStream {
   }
 
   void Wait() {
-    duckdb::TaskScheduler::BlockingScope blocking;
     absl::MutexLock lock{&_wake_mutex};
-    _wake_mutex.Await(absl::Condition(this, &ReplStream::Woken));
+    duckdb::TaskScheduler::Await(
+      _wake_mutex,
+      [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex) { return Woken(); });
     _woken = false;
   }
 

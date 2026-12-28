@@ -17,6 +17,7 @@
 #include <variant>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -539,8 +540,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
   std::vector<std::shared_ptr<IcebergDeleteData>> positions;
   for (auto& load : required_loads) {
     absl::MutexLock guard(load->lock);
-    auto complete = [&load] { return load->complete; };
-    load->lock.Await(absl::Condition(&complete));
+    TaskScheduler::Await(load->lock, [&] { return load->complete; });
     if (load->error.HasError()) {
       load->error.Throw();
     }

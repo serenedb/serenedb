@@ -235,10 +235,7 @@ void Upload::BeginWrite() {
     auto settled = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return !_failure.primary || _cleanup == Cleanup::Done;
     };
-    if (!settled()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&settled});
-    }
+    duckdb::TaskScheduler::Await(_mutex, settled);
     if (_failure.primary) {
       failure = _failure;
     } else if (_lifecycle == Lifecycle::Aborting ||
@@ -271,10 +268,7 @@ std::unique_ptr<Upload::Buffered> Upload::BeginFinalize(bool& done) {
     auto settled = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return !_failure.primary || _cleanup == Cleanup::Done;
     };
-    if (!settled()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&settled});
-    }
+    duckdb::TaskScheduler::Await(_mutex, settled);
     if (_failure.primary) {
       failure = _failure;
     } else if (_lifecycle == Lifecycle::Aborting ||
@@ -369,10 +363,7 @@ void Upload::Release() {
     auto cleaned = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return !upload.empty() || _cleanup == Cleanup::Done;
     };
-    if (!cleaned()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&cleaned});
-    }
+    duckdb::TaskScheduler::Await(_mutex, cleaned);
     failure = _failure;
   }
   if (!upload.empty()) {
@@ -486,10 +477,7 @@ std::vector<Upload::Part> Upload::Prepare(
     auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return location <= _next_offset || _failure.primary;
     };
-    if (!ready()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&ready});
-    }
+    duckdb::TaskScheduler::Await(_mutex, ready);
     if (_failure.primary) {
       failure = _failure;
     } else if (location != _next_offset) {
@@ -569,10 +557,7 @@ std::string Upload::EnsureStarted() {
     auto started = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return _start != Start::Running || _failure.primary;
     };
-    if (!started()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&started});
-    }
+    duckdb::TaskScheduler::Await(_mutex, started);
     if (_failure.primary) {
       failure = _failure;
     } else if (_start == Start::Started) {
@@ -867,10 +852,7 @@ bool Upload::Abort() {
       return _lifecycle != Lifecycle::Finalizing &&
              _lifecycle != Lifecycle::Aborting;
     };
-    if (!settled()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&settled});
-    }
+    duckdb::TaskScheduler::Await(_mutex, settled);
     if (_lifecycle == Lifecycle::Finalized) {
       return false;
     }
@@ -881,10 +863,7 @@ bool Upload::Abort() {
     auto idle = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return _operations == 0;
     };
-    if (!idle()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&idle});
-    }
+    duckdb::TaskScheduler::Await(_mutex, idle);
   }
   AwaitBackground();
   {
@@ -894,10 +873,7 @@ bool Upload::Abort() {
       auto cleaned = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
         return _cleanup == Cleanup::Done;
       };
-      if (!cleaned()) {
-        duckdb::TaskScheduler::BlockingScope blocking;
-        _mutex.Await(absl::Condition{&cleaned});
-      }
+      duckdb::TaskScheduler::Await(_mutex, cleaned);
       failure = _failure;
     } else if (!_upload.empty() && !_abort_suppressed) {
       _cleanup = Cleanup::Running;

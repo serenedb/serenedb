@@ -26,22 +26,26 @@
 namespace sdb::network {
 namespace {
 
-HttpMethod MapMethod(uint8_t method) {
+using irs::http::Method;
+
+Method MapMethod(uint8_t method) {
   switch (method) {
     case HTTP_GET:
-      return HttpMethod::Get;
+      return Method::Get;
     case HTTP_POST:
-      return HttpMethod::Post;
+      return Method::Post;
     case HTTP_PUT:
-      return HttpMethod::Put;
+      return Method::Put;
     case HTTP_DELETE:
-      return HttpMethod::Delete;
+      return Method::Delete;
     case HTTP_HEAD:
-      return HttpMethod::Head;
+      return Method::Head;
     case HTTP_OPTIONS:
-      return HttpMethod::Options;
+      return Method::Options;
+    case HTTP_PATCH:
+      return Method::Patch;
     default:
-      return HttpMethod::Other;
+      return Method::Other;
   }
 }
 

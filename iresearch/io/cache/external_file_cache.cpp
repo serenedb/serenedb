@@ -33,6 +33,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
@@ -1940,11 +1941,11 @@ void ExternalFileCache::ReadSource(InputFile& file, FileHandle& source,
       const auto admitted = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
         return turn == read_turn && awaited_reads == 0 && has_room();
       };
-      read_lock.Await(absl::Condition(&admitted));
+      TaskScheduler::Await(read_lock, admitted);
       read_turn++;
     } else {
       awaited_reads++;
-      read_lock.Await(absl::Condition(&has_room));
+      TaskScheduler::Await(read_lock, has_room);
       awaited_reads--;
     }
     reading += bytes;

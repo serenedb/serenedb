@@ -67,7 +67,6 @@ namespace sdb::otel {
 
 using network::HttpHandler;
 using network::HttpHeader;
-using network::HttpMethod;
 using network::HttpRequest;
 using network::PreparedSlotId;
 using network::RequestContext;
@@ -194,7 +193,8 @@ InsertOutcome Failed(const duckdb::ErrorData& error) {
     return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
             std::move(sql.errmsg)};
   }
-  return {HttpStatus::InternalError, kCodeInternal, std::move(sql.errmsg)};
+  return {HttpStatus::InternalServerError, kCodeInternal,
+          std::move(sql.errmsg)};
 }
 
 InsertOutcome NotPrepared(const duckdb::ErrorData& error) {

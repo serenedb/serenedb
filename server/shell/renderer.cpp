@@ -110,15 +110,7 @@ void PrintStream::OutputQuotedIdentifier(const std::string& str) {
 }
 
 void PrintStream::OutputQuotedString(std::string_view str) {
-  std::string result = "'";
-  for (auto c : str) {
-    if (c == '\'') {
-      result += c;
-    }
-    result += c;
-  }
-  result += "'";
-  Print(result);
+  Print(SQLString::ToString(str));
 }
 
 //===--------------------------------------------------------------------===//

@@ -481,7 +481,7 @@ void RowSorter::AddPieces(Local& local) {
   while (may_wait) {
     Help(local);
     const absl::MutexLock lock{&_mutex};
-    _mutex.Await(absl::Condition(&may_go_on));
+    duckdb::TaskScheduler::Await(_mutex, may_go_on);
     may_wait = !has_room();
   }
 }

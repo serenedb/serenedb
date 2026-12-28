@@ -30,7 +30,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
-#include "server/network/http/status_code.hpp"
+#include "server/network/http/status.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/files/glob.hpp"
 #include "server/remote/files/http_exception.hpp"
@@ -289,12 +289,12 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
                                 page);
     }
     if (response.status != 200) {
-      const auto code = duckdb::ToHTTPStatusCode(response.status);
+      const std::string reason{
+        sdb::network::http::ReasonPhrase(response.status)};
       throw duckdb::HTTPException(
-        response.status, response.body, response.headers,
-        duckdb::HTTPStatusMessage(code), "HTTP %s error %s '%s' (HTTP %d %s)",
-        "GET", "listing", page, static_cast<int>(response.status),
-        duckdb::HTTPStatusMessage(code));
+        response.status, response.body, response.headers, reason,
+        "HTTP %s error %s '%s' (HTTP %d %s)", "GET", "listing", page,
+        static_cast<int>(response.status), reason);
     }
     auto link = response.Find("Link");
     page = link ? NextPage(*link) : std::string{};

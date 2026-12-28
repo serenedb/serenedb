@@ -221,10 +221,9 @@ uint64_t ColFileWriter::Write(bool align,
   {
     absl::MutexLock lock{&_mutex};
     try {
-      if (!HasRoom()) {
-        const duckdb::TaskScheduler::BlockingScope blocking;
-        _mutex.Await(absl::Condition(this, &ColFileWriter::HasRoom));
-      }
+      duckdb::TaskScheduler::Await(
+        _mutex,
+        [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) { return HasRoom(); });
       ThrowIfFailed();
       start = _end;
       offset =

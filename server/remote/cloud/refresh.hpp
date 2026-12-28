@@ -85,10 +85,7 @@ class Refreshing {
           auto idle = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
             return !_fetching || interrupted.Raised();
           };
-          {
-            duckdb::TaskScheduler::BlockingScope blocking;
-            _mutex.Await(absl::Condition{&idle});
-          }
+          duckdb::TaskScheduler::Await(_mutex, idle);
           if (_fetching) {
             throw duckdb::InterruptException();
           }

@@ -454,11 +454,8 @@ struct FetchState {
       task->Execute(duckdb::TaskExecutionMode::PROCESS_ALL);
     }
     absl::MutexLock lock{&mutex};
-    if (helpers != 0) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      mutex.Await(
-        absl::Condition(+[](size_t* n) { return *n == 0; }, &helpers));
-    }
+    duckdb::TaskScheduler::Await(
+      mutex, [&]() ABSL_SHARED_LOCKS_REQUIRED(mutex) { return helpers == 0; });
   }
 
   void Rethrow() {
@@ -790,10 +787,7 @@ bool Limiter::Acquire(duckdb::InterruptListeners* interrupts) {
   auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
     return _available != 0 || interrupted.Raised();
   };
-  if (!ready()) {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    _mutex.Await(absl::Condition(&ready));
-  }
+  duckdb::TaskScheduler::Await(_mutex, ready);
   if (_available == 0) {
     return false;
   }

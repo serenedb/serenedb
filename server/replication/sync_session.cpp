@@ -232,9 +232,8 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
       }
     }};
     fed = FeedCopy(batches, [&] {
-      duckdb::TaskScheduler::BlockingScope blocking;
       absl::MutexLock lock{&mutex};
-      mutex.Await(absl::Condition(&woken));
+      duckdb::TaskScheduler::Await(mutex, [&] { return woken; });
       woken = false;
     });
   }

@@ -52,7 +52,7 @@
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "iresearch/utils/system/timeout.hpp"
 #include "server/app/async_runtime.hpp"
-#include "server/network/http/status_code.hpp"
+#include "server/network/http/status.hpp"
 #include "server/network/stream.hpp"
 #include "server/session/log_types.hpp"
 
@@ -310,12 +310,6 @@ Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
 }
 
 }  // namespace
-
-std::string_view MethodName(Method method) noexcept {
-  static constexpr std::string_view kNames[kMethods] = {
-    "GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS", "PATCH"};
-  return kNames[static_cast<size_t>(method)];
-}
 
 bool RetryBudget::Allows(bool throttled) const noexcept {
   const auto extra = throttled ? kThrottleExtraRetries : 0;
@@ -1309,12 +1303,14 @@ void Exchange::Log() {
      _body_size != 0 ? duckdb::Value::UBIGINT(_body_size) : duckdb::Value()}};
   duckdb::Value response;
   if (_head) {
-    const auto code = duckdb::ToHTTPStatusCode(_head->status);
-    const auto name = magic_enum::enum_name(code);
+    const auto status = _head->status;
+    const auto name =
+      magic_enum::enum_name(sdb::network::http::HttpStatus{status});
     duckdb::child_list_t<duckdb::Value> fields = {
-      {"status", duckdb::Value(name.empty() ? std::to_string(_head->status)
-                                            : std::string{name})},
-      {"reason", duckdb::Value(duckdb::HTTPStatusMessage(code))},
+      {"status", duckdb::Value(name.empty() ? absl::StrCat(status)
+                                            : absl::StrCat(name, "_", status))},
+      {"reason",
+       duckdb::Value(std::string{sdb::network::http::ReasonPhrase(status)})},
       {"headers", map([&](auto&& add) {
          for (const auto& [name, value] : _head_headers) {
            add(name, value);

@@ -63,6 +63,15 @@ class TaskScheduler {
     SchedulerWorker* worker;
   };
 
+  template<typename Ready>
+  static void Await(absl::Mutex& mutex,
+                    const Ready& ready) ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    if (!ready()) {
+      const BlockingScope blocking;
+      mutex.Await(absl::Condition{&ready});
+    }
+  }
+
   //! Sets whose interrupt ends the waits that start on this thread while it is
   //! open
   class InterruptScope {

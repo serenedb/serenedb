@@ -35,7 +35,7 @@
 #include "iresearch/utils/geo/params.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
 
-namespace irs::tests {
+namespace tests {
 
 // A single test document: a GeoJSON geometry plus its row name. The geometry
 // is kept as text so it can be re-parsed by the analyzer / geo::json parsers
@@ -103,14 +103,14 @@ class JsonDoc {
 inline JsonDoc FromJson(std::string_view json) { return JsonDoc{json}; }
 
 inline void ParseRegion(simdjson::ondemand::value json,
-                        geo::ShapeContainer& region) {
+                        irs::geo::ShapeContainer& region) {
   std::vector<S2LatLng> cache;
-  geo::json::ParseRegion(json, region, cache);
+  irs::geo::json::ParseRegion(json, region, cache);
 }
 
-inline double DistanceFromCentroid(const geo::ShapeContainer& shape,
+inline double DistanceFromCentroid(const irs::geo::ShapeContainer& shape,
                                    const S2Point& point) {
-  return shape.centroid().Angle(point) * geo::kEarthRadiusInMeters;
+  return shape.centroid().Angle(point) * irs::geo::kEarthRadiusInMeters;
 }
 
 inline std::vector<std::string> BinaryTerms(
@@ -138,4 +138,4 @@ inline bool StartsWithTerms(const std::vector<std::string>& actual,
          std::equal(expected.begin(), expected.end(), actual.begin());
 }
 
-}  // namespace irs::tests
+}  // namespace tests

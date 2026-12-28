@@ -31,46 +31,48 @@
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 
-namespace irs::tests {
+namespace tests {
 
-std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
-                                        std::string_view segment_name) {
-  return std::make_unique<ColWriter>(dir.Tracker(segment_name));
+std::unique_ptr<irs::ColWriter> MakeCsWriter(const IndexDir& dir,
+                                             std::string_view segment_name) {
+  return std::make_unique<irs::ColWriter>(dir.Tracker(segment_name));
 }
 
-std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
-                                            std::string_view segment_name) {
-  if (!dir.Has(FileName(segment_name, irs::kSegFile))) {
+std::unique_ptr<irs::SegmentReader> MakeCsReader(
+  const IndexDir& dir, std::string_view segment_name) {
+  if (!dir.Has(irs::FileName(segment_name, irs::kSegFile))) {
     return nullptr;
   }
   auto meta = dir.ReadMeta(segment_name);
-  return std::make_unique<SegmentReader>(
-    format_utils::OpenInput(dir.Fs(), dir.Root(),
-                            FileName(segment_name, kColFile),
-                            dir.Written(segment_name).Size(kColFile), {},
-                            duckdb::MappedFileAccess::SEQUENTIAL),
+  return std::make_unique<irs::SegmentReader>(
+    irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
+                                 irs::FileName(segment_name, irs::kColFile),
+                                 dir.Written(segment_name).Size(irs::kColFile),
+                                 {}, duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta));
 }
 
-SegmentReader OpenColReader(const ::tests::IndexDir& dir,
-                            std::string_view segment_name) {
-  auto meta = dir.Has(FileName(segment_name, irs::kSegFile))
+irs::SegmentReader OpenColReader(const IndexDir& dir,
+                                 std::string_view segment_name) {
+  auto meta = dir.Has(irs::FileName(segment_name, irs::kSegFile))
                 ? dir.ReadMeta(segment_name)
-                : SegmentMeta{};
-  return SegmentReader{format_utils::OpenInput(
-                         dir.Fs(), dir.Root(), FileName(segment_name, kColFile),
-                         dir.Written(segment_name).Size(kColFile), {},
-                         duckdb::MappedFileAccess::SEQUENTIAL),
-                       std::move(meta)};
+                : irs::SegmentMeta{};
+  return irs::SegmentReader{
+    irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
+                                 irs::FileName(segment_name, irs::kColFile),
+                                 dir.Written(segment_name).Size(irs::kColFile),
+                                 {}, duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta)};
 }
 
-uint64_t ColCacheId(SegmentReader& reader, const ColumnReader& col) {
-  ReadContext ctx{reader};
-  const auto segment = col.OpenSegment(col.Locate(0, BlockWindow{}).block, ctx);
+uint64_t ColCacheId(irs::SegmentReader& reader, const irs::ColumnReader& col) {
+  irs::ReadContext ctx{reader};
+  const auto segment =
+    col.OpenSegment(col.Locate(0, irs::BlockWindow{}).block, ctx);
   return segment->cache_slot.cache_id;
 }
 
-ColumnWriter& OpenBlobColumn(ColWriter& w, field_id id) {
+irs::ColumnWriter& OpenBlobColumn(irs::ColWriter& w, irs::field_id id) {
   return w.OpenColumn(id, duckdb::LogicalType::BLOB);
 }
 
@@ -83,8 +85,9 @@ duckdb::Vector MakeOneRowBlobVector() {
 
 }  // namespace
 
-void AppendBlob(ColumnWriter& cw, doc_id_t doc, bytes_view payload) {
-  SDB_ASSERT(doc_limits::valid(doc));
+void AppendBlob(irs::ColumnWriter& cw, irs::doc_id_t doc,
+                irs::bytes_view payload) {
+  SDB_ASSERT(irs::doc_limits::valid(doc));
   duckdb::Vector v = MakeOneRowBlobVector();
   auto* slots = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v);
   slots[0] = duckdb::StringVector::AddStringOrBlob(
@@ -93,17 +96,18 @@ void AppendBlob(ColumnWriter& cw, doc_id_t doc, bytes_view payload) {
   cw.Append(doc, v, /*count=*/1);
 }
 
-void AppendNullBlob(ColumnWriter& cw, doc_id_t doc) {
-  SDB_ASSERT(doc_limits::valid(doc));
+void AppendNullBlob(irs::ColumnWriter& cw, irs::doc_id_t doc) {
+  SDB_ASSERT(irs::doc_limits::valid(doc));
   duckdb::Vector v = MakeOneRowBlobVector();
   duckdb::FlatVector::SetNull(v, 0, true);
   cw.Append(doc, v, /*count=*/1);
 }
 
-bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
-                     const std::function<bool(doc_id_t, bytes_view)>& visitor) {
+bool VisitBlobColumn(
+  const irs::SegmentReader& cs_reader, const irs::ColumnReader& column,
+  const std::function<bool(irs::doc_id_t, irs::bytes_view)>& visitor) {
   duckdb::Vector batch{duckdb::LogicalType::BLOB, STANDARD_VECTOR_SIZE};
-  ReadContext ctx{cs_reader};
+  irs::ReadContext ctx{cs_reader};
   auto state = column.InitScan(ctx);
   for (uint64_t row_pos = 0; row_pos < column.RowCount();) {
     const auto take = std::min<duckdb::idx_t>(column.RowCount() - row_pos,
@@ -116,10 +120,11 @@ bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
       if (!validity.RowIsValid(k)) {
         continue;
       }
-      const doc_id_t doc = row_pos + k;
+      const irs::doc_id_t doc = row_pos + k;
       const auto& s = slots[k];
-      const bytes_view payload{reinterpret_cast<const byte_type*>(s.GetData()),
-                               static_cast<size_t>(s.GetSize())};
+      const irs::bytes_view payload{
+        reinterpret_cast<const irs::byte_type*>(s.GetData()),
+        static_cast<size_t>(s.GetSize())};
       if (!visitor(doc, payload)) {
         return false;
       }
@@ -129,22 +134,23 @@ bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
   return true;
 }
 
-void AssertBlobColumn(const SegmentReader& cs_reader,
-                      const ColumnReader& column,
+void AssertBlobColumn(const irs::SegmentReader& cs_reader,
+                      const irs::ColumnReader& column,
                       std::span<const ExpectedBlobRow> expected) {
   size_t i = 0;
-  VisitBlobColumn(cs_reader, column, [&](doc_id_t doc, bytes_view payload) {
-    if (i >= expected.size()) {
-      ADD_FAILURE() << "extra cs row: doc=" << doc
-                    << " size=" << payload.size();
-      return false;
-    }
-    EXPECT_EQ(expected[i].doc, doc) << "row " << i;
-    EXPECT_EQ(expected[i].payload, payload) << "row " << i;
-    ++i;
-    return true;
-  });
+  VisitBlobColumn(cs_reader, column,
+                  [&](irs::doc_id_t doc, irs::bytes_view payload) {
+                    if (i >= expected.size()) {
+                      ADD_FAILURE() << "extra cs row: doc=" << doc
+                                    << " size=" << payload.size();
+                      return false;
+                    }
+                    EXPECT_EQ(expected[i].doc, doc) << "row " << i;
+                    EXPECT_EQ(expected[i].payload, payload) << "row " << i;
+                    ++i;
+                    return true;
+                  });
   EXPECT_EQ(i, expected.size());
 }
 
-}  // namespace irs::tests
+}  // namespace tests

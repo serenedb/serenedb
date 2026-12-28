@@ -57,18 +57,17 @@ using Rules = std::tuple<
   ListTransformUnrollingRule, DistributivityRule, ArithmeticSimplificationRule,
   LeastGreatestSimplificationRule, CaseSimplificationRule,
   ConjunctionSimplificationRule, DatePartSimplificationRule,
-  MonotonePredicateRule,
-  ComparisonSimplificationRule, RowComparisonSimplificationRule,
-  InClauseSimplificationRule, InEnumSimplificationRule,
-  EnumCompareSimplificationRule, EqualOrNullSimplification, MoveConstantsRule,
-  MoveUnaryMinusRule, MonotonePreimageRule, LikeOptimizationRule,
-  StringPrefixRule, InstrPrefixRule, OrderedAggregateOptimizer,
-  DistinctAggregateOptimizer, DistinctWindowedOptimizer, RegexOptimizationRule,
-  RegexpReplaceExtractRule, EmptyNeedleRemovalRule, EmptyConcatRemovalRule,
-  NoopReplaceRemovalRule, EnumComparisonRule, JoinDependentFilterRule,
-  TimeStampComparison, PredicateFactoringRule, ListComprehensionRewriteRule,
-  ContainsToInClauseRule, NotComparisonSimplificationRule,
-  NotConjunctionSimplificationRule>;
+  MonotonePredicateRule, ComparisonSimplificationRule,
+  RowComparisonSimplificationRule, InClauseSimplificationRule,
+  InEnumSimplificationRule, EnumCompareSimplificationRule,
+  EqualOrNullSimplification, MoveConstantsRule, MoveUnaryMinusRule,
+  MonotonePreimageRule, LikeOptimizationRule, StringPrefixRule, InstrPrefixRule,
+  OrderedAggregateOptimizer, DistinctAggregateOptimizer,
+  DistinctWindowedOptimizer, RegexOptimizationRule, RegexpReplaceExtractRule,
+  EmptyNeedleRemovalRule, EmptyConcatRemovalRule, NoopReplaceRemovalRule,
+  EnumComparisonRule, JoinDependentFilterRule, TimeStampComparison,
+  PredicateFactoringRule, ListComprehensionRewriteRule, ContainsToInClauseRule,
+  NotComparisonSimplificationRule, NotConjunctionSimplificationRule>;
 
 constexpr Rules kRules;
 

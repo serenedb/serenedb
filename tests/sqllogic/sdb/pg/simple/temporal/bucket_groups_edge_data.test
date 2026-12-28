@@ -107,10 +107,10 @@ query
 SELECT date_trunc('century', ts)::VARCHAR AS k, count(*) AS c FROM edge_old GROUP BY 1 ORDER BY 1;
 ----
 k	c
-0001-01-01 (BC) 00:00:00	2
-1000-01-01 00:00:00	1
-2000-01-01 00:00:00	1
-9900-01-01 00:00:00	1
+0001-01-01 00:00:00	2
+0901-01-01 00:00:00	1
+2001-01-01 00:00:00	1
+9901-01-01 00:00:00	1
 
 query
 SELECT strftime(ts, '%H:%M') AS k, count(*) AS c FROM edge_old GROUP BY 1 ORDER BY 1;

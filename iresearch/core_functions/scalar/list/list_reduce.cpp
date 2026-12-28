@@ -402,7 +402,7 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput& input) {
 }
 
 LogicalType BindReduceChildren(
-  ClientContext& context, const std::vector<LogicalType>& function_child_types,
+  ClientContext& context, std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   auto list_child_type =
@@ -423,7 +423,7 @@ LogicalType BindReduceChildren(
 }
 
 LogicalType ListReduceBindLambda(
-  ClientContext& context, const std::vector<LogicalType>& function_child_types,
+  ClientContext& context, std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   return BindReduceChildren(context, function_child_types, parameter_idx,

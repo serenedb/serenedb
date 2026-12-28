@@ -39,6 +39,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 
 #ifndef _WIN32
 #include <dirent.h>
@@ -315,18 +316,10 @@ std::string FileSystem::JoinPath(std::string_view a, std::string_view b) {
   // an SSE-C key, ...). Appending a path segment after it would bury the query
   // mid-path and corrupt both the query and the object path, so join onto the
   // path without the query and keep the query at the very end.
-  auto scheme = a.find("://");
-  if (scheme != std::string_view::npos) {
-    auto query = a.find('?', scheme + 3);
-    if (query != std::string_view::npos) {
-      auto result = Path::FromString(a.substr(0, query))
-                      .Join(Path::FromString(b))
-                      .ToString();
-      result += a.substr(query);
-      return result;
-    }
-  }
-  return Path::FromString(a).Join(Path::FromString(b)).ToString();
+  const auto directory = Path::WithoutQuery(a);
+  return absl::StrCat(
+    Path::FromString(directory).Join(Path::FromString(b)).ToString(),
+    a.substr(directory.size()));
 }
 
 std::string FileSystem::ConvertSeparators(const std::string& path) {
@@ -495,9 +488,20 @@ std::unique_ptr<FileHandle> FileSystem::OpenFile(
   optional_ptr<FileOpener> opener) {
   if (SupportsOpenFileExtended()) {
     return OpenFileExtended(file, flags, opener);
-  } else {
-    return OpenFile(file.path, flags, opener);
   }
+  auto handle = OpenFile(file.path, flags, opener);
+  const auto indexed = file.Indexed();
+  if (handle && indexed) {
+    const auto current =
+      ExternalFileCacheUtil::GetValidationInfo(handle->Stats());
+    if (ExternalFileCacheUtil::ChangedSinceIndexed(*indexed, current) &&
+        !ExternalFileCacheUtil::OnlyGrewSinceIndexed(*indexed, current,
+                                                     *handle)) {
+      ExternalFileCacheUtil::ThrowChangedSinceIndexed(file.path,
+                                                      indexed->indexed_by);
+    }
+  }
+  return handle;
 }
 
 bool FileSystem::SupportsOpenFileExtended() const { return false; }
@@ -841,7 +845,7 @@ bool FileSystem::TryRemoveFile(const std::string& filename,
   return false;
 }
 
-void FileSystem::RemoveFiles(const std::vector<std::string>& filenames,
+void FileSystem::RemoveFiles(std::span<const std::string> filenames,
                              optional_ptr<FileOpener> opener) {
   ErrorData first;
   for (const auto& filename : filenames) {
@@ -874,7 +878,7 @@ void FileSystem::HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes) {}
 void FileSystem::SyncDirectory(const std::string& directory,
                                optional_ptr<FileOpener> opener) {}
 
-void FileSystem::SyncFiles(const std::vector<std::string>& paths,
+void FileSystem::SyncFiles(std::span<const std::string> paths,
                            optional_ptr<FileOpener> opener) {}
 
 std::shared_ptr<InputFile> FileSystem::OpenBlockFile(
@@ -913,7 +917,7 @@ std::unique_ptr<FileWriter> FileSystem::OpenFileWriter(
     opener));
 }
 
-void FileSystem::Compact(const std::vector<std::string>& paths) {}
+void FileSystem::Compact(std::span<const std::string> paths) {}
 
 void FileSystem::AbortFileWrite(FileHandle& handle) { handle.Close(); }
 

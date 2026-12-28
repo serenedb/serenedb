@@ -31,7 +31,6 @@
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace irs {
 
@@ -48,7 +47,7 @@ class HotChunkStats final {
                      duckdb::DistinctStatistics& out);
 
  private:
-  containers::NodeHashMap<const void*, duckdb::BaseStatistics> _full;
+  containers::FlatHashMap<const void*, duckdb::BaseStatistics> _full;
   containers::FlatHashMap<const void*,
                           std::unique_ptr<duckdb::DistinctStatistics>>
     _full_distinct;

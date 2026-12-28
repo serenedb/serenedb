@@ -28,6 +28,7 @@
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/external_file_cache/cache_validation.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 
 namespace irs::httpfs::s3 {
@@ -167,12 +168,13 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
       handle->meta.version = ParseVersion(kind, entry->second.ToString());
     }
   }
+  constexpr auto kGenerationTag = duckdb::CacheValidation::GCS_GENERATION_TAG;
   if (!handle->meta.version.IsSet() &&
       store->Settings()->route.kind == Kind::Gcs &&
-      handle->meta.etag.starts_with(kGcsGenerationTag)) {
+      handle->meta.etag.starts_with(kGenerationTag)) {
     handle->meta.version =
       ParseVersion(VersionKind::GcsGeneration,
-                   handle->meta.etag.substr(kGcsGenerationTag.size()));
+                   handle->meta.etag.substr(kGenerationTag.size()));
     handle->meta.etag.clear();
   }
   if (flags.OpenForWriting()) {
@@ -201,7 +203,7 @@ void S3FileSystem::RemoveFile(const std::string& path,
 }
 
 void S3FileSystem::RemoveFiles(
-  const std::vector<std::string>& paths,
+  std::span<const std::string> paths,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   struct Batch {
     std::shared_ptr<S3Store> store;

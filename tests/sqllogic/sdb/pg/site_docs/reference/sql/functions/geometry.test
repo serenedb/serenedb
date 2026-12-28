@@ -118,6 +118,14 @@ SELECT ST_GeomFromText('POINT(1', ignore_invalid := true) IS NULL AS skipped;
 skipped
 t
 
+# DOCS_TEST_END
+
+query
+SELECT ST_GeomFromText('POINT(1', true) IS NULL AS skipped, ST_AsText(ST_GeomFromText('POINT(1 2)', false)) AS geom;
+----
+skipped	geom
+t	POINT (1 2)
+
 # DOCS_TEST: st_geomfromgeojson
 # DOCS_TEST_BODY
 query

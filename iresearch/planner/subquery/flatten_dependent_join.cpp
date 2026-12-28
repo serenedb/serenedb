@@ -241,11 +241,12 @@ void FlattenDependentJoins::AddReplacementAliases(
   bool changed = false;
   for (auto& replacement : replacements) {
     auto current_binding = replacements.Resolve(replacement.old_binding);
-    auto base_binding = GetCorrelatedBase(current_binding);
-    if (base_binding) {
-      auto entry = correlated_aliases.find(replacement.old_binding);
-      if (entry == correlated_aliases.end() || entry->second != *base_binding) {
-        correlated_aliases[replacement.old_binding] = *base_binding;
+    if (const auto known = GetCorrelatedBase(current_binding)) {
+      const ColumnBinding base_binding = *known;
+      auto [entry, is_new] =
+        correlated_aliases.try_emplace(replacement.old_binding, base_binding);
+      if (is_new || entry->second != base_binding) {
+        entry->second = base_binding;
         changed = true;
       }
     }

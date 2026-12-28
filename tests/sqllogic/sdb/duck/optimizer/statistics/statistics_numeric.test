@@ -170,12 +170,18 @@ EXPLAIN SELECT count(*) FROM mixed WHERE -i < 0;
 ----
 logical_opt	<REGEX>:.*EMPTY_RESULT.*
 
-# finite column: exp bounds propagate correctly
-# serened derives the bounds, as DuckDB's own test expects, and sends the DOUBLE 1 inside a VARIANT as 1.0, as DuckDB 2.0.1 does
+# finite column: sinh bounds propagate correctly
+# serened sends the DOUBLE 0 inside a VARIANT as 0.0, as DuckDB 2.0.1 does
+query
+SELECT s.min, s.max FROM (SELECT STATS(sinh(x)) s FROM mixed LIMIT 1)
+----
+0.0	1.1752011936438014
+
+# exp is deliberately not annotated monotone: libm exp is not monotone on every platform
 query
 SELECT s.min, s.max FROM (SELECT STATS(exp(x)) s FROM mixed LIMIT 1)
 ----
-1.0	2.718281828459045
+NULL	NULL
 
 # sqrt is strictly increasing: perfect squares round exactly, so bounds are exact
 statement ok

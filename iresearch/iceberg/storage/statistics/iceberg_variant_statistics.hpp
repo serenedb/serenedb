@@ -13,6 +13,7 @@
 
 #include <optional>
 #include <set>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/types.hpp"
@@ -36,9 +37,9 @@ class IcebergVariantBounds {
   //! of the first path element inside the variant (the name_offset returned by
   //! IcebergTableSchema::GetFromPath). col_stats is the list of (name, value)
   //! stat structs.
-  void AddStatsEntry(const std::vector<std::string>& full_path,
+  void AddStatsEntry(std::span<const std::string> full_path,
                      idx_t variant_field_start,
-                     const std::vector<Value>& col_stats);
+                     std::span<const Value> col_stats);
 
   //! True if a shredding type and at least one shredded field bound were
   //! collected.

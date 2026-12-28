@@ -72,17 +72,6 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
            VectorType::DICTIONARY_VECTOR;
 }
 
-static bool IsSystemError(const std::exception& ex) {
-  switch (ErrorData(ex).Type()) {
-    case ExceptionType::INTERRUPT:
-    case ExceptionType::FATAL:
-    case ExceptionType::OUT_OF_MEMORY:
-      return true;
-    default:
-      return false;
-  }
-}
-
 static void SetRowCount(DataChunk& arguments, idx_t count) {
   for (auto& argument : arguments.data) {
     if (argument.GetVectorType() == VectorType::CONSTANT_VECTOR &&
@@ -171,7 +160,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
                                0, offset);
       }
     } catch (std::exception& ex) {
-      if (IsSystemError(ex)) {
+      if (Exception::IsSystemError(ErrorData(ex).Type())) {
         throw;
       }
       failed_input_dictionary_id = input_dictionary_id;

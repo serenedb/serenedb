@@ -277,7 +277,7 @@ int32_t FieldCalendar::GetChecked(CalendarField field) {
   return failed ? 0 : fields[field];
 }
 
-void FieldCalendar::Set(CalendarField field, int32_t value) {
+void FieldCalendar::PrepareChange() {
   if (fields_virtually_set) {
     // a failure to materialize the fields is not reported, matching ICU
     const auto was_failed = failed;
@@ -285,15 +285,25 @@ void FieldCalendar::Set(CalendarField field, int32_t value) {
     ComputeFields();
     failed = was_failed;
   }
+  fields_set = false;
+  all_fields_set = false;
+  time_set = false;
+  fields_virtually_set = false;
+}
+
+void FieldCalendar::Set(CalendarField field, int32_t value) {
+  PrepareChange();
   fields[field] = value;
   if (next_stamp == std::numeric_limits<int32_t>::max()) {
     RecalculateStamps();
   }
   stamp[field] = next_stamp++;
-  fields_set = false;
-  all_fields_set = false;
-  time_set = false;
-  fields_virtually_set = false;
+}
+
+void FieldCalendar::Clear(CalendarField field) {
+  PrepareChange();
+  fields[field] = 0;
+  stamp[field] = STAMP_UNSET;
 }
 
 void FieldCalendar::RecalculateStamps() {

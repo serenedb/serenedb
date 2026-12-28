@@ -79,7 +79,7 @@ class RetryBudget {
  public:
   RetryBudget(uint32_t retries, std::chrono::milliseconds wait,
               float backoff) noexcept
-    : _retries{retries}, _wait{wait}, _backoff{backoff} {}
+    : _retries{retries}, _backoff{backoff}, _wait{wait} {}
 
   bool Allows(bool throttled) const noexcept;
   bool Wait(bool throttled, std::string_view retry_after);
@@ -89,8 +89,8 @@ class RetryBudget {
 
  private:
   uint32_t _retries;
-  std::chrono::milliseconds _wait;
   float _backoff;
+  std::chrono::milliseconds _wait;
   uint32_t _used = 0;
   uint32_t _throttled = 0;
 };
@@ -131,12 +131,12 @@ struct Options {
 
 struct Request {
   Method method = Method::Get;
+  bool once = false;
   std::string_view url;
   std::span<const Header> headers;
   std::span<const std::span<const char>> body;
   uint64_t expected_bytes = 0;
   RetryBudget* budget = nullptr;
-  bool once = false;
 };
 
 class Headers {
@@ -235,19 +235,19 @@ class Exchange final : public duckdb::InterruptListener {
   RetryBudget& _budget;
   std::string_view _url;
   std::string _redirected;
-  Method _method;
   std::span<const std::span<const char>> _body_out;
   uint64_t _body_size = 0;
   std::shared_ptr<duckdb::SchedulerAccount> _account;
   absl::Mutex _mutex;
   bool _interrupted ABSL_GUARDED_BY(_mutex) = false;
+  Body _body = Body::None;
+  bool _finished = false;
+  bool _foreign = false;
+  Method _method;
   std::unique_ptr<Connection> _connection;
   std::optional<Head> _head;
   std::vector<std::pair<std::string, std::string>> _head_headers;
-  Body _body = Body::None;
   Result _result;
-  bool _finished = false;
-  bool _foreign = false;
   Clock::time_point _attempt_started;
   int64_t _attempt_started_us = 0;
   size_t _accounted_sent = 0;
@@ -317,9 +317,9 @@ class BodyReader {
  private:
   detail::Exchange _exchange;
   detail::Body _body = detail::Body::None;
-  uint64_t _left = 0;
   bool _done = false;
   bool _failed = false;
+  uint64_t _left = 0;
 };
 
 struct StringSink {

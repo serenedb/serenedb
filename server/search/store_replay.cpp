@@ -146,8 +146,7 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
       continue;
     }
     if (!open || chunk.first != end || taken >= target ||
-        taken + chunk.rows->size() > irs::doc_limits::kMaxDocs ||
-        *chunk.columns != *_chunks[open->begin].columns) {
+        taken + chunk.rows->size() > irs::doc_limits::kMaxDocs) {
       open = &_pieces.emplace_back(Piece{.begin = i});
       taken = 0;
     }

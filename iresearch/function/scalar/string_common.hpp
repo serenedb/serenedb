@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <utility>
 
 #include "iresearch/common/swar.hpp"
 #include "iresearch/common/typedefs.hpp"
@@ -56,7 +57,8 @@ inline idx_t Utf8CharacterCount(const char* input, idx_t n) {
   return n - continuation;
 }
 
-inline idx_t CharacterOffset(const char* data, idx_t size, idx_t chars) {
+static inline idx_t Utf8CharacterOffset(const char* data, idx_t size,
+                                        idx_t chars) {
   auto ascii = irs::utf8_utils::AsciiPrefix(data, std::min(size, chars));
   if (ascii == chars) {
     return chars;
@@ -71,6 +73,21 @@ inline idx_t CharacterOffset(const char* data, idx_t size, idx_t chars) {
     }
   }
   return size;
+}
+
+static inline std::pair<idx_t, idx_t> Utf8PrefixCount(const idx_t len,
+                                                      const char* data,
+                                                      const idx_t size) {
+  if (size <= len) {
+    return std::pair<idx_t, idx_t>(size, Utf8CharacterCount(data, size));
+  }
+  auto nbytes = Utf8CharacterOffset(data, size, len);
+  return std::pair<idx_t, idx_t>(
+    nbytes, nbytes == size ? Utf8CharacterCount(data, size) : len);
+}
+
+inline idx_t CharacterOffset(const char* data, idx_t size, idx_t chars) {
+  return Utf8CharacterOffset(data, size, chars);
 }
 
 template<typename Write>
@@ -161,6 +178,42 @@ inline bool IsAscii(const string_t& text) {
            : irs::utf8_utils::IsAscii(text.GetData(), text.GetSize());
 }
 
+template<typename Block>
+bool HasNonAsciiOrCarriageReturn(const Block& bytes) {
+  return irs::simd::AnyHighBit(bytes |
+                               std::bit_cast<Block>(bytes == uint8_t('\r')));
+}
+
+inline bool EveryByteIsGrapheme(std::string_view text) {
+  using Block = irs::simd::U8x32;
+  using HalfBlock = irs::simd::U8x16;
+  const auto last = text.data() + text.size();
+  if (text.size() <= SwarEnds::MAX_TEXT_SIZE) {
+    return !HasNonAsciiOrCarriageReturn(
+      std::bit_cast<HalfBlock>(SwarEnds(text)));
+  }
+  if (text.size() < sizeof(Block)) {
+    return !HasNonAsciiOrCarriageReturn(
+             irs::simd::Load<HalfBlock>(text.data())) &&
+           !HasNonAsciiOrCarriageReturn(
+             irs::simd::Load<HalfBlock>(last - sizeof(HalfBlock)));
+  }
+  for (auto pos = text.data(); pos < last - sizeof(Block);
+       pos += sizeof(Block)) {
+    if (HasNonAsciiOrCarriageReturn(irs::simd::Load<Block>(pos))) {
+      return false;
+    }
+  }
+  return !HasNonAsciiOrCarriageReturn(
+    irs::simd::Load<Block>(last - sizeof(Block)));
+}
+
+inline bool EveryByteIsGrapheme(const string_t& text) {
+  return text.IsInlined()
+           ? !HasNonAsciiOrCarriageReturn(std::bit_cast<irs::simd::U8x16>(text))
+           : EveryByteIsGrapheme(text.AsView());
+}
+
 template<typename TA, typename TR>
 static inline TR Length(const TA& input) {
   if (input.IsInlined()) {
@@ -175,8 +228,7 @@ static inline TR Length(const TA& input) {
 
 template<typename TA, typename TR>
 static inline TR GraphemeCount(const TA& input) {
-  if (IsAscii(input)) {
-    // ASCII: every byte is a grapheme cluster
+  if (EveryByteIsGrapheme(input)) {
     return UnsafeNumericCast<TR>(input.GetSize());
   }
   return UnsafeNumericCast<TR>(

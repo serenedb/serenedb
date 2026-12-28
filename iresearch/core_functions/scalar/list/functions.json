@@ -118,6 +118,24 @@
         "aliases": ["array_filter", "filter"]
     },
     {
+        "name": "__internal_list_any",
+        "parameters": "list,lambda",
+        "description": "Returns `true` if the `lambda` function returns `true` for any element of the `list`, `NULL` if it returns `NULL` for one of the others, and `false` otherwise.",
+        "example": "__internal_list_any([1, 2, 3], lambda x : x > 2)",
+        "categories": ["list", "lambda"],
+        "type": "scalar_function",
+        "struct": "ListAnyFun"
+    },
+    {
+        "name": "__internal_list_all",
+        "parameters": "list,lambda",
+        "description": "Returns `false` if the `lambda` function returns `false` for any element of the `list`, `NULL` if it returns `NULL` for one of the others, and `true` otherwise.",
+        "example": "__internal_list_all([1, 2, 3], lambda x : x > 0)",
+        "categories": ["list", "lambda"],
+        "type": "scalar_function",
+        "struct": "ListAllFun"
+    },
+    {
         "name": "list_reduce",
         "parameters": "list,lambda,initial_value",
         "description": "Reduces all elements of the input `list` into a single scalar value by executing the `lambda` function on a running result and the next list element. The `lambda` function has an optional `initial_value` argument.",

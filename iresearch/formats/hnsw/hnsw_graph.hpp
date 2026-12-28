@@ -53,6 +53,8 @@ inline constexpr uint32_t kHnswInvalidNode =
   std::numeric_limits<uint32_t>::max();
 inline constexpr uint32_t kHnswDefaultM = 32;
 inline constexpr uint32_t kHnswDefaultEfConstruction = 200;
+inline constexpr uint32_t kHnswMaxM = 512;
+inline constexpr uint32_t kHnswMaxEfConstruction = 3200;
 inline constexpr uint32_t kHnswDefaultEfSearch = 64;
 inline constexpr uint32_t kHnswSerialWarmup = 256;
 inline constexpr size_t kHnswMinRowsPerWorker = 1024;

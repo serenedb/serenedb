@@ -9,302 +9,167 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iostream>
+#include <optional>
+#include <string_view>
 
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
 
 namespace duckdb {
+namespace {
 
-static std::string GetSeparator(const string_t& input) {
-  std::string option = input.GetString();
-
-  // system's path separator
-  auto fs = FileSystem::CreateLocal();
-  auto system_sep = fs->PathSeparator(option);
-
-  std::string separator;
+std::string_view GetSeparator(std::string_view option) {
   if (option == "system") {
-    separator = system_sep;
-  } else if (option == "forward_slash") {
-    separator = "/";
-  } else if (option == "backslash") {
-    separator = "\\";
-  } else {  // both_slash (default)
-    separator = "/\\";
+    static const auto kSystemSeparator =
+      FileSystem::CreateLocal()->PathSeparator("");
+    return kSystemSeparator;
   }
-  return separator;
+  if (option == "forward_slash") {
+    return "/";
+  }
+  if (option == "backslash") {
+    return "\\";
+  }
+  return "/\\";
 }
 
-static bool IsIdxValid(const idx_t& i, const idx_t& sentence_size) {
-  if (i > sentence_size || i == DConstants::INVALID_INDEX) {
-    return false;
-  }
-  return true;
-}
-
-static idx_t Find(const char* input_data, idx_t input_size,
-                  const std::string& sep_data) {
-  if (sep_data.empty()) {
-    return 0;
-  }
-  auto pos = FindStrInStr(const_uchar_ptr_cast(input_data), input_size,
-                          const_uchar_ptr_cast(&sep_data[0]), 1);
-  // both_slash option
-  if (sep_data.size() > 1) {
-    auto sec_pos = FindStrInStr(const_uchar_ptr_cast(input_data), input_size,
-                                const_uchar_ptr_cast(&sep_data[1]), 1);
-    // choose the leftmost valid position
-    if (sec_pos != DConstants::INVALID_INDEX &&
-        (sec_pos < pos || pos == DConstants::INVALID_INDEX)) {
-      return sec_pos;
-    }
-  }
-  return pos;
-}
-
-static idx_t FindLast(const char* data_ptr, idx_t input_size,
-                      const std::string& sep_data) {
-  idx_t start = 0;
-  while (input_size > 0) {
-    auto pos = Find(data_ptr, input_size, sep_data);
-    if (!IsIdxValid(pos, input_size)) {
-      break;
-    }
-    start += (pos + 1);
-    data_ptr += (pos + 1);
-    input_size -= (pos + 1);
-  }
-  if (start < 1) {
-    return DConstants::INVALID_INDEX;
-  }
-  return start - 1;
-}
-
-template<typename CB>
-static idx_t SplitPath(const string_t& input, const std::string& sep,
-                       CB&& emit) {
-  auto input_data = input.GetData();
-  auto input_size = input.GetSize();
-  if (!input_size) {
-    return 0;
-  }
-  idx_t list_idx = 0;
-  while (input_size > 0) {
-    auto pos = Find(input_data, input_size, sep);
-    if (!IsIdxValid(pos, input_size)) {
-      break;
-    }
-
-    D_ASSERT(input_size >= pos);
-    if (pos == 0) {
-      if (list_idx == 0) {  // first character in path is separator
-        emit(input_data, 1);
-        list_idx++;
-        if (input_size ==
-            1) {  // special case: the only character in path is a separator
-          return list_idx;
-        }
-      }  // else: separator is in the path
-    } else {
-      emit(input_data, pos);
-      list_idx++;
-    }
-    input_data += (pos + 1);
-    input_size -= (pos + 1);
-  }
-  if (input_size > 0) {
-    emit(input_data, input_size);
-    list_idx++;
-  }
-  return list_idx;
-}
-
-static void ReadOptionalArgs(DataChunk& args, Vector& sep, Vector& trim,
-                             const bool& front_trim) {
-  switch (args.ColumnCount()) {
-    case 1: {
-      // use default values
-      break;
-    }
-    case 2: {
-      UnifiedVectorFormat sec_arg;
-      args.data[1].ToUnifiedFormat(sec_arg);
-      if (sec_arg.validity.RowIsValid(0)) {  // if not NULL
-        switch (args.data[1].GetType().id()) {
-          case LogicalTypeId::VARCHAR: {
-            sep.Reinterpret(args.data[1]);
-            break;
-          }
-          case LogicalTypeId::BOOLEAN: {  // parse_path and parse_driname won't
-                                          // get in here
-            trim.Reinterpret(args.data[1]);
-            break;
-          }
-          default:
-            throw InvalidInputException("Invalid argument type");
-        }
-      }
-      break;
-    }
-    case 3: {
-      if (!front_trim) {
-        // set trim_extension
-        UnifiedVectorFormat sec_arg;
-        args.data[1].ToUnifiedFormat(sec_arg);
-        if (sec_arg.validity.RowIsValid(0)) {
-          trim.Reinterpret(args.data[1]);
-        }
-        UnifiedVectorFormat third_arg;
-        args.data[2].ToUnifiedFormat(third_arg);
-        if (third_arg.validity.RowIsValid(0)) {
-          sep.Reinterpret(args.data[2]);
-        }
+class PathOptions {
+ public:
+  explicit PathOptions(const DataChunk& args) {
+    for (idx_t i = 1; i < args.ColumnCount(); i++) {
+      if (args.data[i].GetType().id() == LogicalTypeId::BOOLEAN) {
+        _trim_extensions.emplace(args.data[i]);
       } else {
-        throw InvalidInputException("Invalid number of arguments");
+        _separators.emplace(args.data[i]);
       }
-      break;
     }
-    default:
-      throw InvalidInputException("Invalid number of arguments");
-  }
-}
-
-template<bool FRONT_TRIM>
-static void TrimPathFunction(DataChunk& args, ExpressionState& state,
-                             Vector& result) {
-  // set default values
-  const Vector& path = args.data[0];
-  Vector separator(string_t("default"), count_t(args.size()));
-  Vector trim_extension(Value::BOOLEAN(false), count_t(args.size()));
-  ReadOptionalArgs(args, separator, trim_extension, FRONT_TRIM);
-
-  TernaryExecutor::Execute<string_t, string_t, bool, string_t>(
-    path, separator, trim_extension, result,
-    [&](const string_t& inputs, const string_t& input_sep,
-        bool trim_extension) {
-      auto data = inputs.GetData();
-      auto input_size = inputs.GetSize();
-      auto sep = GetSeparator(input_sep.GetString());
-
-      // find the beginning idx and the size of the result string
-      idx_t begin = 0;
-      idx_t new_size = input_size;
-      if (FRONT_TRIM) {  // left trim
-        auto pos = Find(data, input_size, sep);
-        if (pos == 0) {  // path starts with separator
-          pos = 1;
-        }
-        new_size = (IsIdxValid(pos, input_size)) ? pos : 0;
-      } else {  // right trim
-        auto idx_last_sep = FindLast(data, input_size, sep);
-        if (IsIdxValid(idx_last_sep, input_size)) {
-          begin = idx_last_sep + 1;
-        }
-        if (trim_extension) {
-          auto idx_extension_sep = FindLast(data, input_size, ".");
-          if (begin <= idx_extension_sep &&
-              IsIdxValid(idx_extension_sep, input_size)) {
-            new_size = idx_extension_sep;
-          }
-        }
-      }
-      // copy the trimmed string
-      D_ASSERT(begin <= new_size);
-      auto target = StringVector::EmptyString(result, new_size - begin);
-      auto output = target.GetDataWriteable();
-      memcpy(output, data + begin, new_size - begin);
-
-      target.Finalize();
-      return target;
-    });
-}
-
-static void ParseDirpathFunction(DataChunk& args, ExpressionState& state,
-                                 Vector& result) {
-  // set default values
-  const Vector& path = args.data[0];
-  Vector separator(string_t("default"), count_t(args.size()));
-  Vector trim_extension(Value::BOOLEAN(false), count_t(args.size()));
-  ReadOptionalArgs(args, separator, trim_extension, true);
-
-  auto& heap = StringVector::GetStringHeap(result);
-  BinaryExecutor::Execute<string_t, string_t, string_t>(
-    path, separator, result,
-    [&](const string_t& input_path, const string_t& input_sep) {
-      auto path = input_path.GetData();
-      auto path_size = input_path.GetSize();
-      auto sep = GetSeparator(input_sep.GetString());
-
-      auto last_sep = FindLast(path, path_size, sep);
-      if (last_sep == 0 && path_size == 1) {
-        last_sep = 1;
-      }
-      idx_t new_size = (IsIdxValid(last_sep, path_size)) ? last_sep : 0;
-
-      auto target = heap.EmptyString(new_size);
-      auto output = target.GetDataWriteable();
-      memcpy(output, path, new_size);
-      target.Finalize();
-      return target;
-    });
-}
-
-static void ParsePathFunction(DataChunk& args, ExpressionState& state,
-                              Vector& result) {
-  D_ASSERT(args.ColumnCount() == 1 || args.ColumnCount() == 2);
-  auto inputs = args.data[0].Values<string_t>();
-  Vector default_separator(string_t("default"), count_t(args.size()));
-  const auto& separator =
-    args.ColumnCount() == 2 ? args.data[1] : default_separator;
-  auto separator_values = separator.Values<string_t>();
-  const auto constant_separator =
-    separator.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  auto read_separator = [&](idx_t row_idx) {
-    auto entry = separator_values[row_idx];
-    return GetSeparator(entry.IsValid() ? entry.GetValue()
-                                        : string_t("default"));
-  };
-  std::string sep;
-  if (constant_separator) {
-    sep = read_separator(0);
   }
 
-  D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
+  std::string_view Separator(idx_t row) const {
+    if (_separators) {
+      if (const auto separator = (*_separators)[row]; separator.IsValid()) {
+        return GetSeparator(separator.GetValue().AsView());
+      }
+    }
+    return GetSeparator({});
+  }
+
+  bool TrimExtension(idx_t row) const {
+    if (!_trim_extensions) {
+      return false;
+    }
+    const auto trim_extension = (*_trim_extensions)[row];
+    return trim_extension.IsValid() && trim_extension.GetValue();
+  }
+
+ private:
+  std::optional<VectorIterator<string_t>> _separators;
+  std::optional<VectorIterator<bool>> _trim_extensions;
+};
+
+std::string_view Dirname(std::string_view path, const PathOptions& options,
+                         idx_t row) {
+  const auto separator = path.find_first_of(options.Separator(row));
+  if (separator == std::string_view::npos) {
+    return {};
+  }
+  return path.substr(0, separator ? separator : 1);
+}
+
+std::string_view Dirpath(std::string_view path, const PathOptions& options,
+                         idx_t row) {
+  const auto separator = path.find_last_of(options.Separator(row));
+  if (separator == std::string_view::npos) {
+    return {};
+  }
+  return path.size() == 1 ? path : path.substr(0, separator);
+}
+
+std::string_view Filename(std::string_view path, const PathOptions& options,
+                          idx_t row) {
+  if (const auto separator = path.find_last_of(options.Separator(row));
+      separator != std::string_view::npos) {
+    path.remove_prefix(separator + 1);
+  }
+  return options.TrimExtension(row) ? path.substr(0, path.find_last_of('.'))
+                                    : path;
+}
+
+using PathPart = std::string_view (*)(std::string_view path,
+                                      const PathOptions& options, idx_t row);
+
+template<PathPart Part>
+void PathPartFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  const PathOptions options{args};
+  const auto paths = args.data[0].Values<string_t>();
   result.SetVectorType(VectorType::FLAT_VECTOR);
+  StringVector::AddHeapReference(result, args.data[0]);
+  auto writer = FlatVector::Writer<string_t>(result, args.size());
+  for (idx_t row = 0; row < args.size(); row++) {
+    const auto path = paths[row];
+    if (path.IsValid()) {
+      writer.WriteStringRef(
+        string_t{Part(path.GetValue().AsView(), options, row)});
+    } else {
+      writer.WriteNull();
+    }
+  }
+}
 
-  auto list_writer =
+template<typename Emit>
+void SplitPath(std::string_view path, std::string_view separators,
+               Emit&& emit) {
+  for (bool first = true; !path.empty(); first = false) {
+    const auto separator = path.find_first_of(separators);
+    if (separator == std::string_view::npos) {
+      emit(path);
+      return;
+    }
+    if (separator || first) {
+      emit(path.substr(0, separator ? separator : 1));
+    }
+    path.remove_prefix(separator + 1);
+  }
+}
+
+void ParsePathFunction(DataChunk& args, ExpressionState& state,
+                       Vector& result) {
+  const PathOptions options{args};
+  const auto paths = args.data[0].Values<string_t>();
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  auto writer =
     FlatVector::Writer<VectorListType<string_t>>(result, args.size());
-  for (idx_t i = 0; i < args.size(); i++) {
-    auto input = inputs[i];
-    if (!input.IsValid()) {
-      list_writer.WriteNull();
+  for (idx_t row = 0; row < args.size(); row++) {
+    const auto path = paths[row];
+    if (!path.IsValid()) {
+      writer.WriteNull();
       continue;
     }
-    if (!constant_separator) {
-      sep = read_separator(i);
-    }
-    auto list = list_writer.WriteDynamicList();
-    SplitPath(
-      input.GetValue(), sep, [&](const char* split_data, idx_t split_size) {
-        list.WriteElement().WriteValue(
-          string_t(split_data, UnsafeNumericCast<uint32_t>(split_size)));
-      });
+    auto parts = writer.WriteDynamicList();
+    SplitPath(path.GetValue().AsView(), options.Separator(row),
+              [&](std::string_view part) {
+                parts.WriteElement().WriteValue(string_t{part});
+              });
   }
 }
+
+ScalarFunction PathPartOverload(scalar_function_t function) {
+  return ScalarFunction({}, LogicalType::VARCHAR, std::move(function), nullptr,
+                        nullptr, nullptr, LogicalType::INVALID,
+                        FunctionStability::CONSISTENT,
+                        FunctionNullHandling::SPECIAL_HANDLING);
+}
+
+}  // namespace
 
 ScalarFunctionSet ParseDirnameFun::GetFunctions() {
   ScalarFunctionSet parse_dirname;
-  ScalarFunction func({}, LogicalType::VARCHAR, TrimPathFunction<true>, nullptr,
-                      nullptr, nullptr, LogicalType::INVALID,
-                      FunctionStability::CONSISTENT,
-                      FunctionNullHandling::SPECIAL_HANDLING);
+  auto func = PathPartOverload(PathPartFunction<Dirname>);
   func.GetSignature().AddParameter("path", LogicalType::VARCHAR);
   parse_dirname.AddFunction(func);
-  // separator options
   func.GetSignature().AddParameter("separator", LogicalType::VARCHAR);
   parse_dirname.AddFunction(func);
   return parse_dirname;
@@ -312,13 +177,9 @@ ScalarFunctionSet ParseDirnameFun::GetFunctions() {
 
 ScalarFunctionSet ParseDirpathFun::GetFunctions() {
   ScalarFunctionSet parse_dirpath;
-  ScalarFunction func({}, LogicalType::VARCHAR, ParseDirpathFunction, nullptr,
-                      nullptr, nullptr, LogicalType::INVALID,
-                      FunctionStability::CONSISTENT,
-                      FunctionNullHandling::SPECIAL_HANDLING);
+  auto func = PathPartOverload(PathPartFunction<Dirpath>);
   func.GetSignature().AddParameter("path", LogicalType::VARCHAR);
   parse_dirpath.AddFunction(func);
-  // separator options
   func.GetSignature().AddParameter("separator", LogicalType::VARCHAR);
   parse_dirpath.AddFunction(func);
   return parse_dirpath;
@@ -326,55 +187,31 @@ ScalarFunctionSet ParseDirpathFun::GetFunctions() {
 
 ScalarFunctionSet ParseFilenameFun::GetFunctions() {
   ScalarFunctionSet parse_filename;
-
-  ScalarFunction base({}, LogicalType::VARCHAR, TrimPathFunction<false>,
-                      nullptr, nullptr, nullptr, LogicalType::INVALID,
-                      FunctionStability::CONSISTENT,
-                      FunctionNullHandling::SPECIAL_HANDLING);
+  auto base = PathPartOverload(PathPartFunction<Filename>);
   base.GetSignature().AddParameter("string", LogicalType::VARCHAR);
   parse_filename.AddFunction(base);
 
-  ScalarFunction with_separator(
-    {}, LogicalType::VARCHAR, TrimPathFunction<false>, nullptr, nullptr,
-    nullptr, LogicalType::INVALID, FunctionStability::CONSISTENT,
-    FunctionNullHandling::SPECIAL_HANDLING);
-  with_separator.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("separator", LogicalType::VARCHAR);
+  auto with_separator = base;
+  with_separator.GetSignature().AddParameter("separator", LogicalType::VARCHAR);
   parse_filename.AddFunction(with_separator);
 
-  ScalarFunction with_trim({}, LogicalType::VARCHAR, TrimPathFunction<false>,
-                           nullptr, nullptr, nullptr, LogicalType::INVALID,
-                           FunctionStability::CONSISTENT,
-                           FunctionNullHandling::SPECIAL_HANDLING);
-  with_trim.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("trim_extension", LogicalType::BOOLEAN);
+  auto with_trim = base;
+  with_trim.GetSignature().AddParameter("trim_extension", LogicalType::BOOLEAN);
   parse_filename.AddFunction(with_trim);
 
-  ScalarFunction with_trim_and_separator(
-    {}, LogicalType::VARCHAR, TrimPathFunction<false>, nullptr, nullptr,
-    nullptr, LogicalType::INVALID, FunctionStability::CONSISTENT,
-    FunctionNullHandling::SPECIAL_HANDLING);
-  with_trim_and_separator.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("trim_extension", LogicalType::BOOLEAN)
-    .AddParameter("separator", LogicalType::VARCHAR);
-  parse_filename.AddFunction(with_trim_and_separator);
-
+  with_trim.GetSignature().AddParameter("separator", LogicalType::VARCHAR);
+  parse_filename.AddFunction(with_trim);
   return parse_filename;
 }
 
 ScalarFunctionSet ParsePathFun::GetFunctions() {
-  auto varchar_list_type = LogicalType::LIST(LogicalType::VARCHAR);
   ScalarFunctionSet parse_path;
-  ScalarFunction func({}, varchar_list_type, ParsePathFunction, nullptr,
-                      nullptr, nullptr, LogicalType::INVALID,
-                      FunctionStability::CONSISTENT,
+  ScalarFunction func({}, LogicalType::LIST(LogicalType::VARCHAR),
+                      ParsePathFunction, nullptr, nullptr, nullptr,
+                      LogicalType::INVALID, FunctionStability::CONSISTENT,
                       FunctionNullHandling::SPECIAL_HANDLING);
   func.GetSignature().AddParameter("path", LogicalType::VARCHAR);
   parse_path.AddFunction(func);
-  // separator options
   func.GetSignature().AddParameter("separator", LogicalType::VARCHAR);
   parse_path.AddFunction(func);
   return parse_path;

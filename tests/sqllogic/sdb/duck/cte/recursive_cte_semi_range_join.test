@@ -65,3 +65,17 @@ WITH RECURSIVE t(i) AS (
 ) SELECT count(*), max(i) FROM t;
 ----
 9	9
+
+# a row-valued > ANY is a comparison with the smallest row of the iteration
+query
+WITH RECURSIVE t(i) AS (
+	SELECT 1::BIGINT
+	UNION ALL
+	(WITH tmp AS (SELECT * FROM t),
+	      marked AS (SELECT f.ofs, (f.ofs, 0) > ANY (SELECT i, 0 FROM tmp) AS above FROM free f),
+	      nextfree AS (SELECT min(ofs) FILTER (WHERE above) AS nf, count(*) FILTER (WHERE above IS NULL) AS unknown
+	                   FROM marked)
+	 SELECT nf FROM nextfree WHERE nf < 10)
+) SELECT count(*), max(i) FROM t;
+----
+9	9

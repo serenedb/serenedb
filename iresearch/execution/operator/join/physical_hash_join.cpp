@@ -454,7 +454,8 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
       num_threads(TaskScheduler::QueryThreads(context)),
       temporary_memory_state(
         TemporaryMemoryManager::Get(context).Register(context)),
-      string_reference_limits(*temporary_memory_state),
+      string_reference_limits(*temporary_memory_state,
+                              JoinHashTable::MAXIMUM_POINTER_SIZE_PER_ROW),
       active_local_states(0),
       total_size(0),
       max_partition_size(0),

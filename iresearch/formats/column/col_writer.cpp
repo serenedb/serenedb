@@ -252,9 +252,7 @@ uint64_t ColWriter::RowGroupRows(uint64_t row,
 }
 
 void ColWriter::Commit(uint64_t target_row, std::span<const uint32_t> new2old) {
-  if (_committed) {
-    return;
-  }
+  SDB_ASSERT(!_committed);
   SDB_ASSERT(new2old.empty() || _deferred);
   if (!new2old.empty()) {
     Reorder(target_row, new2old);

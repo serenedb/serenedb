@@ -347,10 +347,10 @@ std::vector<WaitingMerge> WaitingMerges() {
   auto& targets = GetTargets();
   absl::MutexLock lock{&targets.mutex};
   for (const auto& target : targets.all) {
-    if (target->held_since == Clock::time_point::max() ||
-        target->compaction_interval == 0) {
+    if (target->held_since == Clock::time_point::max()) {
       continue;
     }
+    SDB_ASSERT(target->compaction_interval != 0);
     const auto waited = std::chrono::duration_cast<std::chrono::microseconds>(
       now - target->held_since);
     waiting.push_back({

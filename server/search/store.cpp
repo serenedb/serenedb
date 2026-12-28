@@ -499,7 +499,8 @@ void Store::Settle() {
 }
 
 bool Store::TrySettle(const MergeContexts::Lease& lease) {
-  if (!_pieces || IsDropped() || !Unsettled()) {
+  SDB_ASSERT(_pieces);
+  if (IsDropped()) {
     return false;
   }
   if (!_write_out_mutex.TryLock()) {

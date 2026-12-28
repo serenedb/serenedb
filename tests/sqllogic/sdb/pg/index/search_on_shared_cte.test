@@ -1,0 +1,236 @@
+# A reference to a CTE that searches it with @@ reads the index; the others share the rows of the CTE.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sosc_words AS split_text(case := 'lower') WITH (frequency, norm);
+
+
+statement ok
+CREATE TABLE sosc_docs (id INTEGER PRIMARY KEY, title VARCHAR, kind VARCHAR);
+
+
+statement ok
+CREATE INDEX sosc_idx ON sosc_docs USING inverted (id, title sosc_words, kind) INCLUDE (title, kind);
+
+
+statement ok
+INSERT INTO sosc_docs SELECT i, (ARRAY['red', 'blue', 'green'])[i % 3 + 1] || ' ' || (ARRAY['fox', 'dog'])[i % 2 + 1] || CASE WHEN i % 4 = 0 THEN ' red' ELSE '' END, 'k' || i % 5 FROM range(1, 31) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS (SELECT * FROM sosc_idx) SELECT id FROM c WHERE title @@ 'red' UNION ALL SELECT id FROM c WHERE title @@ 'blue';
+----
+QUERY PLAN
+UNION
+  IRESEARCH_SCAN (est=6) Index: sosc_idx; Lookup: search; Projections: id
+    Index Filter:
+      Term {Field: title(string); Value: red}
+  IRESEARCH_SCAN (est=6) Index: sosc_idx; Lookup: search; Projections: id
+    Index Filter:
+      Term {Field: title(string); Value: blue}
+
+
+query
+WITH c AS (SELECT * FROM sosc_idx) SELECT id FROM c WHERE title @@ 'red' AND id < 10 UNION ALL SELECT id FROM c WHERE title @@ 'blue' AND id < 10 ORDER BY 1;
+----
+id
+1
+3
+4
+4
+6
+7
+8
+9
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS (SELECT id, title, kind FROM sosc_idx WHERE id < 25) SELECT a.id FROM c a JOIN c b ON a.id = b.id JOIN c d ON d.kind = b.kind WHERE a.title @@ 'red';
+----
+QUERY PLAN
+CTE (est=7) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=6) Index: sosc_idx; Lookup: search; Projections: id, kind
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: <25}
+  PROJECTION (est=7) Projections: id
+    HASH_JOIN (est=7) Join Type: INNER; Conditions: kind = kind
+      PROJECTION (est=6) Projections: #0, __internal_compress_string_uinteger(#1)
+        CTE_SCAN (est=6) CTE Index: 0
+      PROJECTION (est=6) Projections: __internal_compress_string_uinteger(#0), #1
+        HASH_JOIN (est=6) Join Type: INNER; Conditions: id = id
+          FILTER (est=6) Expression: (id < 25)
+            CTE_SCAN (est=6) CTE Index: 0
+          IRESEARCH_SCAN (est=6) Index: sosc_idx; Lookup: search; Projections: id
+            Index Filter:
+              And
+                Terms {Field: title(string); Values: 'red'}
+                Granular Range {Field: id(numeric); Range: <25}
+
+
+query
+WITH c AS (SELECT id, title, kind FROM sosc_idx WHERE id < 25) SELECT a.id, count(*) FROM c a JOIN c b ON a.id = b.id JOIN c d ON d.kind = b.kind WHERE a.title @@ 'red' GROUP BY a.id ORDER BY a.id;
+----
+id	count
+3	5
+4	5
+6	5
+8	5
+9	5
+12	5
+15	4
+16	5
+18	5
+20	4
+21	5
+24	5
+
+
+# MATERIALIZED
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT * FROM sosc_idx) SELECT id FROM c WHERE title @@ 'red';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=6) Index: sosc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: title(string); Value: red}
+
+
+query
+WITH c AS MATERIALIZED (SELECT * FROM sosc_idx) SELECT count(*) AS n FROM c WHERE title @@ 'red';
+----
+n
+15
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT * FROM sosc_idx) SELECT a.id, b.kind FROM c a JOIN c b ON a.id = b.id WHERE a.title @@ 'red';
+----
+QUERY PLAN
+CTE (est=30) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=30) Index: sosc_idx; Lookup: search; Projections: id, kind
+  PROJECTION (est=30) Projections: id, kind
+    HASH_JOIN (est=30) Join Type: INNER; Conditions: id = id
+      CTE_SCAN (est=30) CTE Index: 0
+      IRESEARCH_SCAN (est=6) Index: sosc_idx; Lookup: search; Projections: id
+        Index Filter:
+          Term {Field: title(string); Value: red}
+
+
+query
+WITH c AS MATERIALIZED (SELECT * FROM sosc_idx) SELECT a.id, b.kind FROM c a JOIN c b ON a.id = b.id WHERE a.title @@ 'red' AND a.id < 10 ORDER BY 1;
+----
+id	kind
+3	k3
+4	k4
+6	k1
+8	k3
+9	k4
+
+
+# A copy would have other random numbers, so there is none.
+
+statement error
+WITH c AS (SELECT *, random() AS r FROM sosc_idx) SELECT count(*) FROM c a JOIN c b ON a.r = b.r WHERE a.title @@ 'red';
+----
+db error: ERROR: TSQUERY expression evaluated outside an `@@` match against an inverted-indexed column.
+
+
+# Through other CTEs, set operations, GROUP BY and a view
+
+query
+WITH a AS (SELECT * FROM sosc_idx), b AS (SELECT id, title FROM a WHERE id > 3) SELECT x.id, y.title FROM b x JOIN b y ON x.id = y.id WHERE x.title @@ 'red' AND x.id < 10 ORDER BY 1;
+----
+id	title
+4	blue fox red
+6	red fox
+8	green fox red
+9	red dog
+
+
+query
+WITH c AS (SELECT * FROM sosc_idx), u AS (SELECT id, title FROM c WHERE id < 5 UNION ALL SELECT id, title FROM c WHERE id > 27) SELECT x.id, y.id AS other FROM u x JOIN u y ON x.id = y.id WHERE x.title @@ 'red' ORDER BY 1;
+----
+id	other
+3	3
+4	4
+28	28
+30	30
+
+
+query
+WITH c AS (SELECT * FROM sosc_idx) SELECT count(*) AS n FROM (SELECT id, title FROM c EXCEPT SELECT id, title FROM c WHERE id > 10) e WHERE e.title @@ 'red';
+----
+n
+5
+
+
+query
+WITH c AS (SELECT * FROM sosc_idx) SELECT g.title, g.n, (SELECT count(*) FROM c) AS total FROM (SELECT title, count(*) AS n FROM c GROUP BY title) g WHERE g.title @@ 'fox' ORDER BY 1;
+----
+title	n	total
+blue fox	2	30
+blue fox red	3	30
+green fox	3	30
+green fox red	2	30
+red fox	3	30
+red fox red	2	30
+
+
+query
+WITH c AS (SELECT * FROM sosc_idx) SELECT count(*) AS n FROM c o WHERE EXISTS (SELECT 1 FROM c i WHERE i.id = o.id + 1 AND i.title @@ 'dog' AND o.title @@ 'red');
+----
+n
+9
+
+
+statement ok
+CREATE VIEW sosc_view AS WITH c AS (SELECT * FROM sosc_idx) SELECT a.id, a.title, b.kind FROM c a JOIN c b ON a.id = b.id;
+
+
+query
+SELECT kind, count(*) AS n FROM sosc_view WHERE title @@ 'red' GROUP BY kind ORDER BY kind;
+----
+kind	n
+k0	3
+k1	3
+k2	2
+k3	4
+k4	3
+
+
+# Scores and marks
+
+query
+WITH c AS (SELECT *, tableoid AS t FROM sosc_idx) SELECT id, round(bm25(t)::NUMERIC, 3) AS score FROM c WHERE (title @@ 'red')::boost(2) AND id < 10 UNION ALL SELECT id, 0 FROM c WHERE (kind = 'k1')::score(NULL) AND id < 8 ORDER BY 1, 2;
+----
+id	score
+1	0.000
+3	1.658
+4	1.553
+6	0.000
+6	1.658
+8	1.553
+9	1.658
+
+
+query
+SELECT id, round(bm25(tableoid)::NUMERIC, 3) AS score FROM sosc_idx WHERE (title @@ 'red')::boost(2) AND id < 10 ORDER BY 1;
+----
+id	score
+3	1.658
+4	1.553
+6	1.658
+8	1.553
+9	1.658
+
+
+statement ok
+DROP VIEW sosc_view;
+
+
+statement ok
+DROP TABLE sosc_docs;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sosc_words;

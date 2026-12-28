@@ -47,6 +47,8 @@ Inlining is done using the following heuristics:
 
 `AS MATERIALIZED` always computes the CTE once and stores its rows. `AS NOT MATERIALIZED` inlines it even if it is referenced more than once. As in PostgreSQL, a CTE that contains a `VOLATILE` function, such as `random()`, is the exception: its copies would return different values, so it is computed once and every reference reads the same rows.
 
+A reference that searches the CTE with [`@@`](/search/full-text-search) reads the index itself, also with `AS MATERIALIZED`, because only an [inverted index](/reference/sql/indexes/inverted) can answer a search. The other references still share the stored rows. The search fails if evaluating the CTE again could return other rows.
+
 Take the following query for example, which invokes the same CTE three times:
 
 <SqlLogicTest id="reference/sql/select/with/example_004" hideResult />

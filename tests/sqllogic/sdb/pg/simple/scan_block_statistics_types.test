@@ -510,7 +510,7 @@ statement ok
 DROP TABLE sbt_narrow;
 
 
-# MIN and MAX of a cast that keeps the order are the cast of the lowest and of the highest value, so a value that does not fit is still an error. mean() is avg().
+# MIN and MAX of a cast that keeps the order are the cast of the lowest and of the highest value, so a value that does not fit is still an error. mean() is avg(), which stays an aggregate of its own beside grouping().
 statement ok
 CREATE TABLE sbt_ordered WITH (compaction_interval = 0, row_group_size = 2048) AS
 SELECT i // 2048 AS k, DATE '2026-01-01' + (i // 2048)::INTEGER AS day, TIMESTAMP '2026-01-01 22:00' + to_seconds(i * 37) AS moment,
@@ -530,14 +530,14 @@ day	first	last	low	high	v	mean	c
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT day::TEXT AS day, min(moment::DATE), max(ratio::DECIMAL(12, 1)), mean(v) FROM sbt_ordered WHERE k < 2 GROUP BY day::TEXT;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT day::TEXT AS day, grouping(day::TEXT) AS level, min(moment::DATE), max(ratio::DECIMAL(12, 1)), mean(v) FROM sbt_ordered WHERE k < 2 GROUP BY day::TEXT;
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=614, rows=2, time=0.000000s) Projections: "day, min(CAST(moment AS DATE)), max(CAST(ratio AS DECIMAL(12,1))), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#4 AS DOUBLE))"
-      HASH_GROUP_BY (est=614, rows=2, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#2), sum_no_overflow(#3), count_star()
+    PROJECTION (est=614, rows=2, time=0.000000s) Projections: day, level, min(CAST(moment AS DATE)), max(CAST(ratio AS DECIMAL(12,1))), mean(v)
+      HASH_GROUP_BY (est=614, rows=2, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#2), mean(#3)
         PROJECTION (est=1228, rows=4096, time=0.000000s) Projections: CAST(day AS VARCHAR), CAST(moment AS DATE), CAST(ratio AS DECIMAL(12,1)), v
           TABLE_SCAN (est=1228, rows=4096, time=0.000000s) Table: sbt_ordered; Projections: day, moment, ratio, v; Answered Blocks: 6 of 6
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

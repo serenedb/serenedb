@@ -110,9 +110,14 @@ std::optional<idx_t> FindId(const child_list_t<LogicalType>& fields,
 
 }  // namespace
 
+LogicalType TypeOfProperty(const LogicalType& type) {
+  return KindOf(type) ? type : LogicalType{LogicalType::VARCHAR};
+}
+
 FeatureColumns BindFeatures(BindAggregateFunctionInput& input,
                             std::string_view function,
-                            const Value& geometry_name, const Value& id_name) {
+                            const Value& geometry_name, const Value& id_name,
+                            LogicalType (*written_as)(const LogicalType&)) {
   auto& argument = input.GetArguments()[0];
   const auto row = argument->GetReturnType();
   if (row.id() != LogicalTypeId::STRUCT) {
@@ -139,12 +144,10 @@ FeatureColumns BindFeatures(BindAggregateFunctionInput& input,
       type = LogicalType::BIGINT;
       continue;
     }
-    const auto kind = KindOf(type);
-    if (!kind) {
-      casts = true;
-      type = LogicalType::VARCHAR;
-    }
-    columns.kinds.push_back(kind.value_or(PropertyKind::Text));
+    auto written = written_as(type);
+    casts |= written != type;
+    type = std::move(written);
+    columns.kinds.push_back(KindOf(type).value_or(PropertyKind::Text));
   }
   if (casts) {
     const auto type = LogicalType::STRUCT(std::move(fields));

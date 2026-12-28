@@ -53,6 +53,7 @@ void RegisterBuiltins(bool shell) {
   RegisterInet(loader);
   RegisterAzure(loader);
   RegisterOsm(loader);
+  RegisterFlatGeobuf(loader);
   RegisterShapefile(loader);
   RegisterMarkdown(loader);
   RegisterArrow(loader);

@@ -119,6 +119,18 @@ sdb_unity_sources(
 
 sdb_unity_sources(
     sereneserver
+    formats_flatgeobuf
+    flatgeobuf/feature.cpp
+    flatgeobuf/file.cpp
+    flatgeobuf/layout.cpp
+    flatgeobuf/output.cpp
+    flatgeobuf/read_flatgeobuf.cpp
+    flatgeobuf/register.cpp
+    flatgeobuf/write_flatgeobuf.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
     formats_shapefile
     shapefile/converter.cpp
     shapefile/files.cpp

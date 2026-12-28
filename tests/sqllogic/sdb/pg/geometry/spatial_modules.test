@@ -15,10 +15,10 @@ OGC:CRS84
 
 query
 SELECT count(DISTINCT lower(function_name)) AS v FROM sdb_functions()
-WHERE lower(function_name) IN ('read_shapefile', 'read_osm');
+WHERE lower(function_name) IN ('read_flatgeobuf', 'read_shapefile', 'read_osm');
 ----
 v
-2
+3
 
 
 control substitution on

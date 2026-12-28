@@ -56,9 +56,12 @@ struct FeatureColumns {
   std::vector<std::string> names;
 };
 
-FeatureColumns BindFeatures(BindAggregateFunctionInput& input,
-                            std::string_view function,
-                            const Value& geometry_name, const Value& id_name);
+LogicalType TypeOfProperty(const LogicalType& type);
+
+FeatureColumns BindFeatures(
+  BindAggregateFunctionInput& input, std::string_view function,
+  const Value& geometry_name, const Value& id_name = Value{},
+  LogicalType (*written_as)(const LogicalType&) = TypeOfProperty);
 
 class PropertyColumn {
  public:

@@ -562,6 +562,10 @@ void LookUpShapes(ClientContext&, TableFunctionInput& input,
   downCast<ShapefileReader>(*input.local_state).Lookup(input, output);
 }
 
+bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
+  return true;
+}
+
 double ProgressOf(ClientContext&, const FunctionData*,
                   const GlobalTableFunctionState* state) {
   if (!state) {
@@ -732,6 +736,7 @@ TableFunction ReadShapefile::GetSingleFileFunction() {
   function.projection_pushdown = true;
   function.filter_pushdown = true;
   function.filter_prune = true;
+  function.pushdown_expression = TakesFilter;
   return function;
 }
 

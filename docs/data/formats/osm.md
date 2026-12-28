@@ -2,7 +2,7 @@
 title: Reading OpenStreetMap Files
 sidebar_label: OpenStreetMap
 description: Query OpenStreetMap data in .osm.pbf files with read_osm, filter elements by their tags, and build lines from the nodes of a way.
-sidebar_position: 13
+sidebar_position: 14
 split: headings
 ---
 

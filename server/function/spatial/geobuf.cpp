@@ -142,7 +142,7 @@ std::unique_ptr<FunctionData> BindGeobuf(BindAggregateFunctionInput& input) {
   auto data = std::make_unique<GeobufData>();
   const auto name =
     input.GetArguments().size() > 1 ? input.GetConstant(1) : Value{};
-  data->columns = BindFeatures(input, "ST_AsGeobuf", name, Value{});
+  data->columns = BindFeatures(input, "ST_AsGeobuf", name);
   return data;
 }
 

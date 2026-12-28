@@ -26,6 +26,7 @@ The formats:
 | `csv` | CSV, and PostgreSQL's text format, which is the same with another dialect |
 | `csv/reader` | reading a file in buffers |
 | `csv/sniffer` | finding out a file's dialect, header and the types of its columns |
+| `flatgeobuf` | FlatGeobuf: shapes and their properties, with a tree over their boxes |
 | `json` | JSON, as an array or a value per line |
 | `markdown` | Markdown, cut into its blocks |
 | `osm` | OpenStreetMap's nodes, ways and relations |

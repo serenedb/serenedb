@@ -573,6 +573,10 @@ void LookUpElements(ClientContext&, TableFunctionInput& input,
   downCast<OsmReader>(*input.local_state).Lookup(input, output);
 }
 
+bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
+  return true;
+}
+
 double ProgressOf(ClientContext&, const FunctionData*,
                   const GlobalTableFunctionState* state) {
   return state ? 100 * downCast<OsmScan>(*state).blobs.Progress() : 0;
@@ -600,6 +604,7 @@ TableFunction ReadOsm::GetSingleFileFunction() {
   function.projection_pushdown = true;
   function.filter_pushdown = true;
   function.filter_prune = true;
+  function.pushdown_expression = TakesFilter;
   return function;
 }
 

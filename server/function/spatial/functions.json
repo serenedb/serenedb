@@ -2531,5 +2531,13 @@
     "example": "ST_AsGeobuf(q, 'geom')",
     "categories": ["geometry"],
     "type": "aggregate_function_set"
+  },
+  {
+    "name": "st_asflatgeobuf",
+    "parameters": "row,index,geom_name",
+    "description": "Writes rows with a geometry as a FlatGeobuf document, with a spatial index when index is true",
+    "example": "ST_AsFlatGeobuf(q, true)",
+    "categories": ["geometry"],
+    "type": "aggregate_function_set"
   }
 ]

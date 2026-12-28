@@ -96,6 +96,7 @@ target_sources(
         spatial/dumps.cpp
         spatial/editors.cpp
         spatial/features.cpp
+        spatial/flatgeobuf.cpp
         spatial/geobuf.cpp
         spatial/grids.cpp
         spatial/lines.cpp

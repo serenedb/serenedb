@@ -2,7 +2,7 @@
 title: Reading Shapefiles
 sidebar_label: Shapefile
 description: Query ESRI shapefiles by file name or with read_shapefile, with their attributes, Z and M coordinates and coordinate system, and load them into tables.
-sidebar_position: 12
+sidebar_position: 13
 split: headings
 ---
 

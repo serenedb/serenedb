@@ -272,3 +272,11 @@ query
 SELECT strlen(s) FROM '${__TEST_DIR__}/scalar-pushdown-filter.parquet' WHERE r = 2;
 ----
 13
+
+statement ok
+COPY (SELECT 'hello' AS s) TO '${__TEST_DIR__}/virtual_scalar.parquet' (FORMAT PARQUET);
+
+query
+SELECT strlen(s), strlen(filename) > 0 FROM read_parquet('${__TEST_DIR__}/virtual_scalar.parquet');
+----
+5	t

@@ -107,35 +107,28 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
 
 std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses& analyses,
                                   const Projections& projections) {
-  if (IsVirtualColumn(binding.column_index)) {
+  LogicalProjection* projection = nullptr;
+  auto get_binding = binding;
+  if (const auto it = projections.find(binding.table_index);
+      it != projections.end()) {
+    projection = it->second;
+    const auto& inner = projection->expressions[binding.column_index];
+    if (inner->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+      return std::nullopt;
+    }
+    get_binding = downCast<BoundColumnRefExpression>(*inner).Binding();
+  }
+  const auto it = analyses.find(get_binding.table_index);
+  if (it == analyses.end()) {
     return std::nullopt;
   }
-  if (const auto it = analyses.find(binding.table_index);
-      it != analyses.end()) {
-    return {{it->second, binding.column_index, nullptr, binding.column_index}};
-  }
-
-  const auto projection_it = projections.find(binding.table_index);
-  if (projection_it == projections.end()) {
+  const auto& column_ids = it->second.get.GetColumnIds();
+  if (get_binding.column_index >= column_ids.size() ||
+      column_ids[get_binding.column_index].IsVirtualColumn()) {
     return std::nullopt;
   }
-
-  LogicalProjection& projection = *projection_it->second;
-  const auto& inner = projection.expressions[binding.column_index];
-  if (inner->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-    return std::nullopt;
-  }
-  const ColumnBinding get_binding =
-    downCast<BoundColumnRefExpression>(*inner).Binding();
-  if (IsVirtualColumn(get_binding.column_index)) {
-    return std::nullopt;
-  }
-  if (const auto it = analyses.find(get_binding.table_index);
-      it != analyses.end()) {
-    return {{it->second, get_binding.column_index, &projection,
-             binding.column_index}};
-  }
-  return std::nullopt;
+  return {
+    {it->second, get_binding.column_index, projection, binding.column_index}};
 }
 
 void CastCollect::VisitOperator(LogicalOperator& op) {

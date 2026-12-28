@@ -136,10 +136,6 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
       if (expr == nullptr) {  // Conflict for column
         continue;
       }
-      if (analysis.get.GetColumnIds()[column_index].IsVirtualColumn()) {
-        expr = nullptr;
-        continue;
-      }
       TableFunctionProjectionExpressionInput input{analysis.get, *expr,
                                                    column_index};
       if (!analysis.only_nested.contains(column_index) &&

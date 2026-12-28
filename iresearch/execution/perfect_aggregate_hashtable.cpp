@@ -120,8 +120,8 @@ static void ComputeGroupLocationTemplated(UnifiedVectorFormat& group_data,
 }
 
 static void ComputeGroupLocation(const Vector& group, Value& min,
-                                 uintptr_t* address_data, idx_t current_shift) {
-  const idx_t count = group.size();
+                                 uintptr_t* address_data, idx_t current_shift,
+                                 idx_t count) {
   UnifiedVectorFormat vdata;
   group.ToUnifiedFormat(vdata);
 
@@ -164,9 +164,8 @@ static void ComputeGroupLocation(const Vector& group, Value& min,
   }
 }
 
-void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
-                                         DataChunk& payload) {
-  const auto count = groups.size();
+uintptr_t* PerfectAggregateHashTable::FindGroups(DataChunk& groups,
+                                                 const idx_t count) {
   // first we need to find the location in the HT of each of the groups
   FlatVector::SetSize(addresses, count);
   auto address_data = FlatVector::GetDataMutable<uintptr_t>(addresses);
@@ -180,9 +179,46 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
   for (idx_t i = 0; i < groups.ColumnCount(); i++) {
     current_shift -= required_bits[i];
     ComputeGroupLocation(groups.data[i], group_minima[i], address_data,
-                         current_shift);
+                         current_shift, count);
   }
+  return address_data;
+}
 
+void PerfectAggregateHashTable::CheckGroup(const idx_t group) const {
+  if (group >= total_groups) {
+    throw InvalidInputException(
+      "Perfect hash aggregate: aggregate group %llu exceeded total groups "
+      "%llu. This "
+      "likely means that the statistics in your data source are corrupt.\n* "
+      "PRAGMA "
+      "disable_optimizer to disable optimizations that rely on correct "
+      "statistics",
+      group, total_groups);
+  }
+}
+
+void PerfectAggregateHashTable::AddDistinctGroups(DataChunk& groups) {
+  const bool is_constant = groups.AllConstant();
+  auto& distinct = is_constant ? groups : runs.Reduce(groups);
+  const auto count =
+    is_constant ? std::min<idx_t>(groups.size(), 1) : distinct.size();
+  const auto found = FindGroups(distinct, count);
+  idx_t new_count = 0;
+  for (idx_t i = 0; i < count; i++) {
+    CheckGroup(found[i]);
+    SetGroup(found[i], new_count);
+  }
+  InitializeNewStates(new_count);
+}
+
+void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
+                                         DataChunk& payload) {
+  if (layout_ptr->GetAggregates().empty()) {
+    AddDistinctGroups(groups);
+    return;
+  }
+  const auto count = groups.size();
+  const auto address_data = FindGroups(groups, count);
   if (AddChunkClustered(address_data, payload)) {
     return;
   }
@@ -192,16 +228,7 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
   idx_t new_count = 0;
   for (idx_t i = 0; i < count; i++) {
     const auto group = address_data[i];
-    if (group >= total_groups) {
-      throw InvalidInputException(
-        "Perfect hash aggregate: aggregate group %llu exceeded total groups "
-        "%llu. This "
-        "likely means that the statistics in your data source are corrupt.\n* "
-        "PRAGMA "
-        "disable_optimizer to disable optimizations that rely on correct "
-        "statistics",
-        group, total_groups);
-    }
+    CheckGroup(group);
     address_data[i] = uintptr_t(SetGroup(group, new_count));
   }
   InitializeNewStates(new_count);

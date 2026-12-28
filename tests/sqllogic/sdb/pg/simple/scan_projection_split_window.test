@@ -1,0 +1,42 @@
+# A window and a sort over a table that is stored in the order of their key are split into ranges under a UNION ALL, once
+# a thread has more than 32 row groups. It reads the columns of its children by position, so a column that a window hands
+# on is read whole there, also when the window itself needs only a slice or the length of it.
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE spw (k BIGINT NOT NULL, s TEXT NOT NULL) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO spw SELECT i // 10, 'text ' || lpad((i % 10)::TEXT, 6, '0') FROM range(5600000) g(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) spw
+
+query
+SELECT count(*), min(s), max(s), max(rn) FROM (SELECT k, s, row_number() OVER (PARTITION BY k ORDER BY left(s, 3)) AS rn FROM spw) x
+----
+count	min	max	max
+5600000	text 000000	text 000009	10
+
+query
+SELECT count(*), min(s), max(s), max(rn) FROM (SELECT k, s, row_number() OVER (PARTITION BY k ORDER BY length(s)) AS rn FROM spw) x
+----
+count	min	max	max
+5600000	text 000000	text 000009	10
+
+query
+SELECT count(*), sum(length(s)) FROM (SELECT k, s, row_number() OVER (PARTITION BY k ORDER BY left(s, 3)) AS rn FROM spw) x
+----
+count	sum
+5600000	61600000
+
+statement ok
+CREATE TABLE spw_sorted WITH (compaction_interval = 0) AS SELECT * FROM (SELECT s, k FROM spw ORDER BY k) x WHERE 1000 / octet_length(s) < 95 AND 2000 / octet_length(s) < 185
+
+query
+SELECT count(*), min(s), max(s) FROM spw_sorted
+----
+count	min	max
+5600000	text 000000	text 000009

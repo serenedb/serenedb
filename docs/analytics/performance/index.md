@@ -79,7 +79,7 @@ The setting applies to the current session, like other `SET` options.
 
 ### The effect of row groups on parallelism
 
-SereneDB splits the work of a query by _row groups_, the groups of rows that are stored together. A row group holds 122,880 rows by default. Each thread works on whole row groups, so a query runs on _k_ threads only when it scans at least _k_ \* 122,880 rows.
+SereneDB splits the work of a query by _row groups_, the groups of rows that are stored together. A row group holds 122,880 rows by default. Each thread works on whole row groups, so a query runs on _k_ threads only when it scans at least _k_ \* 122,880 rows. A plain `LIMIT` over a table without a filter starts only the threads its rows need, one per 2,048 rows: `SELECT * FROM t LIMIT 10` runs on one thread.
 
 The [`row_group_size` option](../../reference/sql/statements/create-table.md#table-options) of a table, or the `ROW_GROUP_SIZE` of its database, sets its row group size.
 

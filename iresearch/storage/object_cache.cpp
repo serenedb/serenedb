@@ -150,7 +150,7 @@ class ObjectCache final {
 };
 
 std::shared_ptr<ObjectCacheEntry> ObjectCache::Get(KeyView key) {
-  const absl::MutexLock lock(mutex);
+  const absl::ReaderMutexLock lock(mutex);
   auto value = lru.Get(key);
   if (value) {
     SDB_PARK_ONCE_ON_FAILURE("object_cache_hit");

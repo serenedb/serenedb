@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <limits>
+
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
@@ -61,7 +63,7 @@ struct RowNeeds {
   bool repeats = true;
   bool may_lose_rows = false;
   bool can_fail = false;
-  idx_t limit = STANDARD_VECTOR_SIZE;
+  idx_t limit = std::numeric_limits<int64_t>::max();
 };
 
 RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
@@ -79,8 +81,7 @@ RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
       })};
   if (group_limit.limit.IsValid()) {
     needs.may_lose_rows = true;
-    needs.limit =
-      std::clamp<idx_t>(group_limit.limit.GetIndex(), 1, STANDARD_VECTOR_SIZE);
+    needs.limit = std::max<idx_t>(group_limit.limit.GetIndex(), 1);
   }
   return needs;
 }

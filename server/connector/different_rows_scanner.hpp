@@ -43,6 +43,11 @@ struct DifferentRows {
   duckdb::idx_t count = 0;
 };
 
+struct MostDifferentRows {
+  uint64_t scanned = std::numeric_limits<uint32_t>::max();
+  duckdb::idx_t count = STANDARD_VECTOR_SIZE;
+};
+
 class DifferentRowsScanner {
  public:
   using Filter = irs::ColFilterChain::Col;
@@ -67,7 +72,7 @@ class DifferentRowsScanner {
     irs::ReadContext& ctx);
 
   std::optional<DifferentRows> Scan(uint64_t begin, uint64_t end,
-                                    duckdb::idx_t most,
+                                    const MostDifferentRows& most,
                                     std::span<Filter> filters,
                                     duckdb::DataChunk& output,
                                     absl::FunctionRef<void()> read_ahead);
@@ -79,10 +84,10 @@ class DifferentRowsScanner {
 
   bool SetFilter(uint64_t& end, std::span<Filter> filters);
   std::optional<DifferentRows> ScanColumn(uint64_t begin, uint64_t end,
-                                          duckdb::idx_t most,
+                                          const MostDifferentRows& most,
                                           duckdb::DataChunk& output);
   std::optional<DifferentRows> ScanColumns(
-    uint64_t begin, uint64_t end, duckdb::DataChunk& output,
+    uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
     absl::FunctionRef<void()> read_ahead);
   bool JudgeRuns(uint64_t begin, uint64_t end);
   bool MergeRuns(uint64_t begin, uint64_t end);

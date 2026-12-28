@@ -52,12 +52,6 @@ struct Instructions {
   static constexpr double kMergeRun = 21;
 };
 
-uint64_t LimitedEnd(uint64_t begin, uint64_t end, duckdb::idx_t most) {
-  return most < STANDARD_VECTOR_SIZE
-           ? std::min<uint64_t>(end, begin + STANDARD_VECTOR_SIZE)
-           : end;
-}
-
 bool TooMany(uint64_t runs, uint64_t rows, double passing) {
   const auto merging = runs * Instructions::kMergeRun;
   const auto reading =
@@ -223,8 +217,9 @@ bool DifferentRowsScanner::SetFilter(uint64_t& end, std::span<Filter> filters) {
 }
 
 std::optional<DifferentRows> DifferentRowsScanner::Scan(
-  uint64_t begin, uint64_t end, duckdb::idx_t most, std::span<Filter> filters,
-  duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead) {
+  uint64_t begin, uint64_t end, const MostDifferentRows& most,
+  std::span<Filter> filters, duckdb::DataChunk& output,
+  absl::FunctionRef<void()> read_ahead) {
   if (begin < _resume_at || !SetFilter(end, filters)) {
     return std::nullopt;
   }
@@ -237,11 +232,13 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
   if (_columns.size() == 1) {
     return ScanColumn(begin, end, most, output);
   }
-  return ScanColumns(begin, LimitedEnd(begin, end, most), output, read_ahead);
+  return ScanColumns(begin, std::min(end, begin + most.scanned), most.count,
+                     output, read_ahead);
 }
 
 std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
-  uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output) {
+  uint64_t begin, uint64_t end, const MostDifferentRows& most,
+  duckdb::DataChunk& output) {
   auto& column = _columns.front();
   const auto& reader = *column.reader;
   const auto block = reader.Locate(begin, column.state.window);
@@ -263,7 +260,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
   }
   const bool has_entries = _block == block.block && _entries.total != 0;
   const auto room =
-    std::min<duckdb::idx_t>(most, STANDARD_VECTOR_SIZE - null_row);
+    std::min<duckdb::idx_t>(most.count, STANDARD_VECTOR_SIZE - null_row);
   DifferentRows rows;
   if (has_entries) {
     rows.count = std::min<duckdb::idx_t>(room, _entries.count - _next_entry);
@@ -273,7 +270,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
   } else if (!stats.CanHaveNoNull()) {
     rows.scanned = block.end - begin;
   } else {
-    end = std::min(LimitedEnd(begin, end, most), block.end);
+    end = std::min({end, begin + most.scanned, block.end});
     while (rows.count < room && begin + rows.scanned < end) {
       const auto row = begin + rows.scanned;
       const auto runs =
@@ -304,7 +301,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
 }
 
 std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
-  uint64_t begin, uint64_t end, duckdb::DataChunk& output,
+  uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
   absl::FunctionRef<void()> read_ahead) {
   for (auto& column : _columns) {
     const auto block = column.reader->Locate(begin, column.state.window);
@@ -314,8 +311,9 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
     end = std::min(end, block.end);
   }
   DifferentRows rows;
-  for (auto row = begin; row != end; row = begin + rows.scanned) {
-    const auto room = STANDARD_VECTOR_SIZE - rows.count;
+  for (auto row = begin; row != end && rows.count < most;
+       row = begin + rows.scanned) {
+    const auto room = most - rows.count;
     auto stop =
       std::min(end, row + STANDARD_VECTOR_SIZE + room * _rows_per_run);
     if (_filter) {

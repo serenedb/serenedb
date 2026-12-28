@@ -197,7 +197,7 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
 }
 
 std::optional<DifferentRows> FullScanner::ScanDifferent(
-  uint64_t start_row, uint64_t end_row, duckdb::idx_t most,
+  uint64_t start_row, uint64_t end_row, const MostDifferentRows& most,
   duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead) {
   const auto rows = _different->Scan(start_row, end_row, most, _filters.Cols(),
                                      output, read_ahead);

@@ -94,7 +94,7 @@ class FullScanner {
 
   bool CanSkipRepeats() const noexcept { return _different != nullptr; }
   std::optional<DifferentRows> ScanDifferent(
-    uint64_t start_row, uint64_t end_row, duckdb::idx_t most,
+    uint64_t start_row, uint64_t end_row, const MostDifferentRows& most,
     duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead);
 
  private:

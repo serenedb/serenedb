@@ -1461,7 +1461,9 @@ void ParquetWriter::InitializeSchemaFromPreparedRowGroup(
       throw InternalException("Prepared Parquet row group is missing schema");
     }
     if (HasPreparedShreddingTypes(layout.shredding_types)) {
-      options.shredding_types = layout.shredding_types.Copy();
+      for (const auto& [name, type] : *layout.shredding_types.children.types) {
+        options.shredding_types.AddChild(name, type.Copy());
+      }
       InitializeColumnWriters();
     }
     auto unique_columns = InitializeColumnWriterSchemaIndices();

@@ -12,6 +12,7 @@
 #include "iresearch/json/json_functions.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -46,11 +47,10 @@ JSONPathType JSONReadFunctionData::CheckPath(const Value& path_val,
       case JSONPathForm::INDEX:
         path = absl::StrCat("$[", text, "]");
         break;
-      case JSONPathForm::POINTER_KEY:
-        path = absl::StrCat("/", text);
-        break;
-      case JSONPathForm::QUOTED_KEY:
-        path = absl::StrCat("$.\"", text, "\"");
+      case JSONPathForm::KEY:
+        path = absl::StrCat(
+          "$.\"", absl::StrReplaceAll(text, {{"\\", "\\\\"}, {"\"", "\\\""}}),
+          "\"");
         break;
       default:
         path = text;

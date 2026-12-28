@@ -122,8 +122,7 @@ class JSONPathIterator {
 enum class JSONPathForm : uint8_t {
   AS_GIVEN,
   INDEX,
-  POINTER_KEY,
-  QUOTED_KEY,
+  KEY,
 };
 
 inline JSONPathForm GetJSONPathForm(const char* ptr, idx_t len, bool integral) {
@@ -133,8 +132,7 @@ inline JSONPathForm GetJSONPathForm(const char* ptr, idx_t len, bool integral) {
   if (integral) {
     return JSONPathForm::INDEX;
   }
-  return memchr(ptr, '"', len) ? JSONPathForm::POINTER_KEY
-                               : JSONPathForm::QUOTED_KEY;
+  return JSONPathForm::KEY;
 }
 
 //! Common JSON functionality for most JSON functions

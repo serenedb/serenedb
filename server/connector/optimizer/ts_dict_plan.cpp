@@ -33,6 +33,7 @@
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/optimizer/column_binding_replacer.hpp>
+#include <iresearch/optimizer/optimizer.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_aggregate_expression.hpp>
@@ -1105,7 +1106,7 @@ bool IsAlwaysTrueFilter(const duckdb::LogicalFilter& filter) {
 }
 
 std::pair<duckdb::LogicalGet*, duckdb::LogicalFilter*> ImplicitTsDictTarget(
-  duckdb::LogicalOperator& aggr) {
+  duckdb::LogicalOperator& aggr, duckdb::ClientContext& context) {
   auto* node = &aggr;
   duckdb::LogicalFilter* filter = nullptr;
   while (node->children.size() == 1) {
@@ -1116,7 +1117,8 @@ std::pair<duckdb::LogicalGet*, duckdb::LogicalFilter*> ImplicitTsDictTarget(
     if (child->type == duckdb::LogicalOperatorType::LOGICAL_FILTER) {
       auto& child_filter = irs::utils::downCast<duckdb::LogicalFilter>(*child);
       if (!IsAlwaysTrueFilter(child_filter)) {
-        if (filter) {
+        if (filter || duckdb::Optimizer::OptimizerDisabled(
+                        context, duckdb::OptimizerType::FILTER_PUSHDOWN)) {
           return {nullptr, nullptr};
         }
         filter = &child_filter;
@@ -1702,7 +1704,8 @@ void PushdownTsDictAggregates(
   std::vector<size_t> ts_dict_calls;
   std::vector<std::pair<size_t, KeywordDictAgg>> keyword_aggs;
   bool other = false;
-  const auto [implicit_target, implicit_filter] = ImplicitTsDictTarget(aggr);
+  const auto [implicit_target, implicit_filter] =
+    ImplicitTsDictTarget(aggr, context);
   if (!aggr.groups.empty() && implicit_target &&
       TryPushdownTsDictFacet(plan, parent, root, index, *implicit_target,
                              implicit_filter, binder, context)) {

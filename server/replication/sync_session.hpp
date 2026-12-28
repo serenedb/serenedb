@@ -24,14 +24,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/pg/client.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -42,14 +34,22 @@
 #include <yaclib/async/future.hpp>
 #include <yaclib/async/wait.hpp>
 
-#include "catalog/definition.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/progress.hpp"
-#include "catalog/session.hpp"
-#include "network/cancel_registry.hpp"
-#include "pg/connection_context.hpp"
-#include "replication/publisher_session.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/subscription_progress.hpp"
+#include "server/formats/copy/in_batches.hpp"
+#include "server/network/cancel_registry.hpp"
+#include "server/network/pg/client.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/replication/publisher_session.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/prepared_statement.hpp"
 
 namespace sdb::replication {
 

@@ -44,8 +44,7 @@ struct ArrowListViewData {
     SelectionVector child_sel(child_indices.data(), child_indices.size());
     auto& child = ListVector::GetChild(input);
     auto child_size = child_indices.size();
-    Vector child_copy(child.GetType());
-    child_copy.Slice(child, child_sel, child_size);
+    Vector child_copy(child, child_sel, child_size);
     append_data.child_data[0]->AppendChild(child_copy, 0, child_size,
                                            child_size);
     append_data.row_count += size;

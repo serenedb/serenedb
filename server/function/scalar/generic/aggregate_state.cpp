@@ -421,7 +421,7 @@ std::string PrimaryName(const std::string& aggregate) {
   }
   const auto& functions =
     found->As<sdb::catalog::AggregateDefinition>().functions;
-  const auto primary_name = functions.GetFunctionByOffset(0).alias_of;
+  const auto primary_name = functions.GetFunctionByOffset(0)->alias_of;
   return primary_name.empty() ? aggregate : std::string{primary_name};
 }
 

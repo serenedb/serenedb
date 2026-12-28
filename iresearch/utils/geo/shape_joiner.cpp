@@ -20,7 +20,7 @@
 
 #include "iresearch/utils/geo/shape_joiner.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
 
@@ -39,8 +39,9 @@ void ShapeJoiner::Start(GeometryShape shape) {
     return;
   }
   if (shape.vertex != _shape.vertex) {
-    throw duckdb::InvalidInputException(
-      "Geometries with different dimensions cannot be collected");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Geometries with different dimensions cannot be collected"));
   }
   _same_type &= shape.type == _shape.type;
 }

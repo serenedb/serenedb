@@ -28,14 +28,15 @@
 #include <algorithm>
 #include <vector>
 
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geojson_writer.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
-#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/execution/expression/executor.hpp"
-#include "server/function/spatial/binding.hpp"
 #include "server/function/scalar/json/functions.hpp"
+#include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/planner/expression/function.hpp"
 
@@ -320,7 +321,8 @@ void GeometryFromGeoJSON(DataChunk& args, ExpressionState& state,
       const auto& root = JSONCommon::ReadBorrowedDocument(lstate.parser, input);
       string_t geometry;
       if (!reader.Read(root, result, geometry, error)) {
-        throw InvalidInputException(error);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG(error));
       }
       return geometry;
     });

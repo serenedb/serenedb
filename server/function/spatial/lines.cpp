@@ -27,9 +27,9 @@
 #include <optional>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -217,7 +217,8 @@ class Track {
 
 double RequireFraction(double fraction, const char* function) {
   if (!(fraction >= 0 && fraction <= 1)) {
-    throw InvalidInputException("%s: a fraction is between 0 and 1", function);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function, ": a fraction is between 0 and 1"));
   }
   return fraction;
 }
@@ -225,7 +226,8 @@ double RequireFraction(double fraction, const char* function) {
 struct LineReader {
   std::optional<Vertices> Read(const GeometryRow& row, const char* function) {
     if (row.Shape().type != LINESTRING) {
-      throw InvalidInputException("%s takes only lines", function);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(function, " takes only lines"));
     }
     tree.Read(row);
     const auto& line = tree.RunsOf(tree.Root())[0];
@@ -346,8 +348,8 @@ struct Located {
 
 Values RequirePoint(const GeometryRow& row, const char* function) {
   if (!row.IsPoint()) {
-    throw InvalidInputException("%s: the second argument must be a point",
-                                function);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function, ": the second argument must be a point"));
   }
   return PointOf(row).at;
 }
@@ -406,12 +408,15 @@ void SubstringIn(const Space& space, DataChunk& args, Vector& result) {
       RequireFraction(from, kName);
       RequireFraction(to, kName);
       if (from > to) {
-        throw InvalidInputException(
-          "%s: the first fraction must not be larger than the second", kName);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(kName,
+                  ": the first fraction must not be larger than the second"));
       }
       const auto [type, axes] = row.Shape();
       if (type != LINESTRING && type != MULTILINESTRING) {
-        throw InvalidInputException("%s takes only lines", kName);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG(kName, " takes only lines"));
       }
       tree.Read(row);
       const auto lines = tree.RunsOf(tree.Root());
@@ -483,15 +488,17 @@ void OffsetPoint(Values& at, const Values& from, const Values& to,
 
 void RequireAxis(const GeometryRow& row, size_t axis, const char* function) {
   if (!irs::geo::HasAxis(row.Shape().vertex, axis)) {
-    throw InvalidInputException("%s: the geometry has no %s", function,
-                                axis == 2 ? "Z" : "M");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(function, ": the geometry has no ", axis == 2 ? "Z" : "M"));
   }
 }
 
 void RequireLinear(const GeometryTree& tree, const char* function) {
   const auto type = tree.Root().Type();
   if (type == POLYGON || type == MULTIPOLYGON || type == GEOMETRYCOLLECTION) {
-    throw InvalidInputException("%s takes only points and lines", function);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function, " takes only points and lines"));
   }
 }
 
@@ -700,7 +707,8 @@ void InterpolateMeasure(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& row,
         const GeometryRow& point) -> std::optional<double> {
       if (row.Shape().type != LINESTRING) {
-        throw InvalidInputException("%s takes only lines", kName);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG(kName, " takes only lines"));
       }
       RequireAxis(row, kM, kName);
       const auto at = RequirePoint(point, kName);
@@ -729,7 +737,8 @@ void AddMeasure(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& row, double from, double to) {
       const auto [type, axes] = row.Shape();
       if (type != LINESTRING && type != MULTILINESTRING) {
-        throw InvalidInputException("ST_AddMeasure takes only lines");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("ST_AddMeasure takes only lines"));
       }
       tree.Read(row);
       const auto lines = tree.RunsOf(tree.Root());

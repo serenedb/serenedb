@@ -24,13 +24,13 @@
 
 #include <vector>
 
-#include "iresearch/utils/geo/shape_writer.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/statistics/string.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/string.hpp"
@@ -104,9 +104,10 @@ bool IsBigEndian(const string_t& name) {
   if (absl::EqualsIgnoreCase(text, "NDR")) {
     return false;
   }
-  throw InvalidInputException(
-    "The byte order is NDR (little-endian) or XDR (big-endian), not '%s'",
-    text);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("The byte order is NDR (little-endian) or XDR (big-endian), not '",
+            text, "'"));
 }
 
 template<typename Write>

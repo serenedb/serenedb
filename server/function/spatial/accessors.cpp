@@ -18,11 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/geo/accessors.hpp"
+
 #include <array>
 #include <optional>
 #include <string_view>
 
-#include "iresearch/utils/geo/accessors.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/vector/string.hpp"

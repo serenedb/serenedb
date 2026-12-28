@@ -24,10 +24,10 @@
 #include <optional>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/accessors.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/box_shape.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate_function.hpp"
@@ -75,7 +75,8 @@ void BoxBound(DataChunk& args, ExpressionState&, Vector& result) {
 
 Vertex RequirePoint(const GeometryRow& row, const char* function) {
   if (!row.IsPoint()) {
-    throw InvalidInputException("%s takes only points", function);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function, " takes only points"));
   }
   return PointOf(row);
 }

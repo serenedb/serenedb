@@ -23,9 +23,9 @@
 #include <cmath>
 #include <optional>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/flat.hpp"
 
 namespace irs::geo {
@@ -119,8 +119,8 @@ void OrdinatesOfPoints(const duckdb::Vector& vector, size_t axis, idx_t count,
       PointSink sink{.axis = axis};
       row.Read(sink);
       if (!sink.is_point) {
-        throw duckdb::InvalidInputException("%s only supports POINT geometries",
-                                            function);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG(function, " only supports POINT geometries"));
       }
       return sink.value;
     });

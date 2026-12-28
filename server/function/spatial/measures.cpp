@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/geo/measures.hpp"
+
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
 

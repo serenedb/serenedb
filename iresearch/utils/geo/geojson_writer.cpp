@@ -23,14 +23,14 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
-#include "iresearch/utils/error/exception.hpp"
 
 namespace irs::geo {
 
 void ThrowNotJson(double value) {
-  throw duckdb::InvalidInputException(
-    "GeoJSON has no number for the coordinate %s", absl::StrCat(value));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("GeoJSON has no number for the coordinate ", value));
 }
 
 void AppendCrs(uint32_t srid, CrsName name, std::string& out) {

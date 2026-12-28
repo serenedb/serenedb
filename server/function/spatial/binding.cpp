@@ -26,12 +26,13 @@
 #include <cmath>
 #include <utility>
 
-#include "iresearch/utils/geo/longitudes.hpp"
-#include "iresearch/utils/geo/shape_writer.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/longitudes.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -99,8 +100,10 @@ std::unique_ptr<FunctionData> BindSrid(BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   const auto srid = ConstantInteger(input, arguments.size() - 1);
   if (!srid) {
-    throw BinderException("The SRID of %s must be a constant",
-                          function.GetName().GetIdentifierName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The SRID of ", function.GetName().GetIdentifierName(),
+              " must be a constant"));
   }
   if (GeoType::IsGeo(arguments[0]->GetReturnType())) {
     function.GetArguments()[0] = arguments[0]->GetReturnType();
@@ -122,7 +125,8 @@ std::unique_ptr<FunctionData> BindSridOfInput(BindScalarFunctionInput& input) {
 
 void RequireLonLat(const string_t& input) {
   if (irs::geo::HasProjectedSrid(input.AsView())) {
-    throw InvalidInputException(std::string{irs::geo::kOnlyLonLat});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(irs::geo::kOnlyLonLat));
   }
 }
 

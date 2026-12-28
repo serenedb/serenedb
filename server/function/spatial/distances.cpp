@@ -28,11 +28,11 @@
 #include <numbers>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/point_column.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -121,7 +121,8 @@ void PlaneDistances(DataChunk& args, ExpressionState& state, Vector& result) {
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowNegativeDistance() {
-  throw InvalidInputException("Tolerance cannot be less than zero");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Tolerance cannot be less than zero"));
 }
 
 void PlaneWithin(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -294,10 +295,11 @@ irs::geo::Spheroid ParseSpheroid(std::string_view text) {
       return {radius, inverse == 0 ? 0 : 1 / inverse};
     }
   }
-  throw InvalidInputException(
-    "Invalid spheroid \"%s\": expected SPHEROID[\"name\",equatorial "
-    "radius,inverse flattening]",
-    text);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_MSG(
+      "Invalid spheroid \"", text,
+      "\": expected SPHEROID[\"name\",equatorial radius,inverse flattening]"));
 }
 
 void DistanceSphere(DataChunk& args, ExpressionState& state, Vector& result) {

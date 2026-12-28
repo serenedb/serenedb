@@ -22,8 +22,8 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -154,7 +154,8 @@ struct Rings {
   static void ForEach(const GeometryTree& tree, Path& path, OnItem&& on_item) {
     const auto& root = tree.Root();
     if (root.Type() != POLYGON) {
-      throw InvalidInputException("ST_DumpRings takes only polygons");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ST_DumpRings takes only polygons"));
     }
     path.push_back(-1);
     for (const auto& ring : tree.RunsOf(root)) {

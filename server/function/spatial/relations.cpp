@@ -20,10 +20,10 @@
 
 #include <array>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/globe_covers.hpp"
 #include "iresearch/utils/geo/point_column.hpp"
 #include "iresearch/utils/geo/relate.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -202,10 +202,9 @@ void RelateMatrix(DataChunk& args, ExpressionState& state, Vector& result) {
 IntersectionMatrix ParseMatrix(const string_t& text) {
   const auto matrix = IntersectionMatrix::Parse(text.AsView());
   if (!matrix) {
-    throw InvalidInputException(
-      "Invalid intersection matrix \"%s\": expected 9 of the characters "
-      "012TF*",
-      text.AsView());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid intersection matrix \"", text.AsView(),
+                            "\": expected 9 of the characters 012TF*"));
   }
   return *matrix;
 }

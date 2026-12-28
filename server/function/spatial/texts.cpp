@@ -29,12 +29,12 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/shape_text.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
-#include "iresearch/types/geometry.hpp"
-#include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -111,8 +111,9 @@ class SvgSink {
     if (_depth == 0) {
       _collection = shape.type == GEOMETRYCOLLECTION;
     } else if (shape.type == GEOMETRYCOLLECTION) {
-      throw InvalidInputException(
-        "ST_AsSVG: a collection in a collection is not supported");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_AsSVG: a collection in a collection is not supported"));
     }
     if (_collection && _depth == 1) {
       _first_part = true;
@@ -254,12 +255,15 @@ class DegreesFormat {
       }
     }
     if (!_units[0].width) {
-      throw InvalidInputException(
-        "ST_AsLatLonText: the format has no degrees (D)");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_AsLatLonText: the format has no degrees (D)"));
     }
     if (_units[2].width && !_units[1].width) {
-      throw InvalidInputException(
-        "ST_AsLatLonText: the format has seconds (S) but no minutes (M)");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "ST_AsLatLonText: the format has seconds (S) but no minutes (M)"));
     }
   }
 
@@ -311,8 +315,9 @@ class DegreesFormat {
 
   static void Require(bool holds, std::string_view what) {
     if (!holds) {
-      throw InvalidInputException(
-        absl::StrCat("ST_AsLatLonText: the format has ", what, " twice"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_AsLatLonText: the format has ", what, " twice"));
     }
   }
 
@@ -326,11 +331,13 @@ void AsLatLonText(DataChunk& args, ExpressionState&, Vector& result) {
   std::string text;
   const auto write = [&](const GeometryRow& row, const DegreesFormat& format) {
     if (!row.IsPoint()) {
-      throw InvalidInputException("ST_AsLatLonText takes only points");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ST_AsLatLonText takes only points"));
     }
     const auto point = PointOf(row);
     if (point.empty) {
-      throw InvalidInputException("ST_AsLatLonText: the point is empty");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ST_AsLatLonText: the point is empty"));
     }
     auto longitude = point.at[0];
     auto latitude = std::remainder(point.at[1], 360);
@@ -362,8 +369,9 @@ void AsLatLonText(DataChunk& args, ExpressionState&, Vector& result) {
 
 double UnitsOf(int32_t decimals) {
   if (decimals < 0 || decimals > kDecimals) {
-    throw InvalidInputException(
-      "The precision of a polyline is between 0 and %d", kDecimals);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The precision of a polyline is between 0 and ", kDecimals));
   }
   return std::pow(10.0, decimals);
 }
@@ -384,8 +392,9 @@ void Encode(int64_t delta, std::string& out) {
 void AsPolyline(DataChunk& args, ExpressionState&, Vector& result) {
   const auto srid = GeoType::GetSrid(args.data[0].GetType());
   if (srid != 0 && srid != CoordinateReferenceSystem::kWgs84) {
-    throw InvalidInputException(
-      "ST_AsEncodedPolyline takes only longitudes and latitudes (SRID 4326)");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_AsEncodedPolyline takes only longitudes and "
+                            "latitudes (SRID 4326)"));
   }
   auto& heap = StringVector::GetStringHeap(result);
   GeometryTree tree;
@@ -394,8 +403,9 @@ void AsPolyline(DataChunk& args, ExpressionState&, Vector& result) {
     const auto units = UnitsOf(decimals);
     const auto type = row.Shape().type;
     if (type != LINESTRING && type != MULTIPOINT) {
-      throw InvalidInputException(
-        "ST_AsEncodedPolyline takes only lines and multipoints");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_AsEncodedPolyline takes only lines and multipoints"));
     }
     tree.Read(row);
     text.clear();
@@ -430,9 +440,11 @@ void FromPolyline(DataChunk& args, ExpressionState&, Vector& result) {
       while (true) {
         if (at == text.size() || text[at] < '?' || text[at] > '~' ||
             shift > 60) {
-          throw InvalidInputException(
-            "ST_LineFromEncodedPolyline: the polyline is broken at offset %d",
-            static_cast<int64_t>(at));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+            ERR_MSG(
+              "ST_LineFromEncodedPolyline: the polyline is broken at offset ",
+              at));
         }
         const auto digit = static_cast<uint64_t>(text[at++] - '?');
         bits |= (digit & 0x1f) << shift;

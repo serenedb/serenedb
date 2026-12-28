@@ -29,11 +29,11 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -152,8 +152,10 @@ size_t AxisOf(char name) {
   constexpr std::string_view kNames = "xyzm";
   const auto axis = kNames.find(absl::ascii_tolower(name));
   if (axis == std::string_view::npos) {
-    throw InvalidInputException(
-      "Invalid ordinate '%s': expected one of x, y, z, m", std::string{name});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Invalid ordinate '", std::string_view{&name, 1},
+              "': expected one of x, y, z, m"));
   }
   return axis;
 }
@@ -164,16 +166,18 @@ void SwapOrdinates(DataChunk& args, ExpressionState&, Vector& result) {
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, const string_t& names) {
       if (names.GetSize() != 2) {
-        throw InvalidInputException(
-          "ST_SwapOrdinates takes the names of two ordinates");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("ST_SwapOrdinates takes the names of two ordinates"));
       }
       Permuted edit{.order = {0, 1, 2, 3}};
       const auto left = AxisOf(names.GetData()[0]);
       const auto right = AxisOf(names.GetData()[1]);
       const auto axes = row.Shape().vertex;
       if (!irs::geo::HasAxis(axes, left) || !irs::geo::HasAxis(axes, right)) {
-        throw InvalidInputException(
-          "ST_SwapOrdinates: the geometry has no such ordinate");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("ST_SwapOrdinates: the geometry has no such ordinate"));
       }
       std::swap(edit.order[left], edit.order[right]);
       row.Read(EditSink{writer, edit});
@@ -342,7 +346,8 @@ Matrix Scaled(double x, double y, double z) noexcept {
 
 Vertex RequirePoint(const GeometryRow& row, const char* function) {
   if (!row.IsPoint()) {
-    throw InvalidInputException("%s takes a point there", function);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function, " takes a point there"));
   }
   return PointOf(row);
 }
@@ -717,8 +722,9 @@ struct Segmented : Editing {
     const auto least = std::ceil(segment.length / longest);
     constexpr double kMostPieces = 1e8;
     if (!(least < kMostPieces)) {
-      throw InvalidInputException(
-        "ST_Segmentize: the maximum length is too small");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_Segmentize: the maximum length is too small"));
     }
     const auto pieces = Segment::PiecesOf(least);
     for (double piece = 1; piece < pieces; ++piece) {
@@ -740,8 +746,9 @@ void Segmentize(DataChunk& args, ExpressionState&, Vector& result) {
   Columns columns;
   Edit<double>(args, result, [&](ShapeWriter&, double longest) {
     if (!(longest > 0)) {
-      throw InvalidInputException(
-        "ST_Segmentize: the maximum length must be positive");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_Segmentize: the maximum length must be positive"));
     }
     return Segmented<Segment>{.longest = longest, .columns = columns};
   });
@@ -755,7 +762,8 @@ class LineEditor {
   const Vertices& Read(const GeometryRow& row, const char* function) {
     _axes = row.Shape().vertex;
     if (row.Shape().type != LINESTRING) {
-      throw InvalidInputException("%s takes only lines", function);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(function, " takes only lines"));
     }
     _tree.Read(row);
     line.Clear();
@@ -778,9 +786,9 @@ class LineEditor {
 };
 
 [[noreturn]] IRS_NO_INLINE void ThrowNoSuchPoint(int32_t at, idx_t count) {
-  throw InvalidInputException(
-    "There is no point %d in a line of %d points, counted from 0", at,
-    static_cast<int64_t>(count));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("There is no point ", at, " in a line of ", count,
+                          " points, counted from 0"));
 }
 
 void AddPoint(DataChunk& args, ExpressionState&, Vector& result) {
@@ -818,8 +826,9 @@ void RemovePoint(DataChunk& args, ExpressionState&, Vector& result) {
         ThrowNoSuchPoint(position, count);
       }
       if (count < 3) {
-        throw InvalidInputException(
-          "ST_RemovePoint: a line keeps at least 2 points");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("ST_RemovePoint: a line keeps at least 2 points"));
       }
       for (idx_t at = 0; at != count; ++at) {
         if (at != static_cast<idx_t>(position)) {
@@ -859,14 +868,16 @@ void Scroll(DataChunk& args, ExpressionState&, Vector& result) {
       const auto start = RequirePoint(point, "ST_Scroll").at;
       const auto count = line.size();
       if (count == 0 || Columns::At(line, 0) != Columns::At(line, count - 1)) {
-        throw InvalidInputException("ST_Scroll takes only closed lines");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("ST_Scroll takes only closed lines"));
       }
       idx_t first = 0;
       while (first != count && Columns::At(line, first) != start) {
         ++first;
       }
       if (first == count) {
-        throw InvalidInputException("ST_Scroll: the line has no such point");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("ST_Scroll: the line has no such point"));
       }
       for (idx_t at = 0; at + 1 < count; ++at) {
         editor.line.Add(line, (first + at) % (count - 1));
@@ -881,8 +892,9 @@ void LineExtend(DataChunk& args, ExpressionState&, Vector& result) {
   const auto extend = [&](const GeometryRow& row, double forward,
                           double backward) {
     if (!(forward >= 0) || !(backward >= 0)) {
-      throw InvalidInputException(
-        "ST_LineExtend: a distance must not be negative");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_LineExtend: a distance must not be negative"));
     }
     const auto& line = editor.Read(row, "ST_LineExtend");
     const auto count = line.size();
@@ -1033,9 +1045,9 @@ void CollectionExtract(DataChunk& args, ExpressionState&, Vector& result) {
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, int32_t type) {
       if (type < 1 || type > 3) {
-        throw InvalidInputException(
-          "ST_CollectionExtract: the type is 1 for points, 2 for lines or 3 "
-          "for polygons");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("ST_CollectionExtract: the type is 1 for "
+                                "points, 2 for lines or 3 for polygons"));
       }
       tree.Read(row);
       Extract(tree, GeometryType{static_cast<uint8_t>(type)}, writer);

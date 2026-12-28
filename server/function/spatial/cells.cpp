@@ -27,11 +27,11 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/hilbert.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
-#include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -121,8 +121,9 @@ void GeoHash(DataChunk& args, ExpressionState&, Vector& result) {
     const Box box{{bounds->low[0], bounds->low[1]},
                   {bounds->high[0], bounds->high[1]}};
     if (!Box{{-180, -90}, {180, 90}}.Covers(box)) {
-      throw InvalidInputException(
-        "ST_GeoHash takes only longitudes and latitudes");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_GeoHash takes only longitudes and latitudes"));
     }
     if (digits <= 0) {
       digits = DigitsOf(box);
@@ -152,7 +153,8 @@ Box CellOf(const string_t& hash, int32_t digits) {
   for (size_t at = 0; at != used; ++at) {
     const auto digit = kGeoHashDigits.find(absl::ascii_tolower(text[at]));
     if (digit == std::string_view::npos) {
-      throw InvalidInputException("'%s' is not a GeoHash", text);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("'", text, "' is not a GeoHash"));
     }
     for (auto bit = kDigitBits; bit-- > 0;) {
       cell.Halve((digit >> bit) % 2 != 0);
@@ -196,8 +198,9 @@ string_t QuadKeyOf(double longitude, double latitude, int32_t level,
   constexpr int32_t kLevels = 23;
   constexpr double kMercatorEdge = 85.05112878;
   if (level < 1 || level > kLevels) {
-    throw InvalidInputException("ST_QuadKey: the level is between 1 and %d",
-                                kLevels);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("ST_QuadKey: the level is between 1 and ", kLevels));
   }
   const auto x = (std::clamp(longitude, -180.0, 180.0) + 180) / 360;
   const auto angle = std::clamp(latitude, -kMercatorEdge, kMercatorEdge) *
@@ -233,7 +236,8 @@ void QuadKeyOfPoint(DataChunk& args, ExpressionState&, Vector& result) {
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, int32_t level) -> std::optional<string_t> {
       if (!row.IsPoint()) {
-        throw InvalidInputException("ST_QuadKey takes only points");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("ST_QuadKey takes only points"));
       }
       const auto point = PointOf(row);
       if (point.empty) {
@@ -303,23 +307,25 @@ string_t TileOf(int32_t zoom, int32_t column, int32_t row, const Box2d& world,
                 double margin, ShapeWriter& writer) {
   constexpr int32_t kDeepest = 31;
   if (zoom < 0 || zoom > kDeepest) {
-    throw InvalidInputException("ST_TileEnvelope: there is no zoom level %d",
-                                zoom);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_TileEnvelope: there is no zoom level ", zoom));
   }
   const auto tiles = int64_t{1} << zoom;
   if (column < 0 || column >= tiles || row < 0 || row >= tiles) {
-    throw InvalidInputException(
-      "ST_TileEnvelope: there is no tile (%d, %d) on zoom level %d", column,
-      row, zoom);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_TileEnvelope: there is no tile (", column, ", ",
+                            row, ") on zoom level ", zoom));
   }
   if (!(margin >= -0.5)) {
-    throw InvalidInputException(
-      "ST_TileEnvelope: the margin must be at least -0.5");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("ST_TileEnvelope: the margin must be at least -0.5"));
   }
   const auto width = world.high[0] - world.low[0];
   const auto height = world.high[1] - world.low[1];
   if (!(width > 0) || !(height > 0)) {
-    throw InvalidInputException("ST_TileEnvelope: the bounds have no area");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_TileEnvelope: the bounds have no area"));
   }
   const auto scale = static_cast<double>(tiles);
   const auto across = [&](double tile) {

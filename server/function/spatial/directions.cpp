@@ -22,8 +22,8 @@
 #include <numbers>
 #include <optional>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -41,7 +41,8 @@ using irs::geo::Vertex;
 using std::numbers::pi;
 
 [[noreturn]] IRS_NO_INLINE void ThrowNoPoint(const char* function) {
-  throw InvalidInputException("%s takes only points", function);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(function, " takes only points"));
 }
 
 Vertex RequirePoint(const GeometryRow& row, const char* function) {
@@ -167,7 +168,8 @@ void AngleOfLines(DataChunk& args, ExpressionState&, Vector& result) {
     EndsSink sink;
     row.Read(sink);
     if (!sink.is_line) {
-      throw InvalidInputException("%s takes points or two lines", kAngle);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(kAngle, " takes points or two lines"));
     }
     return sink.heading;
   };
@@ -232,8 +234,8 @@ string_t ProjectOnGlobe(ShapeWriter& writer, const irs::geo::Globe& globe,
                         Vertex vertex, double distance, Direction azimuth) {
   const auto farthest = globe.OfSphere().Radius() * pi;
   if (std::abs(distance) > farthest) {
-    throw InvalidInputException("Distance must not be greater than %g",
-                                farthest);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Distance must not be greater than ", farthest));
   }
   const auto& spheroid = globe.OfSpheroid();
   const auto stop =

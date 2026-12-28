@@ -23,15 +23,15 @@
 #include <optional>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/shape_joiner.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
-#include "server/function/spatial/list_aggregate.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/list_aggregate.hpp"
 #include "server/function/spatial/types.hpp"
 
 namespace duckdb {
@@ -87,7 +87,8 @@ void MakePoint(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowNoLine() {
-  throw InvalidInputException("Input geometries must be points or lines");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Input geometries must be points or lines"));
 }
 
 class LineBuilder {
@@ -182,8 +183,9 @@ void LineFromMultiPoint(DataChunk& args, ExpressionState&, Vector& result) {
     ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
       const auto [type, axes] = row.Shape();
       if (type != MULTIPOINT) {
-        throw InvalidInputException(
-          "ST_LineFromMultiPoint takes only multipoints");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("ST_LineFromMultiPoint takes only multipoints"));
       }
       tree.Read(row);
       line.Clear();
@@ -204,18 +206,19 @@ void LineFromMultiPoint(DataChunk& args, ExpressionState&, Vector& result) {
 const Vertices& RequireRing(const GeometryTree& tree, const char* what) {
   const auto& root = tree.Root();
   if (root.Type() != LINESTRING) {
-    throw InvalidInputException("ST_MakePolygon: %s is not a line", what);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_MakePolygon: ", what, " is not a line"));
   }
   const auto& ring = tree.RunsOf(root)[0];
   if (ring.size() < 4) {
-    throw InvalidInputException(
-      "ST_MakePolygon: %s must have at least 4 "
-      "points",
-      what);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("ST_MakePolygon: ", what, " must have at least 4 points"));
   }
   for (size_t axis = 0; axis != 2; ++axis) {
     if (ring.At(axis, 0) != ring.At(axis, ring.size() - 1)) {
-      throw InvalidInputException("ST_MakePolygon: %s must be closed", what);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ST_MakePolygon: ", what, " must be closed"));
     }
   }
   return ring;

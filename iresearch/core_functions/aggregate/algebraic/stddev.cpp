@@ -16,44 +16,38 @@
 
 namespace duckdb {
 
-AggregateFunction StdDevSampFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               STDDevSampOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
+namespace {
+
+template<typename OP>
+AggregateFunction VarianceFunction() {
+  auto fun =
+    AggregateFunction::UnaryAggregate<StddevState, double, double, OP>(
+      LogicalType::DOUBLE, LogicalType::DOUBLE);
   fun.GetSignature().GetParameter(0).SetName("x");
+  fun.SetHasExactRuns(false);
   return fun;
+}
+
+}  // namespace
+
+AggregateFunction StdDevSampFun::GetFunction() {
+  return VarianceFunction<STDDevSampOperation>();
 }
 
 AggregateFunction StdDevPopFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               STDDevPopOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return VarianceFunction<STDDevPopOperation>();
 }
 
 AggregateFunction VarPopFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               VarPopOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return VarianceFunction<VarPopOperation>();
 }
 
 AggregateFunction VarSampFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               VarSampOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return VarianceFunction<VarSampOperation>();
 }
 
 AggregateFunction StandardErrorOfTheMeanFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               StandardErrorOfTheMeanOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return VarianceFunction<StandardErrorOfTheMeanOperation>();
 }
 
 }  // namespace duckdb

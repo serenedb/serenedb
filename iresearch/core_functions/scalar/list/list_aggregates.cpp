@@ -46,8 +46,9 @@ class ElementUpdate {
       _types.push_back(child->GetReturnType());
     }
     const auto more = std::span{children}.subspan(1);
+    const auto& function = aggregate.Function();
     _takes_runs =
-      aggregate.Function().GetStateClusterUpdateCallback() &&
+      function.GetStateClusterUpdateCallback() && function.HasExactRuns() &&
       absl::c_all_of(more, [](const auto& child) {
         return child->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
       });

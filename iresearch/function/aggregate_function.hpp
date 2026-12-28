@@ -393,6 +393,7 @@ struct AggregateFunctionProperties : FunctionProperties {
   bool single_value_identity = false;
   bool is_holistic = false;
   bool sorts_to_finalize = false;
+  bool has_exact_runs = true;
   AggregateConcatenation concatenation = AggregateConcatenation::NONE;
 };
 
@@ -428,6 +429,10 @@ class BaseAggregateFunction
   bool SortsToFinalize() const noexcept { return properties.sorts_to_finalize; }
   void SetSortsToFinalize(bool value) noexcept {
     properties.sorts_to_finalize = value;
+  }
+  bool HasExactRuns() const noexcept { return properties.has_exact_runs; }
+  void SetHasExactRuns(bool value) noexcept {
+    properties.has_exact_runs = value;
   }
   AggregateConcatenation GetConcatenation() const noexcept {
     return properties.concatenation;

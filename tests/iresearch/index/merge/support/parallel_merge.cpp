@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
 
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
-#include <iresearch/index/merge/merge_work.hpp>
-#include <iresearch/main/client_context.hpp>
+#include "iresearch/index/merge/work.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/storage/maintenance/merge_executor.hpp"
 
 namespace tests::merge {
 namespace {

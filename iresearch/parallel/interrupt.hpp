@@ -4,7 +4,7 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
@@ -16,9 +16,9 @@
 #include <memory>
 #include <span>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enums/operator_result_type.hpp"
+#include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/parallel/task.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 

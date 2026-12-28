@@ -20,9 +20,10 @@
 
 #pragma once
 
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/utils/registry.hpp>
 #include <string_view>
+
+#include "iresearch/utils/meta/registry.hpp"
+#include "server/function/builtin/loader.hpp"
 
 namespace sdb::test {
 

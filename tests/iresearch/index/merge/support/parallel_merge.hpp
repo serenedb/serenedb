@@ -22,12 +22,13 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/index/merge/key_merge.hpp>
-#include <iresearch/index/merge/merge_item.hpp>
-#include <iresearch/index/merge/merge_memory.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/merge/merge_progress.hpp>
-#include <iresearch/main/connection.hpp>
+
+#include "iresearch/index/merge/item.hpp"
+#include "iresearch/index/merge/key_merge.hpp"
+#include "iresearch/index/merge/memory.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/progress.hpp"
+#include "server/session/connection.hpp"
 
 namespace tests::merge {
 

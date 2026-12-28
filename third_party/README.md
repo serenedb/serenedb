@@ -95,7 +95,7 @@ and so do we.
 
 Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a release tag, the source `scripts/generate_pg_catalog.py` generates the system catalogs from and `tests/pg_regress` takes PostgreSQL's regression suite from. A plain checkout leaves it out (`update = none`); `git submodule update --init --checkout third_party/postgres` fetches it. After moving the gitlink to a newer tag, run `scripts/generate_pg_catalog.py`: it regenerates the catalogs and records the commit they come from, and pre-commit fails while that record and the gitlink disagree, without fetching the submodule.
 
-`postgres-cmake` holds what that script generates from PostgreSQL, laid out at the paths the code including it spells (`server/pg/catalog/generated/keywords.gen.inc` is included as `pg/catalog/generated/keywords.gen.inc`, `iresearch/catalog/privileges.hpp` as itself), and the build puts it on the include path beside `server/` and the repository root. The three outputs generated from this repository alone stay in `server/pg/catalog/generated/`.
+`postgres-cmake` holds what that script generates from PostgreSQL, laid out at the paths the code including it spells (`server/catalog/system/generated/keywords.gen.inc` is included as `pg/catalog/generated/keywords.gen.inc`, `iresearch/catalog/privileges.hpp` as itself), and the build puts it on the include path beside `server/` and the repository root. The three outputs generated from this repository alone stay in `server/pg/catalog/generated/`.
 
 ## OpenSSL
 
@@ -103,7 +103,7 @@ Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a relea
 
 ppc64le, s390x, riscv64 and loongarch64 build part of OpenSSL's assembly, so the script checks only the sources they share with the other platforms.
 
-The generated `x86_64cpuid.s` and `s390xcpuid.S` lose their `.init` call of `OPENSSL_cpuid_setup`: musl runs `.init` before `.init_array`, where a sanitizer runtime initializes, so the instrumented call would crash every sanitizer build of a static musl binary at startup, and OpenSSL's initialization makes that call anyway. Low-level calls such as `SHA256_Init` never initialize OpenSSL, so until something else has, they run without the CPU's SHA and AVX instructions: hash through `iresearch/utils/crypto_hash.hpp`, whose classes initialize it.
+The generated `x86_64cpuid.s` and `s390xcpuid.S` lose their `.init` call of `OPENSSL_cpuid_setup`: musl runs `.init` before `.init_array`, where a sanitizer runtime initializes, so the instrumented call would crash every sanitizer build of a static musl binary at startup, and OpenSSL's initialization makes that call anyway. Low-level calls such as `SHA256_Init` never initialize OpenSSL, so until something else has, they run without the CPU's SHA and AVX instructions: hash through `iresearch/utils/hash/crypto.hpp`, whose classes initialize it.
 
 ## llvm-project
 

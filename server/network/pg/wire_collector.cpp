@@ -18,30 +18,30 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/wire_collector.hpp"
+#include "server/network/pg/wire_collector.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/execution/operator/helper/physical_execute.hpp>
-#include <iresearch/execution/operator/helper/physical_result_collector.hpp>
-#include <iresearch/execution/physical_plan_generator.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <vector>
 
-#include "network/pg/wire_frames.hpp"
-#include "network/stream_transport.hpp"
-#include "pg/connection_context.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/execution/command/execute.hpp"
+#include "server/execution/plan/generator.hpp"
+#include "server/execution/result/collector.hpp"
+#include "server/network/pg/wire_frames.hpp"
+#include "server/network/stream_transport.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::network::pg {
 namespace {

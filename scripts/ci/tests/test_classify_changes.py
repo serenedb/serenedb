@@ -31,8 +31,8 @@ def suites(result):
     return {name for name in ("iresearch", "re2", "sqlsmith") if result[name] == "true"}
 
 
-@pytest.mark.parametrize("path", ["iresearch/common/types/value.cpp", "iresearch/duckdb.hpp",
-                                  "iresearch/icu/properties/unicode_properties.cpp",
+@pytest.mark.parametrize("path", ["iresearch/types/value.cpp", "server/session/api.hpp",
+                                  "iresearch/utils/icu/properties.cpp",
                                   "third_party/concurrentqueue/concurrentqueue.h", "scripts/codegen/generate_settings.py"])
 def test_duckdb_code_and_its_bundled_libraries_run_re2_and_sqlsmith(tmp_path, path):
     assert suites(classify(tmp_path, path)) == {"iresearch", "re2", "sqlsmith"}
@@ -45,4 +45,4 @@ def test_iresearch_code_and_the_extension_forks_run_iresearch_only(tmp_path, pat
 
 
 def test_a_storage_version_runs_no_extra_suite(tmp_path):
-    assert suites(classify(tmp_path, "iresearch/storage/versions/version_map.json")) == set()
+    assert suites(classify(tmp_path, "iresearch/utils/serializer/version_map.json")) == set()

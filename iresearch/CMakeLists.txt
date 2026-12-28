@@ -7,7 +7,8 @@ if(FLEX_FOUND AND BISON_FOUND)
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         COMMAND
             ${CMAKE_SOURCE_DIR}/scripts/generate_c.sh ${FLEX_EXECUTABLE}
-            iresearch/parser/lucene_lexer.cpp iresearch/parser/lucene_lexer.l
+            iresearch/search/parser/lucene_lexer.cpp
+            iresearch/search/parser/lucene_lexer.l
         MAIN_DEPENDENCY ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_lexer.l
         VERBATIM
     )
@@ -16,14 +17,15 @@ if(FLEX_FOUND AND BISON_FOUND)
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         COMMAND
             ${CMAKE_SOURCE_DIR}/scripts/generate_c.sh ${BISON_EXECUTABLE}
-            iresearch/parser/lucene_parser.cpp iresearch/parser/lucene_parser.y
+            iresearch/search/parser/lucene_parser.cpp
+            iresearch/search/parser/lucene_parser.y
         MAIN_DEPENDENCY ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_parser.y
         VERBATIM
     )
     unset(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY)
 endif()
 
-add_library(iresearch STATIC parser/lucene_lexer.cpp parser/lucene_parser.cpp)
+add_library(iresearch STATIC)
 
 add_library(duckdb_deps INTERFACE)
 target_include_directories(
@@ -152,13 +154,7 @@ target_link_libraries(
 )
 
 if(IRESEARCH_BENCH)
-    add_library(
-        json_serializer
-        STATIC
-        json/json_common.cpp
-        json/json_serializer.cpp
-        json/json_deserializer.cpp
-    )
+    add_library(json_serializer STATIC)
     target_link_libraries(json_serializer PUBLIC duckdb_static)
     target_link_libraries(
         iresearch

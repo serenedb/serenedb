@@ -1,6 +1,11 @@
 target_sources(
     iresearch
     PRIVATE
+        bitset/build.cpp
+        bitset/of.cpp
+        boolean/bitset.cpp
+        boolean/clause_rank.cpp
+        boolean/exclusion_of.cpp
         count/make.cpp
         count/make_boolean.cpp
         count/make_boolean_negation.cpp
@@ -9,17 +14,6 @@ target_sources(
         count/make_subtract_conjunction.cpp
         count/make_subtract_disjunction.cpp
         count/make_term_counts.cpp
-        detail/bitset_build.cpp
-        detail/bitset_of.cpp
-        detail/boolean_bitset.cpp
-        detail/clause_rank.cpp
-        detail/collectors.cpp
-        detail/compiled_phrase.cpp
-        detail/exclusion_of.cpp
-        detail/pattern_cache.cpp
-        detail/row_values.cpp
-        detail/term_acceptor.cpp
-        detail/token_phrase.cpp
         docs/make.cpp
         docs/make_all.cpp
         docs/make_posting.cpp
@@ -30,27 +24,26 @@ target_sources(
         fill/make_all_scored.cpp
         fill/make_posting.cpp
         fill/make_root.cpp
-        filters/all_filter.cpp
-        filters/automaton_filter.cpp
-        filters/boolean_filter.cpp
-        filters/boolean_rules.cpp
-        filters/deferral.cpp
+        filters/all.cpp
+        filters/automaton.cpp
+        filters/boolean.cpp
         filters/filter.cpp
-        filters/filter_optimizer.cpp
-        filters/granular_range_filter.cpp
-        filters/levenshtein_filter.cpp
-        filters/levenshtein_prefix_rules.cpp
-        filters/lowering_rules.cpp
-        filters/ngram_similarity_filter.cpp
-        filters/phrase_filter.cpp
-        filters/prefix_filter.cpp
-        filters/query_profile.cpp
-        filters/range_filter.cpp
-        filters/range_rules.cpp
-        filters/regexp_filter.cpp
-        filters/term_filter.cpp
-        filters/wildcard_filter.cpp
-        filters/wildcard_ngram_filter.cpp
+        filters/granular_range.cpp
+        filters/levenshtein.cpp
+        filters/ngram_similarity.cpp
+        filters/phrase.cpp
+        filters/prefix.cpp
+        filters/range.cpp
+        filters/regexp.cpp
+        filters/rules/boolean.cpp
+        filters/rules/deferral.cpp
+        filters/rules/levenshtein_prefix.cpp
+        filters/rules/lowering.cpp
+        filters/rules/optimizer.cpp
+        filters/rules/range.cpp
+        filters/term.cpp
+        filters/wildcard.cpp
+        filters/wildcard_ngram.cpp
         hits/make.cpp
         hits/make_all.cpp
         hits/make_boosted_posting.cpp
@@ -58,21 +51,28 @@ target_sources(
         lead/make_all_docs.cpp
         lead/make_all_scored.cpp
         lead/make_posting.cpp
+        match/compiled_phrase.cpp
+        match/row_values.cpp
+        match/token_phrase.cpp
+        plan/profile.cpp
         probe/make_all_docs.cpp
         probe/make_all_scored.cpp
         probe/make_posting.cpp
-        queries/boolean_query.cpp
-        queries/docs_mask_query.cpp
-        queries/multiterm_query.cpp
+        queries/boolean.cpp
+        queries/docs_mask.cpp
+        queries/multiterm.cpp
         queries/posting_heads.cpp
-        queries/term_query.cpp
+        queries/term.cpp
         scorers/bm25.cpp
+        scorers/collectors.cpp
         scorers/constant_score.cpp
         scorers/make_conjunction.cpp
         scorers/make_probe.cpp
         scorers/make_window.cpp
         scorers/root_window.cpp
         scorers/score_function.cpp
+        terms/acceptor.cpp
+        terms/pattern_cache.cpp
         top/make.cpp
         top/make_all.cpp
         top/make_posting.cpp
@@ -167,14 +167,14 @@ sdb_instantiation_axis(
 sdb_instantiation_axis(IRS_NGRAM_MATCHES "all MATCH=All" "threshold MATCH=Threshold")
 sdb_instantiation_axis(
     IRS_QUERY_BUILDERS
-    "all TYPE=AllQuery MAKE=iresearch/search/detail/all_of.hpp"
-    "approx TYPE=ApproxQuery MAKE=iresearch/search/detail/approx_of.hpp"
-    "boolean TYPE=BooleanQuery MAKE=iresearch/search/detail/make_query.hpp HEADER=iresearch/search/queries/boolean_query.hpp"
-    "ngram_similarity TYPE=NGramSimilarityQuery MAKE=iresearch/search/detail/ngram_of.hpp"
-    "phrase TYPE=FixedPhraseQuery,PhraseQuery MAKE=iresearch/search/detail/phrase_of.hpp"
-    "phrase_variadic TYPE=VariadicPhraseQuery,PhraseQuery MAKE=iresearch/search/detail/phrase_of.hpp"
-    "term TYPE=TermQuery MAKE=iresearch/search/detail/make_term.hpp HEADER=iresearch/search/queries/term_query.hpp"
-    "token_phrase TYPE=TokenPhraseQuery MAKE=iresearch/search/detail/token_phrase_of.hpp"
+    "all TYPE=AllQuery MAKE=iresearch/search/match/all_of.hpp"
+    "approx TYPE=ApproxQuery MAKE=iresearch/search/match/approx_of.hpp"
+    "boolean TYPE=BooleanQuery MAKE=iresearch/search/plan/make_query.hpp HEADER=iresearch/search/queries/boolean.hpp"
+    "ngram_similarity TYPE=NGramSimilarityQuery MAKE=iresearch/search/match/ngram_of.hpp"
+    "phrase TYPE=FixedPhraseQuery,PhraseQuery MAKE=iresearch/search/match/phrase_of.hpp"
+    "phrase_variadic TYPE=VariadicPhraseQuery,PhraseQuery MAKE=iresearch/search/match/phrase_of.hpp"
+    "term TYPE=TermQuery MAKE=iresearch/search/plan/make_term.hpp HEADER=iresearch/search/queries/term.hpp"
+    "token_phrase TYPE=TokenPhraseQuery MAKE=iresearch/search/match/token_phrase_of.hpp"
 )
 
 sdb_instantiation_axis(
@@ -217,11 +217,11 @@ sdb_instantiate(
     NAMESPACE irs
     INCLUDE
         iresearch/formats/posting/block_index.hpp
-        iresearch/search/detail/posting_count.hpp
-        iresearch/search/detail/posting_fill.hpp
-        iresearch/search/detail/posting_pos.hpp
-        iresearch/search/detail/posting_probe.hpp
-        iresearch/search/detail/posting_window_scored.hpp
+        iresearch/search/leaf/posting_count.hpp
+        iresearch/search/leaf/posting_fill.hpp
+        iresearch/search/leaf/posting_pos.hpp
+        iresearch/search/leaf/posting_probe.hpp
+        iresearch/search/leaf/posting_window_scored.hpp
         iresearch/search/fill/leaves.hpp
         iresearch/search/lead/posting_docs.hpp
         iresearch/search/lead/posting_scored.hpp
@@ -250,8 +250,8 @@ sdb_instantiate(
     PREFIX merges
     NAMESPACE irs
     INCLUDE
-        iresearch/search/detail/posting_fill.hpp
-        iresearch/search/detail/posting_window_scored.hpp
+        iresearch/search/leaf/posting_fill.hpp
+        iresearch/search/leaf/posting_window_scored.hpp
     CALL
         "template doc_id_t detail::PostingFill<@INPUT.READER@>::FillMerge<@MERGE.MERGE@>(doc_id_t, doc_id_t, uint64_t* IRS_RESTRICT, score_t* IRS_RESTRICT, score_t);
 template class detail::PostingWindowScored<@INPUT.READER@, @MERGE.MERGE@, false>;
@@ -283,7 +283,7 @@ sdb_instantiate(
     DIR search/leaves
     PREFIX exclude_window
     NAMESPACE irs
-    INCLUDE iresearch/search/detail/exclusion_of.hpp
+    INCLUDE iresearch/search/boolean/exclusion_of.hpp
     CALL
         "template class detail::BooleanWindowBase<detail::ExcludeWindow, utils::Empty, false, false>;
 template fill::SetLeaves<fill::Erased>::SetLeaves(size_t, fill::TakeNodes&&);"
@@ -303,7 +303,7 @@ sdb_instantiate(
     PREFIX boolean
     NAMESPACE irs::detail
     INCLUDE
-        iresearch/search/detail/boolean_planner.hpp
+        iresearch/search/boolean/planner.hpp
         @PLAN.INCLUDE@
         @PLAN.PLANNER@
     CALL "template struct BooleanMaker<@PLAN.FAMILY@, @PLAN.CTX@>;"
@@ -317,7 +317,7 @@ sdb_instantiate(
     DIR search/boolean
     PREFIX required
     NAMESPACE irs::detail::builder
-    INCLUDE iresearch/search/detail/boolean_required.hpp @PLAN.INCLUDE@
+    INCLUDE iresearch/search/boolean/required.hpp @PLAN.INCLUDE@
     CALL "${irs_required_call}"
     AXES PLAN=IRS_PLANS INPUT=IRS_INPUTS
     SKIP count docs fill_docs lead_docs probe_docs probe_scored
@@ -327,7 +327,7 @@ sdb_instantiate(
     DIR search/boolean
     PREFIX required
     NAMESPACE irs::detail::builder
-    INCLUDE iresearch/search/detail/boolean_required.hpp @PLAN.INCLUDE@
+    INCLUDE iresearch/search/boolean/required.hpp @PLAN.INCLUDE@
     CALL "${irs_required_call}"
     AXES PLAN=IRS_PLANS
     EXPAND INPUT=IRS_INPUTS
@@ -339,7 +339,7 @@ sdb_instantiate(
     PREFIX exclusion
     NAMESPACE irs::detail::builder
     INCLUDE
-        iresearch/search/detail/boolean_exclusion.hpp
+        iresearch/search/boolean/exclusion.hpp
         @PLAN.INCLUDE@
     CALL
         "template struct ExclusionMaker<@PLAN.FAMILY@, @PLAN.CTX@, ${irs_slice}>;"
@@ -353,7 +353,7 @@ sdb_instantiate(
     PREFIX exclusion_folded
     NAMESPACE irs::detail::builder
     INCLUDE
-        iresearch/search/detail/boolean_exclusion.hpp
+        iresearch/search/boolean/exclusion.hpp
         @PLAN.INCLUDE@
     CALL
         "template struct ExclusionMaker<@PLAN.FAMILY@, @PLAN.CTX@, ${irs_slice}>;"
@@ -369,7 +369,7 @@ sdb_instantiate(
     DIR search/boolean
     PREFIX exclusion_window
     NAMESPACE irs::detail::builder
-    INCLUDE iresearch/search/detail/boolean_exclusion_window.hpp @PLAN.INCLUDE@
+    INCLUDE iresearch/search/boolean/exclusion_window.hpp @PLAN.INCLUDE@
     CALL "${irs_exclusion_window_call}"
     AXES PLAN=IRS_PLANS EXCLUDE=IRS_EXCLUDE_SLICES INPUT=IRS_INPUTS
     SKIP count docs fill_docs fill_scored lead_docs lead_scored probe_docs
@@ -380,7 +380,7 @@ sdb_instantiate(
     DIR search/boolean
     PREFIX exclusion_window
     NAMESPACE irs::detail::builder
-    INCLUDE iresearch/search/detail/boolean_exclusion_window.hpp @PLAN.INCLUDE@
+    INCLUDE iresearch/search/boolean/exclusion_window.hpp @PLAN.INCLUDE@
     CALL "${irs_exclusion_window_call}"
     AXES PLAN=IRS_PLANS EXCLUDE=IRS_EXCLUDE_SLICES
     EXPAND INPUT=IRS_INPUTS
@@ -391,7 +391,7 @@ sdb_instantiate(
     DIR search/boolean
     PREFIX exclusion_window_folded
     NAMESPACE irs::detail::builder
-    INCLUDE iresearch/search/detail/boolean_exclusion_window.hpp @PLAN.INCLUDE@
+    INCLUDE iresearch/search/boolean/exclusion_window.hpp @PLAN.INCLUDE@
     CALL "${irs_exclusion_window_call}"
     AXES INPUT=IRS_INPUTS
     EXPAND PLAN=IRS_PLANS EXCLUDE=IRS_FOLDED_SLICE
@@ -403,7 +403,7 @@ sdb_instantiate(
     PREFIX negation
     NAMESPACE irs::detail::builder
     INCLUDE
-        iresearch/search/detail/boolean_negation.hpp
+        iresearch/search/boolean/negation.hpp
         @PLAN.INCLUDE@
     CALL "template struct NegationMaker<@PLAN.FAMILY@, @PLAN.CTX@>;"
     EXPAND PLAN=IRS_PLANS
@@ -415,7 +415,7 @@ sdb_instantiate(
     PREFIX negation_scored
     NAMESPACE irs::detail::builder
     INCLUDE
-        iresearch/search/detail/boolean_negation.hpp
+        iresearch/search/boolean/negation.hpp
         @PLAN.INCLUDE@
     CALL "template struct ScoredNegationMaker<@PLAN.FAMILY@, @PLAN.CTX@>;"
     EXPAND PLAN=IRS_PLANS
@@ -494,8 +494,8 @@ sdb_instantiate(
     DIR search/phrase
     NAMESPACE irs::detail
     INCLUDE
-        iresearch/search/detail/make_impl.hpp
-        iresearch/search/detail/phrase_of.hpp
+        iresearch/search/plan/make_impl.hpp
+        iresearch/search/match/phrase_of.hpp
         @MAKER.INCLUDE@
     CALL
         "template struct @MAKER.MAKER@<@MAKER.FAMILY@, PhraseKind<PhraseMatch::@MATCH.MATCH@>, @PHRASE.QUERY@>;"
@@ -507,8 +507,8 @@ sdb_instantiate(
     DIR search/ngram
     NAMESPACE irs::detail
     INCLUDE
-        iresearch/search/detail/make_impl.hpp
-        iresearch/search/detail/ngram_of.hpp
+        iresearch/search/plan/make_impl.hpp
+        iresearch/search/match/ngram_of.hpp
         @MAKER.INCLUDE@
     CALL
         "template struct @MAKER.MAKER@<@MAKER.FAMILY@, NGramKind<NGramMatch::@MATCH.MATCH@>, NGramSimilarityQuery>;"
@@ -521,8 +521,8 @@ sdb_instantiate(
     PREFIX token_phrase
     NAMESPACE irs::detail
     INCLUDE
-        iresearch/search/detail/make_impl.hpp
-        iresearch/search/detail/token_phrase_of.hpp
+        iresearch/search/plan/make_impl.hpp
+        iresearch/search/match/token_phrase_of.hpp
         @MAKER.INCLUDE@
     CALL
         "template struct @MAKER.MAKER@<@MAKER.FAMILY@, TokenPhraseKind, TokenPhraseQuery>;"
@@ -534,8 +534,8 @@ sdb_instantiate(
     PREFIX wildcard_ngram
     NAMESPACE irs::detail
     INCLUDE
-        iresearch/search/detail/make_impl.hpp
-        iresearch/search/detail/wildcard_ngram_of.hpp
+        iresearch/search/plan/make_impl.hpp
+        iresearch/search/match/wildcard_ngram_of.hpp
         @MAKER.INCLUDE@
     CALL
         "template struct @MAKER.MAKER@<@MAKER.FAMILY@, WildcardNGramKind, WildcardNGramQuery>;"
@@ -560,8 +560,8 @@ sdb_instantiate(
     NAMESPACE irs
     INCLUDE
         iresearch/search/queries/query_builder_plans.hpp
-        iresearch/search/detail/make_term.hpp
-        iresearch/search/queries/multiterm_query.hpp
+        iresearch/search/plan/make_term.hpp
+        iresearch/search/queries/multiterm.hpp
     CALL "template class QueryBuilderImpl<MultiTermQuery>;"
 )
 sdb_instantiate(
@@ -571,7 +571,7 @@ sdb_instantiate(
     NAMESPACE irs
     INCLUDE
         iresearch/search/queries/query_builder_plans.hpp
-        iresearch/search/detail/wildcard_ngram_of.hpp
+        iresearch/search/match/wildcard_ngram_of.hpp
     CALL "template class QueryBuilderImpl<WildcardNGramQuery>;"
 )
 
@@ -591,12 +591,12 @@ target_sources(
         docs/make_exact.cpp
         docs/make_hnsw.cpp
         explain/plan.cpp
-        filters/geo_filter.cpp
-        filters/nested_filter.cpp
+        filters/geo.cpp
+        filters/nested.cpp
         filters/shingle_phrase.cpp
-        filters/vector_exact_filter.cpp
-        filters/vector_radius_filter.cpp
-        filters/vector_similarity_filter.cpp
+        filters/vector_exact.cpp
+        filters/vector_radius.cpp
+        filters/vector_similarity.cpp
         hits/make_exact.cpp
         hits/make_hnsw.cpp
         hits/make_ivf.cpp
@@ -604,9 +604,9 @@ target_sources(
         lead/make_ivf.cpp
         offsets/make.cpp
         offsets/make_posting.cpp
-        queries/hnsw_query.cpp
-        queries/nested_query.cpp
-        queries/vector_similarity_query.cpp
+        queries/hnsw.cpp
+        queries/nested.cpp
+        queries/vector_similarity.cpp
         scorers/dfi.cpp
         scorers/idf.cpp
         scorers/indri_dirichlet.cpp
@@ -617,7 +617,7 @@ target_sources(
         scorers/raw_dl.cpp
         scorers/raw_tf.cpp
         scorers/tfidf.cpp
-        scorers/vector_similarity_scorer.cpp
+        scorers/vector_similarity.cpp
 )
 
 sdb_instantiation_axis(
@@ -645,11 +645,11 @@ sdb_instantiation_axis(
 )
 sdb_instantiation_axis(
     IRS_FULL_QUERY_BUILDERS
-    "exact_vector TYPE=ExactVectorQuery MAKE=iresearch/search/detail/make_query.hpp HEADER=iresearch/search/queries/vector_exact_query.hpp"
-    "hnsw TYPE=HnswQuery MAKE=iresearch/search/detail/make_query.hpp HEADER=iresearch/search/queries/hnsw_query.hpp"
-    "knn_vector TYPE=KnnVectorQuery MAKE=iresearch/search/detail/make_query.hpp HEADER=iresearch/search/queries/vector_similarity_query.hpp"
-    "nested TYPE=ByNestedQuery MAKE=iresearch/search/detail/nested_of.hpp"
-    "range_vector TYPE=RangeVectorQuery MAKE=iresearch/search/detail/vector_of.hpp"
+    "exact_vector TYPE=ExactVectorQuery MAKE=iresearch/search/plan/make_query.hpp HEADER=iresearch/search/queries/vector_exact.hpp"
+    "hnsw TYPE=HnswQuery MAKE=iresearch/search/plan/make_query.hpp HEADER=iresearch/search/queries/hnsw.hpp"
+    "knn_vector TYPE=KnnVectorQuery MAKE=iresearch/search/plan/make_query.hpp HEADER=iresearch/search/queries/vector_similarity.hpp"
+    "nested TYPE=ByNestedQuery MAKE=iresearch/search/match/nested_of.hpp"
+    "range_vector TYPE=RangeVectorQuery MAKE=iresearch/search/match/vector_of.hpp"
 )
 
 sdb_instantiate(
@@ -657,11 +657,11 @@ sdb_instantiate(
     DIR search/geo
     NAMESPACE irs::detail
     INCLUDE
-        iresearch/search/detail/geo_of.hpp
-        iresearch/search/detail/geo_parsers.hpp
-        iresearch/search/filters/geo_filter.hpp
-        iresearch/search/queries/geo_query.hpp
-        iresearch/search/detail/make_impl.hpp
+        iresearch/search/match/geo_of.hpp
+        iresearch/search/match/geo_parsers.hpp
+        iresearch/search/filters/geo.hpp
+        iresearch/search/queries/geo.hpp
+        iresearch/search/plan/make_impl.hpp
         @MAKER.INCLUDE@
     CALL
         "template struct @MAKER.MAKER@<@MAKER.FAMILY@, GeoKind, GeoQuery<@PARSER.PARSER@, @ACCEPTOR.ACCEPTOR@>>;"
@@ -674,11 +674,11 @@ sdb_instantiate(
     PREFIX distance
     NAMESPACE irs::detail
     INCLUDE
-        iresearch/search/detail/geo_of.hpp
-        iresearch/search/detail/geo_parsers.hpp
-        iresearch/search/filters/geo_filter.hpp
-        iresearch/search/queries/geo_query.hpp
-        iresearch/search/detail/make_impl.hpp
+        iresearch/search/match/geo_of.hpp
+        iresearch/search/match/geo_parsers.hpp
+        iresearch/search/filters/geo.hpp
+        iresearch/search/queries/geo.hpp
+        iresearch/search/plan/make_impl.hpp
         @MAKER.INCLUDE@
     CALL
         "template struct @MAKER.MAKER@<@MAKER.FAMILY@, GeoKind, GeoQuery<@PARSER.PARSER@, @ACCEPTOR.ACCEPTOR@>>;"

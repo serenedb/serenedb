@@ -29,21 +29,21 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
-#include "catalog/directory.hpp"
-#include "catalog/log.hpp"
-#include "catalog/login.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/version.hpp"
-#include "catalog/walk.hpp"
-#include "search/version_chain.hpp"
-#include "utils/drain_gate.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/catalog/drain_gate.hpp"
+#include "server/catalog/log/log.hpp"
+#include "server/catalog/login.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/version.hpp"
+#include "server/storage/version_chain.hpp"
+#include "server/storage/walk_guard.hpp"
 
 namespace sdb::catalog {
 

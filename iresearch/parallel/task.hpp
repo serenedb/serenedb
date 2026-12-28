@@ -4,15 +4,18 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include <vector>
+
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 

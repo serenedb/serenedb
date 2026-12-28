@@ -18,21 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/sequence.hpp"
+#include "server/catalog/sequence.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <bit>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
 #include <utility>
 
-#include "catalog/record.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/transactions.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/transactions.hpp"
 
 namespace sdb::catalog {
 namespace {

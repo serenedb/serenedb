@@ -304,9 +304,9 @@ class TransformGenerator:
         )
         return (
             f"{GENERATED_HEADER}\n"
-            '#include "iresearch/parser/peg/transformer/peg_transformer.hpp"\n'
-            '#include "iresearch/parser/expression/star_expression.hpp"\n'
-            '#include "iresearch/parser/expression/columnref_expression.hpp"\n\n'
+            '#include "server/parser/peg/transformer/transformer.hpp"\n'
+            '#include "server/parser/expression/star.hpp"\n'
+            '#include "server/parser/expression/columnref.hpp"\n\n'
             "namespace duckdb {\n\nnamespace {\n\n" + "\n".join(self.functions) + "\n} // namespace\n\n"
             "std::span<const GeneratedRuleTransform> PEGTransformerFactory::GeneratedTransforms() {\n"
             "\tstatic const GeneratedRuleTransform result[] = {\n" + entries + "\t};\n\treturn result;\n}\n\n"

@@ -14,7 +14,7 @@ import sqllogic_snippets
 DELIMITER = "sdbdoc"
 EXTENSIONS = {".md", ".mdx"}
 # Where the site serves the docs, as kDocsSite in
-# server/docs/docs_shell_backend.cpp. The site's static files (images and
+# server/app/docs/shell_backend.cpp. The site's static files (images and
 # downloads) are served under it too: that is what useBaseUrl() resolves to.
 DOCS_SITE = "https://serenedb.com/docs"
 DOCS_PATH = urlsplit(DOCS_SITE).path + "/"

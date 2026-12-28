@@ -24,20 +24,20 @@
 
 #include <thread>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/heap.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/thread.hpp"
-#include "iresearch/common/time_point.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/storage/block_allocator.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/heap.hpp"
+#include "iresearch/utils/system/thread.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "lightweightsemaphore.h"
 
 #if defined(_WIN32)

@@ -21,15 +21,15 @@
 #include <gtest/gtest.h>
 
 #include <cstdlib>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/utils/command.hpp>
 #include <memory>
 
-#include "app/embedded.hpp"
-#include "catalog/test_source.hpp"
-#include "engine_context.hpp"
 #include "gtest_command.hpp"
+#include "server/app/command_registry.hpp"
+#include "server/app/embedded.hpp"
+#include "server/session/connection.hpp"
 #include "test_functions.hpp"
+#include "tests/server/engine_context.hpp"
+#include "tests/server/remote/test_source.hpp"
 
 namespace sdb::test {
 namespace {

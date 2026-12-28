@@ -108,7 +108,7 @@ By theme, the most useful first.
 ## SIMD
 
 - Plain code first: a loop that clang vectorizes, compiled for every instruction set that pays off. It is one piece of code to read and test, on amd64 and arm64 alike. Where it stays scalar, reshape it (`__restrict`, narrow types, one store per element, no exit in the middle) and check the generated code for both architectures.
-- The vector types of `iresearch/utils/simd.hpp` come second, where lanes depend on each other or the compiler misses the trick.
+- The vector types of `iresearch/utils/bits/simd.hpp` come second, where lanes depend on each other or the compiler misses the trick.
 - Intrinsics come last: only where a measurement shows that the first two don't get there, and then in a helper of `simd.hpp` with a version for each architecture.
-- The baseline ([cpp-third-party.md](cpp-third-party.md), "Building") has to be fast by itself. A kernel above it (AVX-512, SVE) is chosen at run time and stays only where it is measurably faster. Use the dispatch (`iresearch/utils/cpu_features.hpp`) and the vector types we have and add no others, so that one shared choice and libc++'s simd can replace them.
+- The baseline ([cpp-third-party.md](cpp-third-party.md), "Building") has to be fast by itself. A kernel above it (AVX-512, SVE) is chosen at run time and stays only where it is measurably faster. Use the dispatch (`iresearch/utils/system/cpu_features.hpp`) and the vector types we have and add no others, so that one shared choice and libc++'s simd can replace them.
 - arm64 runs the same NEON code on every Graviton, so judge it on all of them. [Checking arm without an arm machine](https://github.com/serenedb/serenedb/issues/3965) shows how to check and simulate it on an amd64 machine.

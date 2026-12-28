@@ -18,24 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/table.hpp"
+#include "server/catalog/statement/table.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/type_visitor.hpp>
-#include <iresearch/formats/column/codecs/codec_type.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <ranges>
@@ -43,14 +31,26 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.hpp"
-#include "catalog/references.hpp"
-#include "catalog/statement/describe.hpp"
-#include "catalog/statement/drop.hpp"
-#include "catalog/tree.hpp"
-#include "query/config.hpp"
-#include "query/config_variable_names.hpp"
-#include "search/scorer_options.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/types/name/identifier.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/definition/tree.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/statement/describe.hpp"
+#include "server/catalog/statement/drop.hpp"
+#include "server/optimizer/search/scorer_options.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/planner/binder.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/session/settings/config_variable_names.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -1,47 +1,55 @@
 target_sources(
     iresearch
     PRIVATE
-        application_exit.cpp
-        attributes.cpp
-        cgroup.cpp
-        compression.cpp
-        conjunction_acceptor.cpp
-        cpu_groups.cpp
-        cpu_features.cpp
-        crash_handler.cpp
-        crypto_hash.cpp
-        down_cast.cpp
-        fsst.cpp
-        fsst12.cpp
-        huge_page_allocator.cpp
-        index_utils.cpp
-        number_of_cores.cpp
-        levenshtein_acceptor.cpp
-        levenshtein_default_pdp.cpp
-        levenshtein_utils.cpp
-        log.cpp
-        log_flags.cpp
-        parallel_for.cpp
-        pg/error_mapping.cpp
-        read_file.cpp
-        regexp_acceptor.cpp
-        regexp_ngram.cpp
-        regexp_utils.cpp
-        registry.cpp
-        remap_executable.cpp
-        startup.cpp
-        string_distance/edit_costs.cpp
-        string_distance/edit_distance.cpp
-        string_distance/hamming.cpp
-        string_distance/jaccard.cpp
-        string_distance/jaro.cpp
-        string_distance/weighted_distance.cpp
-        utf8_grapheme.cpp
-        utf8_utils.cpp
-        wildcard_utils.cpp
+        compression/block_codecs.cpp
+        distance/vector_kernels.cpp
+        icu/segment/block_masks.cpp
+        icu/segment/case.cpp
+        icu/utf8_validation.cpp
+        json/deserializer.cpp
+        json/path.cpp
+        json/ranges.cpp
+        json/serializer.cpp
+        string/byte_escaper.cpp
+        system/application_exit.cpp
+        meta/attributes.cpp
+        system/cgroup.cpp
+        compression/frames.cpp
+        automaton/conjunction_acceptor.cpp
+        system/cpu_groups.cpp
+        system/cpu_features.cpp
+        system/crash_handler.cpp
+        hash/crypto.cpp
+        meta/down_cast.cpp
+        compression/fsst.cpp
+        compression/fsst12.cpp
+        memory/huge_page_allocator.cpp
+        system/number_of_cores.cpp
+        automaton/levenshtein_acceptor.cpp
+        automaton/levenshtein_default_pdp.cpp
+        automaton/levenshtein_description.cpp
+        log/log.cpp
+        log/flags.cpp
+        error/mapping.cpp
+        system/read_file.cpp
+        automaton/regexp_acceptor.cpp
+        automaton/regexp_ngram.cpp
+        automaton/regexp_pattern.cpp
+        meta/registry.cpp
+        system/remap_executable.cpp
+        system/startup.cpp
+        distance/string/edit_costs.cpp
+        distance/string/edit_distance.cpp
+        distance/string/hamming.cpp
+        distance/string/jaccard.cpp
+        distance/string/jaro.cpp
+        distance/string/weighted_distance.cpp
+        icu/utf8_grapheme.cpp
+        icu/utf8_utils.cpp
+        automaton/wildcard_pattern.cpp
 )
 set_source_files_properties(
-    startup.cpp
+    system/startup.cpp
     TARGET_DIRECTORY iresearch
     PROPERTIES
         COMPILE_OPTIONS
@@ -65,5 +73,4 @@ target_sources(
         geo/s2/multi_polyline_region.cpp
         geo/shape_container.cpp
         geo/wkb.cpp
-        snowball_stemmer.cpp
 )

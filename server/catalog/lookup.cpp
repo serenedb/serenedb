@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/lookup.hpp"
+#include "server/catalog/lookup.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -27,33 +27,33 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
-#include <iresearch/common/name_lookup.hpp>
-#include <iresearch/common/sql_identifier.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/sort_unique.hpp>
-#include <iresearch/utils/dispatch.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
-#include <iresearch/utils/string_distance.hpp>
 #include <utility>
 
-#include "catalog/builtin.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/instance_directory.hpp"
-#include "catalog/names.hpp"
-#include "catalog/plan_uses.hpp"
-#include "catalog/print.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/search_path.hpp"
-#include "catalog/session.hpp"
-#include "catalog/source.hpp"
-#include "catalog/transaction.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/distance/string_distance.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "server/catalog/builtin.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/definition/print.hpp"
+#include "server/catalog/instance_directory.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/plan_uses.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/catalog/types/oids.hpp"
+#include "server/remote/source.hpp"
 
 namespace sdb::catalog {
 namespace {

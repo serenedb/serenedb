@@ -4,34 +4,29 @@ target_sources(
         builtin.cpp
         builtin_text.cpp
         commit.cpp
-        current_names.cpp
-        definition_io.cpp
-        dependents.cpp
+        definition/current_names.cpp
+        definition/dependents.cpp
+        definition/place_script.cpp
+        definition/print.cpp
+        definition/references.cpp
+        definition/tree.cpp
         directory.cpp
         instance_directory.cpp
         instance_oids.cpp
-        log.cpp
+        log/definition_io.cpp
+        log/log.cpp
+        log/record.cpp
         lookup.cpp
         names.cpp
-        pins.cpp
-        place_script.cpp
+        pg_catalog/functions/replication.cpp
         plan_uses.cpp
-        print.cpp
-        progress.cpp
-        record.cpp
-        references.cpp
-        register_sources.cpp
-        remote_files.cpp
-        remote_scan.cpp
-        remote_write.cpp
-        rights.cpp
-        role_graph.cpp
+        rights/rights.cpp
+        rights/role_graph.cpp
         running.cpp
         search_path.cpp
-        secret.cpp
+        secret/secret.cpp
         sequence.cpp
         session.cpp
-        source.cpp
         start.cpp
         statement/alter.cpp
         statement/change.cpp
@@ -43,9 +38,13 @@ target_sources(
         statement/role.cpp
         statement/sequence.cpp
         statement/table.cpp
+        subscription_progress.cpp
+        tokenizer/config.cpp
+        tokenizer/filter_tokens_tokenizer.cpp
+        tokenizer/pool.cpp
+        tokenizer/sql.cpp
         transaction.cpp
         transactions.cpp
-        tree.cpp
         version.cpp
         view.cpp
 )

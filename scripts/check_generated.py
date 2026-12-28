@@ -9,15 +9,15 @@ CHECKS = (
     ("scripts/generate_pg_catalog.py", "--check"),
     ("scripts/generate_log_ids.py", "--check"),
     ("scripts/otel/schema.py", "check"),
-    ("iresearch/storage/versions/generate.py", "--check"),
+    ("scripts/codegen/generate_storage_versions.py", "--check"),
     ("scripts/licenses.py", "--check"),
     ("scripts/contributors.py", "--check"),
     ("scripts/update_openssl.py", "--check"),
-    ("iresearch/icu/scripts/generate_collation_data.py", "--check"),
-    ("iresearch/icu/scripts/generate_collation_tests.py", "--check"),
-    ("iresearch/icu/scripts/generate_text_data.py", "--check"),
-    ("iresearch/icu/scripts/generate_property_data.py", "--check"),
-    ("iresearch/icu/scripts/update_tz_data.py", "--check"),
+    ("scripts/icu/generate_collation_data.py", "--check"),
+    ("scripts/icu/generate_collation_tests.py", "--check"),
+    ("scripts/icu/generate_text_data.py", "--check"),
+    ("scripts/icu/generate_property_data.py", "--check"),
+    ("scripts/icu/update_tz_data.py", "--check"),
 )
 
 

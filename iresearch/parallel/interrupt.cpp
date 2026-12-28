@@ -4,7 +4,7 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
@@ -14,11 +14,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
 

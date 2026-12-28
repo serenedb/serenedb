@@ -8,7 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include <vector>
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 

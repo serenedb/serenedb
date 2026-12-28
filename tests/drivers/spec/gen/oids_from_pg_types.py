@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parse third_party/postgres-cmake/iresearch/pg/catalog/generated/builtin_type_oids.gen.inc (`enum PgTypeOID`) and reconcile against types.yaml.
+"""Parse third_party/postgres-cmake/server/catalog/types/generated/builtin_type_oids.gen.inc (`enum PgTypeOID`) and reconcile against types.yaml.
 
 Modes:
   --print          dump the parsed (name -> oid) map to stdout

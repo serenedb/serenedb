@@ -1,7 +1,7 @@
 target_sources(
     sereneserver
     PRIVATE
-        ada_re2_provider.cpp
+        http/ada_re2_provider.cpp
         tls_context.cpp
         listen_spec.cpp
         listen_protocol.cpp
@@ -20,27 +20,27 @@ target_sources(
         http/es/handlers.cpp
         http/mcp/handlers.cpp
         http/compression.cpp
-        http/codecs/codec.cpp
+        http/codec.cpp
         http/otel/handlers.cpp
         http/otel/schema.cpp
         http/mcp/tools.cpp
         http/test/handlers.cpp
         pg/wire_frames.cpp
         pg/wire_collector.cpp
-        pg/pg_wire_session.cpp
+        pg/wire_session.cpp
         pg/startup_request.cpp
         pg/bind_decoder.cpp
         pg/scram_messages.cpp
-        pg/auth_file.cpp
-        pg/hba.cpp
-        pg/ident_client.cpp
-        pg/ident_map.cpp
-        pg/ldap_client.cpp
-        pg/login.cpp
-        pg/oauth.cpp
-        pg/radius_client.cpp
-        pg/tls_peer.cpp
-        credentials.cpp
+        auth/config_file.cpp
+        auth/hba.cpp
+        auth/ident_client.cpp
+        auth/ident_map.cpp
+        auth/ldap_client.cpp
+        auth/login.cpp
+        auth/oauth.cpp
+        auth/radius_client.cpp
+        auth/tls_peer.cpp
+        auth/credentials.cpp
         server.cpp
 )
 

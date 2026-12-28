@@ -22,11 +22,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/utils/application_exit.hpp>
 #include <iterator>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+
+#include "iresearch/utils/system/application_exit.hpp"
 
 #if !defined(_WIN32)
 #include <dlfcn.h>  // for RTLD_NEXT
@@ -39,25 +40,25 @@
 #include <cerrno>
 #include <ctime>
 #include <filesystem>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/buffer/memory_budget.hpp>
-#include <iresearch/utils/attributes.hpp>
-#include <iresearch/utils/command.hpp>
-#include <iresearch/utils/containers/bitset.hpp>
-#include <iresearch/utils/log.hpp>
 #include <limits>
 #include <vector>
 
-#include "app/embedded.hpp"
 #include "gtest_command.hpp"
-#include "index/doc_generator.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/io/buffer/memory_budget.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/bitset.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/attributes.hpp"
+#include "server/app/command_registry.hpp"
+#include "server/app/embedded.hpp"
 #include "test_functions.hpp"
-#include "test_resources.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 #include "tests_config.hpp"
-#include "tests_shared.hpp"
 
 #ifdef _WIN32
 // +1 for \0 at end of string

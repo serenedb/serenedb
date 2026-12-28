@@ -18,30 +18,30 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/instance_directory.hpp"
+#include "server/catalog/instance_directory.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/status/status.h>
 
 #include <cerrno>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <string>
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.hpp"
-#include "backup/restore.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/directory.hpp"
-#include "catalog/operation.hpp"
-#include "catalog/references.hpp"
-#include "catalog/running.hpp"
-#include "catalog/start.hpp"
-#include "catalog/statement/alter.hpp"
-#include "search/store.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/catalog/operation.hpp"
+#include "server/catalog/running.hpp"
+#include "server/catalog/start.hpp"
+#include "server/catalog/statement/alter.hpp"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/storage/backup/restore.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::catalog {
 namespace {

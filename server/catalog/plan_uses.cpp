@@ -18,28 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/plan_uses.hpp"
+#include "server/catalog/plan_uses.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <bit>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/sort_unique.hpp>
 #include <tuple>
 #include <utility>
 
-#include "catalog/relation.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/session.hpp"
-#include "catalog/source.hpp"
-#include "catalog/transaction.hpp"
-#include "connector/relation_plan.hpp"
-#include "search/store.hpp"
-#include "search/writes.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/catalog/relation.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/planner/relation/plan.hpp"
+#include "server/remote/source.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -23,17 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/storage/buffer/buffer_handle.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -44,13 +33,24 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
+#include "iresearch/formats/column/codecs/text/function.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
-#include "iresearch/formats/column/codecs/text/text_function.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/planner/filter/state.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
 namespace irs::codecs::text {
 

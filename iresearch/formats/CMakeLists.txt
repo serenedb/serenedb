@@ -21,39 +21,39 @@ target_sources(
         column/codecs/text/values.cpp
         column/codecs/text/zstd.cpp
         column/codecs/uncompressed.cpp
-        column/codecs/validity/empty_validity.cpp
+        column/codecs/validity/empty.cpp
         column/codecs/validity/roaring.cpp
-        column/col_file_writer.cpp
-        column/col_writer.cpp
-        column/column_meta.cpp
-        column/column_patch.cpp
-        column/column_reader.cpp
-        column/column_reader_point.cpp
-        column/column_writer.cpp
-        column/hot_column_reader.cpp
+        column/file_writer.cpp
+        column/columns_writer.cpp
+        column/meta.cpp
+        column/patch.cpp
+        column/reader.cpp
+        column/reader_point.cpp
+        column/writer.cpp
+        column/hot_reader.cpp
         column/immutable_payloads.cpp
         column/list_ingest.cpp
         column/merge.cpp
-        column/norm_column_reader.cpp
-        column/norm_writer.cpp
-        column/norms_writer.cpp
-        column/segment_norms.cpp
+        norm/column_reader.cpp
+        norm/column_writer.cpp
+        norm/segment_writer.cpp
+        norm/segment_reader.cpp
         column/read_context.cpp
-        column/variant_column_reader.cpp
-        format_utils.cpp
-        index/field_writer.cpp
-        index/index_writer.cpp
-        index/term_dict_block_writer.cpp
-        index/term_dict_index.cpp
-        index/term_dict_meta.cpp
-        index/term_dict_part.cpp
-        index/term_dict_prefixes.cpp
-        index/term_dict_ranges.cpp
-        index/term_dict_reader.cpp
-        index/term_dict_records.cpp
-        index/term_dict_single.cpp
-        index/term_dict_store.cpp
-        index/term_dict_walk.cpp
+        column/variant_reader.cpp
+        segment_file.cpp
+        field_writer.cpp
+        index_writer.cpp
+        term_dict/block_writer.cpp
+        term_dict/index.cpp
+        term_dict/meta.cpp
+        term_dict/part.cpp
+        term_dict/prefixes.cpp
+        term_dict/ranges.cpp
+        term_dict/reader.cpp
+        term_dict/records.cpp
+        term_dict/single.cpp
+        term_dict/store.cpp
+        term_dict/walk.cpp
         piece_fields.cpp
         posting/block_codec.cpp
         posting/block_index.cpp
@@ -72,7 +72,7 @@ sdb_instantiate(
     DIR column/codecs/numeric
     PREFIX block_kernels
     NAMESPACE irs::codecs::numeric
-    INCLUDE iresearch/formats/column/codecs/numeric/numeric_block_kernels.hpp
+    INCLUDE iresearch/formats/column/codecs/numeric/block_kernels.hpp
     CALL
         "template const PackBlockKernel<@BITS.U@>* const kPackBlocks<@BITS.U@>;
 template const UnpackBlockKernel<@BITS.U@>* const kUnpackBlocks<@BITS.U@>;"
@@ -94,38 +94,9 @@ template uint32_t EncodeValues<false>(const uint32_t*, uint32_t, byte_type*, con
 add_library_unity(
     duckdb_formats
     OBJECT
-    arrow_ipc.cpp
-    block_codecs.cpp
-    byte_escaper.cpp
     column/filter_selection.cpp
-    copy_encoding.cpp
-    copy_fields.cpp
-    copy_file_writer.cpp
-    copy_from.cpp
-    copy_options.cpp
-    copy_rows_writer.cpp
-    csv_encoder.cpp
-    csv_grammar.cpp
-    csv_scan.cpp
-    csv_sniff.cpp
-    field_ids.cpp
-    json_ranges.cpp
-    nested_text.cpp
-    pushed_filters.cpp
-    range_lines.cpp
-    raw_predicates.cpp
-    row_input.cpp
-    row_lexer.cpp
-    row_ranges.cpp
-    row_remote.cpp
-    shapefile.cpp
-    text_rows.cpp
-    utf8_validation.cpp
-    value_codecs.cpp
-    value_parsers.cpp
-    value_text.cpp
 )
-add_library(duckdb_formats_avx512 OBJECT row_lexer_avx512.cpp)
+add_library(duckdb_formats_avx512 OBJECT)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES}
     $<TARGET_OBJECTS:duckdb_formats>
@@ -140,14 +111,12 @@ endif()
 target_sources(
     iresearch
     PRIVATE
-        hnsw/hnsw_bases.cpp
-        hnsw/hnsw_graph.cpp
-        hnsw/hnsw_reader.cpp
-        hnsw/hnsw_writer.cpp
+        hnsw/bases.cpp
+        hnsw/graph.cpp
+        hnsw/reader.cpp
+        hnsw/writer.cpp
         ivf/centroids.cpp
         ivf/clustering.cpp
-        ivf/ivf_reader.cpp
-        ivf/ivf_writer.cpp
         ivf/kmeans.cpp
         ivf/knn.cpp
         ivf/quantizer.cpp
@@ -162,4 +131,6 @@ target_sources(
         ivf/quantizers/scalar_codec.cpp
         ivf/quantizers/tq.cpp
         ivf/random.cpp
+        ivf/reader.cpp
+        ivf/writer.cpp
 )

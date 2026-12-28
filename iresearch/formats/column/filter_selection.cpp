@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/column/filter_selection.hpp"
-
 #include <algorithm>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/utils/down_cast.hpp>
+
+#include "iresearch/formats/column/filter/window_rows.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/expression/executor.hpp"
 
 namespace irs {
 namespace {

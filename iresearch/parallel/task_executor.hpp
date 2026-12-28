@@ -4,19 +4,22 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/task_scheduler_type.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/execution/task_error_manager.hpp"
+#include <vector>
+
 #include "iresearch/parallel/task.hpp"
+#include "iresearch/parallel/task_error_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_type.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 

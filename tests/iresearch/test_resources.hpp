@@ -21,15 +21,16 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
 #include <string_view>
+
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace tests {
 

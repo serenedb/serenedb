@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/main/client_context.hpp>
+#include "iresearch/runtime/client_context.hpp"
 
 namespace sdb::test {
 

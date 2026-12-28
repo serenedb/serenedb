@@ -28,12 +28,13 @@
 #include <atomic>
 #include <cstdio>
 #include <filesystem>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/string.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
+
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 #define SOURCE_LOCATION (__FILE__ ":" IRS_TO_STRING(__LINE__))
 

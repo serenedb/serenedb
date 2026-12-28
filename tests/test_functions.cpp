@@ -20,7 +20,7 @@
 
 #include "test_functions.hpp"
 
-#include "query/server_engine.hpp"
+#include "server/app/engine.hpp"
 
 namespace sdb::test {
 namespace {

@@ -26,16 +26,16 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/pg/scram.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.hpp"
-#include "catalog/session.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/session.hpp"
+#include "server/network/auth/scram.hpp"
 
 namespace sdb::network {
 

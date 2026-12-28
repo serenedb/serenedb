@@ -24,17 +24,17 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/storage/buffer/buffer_handle.hpp>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
-#include "iresearch/utils/enum_name.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/enum_name.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/planner/expression/constant.hpp"
 
 namespace irs::codecs::text {
 

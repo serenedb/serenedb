@@ -23,11 +23,6 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/table_index.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/user_settings.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -35,14 +30,19 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/kind.hpp"
-#include "catalog/login.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/privileges.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/version.hpp"
-#include "catalog/view.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/user_settings.hpp"
+#include "iresearch/types/table_index.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/login.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/privileges.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/version.hpp"
+#include "server/catalog/view.hpp"
 
 namespace sdb::catalog {
 

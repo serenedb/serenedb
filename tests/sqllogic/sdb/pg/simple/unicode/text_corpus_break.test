@@ -88,7 +88,7 @@ CREATE TABLE tc_lines AS SELECT * FROM (VALUES
     (86, 'code', 'const auto& doc = *DocOf(own);'),
     (87, 'code', '////////////////////////////////////////////////////////////////////////////////'),
     (88, 'code', '/// DISCLAIMER'),
-    (89, 'code', '#include "iresearch/utils/shared.hpp"'),
+    (89, 'code', '#include "iresearch/utils/compiler.hpp"'),
     (90, 'code', '"For large T better to use NodeHashSet. "'),
     (91, 'code', '_conn{*context.db},'),
     (92, 'code', '[&](irs::FieldInverter& fld, irs::TokenSink& w) {'),

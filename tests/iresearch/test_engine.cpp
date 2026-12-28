@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/main/connection.hpp>
-#include <iresearch/parser/parsed_data/transaction_info.hpp>
 #include <optional>
 
-#include "catalog/transaction.hpp"
-#include "test_resources.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/parser/info/transaction.hpp"
+#include "server/session/connection.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace {
 

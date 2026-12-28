@@ -23,14 +23,15 @@
 #include <absl/algorithm/container.h>
 
 #include <functional>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/merge_writer.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/store/storage.hpp>
 #include <string>
 #include <utility>
+
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "server/session/connection.hpp"
 
 namespace examples {
 

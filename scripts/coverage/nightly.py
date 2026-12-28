@@ -348,7 +348,7 @@ def main():
     p.set_defaults(fn=cmd_render)
     p = sub.add_parser("show", help="the uncovered lines of a component, subdirectory or path, from the "
                                     "latest nightly of main")
-    p.add_argument("what", help="a component (iresearch/common), its subdirectory (iresearch/common/types) "
+    p.add_argument("what", help="a component (iresearch/common), its subdirectory (iresearch/types/logical_type) "
                                 "or a path prefix (iresearch/execution/operator/join)")
     p.add_argument("--run", help="a nightly run id; the latest one by default")
     p.add_argument("--repo", default="serenedb/serenedb")

@@ -24,20 +24,21 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
-#include <iresearch/utils/command.hpp>
-#include <iresearch/utils/remap_executable.hpp>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include "iresearch/utils/system/remap_executable.hpp"
+#include "server/app/command_registry.hpp"
 
 #ifdef __linux__
 #include <sys/personality.h>
 #include <unistd.h>
 #endif
 
-#include "app/embedded.hpp"
 #include "bench_module.hpp"
-#include "test_resources.hpp"
+#include "server/app/embedded.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace sdb::bench {
 namespace {

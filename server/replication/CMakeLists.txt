@@ -1,11 +1,10 @@
 target_sources(
     sereneserver
     PRIVATE
-        functions.cpp
         pgoutput.cpp
-        pg_replication_client.cpp
+        apply_session.cpp
         publisher_session.cpp
-        repl_source.cpp
+        change_batch.cpp
         settings.cpp
         spill_buffer.cpp
         subscription_engine.cpp

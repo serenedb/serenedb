@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/icu/text/text_locale.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "bound_config.hpp"
-#include "test_resources.hpp"
+#include "iresearch/utils/icu/locale.hpp"
+#include "server/catalog/tokenizer/config.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/server/catalog/tokenizer/bound_config.hpp"
 
 namespace tests {
 

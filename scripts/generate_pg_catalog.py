@@ -35,7 +35,7 @@ holds no OIDs for them; they are numbered here in the order the SQL files
 create them, from FirstUnpinnedObjectId.
 
 SereneDB's own choices live in scripts/pg_catalog/config.py (which PostgreSQL
-objects SereneDB names), in iresearch/pg/types/mapping.cpp (which PostgreSQL
+objects SereneDB names), in server/catalog/types/mapping.cpp (which PostgreSQL
 types SereneDB supports), in server/pg/catalog/tables/<schema>/<table>.cpp (which
 views are tables), in server/pg/catalog/table_functions/pg_catalog/<name>.cpp
 (the set-returning functions behind PostgreSQL views), in

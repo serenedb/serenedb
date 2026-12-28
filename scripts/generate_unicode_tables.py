@@ -3,26 +3,26 @@
 
 Emits checked-in headers, one table per property:
 
-  iresearch/analysis/text/words/tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/segment/word_tables.hpp
     WbProp enum (19 classes), Extended_Pictographic flag, and a shift-8
     two-level lookup table (kWbStage1 u16 block ids over cp>>8, kWbStage2
     deduplicated 256-byte blocks). WbLookup(cp) is two dependent loads.
 
-  iresearch/utils/utf8_case_tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/utf8_case_tables.hpp
     Sorted {cp, to} pairs for simple (1:1, context-free) lower/upper case
     mappings from UnicodeData.txt fields 13/12, plus the generator-verified
     kSimpleCaseMaxUtf8Growth bound (UTF-8 byte growth per mapped codepoint).
 
-  iresearch/utils/utf8_character_tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/utf8_character_tables.hpp
     White_Space code points and the General_Category of every code point.
 
-  iresearch/utils/utf8_grapheme_tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/utf8_grapheme_tables.hpp
     The UAX#29 grapheme cluster class of every code point (Grapheme_Cluster_
     Break refined by Extended_Pictographic and Indic_Conjunct_Break), its
     render width (East_Asian_Width and General_Category), and the UTF-8 lead
     bytes of the code points the fast path cannot pass over.
 
-  iresearch/analysis/text/segment/sentence_tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/segment/sentence_tables.hpp
     The UAX#29 Sentence_Break property of every code point and the UTF-8
     lead bytes of the code points that can end a sentence.
 
@@ -333,8 +333,8 @@ def table_header(namespace, ucd_version):
         f"{ucd_version}. DO NOT EDIT.\n",
         "#include <absl/base/optimization.h>\n",
         "#include <array>\n#include <cstddef>\n#include <cstdint>\n",
-        '#include "iresearch/utils/assert.hpp"\n'
-        '#include "iresearch/utils/shared.hpp"\n',
+        '#include "iresearch/utils/debug/assert.hpp"\n'
+        '#include "iresearch/utils/compiler.hpp"\n',
         f"namespace {namespace} {{\n",
     ]
 
@@ -511,8 +511,8 @@ def emit_word_break_tables(path, stage1, stage2, ucd_version):
     out.append(provenance(ucd_version))
     out.append("#include <absl/base/optimization.h>\n")
     out.append("#include <array>\n#include <cstdint>\n")
-    out.append('#include "iresearch/utils/assert.hpp"\n'
-               '#include "iresearch/utils/shared.hpp"\n')
+    out.append('#include "iresearch/utils/debug/assert.hpp"\n'
+               '#include "iresearch/utils/compiler.hpp"\n')
     out.append("namespace irs::analysis::words {\n")
     out.append(f"enum WbProp : uint8_t {{\n{enum_body}\n}};\n")
     out.append(f"inline constexpr uint8_t kWbPropMask = 0x1F;\n"
@@ -550,7 +550,7 @@ def emit_case_tables(path, lower, upper, growth, ucd_version):
     out.append(provenance(ucd_version))
     out.append("#include <absl/base/optimization.h>\n")
     out.append("#include <array>\n#include <cstdint>\n")
-    out.append('#include "iresearch/utils/shared.hpp"\n')
+    out.append('#include "iresearch/utils/compiler.hpp"\n')
     out.append("namespace irs::utf8_utils {\n")
     out.append(
         "struct CaseMap {\n"

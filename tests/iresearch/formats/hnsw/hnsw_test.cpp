@@ -26,24 +26,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/hnsw/hnsw_graph.hpp>
-#include <iresearch/formats/hnsw/hnsw_reader.hpp>
-#include <iresearch/formats/index/index_meta.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/search/ann/family.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/filters/vector_similarity_filter.hpp>
-#include <iresearch/search/scorers/vector_similarity_scorer.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/parallel_for.hpp>
 #include <numeric>
 #include <random>
 #include <string_view>
@@ -51,10 +33,31 @@
 #include <tuple>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "search/filter_test_case_base.hpp"
-#include "tests_shared.hpp"
+#include "iresearch/formats/hnsw/graph.hpp"
+#include "iresearch/formats/hnsw/reader.hpp"
+#include "iresearch/formats/index_meta.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/search/ann/family.hpp"
+#include "iresearch/search/filters/vector_similarity.hpp"
+#include "iresearch/search/scorers/vector_similarity.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/vector/array.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

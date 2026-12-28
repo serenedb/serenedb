@@ -18,34 +18,34 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/change.hpp"
+#include "server/catalog/statement/change.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/function/type_constructor.hpp>
-#include <iresearch/planner/stored_definition.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include "catalog/names.hpp"
-#include "catalog/references.hpp"
-#include "catalog/session.hpp"
-#include "catalog/statement/describe.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/transactions.hpp"
-#include "pg/connection_context.hpp"
-#include "search/layout.hpp"
-#include "search/store.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/statement/describe.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/function/type_constructor.hpp"
+#include "server/planner/stored_definition.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/layout.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -25,14 +25,14 @@
 #include <absl/strings/ascii.h>
 
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/virtual_file_system.hpp>
-#include <iresearch/main/settings.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 
-#include "iresearch/utils/log.hpp"
+#include "iresearch/io/files/virtual_file_system.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/log/log.hpp"
 
 ABSL_DECLARE_FLAG(std::string, log_storage);
 ABSL_DECLARE_FLAG(std::string, log_path);

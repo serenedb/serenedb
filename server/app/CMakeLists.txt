@@ -1,1 +1,9 @@
-target_sources(sereneserver PRIVATE embedded.cpp process.cpp)
+target_sources(
+    sereneserver
+    PRIVATE
+        embedded.cpp
+        process.cpp
+        async_runtime.cpp
+        scheduler_executor.cpp
+        shell_commands.cpp
+)

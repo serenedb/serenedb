@@ -22,9 +22,12 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
+#include <vector>
+
 #include "iresearch/parallel/interrupt_listeners.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 

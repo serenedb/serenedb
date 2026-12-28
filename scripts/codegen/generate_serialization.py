@@ -13,8 +13,8 @@ HEADER = """//===---------------------------------------------------------------
 """
 
 INCLUDES = [
-    "iresearch/common/serializer/serializer.hpp",
-    "iresearch/common/serializer/deserializer.hpp",
+    "iresearch/utils/serializer/serializer.hpp",
+    "iresearch/utils/serializer/deserializer.hpp",
 ]
 
 CLASS_KEYS = {

@@ -23,17 +23,17 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
 
-#include "catalog/login.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/search_path.hpp"
-#include "catalog/sequence.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/transactions.hpp"
-#include "catalog/version.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "server/catalog/login.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/sequence.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/catalog/version.hpp"
 
 namespace sdb::catalog {
 

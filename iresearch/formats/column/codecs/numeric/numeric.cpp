@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/statistics/numeric.hpp"
+
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
 #include <absl/strings/str_cat.h>
@@ -29,17 +31,6 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/insertion_order_preserving_map.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/planner/filter/zonemap_checker.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/storage/buffer/buffer_handle.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -51,19 +42,29 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_reader.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_writer.hpp"
+#include "iresearch/formats/column/codecs/numeric/layout.hpp"
 #include "iresearch/formats/column/codecs/numeric/plain.hpp"
+#include "iresearch/formats/column/codecs/numeric/reader.hpp"
 #include "iresearch/formats/column/codecs/numeric/runs.hpp"
 #include "iresearch/formats/column/codecs/numeric/wide.hpp"
+#include "iresearch/formats/column/codecs/numeric/writer.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
-#include "iresearch/formats/column/filter_selection.hpp"
+#include "iresearch/formats/column/filter/window_rows.hpp"
+#include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/enum_name.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/enum_name.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/planner/filter/state.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
 namespace irs::codecs {
 namespace numeric {

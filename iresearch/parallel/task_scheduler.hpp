@@ -4,7 +4,7 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
@@ -18,12 +18,13 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/task_scheduler_type.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
+#include "iresearch/parallel/task_scheduler_type.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 

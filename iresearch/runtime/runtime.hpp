@@ -20,18 +20,18 @@
 
 #pragma once
 
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/profiler/metrics_manager.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime_files.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
-#include <iresearch/storage/standard_buffer_manager.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/standard_manager.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/runtime/files.hpp"
+#include "iresearch/runtime/log/manager.hpp"
+#include "iresearch/runtime/metrics_manager.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

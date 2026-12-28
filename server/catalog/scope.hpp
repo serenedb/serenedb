@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "catalog/oid.hpp"
-#include "catalog/search_path.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/search_path.hpp"
 
 namespace sdb::catalog {
 

@@ -23,10 +23,6 @@
 #include <absl/container/inlined_vector.h>
 
 #include <cstdint>
-#include <iresearch/common/query_location.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/parser/reference.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -35,16 +31,20 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/kind.hpp"
-#include "catalog/names.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/privileges.hpp"
-#include "catalog/relation.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/scope.hpp"
-#include "catalog/view.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/privileges.hpp"
+#include "server/catalog/relation.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/scope.hpp"
+#include "server/catalog/view.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/reference.hpp"
 
 namespace duckdb {
 

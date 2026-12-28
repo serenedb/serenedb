@@ -79,6 +79,7 @@ class MultiFileFunction : public TableFunction {
     cardinality = MultiFileCardinality;
     table_scan_progress = MultiFileProgress;
     get_partition_data = MultiFileGetPartitionData;
+    stability = FunctionStability::CONSISTENT_WITHIN_QUERY;
     projection_pushdown = true;
     pushdown_complex_filter = MultiFileComplexFilterPushdown;
     get_partition_info = MultiFileGetPartitionInfo;
@@ -2661,7 +2662,7 @@ std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
     Wrap(std::move(single_file_function), std::move(settings)));
 }
 
-static std::unique_ptr<FunctionData> TableFunctionMultiFileBind(
+std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBind(
   ClientContext& context, TableFunctionBindInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   if (!input.table_function.function_info) {
@@ -2813,8 +2814,7 @@ TableFunction TableFunctionMultiFileWrapper::CreateFunction(
   if (settings.reader_type.empty()) {
     settings.reader_type = name.GetIdentifierName();
   }
-  MultiFileFunction result(std::move(name),
-                           bind ? bind : TableFunctionMultiFileBind,
+  MultiFileFunction result(std::move(name), bind ? bind : MultiFileBind,
                            settings.parameters);
   // forward the options and the pushdown capabilities of the wrapped function
   auto& signature = result.GetSignature();

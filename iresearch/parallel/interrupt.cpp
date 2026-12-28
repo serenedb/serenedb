@@ -35,7 +35,8 @@ void InterruptState::Callback() const {
       return;
     }
 
-    task->Reschedule();
+    auto& woken = *task;
+    woken.Reschedule(std::move(task));
   } else if (mode == InterruptMode::BLOCKING) {
     auto signal_state_l = signal_state.lock();
 

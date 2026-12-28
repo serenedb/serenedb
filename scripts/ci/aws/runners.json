@@ -2,9 +2,8 @@
   "org": "serenedb",
   "runner_group": 1,
   "boxes": {
-    "labels": ["build", "test", "test-s3"],
-    "before_spot": ["bulavka-1", "stiralka-1"],
-    "after_spot": ["ranetka-1", "sushilka-1", "parilka-1"]
+    "labels": ["build"],
+    "names": ["bulavka-1", "stiralka-1", "ranetka-1", "sushilka-1", "parilka-1"]
   },
   "on_demand_vms": 5,
   "bench_vms_per_type": 2,

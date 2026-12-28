@@ -91,7 +91,8 @@ bool BoundFunctionExpression::NodeCanThrow() const {
 }
 
 bool BoundFunctionExpression::CanThrow() const {
-  return NodeCanThrow() || Expression::CanThrow();
+  return function.GetErrorMode() != FunctionErrors::HIDES_ARGUMENT_ERRORS &&
+         (NodeCanThrow() || Expression::CanThrow());
 }
 
 bool BoundFunctionExpression::RequiresOrderedExecution() const {

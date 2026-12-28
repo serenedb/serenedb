@@ -25,8 +25,6 @@ class LogicalCopyToFile;
 class LogicalCrossProduct;
 class LogicalCTERef;
 class LogicalDelete;
-class LogicalDelimGet;
-class LogicalDistinct;
 class LogicalDummyScan;
 class LogicalEmptyResult;
 class LogicalExecute;

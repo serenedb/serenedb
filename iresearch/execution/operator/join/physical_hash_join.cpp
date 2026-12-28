@@ -26,7 +26,6 @@
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/join_hashtable.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -55,11 +54,11 @@ PhysicalHashJoin::PhysicalHashJoin(
   PhysicalOperator& right, std::vector<JoinCondition> conds, JoinType join_type,
   std::span<const ProjectionIndex> left_projection_map,
   std::span<const ProjectionIndex> right_projection_map,
-  std::vector<LogicalType> delim_types, idx_t estimated_cardinality,
+  std::vector<LogicalType> mark_types, idx_t estimated_cardinality,
   std::unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
   : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::HASH_JOIN,
                            std::move(conds), join_type, estimated_cardinality),
-    delim_types(std::move(delim_types)) {
+    mark_types(std::move(mark_types)) {
   D_ASSERT(join_type != JoinType::MARK || !predicate);
   filter_pushdown = std::move(pushdown_info_p);
 
@@ -307,11 +306,6 @@ static bool BuildSideHasMultipleSources(const PhysicalOperator& op) {
       return true;
     case PhysicalOperatorType::HASH_JOIN:
       return downCast<PhysicalHashJoin>(op).HasMultipleSources();
-    case PhysicalOperatorType::LEFT_DELIM_JOIN:
-    case PhysicalOperatorType::RIGHT_DELIM_JOIN:
-      // The output flows out of the wrapped join, which is not among the
-      // children.
-      return BuildSideHasMultipleSources(downCast<PhysicalDelimJoin>(op).join);
     default:
       break;
   }
@@ -786,9 +780,9 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(
     residual_info ? residual_info->Copy() : nullptr,
     predicate ? predicate.get() : nullptr, lhs_output_in_probe);
 
-  if (!delim_types.empty() && join_type == JoinType::MARK) {
+  if (!mark_types.empty() && join_type == JoinType::MARK) {
     // correlated MARK join
-    if (delim_types.size() + 1 == conditions.size()) {
+    if (mark_types.size() + 1 == conditions.size()) {
       // the correlated MARK join has one more condition than the amount of
       // correlated columns this is the case in a correlated ANY() expression in
       // this case we need to keep track of additional entries, namely:
@@ -799,7 +793,7 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(
       // even if the comparison is NULL]
       // - (2) the group containing a NULL value [in which case FALSE becomes
       // NULL]
-      result->mark_join_info.correlated_types = delim_types;
+      result->mark_join_info.correlated_types = mark_types;
       result->InitializeCorrelatedMarkJoin();
     }
   }
@@ -807,7 +801,7 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(
     conditions.size() > 1 ||
     (conditions.size() == 1 &&
      conditions[0].GetLHS().GetReturnType().id() == LogicalTypeId::TUPLE);
-  if (delim_types.empty() && join_type == JoinType::MARK && has_row_equality) {
+  if (mark_types.empty() && join_type == JoinType::MARK && has_row_equality) {
     bool all_equal = true;
     for (auto& condition : conditions) {
       all_equal = all_equal && condition.GetComparisonType() ==
@@ -1021,8 +1015,10 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext& context,
   const auto max_partition_ht_size =
     gstate.max_partition_size +
     gstate.hash_table->PointerTableSize(gstate.max_partition_count);
+  const auto min_ht_size =
+    ht.GetRadixBits() == 0 ? max_partition_ht_size / 4 : max_partition_ht_size;
   gstate.temporary_memory_state->SetMinimumReservation(
-    max_partition_ht_size + gstate.probe_side_requirement +
+    min_ht_size + gstate.probe_side_requirement +
     ht.GetRetainedDictionarySize());
 
   gstate.temporary_memory_state->SetMaterializationPenalty(
@@ -1437,20 +1433,22 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
   HashJoinRepartitionEvent(
     Pipeline& pipeline_p, const PhysicalHashJoin& op_p,
     HashJoinGlobalSinkState& sink,
-    std::vector<std::reference_wrapper<JoinHashTable>>& local_hts)
+    std::vector<std::reference_wrapper<JoinHashTable>>& local_hts,
+    idx_t built_radix_bits)
     : BasePipelineEvent(pipeline_p),
       op(op_p),
       sink(sink),
-      local_hts(local_hts) {}
+      local_hts(local_hts),
+      built_radix_bits(built_radix_bits) {}
 
   const PhysicalHashJoin& op;
   HashJoinGlobalSinkState& sink;
   std::vector<std::reference_wrapper<JoinHashTable>>& local_hts;
+  const idx_t built_radix_bits;
 
  public:
   void Schedule() override {
-    D_ASSERT(sink.hash_table->GetRadixBits() >
-             HashJoinGlobalSinkState::INITIAL_RADIX_BITS);
+    D_ASSERT(sink.hash_table->GetRadixBits() > built_radix_bits);
     auto block_size = sink.hash_table->buffer_manager.GetBlockSize();
 
     idx_t total_size = 0;
@@ -1467,8 +1465,7 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
 
     // Assume 8 blocks per partition per thread (4 input, 4 output)
     auto partition_multiplier = RadixPartitioning::NumberOfPartitions(
-      sink.hash_table->GetRadixBits() -
-      HashJoinGlobalSinkState::INITIAL_RADIX_BITS);
+      sink.hash_table->GetRadixBits() - built_radix_bits);
     auto thread_memory =
       2 * blocks_per_vector * partition_multiplier * block_size;
     auto repartition_threads = std::max<idx_t>(
@@ -1596,8 +1593,8 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
       sink.max_partition_size + ht.PointerTableSize(sink.max_partition_count);
     const auto
       very_very_skewed =  // No point in repartitioning if it's this skewed
-      static_cast<double>(max_partition_ht_size) >=
-      0.8 * static_cast<double>(sink.total_size);
+      ht.GetRadixBits() > 0 && static_cast<double>(max_partition_ht_size) >=
+                                 0.8 * static_cast<double>(sink.total_size);
     if (!very_very_skewed &&
         max_partition_ht_size > sink.GetMaxExternalHTSize()) {
       // We have to repartition
@@ -1614,7 +1611,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
                    absl::StrCat(RadixPartitioning::NumberOfPartitions(
                      ht.GetRadixBits()))}});
       auto new_event = std::make_shared<HashJoinRepartitionEvent>(
-        pipeline, *this, sink, sink.local_hash_tables);
+        pipeline, *this, sink, sink.local_hash_tables, radix_bits_before);
       event.InsertEvent(std::move(new_event));
     } else {
       // No repartitioning!
@@ -1665,6 +1662,8 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
     filter_pushdown->FinalizeFilters(context, *this, *filter_min_max, ht,
                                      !use_perfect_hash, true,
                                      *sink.global_filter_state);
+  } else if (sink.global_filter_state) {
+    filter_pushdown->RejectProbeRows(*this);
   }
   if (!use_perfect_hash &&
       (!filter_pushdown || filter_pushdown->probe_info.empty())) {
@@ -1850,6 +1849,11 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(
 
   if (sink.external && !state.initialized) {
     // some initialization for external hash join
+    if (state.spill_chunk.ColumnCount() == 0) {
+      state.spill_chunk.Initialize(
+        BufferAllocator::Get(context.client), sink.probe_types,
+        std::vector<bool>(sink.probe_types.size(), false));
+    }
     sink.InitializeProbeSpill();
     state.spill_state = sink.probe_spill->RegisterThread();
     state.initialized = true;

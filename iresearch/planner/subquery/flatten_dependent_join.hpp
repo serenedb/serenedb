@@ -17,6 +17,7 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/subquery/rewrite_correlated_expressions.hpp"
+#include "iresearch/planner/subquery/unseen_empty_rows.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
@@ -27,6 +28,14 @@ class LogicalCTERef;
 class LogicalDependentJoin;
 class LogicalExpressionGet;
 class LogicalJoin;
+
+bool ReadsText(const Expression& expr);
+
+using conditions_t = std::vector<std::reference_wrapper<const Expression>>;
+
+bool ConditionsCross(const conditions_t& conditions, LogicalOperator& op);
+conditions_t ThrowingConditionsBelow(const conditions_t& above,
+                                     LogicalOperator& op);
 
 //! The FlattenDependentJoins class is responsible for pushing the dependent
 //! join down into the plan to create a flattened subquery
@@ -58,48 +67,43 @@ class FlattenDependentJoins {
   };
 
   FlattenDependentJoins(Binder& binder, const CorrelatedColumns& correlated,
-                        bool perform_delim = true, bool any_join = false,
+                        bool deduplicate = true,
                         optional_ptr<FlattenDependentJoins> parent = nullptr);
   UnnestingState DecorrelateIndependentSubtree(
-    std::unique_ptr<LogicalOperator>& plan, bool propagate_null_values = true);
+    std::unique_ptr<LogicalOperator>& plan);
   std::vector<ColumnBinding> CreateContiguousState(
     ColumnBinding base_binding) const;
 
   UnnestingState DecorrelateSubtree(std::unique_ptr<LogicalOperator>& plan,
-                                    bool propagate_null_values,
                                     std::vector<ColumnBinding> state);
   UnnestingState DecorrelateSubtreeInternal(
-    std::unique_ptr<LogicalOperator>& plan, bool propagate_null_values,
-    std::vector<ColumnBinding> state);
-  static void CreateDelimJoinConditions(
+    std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state);
+  static void CreateDomainConditions(
     std::vector<JoinCondition>& conditions,
     const CorrelatedColumns& correlated_columns,
-    const std::vector<ColumnBinding>& state, bool perform_delim);
+    const std::vector<ColumnBinding>& state, bool deduplicate);
   column_binding_map_t<ColumnBinding> GetCurrentBindings(
     const std::vector<ColumnBinding>& state) const;
   void RewriteCorrelatedBindings(LogicalOperator& op,
                                  const std::vector<ColumnBinding>& state);
-  void RewriteCorrelatedOperands(LogicalOperator& join,
-                                 const std::vector<ColumnBinding>& left_state,
-                                 const std::vector<ColumnBinding>& right_state);
   bool IsCorrelated(const Expression& expr) const;
   void InvalidateAccessCache();
   //! Checks whether a subtree must be evaluated in this flattener's active
   //! domain.
   bool RequiresDomain(LogicalOperator& op) const;
+  //! Checks whether a join's condition operands owned by the given side pin
+  //! that child to the domain.
+  bool JoinOperandRequiresDomain(LogicalOperator& op, idx_t side) const;
   SubtreeAccess GetSubtreeAccess(LogicalOperator& op) const;
-  idx_t GetDelimKeyIndex(idx_t index) const;
+  idx_t GetDomainKeyIndex(idx_t index) const;
 
+  UnnestingState PushDownCorrelatedNode(std::unique_ptr<LogicalOperator>& plan);
   UnnestingState PushDownCorrelatedNode(std::unique_ptr<LogicalOperator>& plan,
-                                        bool propagate_null_values = true);
-  UnnestingState PushDownCorrelatedNode(std::unique_ptr<LogicalOperator>& plan,
-                                        bool propagate_null_values,
                                         std::vector<ColumnBinding> state);
   UnnestingState AttachDomainToIndependentSubtree(
-    std::unique_ptr<LogicalOperator>& plan, bool propagate_null_values);
+    std::unique_ptr<LogicalOperator>& plan);
   UnnestingState PushDownCorrelatedNodeInternal(
-    std::unique_ptr<LogicalOperator>& plan, bool propagate_null_values,
-    std::vector<ColumnBinding> state);
+    std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state);
   bool VerifyUnnestingState(LogicalOperator& plan,
                             const UnnestingState& state) const;
   optional_ptr<const ColumnBinding> GetCorrelatedBase(
@@ -111,17 +115,18 @@ class FlattenDependentJoins {
   column_binding_map_t<ColumnBinding> correlated_aliases;
   column_binding_map_t<CorrelatedAggregateReplacement> replacement_map;
   const CorrelatedColumns& correlated_columns;
-  std::vector<LogicalType> delim_types;
+  TableIndex domain_index;
 
-  bool perform_delim;
-  bool any_join;
+  bool deduplicate;
+  bool per_outer_row = false;
+  aggregate_set_t unseen_empty_rows;
   optional_ptr<FlattenDependentJoins> parent;
   mutable reference_map_t<LogicalOperator, SubtreeAccess> access_cache;
   void AppendCorrelatedColumns(
     std::vector<std::unique_ptr<Expression>>& expressions,
     const std::vector<ColumnBinding>& state, bool include_names) const;
-  void AddDelimColumnsToGroup(LogicalAggregate& aggr,
-                              const std::vector<ColumnBinding>& state) const;
+  void AddDomainColumnsToGroup(LogicalAggregate& aggr,
+                               const std::vector<ColumnBinding>& state) const;
   void AddCorrelatedFirstAggregates(
     LogicalAggregate& aggr, const std::vector<ColumnBinding>& state) const;
   std::vector<optional_idx> GetCTERefCorrelatedPositions(
@@ -133,66 +138,61 @@ class FlattenDependentJoins {
   void AddCorrelatedJoinConditions(
     LogicalJoin& join, const std::vector<ColumnBinding>& left_state,
     const std::vector<ColumnBinding>& right_state) const;
-  std::vector<ColumnBinding> CreateDelimCrossProduct(
+  std::unique_ptr<LogicalCTERef> CreateDomainScan() const;
+  std::vector<ColumnBinding> CreateDomainCrossProduct(
     std::unique_ptr<LogicalOperator>& plan,
-    std::unique_ptr<LogicalOperator> delim_scan,
-    std::vector<ColumnBinding> state) const;
+    std::unique_ptr<LogicalCTERef> domain_scan) const;
   void PatchAccessingOperators(LogicalOperator& subtree_root,
                                TableIndex table_index,
                                const CorrelatedColumns& correlated_columns);
   UnnestingState PrepareDependentJoinLeft(
-    std::unique_ptr<LogicalOperator>& plan, bool propagate_null_values,
-    std::vector<ColumnBinding> state);
+    std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state);
   UnnestingState PushDownChild(std::unique_ptr<LogicalOperator>& plan,
-                               bool propagate_null_values,
                                std::vector<ColumnBinding> state,
                                bool rewrite_parent = true, idx_t child_idx = 0);
-  void MaterializeRewrittenKeys(LogicalDependentJoin& op,
-                                UnnestingState& outer_state);
   UnnestingState FinalizeDependentJoin(std::unique_ptr<LogicalOperator>& plan,
                                        UnnestingState outer_state,
                                        const UnnestingState& right_state,
-                                       DependentJoinOutput output);
-  UnnestingState AttachDelimToIndependentJoinLeft(
+                                       DependentJoinOutput output,
+                                       TableIndex child_domain_index);
+  LogicalProjection& ProjectLeft(LogicalDependentJoin& op,
+                                 UnnestingState& outer_state);
+  void NarrowStructKeys(LogicalDependentJoin& op, UnnestingState& outer_state);
+  void KeyByRepresentation(LogicalDependentJoin& op,
+                           UnnestingState& outer_state);
+  void MaterializeCorrelatedAggregateRewrites(LogicalDependentJoin& op,
+                                              UnnestingState& outer_state);
+  UnnestingState AttachDomainToIndependentJoinLeft(
     std::unique_ptr<LogicalOperator>& plan);
   UnnestingState PushDownSingleCorrelatedChild(
-    std::unique_ptr<LogicalOperator>& plan, bool propagate_null_values,
-    std::vector<ColumnBinding> state, bool correlated_left);
+    std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state,
+    bool correlated_left);
   UnnestingState PushDownProjection(std::unique_ptr<LogicalOperator>& plan,
-                                    bool propagate_null_values,
                                     std::vector<ColumnBinding> state);
   UnnestingState PushDownAggregate(std::unique_ptr<LogicalOperator>& plan,
-                                   bool propagate_null_values,
                                    std::vector<ColumnBinding> state);
   UnnestingState PushDownCrossProduct(std::unique_ptr<LogicalOperator>& plan,
-                                      bool propagate_null_values,
                                       std::vector<ColumnBinding> state);
   UnnestingState PushDownFullOuterJoin(std::unique_ptr<LogicalOperator>& plan,
-                                       bool propagate_null_values,
                                        std::vector<ColumnBinding> state);
   UnnestingState PushDownJoin(std::unique_ptr<LogicalOperator>& plan,
-                              bool propagate_null_values,
                               std::vector<ColumnBinding> state);
+  bool TryLiftProjectionAboveLimit(
+    std::unique_ptr<LogicalOperator>& plan) const;
   UnnestingState PushDownLimit(std::unique_ptr<LogicalOperator>& plan,
-                               bool propagate_null_values,
                                std::vector<ColumnBinding> state);
   UnnestingState PushDownWindow(std::unique_ptr<LogicalOperator>& plan,
-                                bool propagate_null_values,
                                 std::vector<ColumnBinding> state);
+  void FixColumnPositions(std::unique_ptr<LogicalOperator>& plan) const;
   UnnestingState PushDownSetOperation(std::unique_ptr<LogicalOperator>& plan,
                                       std::vector<ColumnBinding> state);
-  UnnestingState PushDownDistinct(std::unique_ptr<LogicalOperator>& plan,
-                                  std::vector<ColumnBinding> state);
   UnnestingState PushDownExpressionGet(std::unique_ptr<LogicalOperator>& plan,
-                                       bool propagate_null_values,
                                        std::vector<ColumnBinding> state);
   UnnestingState PushDownDML(std::unique_ptr<LogicalOperator>& plan,
-                             bool propagate_null_values,
                              std::vector<ColumnBinding> state);
   UnnestingState PushDownGet(std::unique_ptr<LogicalOperator>& plan,
                              std::vector<ColumnBinding> state);
   UnnestingState PushDownCTE(std::unique_ptr<LogicalOperator>& plan,
-                             bool propagate_null_values,
                              std::vector<ColumnBinding> state);
   UnnestingState PushDownCTERef(std::unique_ptr<LogicalOperator>& plan);
 };

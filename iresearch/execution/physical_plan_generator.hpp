@@ -135,8 +135,6 @@ class PhysicalPlanGenerator {
   };
   irs::containers::FlatHashMap<TableIndex, MaterializedCTEShape>
     materialized_cte_shapes;
-  //! The index for duplicate eliminated joins.
-  idx_t delim_index = 0;
   //! Tracks whether we are planning the recursive member of a recursive CTE.
   idx_t planning_recursive_cte_depth = 0;
 
@@ -181,8 +179,6 @@ class PhysicalPlanGenerator {
   PhysicalOperator& CreatePlan(LogicalComparisonJoin& op);
   PhysicalOperator& CreatePlan(LogicalCrossProduct& op);
   PhysicalOperator& CreatePlan(LogicalDelete& op);
-  PhysicalOperator& CreatePlan(LogicalDelimGet& op);
-  PhysicalOperator& CreatePlan(LogicalDistinct& op);
   PhysicalOperator& CreatePlan(LogicalDummyScan& expr);
   PhysicalOperator& CreatePlan(LogicalEmptyResult& op);
   PhysicalOperator& CreatePlan(LogicalExpressionGet& op);
@@ -233,7 +229,6 @@ class PhysicalPlanGenerator {
   PhysicalOperator& RestorePrunedJoinProjection(LogicalJoin& op,
                                                 PhysicalOperator& join,
                                                 PrunedJoinProjection info);
-  PhysicalOperator& PlanDelimJoin(LogicalComparisonJoin& op);
   PhysicalOperator& ExtractAggregateExpressions(
     PhysicalOperator& child, std::span<std::unique_ptr<Expression>> expressions,
     std::span<std::unique_ptr<Expression>> groups,

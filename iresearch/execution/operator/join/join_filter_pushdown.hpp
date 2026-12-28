@@ -47,9 +47,11 @@ struct JoinFilterPushdownColumn {
   JoinFilterPushdownColumn Copy() const {
     JoinFilterPushdownColumn result;
     result.join_filter_idx = join_filter_idx;
+    result.comparison = comparison;
     result.probe_column_index = probe_column_index;
     result.storage_type = storage_type;
     result.mode = mode;
+    result.passes_compression = passes_compression;
     result.input_expression =
       input_expression ? input_expression->Copy() : nullptr;
     return result;
@@ -57,6 +59,7 @@ struct JoinFilterPushdownColumn {
 
   //! Index into JoinFilterPushdownInfo::join_condition for this pushed column
   idx_t join_filter_idx = DConstants::INVALID_INDEX;
+  ExpressionType comparison = ExpressionType::COMPARE_EQUAL;
   //! The probe column index to which this filter should be applied
   ColumnBinding probe_column_index;
   //! The type of the value in storage (LogicalGet)
@@ -64,6 +67,7 @@ struct JoinFilterPushdownColumn {
   //! Whether runtime filters can reconstruct the pushed expression, or whether
   //! only storage-domain filters are safe
   JoinFilterPushdownMode mode = JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION;
+  bool passes_compression = false;
   //! Filter input over BoundReferenceExpression(0) in the existing scan
   //! projection's type.
   std::unique_ptr<Expression> input_expression;
@@ -127,6 +131,7 @@ struct JoinFilterPushdownUtil {
   static bool PushdownJoinFilterExpression(const Expression& expr,
                                            JoinFilterPushdownColumn& filter);
   static bool JoinTypeIsSupported(JoinType join_type);
+  static bool IsRangeComparison(ExpressionType comparison);
   //! Shared size guard for collecting probe-filter min/max and constructing the
   //! filter at finalization.
   static bool CanBuildProbeFilter(idx_t build_count, idx_t probe_count) {
@@ -147,6 +152,7 @@ struct JoinFilterPushdownInfo {
   //! Whether the build side has a filter -> we might be able to push down a
   //! bloom filter into the probe side
   bool build_side_has_filter;
+  bool probe_side_has_groups = false;
 
  public:
   //! Bound replicated prefix-range build state independently of the radix
@@ -175,6 +181,7 @@ struct JoinFilterPushdownInfo {
 
   std::unique_ptr<DataChunk> FinalizeMinMax(
     JoinFilterGlobalState& gstate) const;
+  void RejectProbeRows(const PhysicalOperator& op) const;
   void FinalizeFilters(ClientContext& context, const PhysicalComparisonJoin& op,
                        DataChunk& final_min_max, optional_ptr<JoinHashTable> ht,
                        bool allow_bloom_filters,
@@ -204,7 +211,8 @@ struct JoinFilterPushdownInfo {
                          const ClientContext& context,
                          const PhysicalComparisonJoin& op,
                          const ExpressionType& cmp,
-                         optional_ptr<JoinHashTable> ht = nullptr) const;
+                         optional_ptr<JoinHashTable> ht,
+                         bool is_filtering) const;
 };
 
 }  // namespace duckdb

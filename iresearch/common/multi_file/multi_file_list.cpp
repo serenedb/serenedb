@@ -350,9 +350,11 @@ MultiFileCount LazyMultiFileList::GetFileCount(idx_t min_exact_count) const {
   while (!all_files_expanded && expanded_files.size() < min_exact_count &&
          ExpandNextPathInternal()) {
   }
-  auto type = all_files_expanded ? FileExpansionType::ALL_FILES_EXPANDED
-                                 : FileExpansionType::NOT_ALL_FILES_KNOWN;
-  return MultiFileCount(expanded_files.size(), type);
+  if (all_files_expanded) {
+    return MultiFileCount(expanded_files.size());
+  }
+  return MultiFileCount(expanded_files.size(),
+                        FileExpansionType::NOT_ALL_FILES_KNOWN, ListedShare());
 }
 
 FileExpandResult LazyMultiFileList::GetExpandResult() const {
@@ -446,6 +448,14 @@ std::vector<OpenFileInfo> GlobMultiFileList::GetDisplayFileList(
     result.emplace_back(glob);
   }
   return result;
+}
+
+double GlobMultiFileList::ListedShare() const {
+  auto listed = static_cast<double>(current_glob);
+  if (current_glob < file_lists.size() && file_lists[current_glob]) {
+    listed += file_lists[current_glob]->GetFileCount().listed_share;
+  }
+  return listed / static_cast<double>(globs.size());
 }
 
 bool GlobMultiFileList::ExpandNextPath() const {

@@ -50,11 +50,17 @@ struct MultiFileListScanData {
 
 struct MultiFileCount {
   explicit MultiFileCount(
-    idx_t count, FileExpansionType type = FileExpansionType::ALL_FILES_EXPANDED)
-    : count(count), type(type) {}
+    idx_t count, FileExpansionType type = FileExpansionType::ALL_FILES_EXPANDED,
+    double listed_share = 1)
+    : count(count), type(type), listed_share(listed_share) {}
+
+  double EstimateTotal() const {
+    return count == 0 ? 0 : static_cast<double>(count) / listed_share;
+  }
 
   idx_t count;
   FileExpansionType type;
+  double listed_share;
 };
 
 class MultiFileListIterationHelper {
@@ -194,6 +200,7 @@ class LazyMultiFileList : public MultiFileList {
   //! Grabs the next path and expands it into Expanded paths: returns false if
   //! no more files to expand
   virtual bool ExpandNextPath() const = 0;
+  virtual double ListedShare() const { return 0.5; }
 
  private:
   bool ExpandNextPathInternal() const;
@@ -224,6 +231,7 @@ class GlobMultiFileList : public LazyMultiFileList {
 
  protected:
   bool ExpandNextPath() const override;
+  double ListedShare() const override;
 
  protected:
   //! The ClientContext for globbing

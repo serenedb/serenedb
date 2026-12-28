@@ -1,0 +1,73 @@
+control substitution on
+
+# description: A LIMIT over groups gets all its groups when a sample, or a filter that the scan can't apply, drops rows of the scan
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE in_order AS SELECT i AS a, i % 10 AS b FROM range(1500000) r(i);
+
+statement ok
+CREATE TABLE repeated AS SELECT i % 100000 AS a, i % 10 AS b FROM range(1500000) r(i);
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, min(a) >= 1000000 AS behind FROM (SELECT a, count(*) AS c FROM in_order WHERE rowid >= 1000000 GROUP BY a LIMIT 3) q;
+----
+groups	rows	behind
+3	3	t
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, min(a) AS least FROM (SELECT a, count(*) AS c FROM in_order WHERE rowid >= 1000000 GROUP BY a ORDER BY a LIMIT 10) q;
+----
+groups	rows	least
+10	10	1000000
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, max(a) AS most FROM (SELECT a, count(*) AS c FROM in_order WHERE rowid < 1000 GROUP BY a ORDER BY a DESC LIMIT 10) q;
+----
+groups	rows	most
+10	10	999
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT a, count(*) AS c FROM repeated WHERE rowid >= 1000000 GROUP BY a LIMIT 10) q;
+----
+groups	rows
+10	50
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT a, count(*) AS c FROM in_order TABLESAMPLE SYSTEM (5) REPEATABLE (7) GROUP BY a LIMIT 100) q;
+----
+groups	rows
+100	100
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT a, count(*) AS c FROM in_order TABLESAMPLE SYSTEM (5) REPEATABLE (7) GROUP BY a ORDER BY a LIMIT 100) q;
+----
+groups	rows
+100	100
+
+query
+SELECT count(*) AS groups FROM (SELECT DISTINCT a FROM in_order WHERE rowid >= 1000000 ORDER BY a LIMIT 10) q;
+----
+groups
+10
+
+query
+SELECT count(*) AS rows, min(a) AS least FROM (SELECT a FROM in_order WHERE rowid >= 1000000 ORDER BY a LIMIT 10) q;
+----
+rows	least
+10	1000000
+
+endloop
+
+statement ok
+DROP TABLE in_order;
+
+statement ok
+DROP TABLE repeated;

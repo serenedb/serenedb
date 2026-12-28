@@ -844,7 +844,7 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
             stopped);
 
   std::vector<size_t> found;
-  const std::vector<std::string> probes{terms[1], "cat-none", terms[3]};
+  const std::vector<std::string> probes{terms[1], terms[1] + "-", terms[3]};
   field.LookupBatch(
     probes.size(),
     [&](size_t i) { return ViewCast<byte_type>(std::string_view{probes[i]}); },
@@ -857,6 +857,127 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
       found.push_back(i);
     });
   EXPECT_EQ((std::vector<size_t>{0, 2}), found);
+
+  const std::vector<std::string> keys{
+    "",       terms.front(), terms.front(), terms[1],     terms[2],
+    terms[3], terms[4],      between,       terms.back(), "zzz"};
+  const auto key = [&](size_t i) {
+    return ViewCast<byte_type>(std::string_view{keys[i]});
+  };
+  const auto hit = [&](size_t i, const PostingMeta& meta,
+                       TermReader::PositionsOf positions) {
+    ASSERT_TRUE(it->seek(key(i)));
+    EXPECT_EQ(it->cookie(), meta);
+    EXPECT_EQ(it->positions(), positions());
+    found.push_back(i);
+  };
+  found.clear();
+  field.LookupBatch(0, key, hit);
+  EXPECT_TRUE(found.empty());
+  field.LookupBatch(keys.size(), key, hit);
+  EXPECT_EQ((std::vector<size_t>{1, 2, 3, 4, 5, 6, 8}), found);
+
+  for (std::string_view start : terms) {
+    for (std::string_view end : terms) {
+      ASSERT_TRUE(it->seek(ViewCast<byte_type>(start)));
+      const auto target = ViewCast<byte_type>(end);
+      ASSERT_EQ(SeekResult::Found, it->seek_ge(target));
+      EXPECT_EQ(target, it->value());
+      EXPECT_EQ(field.Lookup(target), it->cookie());
+    }
+  }
+
+  for (size_t first = 0; first != terms.size(); ++first) {
+    for (size_t second = first; second + 1 != terms.size(); ++second) {
+      const std::vector<std::string> jumps{terms[first], terms[second],
+                                           terms[second] + "-", terms.back()};
+      const auto jump = [&](size_t i) {
+        return ViewCast<byte_type>(std::string_view{jumps[i]});
+      };
+      found.clear();
+      field.LookupBatch(jumps.size(), jump,
+                        [&](size_t i, const PostingMeta& meta,
+                            TermReader::PositionsOf positions) {
+                          EXPECT_EQ(field.Lookup(jump(i)), meta);
+                          EXPECT_EQ(field.LookupRecord(jump(i)).pos,
+                                    positions());
+                          found.push_back(i);
+                        });
+      EXPECT_EQ((std::vector<size_t>{0, 1, 3}), found);
+    }
+  }
+}
+
+TEST(PieceTest, SeeksAmongMatchesFindTheirTerms) {
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  auto trx = dir.Session();
+  trx.SetHot(7);
+  InsertDocs(trx, 50);
+  const auto sealed = trx.Seal();
+  trx.Abort();
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto fields = sealed.View().Fields(kKeyword);
+  ASSERT_EQ(1, fields.size());
+  const auto& field = *fields.front();
+  const RegexpAcceptor even{
+    ViewCast<byte_type>(std::string_view{"cat1?[02468]"})};
+  std::vector<bstring> matches;
+  for (auto it = field.iterator(even); it->next();) {
+    matches.emplace_back(it->value());
+  }
+  ASSERT_EQ(9, matches.size());
+
+  auto it = field.iterator(even);
+  size_t found = 0;
+  for (auto all = field.iterator(); all->next();) {
+    const auto target = all->value();
+    const auto expected = absl::c_lower_bound(matches, target);
+    if (expected == matches.end()) {
+      EXPECT_EQ(SeekResult::End, it->seek_ge(target));
+      continue;
+    }
+    const bool match = bytes_view{*expected} == target;
+    EXPECT_EQ(match ? SeekResult::Found : SeekResult::NotFound,
+              it->seek_ge(target));
+    EXPECT_EQ(bytes_view{*expected}, it->value());
+    EXPECT_EQ(field.Lookup(*expected), it->cookie());
+    EXPECT_EQ(match, it->seek(target));
+    found += match ? 1 : 0;
+  }
+  EXPECT_EQ(matches.size(), found);
+}
+
+TEST(PieceTest, BatchesOverOneTermMatchSingleLookups) {
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  auto trx = dir.Session();
+  trx.SetHot(7);
+  InsertDocs(trx, 1);
+  const auto sealed = trx.Seal();
+  trx.Abort();
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto fields = sealed.View().Fields(kKeyword);
+  ASSERT_EQ(1, fields.size());
+  const auto& field = *fields.front();
+  ASSERT_EQ(1, field.size());
+  const std::vector<std::string> keys{"", "cat", "cat0", "cat0", "cat00", "d"};
+  const auto key = [&](size_t i) {
+    return ViewCast<byte_type>(std::string_view{keys[i]});
+  };
+  for (size_t first = 0; first != keys.size(); ++first) {
+    for (size_t last = first + 1; last <= keys.size(); ++last) {
+      SCOPED_TRACE(testing::Message() << first << " to " << last);
+      std::vector<PostingMeta> metas(last - first);
+      field.LookupBatch(
+        metas.size(), [&](size_t i) { return key(first + i); },
+        [&](size_t i, const PostingMeta& meta, TermReader::PositionsOf) {
+          metas[i] = meta;
+        });
+      for (size_t i = 0; i != metas.size(); ++i) {
+        EXPECT_EQ(field.Lookup(key(first + i)), metas[i]);
+        EXPECT_EQ(keys[first + i] == "cat0", metas[i].docs_count != 0);
+      }
+    }
+  }
 }
 
 struct SampledKey {

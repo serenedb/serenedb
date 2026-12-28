@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include <functional>
 #include <set>
+#include <span>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/constants.hpp"
@@ -35,7 +37,7 @@ enum class ProfilingParameterNames : uint8_t {
 class GatheredMetrics {
  public:
   GatheredMetrics() = default;
-  explicit GatheredMetrics(const std::vector<std::string>& tracked_metrics);
+  explicit GatheredMetrics(std::span<const std::string> tracked_metrics);
   GatheredMetrics(GatheredMetrics&) = default;
   GatheredMetrics& operator=(const GatheredMetrics&) = default;
 
@@ -87,7 +89,7 @@ class GatheredMetrics {
   void MetricsToProfileResult(QueryProfileResult& result) const;
 
  private:
-  void InitTrackedMetrics(const std::vector<std::string>& patterns);
+  void InitTrackedMetrics(std::span<const std::string> patterns);
 
  private:
   //! When tracked_metrics contains "*", all metrics are enabled and pattern
@@ -97,7 +99,7 @@ class GatheredMetrics {
   irs::containers::NodeHashSet<std::string> tracked_exact;
   //! Prefix strings from tracked_metrics patterns of the form "prefix*" (stored
   //! without the trailing '*').
-  std::set<std::string> tracked_prefixes;
+  std::set<std::string, std::less<>> tracked_prefixes;
   //! Arbitrary glob patterns from tracked_metrics that don't fit the prefix
   //! category.
   std::vector<std::string> tracked_globs;

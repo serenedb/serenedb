@@ -1,0 +1,65 @@
+statement ok
+CREATE TABLE uac_pairs (id INT, pair INT[2]);
+
+
+statement ok
+INSERT INTO uac_pairs VALUES (1, ARRAY[1, 2]), (2, ARRAY[3, 4]), (3, NULL);
+
+
+query
+SELECT id, v FROM uac_pairs, UNNEST(uac_pairs.pair) AS s(v) ORDER BY id, v;
+----
+id	v
+1	1
+1	2
+2	3
+2	4
+
+
+query
+SELECT id, v FROM uac_pairs, UNNEST(uac_pairs.pair) AS s(v) WHERE v > 1 ORDER BY id, v;
+----
+id	v
+1	2
+2	3
+2	4
+
+
+query
+SELECT id, v FROM uac_pairs LEFT JOIN UNNEST(uac_pairs.pair) AS s(v) ON true ORDER BY id, v;
+----
+id	v
+1	1
+1	2
+2	3
+2	4
+3	NULL
+
+
+query
+SELECT id, v, n FROM uac_pairs, UNNEST(uac_pairs.pair) WITH ORDINALITY AS s(v, n) ORDER BY id, n;
+----
+id	v	n
+1	1	1
+1	2	2
+2	3	1
+2	4	2
+
+
+query
+WITH c AS MATERIALIZED (SELECT * FROM uac_pairs) SELECT id, v FROM c, UNNEST(c.pair) AS s(v) ORDER BY id, v;
+----
+id	v
+1	1
+1	2
+2	3
+2	4
+
+
+query
+SELECT id, (SELECT sum(v) FROM UNNEST(pair) AS s(v)) AS total FROM uac_pairs ORDER BY id;
+----
+id	total
+1	3
+2	7
+3	NULL

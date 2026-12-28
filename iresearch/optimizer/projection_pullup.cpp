@@ -277,9 +277,30 @@ void ProjectionPullup::PullUpNonColrefProjection(
   }
 }
 
+static bool HasJoinBelow(const LogicalOperator& op) {
+  const auto* below = &op;
+  while (below->children.size() == 1) {
+    below = below->children[0].get();
+  }
+  return below->children.size() > 1;
+}
+
+static bool CanFailOn(
+  const Expression& expr,
+  const column_binding_map_t<std::unique_ptr<Expression>>& projection_map) {
+  bool reads_projection = false;
+  if (expr.CanThrow()) {
+    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+      expr, [&](const BoundColumnRefExpression& column) {
+        reads_projection |= projection_map.contains(column.Binding());
+      });
+  }
+  return reads_projection;
+}
+
 void ProjectionPullup::CanPullThrough(
   column_binding_map_t<std::unique_ptr<Expression>>& projection_map,
-  bool& can_pull_through) {
+  bool keeps_failing_filters, bool& can_pull_through) {
   // if expressions in the projections are colrefs, we can always pull it up
   // if it's not a colref, we can pull it up only if it does not appear in the
   // operator enumerate expressions
@@ -290,6 +311,10 @@ void ProjectionPullup::CanPullThrough(
 
     LogicalOperatorVisitor::EnumerateExpressions(
       parent_op, [&](std::unique_ptr<Expression>* expr) {
+        if (keeps_failing_filters && CanFailOn(**expr, projection_map)) {
+          can_pull_through = false;
+          return;
+        }
         ExpressionIterator::EnumerateExpression(
           *expr, [&](std::unique_ptr<Expression>& child_expr) {
             if (child_expr->GetExpressionClass() !=
@@ -423,7 +448,7 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator>& op) {
       // if it's not a colref, we can pull it up only if it does not appear in
       // the operator enumerate expressions
       idx_t pull_up_to_here = parents.size();
-      CanPullThrough(projection_map, can_pull_through);
+      CanPullThrough(projection_map, HasJoinBelow(proj), can_pull_through);
 
       // Partial pullup is intentionally not implemented.
       // Pulling a projection only partially up could leave it in an

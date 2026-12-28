@@ -96,7 +96,6 @@ void PartitionedTupleData::AppendUnified(PartitionedTupleDataAppendState& state,
                                          const SelectionVector& append_sel,
                                          const idx_t append_count) {
   D_ASSERT(state.cursors.size() == partitions.size());
-  D_ASSERT(!layout.IsSortKeyLayout());
   D_ASSERT(skip_bits == 0);
   const auto actual_append_count =
     append_count == DConstants::INVALID_INDEX ? input.size() : append_count;
@@ -402,11 +401,6 @@ void PartitionedTupleData::Unpin() {
   }
 }
 
-std::vector<std::unique_ptr<TupleDataCollection>>&
-PartitionedTupleData::GetPartitions() {
-  return partitions;
-}
-
 std::unique_ptr<TupleDataCollection> PartitionedTupleData::GetUnpartitioned() {
   auto data_collection = std::move(partitions[0]);
   partitions[0] = std::make_unique<TupleDataCollection>(
@@ -441,8 +435,7 @@ idx_t PartitionedTupleData::GetAllocatedSizeInBytes() const {
 idx_t PartitionedTupleData::PartitionCount() const { return partitions.size(); }
 
 void PartitionedTupleData::GetSizesAndCounts(
-  std::vector<idx_t>& partition_sizes,
-  std::vector<idx_t>& partition_counts) const {
+  std::span<idx_t> partition_sizes, std::span<idx_t> partition_counts) const {
   D_ASSERT(partition_sizes.size() == PartitionCount());
   D_ASSERT(partition_sizes.size() == partition_counts.size());
   for (idx_t i = 0; i < PartitionCount(); i++) {

@@ -21,6 +21,7 @@
 #include <memory>
 #include <utility>
 
+#include "catalog/transaction.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"

@@ -46,13 +46,11 @@ class StandardBufferManager : public BufferManager {
   StandardBufferManager(std::string temp_directory);
   ~StandardBufferManager() override;
 
-  //! Registers a transient memory buffer.
-  std::shared_ptr<BlockHandle> RegisterTransientMemory(
-    const idx_t size, BlockManager& block_manager) final;
   //! Registers an in-memory buffer that cannot be unloaded until it is
   //! destroyed. This buffer can be small (smaller than the block size of the
   //! temporary block manager). Unpin and Pin are NOPs on this block of memory.
-  std::shared_ptr<BlockHandle> RegisterSmallMemory(MemoryTag tag,
+  std::shared_ptr<BlockHandle> RegisterSmallMemory(QueryContext context,
+                                                   MemoryTag tag,
                                                    const idx_t size) final;
 
   idx_t GetUsedMemory() const final;
@@ -67,11 +65,6 @@ class StandardBufferManager : public BufferManager {
 
   //! Allocate an in-memory buffer with a single pin.
   //! The allocated memory is released when the buffer handle is destroyed.
-  std::shared_ptr<BlockHandle> AllocateTemporaryMemory(
-    MemoryTag tag, idx_t block_size, bool can_destroy = true) final;
-  std::shared_ptr<BlockHandle> AllocateMemory(MemoryTag tag,
-                                              BlockManager* block_manager,
-                                              bool can_destroy = true) final;
   BufferHandle Allocate(MemoryTag tag, idx_t block_size,
                         bool can_destroy = true) final;
   BufferHandle Allocate(MemoryTag tag, BlockManager* block_manager,
@@ -93,7 +86,7 @@ class StandardBufferManager : public BufferManager {
     std::vector<std::shared_ptr<BlockHandle>>& handles) final;
   void Unpin(BlockMemory& memory) final;
   std::shared_ptr<BlockHandle> RegisterUnloadedMemory(
-    idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
+    MemoryTag tag, idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
     const BlockCopyName& copy_name = BlockCopyName()) final;
   BufferHandle LoadClaimed(const QueryContext& context,
                            std::shared_ptr<BlockHandle>& handle) final;
@@ -113,6 +106,8 @@ class StandardBufferManager : public BufferManager {
 
   //! Returns a list of all temporary files
   std::vector<TemporaryFileInformation> GetTemporaryFiles() final;
+  std::unique_ptr<TemporaryRunFile> CreateTemporaryRunFile(MemoryTag tag) final;
+  idx_t RoomOnDisk() final;
 
   std::string GetTemporaryDirectory() const final {
     const absl::ReaderMutexLock guard(temporary_directory.lock);
@@ -132,7 +127,8 @@ class StandardBufferManager : public BufferManager {
 
  protected:
   //! Helper
-  BufferPoolReservation EvictBlocksOrThrow(QueryContext context, MemoryTag tag,
+  BufferPoolReservation EvictBlocksOrThrow(QueryContext context,
+                                           SharedBudget& budget, MemoryTag tag,
                                            idx_t memory_delta,
                                            std::unique_ptr<FileBuffer>* buffer,
                                            const char* error_message);

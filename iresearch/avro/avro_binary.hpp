@@ -21,6 +21,7 @@
 #pragma once
 
 #include <bit>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -82,7 +83,7 @@ struct AvroHeader {
 };
 
 bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header);
-void AvroWriteHeader(const std::vector<AvroMetadataEntry>& metadata,
+void AvroWriteHeader(std::span<const AvroMetadataEntry> metadata,
                      const char* sync, std::string& out);
 
 class AvroDecompressor {

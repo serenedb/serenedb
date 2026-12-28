@@ -247,7 +247,7 @@ void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
 }
 
 void LeanRawPredicates(const LeanSource& source, idx_t count,
-                       const std::vector<RawPredicate>& predicates,
+                       std::span<const RawPredicate> predicates,
                        const RawContains* contains,
                        std::vector<bool>& selected) {
   D_ASSERT(count <= STANDARD_VECTOR_SIZE);
@@ -787,7 +787,7 @@ CsvScan::~CsvScan() {
 void CsvScan::Prepare() {
   prepared = true;
   scratch_chunk.Initialize(Allocator::Get(global.context),
-                           std::vector<LogicalType>{LogicalType::VARCHAR});
+                           {LogicalType::VARCHAR});
   fused_casts = global.protocol && global.lean_batches;
   decoders.resize(global.columns.size());
   parse_slots.resize(global.columns.size());
@@ -2186,7 +2186,7 @@ CsvRowError CsvScan::EventError(const RowEvent& event) const {
 void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly* anomaly,
                             std::vector<RowEvent>::const_iterator& event,
                             bool unfinished, bool long_row,
-                            std::vector<CsvRowError>& values,
+                            std::span<CsvRowError> values,
                             std::vector<CsvRowError>& errors) {
   const idx_t columns = global.num_columns;
   const auto events_end = fields.events.cend();

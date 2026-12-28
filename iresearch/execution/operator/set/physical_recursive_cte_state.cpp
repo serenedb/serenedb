@@ -14,7 +14,7 @@
 namespace duckdb {
 
 RecursiveCTEPartialKeyIndex::RecursiveCTEPartialKeyIndex(
-  Allocator& allocator, const std::vector<LogicalType>& full_key_types,
+  Allocator& allocator, std::span<const LogicalType> full_key_types,
   std::vector<idx_t> key_indices_p)
   : key_indices(std::move(key_indices_p)), hashes(LogicalType::HASH) {
   std::vector<LogicalType> partial_key_types;

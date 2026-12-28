@@ -28,7 +28,7 @@ namespace duckdb {
 class PerfectAggregateHashTable : public BaseAggregateHashTable {
  public:
   PerfectAggregateHashTable(ClientContext& context, Allocator& allocator,
-                            const std::vector<LogicalType>& group_types,
+                            std::span<const LogicalType> group_types,
                             std::vector<LogicalType> payload_types_p,
                             std::vector<AggregateObject> aggregate_objects,
                             std::vector<Value> group_minima,

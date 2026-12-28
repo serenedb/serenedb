@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/file_glob_options.hpp"
@@ -88,12 +90,12 @@ class MultiFileListIterationHelper {
 
 struct MultiFilePushdownInfo {
   MultiFilePushdownInfo(TableIndex table_index,
-                        const std::vector<Identifier>& column_names,
+                        std::span<const Identifier> column_names,
                         const std::vector<ColumnIndex>& column_indexes,
                         ExtraOperatorInfo& extra_info);
 
   TableIndex table_index;
-  const std::vector<Identifier>& column_names;
+  std::span<const Identifier> column_names;
   std::vector<column_t> column_ids;
   std::vector<ColumnIndex> column_indexes;
   ExtraOperatorInfo& extra_info;

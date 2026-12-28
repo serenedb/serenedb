@@ -16,6 +16,7 @@
 #include <deque>
 #include <map>
 #include <set>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
@@ -157,7 +158,7 @@ class PipelineBroadcastExchange {
   std::shared_ptr<PipelineBroadcastExchangeScanState> GetScanState() const;
 
   void SetProducerPipelines(
-    const std::vector<std::shared_ptr<Pipeline>>& pipelines);
+    std::span<const std::shared_ptr<Pipeline>> pipelines);
   idx_t RegisterConsumer();
   bool CanRegisterDirectConsumer(Pipeline& pipeline) const;
   void SelectDirectConsumer(Pipeline& pipeline, idx_t consumer_idx);
@@ -386,8 +387,8 @@ class PipelineBroadcastExchange {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void WakeAppendersLocked(std::vector<InterruptState>& appenders)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void LogTransitions(const std::vector<ExchangeLogEntry>& log_entries) const;
-  static void CallbackAll(std::vector<InterruptState>& interrupts);
+  void LogTransitions(std::span<const ExchangeLogEntry> log_entries) const;
+  static void CallbackAll(std::span<InterruptState> interrupts);
 
  private:
   ClientContext& context;

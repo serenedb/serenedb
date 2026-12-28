@@ -9,7 +9,7 @@ statement ok
 SET threads = 2;
 
 statement ok
-SET memory_limit = '8MB';
+SET GLOBAL memory_limit = '8MB';
 
 statement ok
 CREATE TABLE ibrsr_t (id BIGINT, payload VARCHAR);
@@ -22,11 +22,11 @@ INSERT INTO ibrsr_t SELECT range, 'payload ' || range::VARCHAR || ' ' || repeat(
 
 connection limits
 statement ok
-SET memory_limit = '200KB';
+SET GLOBAL memory_limit = '200KB';
 
 connection limits
 statement ok
-SET memory_limit = '8MB';
+SET GLOBAL memory_limit = '8MB';
 
 query
 SELECT temporary_storage_bytes > 0 AS evicted FROM sdb_memory() WHERE tag = 'COLUMN_DATA';
@@ -45,11 +45,11 @@ evicted_bytes
 
 connection limits
 statement ok
-SET memory_limit = '200KB';
+SET GLOBAL memory_limit = '200KB';
 
 connection limits
 statement ok
-SET memory_limit = '8MB';
+SET GLOBAL memory_limit = '8MB';
 
 query
 SELECT temporary_storage_bytes > 0 AS evicted FROM sdb_memory() WHERE tag = 'COLUMN_DATA';

@@ -404,7 +404,7 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
 
   connector::ExpressionGetter expr_getter = [&](const duckdb::Expression& expr)
     -> std::optional<connector::SearchColumnInfo> {
-    if (!config.HasExpressionKeys() ||
+    if (!config.HasTermExpressions() ||
         SingleReferencedTableIndex(expr) != table_index) {
       return std::nullopt;
     }
@@ -973,7 +973,8 @@ bool PushdownStoredExpression(std::unique_ptr<duckdb::Expression>& expr,
   }
   auto& bind_data = scan->Bind();
   const auto& config = *bind_data.relation.config;
-  if (bind_data.ts_dict.Active() || !config.StoresExpressions() ||
+  if (bind_data.ts_dict.Active() ||
+      !config.StoresExpressionOf(expr->GetReturnType()) ||
       index.NullPadded(op, *scan)) {
     return false;
   }

@@ -309,7 +309,7 @@ void RecursiveCTEMetrics::LogDistinctPromotion(idx_t partitions,
 }
 
 void RecursiveCTEMetrics::Log(
-  const std::vector<std::unique_ptr<RecursiveCTEPartialKeyIndex>>&
+  std::span<const std::unique_ptr<RecursiveCTEPartialKeyIndex>>
     partial_key_indexes) const {
   if (!enabled) {
     return;
@@ -838,7 +838,7 @@ static void CollectSinks(RecursiveCTEPipelineSchedulePlan& plan,
 
 std::unique_ptr<RecursiveCTEPipelineSchedulePlan>
 BuildRecursivePipelineSchedulePlan(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   const reference_set_t<const MetaPipeline>& invariant_meta_pipelines,
   const PhysicalOperator& recursive_sink) {
   // The generic schedule is the single source of truth for pipeline lifecycle
@@ -1061,7 +1061,7 @@ static bool PipelineIsRepeatable(
 }
 
 reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   TableIndex cte_index,
   const reference_set_t<const PhysicalOperator>& non_repeatable_operators) {
   // By default the recursive executor reruns every meta-pipeline in the

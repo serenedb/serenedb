@@ -12,6 +12,7 @@
 #include "iresearch/optimizer/remove_unused_columns.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <utility>
 
@@ -54,6 +55,7 @@
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -307,11 +309,10 @@ void RemoveUnusedColumns::ClearUnusedExpressions(std::vector<T>& list,
                                                  TableIndex table_idx,
                                                  bool replace) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
-  idx_t offset = 0;
+  idx_t kept = 0;
   idx_t new_col_idx = 0;
   for (idx_t col_idx = 0; col_idx < list.size(); col_idx++) {
-    auto current_binding =
-      ColumnBinding(table_idx, ProjectionIndex(col_idx + offset));
+    auto current_binding = ColumnBinding(table_idx, ProjectionIndex(col_idx));
     if (replace && !root.active_secure_views.empty()) {
       root.secure_view_replacements[current_binding].clear();
     }
@@ -320,17 +321,17 @@ void RemoveUnusedColumns::ClearUnusedExpressions(std::vector<T>& list,
       if (replace) {
         root.projection_map_replacements[current_binding].clear();
       }
-      // this entry is not referred to, erase it from the set of expressions
-      list.erase(list.begin() + col_idx);
-      offset++;
-      col_idx--;
       continue;
     }
+    if (kept != col_idx) {
+      list[kept] = std::move(list[col_idx]);
+    }
+    kept++;
     if (!replace) {
       continue;
     }
     bool should_replace = false;
-    if (col_idx + offset != new_col_idx) {
+    if (col_idx != new_col_idx) {
       should_replace = true;
     }
     if (!entry->second.child_columns.empty() &&
@@ -364,6 +365,7 @@ void RemoveUnusedColumns::ClearUnusedExpressions(std::vector<T>& list,
       new_col_idx++;
     }
   }
+  list.erase(list.begin() + kept, list.end());
 }
 
 enum class ProjectionBindingResolution : uint8_t {
@@ -574,15 +576,22 @@ void RemoveUnusedColumns::VisitSecureView(LogicalSecureView& view) {
   root.active_secure_views.pop_back();
   view.ResolveOperatorTypes();
 
+  irs::containers::FlatHashMap<ColumnBinding, absl::InlinedVector<idx_t, 1>,
+                               ColumnBindingHashFunction>
+    sources;
+  sources.reserve(view.output_bindings.size());
+  for (idx_t i = 0; i < view.output_bindings.size(); i++) {
+    sources[view.output_bindings[i]].push_back(i);
+  }
+
   auto new_bindings = view.children[0]->GetColumnBindings();
   auto& new_types = view.children[0]->types;
   std::vector<std::unique_ptr<Expression>> new_expressions;
   new_expressions.reserve(new_bindings.size());
   for (idx_t output_idx = 0; output_idx < new_bindings.size(); output_idx++) {
     std::unique_ptr<Expression> source_expression;
-    for (idx_t i = 0; i < view.output_bindings.size(); i++) {
-      if (view.output_bindings[i] != new_bindings[output_idx] ||
-          !view.output_expressions[i]->GetReturnType().EqualsIncludingCollation(
+    for (const auto i : sources[new_bindings[output_idx]]) {
+      if (!view.output_expressions[i]->GetReturnType().EqualsIncludingCollation(
             new_types[output_idx])) {
         continue;
       }

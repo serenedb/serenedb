@@ -79,7 +79,7 @@ RecursiveCTEState::RecursiveCTEState(ClientContext& context,
 RecursiveCTEState::~RecursiveCTEState() {}
 
 void RecursiveCTEState::LogMetrics(
-  const std::vector<std::unique_ptr<RecursiveCTEPartialKeyIndex>>&
+  std::span<const std::unique_ptr<RecursiveCTEPartialKeyIndex>>
     partial_key_indexes) {
   metrics.Log(partial_key_indexes);
   if (epoch_metrics) {

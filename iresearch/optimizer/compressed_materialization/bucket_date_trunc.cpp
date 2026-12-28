@@ -253,8 +253,8 @@ struct GroupAlias {
 
 std::vector<std::vector<std::unique_ptr<BucketRewrite>>> CollectCandidates(
   ClientContext& context,
-  const std::vector<std::reference_wrapper<Expression>>& groups,
-  const std::vector<std::unique_ptr<BaseStatistics>>& group_stats,
+  std::span<const std::reference_wrapper<Expression>> groups,
+  std::span<const std::unique_ptr<BaseStatistics>> group_stats,
   idx_t max_bits) {
   auto coordinate_rewrites = CoordinateBucketRewrites(context, groups);
   std::vector<std::vector<std::unique_ptr<BucketRewrite>>> candidates(
@@ -294,8 +294,8 @@ std::vector<std::vector<std::unique_ptr<BucketRewrite>>> CollectCandidates(
 }
 
 idx_t EliminateNested(
-  std::vector<BucketedGroup>& bucketed,
-  const std::vector<std::reference_wrapper<Expression>>& groups) {
+  std::span<BucketedGroup> bucketed,
+  std::span<const std::reference_wrapper<Expression>> groups) {
   idx_t saved_bits = 0;
   for (idx_t coarse_idx = 0; coarse_idx < bucketed.size(); coarse_idx++) {
     auto& coarse_group = bucketed[coarse_idx];
@@ -525,7 +525,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
     CollectCandidates(context, analysed_groups, group_stats, max_bits);
   if (absl::c_all_of(
         candidates,
-        [](const std::vector<std::unique_ptr<BucketRewrite>>& options) {
+        [](std::span<const std::unique_ptr<BucketRewrite>> options) {
           return options.empty();
         })) {
     return;

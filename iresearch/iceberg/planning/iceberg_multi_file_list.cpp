@@ -73,7 +73,7 @@ IcebergDeletePlan IcebergMultiFileList::ProcessDeletes(
 
 std::unique_ptr<IcebergMultiFileList> IcebergMultiFileList::PushdownInternal(
   TableFilterSet& new_filters,
-  const std::vector<ColumnIndex>& column_indexes) const {
+  std::span<const ColumnIndex> column_indexes) const {
   IcebergTableFilters result_filter_set;
   for (auto& entry : new_filters) {
     auto projection_index = ProjectionIndex(entry.GetIndex().GetIndex());

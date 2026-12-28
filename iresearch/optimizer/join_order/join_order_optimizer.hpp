@@ -60,8 +60,6 @@ class JoinOrderOptimizer {
   //! = C}
   expression_map_t<std::vector<FilterInfo*>> equivalence_sets;
 
-  irs::containers::NodeHashSet<std::string> join_nodes_in_full_plan;
-
  public:
   irs::containers::NodeHashSet<TableIndex>& recursive_cte_indexes;
   bool counts_duplicates = false;

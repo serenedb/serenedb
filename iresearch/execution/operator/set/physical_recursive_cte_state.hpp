@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/hyperloglog.hpp"
@@ -31,7 +33,7 @@ class RecursiveCTEPartialKeyIndex {
   };
 
   RecursiveCTEPartialKeyIndex(Allocator& allocator,
-                              const std::vector<LogicalType>& full_key_types,
+                              std::span<const LogicalType> full_key_types,
                               std::vector<idx_t> key_indices);
 
   //! Key and address selections can differ when addresses have already been
@@ -137,7 +139,7 @@ class RecursiveCTEState : public GlobalSinkState {
   //! Logs the invocation; the mode destructors call it while their state is
   //! still alive
   void LogMetrics(
-    const std::vector<std::unique_ptr<RecursiveCTEPartialKeyIndex>>&
+    std::span<const std::unique_ptr<RecursiveCTEPartialKeyIndex>>
       partial_key_indexes);
 
   const PhysicalRecursiveCTE& op;

@@ -9,7 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+
+#include <span>
 
 #include "iresearch/common/types/string_heap.hpp"
 #include "iresearch/common/types/vector_buffer.hpp"
@@ -679,9 +682,9 @@ RecursiveCTEKeyedState::CreateUsingKeyHashTable(idx_t region_width) const {
 }
 
 const RecursiveCTEPartialKeyIndex& RecursiveCTEKeyedState::GetPartialKeyIndex(
-  const std::vector<idx_t>& key_indices) const {
+  std::span<const idx_t> key_indices) const {
   for (auto& index : partial_key_indexes) {
-    if (index->key_indices == key_indices) {
+    if (absl::c_equal(index->key_indices, key_indices)) {
       return *index;
     }
   }

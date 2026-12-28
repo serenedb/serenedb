@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <array>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/physical_operator_type.hpp"
@@ -238,7 +239,7 @@ class RecursiveCTEMetrics {
   void RecordRetainedCTEReuse();
   void LogDistinctPromotion(idx_t partitions, idx_t migrated_rows,
                             idx_t elapsed_us) const;
-  void Log(const std::vector<std::unique_ptr<RecursiveCTEPartialKeyIndex>>&
+  void Log(std::span<const std::unique_ptr<RecursiveCTEPartialKeyIndex>>
              partial_key_indexes) const;
   void LogEpochSummary(const RecursiveCTEEpochMetrics& epoch_metrics) const;
 
@@ -372,7 +373,7 @@ struct RecursiveCTEEpochProgress {
 
 std::unique_ptr<RecursiveCTEPipelineSchedulePlan>
 BuildRecursivePipelineSchedulePlan(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   const reference_set_t<const MetaPipeline>& invariant_meta_pipelines,
   const PhysicalOperator& recursive_sink);
 //! Drives the cached inline dependency plan, resuming from the suspended
@@ -396,7 +397,7 @@ void GatherRecursiveScans(
   PhysicalOperator& op, TableIndex cte_index,
   std::vector<std::reference_wrapper<PhysicalColumnDataScan>>& recursive_scans);
 reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   TableIndex cte_index,
   const reference_set_t<const PhysicalOperator>& non_repeatable_operators);
 void ConfigureInvariantRecursiveBuildReuse(

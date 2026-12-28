@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
 
 namespace duckdb {
@@ -162,7 +164,7 @@ class RecursiveCTEKeyedState : public RecursiveCTEState {
   //! Applies the collected update candidates to the keyed state
   void CommitUsingKeyUpdates();
   const RecursiveCTEPartialKeyIndex& GetPartialKeyIndex(
-    const std::vector<idx_t>& key_indices) const;
+    std::span<const idx_t> key_indices) const;
   GroupedAggregateHashTable& GetHashTable() {
     D_ASSERT(ht);
     return *ht;

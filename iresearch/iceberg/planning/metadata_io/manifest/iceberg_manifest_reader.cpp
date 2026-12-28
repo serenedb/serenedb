@@ -350,7 +350,7 @@ void ManifestReader::ReadChunk(
         }
       }
     }
-    result.push_back(entry);
+    result.push_back(std::move(entry));
   }
 }
 

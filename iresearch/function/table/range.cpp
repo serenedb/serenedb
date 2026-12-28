@@ -46,7 +46,7 @@ static void GetParameters(int64_t values[], idx_t value_count, hugeint_t& start,
 }
 
 struct RangeFunctionBindData : public TableFunctionData {
-  explicit RangeFunctionBindData(const std::vector<Value>& inputs,
+  explicit RangeFunctionBindData(std::span<const Value> inputs,
                                  bool generate_series)
     : cardinality(0) {
     int64_t values[3];
@@ -398,7 +398,7 @@ std::unique_ptr<NodeStatistics> RangeCardinality(
 // Range (timestamp)
 //===--------------------------------------------------------------------===//
 struct RangeDateTimeBindData : public TableFunctionData {
-  RangeDateTimeBindData(const std::vector<Value>& inputs, bool generate_series)
+  RangeDateTimeBindData(std::span<const Value> inputs, bool generate_series)
     : cardinality(0) {
     timestamp_t bounds[2];
     interval_t step;

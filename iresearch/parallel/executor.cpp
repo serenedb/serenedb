@@ -111,13 +111,13 @@ void Executor::AddEvent(std::shared_ptr<Event> event) {
 
 struct ScheduleEventData {
   ScheduleEventData(
-    const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+    std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
     std::vector<std::shared_ptr<Event>>& events, bool initial_schedule)
     : meta_pipelines(meta_pipelines),
       events(events),
       initial_schedule(initial_schedule) {}
 
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines;
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines;
   std::vector<std::shared_ptr<Event>>& events;
   bool initial_schedule;
 };
@@ -187,13 +187,13 @@ void Executor::ScheduleEventsInternal(ScheduleEventData& event_data) {
 }
 
 void Executor::ScheduleEvents(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines) {
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines) {
   ScheduleEventData event_data(meta_pipelines, events, true);
   ScheduleEventsInternal(event_data);
 }
 
 void Executor::VerifyScheduledEvents(
-  const std::vector<std::shared_ptr<Event>>& events) {
+  std::span<const std::shared_ptr<Event>> events) {
 #ifdef D_ASSERT_IS_ENABLED
   DUCKDB_DEBUG_VERIFY_GUARD();
   const idx_t count = events.size();
@@ -211,8 +211,7 @@ void Executor::VerifyScheduledEvents(
 }
 
 void Executor::VerifyScheduledEventsInternal(
-  const idx_t vertex,
-  const std::vector<std::reference_wrapper<Event>>& vertices,
+  const idx_t vertex, std::span<const std::reference_wrapper<Event>> vertices,
   std::vector<bool>& visited, std::vector<bool>& recursion_stack) {
   D_ASSERT(!recursion_stack[vertex]);  // this vertex is in the recursion stack:
                                        // circular dependency!

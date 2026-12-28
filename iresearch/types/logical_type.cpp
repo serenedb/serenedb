@@ -1123,15 +1123,13 @@ static bool TryGetMaxLogicalTypeInternal(
   auto& optional_context = logical_type_resolver.context;
   // with a context, check all combine rules, including ones registered by
   // extensions without one, check only the built-in rules
-  bool success;
-  bool matched = optional_context
-                   ? CastFunctionSet::Get().TryCombineTypes(
-                       logical_type_resolver, left, right, result, success)
-                   : CastFunctionSet::TryCombineTypes(
-                       DefaultCombineTypesRules(), logical_type_resolver, left,
-                       right, result, success);
-  if (matched) {
-    return success;
+  const auto combined =
+    optional_context
+      ? CastFunctionSet::Get().CombineTypes(logical_type_resolver, left, right,
+                                            result)
+      : CombineDefaultTypes(logical_type_resolver, left, right, result);
+  if (combined) {
+    return *combined;
   }
   // unequal types fallthrough
   if (left.id() != right.id()) {

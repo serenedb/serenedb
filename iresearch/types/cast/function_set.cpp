@@ -46,7 +46,6 @@ BindCastFunction::BindCastFunction(bind_cast_function_t function_p,
 
 CastFunctionSet::CastFunctionSet()
   : default_bind_function(DefaultCasts::GetDefaultCastFunction),
-    combine_rules(DefaultCombineTypesRules()),
     map_info(nullptr) {}
 
 CastFunctionSet& CastFunctionSet::Get() {
@@ -441,26 +440,17 @@ void CastFunctionSet::RegisterCombineTypesRule(CombineTypesRule rule) {
                        rule);  // newest extension first, ahead of built-ins
 }
 
-bool CastFunctionSet::TryCombineTypes(std::span<const CombineTypesRule> rules,
-                                      LogicalTypeResolver& resolver,
-                                      const LogicalType& left,
-                                      const LogicalType& right,
-                                      LogicalType& result, bool& success) {
+std::optional<bool> CastFunctionSet::CombineTypes(LogicalTypeResolver& resolver,
+                                                  const LogicalType& left,
+                                                  const LogicalType& right,
+                                                  LogicalType& result) const {
   // first matching rule wins
-  for (auto& rule : rules) {
+  for (const auto& rule : combine_rules) {
     if (rule.matches(left, right)) {
-      success = rule.function(resolver, left, right, result);
-      return true;
+      return rule.function(resolver, left, right, result);
     }
   }
-  return false;
-}
-
-bool CastFunctionSet::TryCombineTypes(LogicalTypeResolver& resolver,
-                                      const LogicalType& left,
-                                      const LogicalType& right,
-                                      LogicalType& result, bool& success) {
-  return TryCombineTypes(combine_rules, resolver, left, right, result, success);
+  return CombineDefaultTypes(resolver, left, right, result);
 }
 
 }  // namespace duckdb

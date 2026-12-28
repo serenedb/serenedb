@@ -19,6 +19,7 @@
 #include "iresearch/vector/executor/binary.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/function/scalar/list/functions.hpp"
+#include "server/function/scalar/list/take_rows.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -93,61 +94,18 @@ static void ExecuteListExtract(Vector& result, const Vector& list,
     return;
   }
 
-  auto list_entries = list.Values<list_entry_t>();
-  auto offsets_entries = offsets.Values<int64_t>();
-  auto& child_vector = ListVector::GetChild(list);
-
-  SelectionVector sel(count);
-  std::vector<idx_t> invalid_offsets;
-
-  optional_idx first_valid_child_idx;
-  for (idx_t i = 0; i < count; i++) {
-    auto list_entry = list_entries[i];
-    auto offsets_entry = offsets_entries[i];
-
-    if (!list_entry.IsValid() || !offsets_entry.IsValid()) {
-      invalid_offsets.push_back(i);
-      continue;
-    }
-
-    const auto child_offset =
-      FromZero
-        ? TryGetVectorOffset(list_entry.GetValue(), offsets_entry.GetValue())
-        : TryGetChildOffset(list_entry.GetValue(), offsets_entry.GetValue());
-
-    if (!child_offset.IsValid()) {
-      invalid_offsets.push_back(i);
-      continue;
-    }
-
-    const auto child_idx = child_offset.GetIndex();
-    sel.set_index(i, child_idx);
-
-    if (!first_valid_child_idx.IsValid()) {
-      // Save the first valid child as a dummy index to copy in
-      // VectorOperations::Copy later
-      first_valid_child_idx = child_idx;
-    }
-  }
-  if (invalid_offsets.empty()) {
-    // all entries found a match - we can just slice the child vector
-    result.Slice(child_vector, sel, count);
-    return;
-  }
-
-  if (first_valid_child_idx.IsValid()) {
-    // Only copy if we found at least one valid child
-    for (const auto& invalid_offset : invalid_offsets) {
-      sel.set_index(invalid_offset, first_valid_child_idx.GetIndex());
-    }
-    VectorOperations::Copy(child_vector, result, sel, count, 0, 0);
-  }
-
-  // Copy:ing the vectors also copies the validity mask, so we set the rows with
-  // invalid offsets (0) to false here.
-  for (const auto& invalid_idx : invalid_offsets) {
-    FlatVector::SetNull(result, invalid_idx, true);
-  }
+  const auto list_entries = list.Values<list_entry_t>();
+  const auto offsets_entries = offsets.Values<int64_t>();
+  TakeRowsOrNull(
+    result, ListVector::GetChild(list), count, [&](idx_t row) -> optional_idx {
+      const auto entry = list_entries[row];
+      const auto offset = offsets_entries[row];
+      if (!entry.IsValid() || !offset.IsValid()) {
+        return optional_idx::Invalid();
+      }
+      return FromZero ? TryGetVectorOffset(entry.GetValue(), offset.GetValue())
+                      : TryGetChildOffset(entry.GetValue(), offset.GetValue());
+    });
 }
 
 static void ExecuteStringExtract(Vector& result, const Vector& input_vector,

@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <span>
+#include <optional>
 
 #include "iresearch/types/cast/combine_types.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -89,16 +89,12 @@ class CastFunctionSet {
   //! Register a combine rule for LogicalType::TryGetMaxLogicalType, consulted
   //! before previously registered rules and the built-in rules
   void RegisterCombineTypesRule(CombineTypesRule rule);
-  //! Run `rules` against (left, right); the first matching rule wins and writes
-  //! its outcome to `success`. Returns false if no rule matched.
-  static bool TryCombineTypes(std::span<const CombineTypesRule> rules,
-                              LogicalTypeResolver& resolver,
-                              const LogicalType& left, const LogicalType& right,
-                              LogicalType& result, bool& success);
-  //! Same, over this set's rules (registered + built-in)
-  bool TryCombineTypes(LogicalTypeResolver& resolver, const LogicalType& left,
-                       const LogicalType& right, LogicalType& result,
-                       bool& success);
+  //! Combines two types by the first registered or built-in rule that covers
+  //! them; nothing when none does
+  std::optional<bool> CombineTypes(LogicalTypeResolver& resolver,
+                                   const LogicalType& left,
+                                   const LogicalType& right,
+                                   LogicalType& result) const;
 
  private:
   //! Built-in fallback used after all registered cast providers have declined

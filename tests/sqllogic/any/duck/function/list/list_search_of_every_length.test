@@ -35,6 +35,26 @@ SELECT count(*) FILTER (WHERE list_contains(['k1', 'k22', 'k3'], s)) AS few, cou
 few	more	places	longer	long_places
 175	1326	60202	810	620
 
+# texts longer and shorter than every element, and a match at every place of a long list
+
+query
+SELECT count(list_position(list_transform(range(5, 40), lambda x: repeat('x', x::BIGINT)), repeat('x', id))) AS found, sum(list_position(list_transform(range(5, 40), lambda x: repeat('x', x::BIGINT)), repeat('x', id))) AS places, count(*) FILTER (WHERE list_contains(list_transform(range(5, 40), lambda x: repeat('x', x::BIGINT)), repeat('x', id) || 'y')) AS ends FROM targets WHERE id < 200;
+----
+found	places	ends
+35	630	0
+
+query
+SELECT count(*) FILTER (WHERE list_position(l, id) <> id + 1) AS wrong, count(*) FILTER (WHERE list_contains(l, id)) AS has, count(*) FILTER (WHERE list_contains(l, id + 700)) AS beyond, count(*) FILTER (WHERE l && [id, 5000]) AS overlap FROM (SELECT id, list_transform(range(700), lambda x: CASE WHEN x <> (id + 350) % 700 THEN x END) AS l FROM targets WHERE id < 700) q;
+----
+wrong	has	beyond	overlap
+0	700	0	700
+
+query
+SELECT count(*) FILTER (WHERE list_contains(l, to_hours(n * 24))) AS has, sum(list_position(l, to_hours(n * 24))) AS places, count(*) FILTER (WHERE list_contains([INTERVAL '1 day', INTERVAL '2 days', NULL], to_hours(n))) AS few FROM (SELECT n, list_transform(range(id % 60), lambda x: to_days(((x * 7 + id) % 400 - 100)::INTEGER)) AS l FROM targets) q;
+----
+has	places	few
+442	8479	26
+
 # repeated elements count from the first one, and list_position finds NULL
 
 query

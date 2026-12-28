@@ -20,9 +20,9 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "norm.hpp"
+#include "iresearch/index/norm.hpp"
 
-#include "iresearch/utils/attributes.hpp"
+#include "iresearch/utils/meta/attributes.hpp"
 
 namespace irs {
 

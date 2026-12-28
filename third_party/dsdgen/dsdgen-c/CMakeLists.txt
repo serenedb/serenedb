@@ -51,5 +51,6 @@ set(DSDGEN_OBJECT_FILES
     ${DSDGEN_OBJECT_FILES} $<TARGET_OBJECTS:dsdgen_c>
     PARENT_SCOPE)
 
-disable_target_warnings(dsdgen_c)
+target_link_libraries(dsdgen_c PRIVATE iresearch)
+target_compile_options(dsdgen_c PRIVATE -w)
 target_compile_options(dsdgen_c PRIVATE ${SDB_NO_COVERAGE_FLAGS})

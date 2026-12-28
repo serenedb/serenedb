@@ -99,6 +99,10 @@ void SetOperationNode::VerifyChildren(const Deserializer& deserializer) const {
     deserializer.ThrowInvalid(
       "SetOperationNode must have at least two children");
   }
+  if (children.size() > 2 && setop_type != SetOperationType::UNION &&
+      setop_type != SetOperationType::UNION_BY_NAME) {
+    deserializer.ThrowInvalid("Only a UNION can have more than two children");
+  }
   if (absl::c_linear_search(children, nullptr)) {
     deserializer.ThrowInvalid("SetOperationNode children cannot be NULL");
   }

@@ -41,7 +41,11 @@ SET max_temp_directory_size='0B'
 # a single 2MB value needs a few MB to scan; the bug re-reads the 2MB overflow string once per
 # trailing NULL, needing ~STANDARD_VECTOR_SIZE (2048) * 2MB ~= 4GB, so it OOMs under this limit
 statement ok
-SET memory_limit='512MB'
+SET GLOBAL memory_limit='512MB'
+
+# serened answers the sum from the table's statistics
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
 
 query
 SELECT sum(length(v)) FROM t;

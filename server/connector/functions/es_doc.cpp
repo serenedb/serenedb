@@ -452,24 +452,25 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
         ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("malformed document for index [", bind.index, "]"));
     }
-    if (IsJsonNull(value)) {
-      continue;
-    }
     const auto& target = column->second;
     auto& vec = output.data[target.column];
-    if (WriteDocField(vec, row, value, bind.index, column->first)) {
-      duckdb::FlatVector::ValidityMutable(vec).SetValid(row);
-      if (target.keyword) {
-        constexpr size_t kIgnoreAbove = 256;
-        const auto text =
-          duckdb::FlatVector::GetData<duckdb::string_t>(vec)[row].AsView();
-        if (text.size() <= kIgnoreAbove ||
-            simdutf::count_utf8(text.data(), text.size()) <= kIgnoreAbove) {
-          auto& keyword = output.data[*target.keyword];
-          SetString(keyword, row, text);
-          duckdb::FlatVector::ValidityMutable(keyword).SetValid(row);
-        }
+    const bool valid =
+      !IsJsonNull(value) &&
+      WriteDocField(vec, row, value, bind.index, column->first);
+    duckdb::FlatVector::ValidityMutable(vec).Set(row, valid);
+    if (target.keyword) {
+      constexpr size_t kIgnoreAbove = 256;
+      auto& keyword = output.data[*target.keyword];
+      const auto text =
+        valid ? duckdb::FlatVector::GetData<duckdb::string_t>(vec)[row].AsView()
+              : std::string_view{};
+      const bool kept = valid && (text.size() <= kIgnoreAbove ||
+                                  simdutf::count_utf8(
+                                    text.data(), text.size()) <= kIgnoreAbove);
+      if (kept) {
+        SetString(keyword, row, text);
       }
+      duckdb::FlatVector::ValidityMutable(keyword).Set(row, kept);
     }
   }
   // Trailing content would make the stored _source invalid JSON (and corrupt

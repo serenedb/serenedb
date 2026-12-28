@@ -21,9 +21,9 @@ namespace duckdb {
 class UnionByReaderTask : public BaseExecutorTask {
  public:
   UnionByReaderTask(TaskExecutor& executor, ClientContext& context,
-                    const std::vector<OpenFileInfo>& files,
+                    std::span<const OpenFileInfo> files,
                     std::atomic<idx_t>& next_file,
-                    std::vector<std::shared_ptr<BaseUnionData>>& readers,
+                    std::span<std::shared_ptr<BaseUnionData>> readers,
                     TableFunctionFileReaderOptions& options,
                     MultiFileOptions& file_options,
                     MultiFileReader& multi_file_reader,
@@ -54,9 +54,9 @@ class UnionByReaderTask : public BaseExecutorTask {
 
  private:
   ClientContext& context;
-  const std::vector<OpenFileInfo>& files;
+  std::span<const OpenFileInfo> files;
   std::atomic<idx_t>& next_file;
-  std::vector<std::shared_ptr<BaseUnionData>>& readers;
+  std::span<std::shared_ptr<BaseUnionData>> readers;
   TableFunctionFileReaderOptions& options;
   MultiFileOptions& file_options;
   MultiFileReader& multi_file_reader;
@@ -64,7 +64,7 @@ class UnionByReaderTask : public BaseExecutorTask {
 };
 
 std::vector<std::shared_ptr<BaseUnionData>> UnionByName::UnionCols(
-  ClientContext& context, const std::vector<OpenFileInfo>& files,
+  ClientContext& context, std::span<const OpenFileInfo> files,
   std::vector<LogicalType>& union_col_types,
   std::vector<Identifier>& union_col_names,
   TableFunctionFileReaderOptions& options, MultiFileOptions& file_options,

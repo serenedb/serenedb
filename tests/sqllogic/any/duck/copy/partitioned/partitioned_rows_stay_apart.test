@@ -1,0 +1,52 @@
+show-column-names false
+
+control substitution on
+
+# description: Partitioned COPYs on several threads put every row into a file of its own partition, wherever the partitions begin among the sorted rows
+
+statement ok
+SET threads = 8;
+
+statement ok
+SET preserve_insertion_order = false;
+
+statement ok
+CREATE TABLE source AS
+SELECT i % 100 AS p, i % 3001 AS many, i AS v, 'x' || i AS s FROM range(600000) t(i);
+
+statement ok
+COPY (SELECT p, v, s FROM source) TO '${__TEST_DIR__}/plain' (FORMAT parquet, PARTITION_BY (p));
+
+query
+SELECT count(*), count(DISTINCT v), count(*) FILTER (WHERE v % 100 != p), count(*) FILTER (WHERE s != 'x' || v)
+FROM read_parquet('${__TEST_DIR__}/plain/**/*.parquet', hive_partitioning = true);
+----
+600000	600000	0	0
+
+statement ok
+COPY (SELECT p, v, s FROM source) TO '${__TEST_DIR__}/small' (FORMAT parquet, PARTITION_BY (p), ROW_GROUP_SIZE_BYTES 50000);
+
+query
+SELECT count(*), count(DISTINCT v), count(*) FILTER (WHERE v % 100 != p), count(*) FILTER (WHERE s != 'x' || v)
+FROM read_parquet('${__TEST_DIR__}/small/**/*.parquet', hive_partitioning = true);
+----
+600000	600000	0	0
+
+statement ok
+COPY (SELECT many, v, s FROM source) TO '${__TEST_DIR__}/many' (FORMAT parquet, PARTITION_BY (many));
+
+query
+SELECT count(*), count(DISTINCT v), count(*) FILTER (WHERE v % 3001 != many), count(*) FILTER (WHERE s != 'x' || v)
+FROM read_parquet('${__TEST_DIR__}/many/**/*.parquet', hive_partitioning = true);
+----
+600000	600000	0	0
+
+statement ok
+COPY (SELECT p, v, s FROM source ORDER BY hash(v)) TO '${__TEST_DIR__}/ordered' (FORMAT parquet, PARTITION_BY (p), ORDER_BY (v DESC));
+
+query
+SELECT count(*), count(DISTINCT v), count(*) FILTER (WHERE v % 100 != p), count(*) FILTER (WHERE v > before)
+FROM (SELECT p, v, lag(v) OVER (PARTITION BY filename ORDER BY file_row_number) AS before
+	FROM read_parquet('${__TEST_DIR__}/ordered/**/*.parquet', hive_partitioning = true, filename = true, file_row_number = true)) q;
+----
+600000	600000	0	0

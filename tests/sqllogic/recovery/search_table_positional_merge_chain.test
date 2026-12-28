@@ -58,6 +58,11 @@ statement error connection closed
 COMMIT;
 
 connection after_chain
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET disabled_optimizers = 'statistics_propagation';
+
+
+connection after_chain
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT count(*) AS n, sum(id) AS s FROM mc;
 ----

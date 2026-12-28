@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#define ZLIB_CONST
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <zlib.h>

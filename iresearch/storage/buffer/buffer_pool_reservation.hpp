@@ -50,6 +50,7 @@ class BufferPoolReservation {
   }
 
   explicit operator bool() const noexcept { return static_cast<bool>(_budget); }
+  SharedBudget& Budget() const noexcept { return *_budget; }
   idx_t Size() const noexcept { return _size; }
   [[nodiscard]] SharedBudget::Failure TryResize(idx_t size) noexcept;
   void Resize(idx_t size);

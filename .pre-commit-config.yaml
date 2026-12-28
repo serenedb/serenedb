@@ -101,7 +101,7 @@ repos:
       - id: ci-script-tests
         name: Test the CI scripts
         language: python
-        additional_dependencies: [pytest==9.1.1, pytest-xdist==3.8.0]
+        additional_dependencies: [pytest==9.1.1, pytest-xdist==3.8.0, pyyaml==6.0.5]
         entry: python3 -m pytest -q -p no:cacheprovider -n auto --maxprocesses 16 scripts/ci/tests
         files: ^(scripts/(ci/|coverage/|check_docs\.py$|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|licenses\.py$|merge_reformat\.py$|send_notification\.bash$|shrink_checkout\.py$|update_boost\.py$)|tests/drivers/(harness|sqlsmith)/|tests/bench/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/(pg|es)_regress/|\.github/workflows/)
         pass_filenames: false

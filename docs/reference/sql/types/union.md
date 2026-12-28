@@ -91,6 +91,10 @@ The cast fails when the target lacks one of the members, even if no value holds 
 
 <SqlLogicTest id="reference/sql/types/union/union_to_union_error" />
 
+`TRY_CAST` gives `NULL` there, also for the values of the other members:
+
+<SqlLogicTest id="reference/sql/types/union/union_to_union_try" />
+
 | From | To | Result |
 | --- | --- | --- |
 | `UNION(a INTEGER, b TEXT)` | `UNION(a INTEGER, b TEXT, c DATE)` | Works |

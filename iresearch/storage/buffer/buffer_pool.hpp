@@ -18,6 +18,7 @@
 
 #include <array>
 #include <exception>
+#include <expected>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
@@ -82,9 +83,12 @@ class BufferPool {
     TryChargeFunction charge, const GlobalObjectCache::Handle& requester = {});
   void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
                       TryChargeFunction charge);
+  idx_t MissingFor(QueryContext context, idx_t bytes);
   void Free(SharedBudget& account, MemoryTag tag, idx_t bytes) noexcept;
   idx_t GetTagMemory(MemoryTag tag) const noexcept;
-  Allocator& GetBufferAllocator() { return buffer_allocator; }
+  Allocator& GetBufferAllocator(MemoryTag tag = MemoryTag::ALLOCATOR) {
+    return buffer_allocators[static_cast<uint8_t>(tag)];
+  }
 
   class ABSL_CACHELINE_ALIGNED EvictionProgress {
    public:
@@ -123,17 +127,21 @@ class BufferPool {
   std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
  private:
-  [[nodiscard]] BufferPoolReservation EvictBlocks(
-    QueryContext context, MemoryTag tag, idx_t extra_memory,
-    std::unique_ptr<FileBuffer>* buffer = nullptr);
+  [[nodiscard]] std::expected<BufferPoolReservation, SharedBudget::Failure>
+  EvictBlocks(QueryContext context, SharedBudget& budget, MemoryTag tag,
+              idx_t extra_memory,
+              std::unique_ptr<FileBuffer>* buffer = nullptr);
   struct EvictionGenerations {
     uint64_t blocks;
     uint64_t cache;
   };
   SharedBudget::Failure EvictUntil(
     TryChargeFunction charge,
-    absl::FunctionRef<bool(idx_t missing, EvictionGenerations seen)> evict);
-  bool EvictAny(QueryContext context, idx_t bytes, EvictionGenerations seen,
+    absl::FunctionRef<bool(SharedBudget::Failure failure,
+                           EvictionGenerations seen)>
+      evict);
+  bool EvictAny(QueryContext context, SharedBudget::Failure failure,
+                EvictionGenerations seen,
                 const GlobalObjectCache::Handle& requester,
                 idx_t reuse_size = 0,
                 std::unique_ptr<FileBuffer>* buffer = nullptr);
@@ -142,7 +150,12 @@ class BufferPool {
     idx_t reuse_size;
     std::unique_ptr<FileBuffer>* buffer;
     std::exception_ptr spill_error;
+    const SharedBudget* owner = nullptr;
+    bool busy = false;
   };
+  bool TryEvict(EvictionRequest& request, SharedBudget::Failure failure,
+                EvictionGenerations seen,
+                const GlobalObjectCache::Handle& requester);
   idx_t EvictQueues(EvictionRequest& request, idx_t bytes);
   idx_t EvictQueue(EvictionRequest& request, EvictionQueue& queue, idx_t bytes,
                    idx_t keep);
@@ -186,7 +199,7 @@ class BufferPool {
   };
   std::array<TagUsage, SharedCounter::kSlots> tag_usage;
   SharedBudget root;
-  Allocator buffer_allocator;
+  std::array<Allocator, MEMORY_TAG_COUNT> buffer_allocators;
   //! If bulk deallocation larger than this occurs, flush outstanding
   //! allocations
   std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;

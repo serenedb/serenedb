@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+INSERT INTO t VALUES (41), (5);
+
+statement ok
+CREATE VIEW v AS SELECT * FROM t;
+
+statement ok
+ALTER TABLE t ALTER i TYPE VARCHAR;
+
+query
+SELECT pg_typeof(i) AS t, i FROM v ORDER BY i;
+----
+t	i
+text	41
+text	5
+
+statement ok
+CREATE OR REPLACE VIEW v AS SELECT * FROM t;
+
+statement ok
+CREATE MACRO source() AS TABLE SELECT 1 AS a;
+
+statement ok
+CREATE VIEW mv AS SELECT * FROM source();
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT pg_typeof(i) AS t, i FROM v ORDER BY i;
+----
+t	i
+text	41
+text	5
+
+connection after_restart
+query
+SELECT a FROM mv;
+----
+a
+1

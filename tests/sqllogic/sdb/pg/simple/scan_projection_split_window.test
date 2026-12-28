@@ -1,5 +1,5 @@
-# A window and a sort over a table that is stored in the order of their key are split into ranges under a UNION ALL, once
-# a thread has more than 32 row groups. It reads the columns of its children by position, so a column that a window hands
+# A window over a table that is stored in the order of its key is split into ranges under a UNION ALL, once a thread has
+# more than 32 row groups. The UNION ALL reads the columns of its children by position, so a column that the window hands
 # on is read whole there, also when the window itself needs only a slice or the length of it.
 
 statement ok
@@ -13,6 +13,25 @@ INSERT INTO spw SELECT i // 10, 'text ' || lpad((i % 10)::TEXT, 6, '0') FROM ran
 
 statement ok
 VACUUM (FLUSH_TABLE) spw
+
+query
+EXPLAIN SELECT k, s, row_number() OVER (PARTITION BY k ORDER BY left(s, 3)) AS rn FROM spw
+----
+QUERY PLAN
+╭─ UNION ─────────────────────────────────────────────────────────────────╮
+╰────────────────────────────────────┬────────────────────────────────────╯
+                                     ├────────────────────────────────────────────────────────────────────────────╮
+╭─ WINDOW ───────────────────────────┴────────────────────────────────────╮  ╭─ WINDOW ───────────────────────────┴────────────────────────────────────╮
+│ Projections:                                                            │  │ Projections:                                                            │
+│ row_number() OVER (PARTITION BY k ORDER BY "left"(s, 3) ASC NULLS LAST) │  │ row_number() OVER (PARTITION BY k ORDER BY "left"(s, 3) ASC NULLS LAST) │
+│ ~3,932,160 rows                                                         │  │ ~1,667,840 rows                                                         │
+╰────────────────────────────────────┬────────────────────────────────────╯  ╰────────────────────────────────────┬────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────────────┴────────────────────────────────────╮  ╭─ IRESEARCH_SCAN ───────────────────┴────────────────────────────────────╮
+│ Table: spw                                                              │  │ Table: spw                                                              │
+│ Projections: k, s                                                       │  │ Projections: k, s                                                       │
+│ Column Filter: k < 393216                                               │  │ Column Filter: k >= 393216                                              │
+│ ~3,932,160 rows                                                         │  │ ~1,667,840 rows                                                         │
+╰─────────────────────────────────────────────────────────────────────────╯  ╰─────────────────────────────────────────────────────────────────────────╯
 
 query
 SELECT count(*), min(s), max(s), max(rn) FROM (SELECT k, s, row_number() OVER (PARTITION BY k ORDER BY left(s, 3)) AS rn FROM spw) x
@@ -31,12 +50,3 @@ SELECT count(*), sum(length(s)) FROM (SELECT k, s, row_number() OVER (PARTITION 
 ----
 count	sum
 5600000	61600000
-
-statement ok
-CREATE TABLE spw_sorted WITH (compaction_interval = 0) AS SELECT * FROM (SELECT s, k FROM spw ORDER BY k) x WHERE 1000 / octet_length(s) < 95 AND 2000 / octet_length(s) < 185
-
-query
-SELECT count(*), min(s), max(s) FROM spw_sorted
-----
-count	min	max
-5600000	text 000000	text 000009

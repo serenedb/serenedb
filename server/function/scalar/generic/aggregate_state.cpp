@@ -378,8 +378,8 @@ void ParseOrderBys(const Value& order_value, idx_t column_count,
 
 enum class StateCast : uint8_t {
   Refused,
-  MayOverflow,
-  Exact,
+  MayFail,
+  Succeeds,
 };
 
 std::optional<uint8_t> NumberScale(const LogicalType& type) {
@@ -393,13 +393,13 @@ std::optional<uint8_t> NumberScale(const LogicalType& type) {
 
 StateCast CastOfValues(const LogicalType& from, const LogicalType& to) {
   if (LogicalType::DefaultForceMaxLogicalType(from, to) == to) {
-    return StateCast::Exact;
+    return StateCast::Succeeds;
   }
   switch (GetCastFidelity(from, to)) {
     case CastFidelity::Value:
-      return StateCast::Exact;
+      return StateCast::Succeeds;
     case CastFidelity::ValueOrError:
-      return StateCast::MayOverflow;
+      return StateCast::MayFail;
     default:
       return StateCast::Refused;
   }
@@ -447,13 +447,13 @@ class StateSource {
 
   StateCast CastTo(const StateSource& target) const {
     if (IsCount() && target.IsCount()) {
-      return StateCast::Exact;
+      return StateCast::Succeeds;
     }
     if (_aggregate != target._aggregate || _orders != target._orders ||
         Separator() != target.Separator()) {
       return StateCast::Refused;
     }
-    auto cast = StateCast::Exact;
+    auto cast = StateCast::Succeeds;
     const auto argument_count =
       std::min(_arguments.size(), target._arguments.size());
     for (idx_t at = 0; at < argument_count; at++) {

@@ -141,6 +141,7 @@
 #include "iresearch/shell/shell_manual.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/posix.hpp"
@@ -1759,7 +1760,7 @@ static std::string ErrorToJSON(ErrorData& error,
                                const irs::pg::SqlErrorData& parts) {
   auto type = error.Type();
   auto message = parts.errmsg;
-  irs::containers::NodeHashMap<std::string, std::string> fields;
+  irs::containers::FlatHashMap<std::string, std::string> fields;
   if (type != duckdb::ExceptionType::INVALID) {
     error.ConvertErrorToJSON();
     fields = StringUtil::ParseJSONMap(error.RawMessage(), true);
@@ -1906,8 +1907,8 @@ void ShellState::NewTempFile(const char* zSuffix) {
   }
 }
 
-MetadataResult ShellState::EnableSafeMode(
-  ShellState& state, const std::vector<std::string>& args) {
+MetadataResult ShellState::EnableSafeMode(ShellState& state,
+                                          std::span<const std::string> args) {
   state.safe_mode = true;
   if (state.doXdgOpen) {
     state.ResetOutput();
@@ -1960,20 +1961,20 @@ bool ShellState::SetOutputMode(const std::string& mode_name,
 }
 
 MetadataResult ShellState::SetNullValue(ShellState& state,
-                                        const std::vector<std::string>& args) {
+                                        std::span<const std::string> args) {
   state.nullValue = args[1];
   state.null_value_set = true;
   return MetadataResult::SUCCESS;
 }
 
-bool ShellState::ImportData(const std::vector<std::string>& args) {
+bool ShellState::ImportData(std::span<const std::string> args) {
   if (safe_mode) {
     Print(PrintOutput::STDERR, ".import cannot be used in -safe mode\n");
     return false;
   }
   std::string table_name;
   std::string file_name;
-  irs::containers::NodeHashMap<std::string, std::string> generic_parameters;
+  irs::containers::FlatHashMap<std::string, std::string> generic_parameters;
   std::string function;
 
   for (idx_t i = 1; i < args.size(); i++) {
@@ -2024,7 +2025,7 @@ bool ShellState::ImportData(const std::vector<std::string>& args) {
   if (function.empty()) {
     // derive function to use from file extension
     // FIXME: get this list from the system somehow
-    irs::containers::NodeHashMap<std::string, std::string> function_map;
+    irs::containers::FlatHashMap<std::string, std::string> function_map;
     function_map[".parquet"] = "read_parquet";
     function_map[".csv"] = "read_csv";
     function_map[".tsv"] = "read_csv";
@@ -2133,7 +2134,7 @@ ExecuteSQLSingleValueResult ShellState::ExecuteSQLSingleValue(
 }
 
 MetadataResult ShellState::SetSeparator(ShellState& state,
-                                        const std::vector<std::string>& args) {
+                                        std::span<const std::string> args) {
   if (args.size() < 2 || args.size() > 3) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2144,7 +2145,7 @@ MetadataResult ShellState::SetSeparator(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-bool ShellState::SetOutputFile(const std::vector<std::string>& args,
+bool ShellState::SetOutputFile(std::span<const std::string> args,
                                OutputCommand output_command) {
   if (safe_mode) {
     Print(PrintOutput::STDERR,
@@ -2283,8 +2284,7 @@ bool ShellState::ReadFromFile(const std::string& file) {
   return ProcessInputFile(input, InputMode::FILE) == 0;
 }
 
-MetadataResult ShellState::DisplaySchemas(
-  const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplaySchemas(std::span<const std::string> args) {
   std::optional<std::string_view> pattern;
   bool format = true;
   for (const auto& arg : std::span(args).subspan(1)) {
@@ -2348,7 +2348,7 @@ void ShellState::ShowConfiguration() {
     "\n"));
 }
 
-MetadataResult ShellState::DisplayTables(const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplayTables(std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2432,7 +2432,7 @@ static std::vector<std::string> ManualStringList(const duckdb::Value& value) {
   return result;
 }
 
-MetadataResult ShellState::DisplayManual(const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplayManual(std::span<const std::string> args) {
   if (args.size() != 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2570,8 +2570,7 @@ LIMIT 5)",
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShellState::DisplayIndexes(
-  const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2646,14 +2645,12 @@ SuccessState ShellState::ShowDatabases() {
       .column_type = row.GetValue<std::string>(1),
     });
   }
-  std::vector<ShellTableInfo> result_list;
-  result_list.push_back(std::move(result));
-  RenderTableMetadata(result_list);
+  RenderTableMetadata(std::span(&result, 1));
   return SuccessState::SUCCESS;
 }
 
 MetadataResult ShellState::ToggleTimer(ShellState& state,
-                                       const std::vector<std::string>& args) {
+                                       std::span<const std::string> args) {
   if (args.size() < 2 || args.size() > 3) {
     return MetadataResult::PRINT_USAGE;
   }

@@ -29,11 +29,11 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <iresearch/inet/inet_html_table.hpp>
 #include <string_view>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/html_char_ref.hpp"
 
 namespace irs::analysis {
 namespace {
@@ -48,17 +48,6 @@ constexpr std::string_view kInlineElements[] = {
   "code",   "data", "del",     "dfn",  "em",   "font",  "i",    "ins",
   "kbd",    "mark", "q",       "s",    "samp", "small", "span", "strike",
   "strong", "sub",  "sup",     "time", "tt",   "u",     "var",  "wbr"};
-
-constexpr size_t kMaxRefName = 32;
-constexpr size_t kMinLegacyRefName = 2;
-constexpr uint32_t kMaxCodePoint = 0x10FFFF;
-constexpr uint32_t kReplacementChar = 0xFFFD;
-
-constexpr uint16_t kWindows1252[32] = {
-  0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
-  0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
-  0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
-  0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
 
 IRS_FORCE_INLINE bool IsSpace(char c) noexcept {
   return absl::ascii_isspace(static_cast<unsigned char>(c));
@@ -232,73 +221,9 @@ IRS_FORCE_INLINE bool OpensMarkup(char c) noexcept {
   return IsAlpha(c) || c == '/' || c == '!' || c == '?';
 }
 
-struct CharRef {
-  const char* end = nullptr;
-  uint32_t cp[2] = {0, 0};
-};
-
-IRS_FORCE_INLINE bool IsSpaceRef(const CharRef& ref) noexcept {
+IRS_FORCE_INLINE bool IsSpaceRef(const HtmlCharRef& ref) noexcept {
   return IsSpaceCodePoint(ref.cp[0]) &&
          (ref.cp[1] == 0 || IsSpaceCodePoint(ref.cp[1]));
-}
-
-CharRef ParseNumericRef(const char* p, const char* end) noexcept {
-  const bool hex = p != end && (*p == 'x' || *p == 'X');
-  p += hex;
-  const char* const digits = p;
-  const uint32_t radix = hex ? 16 : 10;
-  uint32_t cp = 0;
-  for (; p != end; ++p) {
-    uint32_t digit;
-    if (*p >= '0' && *p <= '9') {
-      digit = static_cast<uint32_t>(*p - '0');
-    } else if (hex && absl::ascii_isxdigit(static_cast<unsigned char>(*p))) {
-      digit = static_cast<uint32_t>((*p | 0x20) - 'a' + 10);
-    } else {
-      break;
-    }
-    if (cp <= kMaxCodePoint) {
-      cp = cp * radix + digit;
-    }
-  }
-  if (p == digits) {
-    return {};
-  }
-  if (cp == 0 || cp > kMaxCodePoint || (cp >= 0xD800 && cp <= 0xDFFF)) {
-    cp = kReplacementChar;
-  } else if (cp >= 0x80 && cp <= 0x9F) {
-    cp = kWindows1252[cp - 0x80];
-  }
-  return {p != end && *p == ';' ? p + 1 : p, {cp, 0}};
-}
-
-CharRef ParseNamedRef(const char* p, const char* end) noexcept {
-  const char* const name = p;
-  while (p != end && static_cast<size_t>(p - name) < kMaxRefName &&
-         IsAlnum(*p)) {
-    ++p;
-  }
-  auto size = static_cast<size_t>(p - name);
-  if (p != end && *p == ';') {
-    if (const auto* entity = inet_html_entity_lookup(name, size + 1)) {
-      return {p + 1, {entity->codepoints[0], entity->codepoints[1]}};
-    }
-  }
-  for (; size >= kMinLegacyRefName; --size) {
-    if (const auto* entity = inet_html_entity_lookup(name, size)) {
-      return {name + size, {entity->codepoints[0], entity->codepoints[1]}};
-    }
-  }
-  return {};
-}
-
-IRS_FORCE_INLINE CharRef ParseCharRef(const char* amp,
-                                      const char* end) noexcept {
-  const char* p = amp + 1;
-  if (p != end && *p == '#') {
-    return ParseNumericRef(p + 1, end);
-  }
-  return ParseNamedRef(p, end);
 }
 
 template<TokenLayout Layout>
@@ -336,7 +261,7 @@ class TextRuns {
       if (amp == last) {
         break;
       }
-      const auto ref = ParseCharRef(amp, last);
+      const auto ref = ParseHtmlCharRef(amp, last);
       if (!ref.end) {
         p = amp + 1;
         continue;
@@ -416,7 +341,7 @@ class TextRuns {
         ++p;
         continue;
       }
-      const auto ref = ParseCharRef(p, last);
+      const auto ref = ParseHtmlCharRef(p, last);
       if (!ref.end) {
         ++p;
         continue;

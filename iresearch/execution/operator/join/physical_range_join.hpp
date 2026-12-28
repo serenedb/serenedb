@@ -69,7 +69,7 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
   class GlobalSortedTable {
    public:
     GlobalSortedTable(ClientContext& client,
-                      const std::vector<BoundOrderByNode>& orders,
+                      std::span<const BoundOrderByNode> orders,
                       const std::vector<LogicalType>& payload_types,
                       const PhysicalComparisonJoin& op, idx_t expected_rows);
 

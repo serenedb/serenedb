@@ -212,7 +212,7 @@ class FilterVerdicts {
   bool Lazy() const noexcept { return _lazy; }
   idx_t Matches() const noexcept { return _matches; }
 
-  void Accept(const EntryRanges& ranges, uint32_t entries) {
+  void Accept(std::span<const EntryRange> ranges, uint32_t entries) {
     _lazy = false;
     _ranged = ranges.size() <= 1;
     if (_ranged) {
@@ -680,7 +680,7 @@ struct DictionaryScan final : SegmentScanState {
       return false;
     }
     Published<duckdb::Value>::Reader constant;
-    constant.Refresh(data->Constant());
+    constant.TryRefresh(data->Constant());
     if (!constant) {
       out = Normalize({{0, entries.header.entry_count}});
     } else if (constant->type().id() != duckdb::LogicalTypeId::VARCHAR) {

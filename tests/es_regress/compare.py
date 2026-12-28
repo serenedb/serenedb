@@ -281,6 +281,10 @@ def settings(value):
     return {**value, "index": {k: v for k, v in index.items() if k not in SETTINGS_VOLATILE}} if index else value
 
 
+def named(value):
+    return isinstance(value, str) and value != ""
+
+
 def fields(body, generated=None):
     output = {}
     for key, value in body.items():
@@ -318,7 +322,7 @@ def project(status, body, api, params, generated):
         return {"http": status, "body": body if isinstance(body, bool) else table(body, params)}
     if api in ("cluster.health", "indices.stats") and "error" not in body:
         return {"http": status, **{key: body[key] for key in ("status",) if key in body}}
-    if api == "index" and "id" not in params and "_id" in body:
+    if api == "index" and "id" not in params and named(body.get("_id")):
         generated.setdefault(body["_id"], len(generated))
     if any(entry.get("status", 0) >= 500 for entry in body.get("responses", [])):
         raise RuntimeError(f"{api} item failed: {body}")
@@ -332,7 +336,7 @@ def project(status, body, api, params, generated):
                 raise RuntimeError(f"{action} item failed: {value}")
             item = fields(value)
             meta = next(actions, {})
-            if "_id" not in meta and isinstance(item.get("_id"), str) and item["_id"]:
+            if "_id" not in meta and named(item.get("_id")):
                 item["_id"] = {"generated": generated.setdefault(item["_id"], len(generated))}
             row["items"].append({action: item})
     return row
@@ -347,6 +351,9 @@ def metadata(body, prefix=""):
     for key in NUMERIC_META:
         if key in body:
             yield prefix + key, type(body[key]) is int and body[key] >= 0
+    for key in VOLATILE:
+        if key in body:
+            yield prefix + key, named(body[key])
     for key in SCORES:
         if key in body:
             yield prefix + key, body[key] and float(f"{body[key]:.4g}")

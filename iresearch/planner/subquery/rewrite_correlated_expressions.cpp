@@ -37,32 +37,14 @@ void RewriteCorrelatedExpressions::Rewrite(
   rewriter.VisitOperator(op);
 }
 
-void RewriteCorrelatedExpressions::RewriteJoinOperands(
-  LogicalComparisonJoin& join,
-  column_binding_map_t<ColumnBinding> left_binding_map,
-  column_binding_map_t<ColumnBinding> right_binding_map,
-  column_binding_map_t<ColumnBinding>& correlated_aliases) {
-  RewriteCorrelatedExpressions left_rewriter(std::move(left_binding_map),
-                                             correlated_aliases);
-  RewriteCorrelatedExpressions right_rewriter(std::move(right_binding_map),
-                                              correlated_aliases);
-  for (auto& condition : join.conditions) {
-    if (condition.IsComparison()) {
-      left_rewriter.VisitExpression(&condition.LeftReference());
-      right_rewriter.VisitExpression(&condition.RightReference());
-    }
-  }
-}
-
 void RewriteCorrelatedExpressions::RegisterCorrelatedBinding(
   const ColumnBinding& source_binding, const ColumnBinding& target_binding) {
-  auto source_entry = correlated_aliases.find(source_binding);
-  D_ASSERT(source_entry != correlated_aliases.end());
-  auto result =
-    correlated_aliases.emplace(target_binding, source_entry->second);
-  if (!result.second) {
-    D_ASSERT(result.first->second == source_entry->second);
-  }
+  const auto source = correlated_aliases.find(source_binding);
+  D_ASSERT(source != correlated_aliases.end());
+  const ColumnBinding base = source->second;
+  [[maybe_unused]] const auto target =
+    correlated_aliases.try_emplace(target_binding, base).first;
+  D_ASSERT(target->second == base);
 }
 
 void RewriteCorrelatedExpressions::VisitOperator(LogicalOperator& op) {

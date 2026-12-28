@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <absl/base/thread_annotations.h>
-#include <absl/synchronization/mutex.h>
-
-#include <optional>
+#include <atomic>
+#include <cstddef>
+#include <memory>
+#include <tuple>
 #include <utility>
 
 namespace irs {
@@ -31,30 +31,69 @@ namespace irs {
 template<typename Run>
 class PairwiseMerge {
  public:
+  PairwiseMerge() = default;
+  PairwiseMerge(const PairwiseMerge&) = delete;
+  PairwiseMerge& operator=(const PairwiseMerge&) = delete;
+  ~PairwiseMerge() { TakeWaiting(); }
+
   template<typename Merge>
   void Add(Run run, const Merge& merge) {
-    while (auto other = LeaveOrTake(run)) {
-      merge(run, *other);
+    auto own = std::make_unique<Run>(std::move(run));
+    while (!TryLeave(own)) {
+      if (const auto other = TakeWaiting()) {
+        merge(*own, *other);
+      }
     }
   }
 
   Run Take() {
-    const absl::MutexLock lock{&_mutex};
-    return std::exchange(_waiting, std::nullopt).value_or(Run{});
+    const auto last = TakeWaiting();
+    return last ? std::move(*last) : Run{};
   }
 
  private:
-  std::optional<Run> LeaveOrTake(Run& run) {
-    const absl::MutexLock lock{&_mutex};
-    if (!_waiting) {
-      _waiting = std::move(run);
-      return std::nullopt;
+  bool TryLeave(std::unique_ptr<Run>& run) {
+    Run* nobody = nullptr;
+    if (!_waiting.compare_exchange_strong(nobody, run.get(),
+                                          std::memory_order_release,
+                                          std::memory_order_relaxed)) {
+      return false;
     }
-    return std::exchange(_waiting, std::nullopt);
+    std::ignore = run.release();
+    return true;
   }
 
-  absl::Mutex _mutex;
-  std::optional<Run> _waiting ABSL_GUARDED_BY(_mutex);
+  std::unique_ptr<Run> TakeWaiting() {
+    return std::unique_ptr<Run>{
+      _waiting.exchange(nullptr, std::memory_order_acquire)};
+  }
+
+  std::atomic<Run*> _waiting{nullptr};
+};
+
+template<typename T>
+class OrderedMerge {
+ public:
+  void Add(std::unique_ptr<T> value) {
+    const auto number = _parts.fetch_add(1, std::memory_order_relaxed);
+    _merge.Add({std::move(value), number}, [](Part& own, Part& waiting) {
+      if (waiting.number < own.number) {
+        std::swap(own, waiting);
+      }
+      own.value->Combine(*waiting.value);
+    });
+  }
+
+  std::unique_ptr<T> Take() { return _merge.Take().value; }
+
+ private:
+  struct Part {
+    std::unique_ptr<T> value;
+    size_t number = 0;
+  };
+
+  std::atomic<size_t> _parts{0};
+  PairwiseMerge<Part> _merge;
 };
 
 }  // namespace irs

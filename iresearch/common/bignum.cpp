@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <string>
 
 #include "iresearch/common/printer.hpp"
@@ -72,12 +73,6 @@ AbsoluteNumberComparison BignumIntermediate::IsAbsoluteBigger(
   return EQUAL;
 }
 
-bool BignumIntermediate::IsMSBSet() const {
-  if (is_negative) {
-    return (data[0] & 0x80) == 0;
-  }
-  return (data[0] & 0x80) != 0;
-}
 void BignumIntermediate::Initialize(ArenaAllocator& allocator) {
   is_negative = false;
   size = 1;
@@ -140,8 +135,6 @@ idx_t BignumIntermediate::Trim(data_ptr_t data, uint32_t& size,
   return actual_start;
 }
 
-void BignumIntermediate::Trim() { Trim(data, size, is_negative); }
-
 bool BignumIntermediate::OverOrUnderflow(data_ptr_t data, idx_t size,
                                          bool is_negative) {
   if (size <= Bignum::MAX_DATA_SIZE) {
@@ -164,16 +157,23 @@ bool BignumIntermediate::OverOrUnderflow() const {
   return OverOrUnderflow(data, size, is_negative);
 }
 
-bignum_t BignumIntermediate::ToBignum(ArenaAllocator& allocator) {
-  // This must be trimmed before transforming
-  Trim();
+bignum_t BignumIntermediate::ToBignum(ArenaAllocator& allocator) const {
+  // Trimmed in the result only: an aggregate state can be read again and
+  // updated
+  auto trimmed_start = GetStartDataPos();
+  uint32_t trimmed_size = size - trimmed_start;
+  if (trimmed_size == 0) {
+    // Always keep at least one byte
+    trimmed_start = 0;
+    trimmed_size = 1;
+  }
   bignum_t result;
-  uint32_t bignum_size = Bignum::BIGNUM_HEADER_SIZE + size;
+  uint32_t bignum_size = Bignum::BIGNUM_HEADER_SIZE + trimmed_size;
   auto ptr = reinterpret_cast<char*>(allocator.Allocate(bignum_size));
   // Set Header
-  Bignum::SetHeader(ptr, size, is_negative);
+  Bignum::SetHeader(ptr, trimmed_size, is_negative);
   // Copy data
-  memcpy(ptr + Bignum::BIGNUM_HEADER_SIZE, data, size);
+  memcpy(ptr + Bignum::BIGNUM_HEADER_SIZE, data + trimmed_start, trimmed_size);
   result.data = string_t(ptr, bignum_size);
   return result;
 }
@@ -276,19 +276,24 @@ std::string ProduceOverUnderFlowError(bool is_result_negative,
                       data_size - actual_start, " bytes.");
 }
 
+static uint32_t SumSize(const BignumIntermediate& lhs,
+                        const BignumIntermediate& rhs) {
+  const auto lhs_start = lhs.GetStartDataPos();
+  const auto rhs_start = rhs.GetStartDataPos();
+  const auto size = std::max(lhs.size - lhs_start, rhs.size - rhs_start);
+  const auto can_carry = [size](const BignumIntermediate& number,
+                                const uint32_t start) {
+    return start < number.size && number.size - start == size &&
+           (number.GetAbsoluteByte(start) & 0x80) != 0;
+  };
+  return size + (lhs.is_negative == rhs.is_negative &&
+                 (can_carry(lhs, lhs_start) || can_carry(rhs, rhs_start)));
+}
+
 string_t BignumIntermediate::Add(StringHeap& heap,
                                  const BignumIntermediate& lhs,
                                  const BignumIntermediate& rhs) {
-  const bool same_sign = lhs.is_negative == rhs.is_negative;
-  const uint32_t actual_size = lhs.size - lhs.GetStartDataPos();
-  const uint32_t actual_rhs_size = rhs.size - rhs.GetStartDataPos();
-  uint32_t result_size = actual_size;
-  if (actual_size < actual_rhs_size ||
-      (same_sign &&
-       (lhs.IsMSBSet() || (rhs.IsMSBSet() && lhs.size == rhs.size)))) {
-    result_size =
-      actual_size < actual_rhs_size ? actual_rhs_size + 1 : actual_size + 1;
-  }
+  auto result_size = SumSize(lhs, rhs);
   bool is_target_absolute_bigger = true;
   if (result_size == 0) {
     result_size++;
@@ -337,15 +342,8 @@ string_t BignumIntermediate::Add(StringHeap& heap,
 }
 void BignumIntermediate::AddInPlace(ArenaAllocator& allocator,
                                     const BignumIntermediate& rhs) {
-  const bool same_sign = is_negative == rhs.is_negative;
-  idx_t actual_size = size - GetStartDataPos();
-  idx_t actual_rhs_size = rhs.size - rhs.GetStartDataPos();
-  if (actual_size < actual_rhs_size ||
-      (same_sign && (IsMSBSet() || (rhs.IsMSBSet() && size == rhs.size)))) {
-    // We must reallocate
-    idx_t min_size =
-      actual_size < actual_rhs_size ? actual_rhs_size + 1 : size + 1;
-    Reallocate(allocator, min_size);
+  if (const auto sum_size = SumSize(*this, rhs); sum_size > size) {
+    Reallocate(allocator, sum_size);
   }
   bool is_target_absolute_bigger = true;
   if (rhs.is_negative != is_negative) {

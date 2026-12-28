@@ -1,0 +1,101 @@
+control substitution on
+
+
+query
+SELECT minhash(['a','b'], 2147483647) = minhash(['a','b'], 1000) AS same;
+----
+same
+t
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY hov_sparse AS generate_sparse_ngrams(max_ngram_length := 2147483647);
+
+
+query
+SELECT ts_lexize('hov_sparse', 'abc') AS short, cardinality(ts_lexize('hov_sparse', repeat('ab cd ', 5000))) = cardinality(generate_sparse_ngrams(repeat('ab cd ', 5000), max_ngram_length := 30000)) AS long;
+----
+short	long
+{abc}	t
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY hov_sparse;
+
+
+query
+SELECT cardinality(classify_text('banana bread', model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin', top_k := 2147483647)) =
+       cardinality(classify_text('banana bread', model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin', top_k := 1000000)) AS labels,
+       cardinality(find_nearest_words('salt', model_location := '${TEST_RESOURCES}/iresearch/model_skipgram_tiny.bin', top_k := 2147483647)) =
+       cardinality(find_nearest_words('salt', model_location := '${TEST_RESOURCES}/iresearch/model_skipgram_tiny.bin', top_k := 1000000)) AS words;
+----
+labels	words
+t	t
+
+
+query
+SELECT ST_NPoints(ST_Buffer('POINT(0 0)'::geometry, 1, 2147483647)) AS points, abs(ST_Area(ST_Buffer('POINT(0 0)'::geometry, 1, 2147483647)) - pi()) < 1e-8 AS round;
+----
+points	round
+65537	t
+
+
+query
+SELECT generate_ngrams('abcd', min_gram := -1) = generate_ngrams('abcd', min_gram := 0) AS ngrams,
+       expand_path('/a/b/c', skip := -1, reverse := true) AS reversed, expand_path('/a/b/c', skip := -1) AS path;
+----
+ngrams	reversed	path
+t	{/a/b/c,a/b/c,b/c,c}	{/a,/a/b,/a/b/c}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY hov_words AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE hov (id INT PRIMARY KEY, body TEXT, emb FLOAT[2]);
+
+
+statement ok
+INSERT INTO hov SELECT i, 'ax bx' || repeat(' cx', i % 7), ARRAY[i, i % 5]::FLOAT[2] FROM generate_series(1, 300) t(i);
+
+
+statement error hnsw option 'm' must be an integer, got 'NULL'
+CREATE INDEX hov_idx ON hov USING inverted (id, emb hnsw (metric='l2', m=NULL));
+
+
+statement error ivf option 'compression' must be a boolean, got 'NULL'
+CREATE INDEX hov_idx ON hov USING inverted (id, emb ivf (metric='l2', compression=NULL));
+
+
+statement ok
+CREATE INDEX hov_idx ON hov USING inverted (id, body hov_words, emb hnsw (metric='l2', m=2147483647, ef_construction=2147483647));
+
+
+query
+SELECT id FROM hov_idx ORDER BY emb <-> ARRAY[42, 2]::FLOAT[2], id LIMIT 3;
+----
+id
+42
+41
+43
+
+
+foreach boosted ('ax'::tsquery^1e39) ('ax'::tsquery^'infinity'::float8) (('ax'::tsquery^1e30)^1e30) 'ax'::tsquery::boost(1e39) 'ax'::tsquery::boost(1e30)::boost(1e30)
+
+query
+SELECT count(*) AS rows, bool_and(score > 0 AND score <> 'nan') AS ranked
+FROM (SELECT bm25(hov_idx.tableoid) AS score FROM hov_idx WHERE body @@ ${boosted} ORDER BY score DESC LIMIT 5) q;
+----
+rows	ranked
+5	t
+
+endloop
+
+
+statement ok
+DROP TABLE hov;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY hov_words;

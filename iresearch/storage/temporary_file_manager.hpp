@@ -22,8 +22,8 @@
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_compression.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -222,9 +222,9 @@ class TemporaryFileMap {
  private:
   template<typename T>
   using temporary_buffer_size_map_t =
-    irs::containers::NodeHashMap<TemporaryBufferSize, T>;
+    irs::containers::FlatHashMap<TemporaryBufferSize, T>;
   using temporary_file_map_t =
-    irs::containers::NodeHashMap<idx_t, std::unique_ptr<TemporaryFileHandle>>;
+    irs::containers::FlatHashMap<idx_t, std::unique_ptr<TemporaryFileHandle>>;
 
  public:
   explicit TemporaryFileMap(TemporaryFileManager& manager);
@@ -343,9 +343,9 @@ class TemporaryFileManager {
   irs::containers::FlatHashSet<const TemporaryRunFile*> run_files;
   std::atomic<idx_t> next_run_file{0};
   //! Map of block_id -> temporary file position
-  irs::containers::NodeHashMap<block_id_t, TemporaryFileIndex> used_blocks;
+  irs::containers::FlatHashMap<block_id_t, TemporaryFileIndex> used_blocks;
   //! Map of TemporaryBufferSize -> manager of in-use temporary file indexes
-  irs::containers::NodeHashMap<TemporaryBufferSize, BlockIndexManager>
+  irs::containers::FlatHashMap<TemporaryBufferSize, BlockIndexManager>
     index_managers;
   //! The size in bytes of the temporary files that are currently alive
   std::atomic<idx_t>& size_on_disk;

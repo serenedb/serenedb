@@ -140,8 +140,8 @@ The index takes these options:
 | Parameter | Description |
 |---|---|
 | `metric` | Distance metric: `l2`, `cosine`, `ip` or `l1`. Required |
-| `m` | Neighbours kept per node per layer, `2m` on the bottom layer, at least `2`. Default `32`. Higher = better recall and a larger index |
-| `ef_construction` | Beam width while building. Default `200`, must be `>= m`. Higher = a better graph and a slower build. While `sdb_hnsw_ef_search` is at its default `-1`, a query uses the same beam width, so a higher value also makes queries slower and more accurate |
+| `m` | Neighbours kept per node per layer, `2m` on the bottom layer, at least `2`. Default `32`, and a value above `512` works as `512`. Higher = better recall and a larger index |
+| `ef_construction` | Beam width while building. Default `200`, must be `>= m`, and a value above `3200` works as `3200`. Higher = a better graph and a slower build. While `sdb_hnsw_ef_search` is at its default `-1`, a query uses the same beam width, so a higher value also makes queries slower and more accurate |
 | `quant` | `none`, `sq8` (the default), `sq4`, `usq8`, `usq4`, `fp16`, `bf16`, `pq`, `rabitq`, `tq`, `bq` or `osq` -- see [Quantization](#quantization). `metric = 'l1'` accepts `none` only |
 | `pq_m` | Number of subquantizers for `quant = 'pq'`, each coded in one byte. Must evenly divide the vector dimension `N`. Defaults to a value close to a 4-dimensional subvector, 2 bits per dimension |
 | `nb_bits` | Bits per dimension for `quant = 'tq'`, `1` to `5` or `1.5`, default `3`; for `quant = 'bq'`, `1`, `1.5` or `2`, default `1`; for `quant = 'osq'`, `1`, `2`, `4`, `7` or `8`, default `1`; extra magnitude bits for `quant = 'rabitq'`, `1` to `9`, default `1` |

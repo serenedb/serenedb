@@ -1,0 +1,92 @@
+# Grouping sets of a correlated subquery are computed for every outer row, and an empty set gives a row even over no input.
+
+statement ok
+CREATE TABLE cgs_o(k INT);
+
+
+statement ok
+INSERT INTO cgs_o VALUES (1), (7), (NULL);
+
+
+statement ok
+CREATE TABLE cgs_i(k INT, g INT, v INT);
+
+
+statement ok
+INSERT INTO cgs_i VALUES (1, 10, 3), (1, 20, 4), (1, 20, 5), (2, 10, 6);
+
+
+query
+SELECT o.k, a.c FROM cgs_o o, LATERAL (SELECT count(*) AS c FROM cgs_i i WHERE i.k = o.k GROUP BY GROUPING SETS ((), ())) a ORDER BY o.k, a.c;
+----
+k	c
+1	3
+1	3
+7	0
+7	0
+NULL	0
+NULL	0
+
+
+query
+SELECT o.k, a.g, a.c, a.s FROM cgs_o o, LATERAL (SELECT g, count(*) AS c, sum(v) AS s FROM cgs_i i WHERE i.k = o.k GROUP BY CUBE (g)) a ORDER BY o.k, a.g, a.c;
+----
+k	g	c	s
+1	10	1	3
+1	20	2	9
+1	NULL	3	12
+7	NULL	0	NULL
+NULL	NULL	0	NULL
+
+
+query
+SELECT o.k, a.g, a.v, a.c, a.gm FROM cgs_o o, LATERAL (SELECT g, v, count(*) AS c, GROUPING(g, v) AS gm FROM cgs_i i WHERE i.k = o.k GROUP BY ROLLUP (g, v)) a ORDER BY o.k, a.g, a.v, a.c;
+----
+k	g	v	c	gm
+1	10	3	1	0
+1	10	NULL	1	1
+1	20	4	1	0
+1	20	5	1	0
+1	20	NULL	2	1
+1	NULL	NULL	3	3
+7	NULL	NULL	0	3
+NULL	NULL	NULL	0	3
+
+
+query
+SELECT o.k, a.c, a.m FROM cgs_o o, LATERAL (SELECT count(*) AS c, max(v) AS m, count(v) AS d FROM cgs_i i WHERE i.k = o.k GROUP BY GROUPING SETS ((g), (), ()) HAVING count(*) <> 1) a ORDER BY o.k, a.c;
+----
+k	c	m
+1	2	5
+1	3	5
+1	3	5
+7	0	NULL
+7	0	NULL
+NULL	0	NULL
+NULL	0	NULL
+
+
+query
+SELECT o.k, (SELECT sum(c) FROM (SELECT count(*) AS c FROM cgs_i i WHERE i.k = o.k GROUP BY ROLLUP (g)) q) AS n FROM cgs_o o ORDER BY o.k;
+----
+k	n
+1	6
+7	0
+NULL	0
+
+
+query
+SELECT o.k, EXISTS (SELECT count(*) FROM cgs_i i WHERE i.k = o.k GROUP BY GROUPING SETS ((g), ())) AS any_row, EXISTS (SELECT count(*) FROM cgs_i i WHERE i.k = o.k GROUP BY GROUPING SETS ((g), (v))) AS keyed_row FROM cgs_o o ORDER BY o.k;
+----
+k	any_row	keyed_row
+1	t	t
+7	t	f
+NULL	t	f
+
+
+statement ok
+DROP TABLE cgs_o;
+
+
+statement ok
+DROP TABLE cgs_i;

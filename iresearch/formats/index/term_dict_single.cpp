@@ -27,6 +27,7 @@
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -110,11 +111,11 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
 }  // namespace
 
 SingleTermReader::SingleTermReader(SegmentReader& owner, FieldHead&& head)
-  : _owner{&owner},
+  : _has_score_bounds{head.text.has_score_bounds},
+    _owner{&owner},
     _meta{head.id, head.features},
     _term{std::move(head.min)},
-    _total_term_freq{head.text.total_freq},
-    _has_score_bounds{head.text.has_score_bounds} {
+    _total_term_freq{head.text.total_freq} {
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
   key_width = head.width;
@@ -159,10 +160,10 @@ SeekTermIterator::ptr SingleTermReader::iterator(
 
 void SingleTermReader::LookupBatch(size_t count, TermAt term,
                                    FoundTerm found) const {
-  for (size_t i = 0; i != count; ++i) {
-    if (term(i) == min()) {
-      found(i, _single.meta, [&] { return _single.pos; });
-    }
+  for (auto i =
+         PartitionIndex(0, count, [&](size_t j) { return term(j) < min(); });
+       i != count && term(i) == min(); ++i) {
+    found(i, _single.meta, [&] { return _single.pos; });
   }
 }
 

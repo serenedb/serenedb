@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <set>
+#include <span>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/error_data.hpp"
@@ -21,7 +22,7 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -117,10 +118,10 @@ class IcebergEqualityDeleteFastFilter {
 class IcebergEqualityDeleteFastFilterCache {
  public:
   IcebergEqualityDeleteFastFilter::BuildResult GetOrCreate(
-    const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>&
+    std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
-    const irs::containers::NodeHashMap<int32_t, idx_t>& field_indexes,
-    const std::vector<LogicalType>& target_types,
+    const irs::containers::FlatHashMap<int32_t, idx_t>& field_indexes,
+    std::span<const LogicalType> target_types,
     const std::set<int32_t>& local_field_ids, ClientContext& context,
     Allocator& allocator);
 
@@ -136,7 +137,7 @@ class IcebergEqualityDeleteFastFilterCache {
   };
 
   absl::Mutex lock;
-  irs::containers::NodeHashMap<EqualityDeleteFastFilterKey,
+  irs::containers::FlatHashMap<EqualityDeleteFastFilterKey,
                                std::shared_ptr<LayoutLoadState>>
     layouts ABSL_GUARDED_BY(lock);
 };

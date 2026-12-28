@@ -11,7 +11,7 @@
 
 #include "iresearch/optimizer/rule/regex_optimizations.hpp"
 
-#include <absl/strings/str_cat.h>
+#include <span>
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -30,7 +30,6 @@ namespace duckdb {
 
 struct LikeString {
   bool exists = true;
-  bool escaped = false;
   std::string like_string = "";
 };
 
@@ -95,58 +94,54 @@ static LikeString GetLikeStringEscaped(re2::Regexp* regexp,
 }
 
 static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
-  LikeString ret = LikeString();
-  auto num_subs = pattern.Regexp()->nsub();
-  auto subs = pattern.Regexp()->sub();
-  auto cur_sub_index = 0;
-  while (cur_sub_index < num_subs) {
-    switch (subs[cur_sub_index]->op()) {
+  std::span subs(pattern.Regexp()->sub(), pattern.Regexp()->nsub());
+  while (!subs.empty() && subs.front()->op() == re2::kRegexpEmptyMatch) {
+    subs = subs.subspan(1);
+  }
+  while (!subs.empty() && subs.back()->op() == re2::kRegexpEmptyMatch) {
+    subs = subs.first(subs.size() - 1);
+  }
+  const bool from_begin =
+    !subs.empty() && subs.front()->op() == re2::kRegexpBeginText;
+  const bool to_end = !subs.empty() && subs.back()->op() == re2::kRegexpEndText;
+  LikeString ret;
+  bool ends_in_wildcard = false;
+  const auto add_wildcard = [&] {
+    if (!ends_in_wildcard) {
+      ret.like_string += '%';
+      ends_in_wildcard = true;
+    }
+  };
+  if (!from_begin) {
+    add_wildcard();
+  }
+  for (size_t i = from_begin; i < subs.size() - to_end; i++) {
+    switch (subs[i]->op()) {
       case re2::kRegexpAnyChar:
-        absl::StrAppend(&ret.like_string, cur_sub_index == 0 ? "%" : "", "_",
-                        cur_sub_index + 1 == num_subs ? "%" : "");
+        ret.like_string += '_';
+        ends_in_wildcard = false;
         break;
       case re2::kRegexpStar:
         // .* is a Star operator is a anyChar operator as a child.
-        // any other child operator would represent a pattern LIKE cannot match.
-        if (subs[cur_sub_index]->nsub() == 1 &&
-            subs[cur_sub_index]->sub()[0]->op() == re2::kRegexpAnyChar) {
-          ret.like_string += "%";
-          break;
+        // any other child operator would represent a pattern LIKE cannot match,
+        // except after a wildcard or at the end, where it can match nothing.
+        if (subs[i]->sub()[0]->op() == re2::kRegexpAnyChar) {
+          add_wildcard();
+        } else if (!ends_in_wildcard && i + 1 != subs.size()) {
+          ret.exists = false;
+          return ret;
         }
-        ret.exists = false;
-        return ret;
+        break;
       case re2::kRegexpLiteralString:
       case re2::kRegexpLiteral: {
-        // if this is the only matching op, we should have directly called
-        // GetEscapedLikeString
-        D_ASSERT(!(cur_sub_index == 0 && cur_sub_index + 1 == num_subs));
-        // if the kRegexpLiteral or kRegexpLiteralString is the only op to match
-        // the string can directly be converted into a contains
-        LikeString escaped_like_string =
-          GetLikeStringEscaped(subs[cur_sub_index], false);
-        if (!escaped_like_string.exists) {
-          return escaped_like_string;
+        const auto literal = GetLikeStringEscaped(subs[i], false);
+        if (!literal.exists) {
+          return literal;
         }
-        absl::StrAppend(&ret.like_string, cur_sub_index == 0 ? "%" : "",
-                        escaped_like_string.like_string,
-                        cur_sub_index + 1 == num_subs ? "%" : "");
-        ret.escaped = escaped_like_string.escaped;
+        ret.like_string += literal.like_string;
+        ends_in_wildcard = false;
         break;
       }
-      case re2::kRegexpBeginText:
-        // anchors are represented by the absence of a leading / trailing '%',
-        // so they must be at the edges
-        if (cur_sub_index != 0) {
-          ret.exists = false;
-          return ret;
-        }
-        break;
-      case re2::kRegexpEndText:
-        if (cur_sub_index + 1 != num_subs) {
-          ret.exists = false;
-          return ret;
-        }
-        break;
       case re2::kRegexpEmptyMatch:
         break;
       default:
@@ -155,7 +150,9 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
         ret.exists = false;
         return ret;
     }
-    cur_sub_index += 1;
+  }
+  if (!to_end) {
+    add_wildcard();
   }
   return ret;
 }
@@ -288,17 +285,13 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
 
   const auto& replace_const =
     downCast<BoundConstantExpression>(bindings[3].get());
-  if (replace_const.GetValue().IsNull() ||
-      replace_const.GetValue().type().id() != LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
   const auto& replace_str = StringValue::Get(replace_const.GetValue());
   int32_t group_index;
   // Only a bare backreference can be represented by regexp_extract. Replacement
   // literals or composites such as `x\1`, `\1x`, and `\1\2` must stay on
   // regexp_replace.
   if (replace_str.size() != 2 || replace_str[0] != '\\' ||
-      replace_str[1] < '0' || replace_str[1] > '9') {
+      replace_str[1] < '1' || replace_str[1] > '9') {
     return nullptr;
   }
   group_index = replace_str[1] - '0';

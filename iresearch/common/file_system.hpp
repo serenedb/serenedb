@@ -31,7 +31,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/path.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #undef CreateDirectory
 #undef MoveFile
@@ -131,7 +131,7 @@ struct FileMetadata {
 
   // A key-value pair of the extended file metadata, which could store any
   // attributes.
-  irs::containers::NodeHashMap<std::string, Value> extended_file_info;
+  irs::containers::FlatHashMap<std::string, Value> extended_file_info;
 };
 
 //! What the writer of a file knows of it once it is closed: a reader told this
@@ -391,7 +391,7 @@ class FileSystem {
   //! it; readers that pinned its blocks keep them until they close. Either all
   //! of these files are copied or, when one fails, none. Any other file stays
   //! as it is
-  virtual void Compact(const std::vector<std::string>& paths);
+  virtual void Compact(std::span<const std::string> paths);
 
   //! Read exactly nr_bytes from the specified location in the file. Fails if
   //! nr_bytes could not be read. This is equivalent to calling
@@ -517,7 +517,7 @@ class FileSystem {
   //! Remove multiple files from disk - does not error if any file does not
   //! exist. A file that cannot be removed does not keep the others: its failure
   //! is thrown once all were tried
-  virtual void RemoveFiles(const std::vector<std::string>& filenames,
+  virtual void RemoveFiles(std::span<const std::string> filenames,
                            optional_ptr<FileOpener> opener = nullptr);
   //! Sync a file handle to disk
   virtual void FileSync(FileHandle& handle);
@@ -534,7 +534,7 @@ class FileSystem {
   //! Makes the bytes of the closed files at [paths] durable. A local file
   //! system starts writing all of them back before it waits for any, so their
   //! blocks are allocated in one journal transaction
-  virtual void SyncFiles(const std::vector<std::string>& paths,
+  virtual void SyncFiles(std::span<const std::string> paths,
                          optional_ptr<FileOpener> opener = nullptr);
   //! Abandon an incomplete write represented by this file handle.
   virtual void AbortFileWrite(FileHandle& handle);

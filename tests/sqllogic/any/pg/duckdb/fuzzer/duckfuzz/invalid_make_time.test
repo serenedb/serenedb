@@ -1,49 +1,79 @@
 # description: Invalid make time
 
-# serened words this error as DuckDB does
 statement error
 SELECT make_time(64, 64, 157);
 ----
-<REGEX>:.*(time field value out of range: 64:64:157|Time out of range: 64:64:157\.0).*
+db error: ERROR: time field value out of range: 64:64:157
 
 
-# serened words this error as DuckDB does
 statement error
 SELECT make_time(-1, 64, 157);
 ----
-<REGEX>:.*(time field value out of range: -1:64:157|Time out of range: -1:64:157\.0).*
+db error: ERROR: time field value out of range: -1:64:157
 
 
-# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, 64, 157);
 ----
-<REGEX>:.*(time field value out of range: 1:64:157|Time out of range: 1:64:157\.0).*
+db error: ERROR: time field value out of range: 1:64:157
 
 
-# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, -1, 157);
 ----
-<REGEX>:.*(time field value out of range: 1:-1:157|Time out of range: 1:-1:157\.0).*
+db error: ERROR: time field value out of range: 1:-1:157
 
 
-# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, 1, -1);
 ----
-<REGEX>:.*(time field value out of range: 1:01:-1|Time out of range: 1:1:-1\.0).*
+db error: ERROR: time field value out of range: 1:01:-1
 
 
-# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, 1, 157);
 ----
-<REGEX>:.*(time field value out of range: 1:01:157|Time out of range: 1:1:157\.0).*
+db error: ERROR: time field value out of range: 1:01:157
 
 
-# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, 1, 9999999);
 ----
-<REGEX>:.*(time field value out of range: 1:01:1e\+07|Time out of range: 1:1:9999999\.0).*
+db error: ERROR: time field value out of range: 1:01:1e+07
+
+
+statement error
+SELECT make_time(12, 30, 60.5);
+----
+db error: ERROR: time field value out of range: 12:30:60.5
+
+
+statement error
+SELECT make_time(23, 59, 60.5);
+----
+db error: ERROR: time field value out of range: 23:59:60.5
+
+
+statement error
+SELECT make_time(24, 0, 0.5);
+----
+db error: ERROR: time field value out of range: 24:00:0.5
+
+
+query
+SELECT make_time(12, 30, 60) AS next_minute, make_time(23, 59, 60) AS next_day, make_time(24, 0, 0) AS midnight, make_time(12, 30, 59.9999999) AS rounded;
+----
+next_minute	next_day	midnight	rounded
+12:31:00	24:00:00	24:00:00	12:31:00
+
+
+statement error
+SELECT make_timestamp(2024, 1, 1, 12, 30, 60.5);
+----
+db error: ERROR: time field value out of range: 12:30:60.5
+
+
+statement error
+SELECT make_timestamp(2024, 1, 1, 25, 0, 0);
+----
+db error: ERROR: time field value out of range: 25:00:00

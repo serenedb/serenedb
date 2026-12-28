@@ -1034,11 +1034,19 @@ def test_case_selection_takes_the_unit_or_its_cases():
     assert bench.selector(tpch, ["bench:tpch"])("Q02")
 
 
-def _locked(tmp_path, mode, name, seconds):
-    script = (f'python3 -c "import time; print(time.time())" > {tmp_path}/{name}.start; sleep {seconds}; '
-              f'python3 -c "import time; print(time.time())" > {tmp_path}/{name}.end')
-    return subprocess.Popen([str(ROOT / "scripts" / "ci" / "machine.sh"), mode, "bash", "-c", script],
-                            env={**os.environ, "SDB_MACHINE_LOCKS": str(tmp_path / "locks")})
+def _locked(tmp_path, mode, name):
+    script = (f"date +%s.%N > {tmp_path}/{name}.now && mv {tmp_path}/{name}.now {tmp_path}/{name}.start; "
+              f"while [ ! -e {tmp_path}/released ]; do sleep 0.02; done; date +%s.%N > {tmp_path}/{name}.end")
+    with open(tmp_path / f"{name}.log", "w") as log:
+        return subprocess.Popen([str(ROOT / "scripts" / "ci" / "machine.sh"), mode, "bash", "-c", script], stderr=log,
+                                env={**os.environ, "SDB_MACHINE_LOCKS": str(tmp_path / "locks")})
+
+
+def _until(condition):
+    deadline = time.monotonic() + 60
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
 
 
 def _stamp(tmp_path, name, edge):
@@ -1046,15 +1054,14 @@ def _stamp(tmp_path, name, edge):
 
 
 def test_a_benchmark_has_the_machine_to_itself_while_builds_and_tests_share_it(tmp_path):
-    first = _locked(tmp_path, "shared", "build", 1.0)
-    second = _locked(tmp_path, "shared", "test", 1.0)
-    time.sleep(0.3)
-    bench = _locked(tmp_path, "exclusive", "bench", 1.0)
-    time.sleep(0.3)
-    late = _locked(tmp_path, "shared", "late", 0.1)
-    for p in (first, second, bench, late):
-        assert p.wait(timeout=30) == 0
-    assert abs(_stamp(tmp_path, "build", "start") - _stamp(tmp_path, "test", "start")) < 0.5
+    jobs = [_locked(tmp_path, "shared", "build"), _locked(tmp_path, "shared", "test")]
+    _until(lambda: all((tmp_path / f"{name}.start").exists() for name in ("build", "test")))
+    jobs.append(_locked(tmp_path, "exclusive", "bench"))
+    _until(lambda: "waiting for the other CI jobs" in (tmp_path / "bench.log").read_text())
+    jobs.append(_locked(tmp_path, "shared", "late"))
+    (tmp_path / "released").touch()
+    for p in jobs:
+        assert p.wait(timeout=60) == 0
     assert _stamp(tmp_path, "bench", "start") >= max(_stamp(tmp_path, n, "end") for n in ("build", "test"))
     assert _stamp(tmp_path, "late", "start") >= _stamp(tmp_path, "bench", "end")
 

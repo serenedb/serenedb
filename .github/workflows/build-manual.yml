@@ -446,9 +446,27 @@ jobs:
               });
             }
 
+  land:
+    name: Tell the landing queue when the PR waits in it
+    needs: report
+    if: always() && inputs.PR_NUMBER != '' && inputs.LOCATION != 'bench-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Start the queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.PR_NUMBER }}
+        run: |
+          labels=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name')
+          ! grep -qx land <<<"$labels" || gh workflow run land-queue.yml --repo "$GITHUB_REPOSITORY"
+
   rerun-lost:
     name: Rerun the jobs that lost their AWS VM
-    needs: report
+    needs: [report, land]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,0 +1,35 @@
+name: auto | land
+
+on:
+  pull_request_target:
+    types: [labeled]
+  workflow_dispatch:
+
+jobs:
+  land:
+    name: Land the PRs with the label land
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'land'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    concurrency:
+      group: land-queue
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          filter: blob:none
+          submodules: false
+      - name: Test the waiting PRs together and merge them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/land_queue.py --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

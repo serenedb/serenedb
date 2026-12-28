@@ -1,0 +1,86 @@
+name: serenedb | chosen tests
+
+run-name: "serenedb | chosen tests [${{ join(fromJSON(inputs.CONFIGS), ', ') }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      CONFIGS:
+        description: 'The configs to build, as a JSON list like ["dev", "asan"]; perf-arm64 and dev-arm64 are only built'
+        type: string
+        required: true
+      TEST_ARGS:
+        description: "Arguments of scripts/ci/test.py, like --test 'recovery:recovery/jobs.test' (none: only build)"
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  checks: read
+  id-token: write
+
+env:
+  SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        config: ${{ fromJSON(inputs.CONFIGS) }}
+    uses: ./.github/workflows/config.yml
+    with:
+      CONFIG: ${{ matrix.config == 'perf-arm64' && 'perf' || matrix.config == 'dev-arm64' && 'dev' || matrix.config }}
+      LOCATION: ${{ endsWith(matrix.config, '-arm64') && 'linux-arm64' || 'linux-amd64' }}
+      TESTS: ${{ inputs.TEST_ARGS != '' && !endsWith(matrix.config, '-arm64') }}
+      TEST_ARGS: ${{ inputs.TEST_ARGS }}
+    secrets: inherit
+
+  report:
+    name: Report Status
+    needs: check
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (for the report scripts)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: scripts
+          sparse-checkout-cone-mode: true
+      - name: Fetch the results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: results-*
+          path: results
+      - name: Write the report
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/ci/report.py --results results --out report.md
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: |
+            report.md
+            report.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  rerun-lost:
+    name: Rerun the jobs that lost their AWS VM
+    needs: report
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Hand the run to rerun-lost.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run rerun-lost.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID" -f attempt="$GITHUB_RUN_ATTEMPT"

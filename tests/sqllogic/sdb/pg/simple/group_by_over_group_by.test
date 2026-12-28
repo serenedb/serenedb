@@ -21,6 +21,10 @@ i // 1000 % 20
 FROM range(80000) r(i);
 
 
+statement ok
+CREATE TABLE gog_sorted AS SELECT 'a text that is too long to stay in its row, ' || (i // 100) AS t, i % 100 AS n FROM range(100000) r(i);
+
+
 query
 EXPLAIN (FORMAT compact) SELECT t, count(DISTINCT n) AS c FROM gog GROUP BY t;
 ----
@@ -154,6 +158,15 @@ t	numbers
 a text that is too long to stay in its row, 0	20
 a text that is too long to stay in its row, 1	20
 a text that is too long to stay in its row, 10	20
+
+
+# Rows with the same text one after another are looked up once.
+
+query
+SELECT count(*) AS groups, sum(numbers) AS numbers, min(numbers) AS fewest FROM (SELECT t, count(DISTINCT n) AS numbers FROM gog_sorted GROUP BY t);
+----
+groups	numbers	fewest
+1000	100000	100
 
 endloop
 

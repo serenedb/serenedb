@@ -1203,15 +1203,33 @@ void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
-                                          const std::vector<idx_t>& filter) {
+                                          const std::vector<idx_t>& filter,
+                                          optional_ptr<Vector> group_hashes) {
   // check if we can use an optimized path that utilizes compressed vectors
   auto result = TryAddCompressedGroups(groups, payload, filter);
   if (result.IsValid()) {
     sink_count += groups.size();
     return result.GetIndex();
   }
-  state.runs.Hash(groups, state.hashes);
-  return AddChunk(groups, state.runs, state.hashes, payload, filter);
+  if (!group_hashes) {
+    state.runs.Hash(groups, state.hashes);
+    return AddChunk(groups, state.runs, state.hashes, payload, filter);
+  }
+#ifdef DEBUG
+  Vector computed_hashes(LogicalType::HASH, groups.size());
+  groups.Hash(computed_hashes);
+  for (idx_t i = 0; i < groups.size(); i++) {
+    D_ASSERT(FlatVector::GetData<hash_t>(computed_hashes)[i] ==
+             FlatVector::GetData<hash_t>(*group_hashes)[i]);
+  }
+#endif
+  state.runs.Reduce(groups);
+  if (state.runs.count != groups.size()) {
+    VectorOperations::Copy(*group_hashes, state.hashes, state.runs.starts,
+                           state.runs.count, 0, 0);
+    group_hashes = state.hashes;
+  }
+  return AddChunk(groups, state.runs, *group_hashes, payload, filter);
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, GroupRuns& runs,
@@ -1353,14 +1371,6 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups,
   D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
   for (idx_t i = 0; i < groups.ColumnCount(); i++) {
     D_ASSERT(groups.data[i].GetType() == layout_ptr->GetTypes()[i]);
-  }
-  Vector computed_hashes(LogicalType::HASH, groups.size());
-  groups.Hash(computed_hashes);
-  computed_hashes.Flatten();
-  group_hashes.Flatten();
-  for (idx_t i = 0; i < groups.size(); i++) {
-    D_ASSERT(FlatVector::GetData<hash_t>(computed_hashes)[i] ==
-             FlatVector::GetData<hash_t>(group_hashes)[i]);
   }
 #endif
 

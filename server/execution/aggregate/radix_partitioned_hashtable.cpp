@@ -2056,11 +2056,13 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
     if (!gstate.found_groups->IsOpen()) {
       return SinkResultType::FINISHED;
     }
-  } else if (limit_use == LimitUse::CUTS_GROUPS && gstate.first_groups) {
+  } else if (limit_use != LimitUse::CUTS_GROUPS) {
+    ht.AddChunk(groups, payload, filter, hashes);
+  } else if (gstate.first_groups) {
     if (!AddToFirstGroups(gstate, lstate, groups, payload, filter)) {
       return SinkResultType::NEED_MORE_INPUT;
     }
-  } else if (limit_use == LimitUse::CUTS_GROUPS && gstate.group_bound) {
+  } else if (gstate.group_bound) {
     if (!lstate.bounded_groups) {
       JoinBound(context.client, gstate, lstate);
     }
@@ -2071,10 +2073,8 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
     }
     lstate.bounded_groups->AddTo(ht, in_bound, filter);
     context.bound_keeper = lstate;
-  } else if (hashes) {
-    ht.AddChunk(groups, *hashes, payload, filter);
   } else {
-    ht.AddChunk(groups, payload, filter);
+    ht.AddChunk(groups, payload, filter, hashes);
   }
   FinishChunk(context.client, gstate, lstate, limit_use);
   return SinkResultType::NEED_MORE_INPUT;

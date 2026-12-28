@@ -287,7 +287,6 @@ bool ExecuteReduce(const idx_t loops, ReduceExecuteInfo& execute_info,
 
   // add the other columns
   // skip the initial value if there is one
-  std::vector<Vector> slices;
   const idx_t initial_offset = info.has_initial ? 1 : 0;
   if (execute_info.captures) {
     execute_info.captures->SetRows(execute_info.active_rows_sel,
@@ -296,17 +295,9 @@ bool ExecuteReduce(const idx_t loops, ReduceExecuteInfo& execute_info,
   for (idx_t i = 0;
        !execute_info.captures && i < info.columns.size() - initial_offset;
        i++) {
-    if (info.columns[initial_offset + i].GetVectorType() ==
-        VectorType::CONSTANT_VECTOR) {
-      // only reference constant vectors
-      input_chunk.data[accumulator_offset + 1 + i].Reference(
-        info.columns[initial_offset + i]);
-    } else {
-      // slice the other vectors
-      slices.emplace_back(info.columns[initial_offset + i],
-                          execute_info.active_rows_sel, reduced_row_idx);
-      input_chunk.data[accumulator_offset + 1 + i].Reference(slices.back());
-    }
+    input_chunk.data[accumulator_offset + 1 + i].Slice(
+      info.columns[initial_offset + i], execute_info.active_rows_sel,
+      reduced_row_idx);
   }
 
   result_chunk.Reset();

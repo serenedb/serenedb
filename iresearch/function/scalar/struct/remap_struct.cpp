@@ -82,15 +82,14 @@ void RemapChildVectors(
     // primitive type remap
     if (remap.default_index.IsValid()) {
       auto& defaults = StructVector::GetEntries(default_vector);
-      result_vectors[i].get().Reference(
-        defaults[remap.default_index.GetIndex()]);
+      result_vectors[i].get().Slice(defaults[remap.default_index.GetIndex()], 0,
+                                    count);
       if (result_vectors[i].get().GetVectorType() !=
           VectorType::CONSTANT_VECTOR) {
         throw InternalException(
           "Default value in remap struct must be a constant");
       }
       bool default_is_null = ConstantVector::IsNull(result_vectors[i]);
-      FlatVector::SetSize(result_vectors[i], count);
       result_vectors[i].get().Flatten();
       if (has_top_level_null && !default_is_null) {
         // if we have any top-level NULL values and the default value is not

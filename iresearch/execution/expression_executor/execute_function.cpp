@@ -72,6 +72,16 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
            VectorType::DICTIONARY_VECTOR;
 }
 
+static void SetRowCount(DataChunk& arguments, idx_t count) {
+  for (auto& argument : arguments.data) {
+    if (argument.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+        argument.size() != count) {
+      argument.Slice(*ConstantVector::ZeroSelectionVector(), count);
+    }
+  }
+  arguments.SetChildCardinality(count);
+}
+
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
   Vector& result) {
@@ -140,7 +150,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         Vector offset_input(DictionaryVector::Child(unary_input), offset,
                             offset + count);
         input_chunk.data[input_col_idx.GetIndex()].Reference(offset_input);
-        input_chunk.SetChildCardinality(count);
+        SetRowCount(input_chunk, count);
 
         // Execute, storing the result in an intermediate vector, and copying it
         // to the output dictionary
@@ -150,14 +160,12 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
                                0, offset);
       }
     } catch (std::exception& ex) {
-      args.SetChildCardinality(args.size());
       if (Exception::IsSystemError(ErrorData(ex).Type())) {
         throw;
       }
       failed_input_dictionary_id = input_dictionary_id;
       return false;
     }
-    args.SetChildCardinality(args.size());
 
     output_dictionary = std::move(new_dictionary);
     current_input_dictionary_id = input_dictionary_id;
@@ -324,12 +332,7 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
       }
     }
   }
-  if (all_constant) {
-    // if all arguments are constant temporarily set the child cardinality to 1
-    arguments.SetChildCardinality(1ULL);
-  } else {
-    arguments.SetChildCardinality(count);
-  }
+  SetRowCount(arguments, all_constant ? 1 : count);
   arguments.Verify();
 
   auto& execute_function_state = downCast<ExecuteFunctionState>(*state);
@@ -349,11 +352,6 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
     }
   }
   if (all_constant) {
-    // restore the input cardinality
-    for (auto& arg : arguments.data) {
-      arg.SetVectorType(VectorType::CONSTANT_VECTOR);
-    }
-    arguments.SetChildCardinality(count);
     // ensure the result type is constant
     result.FlattenAndSetConstant();
   }
@@ -398,13 +396,7 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression& expr,
       return SelectBooleanResult(result, sel, count, true_sel, false_sel);
     }
   }
-  if (all_constant) {
-    // if all arguments are constant we only need to run the function on one
-    // value
-    arguments.SetChildCardinality(1ULL);
-  } else {
-    arguments.SetChildCardinality(count);
-  }
+  SetRowCount(arguments, all_constant ? 1 : count);
   arguments.Verify();
   if (all_constant) {
     Vector result(LogicalType::BOOLEAN);
@@ -414,11 +406,6 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression& expr,
     } else {
       ExecuteConstantSelectFunction(expr, arguments, *state, result);
     }
-    // restore the input cardinality
-    for (auto& arg : arguments.data) {
-      arg.SetVectorType(VectorType::CONSTANT_VECTOR);
-    }
-    arguments.SetChildCardinality(count);
     return SelectBooleanResult(result, sel, count, true_sel, false_sel);
   }
   auto& execute_function_state = downCast<ExecuteFunctionState>(*state);

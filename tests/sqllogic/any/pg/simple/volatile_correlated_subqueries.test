@@ -94,12 +94,12 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=2) CTE Name: __duckdb_delim_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=3) CTE Name: __duckdb_delim_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
     STREAMING_WINDOW (est=3) Projections: limit_rownum
       COLUMN_DATA_SCAN (est=3)
-    HASH_JOIN (est=2) Join Type: INNER; Conditions: delim_index IS NOT DISTINCT FROM delim_index
+    HASH_JOIN (est=3) Join Type: INNER; Conditions: delim_index IS NOT DISTINCT FROM delim_index
       CTE_SCAN (est=3) CTE Index: 25
-      FILTER (est=2) Expression: (CAST(y AS BIGINT) < (nextval('vcs_on') + 100))
+      FILTER (est=1) Expression: (CAST(y AS BIGINT) < (nextval('vcs_on') + 100))
         PROJECTION (est=2) Projections: y, delim_index
           CROSS_PRODUCT
             GENERATE_SERIES (est=2) Function: GENERATE_SERIES

@@ -11,6 +11,8 @@
 
 #include "iresearch/optimizer/join_order/relation_manager.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
 #include "iresearch/common/stack_depth.hpp"
@@ -37,13 +39,13 @@ SingleJoinRelation::SingleJoinRelation(LogicalOperator& op,
 RelationManager::RelationManager(ClientContext& context) : context(context) {}
 
 static bool OperatorNeedsRelation(LogicalOperatorType op_type);
-static bool OperatorIsNonReorderable(LogicalOperatorType op_type);
+static bool OperatorIsNonReorderable(const LogicalOperator& op);
 
-static bool CanReuseAlignedStats(LogicalOperatorType op_type) {
-  if (OperatorNeedsRelation(op_type) || OperatorIsNonReorderable(op_type)) {
+static bool CanReuseAlignedStats(const LogicalOperator& op) {
+  if (OperatorNeedsRelation(op.type) || OperatorIsNonReorderable(op)) {
     return true;
   }
-  switch (op_type) {
+  switch (op.type) {
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_LIMIT:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
@@ -116,7 +118,7 @@ bool RelationManager::AddRelation(LogicalOperator& op,
 std::optional<RelationStats> RelationManager::AlignStatsWithRelationRoot(
   LogicalOperator& op, const RelationStats& stats) {
   auto projected = RelationStatisticsHelper::ProjectOutputStats(stats, op);
-  if (projected && (op.children.size() != 1 || CanReuseAlignedStats(op.type))) {
+  if (projected && (op.children.size() != 1 || CanReuseAlignedStats(op))) {
     return projected;
   }
   if (op.children.size() != 1) {
@@ -184,8 +186,13 @@ static bool OperatorNeedsRelation(LogicalOperatorType op_type) {
   }
 }
 
-static bool OperatorIsNonReorderable(LogicalOperatorType op_type) {
-  switch (op_type) {
+static bool OperatorIsNonReorderable(const LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_FILTER:
+      return absl::c_any_of(op.expressions,
+                            [](const std::unique_ptr<Expression>& expr) {
+                              return expr->IsVolatile() || expr->IsScalar();
+                            });
     case LogicalOperatorType::LOGICAL_UNION:
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:
@@ -296,7 +303,7 @@ static bool IsProjectedRecursiveCTERef(const LogicalOperator& op,
   }
   optional_ptr<const LogicalOperator> source = op;
   while (source->children.size() == 1) {
-    if (OperatorIsNonReorderable(source->type) ||
+    if (OperatorIsNonReorderable(*source) ||
         (OperatorNeedsRelation(source->type) &&
          source->type != LogicalOperatorType::LOGICAL_PROJECTION)) {
       return false;
@@ -323,8 +330,7 @@ static bool RecursiveCTERefCanReorder(optional_ptr<LogicalOperator> parent) {
 static bool HasNonReorderableChild(LogicalOperator& op, bool in_recursive_cte) {
   LogicalOperator* tmp = &op;
   while (tmp->children.size() == 1) {
-    if (OperatorNeedsRelation(tmp->type) ||
-        OperatorIsNonReorderable(tmp->type)) {
+    if (OperatorNeedsRelation(tmp->type) || OperatorIsNonReorderable(*tmp)) {
       return true;
     }
     tmp = tmp->children[0].get();
@@ -466,7 +472,7 @@ bool RelationManager::AddRelationWithChildren(
 
 static bool PassesThrough(const LogicalOperator& op) {
   return op.children.size() == 1 && !OperatorNeedsRelation(op.type) &&
-         !OperatorIsNonReorderable(op.type);
+         !OperatorIsNonReorderable(op);
 }
 
 bool RelationManager::ExtractJoinRelations(
@@ -506,7 +512,7 @@ bool RelationManager::ExtractRelations(
     op = op->children[0].get();
   }
   bool non_reorderable_operation = false;
-  if (OperatorIsNonReorderable(op->type)) {
+  if (OperatorIsNonReorderable(*op)) {
     // set operation, optimize separately in children
     non_reorderable_operation = true;
   }

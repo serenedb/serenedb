@@ -92,6 +92,9 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupJoin(
            op->type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
            op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
   auto& join = downCast<LogicalJoin>(*op);
+  if (join.HasOwnVolatileExpressions()) {
+    return FinishPullup(std::move(op));
+  }
 
   switch (join.join_type) {
     case JoinType::INNER:

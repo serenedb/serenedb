@@ -73,12 +73,15 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
            op->type == LogicalOperatorType::LOGICAL_INTERSECT);
   const bool compares_sides = op->type != LogicalOperatorType::LOGICAL_UNION;
   if (compares_sides) {
-    auto throwing_filters = ExtractFilters([](const Filter& f) {
-      return BoundCastExpression::CanThrowBesidesAnnotations(*f.filter);
+    const bool excepts = op->type == LogicalOperatorType::LOGICAL_EXCEPT;
+    auto held_filters = ExtractFilters([&](const Filter& f) {
+      return f.filter->IsVolatile()
+               ? excepts
+               : BoundCastExpression::CanThrowBesidesAnnotations(*f.filter);
     });
-    if (!throwing_filters.empty()) {
+    if (!held_filters.empty()) {
       return AddLogicalFilter(PushdownSetOperation(std::move(op)),
-                              std::move(throwing_filters));
+                              std::move(held_filters));
     }
   }
   auto& setop = downCast<LogicalSetOperation>(*op);

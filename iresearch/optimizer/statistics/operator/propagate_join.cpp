@@ -9,9 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
@@ -22,6 +25,7 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_positional_join.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -422,6 +426,34 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   return result;
 }
 
+static bool PushdownCrossesVolatileExpression(LogicalOperator& root,
+                                              ColumnBinding binding) {
+  std::reference_wrapper<LogicalOperator> op = root;
+  while (true) {
+    if (op.get().HasOwnVolatileExpressions()) {
+      return true;
+    }
+    if (op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
+      auto& source =
+        downCast<LogicalProjection>(op.get()).GetExpression(binding);
+      if (source.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+        return false;
+      }
+      binding = downCast<BoundColumnRefExpression>(source).Binding();
+      op = *op.get().children[0];
+      continue;
+    }
+    auto child = absl::c_find_if(
+      op.get().children, [&](const std::unique_ptr<LogicalOperator>& input) {
+        return absl::c_linear_search(input->GetColumnBindings(), binding);
+      });
+    if (child == op.get().children.end()) {
+      return false;
+    }
+    op = **child;
+  }
+}
+
 void StatisticsPropagator::CreateFilterFromJoinStats(
   std::unique_ptr<LogicalOperator>& child, std::unique_ptr<Expression>& expr,
   const BaseStatistics& stats_before, const BaseStatistics& stats_after) {
@@ -455,6 +487,8 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
     return;
   }
 
+  const bool push_down = !PushdownCrossesVolatileExpression(
+    *child, downCast<BoundColumnRefExpression>(*expr).Binding());
   auto filter = std::make_unique<LogicalFilter>();
   filter->children.emplace_back(std::move(child));
   child = std::move(filter);
@@ -463,11 +497,13 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
     child->expressions.emplace_back(std::move(filter_expr));
   }
 
-  // not allowed to let filter pushdown change mark joins to semi joins.
-  // semi joins are potentially slower AND the conversion can ruin column
-  // binding information
-  FilterPushdown filter_pushdown(optimizer, false);
-  child = filter_pushdown.Rewrite(std::move(child));
+  if (push_down) {
+    // not allowed to let filter pushdown change mark joins to semi joins.
+    // semi joins are potentially slower AND the conversion can ruin column
+    // binding information
+    FilterPushdown filter_pushdown(optimizer, false);
+    child = filter_pushdown.Rewrite(std::move(child));
+  }
   types_resolved = false;
   PropagateExpression(expr);
 }

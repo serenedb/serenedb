@@ -1,0 +1,175 @@
+show-column-names false
+
+statement ok
+CREATE TABLE t(v BIGINT);
+
+statement ok
+INSERT INTO t VALUES (1), (2), (NULL);
+
+statement ok
+CREATE TABLE s(w BIGINT);
+
+statement ok
+INSERT INTO s VALUES (1);
+
+query
+SELECT (
+  SELECT r.ret FROM (
+    SELECT CAST((SELECT count(p)) AS BIGINT) AS ret
+    FROM (SELECT caller.v AS p) AS sc0
+  ) AS r
+)
+FROM (SELECT 7 AS v) AS caller(v);
+----
+1
+
+query
+SELECT (SELECT (SELECT count(p)) FROM (SELECT caller.v AS p) sc0) FROM (SELECT 7 AS v) caller(v);
+----
+1
+
+query
+SELECT (SELECT (SELECT count(p)) FROM (SELECT caller.v AS p) sc0) FROM (SELECT NULL::BIGINT AS v) caller(v);
+----
+0
+
+query
+SELECT v, (SELECT (SELECT count(p)) FROM (SELECT t.v AS p) sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	1
+2	1
+NULL	0
+
+query
+SELECT v, (SELECT (SELECT count(p)) FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	1
+2	0
+NULL	0
+
+query
+SELECT v, (
+  SELECT r.ret FROM (
+    SELECT CAST((SELECT count(p)) AS BIGINT) AS ret
+    FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) AS sc0
+  ) AS r
+)
+FROM t ORDER BY v NULLS LAST;
+----
+1	1
+2	0
+NULL	0
+
+query
+SELECT (SELECT (SELECT count(p) FILTER (p > 5)) FROM (SELECT caller.v AS p) sc0) FROM (VALUES (3), (7)) caller(v) ORDER BY v;
+----
+0
+1
+
+query
+SELECT (SELECT (SELECT count(*)) FROM (SELECT caller.v AS p) sc0) FROM (SELECT 7 AS v) caller(v);
+----
+1
+
+query
+SELECT v, (SELECT (SELECT count(p) + count(p + 1)) FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	2
+2	0
+NULL	0
+
+query
+SELECT (SELECT (SELECT sum(p)) FROM (SELECT caller.v AS p) sc0),
+       (SELECT (SELECT min(p)) FROM (SELECT caller.v AS p) sc0)
+FROM (SELECT 7 AS v) caller(v);
+----
+7	7
+
+query
+SELECT (SELECT (SELECT count(p)) FROM (SELECT caller.v AS p) sc0 GROUP BY p) FROM (SELECT 7 AS v) caller(v);
+----
+1
+
+query
+SELECT (SELECT count(p) FROM (SELECT caller.v AS p) sc0) FROM (SELECT 7 AS v) caller(v);
+----
+1
+
+query
+SELECT * FROM (SELECT 7 AS v) caller(v), LATERAL (SELECT (SELECT count(p)) FROM (SELECT caller.v AS p) sc0) l(c);
+----
+7	1
+
+query
+SELECT (SELECT (SELECT (SELECT count(p)) FROM (SELECT m.w AS p) sc1) FROM (SELECT caller.v AS w) m(w)) FROM (SELECT 7 AS v) caller(v);
+----
+1
+
+query
+SELECT v, (SELECT (SELECT (SELECT count(p))) FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	1
+2	0
+NULL	0
+
+query
+SELECT v, (SELECT v IN (SELECT count(p)) FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	t
+2	f
+NULL	NULL
+
+query
+SELECT v, (SELECT EXISTS(SELECT 1 WHERE (SELECT count(p)) > 0) FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	t
+2	f
+NULL	f
+
+query
+SELECT v, (SELECT count(p) + (SELECT count(p)) FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	2
+2	0
+NULL	0
+
+query
+SELECT v, (SELECT (SELECT count(p)) = 0 FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	f
+2	t
+NULL	t
+
+query
+SELECT v, (WITH sc0 AS MATERIALIZED (SELECT s.w AS p FROM s WHERE s.w = t.v) SELECT (SELECT count(p)) FROM sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	1
+2	0
+NULL	0
+
+query
+SELECT v, (SELECT (SELECT count(p) + CASE WHEN random() >= 0 THEN 0 ELSE 0 END) FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) sc0) FROM t ORDER BY v NULLS LAST;
+----
+1	1
+2	0
+NULL	0
+
+statement ok
+CREATE TABLE t2(v BIGINT);
+
+statement ok
+INSERT INTO t2 VALUES (1), (1), (2), (NULL);
+
+statement ok
+CREATE TABLE s2(w BIGINT);
+
+statement ok
+INSERT INTO s2 VALUES (1), (1);
+
+query
+SELECT v, (SELECT (SELECT count(p)) FROM (SELECT s2.w AS p FROM s2 WHERE s2.w = t2.v) sc0) FROM t2 ORDER BY v NULLS LAST;
+----
+1	2
+1	2
+2	0
+NULL	0

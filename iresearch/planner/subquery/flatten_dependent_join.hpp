@@ -24,6 +24,7 @@ namespace duckdb {
 class LogicalAggregate;
 class LogicalComparisonJoin;
 class LogicalCTERef;
+class LogicalDependentJoin;
 class LogicalExpressionGet;
 class LogicalJoin;
 
@@ -150,6 +151,8 @@ class FlattenDependentJoins {
                                        UnnestingState outer_state,
                                        const UnnestingState& right_state,
                                        DependentJoinOutput output);
+  void MaterializeCorrelatedAggregates(LogicalDependentJoin& op,
+                                       UnnestingState& outer_state);
   UnnestingState AttachDelimToIndependentJoinLeft(
     std::unique_ptr<LogicalOperator>& plan);
   UnnestingState PushDownSingleCorrelatedChild(

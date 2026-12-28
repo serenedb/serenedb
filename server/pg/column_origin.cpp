@@ -121,7 +121,7 @@ class Origins final {
 
  private:
   ColumnOrigin Of(duckdb::ColumnBinding binding) {
-    while (true) {
+    for (size_t step = 0; step <= _makers.size(); ++step) {
       const auto column = binding.column_index.GetIndex();
       if (const auto* view = _binder.ViewAt(binding.table_index)) {
         return {.relation = view->header.oid, .column = NumberOf(column)};
@@ -178,6 +178,7 @@ class Origins final {
       binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(*shown)
                   .Binding();
     }
+    return {};
   }
 
   ColumnOrigin OfRow(const duckdb::Expression& address) const {

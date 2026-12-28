@@ -169,7 +169,8 @@ idx_t AdvanceOneUTF8Basic(const re2::StringPiece& input, idx_t base) {
 
 idx_t SearchStart(const re2::StringPiece& input, int64_t start) {
   const auto skipped = static_cast<idx_t>(start - 1);
-  const auto position = Utf8CharacterOffset(input.data(), input.size(), skipped);
+  const auto position =
+    Utf8CharacterOffset(input.data(), input.size(), skipped);
   const bool behind_end = position == input.size() &&
                           Utf8CharacterCount(input.data(), position) < skipped;
   return position + behind_end;

@@ -90,7 +90,7 @@ struct TsDictLocalState final : public ScanLocalState {
   irs::count::TermCounts* _term_counts = nullptr;
   std::vector<irs::count::TermCounts::ptr> _term_counts_cache;
   irs::QueryBuilder::ptr _all_query;
-  irs::doc_id_t _reach = 0;
+  irs::detail::FoldReach _reach = 0;
   bool _null_pending = false;
   const TsDictField* _field = nullptr;
   const TsDictField* _next_field = nullptr;

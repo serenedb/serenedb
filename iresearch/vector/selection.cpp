@@ -121,12 +121,11 @@ void SelectionVector::Sort(idx_t count) {
 // LCOV_EXCL_STOP
 
 std::shared_ptr<SelectionData> SelectionVector::Slice(
-  const SelectionVector& sel, idx_t count) const {
+  const SelectionVector& sel, idx_t count, idx_t offset) const {
   auto data = std::make_shared<SelectionData>(count);
   auto result_ptr = reinterpret_cast<sel_t*>(data->owned_data.get());
-  // for every element, we perform result[i] = target[new[i]]
   for (idx_t i = 0; i < count; i++) {
-    auto new_idx = sel.get_index(i);
+    auto new_idx = sel.get_index(offset + i);
     auto idx = this->get_index(new_idx);
     result_ptr[i] = UnsafeNumericCast<sel_t>(idx);
   }

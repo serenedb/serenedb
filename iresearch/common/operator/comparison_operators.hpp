@@ -19,6 +19,7 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 

@@ -291,9 +291,16 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! created groups. The return value is the amount of newly created groups.
   idx_t FindOrCreateGroups(DataChunk& groups, Vector& group_hashes,
                            Vector& addresses_out,
-                           SelectionVector& new_groups_out);
+                           SelectionVector& new_groups_out) {
+    return FindOrCreateGroupsInternal(groups, group_hashes, addresses_out,
+                                      new_groups_out);
+  }
   idx_t FindOrCreateGroups(DataChunk& groups, Vector& addresses_out,
-                           SelectionVector& new_groups_out);
+                           SelectionVector& new_groups_out) {
+    groups.Hash(state.hashes);
+    return FindOrCreateGroups(groups, state.hashes, addresses_out,
+                              new_groups_out);
+  }
   void FindOrCreateGroups(DataChunk& groups, Vector& addresses_out);
   //! Finds existing groups without changing the hash table. Returns the number
   //! of matches and writes input-row indexes to found_groups_out. Matching row

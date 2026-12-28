@@ -31,7 +31,7 @@ class ExecutorTask : public Task {
 
  public:
   void Deschedule() override;
-  void Reschedule() override;
+  void Reschedule(std::shared_ptr<Task> self) override;
 
  public:
   Executor& executor;

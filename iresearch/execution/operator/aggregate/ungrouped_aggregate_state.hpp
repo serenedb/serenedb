@@ -11,92 +11,65 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <span>
 
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
 
 namespace duckdb {
 
-struct DistinctAggregateData;
 struct LocalUngroupedAggregateState;
 
-struct UngroupedAggregateState {
-  UngroupedAggregateState() = default;
-  explicit UngroupedAggregateState(
-    std::span<const std::unique_ptr<Expression>> aggregate_expressions);
-  UngroupedAggregateState(const UngroupedAggregateState& global_state);
+struct ABSL_CACHELINE_ALIGNED UngroupedAggregateState {
+  UngroupedAggregateState(Allocator& allocator,
+                          std::shared_ptr<TupleDataLayout> layout);
   ~UngroupedAggregateState();
 
-  void Move(UngroupedAggregateState& other);
+  void Combine(UngroupedAggregateState& other);
 
  public:
+  std::shared_ptr<TupleDataLayout> layout;
+  ArenaAllocator arena;
   //! The aggregate values
-  std::vector<std::unique_ptr<data_t[]>> aggregate_data;
-  //! The bind data
-  std::vector<std::unique_ptr<FunctionData>> bind_data;
-  //! Copies of aggregate functions (owns the callbacks and state size)
-  std::vector<BoundAggregateFunction> functions;
-  //! Aggregate types (distinct vs non-distinct)
-  std::vector<AggregateType> aggregate_types;
-  //! Number of arguments per aggregate (children count)
-  std::vector<idx_t> argument_counts;
+  data_ptr_t row;
   //! Counts (used for verification)
-  //! Note: these are either thread-local, or only modified while holding the
-  //! global state's lock
-  std::unique_ptr<idx_t[]> counts;
+  arena_vector<idx_t> counts;
 };
 
 struct GlobalUngroupedAggregateState {
  public:
   GlobalUngroupedAggregateState(
     Allocator& client_allocator,
-    std::span<const std::unique_ptr<Expression>> aggregates)
-    : client_allocator(client_allocator),
-      allocator(client_allocator),
-      state(aggregates) {}
-  ~GlobalUngroupedAggregateState();
+    std::span<const std::unique_ptr<Expression>> aggregates);
 
-  mutable absl::Mutex lock;
   //! Client allocator
   Allocator& client_allocator;
-  //! Global arena allocator
-  ArenaAllocator allocator;
-  //! Allocator pool
-  mutable std::vector<std::unique_ptr<ArenaAllocator>> stored_allocators;
+  std::shared_ptr<TupleDataLayout> layout;
+  irs::OrderedMerge<UngroupedAggregateState> merge;
   //! The global aggregate state
-  UngroupedAggregateState state;
+  std::unique_ptr<UngroupedAggregateState> state;
 
  public:
+  std::unique_ptr<UngroupedAggregateState> CreateState() const {
+    return std::make_unique<UngroupedAggregateState>(client_allocator, layout);
+  }
   void Combine(LocalUngroupedAggregateState& other);
-  void CombineDistinct(LocalUngroupedAggregateState& other,
-                       DistinctAggregateData& distinct_data);
   void Finalize(DataChunk& result, idx_t column_offset = 0);
-
- private:
-  struct PendingState {
-    PendingState* next = nullptr;
-    std::unique_ptr<ArenaAllocator> allocator;
-    UngroupedAggregateState state;
-  };
-
-  void MergePending();
-
-  std::atomic<PendingState*> pending{nullptr};
 };
 
 struct LocalUngroupedAggregateState {
  public:
   explicit LocalUngroupedAggregateState(GlobalUngroupedAggregateState& gstate);
 
-  std::unique_ptr<ArenaAllocator> owned_allocator;
-  //! Local arena allocator
-  ArenaAllocator& allocator;
   //! The local aggregate state
-  UngroupedAggregateState state;
+  std::unique_ptr<UngroupedAggregateState> state;
   //! Reusable flat state-pointer vector for generic update callbacks
   Vector repeated_state_vector;
 

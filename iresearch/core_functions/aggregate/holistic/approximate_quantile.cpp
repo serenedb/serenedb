@@ -54,14 +54,27 @@ struct ApproxQuantileCoding {
 
 template<>
 double ApproxQuantileCoding::Encode(const dtime_tz_t& input) {
-  return Encode<int64_t, double>(Time::NormalizeTimeTZ(input).value);
+  return Encode<int64_t, double>(input.utc_micros());
 }
 
 template<>
 bool ApproxQuantileCoding::Decode(const double& source, dtime_tz_t& target) {
   int64_t micros;
   const auto decoded = Decode<double, int64_t>(source, micros);
-  target = dtime_tz_t(dtime_t(micros), 0);
+  target = Time::FromUTCMicros(micros);
+  return decoded;
+}
+
+template<>
+double ApproxQuantileCoding::Encode(const timestamp_t& input) {
+  return Encode<int64_t, double>(input.value);
+}
+
+template<>
+bool ApproxQuantileCoding::Decode(const double& source, timestamp_t& target) {
+  const auto decoded = Decode<double, int64_t>(source, target.value);
+  target.value = std::clamp(target.value, timestamp_t::ninfinity().value,
+                            timestamp_t::infinity().value);
   return decoded;
 }
 
@@ -292,6 +305,10 @@ void ApproxQuantileImportState(AggregateImportInputData& input) {
       throw InvalidInputException(
         "Invalid approx_quantile state - the state fields cannot be NULL");
     }
+    if (std::isnan(min_entry.GetValue()) || std::isnan(max_entry.GetValue())) {
+      throw InvalidInputException(
+        "Invalid approx_quantile state - min and max cannot be NaN");
+    }
     if (count_entry.GetValue() != 0 && centroid_list.GetListLength() == 0) {
       throw InvalidInputException(
         "Invalid approx_quantile state - non-zero count requires at least one "
@@ -299,6 +316,7 @@ void ApproxQuantileImportState(AggregateImportInputData& input) {
     }
     arena_vector<duckdb_tdigest::Centroid> centroids(input.allocator);
     centroids.reserve(centroid_list.GetListLength());
+    double total_weight = 0;
     for (const auto centroid_entry : centroid_list.GetChildValues()) {
       const auto mean_entry = centroid_entry.template GetChildValue<0>();
       const auto weight_entry = centroid_entry.template GetChildValue<1>();
@@ -307,7 +325,25 @@ void ApproxQuantileImportState(AggregateImportInputData& input) {
         throw InvalidInputException(
           "Invalid approx_quantile state - the centroids cannot be NULL");
       }
-      centroids.emplace_back(mean_entry.GetValue(), weight_entry.GetValue());
+      const auto mean = mean_entry.GetValue();
+      const auto weight = weight_entry.GetValue();
+      if (std::isnan(mean) || !(weight > 0) || !std::isfinite(weight)) {
+        throw InvalidInputException(
+          "Invalid approx_quantile state - centroids must have a mean and a "
+          "positive finite weight");
+      }
+      if (!centroids.empty() && mean < centroids.back().mean()) {
+        throw InvalidInputException(
+          "Invalid approx_quantile state - centroids must be sorted by their "
+          "mean");
+      }
+      total_weight += weight;
+      centroids.emplace_back(mean, weight);
+    }
+    if (!std::isfinite(total_weight)) {
+      throw InvalidInputException(
+        "Invalid approx_quantile state - the total centroid weight must be "
+        "finite");
     }
     auto digest = input.allocator.Make<duckdb_tdigest::TDigest>(
       std::move(centroids),
@@ -325,6 +361,13 @@ AggregateFunction GetApproximateQuantileAggregateFunction(
   if (type == LogicalType::TIME_TZ) {
     return AggregateFunction::UnaryAggregate<ApproxQuantileState, dtime_tz_t,
                                              dtime_tz_t,
+                                             ApproxQuantileScalarOperation>(
+      type, type);
+  }
+  if (LogicalType::TypeIsTimestamp(type) ||
+      type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
+    return AggregateFunction::UnaryAggregate<ApproxQuantileState, timestamp_t,
+                                             timestamp_t,
                                              ApproxQuantileScalarOperation>(
       type, type);
   }
@@ -542,14 +585,16 @@ AggregateFunction GetApproxQuantileListAggregateFunction(
     case LogicalTypeId::BIGINT:
     case LogicalTypeId::TIME:
     case LogicalTypeId::TIME_NS:
+      return GetTypedApproxQuantileListAggregateFunction<int64_t, int64_t>(
+        type);
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_SEC:
     case LogicalTypeId::TIMESTAMP_MS:
     case LogicalTypeId::TIMESTAMP_NS:
     case LogicalTypeId::TIMESTAMP_TZ:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return GetTypedApproxQuantileListAggregateFunction<int64_t, int64_t>(
-        type);
+      return GetTypedApproxQuantileListAggregateFunction<timestamp_t,
+                                                         timestamp_t>(type);
     case LogicalTypeId::TIME_TZ:
       // Not binary comparable
       return GetTypedApproxQuantileListAggregateFunction<dtime_tz_t,

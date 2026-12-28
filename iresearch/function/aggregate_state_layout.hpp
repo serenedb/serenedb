@@ -290,6 +290,7 @@ struct AggregateStateField {
   //! kind is LIST (populated by PopulateListFunctions, which requires the
   //! resolved logical type)
   ListSegmentFunctions list_functions;
+  bool reject_null_elements = false;
 
   bool IsFixedSize(const LogicalType& type) const {
     switch (kind) {

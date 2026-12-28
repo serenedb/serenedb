@@ -55,6 +55,12 @@ CastFunctionSet& CastFunctionSet::Get() {
 BoundCastInfo CastFunctionSet::GetCastFunction(
   const LogicalType& source, const LogicalType& target,
   GetCastFunctionInput& get_input) {
+  if (source.IsAggregateState() && target.IsAggregateState() &&
+      !source.EqualsIncludingCollation(target)) {
+    throw TypeMismatchException(
+      get_input.query_location, source, target,
+      "Cannot cast an aggregate state to the state of a different aggregate");
+  }
   if (source == target) {
     BoundCastInfo result(DefaultCasts::NopCast);
     result.SetStatisticsCallback(CastStatistics::Propagate);

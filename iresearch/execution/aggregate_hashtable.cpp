@@ -1991,6 +1991,7 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(
   {
     PartitionedTupleDataAppendState append_state;
     slices->InitializeAppendState(append_state);
+    absl::Cleanup flush = [&] { slices->FlushAppendState(append_state); };
     TupleDataChunkIterator iterator(
       unsliced, TupleDataPinProperties::DESTROY_AFTER_DONE, false);
     const auto rows = iterator.GetRowLocations();
@@ -2022,7 +2023,6 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(
       offset += count;
       moved_chunks++;
     } while (iterator.Next());
-    slices->FlushAppendState(append_state);
   }
   unsliced.Reset();
   std::move(destroy).Cancel();

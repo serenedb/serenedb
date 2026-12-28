@@ -59,6 +59,23 @@ static JoinCondition CreateNotDistinctComparison(ClientContext& context,
   return cond;
 }
 
+static std::vector<LogicalType> GetComparisonTypes(
+  ClientContext& context, const LogicalSetOperation& op,
+  const std::vector<LogicalType>& left_types,
+  const std::vector<LogicalType>& right_types) {
+  std::vector<LogicalType> types;
+  types.reserve(left_types.size());
+  for (idx_t i = 0; i < left_types.size(); i++) {
+    auto type =
+      LogicalType::ForceMaxLogicalType(context, left_types[i], right_types[i]);
+    if (i < op.types.size() && op.types[i].id() == type.id()) {
+      type = LogicalType::ForceMaxLogicalType(context, op.types[i], type);
+    }
+    types.push_back(std::move(type));
+  }
+  return types;
+}
+
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
   ArenaLinkedList<std::reference_wrapper<PhysicalOperator>> children(
     physical_plan->ArenaRef());
@@ -88,7 +105,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
       }
       auto& left = children[0];
       auto& right = children[1];
-      auto& types = left.get().GetTypes();
+      const auto types = GetComparisonTypes(context, op, left.get().GetTypes(),
+                                            right.get().GetTypes());
       std::vector<JoinCondition> conditions;
       // create equality condition for all columns
       for (idx_t i = 0; i < types.size(); i++) {

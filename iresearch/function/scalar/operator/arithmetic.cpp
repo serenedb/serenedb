@@ -30,6 +30,7 @@
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/interval.hpp"
+#include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/function/scalar/operator_functions.hpp"
@@ -1851,10 +1852,8 @@ dtime_tz_t InterpolateOperator::Operation(const dtime_tz_t& lo, const double d,
   if (lo == hi) {
     return lo;
   }
-  const auto utc =
-    Operation(dtime_t(lo.utc_micros()), d, dtime_t(hi.utc_micros()));
-  const auto time = utc.value % Interval::MICROS_PER_DAY;
-  return {dtime_t(time < 0 ? time + Interval::MICROS_PER_DAY : time), 0};
+  return Time::FromUTCMicros(
+    Operation(dtime_t(lo.utc_micros()), d, dtime_t(hi.utc_micros())).value);
 }
 
 template<>

@@ -27,6 +27,7 @@
 #include <iresearch/planner/operator/logical_empty_result.hpp>
 #include <iresearch/planner/operator/logical_join.hpp>
 #include <iresearch/planner/operator/logical_materialized_cte.hpp>
+#include <iresearch/planner/operator/logical_set_operation.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <optional>
 
@@ -269,7 +270,9 @@ ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding,
     const auto [resolved, computed] = Walk(binding);
     const auto ref = _cte_refs.find(resolved.table_index.index);
     if (ref == _cte_refs.end()) {
-      return {Scan(resolved.table_index), resolved, cte_ref, computed};
+      const auto set_operation = _unions.find(resolved.table_index.index);
+      return {Scan(resolved.table_index), resolved, cte_ref, computed,
+              set_operation == _unions.end() ? nullptr : set_operation->second};
     }
     if (cte_ref == duckdb::DConstants::INVALID_INDEX) {
       cte_ref = ref->first;
@@ -345,6 +348,11 @@ void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
       _cte_refs.try_emplace(ref.table_index.index, ref.cte_index.index);
       return;
     }
+    case duckdb::LogicalOperatorType::LOGICAL_UNION:
+      _unions.try_emplace(
+        irs::utils::downCast<duckdb::LogicalSetOperation>(op).table_index.index,
+        &op);
+      return;
     case duckdb::LogicalOperatorType::LOGICAL_EMPTY_RESULT:
       for (const auto& binding :
            irs::utils::downCast<duckdb::LogicalEmptyResult>(op).bindings) {

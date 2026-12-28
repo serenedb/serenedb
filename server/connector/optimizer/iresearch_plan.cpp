@@ -1747,27 +1747,33 @@ SearchClaims::SearchClaims(duckdb::LogicalOperator& plan,
   }
 }
 
+void SearchClaims::VisitColumn(
+  duckdb::ColumnBinding binding, duckdb::idx_t cte_ref,
+  absl::FunctionRef<void(const ScanColumn&)> visit) {
+  const auto column = _index.ColumnThroughCtes(binding, cte_ref);
+  if (column.computed) {
+    VisitColumns(*column.computed, column.cte_ref, visit);
+  } else {
+    visit(column);
+  }
+}
+
 void SearchClaims::VisitColumns(
   const duckdb::Expression& expr, duckdb::idx_t cte_ref,
   absl::FunctionRef<void(const ScanColumn&)> visit) {
   duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
     expr, [&](const duckdb::BoundColumnRefExpression& ref) {
-      const auto column = _index.ColumnThroughCtes(ref.Binding(), cte_ref);
-      if (column.computed) {
-        VisitColumns(*column.computed, column.cte_ref, visit);
-      } else {
-        visit(column);
-      }
+      VisitColumn(ref.Binding(), cte_ref, visit);
     });
 }
 
-bool SearchClaims::BindToScan(std::unique_ptr<duckdb::Expression>& expr,
-                              duckdb::idx_t cte_ref, ScanColumn& source) {
+bool SearchClaims::BindToSource(std::unique_ptr<duckdb::Expression>& expr,
+                                duckdb::idx_t cte_ref, ScanColumn& source) {
   if (expr->GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
     bool bound = true;
     duckdb::ExpressionIterator::EnumerateChildren(
       *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
-        bound = bound && BindToScan(child, cte_ref, source);
+        bound = bound && BindToSource(child, cte_ref, source);
       });
     return bound;
   }
@@ -1775,9 +1781,11 @@ bool SearchClaims::BindToScan(std::unique_ptr<duckdb::Expression>& expr,
   const auto column = _index.ColumnThroughCtes(ref.Binding(), cte_ref);
   if (column.computed) {
     expr = column.computed->Copy();
-    return BindToScan(expr, column.cte_ref, source);
+    return BindToSource(expr, column.cte_ref, source);
   }
-  if (!column || (source && !SameSource(source, column))) {
+  const bool first = !source && !source.set_operation;
+  if ((!column && !column.set_operation) ||
+      (!first && !SameSource(source, column))) {
     return false;
   }
   source = column;
@@ -1785,15 +1793,54 @@ bool SearchClaims::BindToScan(std::unique_ptr<duckdb::Expression>& expr,
   return true;
 }
 
+void SearchClaims::BindToScans(std::unique_ptr<duckdb::Expression> expr,
+                               duckdb::idx_t cte_ref, BoundCopy bound) {
+  ScanColumn source;
+  if (!BindToSource(expr, cte_ref, source)) {
+    bound(nullptr, nullptr);
+    return;
+  }
+  if (!source.set_operation) {
+    bound(source.scan, std::move(expr));
+    return;
+  }
+  for (const auto& branch : source.set_operation->children) {
+    const auto bindings = branch->GetColumnBindings();
+    auto copy = expr->Copy();
+    duckdb::ExpressionIterator::VisitExpressionMutable<
+      duckdb::BoundColumnRefExpression>(
+      copy, [&](duckdb::BoundColumnRefExpression& ref,
+                std::unique_ptr<duckdb::Expression>&) {
+        ref.BindingMutable() = bindings[ref.Binding().column_index.GetIndex()];
+      });
+    BindToScans(std::move(copy), source.cte_ref, bound);
+  }
+}
+
+bool SearchClaims::Scored(const ScanColumn& column) {
+  if (!column.set_operation) {
+    return _scored.contains(column.scan);
+  }
+  const auto index = column.binding.column_index.GetIndex();
+  return absl::c_any_of(
+    column.set_operation->children, [&](const auto& branch) {
+      bool scored = true;
+      VisitColumn(branch->GetColumnBindings()[index], column.cte_ref,
+                  [&](const ScanColumn& in_branch) {
+                    scored = scored && Scored(in_branch);
+                  });
+      return scored;
+    });
+}
+
 bool SearchClaims::Scored(const duckdb::Expression& predicate) {
   if (_scored.empty()) {
     return false;
   }
   bool scored = true;
-  VisitColumns(predicate, duckdb::DConstants::INVALID_INDEX,
-               [&](const ScanColumn& column) {
-                 scored = scored && _scored.contains(column.scan);
-               });
+  VisitColumns(
+    predicate, duckdb::DConstants::INVALID_INDEX,
+    [&](const ScanColumn& column) { scored = scored && Scored(column); });
   return scored;
 }
 
@@ -1810,21 +1857,27 @@ void SearchClaims::ClaimEach(
     std::vector<size_t> ids;
   };
   irs::containers::FlatHashMap<PlannedScan*, Claims> claims_by_scan;
+  std::vector<size_t> unanswered(copies.size());
   for (size_t id = 0; id != copies.size(); ++id) {
-    ScanColumn source;
-    if (BindToScan(copies[id], duckdb::DConstants::INVALID_INDEX, source) &&
-        source) {
-      auto& claims = claims_by_scan[source.scan];
-      claims.copies.push_back(std::move(copies[id]));
-      claims.ids.push_back(id);
-    }
+    BindToScans(
+      std::move(copies[id]), duckdb::DConstants::INVALID_INDEX,
+      [&](PlannedScan* scan, std::unique_ptr<duckdb::Expression> copy) {
+        ++unanswered[id];
+        if (scan) {
+          auto& claims = claims_by_scan[scan];
+          claims.copies.push_back(std::move(copy));
+          claims.ids.push_back(id);
+        }
+      });
   }
   for (auto& [scan, claims] : claims_by_scan) {
     duckdb::Optimizer::OptimizeExpressions(_context, claims.copies);
     WithSearchGetters(*scan, _context, [&](const SearchGetters& getters) {
       for (size_t i = 0; i < claims.copies.size(); ++i) {
-        if (Claimed(claims.copies[i], getters, _context)) {
-          claimed(claims.ids[i]);
+        const auto id = claims.ids[i];
+        if (Claimed(claims.copies[i], getters, _context) &&
+            --unanswered[id] == 0) {
+          claimed(id);
         }
       }
       return true;

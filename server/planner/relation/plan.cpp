@@ -380,6 +380,7 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
   result->action_type = action.action_type;
   result->condition = std::move(action.condition);
   result->on_conflict_update = action.on_conflict_update;
+  result->shared = std::move(action.shared);
   const auto cast_to = [&](std::unique_ptr<duckdb::Expression>& value,
                            duckdb::idx_t in_row) {
     value = duckdb::BoundCastExpression::AddCastToType(
@@ -410,8 +411,15 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
             value->GetReturnType(), result->expressions.size()));
         result->expressions.push_back(std::move(value));
       }
-      absl::c_move(RowIdReferences(merge, input),
-                   std::back_inserter(result->expressions));
+      auto row_ids = RowIdReferences(merge, input);
+      if (!result->shared.empty()) {
+        for (auto& row_id : row_ids) {
+          auto passed = std::make_unique<duckdb::BoundReferenceExpression>(
+            row_id->GetReturnType(), result->shared.size());
+          result->shared.push_back(std::exchange(row_id, std::move(passed)));
+        }
+      }
+      absl::c_move(row_ids, std::back_inserter(result->expressions));
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
       update.columns = std::move(action.columns);
       update.return_chunk = merge.return_chunk;

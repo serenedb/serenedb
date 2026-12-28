@@ -47,8 +47,6 @@ static bool KeepsRows(const PhysicalOperator& sink) {
   switch (sink.type) {
     case PhysicalOperatorType::HASH_GROUP_BY:
     case PhysicalOperatorType::HASH_JOIN:
-    case PhysicalOperatorType::LEFT_DELIM_JOIN:
-    case PhysicalOperatorType::RIGHT_DELIM_JOIN:
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN:
     case PhysicalOperatorType::ASOF_JOIN:

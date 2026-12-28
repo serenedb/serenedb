@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <bit>
+
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -78,6 +80,20 @@ ScalarFunction ToTimestampFun::GetFunction() {
   func.SetFallible();
   func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
   return func;
+}
+
+ScalarFunction IntervalPartsFun::GetFunction() {
+  const auto parts = [](DataChunk& input, ExpressionState&, Vector& result) {
+    UnaryExecutor::Execute<interval_t, hugeint_t>(
+      input.data[0], result, [](interval_t value) {
+        return hugeint_t(
+          (int64_t{value.months} << 32) | static_cast<uint32_t>(value.days),
+          std::bit_cast<uint64_t>(value.micros));
+      });
+  };
+  ScalarFunction function({}, LogicalType::HUGEINT, parts);
+  function.GetSignature().AddParameter("interval", LogicalType::INTERVAL);
+  return function;
 }
 
 ScalarFunction NormalizedIntervalFun::GetFunction() {

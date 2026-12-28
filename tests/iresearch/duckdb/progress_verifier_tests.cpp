@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/enums/debug_progress_verification.hpp>
 #include <iresearch/execution/executor.hpp>
 #include <iresearch/execution/physical_operator.hpp>
@@ -81,7 +80,7 @@ class SampledSource final : public duckdb::PhysicalOperator {
 std::string ErrorOf(const std::vector<double>& percentages) {
   duckdb::Connection connection;
   auto& context = *connection.context;
-  duckdb::PhysicalPlan plan{duckdb::Allocator::DefaultAllocator()};
+  duckdb::PhysicalPlan plan{context.memory};
   SampledSource source{plan, percentages};
   duckdb::Executor executor{context};
   const auto pipeline = std::make_shared<duckdb::Pipeline>(executor);

@@ -15,8 +15,6 @@
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/set/physical_cte.hpp"
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -264,21 +262,6 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
   // check if there is any additional action we need to do depending on the type
   auto& state = meta_pipeline.GetState();
   switch (type) {
-    case PhysicalOperatorType::DELIM_SCAN: {
-      auto entry = state.delim_join_dependencies.find(*this);
-      D_ASSERT(entry != state.delim_join_dependencies.end());
-      // this chunk scan introduces a dependency to the current pipeline
-      // namely a dependency on the duplicate elimination pipeline to finish
-      auto delim_dependency = entry->second.get().shared_from_this();
-      auto delim_sink = state.GetPipelineSink(*delim_dependency);
-      D_ASSERT(delim_sink);
-      D_ASSERT(delim_sink->type == PhysicalOperatorType::LEFT_DELIM_JOIN ||
-               delim_sink->type == PhysicalOperatorType::RIGHT_DELIM_JOIN);
-      auto& delim_join = downCast<PhysicalDelimJoin>(*delim_sink);
-      current.AddDependency(delim_dependency);
-      state.SetPipelineSource(current, delim_join.distinct);
-      return;
-    }
     case PhysicalOperatorType::CTE_SCAN: {
       if (cte_source) {
         auto entry = state.cte_dependencies.find(*this);
@@ -365,11 +348,6 @@ InsertionOrderPreservingMap<std::string>
 PhysicalColumnDataScan::ParamsToString() const {
   InsertionOrderPreservingMap<std::string> result;
   switch (type) {
-    case PhysicalOperatorType::DELIM_SCAN:
-      if (delim_index.IsValid()) {
-        result["Delim Index"] = absl::StrCat(delim_index.GetIndex());
-      }
-      break;
     case PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN:
     case PhysicalOperatorType::CTE_SCAN:
     case PhysicalOperatorType::RECURSIVE_CTE_SCAN: {

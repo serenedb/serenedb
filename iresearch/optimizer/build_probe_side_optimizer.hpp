@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
@@ -38,6 +39,7 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   static constexpr idx_t COLUMN_COUNT_PENALTY = 2;
   static constexpr double PREFER_RIGHT_DEEP_PENALTY = 0.15;
+  static constexpr idx_t MIN_SUBQUERY_ROWS_PER_OUTER_ROW = 16;
 
  public:
   explicit BuildProbeSideOptimizer(ClientContext& context, LogicalOperator& op);
@@ -45,10 +47,12 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
   void VisitExpression(std::unique_ptr<Expression>* expression) override {};
 
  private:
+  bool HasFewOuterRows(const LogicalComparisonJoin& subquery_join) const;
+  bool IsWorthBuildingOnOuterRows(LogicalComparisonJoin& subquery_join);
+  bool CanFlip(const LogicalComparisonJoin& join);
   bool TryFlipJoinChildren(LogicalOperator& op);
   static bool ChildHasJoins(LogicalOperator& op);
   bool ContainsActiveRecursiveReference(const LogicalOperator& op) const;
-  bool ContainsCorrelationSensitiveOperators(const LogicalOperator& op) const;
   RecursiveProbeSidePreference GetRecursiveProbeSidePreference(
     const LogicalOperator& op) const;
 

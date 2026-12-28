@@ -528,6 +528,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
         AggregateFunction::UnaryAggregate<SumState<hugeint_t>, int32_t,
                                           hugeint_t, SumToHugeintOperation>(
           LogicalType::INTEGER, LogicalType::HUGEINT);
+      function.SetPlainStateValue<SumState<hugeint_t>>();
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
@@ -538,6 +539,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
         AggregateFunction::UnaryAggregate<SumState<hugeint_t>, int64_t,
                                           hugeint_t, SumToHugeintOperation>(
           LogicalType::BIGINT, LogicalType::HUGEINT);
+      function.SetPlainStateValue<SumState<hugeint_t>>();
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
@@ -548,6 +550,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
         AggregateFunction::UnaryAggregate<SumState<hugeint_t>, hugeint_t,
                                           hugeint_t, HugeintSumOperation>(
           LogicalType::HUGEINT, LogicalType::HUGEINT);
+      function.SetPlainStateValue<SumState<hugeint_t>>();
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
@@ -642,6 +645,7 @@ AggregateFunctionSet SumFun::GetFunctions() {
     AggregateFunction::UnaryAggregate<SumState<double>, double, double,
                                       NumericSumOperation>(LogicalType::DOUBLE,
                                                            LogicalType::DOUBLE);
+  sum_double.SetPlainStateValue<SumState<double>>();
   sum_double.GetSignature().GetParameter(0).SetName("arg");
   sum.AddFunction(sum_double);
   auto sum_bignum =

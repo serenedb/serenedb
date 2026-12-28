@@ -33,8 +33,8 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -76,7 +76,7 @@ std::string DirectoryPrefix(std::string_view directory) {
                                   : absl::StrCat(directory, "/");
 }
 
-irs::containers::NodeHashMap<std::string, std::string> ErrnoInfo(int error) {
+irs::containers::FlatHashMap<std::string, std::string> ErrnoInfo(int error) {
   return {{"errno", absl::StrCat(error)}};
 }
 
@@ -498,7 +498,7 @@ bool MemoryFileSystem::ListFiles(
   std::vector<std::pair<std::string, bool>> entries;
   {
     absl::MutexLock guard(lock);
-    irs::containers::NodeHashSet<std::string> subdirectories;
+    irs::containers::FlatHashSet<std::string> subdirectories;
     for (const auto& file : files) {
       if (!file.first.starts_with(prefix)) {
         continue;

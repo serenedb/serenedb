@@ -106,8 +106,8 @@ AsyncResult::AsyncResult(AsyncResultType t) : result_type(t) {
 AsyncResult::AsyncResult(std::vector<std::unique_ptr<AsyncTask>>&& tasks,
                          TaskSchedulerType pool_type_p)
   : result_type(AsyncResultType::BLOCKED),
-    async_tasks(std::move(tasks)),
-    pool_type(pool_type_p) {
+    pool_type(pool_type_p),
+    async_tasks(std::move(tasks)) {
   if (async_tasks.empty()) {
     throw InternalException(
       "AsyncResult constructed from empty vector of tasks");

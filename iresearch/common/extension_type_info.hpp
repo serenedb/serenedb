@@ -14,6 +14,7 @@
 #include <string>
 
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -37,7 +38,7 @@ struct LogicalTypeModifier {
 
 struct ExtensionTypeInfo {
   std::vector<LogicalTypeModifier> modifiers;
-  irs::containers::NodeHashMap<std::string, Value> properties;
+  irs::containers::FlatHashMap<std::string, Value> properties;
 
  public:
   void Serialize(Serializer& serializer) const;

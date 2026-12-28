@@ -47,6 +47,30 @@ constexpr uint64_t kMinBandwidthSample = 1 << 16;
 
 duckdb::timestamp_t Now() { return duckdb::Timestamp::GetCurrentTimestamp(); }
 
+bool SameTag(std::string_view recorded, std::string_view current) {
+  return duckdb::CacheValidation::CompareTags(recorded, current) ==
+         duckdb::FileVersionMatch::SAME;
+}
+
+std::string VersionTag(const ObjectMeta& meta) {
+  return meta.version.kind == VersionKind::GcsGeneration
+           ? absl::StrCat(duckdb::CacheValidation::GCS_GENERATION_TAG,
+                          meta.version.value)
+           : meta.etag;
+}
+
+bool ChangedSinceIndexed(const RemoteHandle& handle, const ObjectMeta& meta) {
+  if (!handle.indexed) {
+    return false;
+  }
+  duckdb::CacheValidationInfo current;
+  current.version_tag = VersionTag(meta);
+  current.last_modified = meta.last_modified;
+  current.file_size = meta.size;
+  return duckdb::ExternalFileCacheUtil::ChangedSinceIndexed(*handle.indexed,
+                                                            current);
+}
+
 ReadOptions Conditions(const RemoteHandle& handle) {
   const auto& read = handle.read;
   if (handle.trust.load(std::memory_order_acquire) == Trust::Dropped) {
@@ -315,6 +339,7 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
   : duckdb::FileHandle{fs, file.path, flags},
     store{std::move(store)},
     extended{file.extended_info},
+    indexed{file.Indexed()},
     key{std::move(key)} {
   if (!file.extended_info) {
     return;
@@ -481,6 +506,9 @@ std::unique_ptr<RemoteHandle> RemoteFileSystem::OpenRemote(
   if (handle->not_found) {
     return nullptr;
   }
+  if (ChangedSinceIndexed(*handle, handle->meta)) {
+    ForgetChanged(*handle);
+  }
   return handle;
 }
 
@@ -557,7 +585,7 @@ void RemoteFileSystem::Initialize(
   RemoteHandle& handle, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Configure(handle, opener);
   std::shared_ptr<MetadataCache> cache;
-  if (opener) {
+  if (!(handle.indexed && handle.initialized) && opener) {
     if (Setting(opener, "enable_http_metadata_cache", false)) {
       cache = GlobalCache();
     } else if (duckdb::FileOpener::TryGetClientContext(opener)) {
@@ -577,7 +605,8 @@ void RemoteFileSystem::Initialize(
     }
     if (cache) {
       ObjectMeta meta;
-      if (cache->Find(handle.path, meta)) {
+      if (cache->Find(handle.path, meta) &&
+          !ChangedSinceIndexed(handle, meta)) {
         Adopt(handle, meta);
         Finalize(handle);
         return;
@@ -594,10 +623,12 @@ void RemoteFileSystem::Initialize(
     const auto size = handle.meta.size;
     if (size == 0 || (size < handle.download_threshold) ||
         handle.full_download) {
-      handle.read.etag.clear();
-      if (handle.read.condition == Condition::ETag) {
-        handle.read.condition = Condition::None;
-        handle.read.condition_value.clear();
+      if (!handle.indexed) {
+        handle.read.etag.clear();
+        if (handle.read.condition == Condition::ETag) {
+          handle.read.condition = Condition::None;
+          handle.read.condition_value.clear();
+        }
       }
       if (auto data = FullDownload(handle)) {
         handle.meta.size = data->meta.size;
@@ -733,6 +764,14 @@ void RemoteFileSystem::Probe(RemoteHandle& handle) {
   handle.store->Throw(call, failure);
 }
 
+void RemoteFileSystem::ForgetChanged(const RemoteHandle& handle) {
+  Forget(handle.path);
+  if (handle.indexed) {
+    duckdb::ExternalFileCacheUtil::ThrowChangedSinceIndexed(
+      handle.path, handle.indexed->indexed_by);
+  }
+}
+
 void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
   const auto& read = handle.read;
   const std::string* expected = nullptr;
@@ -751,12 +790,22 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
     }
     if (actual.IsSet() && (actual.kind != VersionKind::GcsGeneration ||
                            actual.value != *expected)) {
-      Forget(handle.path);
+      ForgetChanged(handle);
       throw duckdb::HTTPException(absl::StrCat(
         "GCS generation on reading file \"", handle.path, "\" was initially ",
         *expected, " and now it returned ", actual.value));
     }
     return;
+  }
+  if (handle.indexed && read.etag.empty()) {
+    duckdb::CacheValidationInfo current;
+    if (auto modified = head.headers.Find("Last-Modified")) {
+      ParseHttpDate(*modified, current.last_modified);
+    }
+    if (duckdb::ExternalFileCacheUtil::ChangedSinceIndexed(*handle.indexed,
+                                                           current)) {
+      ForgetChanged(handle);
+    }
   }
   if (!read.validate_etag || read.etag.empty() ||
       handle.trust.load(std::memory_order_acquire) == Trust::Dropped) {
@@ -766,14 +815,14 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
   if (!etag || etag->empty()) {
     return;
   }
-  if (StripQuotes(*etag) == StripQuotes(read.etag)) {
+  if (SameTag(read.etag, *etag)) {
     Confirm(handle);
     return;
   }
   if (DropCondition(handle)) {
     return;
   }
-  Forget(handle.path);
+  ForgetChanged(handle);
   throw duckdb::HTTPException(absl::StrCat(
     "ETag on reading file \"", handle.path, "\" was initially ", read.etag,
     " and now it returned ", *etag,
@@ -797,10 +846,9 @@ void RemoteFileSystem::CheckCached(RemoteHandle& handle,
   }
   const bool etag = !read.validate_etag || read.etag.empty() ||
                     data.meta.etag.empty() ||
-                    StripQuotes(data.meta.etag) == StripQuotes(read.etag) ||
-                    DropCondition(handle);
+                    SameTag(read.etag, data.meta.etag) || DropCondition(handle);
   if (!version || !etag) {
-    Forget(handle.path);
+    ForgetChanged(handle);
     throw duckdb::HTTPException(
       absl::StrCat("Cached contents of file \"", handle.path,
                    "\" do not match the version captured when it was opened"));
@@ -808,7 +856,7 @@ void RemoteFileSystem::CheckCached(RemoteHandle& handle,
 }
 
 void RemoteFileSystem::ConditionFailed(RemoteHandle& handle) {
-  Forget(handle.path);
+  ForgetChanged(handle);
   const auto& read = handle.read;
   throw duckdb::HTTPException(
     absl::StrCat(read.condition == Condition::ETag ? "ETag" : "Object version",
@@ -908,6 +956,9 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
           failure.status == 404) {
         handle.not_found = true;
         return nullptr;
+      }
+      if (failure.status == 404) {
+        Forget(handle.path);
       }
       handle.store->Throw(call, failure);
     }
@@ -1021,6 +1072,9 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
   if (!ok) {
     if (failure.status == 412 && condition != Condition::None) {
       ConditionFailed(handle);
+    }
+    if (failure.status == 404) {
+      Forget(handle.path);
     }
     handle.store->Throw(call, failure);
   }
@@ -1268,11 +1322,7 @@ duckdb::timestamp_t RemoteFileSystem::GetLastModifiedTime(
 }
 
 std::string RemoteFileSystem::GetVersionTag(duckdb::FileHandle& handle) {
-  const auto& meta = irs::utils::downCast<RemoteHandle>(handle).meta;
-  if (meta.version.kind == VersionKind::GcsGeneration) {
-    return absl::StrCat(kGcsGenerationTag, meta.version.value);
-  }
-  return meta.etag;
+  return VersionTag(irs::utils::downCast<RemoteHandle>(handle).meta);
 }
 
 std::optional<duckdb::timestamp_t> RemoteFileSystem::GetCacheValidUntil(

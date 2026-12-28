@@ -296,14 +296,14 @@ struct Span {
   std::string_view trace_state;
   SpanId parent_span_id;
   uint32_t flags = 0;
-  std::string_view name;
   SpanKind kind = SpanKind::Unspecified;
+  std::string_view name;
   uint64_t start_time_unix_nano = 0;
   uint64_t end_time_unix_nano = 0;
   KeyValueList attributes;
   uint32_t dropped_attributes_count = 0;
-  duckdb::ArenaSpan<SpanEvent> events;
   uint32_t dropped_events_count = 0;
+  duckdb::ArenaSpan<SpanEvent> events;
   duckdb::ArenaSpan<SpanLink> links;
   uint32_t dropped_links_count = 0;
   Status status;
@@ -425,10 +425,10 @@ struct ExponentialHistogramDataPoint {
   uint64_t count = 0;
   std::optional<double> sum;
   int32_t scale = 0;
+  uint32_t flags = 0;
   uint64_t zero_count = 0;
   ExponentialHistogramBuckets positive;
   ExponentialHistogramBuckets negative;
-  uint32_t flags = 0;
   duckdb::ArenaSpan<Exemplar> exemplars;
   std::optional<double> min;
   std::optional<double> max;

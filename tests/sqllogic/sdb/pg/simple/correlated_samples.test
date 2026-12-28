@@ -1,0 +1,55 @@
+# A sample or a positional join in a correlated subquery that doesn't read the outer row is taken once for all of them.
+
+statement ok
+CREATE TABLE cs_o AS SELECT i::INT AS id, 0 AS a FROM range(3) r(i);
+
+
+statement ok
+CREATE TABLE cs_x AS SELECT i::INT AS v FROM range(100) r(i);
+
+
+query
+SELECT count(*) AS n, sum(v)::INT AS total, count(DISTINCT r) AS samples FROM (
+  SELECT (SELECT t.r * 0 + o.a FROM (SELECT * FROM (SELECT random() AS r FROM cs_x) z TABLESAMPLE 1 ROWS) t) AS v,
+         (SELECT t.r + o.a FROM (SELECT * FROM (SELECT random() AS r FROM cs_x) z TABLESAMPLE 1 ROWS) t) AS r
+  FROM cs_o o) q;
+----
+n	total	samples
+3	0	1
+
+
+query
+SELECT count(*) AS n, sum(v)::INT AS total FROM (
+  SELECT (SELECT (SELECT t.r) * 0 + o.a FROM (SELECT * FROM (SELECT random() AS r FROM cs_x) z TABLESAMPLE 1 ROWS) t) AS v
+  FROM cs_o o) q;
+----
+n	total
+3	0
+
+
+query
+SELECT count(*) AS n, sum(v)::INT AS total FROM (
+  SELECT (SELECT (SELECT max(x.v) FROM cs_x x WHERE x.v < t.r) + o.a
+          FROM (SELECT * FROM (SELECT random() AS r FROM cs_x) z TABLESAMPLE 1 ROWS) t) AS v
+  FROM cs_o o) q;
+----
+n	total
+3	0
+
+
+query
+SELECT count(*) AS n, sum(v)::INT AS total FROM (
+  SELECT (SELECT t.r * 0 + o.a + t.k FROM (SELECT z.r, y.k FROM (SELECT random() AS r) z POSITIONAL JOIN (SELECT 1 AS k) y) t) AS v
+  FROM cs_o o) q;
+----
+n	total
+3	3
+
+
+query
+SELECT count(*) AS n, sum(v)::INT AS total FROM (
+  SELECT (SELECT (SELECT t.r) * 0 + o.a + t.k FROM (SELECT z.r, y.k FROM (SELECT random() AS r) z POSITIONAL JOIN (SELECT 1 AS k) y) t) AS v
+  FROM cs_o o) q;
+----
+n	total
+3	3

@@ -224,6 +224,12 @@ bool NamesColumn(const ParsedExpression& argument, const Identifier& name,
            : !column.resolved &&
                absl::EqualsIgnoreCase(column.ColumnNames().front(), name));
     });
+  ParsedExpressionIterator::VisitExpressionClass(
+    argument, ExpressionClass::FUNCTION, [&](const ParsedExpression& child) {
+      auto& call = downCast<FunctionExpression>(child).GetQualifiedName();
+      found = found || absl::EqualsIgnoreCase(
+                         call.place.empty() ? call.schema : call.place, name);
+    });
   return found;
 }
 
@@ -1205,6 +1211,9 @@ bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode& node,
                      })) {
     return false;
   }
+  if (node.groups.grouping_sets.size() > 1) {
+    return false;
+  }
   if (from_parameters_only) {
     return true;
   }
@@ -1408,6 +1417,7 @@ bool ExpressionBinder::BindsAnywhere(const ParsedExpression& argument) {
     case ExpressionClass::COMPARISON:
     case ExpressionClass::CONJUNCTION:
     case ExpressionClass::OPERATOR:
+    case ExpressionClass::ARRAY_OPERATOR:
     case ExpressionClass::BETWEEN:
     case ExpressionClass::CASE:
       break;

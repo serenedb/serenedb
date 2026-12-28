@@ -26,6 +26,34 @@ ROLLBACK;
 statement ok
 ABORT;
 
+# DOCS_TEST: chain
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE stock (item VARCHAR, amount BIGINT);
+
+statement ok
+BEGIN ISOLATION LEVEL READ COMMITTED;
+
+statement ok
+INSERT INTO stock VALUES ('bolts', 100);
+
+statement ok
+COMMIT AND CHAIN;
+
+statement ok
+DELETE FROM stock;
+
+statement ok
+ROLLBACK;
+
+query
+SELECT * FROM stock;
+----
+item	amount
+bolts	100
+
 # DOCS_TEST: example_005
 
 # DOCS_TEST_BODY

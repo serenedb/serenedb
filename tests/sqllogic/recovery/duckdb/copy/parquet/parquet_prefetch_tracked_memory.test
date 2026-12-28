@@ -20,7 +20,7 @@ statement ok
 copy (select range i from range(64000000)) to '${__TEST_DIR__}/prefetch_tracked_big.parquet' (ROW_GROUP_SIZE 64000000, COMPRESSION snappy);
 
 statement ok
-set memory_limit='360mb';
+set global memory_limit='360mb';
 
 # a local file is scanned in place through a mapping, which takes none of the memory limit
 query
@@ -42,7 +42,7 @@ statement ok
 set threads=1;
 
 statement ok
-set memory_limit='360mb';
+set global memory_limit='360mb';
 
 statement ok
 set cache_local_files=true;

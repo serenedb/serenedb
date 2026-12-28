@@ -23,20 +23,20 @@ LogicalSetOperation::LogicalSetOperation(TableIndex table_index,
                                          bool setop_all,
                                          bool allow_out_of_order)
   : LogicalOperator(type),
-    table_index(table_index),
-    column_count(column_count),
     setop_all(setop_all),
-    allow_out_of_order(allow_out_of_order) {}
+    allow_out_of_order(allow_out_of_order),
+    table_index(table_index),
+    column_count(column_count) {}
 
 LogicalSetOperation::LogicalSetOperation(
   TableIndex table_index, idx_t column_count,
   std::vector<std::unique_ptr<LogicalOperator>> children_p,
   LogicalOperatorType type, bool setop_all, bool allow_out_of_order)
   : LogicalOperator(type),
-    table_index(table_index),
-    column_count(column_count),
     setop_all(setop_all),
-    allow_out_of_order(allow_out_of_order) {
+    allow_out_of_order(allow_out_of_order),
+    table_index(table_index),
+    column_count(column_count) {
   D_ASSERT(type == LogicalOperatorType::LOGICAL_UNION ||
            type == LogicalOperatorType::LOGICAL_EXCEPT ||
            type == LogicalOperatorType::LOGICAL_INTERSECT);
@@ -48,10 +48,10 @@ LogicalSetOperation::LogicalSetOperation(
   std::unique_ptr<LogicalOperator> top, std::unique_ptr<LogicalOperator> bottom,
   LogicalOperatorType type, bool setop_all, bool allow_out_of_order)
   : LogicalOperator(type),
-    table_index(table_index),
-    column_count(column_count),
     setop_all(setop_all),
-    allow_out_of_order(allow_out_of_order) {
+    allow_out_of_order(allow_out_of_order),
+    table_index(table_index),
+    column_count(column_count) {
   D_ASSERT(type == LogicalOperatorType::LOGICAL_UNION ||
            type == LogicalOperatorType::LOGICAL_EXCEPT ||
            type == LogicalOperatorType::LOGICAL_INTERSECT);

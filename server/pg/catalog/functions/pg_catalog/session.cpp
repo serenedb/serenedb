@@ -119,6 +119,16 @@ duckdb::Value StatementTimestamp(duckdb::ClientContext& context) {
     duckdb::timestamp_tz_t{status.query_start_us});
 }
 
+void ClockTimestamp(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                    duckdb::Vector& result) {
+  auto moments = duckdb::FlatVector::Writer<duckdb::timestamp_tz_t>(
+    result, duckdb::count_t(args.size()));
+  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
+    moments.WriteValue(
+      duckdb::timestamp_tz_t{duckdb::Timestamp::GetCurrentTimestamp()});
+  }
+}
+
 bool ReloadConfiguration(duckdb::ClientContext& context) {
   auto errors = network::pg::ReloadAuthConfig();
   absl::c_move(network::ReloadListenerTls(), std::back_inserter(errors));
@@ -241,7 +251,8 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       duckdb::Settings::Reset(context, setting, scope, &caller);
     }
     SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
-    return duckdb::Settings::CurrentText(context, session.scope, setting);
+    return duckdb::Settings::FindText(context, session.scope, setting)
+      .value_or(std::string{});
   };
   if (absl::c_all_of(args.data, [](const duckdb::Vector& vector) {
         return vector.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
@@ -309,6 +320,8 @@ void RegisterSessionFunctions(duckdb::BuiltinFunctions& loader) {
        CONSISTENT},
       {"pg_conf_load_time", Scalar<&StartTime>({}, timestamptz), CONSISTENT},
       {"statement_timestamp", Scalar<&StatementTimestamp>({}, timestamptz)},
+      {"clock_timestamp",
+       duckdb::ScalarFunction{{}, timestamptz, ClockTimestamp}, VOLATILE},
       {"pg_reload_conf", std::move(reload), VOLATILE},
       {.name = "pg_cancel_backend",
        .function = Scalar<&SignalBackend<false>>({int4}, boolean),

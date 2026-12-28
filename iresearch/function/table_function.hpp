@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -54,6 +55,7 @@ class Binder;
 class BoundTableFunction;
 class LogicalGet;
 class LogicalOperator;
+class MultiFileList;
 class SampleOptions;
 class Serializer;
 class TableFilter;
@@ -124,6 +126,8 @@ struct TableFunctionBindInput {
   optional_ptr<std::unique_ptr<LogicalOperator>> input_plan;
   optional_ptr<const TableFunctionFileBindInput> multi_file_input;
   optional_ptr<TableFunctionFileBindInfo> file_info;
+  std::shared_ptr<MultiFileList> file_list;
+  bool add_generated_columns = true;
   TableIndex table_index;
 };
 
@@ -277,8 +281,6 @@ using table_function_supports_pushdown_filter_t = TableFilterPushdown (*)(
   FunctionData& bind_data, idx_t col_idx, TableFilter& filter);
 using table_function_supports_pushdown_extract_t =
   bool (*)(const FunctionData& bind_data, const LogicalIndex& col_idx);
-using table_function_is_repeatable_t =
-  bool (*)(optional_ptr<const FunctionData> bind_data);
 using table_function_progress_t =
   double (*)(ClientContext& context, const FunctionData* bind_data,
              const GlobalTableFunctionState* global_state);
@@ -374,7 +376,7 @@ class BaseTableFunction {
   table_function_supports_pushdown_filter_t supports_pushdown_filter = nullptr;
   table_function_supports_pushdown_extract_t supports_pushdown_extract =
     nullptr;
-  table_function_is_repeatable_t is_repeatable = nullptr;
+  std::optional<FunctionStability> stability;
   table_function_get_partition_info_t get_partition_info = nullptr;
   table_function_get_partition_stats_t get_partition_stats = nullptr;
   table_function_get_virtual_columns_t get_virtual_columns = nullptr;

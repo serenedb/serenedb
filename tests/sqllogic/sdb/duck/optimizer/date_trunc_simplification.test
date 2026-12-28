@@ -62,3 +62,24 @@ query
 explain analyze select * from test where date_trunc('day', d) is distinct from '2025-01-08';
 ----
 analyzed_plan	<REGEX>:.*Column Filter.*Check:[: \t\n│─]*\(d >= '2025.*OR.*\(d <[: \t\n│─]*'2025.*$
+
+query
+explain analyze select * from test where d::date is not distinct from '2025-01-08';
+----
+analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d >= '2025.*AND.*d <.*'2025.*$
+
+statement ok
+create table test_dates(d DATE);
+
+statement ok
+insert into test_dates values ('2024-12-06'), ('2025-01-10'), ('2025-02-10');
+
+query
+explain analyze select * from test_dates where date_trunc('month', d) = '2025-01-01';
+----
+analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d >= '2025.*AND.*d <.*'2025.*$
+
+query
+explain analyze select * from test_dates where date_trunc('month', d) is not distinct from '2025-01-01';
+----
+analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d >= '2025.*AND.*d <.*'2025.*$

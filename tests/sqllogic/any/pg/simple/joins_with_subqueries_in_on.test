@@ -1,0 +1,91 @@
+# Outer joins with several subqueries in their ON.
+
+statement ok
+CREATE TABLE jen_a(k INTEGER, z INTEGER, v INTEGER);
+
+
+statement ok
+INSERT INTO jen_a SELECT i, i % 10, i * 7 FROM generate_series(1, 100) g(i);
+
+
+statement ok
+CREATE TABLE jen_s(z INTEGER, w INTEGER);
+
+
+statement ok
+INSERT INTO jen_s SELECT i % 10, 1 FROM generate_series(1, 50) g(i);
+
+
+statement ok
+CREATE TABLE jen_x(k INTEGER);
+
+
+statement ok
+INSERT INTO jen_x SELECT 1 + i % 50 FROM generate_series(1, 200) g(i);
+
+
+query
+SELECT count(*) AS n, (SELECT count(*) FROM jen_s p LEFT JOIN jen_s q ON q.z = p.w WHERE coalesce(q.w, 0) + p.z >= 0) AS m FROM jen_a a
+  RIGHT JOIN jen_x x ON (SELECT max(s.w) FROM jen_s s WHERE s.z = a.z) >= 0 AND NOT EXISTS (SELECT 1 FROM jen_s s WHERE s.z = a.k + 1000) AND x.k >= a.k
+  WHERE 100 / a.v < 20;
+----
+n	m
+5100	250
+
+
+statement ok
+CREATE TABLE jen_t(x INT, y INT);
+
+
+statement ok
+INSERT INTO jen_t VALUES (0, 1), (1, 1), (1, 2), (2, 0), (3, NULL), (NULL, 2);
+
+
+statement ok
+CREATE TABLE jen_b(x INT, y INT);
+
+
+statement ok
+INSERT INTO jen_b VALUES (0, 0), (1, 3), (2, 2), (2, 2), (4, 1), (NULL, NULL);
+
+
+statement ok
+CREATE TABLE jen_c(x INT, y INT);
+
+
+statement ok
+INSERT INTO jen_c VALUES (1, 0), (1, 1), (2, 3), (3, 3), (0, NULL);
+
+
+statement ok
+CREATE TABLE jen_d(x INT, y INT);
+
+
+statement ok
+INSERT INTO jen_d VALUES (0, 2), (1, 0), (2, 1), (3, 2), (4, 4);
+
+
+query
+SELECT b1.x FROM jen_b b1 LEFT JOIN (jen_d d LEFT JOIN jen_c c ON d.y = c.y) ON c.y = (SELECT min(a.x) FROM jen_t a WHERE a.y = d.x)
+  AND c.y IN (SELECT b2.x FROM jen_b b2 WHERE b2.y = b1.y) AND c.x IN (SELECT c2.x FROM jen_c c2) WHERE b1.x = 2;
+----
+x
+2
+2
+
+
+query
+SELECT b1.y, a.x FROM (SELECT y FROM (SELECT * FROM jen_b) q WHERE (SELECT min(c.x) FROM jen_c c) = 0) b1 LEFT JOIN jen_t a ON (SELECT a.x) = 1
+  WHERE (SELECT b2.y FROM jen_b b2 WHERE b2.x = b1.y AND b2.x < 2) = 0 ORDER BY 1, 2;
+----
+y	x
+0	1
+0	1
+
+
+query
+SELECT count(*) AS n FROM jen_t a LEFT JOIN (jen_d d JOIN jen_c c ON d.x = c.y) ON a.x = c.y AND (SELECT min(d2.x) FROM jen_d d2 WHERE d2.y = d.y) <> 0
+  AND d.y IN (SELECT c2.x FROM jen_c c2) JOIN jen_d d3 ON c.y <> 0;
+----
+n
+10

@@ -11,6 +11,7 @@
 
 #include "iresearch/execution/operator/helper/physical_execute.hpp"
 
+#include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 
 namespace duckdb {
@@ -40,6 +41,12 @@ void PhysicalExecute::BuildPipelines(Pipeline& current,
   CountExecution();
   // EXECUTE statement: build pipeline on child
   meta_pipeline.Build(plan);
+}
+
+void PhysicalExecute::ClearStates() {
+  if (prepared->physical_plan) {
+    prepared->physical_plan->ClearStates();
+  }
 }
 
 }  // namespace duckdb

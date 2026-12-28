@@ -15,6 +15,7 @@
 
 #include "iresearch/common/arrow/arrow.hpp"
 #include "iresearch/common/arrow/arrow_converter.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -28,7 +29,7 @@ class ArrowAppender {
  public:
   ArrowAppender(std::vector<LogicalType> types_p, const idx_t initial_capacity,
                 ClientProperties options,
-                irs::containers::NodeHashMap<
+                irs::containers::FlatHashMap<
                   idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
                   extension_type_cast);
   ~ArrowAppender();

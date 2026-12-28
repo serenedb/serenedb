@@ -1,6 +1,10 @@
 # description: An inequality join is planned beside CTEs as without them, except in the part of a recursive CTE that runs in every step
 
 statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
 CREATE TABLE icte_a AS SELECT i, i // 3 AS x, i // 3 + 2 AS y FROM range(6000) r(i);
 
 
@@ -23,12 +27,10 @@ SELECT count(*) AS n, sum(ai - bi) AS apart, sum(ai * bi) AS product FROM pairs;
 ----
 QUERY PLAN
 CTE (est=1) CTE Name: pairs; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
-  PROJECTION (est=188988) Projections: ai, #6
+  PROJECTION (est=188988) Projections: ai, bi
     IE_JOIN (est=188988) Join Type: INNER; Conditions: x < x, y > y
       IRESEARCH_SCAN (est=6000) Table: icte_a; Projections: x, y, i; Column Filter: (x <= 1668)
-      PROJECTION (est=5000) Projections: #0, #1, #2, CAST(#2 AS BIGINT)
-        PROJECTION (est=5000) Projections: #0, #1, CAST(#2 AS SMALLINT)
-          IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: x, y, i
+      IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: x, y, i
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), sum_no_overflow(#1)
     PROJECTION (est=188988) Projections: (ai - bi), (ai * bi)
       CTE_SCAN (est=188988) CTE Index: 0
@@ -54,13 +56,10 @@ CTE (est=1) CTE Name: a; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: i, x, y
     UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), sum_no_overflow(#1)
       PROJECTION (est=188988) Projections: (i - i), (i * i)
-        PROJECTION (est=188988) Projections: #0, #1, #2, #6, #4, #5
-          IE_JOIN (est=188988) Join Type: INNER; Conditions: x < x, y > y
-            FILTER (est=6000) Expression: (x <= 1668)
-              CTE_SCAN (est=6000) CTE Index: 0
-            PROJECTION (est=5000) Projections: #0, #1, #2, CAST(#0 AS BIGINT)
-              PROJECTION (est=5000) Projections: CAST(#0 AS SMALLINT), #1, #2
-                CTE_SCAN (est=5000) CTE Index: 1
+        IE_JOIN (est=188988) Join Type: INNER; Conditions: x < x, y > y
+          FILTER (est=6000) Expression: (x <= 1668)
+            CTE_SCAN (est=6000) CTE Index: 0
+          CTE_SCAN (est=5000) CTE Index: 1
 
 
 query
@@ -87,12 +86,10 @@ ORDER_BY (est=119582663) Order By: step ASC
   HASH_GROUP_BY (est=119582663) Groups: #0; Aggregates: count_star(), sum(#1), sum(#2)
     PROJECTION (est=189176988) Projections: step, (ai - bi), (ai * bi)
       REC_CTE (est=189176988) CTE Name: steps; Table Index: 1
-        PROJECTION (est=188988) Projections: ai, #6, step
+        PROJECTION (est=188988) Projections: ai, bi, step
           IE_JOIN (est=188988) Join Type: INNER; Conditions: x < x, y > y
             IRESEARCH_SCAN (est=6000) Table: icte_a; Projections: x, y, i; Column Filter: (x <= 1668)
-            PROJECTION (est=5000) Projections: #0, #1, #2, CAST(#2 AS BIGINT)
-              PROJECTION (est=5000) Projections: #0, #1, CAST(#2 AS SMALLINT)
-                IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: x, y, i
+            IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: x, y, i
         PROJECTION (est=188988) Projections: ai, bi, (step + 1)
           FILTER (est=188988) Expression: (step < 2)
             REC_CTE_SCAN (est=188988) CTE Index: 1

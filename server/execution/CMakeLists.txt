@@ -8,6 +8,7 @@ target_sources(
         dml/table_rewrite.cpp
         dml/table_write.cpp
         dml/update.cpp
+        group_runs.cpp
         index/build_index.cpp
         index/reindex.cpp
         index/reindex_removes.cpp

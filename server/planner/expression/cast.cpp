@@ -180,7 +180,7 @@ bool BoundCastExpression::CanCompareSource(
   const BoundFunctionExpression& cast_expr, ExpressionType comparison) {
   const auto source_type = SourceType(cast_expr);
   auto& target_type = TargetType(cast_expr);
-  const auto kept = GetCastFidelity(source_type, target_type);
+  const auto kept = GetCastFidelity(source_type.Base(), target_type);
   const bool by_order =
     !IsEqualityComparison(comparison) &&
     !IsEqualityComparison(NegateComparisonExpression(comparison));
@@ -192,6 +192,12 @@ bool BoundCastExpression::CanCompareSource(
 
 std::optional<Value> BoundCastExpression::TryInvertConstant(
   const LogicalType& source_type, const Value& constant) {
+  if (source_type.IsDomain()) {
+    const auto base_constant = TryInvertConstant(source_type.Base(), constant);
+    return base_constant
+             ? std::optional<Value>(base_constant->WithType(source_type))
+             : std::nullopt;
+  }
   auto source_constant = constant.DefaultTryCastAs(source_type, nullptr, true);
   if (!source_constant) {
     return std::nullopt;

@@ -215,7 +215,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
           constant_value.type().id() != LogicalTypeId::TIMESTAMP) {
         return nullptr;
       }
-      source_constant = constant_value.DefaultTryCastAs(source_type);
+      source_constant = constant_value.DefaultTryCastAs(source_type.Base());
       std::unique_ptr<Expression> replacement;
       if (!source_constant ||
           !CompareDateWithTimestamp(rewriter.context, expr, cast_expression,
@@ -226,6 +226,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
       if (replacement) {
         return replacement;
       }
+      source_constant = source_constant->WithType(source_type);
     }
 
     //! We can cast, now we change our column_ref_expression from an operator

@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE dto_orders (a INT);
+
+
+statement ok
+CREATE TABLE dto_log (a INT);
+
+
+statement ok
+CREATE TRIGGER dto_trg AFTER INSERT ON dto_orders FOR EACH ROW INSERT INTO dto_log VALUES (NEW.a);
+
+
+statement error
+DROP TABLE dto_log;
+----
+db error: ERROR: cannot drop table dto_log because other objects depend on it
+DETAIL: trigger dto_trg on table dto_orders depends on table dto_log
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE dto_orders, dto_log;
+
+
+statement ok
+CREATE TABLE dto_orders (a INT);
+
+
+statement ok
+CREATE TABLE dto_log (a INT);
+
+
+statement ok
+CREATE TRIGGER dto_trg AFTER INSERT ON dto_orders FOR EACH ROW INSERT INTO dto_log VALUES (NEW.a);
+
+
+statement ok
+DROP TABLE dto_log, dto_orders;

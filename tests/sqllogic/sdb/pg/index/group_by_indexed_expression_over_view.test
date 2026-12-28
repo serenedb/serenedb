@@ -1,0 +1,101 @@
+statement ok
+CREATE TABLE gev (id INT PRIMARY KEY, d VARCHAR);
+
+
+statement ok
+INSERT INTO gev VALUES (1, 'A'), (2, 'a'), (3, 'B'), (4, NULL);
+
+
+statement ok
+CREATE INDEX gev_idx ON gev USING inverted (id, (lower(d)));
+
+
+statement ok
+CREATE VIEW gev_same AS SELECT id, d FROM gev;
+
+
+statement ok
+CREATE VIEW gev_other AS SELECT id, d || 'x' AS d FROM gev;
+
+
+statement ok
+CREATE VIEW gev_constant AS SELECT id, 'Q' AS d FROM gev;
+
+
+query
+SELECT lower(d) AS k, count(*) AS n FROM gev GROUP BY lower(d) ORDER BY k;
+----
+k	n
+a	2
+b	1
+NULL	1
+
+
+query
+SELECT lower(d) AS k, count(*) AS n FROM gev_same GROUP BY lower(d) ORDER BY k;
+----
+k	n
+a	2
+b	1
+NULL	1
+
+
+query
+EXPLAIN SELECT lower(d) AS k, count(*) AS n FROM gev_same GROUP BY lower(d);
+----
+QUERY PLAN
+╭─ HASH_GROUP_BY ──────────╮
+│ Groups: #0               │
+│ Aggregates: count_star() │
+│ ~2 rows                  │
+╰─────────────┬────────────╯
+╭─ PROJECTION ┴────────────╮
+│ Projections: lower(d)    │
+│ ~4 rows                  │
+╰─────────────┬────────────╯
+╭─ IRESEARCH_SCAN ─────────╮
+│ Table: gev               │
+│ Projections: d           │
+│ ~4 rows                  │
+╰──────────────────────────╯
+
+
+query
+SELECT DISTINCT lower(d) AS k FROM gev_same ORDER BY k;
+----
+k
+a
+b
+NULL
+
+
+query
+SELECT lower(d) AS k, count(*) AS n FROM gev_same GROUP BY lower(d) HAVING lower(d) IS NULL;
+----
+k	n
+NULL	1
+
+
+query
+SELECT lower(d) AS k, count(*) AS n FROM gev_other GROUP BY lower(d) ORDER BY k;
+----
+k	n
+ax	2
+bx	1
+NULL	1
+
+
+query
+SELECT k, count(*) AS n FROM (SELECT lower(d) AS k FROM gev_other) b GROUP BY k ORDER BY k;
+----
+k	n
+ax	2
+bx	1
+NULL	1
+
+
+query
+SELECT lower(d) AS k, count(*) AS n FROM gev_constant GROUP BY lower(d);
+----
+k	n
+q	4

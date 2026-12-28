@@ -21,6 +21,7 @@
 #include "iresearch/formats/index/term_dict_records.hpp"
 
 #include <bit>
+#include <span>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
@@ -80,7 +81,7 @@ uint64_t FreqSum(const RunView& view, RunRanks from, RunRanks to) noexcept {
 }
 
 RunView ParseRun(const byte_type* p, IndexFeatures features) {
-  RunView view;
+  RunView view{};
   view.count = vread<uint32_t>(p);
   const byte_type shape = *p++;
   const bool singles = (shape & kRunSingles) != 0;
@@ -491,7 +492,7 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
   const auto width = [&](uint64_t max) {
     out.Write<byte_type>(static_cast<byte_type>(Bits(max)));
   };
-  const auto packed = [&](const std::vector<uint64_t>& values, uint64_t max) {
+  const auto packed = [&](std::span<const uint64_t> values, uint64_t max) {
     SDB_ASSERT(values.size() <= std::numeric_limits<uint32_t>::max());
     WritePacked(out, values.size(), Bits(max),
                 [&](uint64_t j) { return values[j]; });

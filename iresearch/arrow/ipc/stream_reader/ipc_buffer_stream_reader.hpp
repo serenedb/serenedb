@@ -35,12 +35,12 @@ class IPCBufferStreamReader final : public IPCStreamReader {
   bool DecodeHeader(idx_t message_header_size) override;
   void DecodeBody() override;
   ArrowIpcBody GetBody() override;
+  bool initialized = false;
   std::vector<ArrowIPCBuffer> buffers;
   idx_t cur_idx = 0;
   IPCBuffer header;
   IPCBuffer body;
   IPCBuffer cur_buffer;
-  bool initialized = false;
 };
 
 }  // namespace ext_arrow

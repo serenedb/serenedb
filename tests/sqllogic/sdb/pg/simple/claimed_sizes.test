@@ -1,0 +1,66 @@
+control substitution on
+
+statement count 1
+COPY (
+  SELECT decode('4f626a0102166176726f2e736368656d61b401', 'hex')
+         || '{"type":"record","name":"r","fields":[{"name":"m","type":{"type":"map","values":"null"}}]}'::BYTEA
+         || decode('00000102030405060708090a0b0c0d0e0f' || '020c040261026200' || '000102030405060708090a0b0c0d0e0f', 'hex')
+) TO '${__TEST_DIR__}/two_entries.avro' (FORMAT blob);
+
+
+query
+SELECT map_keys(m) AS keys, map_values(m) AS values FROM read_avro('${__TEST_DIR__}/two_entries.avro');
+----
+keys	values
+{a,b}	{NULL,NULL}
+
+
+statement count 1
+COPY (
+  SELECT decode('4f626a0102166176726f2e736368656d61b401', 'hex')
+         || '{"type":"record","name":"r","fields":[{"name":"m","type":{"type":"map","values":"null"}}]}'::BYTEA
+         || decode('00000102030405060708090a0b0c0d0e0f' || '020a8080808020' || '000102030405060708090a0b0c0d0e0f', 'hex')
+) TO '${__TEST_DIR__}/claimed_entries.avro' (FORMAT blob);
+
+
+statement error an array or map block count exceeds its data
+SELECT m FROM read_avro('${__TEST_DIR__}/claimed_entries.avro');
+
+
+foreach codec zstd lz4
+
+
+statement count 4000000
+COPY (SELECT 0::INTEGER AS i FROM generate_series(1, 4000000))
+TO '${__TEST_DIR__}/zeros_${codec}.arrow' (FORMAT arrow, COMPRESSION '${codec}', ROW_GROUP_SIZE 4000000);
+
+
+query
+SELECT count(i) AS n, max(i) AS max FROM read_arrow('${__TEST_DIR__}/zeros_${codec}.arrow');
+----
+n	max
+4000000	0
+
+
+statement count 1000
+COPY (SELECT (i % 10)::INTEGER AS i FROM generate_series(1, 1000) i)
+TO '${__TEST_DIR__}/${codec}.arrow' (FORMAT arrow, COMPRESSION '${codec}');
+
+
+statement count 1
+COPY (
+  SELECT overlay(content PLACING decode('0000000000010000', 'hex')
+                 FROM position(decode('a00f000000000000', 'hex') IN content) FOR 8)
+  FROM read_blob('${__TEST_DIR__}/${codec}.arrow')
+) TO '${__TEST_DIR__}/claimed_${codec}.arrow' (FORMAT blob);
+
+
+statement error a buffer's uncompressed length is too large
+SELECT sum(i) FROM read_arrow('${__TEST_DIR__}/claimed_${codec}.arrow');
+
+
+statement error a buffer's uncompressed length is too large
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/claimed_${codec}.arrow');
+
+
+endloop

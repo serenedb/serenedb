@@ -266,15 +266,15 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
              LayoutPtr layout,
              std::shared_ptr<const catalog::LocationUse> location,
              irs::SegmentDirectory::RenumberType renumber)
-  : _id{id},
-    _on_disk{!path.empty()},
+  : _on_disk{!path.empty()},
     _read_only{read_only},
     _remote{duckdb::RuntimeFileSystem::IsRemote(path)},
     _memory{NextMemoryRoot()},
     _root{_on_disk ? std::move(path)
                    : duckdb::FileSystem::JoinPath(_memory, "segments")},
     _location{std::move(location)},
-    _layout{layout} {
+    _layout{layout},
+    _id{id} {
   SDB_ASSERT(id != 0);
   ApplyOptions(layout->Options());
   auto& fs = catalog::StorageFileSystem();
@@ -1273,7 +1273,12 @@ irs::WrittenSegment Store::ReplayPiece(
   uint64_t rows = 0;
   {
     const auto sink = connector::MakeTableSink(piece.session, layout, context);
+    const auto* columns = chunks.front().columns.get();
     for (const auto& chunk : chunks) {
+      if (*chunk.columns != *columns) {
+        sink->ForgetSlots();
+      }
+      columns = chunk.columns.get();
       connector::WriteChunkToSearchSink(*sink, *chunk.rows, *chunk.columns);
       rows += chunk.rows->size();
     }

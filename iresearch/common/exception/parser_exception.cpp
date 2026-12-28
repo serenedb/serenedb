@@ -15,6 +15,7 @@
 
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/parser/query_error_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -22,7 +23,7 @@ ParserException::ParserException(std::string_view msg)
   : Exception(ExceptionType::PARSER, msg) {}
 
 ParserException::ParserException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   std::string_view msg)
   : Exception(extra_info, ExceptionType::PARSER, msg) {}
 

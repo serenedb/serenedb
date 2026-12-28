@@ -26,7 +26,7 @@
 namespace duckdb {
 
 void LookupTaskOutput::ResetFound(ClientContext& context,
-                                  const std::vector<LogicalType>& types,
+                                  std::span<const LogicalType> types,
                                   idx_t count) {
   if (found.ColumnCount() == 0 || found.GetCapacity() < count) {
     found.Destroy();

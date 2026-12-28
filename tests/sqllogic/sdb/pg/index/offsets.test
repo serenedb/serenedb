@@ -899,7 +899,7 @@ statement error
 SELECT ts_offsets(name, 'body', ts_phrase('x'))
 FROM (VALUES ('standalone_dict')) t(name)
 ----
-db error: ERROR: ts_offsets(): dict must be a constant expression
+db error: ERROR: Argument #1 in function "ts_offsets" must be a constant expression
 
 
 # Unknown dict resolves to an error at bind.

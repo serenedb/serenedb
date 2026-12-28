@@ -67,8 +67,8 @@ class ReleasedSegments {
   mutable absl::Mutex _mutex;
   std::vector<ReleasedSegment> _segments ABSL_GUARDED_BY(_mutex);
   std::shared_ptr<const Released> _released ABSL_GUARDED_BY(_mutex);
-  Dropped _dropped ABSL_GUARDED_BY(_mutex);
   bool _closed ABSL_GUARDED_BY(_mutex) = false;
+  Dropped _dropped ABSL_GUARDED_BY(_mutex);
 };
 
 class FileTracker : private util::Noncopyable {

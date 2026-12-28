@@ -1,0 +1,16 @@
+# A text that is no bytea is an error for its row, or a NULL when errors are
+# ignored.
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS id, '\xZZ' AS b UNION ALL SELECT 2, 'ab') TO '${__TEST_DIR__}/broken_blob.json' (FORMAT json);
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/broken_blob.json', columns = {id: 'INT', b: 'BLOB'});
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/broken_blob.json', columns = {id: 'INT', b: 'BLOB'}, ignore_errors = true) ORDER BY id;
+----
+id	b
+1	NULL
+2	\\x6162

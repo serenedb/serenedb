@@ -106,16 +106,14 @@ class IEJoinGlobalState : public GlobalSinkState {
     : child(1) {
     tables.resize(2);
     const auto& lhs = op.children[0].get();
-    std::vector<BoundOrderByNode> lhs_order;
-    lhs_order.emplace_back(op.lhs_orders[0].Copy());
     tables[0] = std::make_unique<GlobalSortedTable>(
-      context, lhs_order, lhs.GetTypes(), op, lhs.estimated_cardinality);
+      context, std::span(op.lhs_orders).first(1), lhs.GetTypes(), op,
+      lhs.estimated_cardinality);
 
     const auto& rhs = op.children[1].get();
-    std::vector<BoundOrderByNode> rhs_order;
-    rhs_order.emplace_back(op.rhs_orders[0].Copy());
     tables[1] = std::make_unique<GlobalSortedTable>(
-      context, rhs_order, rhs.GetTypes(), op, rhs.estimated_cardinality);
+      context, std::span(op.rhs_orders).first(1), rhs.GetTypes(), op,
+      rhs.estimated_cardinality);
 
     if (op.filter_pushdown) {
       skip_filter_pushdown = op.filter_pushdown->probe_info.empty();
@@ -359,13 +357,12 @@ class IEJoinGlobalSourceState : public GlobalSourceState {
 
   ProgressData GetProgress() const;
 
-  const PhysicalIEJoin& op;
-  IEJoinGlobalState& gsink;
-
   //! The processing stage
   std::atomic<IEJoinSourceStage> stage;
   //! Stop producing tasks
   std::atomic<bool> stopped;
+  const PhysicalIEJoin& op;
+  IEJoinGlobalState& gsink;
   //! The the number of tasks per stage.
   std::array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1>
     stage_tasks;
@@ -419,10 +416,10 @@ class IEJoinGlobalSourceState : public GlobalSourceState {
 IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin& op,
                                                  ClientContext& client,
                                                  IEJoinGlobalState& gsink)
-  : op(op),
-    gsink(gsink),
-    stage(IEJoinSourceStage::INIT),
+  : stage(IEJoinSourceStage::INIT),
     stopped(false),
+    op(op),
+    gsink(gsink),
     started(0),
     finished(0) {
   auto& left_table = *gsink.tables[0];

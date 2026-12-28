@@ -1,0 +1,74 @@
+show-column-names false
+
+
+control substitution on
+
+
+statement ok
+CREATE TABLE words AS SELECT * FROM (VALUES (1, 'epoch'), (2, 'infinity'), (3, '-infinity')) t(i, w);
+
+
+query
+SELECT w, try_strptime(w, '%Y-%m-%d'), strptime(w, '%Y-%m-%d') FROM words ORDER BY i;
+----
+epoch	1970-01-01 00:00:00	1970-01-01 00:00:00
+infinity	infinity	infinity
+-infinity	-infinity	-infinity
+
+
+query
+SELECT w, try_strptime(w, '%Y-%m-%d %H:%M:%S.%n'), strptime(w, '%Y-%m-%d %H:%M:%S.%n') FROM words ORDER BY i;
+----
+epoch	1970-01-01 00:00:00	1970-01-01 00:00:00
+infinity	infinity	infinity
+-infinity	-infinity	-infinity
+
+
+query
+SELECT w, try_strptime(w, ['%d/%m/%Y', '%Y-%m-%d']), strptime(w, ['%d/%m/%Y', '%Y-%m-%d']) FROM words ORDER BY i;
+----
+epoch	1970-01-01 00:00:00	1970-01-01 00:00:00
+infinity	infinity	infinity
+-infinity	-infinity	-infinity
+
+
+query
+SELECT w, try_strptime(w, '%Y-%m-%d') FROM (VALUES (1, 'Epoch'), (3, 'INFINITY'), (4, '-Infinity'), (5, 'epochx'), (6, 'infinityy'), (7, '-infinity1'), (8, 'epo'), (9, '2024-02-30'), (10, '1999-12-31')) t(i, w) ORDER BY i;
+----
+Epoch	1970-01-01 00:00:00
+INFINITY	infinity
+-Infinity	-infinity
+epochx	NULL
+infinityy	NULL
+-infinity1	NULL
+epo	NULL
+2024-02-30	NULL
+1999-12-31	1999-12-31 00:00:00
+
+
+statement ok
+COPY (SELECT w AS d, w AS t FROM words ORDER BY i) TO '${__TEST_DIR__}/special_words.csv' (HEADER);
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/special_words.csv', header = true, dateformat = '%Y-%m-%d', timestampformat = '%Y-%m-%d', columns = {'d': 'DATE', 't': 'TIMESTAMP'});
+----
+1970-01-01	1970-01-01 00:00:00
+infinity	infinity
+-infinity	-infinity
+
+
+statement ok
+COPY (SELECT w AS d, w AS t FROM words ORDER BY i) TO '${__TEST_DIR__}/special_words.json' (FORMAT json);
+
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/special_words.json', dateformat = '%Y-%m-%d', timestampformat = '%Y-%m-%d', columns = {'d': 'DATE', 't': 'TIMESTAMP'});
+----
+1970-01-01	1970-01-01 00:00:00
+infinity	infinity
+-infinity	-infinity
+
+
+statement ok
+DROP TABLE words;

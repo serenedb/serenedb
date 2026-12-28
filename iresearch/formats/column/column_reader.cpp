@@ -867,6 +867,7 @@ void ColumnReader::GatherDense(ScanState& s, uint64_t anchor,
     return;
   }
   ColumnReader::ScanCount(s, out, span, 0);
+  duckdb::FlatVector::SetSize(out, span);
   out.Slice(sel, hits);
 }
 
@@ -1060,7 +1061,8 @@ duckdb::idx_t ColumnReader::FilterBlock(
   const bool self_valid =
     function.validity == codecs::CompressionValidity::NoValidityRequired;
   const bool codec_filter =
-    within_segment && function.filter && !filter_state.can_throw &&
+    within_segment && function.filter &&
+    (!filter_state.can_throw || function.filters_only_selected) &&
     (self_valid || (null_check == NullCheckKind::None &&
                     ValiditySpanAllValid(s, anchor, span)));
   if (codec_filter) {
@@ -1693,9 +1695,8 @@ class ListColumnReader final : public ColumnReader {
     duckdb::ListVector::SetListSize(
       result, static_cast<duckdb::idx_t>(child_base + total));
   }
-
-  std::span<const ListPart> _parts;
   bool _element_strings = false;
+  std::span<const ListPart> _parts;
 };
 
 class StructColumnReader final : public ColumnReader {

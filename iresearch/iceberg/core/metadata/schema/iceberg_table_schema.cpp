@@ -15,6 +15,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
@@ -68,8 +69,8 @@ rest_api_objects::Schema IcebergTableSchema::ToRESTObject() const {
 }
 
 void IcebergTableSchema::PopulateSourceIdMap(
-  irs::containers::NodeHashMap<uint64_t, ColumnIndex>& source_to_column_id,
-  const std::vector<std::unique_ptr<IcebergColumnDefinition>>& columns,
+  irs::containers::FlatHashMap<uint64_t, ColumnIndex>& source_to_column_id,
+  std::span<const std::unique_ptr<IcebergColumnDefinition>> columns,
   optional_ptr<ColumnIndex> parent) {
   for (idx_t i = 0; i < columns.size(); i++) {
     auto& column = columns[i];
@@ -91,7 +92,7 @@ void IcebergTableSchema::PopulateSourceIdMap(
 }
 
 const IcebergColumnDefinition& IcebergTableSchema::GetFromColumnIndex(
-  const std::vector<std::unique_ptr<IcebergColumnDefinition>>& columns,
+  std::span<const std::unique_ptr<IcebergColumnDefinition>> columns,
   const ColumnIndex& column_index, idx_t depth) {
   auto& child_indexes = column_index.GetChildIndexes();
   auto& selected_index = depth ? child_indexes[depth - 1] : column_index;
@@ -115,7 +116,7 @@ const IcebergColumnDefinition& IcebergTableSchema::GetFromColumnIndex(
   return GetFromColumnIndex(column->GetChildren(), column_index, depth + 1);
 }
 
-const irs::containers::NodeHashMap<uint64_t, ColumnIndex>&
+const irs::containers::FlatHashMap<uint64_t, ColumnIndex>&
 IcebergTableSchema::GetSourceIdMap() const {
   absl::MutexLock guard(source_id_map_lock);
   if (!source_id_map_populated) {
@@ -155,7 +156,7 @@ const IcebergColumnDefinition& IcebergTableSchema::GetColumnByFieldId(
 }
 
 optional_ptr<const IcebergColumnDefinition> IcebergTableSchema::GetFromPath(
-  const std::vector<Identifier>& path,
+  std::span<const Identifier> path,
   optional_ptr<optional_idx> name_offset) const {
   D_ASSERT(!path.empty());
 
@@ -193,8 +194,7 @@ optional_ptr<const IcebergColumnDefinition> IcebergTableSchema::GetFromPath(
 }
 
 optional_ptr<IcebergColumnDefinition> IcebergTableSchema::GetMutableFromPath(
-  const std::vector<Identifier>& path,
-  optional_ptr<optional_idx> names_offset) {
+  std::span<const Identifier> path, optional_ptr<optional_idx> names_offset) {
   auto res = GetFromPath(path, names_offset);
   if (!res) {
     return nullptr;

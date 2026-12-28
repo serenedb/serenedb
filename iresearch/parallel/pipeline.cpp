@@ -267,7 +267,7 @@ bool Pipeline::IsOrderDependent() const {
 }
 
 void Pipeline::SetExternalInput(
-  const std::vector<std::reference_wrapper<Pipeline>>& producer_pipelines) {
+  std::span<const std::reference_wrapper<Pipeline>> producer_pipelines) {
   D_ASSERT(!producer_pipelines.empty());
   input_mode = PipelineInputMode::EXTERNAL_INPUT;
   external_input_producers.clear();
@@ -558,9 +558,7 @@ void Pipeline::FinishSourceAndPreventBlocking(ClientContext& context) {
     return;
   }
   source->SourceFinished(context, *source_state);
-  absl::MutexLock state_guard(source_state->lock);
-  source_state->PreventBlocking();
-  source_state->UnblockTasks();
+  source_state->StopBlocking();
 }
 
 void Pipeline::StopClaiming(idx_t last_batch) {
@@ -574,13 +572,9 @@ void Pipeline::StopClaiming(idx_t last_batch) {
 }
 
 void Pipeline::PreventSourceBlocking() {
-  auto source_state = GetSourceState();
-  if (!source_state) {
-    return;
+  if (const auto source_state = GetSourceState()) {
+    source_state->StopBlocking();
   }
-  absl::MutexLock state_guard(source_state->lock);
-  source_state->PreventBlocking();
-  source_state->UnblockTasks();
 }
 
 void Pipeline::PreventSinkBlocking() {
@@ -588,13 +582,10 @@ void Pipeline::PreventSinkBlocking() {
   if (!sink) {
     return;
   }
-  absl::MutexLock sink_guard(sink->lock);
-  if (!sink->sink_state) {
-    return;
+  absl::ReaderMutexLock sink_guard(sink->lock);
+  if (sink->sink_state) {
+    sink->sink_state->StopBlocking();
   }
-  absl::MutexLock state_guard(sink->sink_state->lock);
-  sink->sink_state->PreventBlocking();
-  sink->sink_state->UnblockTasks();
 }
 
 void Pipeline::PreventBlocking() {
@@ -877,24 +868,6 @@ void Pipeline::ClearSource() {
   ResetBatchIndexes();
 }
 
-void Pipeline::ClearStates() {
-  for (auto& op_ref : operators) {
-    auto& op = op_ref.get();
-    std::unique_ptr<GlobalOperatorState> state;
-    {
-      absl::MutexLock guard(op.lock);
-      std::swap(op.op_state, state);
-    }
-  }
-  if (sink) {
-    std::unique_ptr<GlobalSinkState> state;
-    {
-      absl::MutexLock guard(sink->lock);
-      std::swap(sink->sink_state, state);
-    }
-  }
-}
-
 void Pipeline::ResetBatchIndexes() {
   absl::MutexLock batch_guard(batch_lock);
   batch_indexes.clear();
@@ -1024,8 +997,7 @@ struct RemovedOptionalPipelineDependency {
 };
 
 static bool RemoveOptionalDependencyInCycle(
-  const PipelineSchedule& schedule,
-  const std::vector<PipelineScheduleEdge>& cycle,
+  const PipelineSchedule& schedule, std::span<const PipelineScheduleEdge> cycle,
   std::vector<RemovedOptionalPipelineDependency>& removed_dependencies) {
   for (auto& edge : cycle) {
     auto& pipeline_stage = schedule.stages[edge.dependent];
@@ -1135,9 +1107,8 @@ static void SelectExternalInputCandidates(PipelineBuildStateData& data) {
 }
 
 static optional_ptr<PipelineExternalInputCandidate>
-FindExternalInputCandidateInCycle(
-  PipelineBuildStateData& data,
-  const std::vector<PipelineScheduleEdge>& cycle) {
+FindExternalInputCandidateInCycle(PipelineBuildStateData& data,
+                                  std::span<const PipelineScheduleEdge> cycle) {
   reference_set_t<const Pipeline> cycle_consumers;
   for (auto& edge : cycle) {
     if (edge.external_input_consumer) {
@@ -1543,7 +1514,7 @@ void PipelineBuildState::AddCTEPipelineSelection(
 }
 
 void PipelineBuildState::ResolveExternalInputs(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   bool schedule_runtime_filters) {
   if (data->external_input_candidates.empty() &&
       data->buffered_consumers.empty()) {

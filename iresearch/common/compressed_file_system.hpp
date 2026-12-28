@@ -155,10 +155,10 @@ class CompressedFile : public FileHandle {
   idx_t GetProgress() override;
   bool IsPipe() override;
 
-  CompressedFileSystem& compressed_fs;
-  std::unique_ptr<FileHandle> child_handle;
   //! Whether the file is opened for reading or for writing
   bool write = false;
+  CompressedFileSystem& compressed_fs;
+  std::unique_ptr<FileHandle> child_handle;
   StreamData stream_data;
   //! The query context, used to attribute the (compressed) on-disk I/O of the
   //! child handle to the query
@@ -180,11 +180,11 @@ class CompressedFile : public FileHandle {
   void ResetStreamData();
   void WritePiece(const_data_ptr_t data, idx_t size, bool last);
 
+  bool initialized = false;
   //! The number of compressed bytes read from the child handle
   idx_t compressed_bytes_read = 0;
   //! The number of compressed bytes consumed by the decompressor (for progress)
   std::atomic<idx_t> compressed_bytes_consumed{0};
-  bool initialized = false;
   std::unique_ptr<StreamWrapper> stream_wrapper;
   std::unique_ptr<PiecedFile> pieced;
   std::unique_ptr<PieceCompressor> compressor;

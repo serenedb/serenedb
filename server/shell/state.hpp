@@ -450,6 +450,7 @@ struct ShellState {
 
   static ShellState& Get();
   static ShellState*& GetReference();
+  static bool IsShell(const duckdb::ClientContext& context);
 
   void Initialize();
   void PushOutputMode();

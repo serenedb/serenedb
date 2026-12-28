@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/session/connection_context.hpp"
 #include "server/storage/log/wal_recovery.hpp"
 
 #include <absl/algorithm/container.h>
@@ -40,6 +39,7 @@
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/lifecycle.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/engine.hpp"
 
 namespace sdb::search {

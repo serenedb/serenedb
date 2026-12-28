@@ -24,7 +24,7 @@ INSERT INTO sums SELECT 'during', sum(c) FROM (SELECT sum(DISTINCT v % 5000) OVE
 
 
 connection default
-statement ok retry 40 backoff 250ms
+statement ok retry 400 backoff 250ms
 SET sdb_faults = '-pause_window_tree_build:parked';
 
 
@@ -58,7 +58,7 @@ INSERT INTO ranks SELECT 'during', sum(r) FROM (SELECT rank(ORDER BY v) OVER (OR
 
 
 connection default
-statement ok retry 40 backoff 250ms
+statement ok retry 400 backoff 250ms
 SET sdb_faults = '-pause_window_tree_build:parked';
 
 

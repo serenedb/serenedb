@@ -11,11 +11,17 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <utility>
+
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 namespace {
@@ -27,8 +33,20 @@ constexpr auto POINT_XY_HEADER_SIZE = sizeof(uint8_t) + sizeof(uint32_t);
 constexpr auto POINT_XY_COORD_SIZE = sizeof(double) + sizeof(double);
 constexpr auto POINT_XY_BLOB_SIZE = POINT_XY_HEADER_SIZE + POINT_XY_COORD_SIZE;
 
+[[noreturn]] IRS_NO_INLINE void ThrowNoPoint() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATA_CORRUPTED),
+    ERR_MSG("The statistics of a geometry column promise two-dimensional "
+            "points, but it holds another geometry"));
+}
+
 uhugeint_t GeometryPointCompress(const string_t& input) {
-  D_ASSERT(input.GetSize() == POINT_XY_BLOB_SIZE);
+  // The statistics that lead to this compression can come from a file
+  if (input.GetSize() != POINT_XY_BLOB_SIZE ||
+      Geometry::GetType(input) !=
+        std::pair{GeometryType::POINT, VertexType::XY}) [[unlikely]] {
+    ThrowNoPoint();
+  }
 
   // The 16 coordinate bytes (X, Y) follow the fixed 5-byte WKB header (byte
   // order + type)
@@ -49,7 +67,8 @@ uhugeint_t GeometryPointCompress(const string_t& input) {
 void GeometryPointCompressFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
   UnaryExecutor::Execute<string_t, uhugeint_t>(
-    args.data[0], result, GeometryPointCompress, FunctionErrors::CANNOT_ERROR);
+    args.data[0], result, GeometryPointCompress,
+    FunctionErrors::CAN_THROW_RUNTIME_ERROR);
 }
 
 void GeometryPointDecompress(const uhugeint_t& input, const data_ptr_t output) {
@@ -138,7 +157,7 @@ ScalarFunction CMGeometryPointCompressFun::GetFunction() {
   result.GetSignature().GetParameter(0).SetName("value");
   result.SetSerializeCallback(CMGeometryPointCompressSerialize);
   result.SetDeserializeCallback(CMGeometryPointCompressDeserialize);
-  result.SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  result.SetFallible();
   return result;
 }
 

@@ -36,6 +36,40 @@ static Value GetFieldIdValue(const IcebergColumnDefinition& column) {
   return Value::STRUCT(std::move(values));
 }
 
+void ValidateIdentifierField(const IcebergTableSchema& schema,
+                             int32_t field_id) {
+  const auto index =
+    schema.TryGetColumnIndexByFieldId(static_cast<idx_t>(field_id));
+  if (!index) {
+    throw InvalidConfigurationException(
+      "Iceberg identifier field %d does not exist in schema %d", field_id,
+      schema.schema_id);
+  }
+  const auto* field = schema.columns[index->GetPrimaryIndex()].get();
+  for (const auto& child : index->GetChildIndexes()) {
+    if (!field->required || field->type.id() != LogicalTypeId::STRUCT) {
+      throw InvalidConfigurationException(
+        "Iceberg identifier field %d has ancestor '%s' (field %d), which must "
+        "be a required struct",
+        field_id, field->name, field->id);
+    }
+    field = field->GetChild(child.GetPrimaryIndex()).get();
+  }
+  if (!field->required) {
+    throw InvalidConfigurationException(
+      "Iceberg identifier field %d ('%s') must be required", field_id,
+      field->name);
+  }
+  const auto& type = field->type;
+  if (type.IsNested() || type.id() == LogicalTypeId::FLOAT ||
+      type.id() == LogicalTypeId::DOUBLE ||
+      type.id() == LogicalTypeId::SQLNULL) {
+    throw InvalidConfigurationException(
+      "Iceberg identifier field %d ('%s') cannot have type %s", field_id,
+      field->name, type.ToString());
+  }
+}
+
 }  // namespace
 
 std::shared_ptr<IcebergTableSchema> IcebergTableSchema::ParseSchema(
@@ -49,6 +83,9 @@ std::shared_ptr<IcebergTableSchema> IcebergTableSchema::ParseSchema(
   }
   if (auto& identifier_field_ids = schema.object_1.identifier_field_ids) {
     res->identifier_field_ids = *identifier_field_ids;
+  }
+  for (const auto field_id : res->identifier_field_ids) {
+    ValidateIdentifierField(*res, field_id);
   }
   return res;
 }

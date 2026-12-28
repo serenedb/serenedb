@@ -27,8 +27,8 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/decimal.hpp"
+#include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/iceberg/common/iceberg_constants.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_type.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
@@ -172,31 +172,31 @@ LogicalType IcebergColumnDefinition::ParseDecimalType(
 static LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
                                 std::string_view parameters) {
   if (parameters.empty()) {
-    return GeoType::WithCRS(id, IcebergConstants::DefaultGeometryCRS);
+    return GeoType::WithCRS(id, CoordinateReferenceSystem::Wgs84());
   }
-  if (!absl::ConsumePrefix(&parameters, "(") ||
-      !absl::ConsumeSuffix(&parameters, ")")) {
+  const bool in_parentheses = absl::ConsumePrefix(&parameters, "(") &&
+                              absl::ConsumeSuffix(&parameters, ")");
+  if (const auto comma = parameters.rfind(',');
+      id == LogicalTypeId::GEOGRAPHY && comma != std::string_view::npos) {
+    constexpr std::array<std::string_view, 5> kEdgeAlgorithms = {
+      "spherical", "vincenty", "thomas", "andoyer", "karney"};
+    const auto algorithm =
+      absl::StripAsciiWhitespace(parameters.substr(comma + 1));
+    if (absl::c_none_of(kEdgeAlgorithms, [&](std::string_view known) {
+          return absl::EqualsIgnoreCase(algorithm, known);
+        })) {
+      throw InvalidConfigurationException("Unknown edge algorithm '%s' in %s",
+                                          algorithm, type_str);
+    }
+    parameters.remove_suffix(parameters.size() - comma);
+  }
+  const auto crs = absl::StripAsciiWhitespace(parameters);
+  if (!in_parentheses || crs.empty()) {
     throw InvalidConfigurationException("Invalid %s type format: %s",
                                         magic_enum::enum_name(id), type_str);
   }
-  if (id == LogicalTypeId::GEOGRAPHY) {
-    constexpr std::array<std::string_view, 5> kEdgeAlgorithms = {
-      "spherical", "vincenty", "thomas", "andoyer", "karney"};
-    const std::pair<std::string_view, std::string_view> split =
-      absl::StrSplit(parameters, absl::MaxSplits(',', 1));
-    const auto algorithm = absl::StripAsciiWhitespace(split.second);
-    if (absl::c_any_of(kEdgeAlgorithms, [&](std::string_view known) {
-          return absl::EqualsIgnoreCase(algorithm, known);
-        })) {
-      parameters = absl::StripAsciiWhitespace(split.first);
-    }
-  }
-  // Catalogs can serialize the default CRS as either geometry or
-  // geometry(ogc:crs84).
-  return GeoType::WithCRS(
-    id, absl::EqualsIgnoreCase(parameters, IcebergConstants::DefaultGeometryCRS)
-          ? IcebergConstants::DefaultGeometryCRS
-          : parameters);
+  const auto known = CoordinateReferenceSystem::TryIdentify(crs);
+  return known ? GeoType::WithCRS(id, *known) : GeoType::WithCRS(id, crs);
 }
 
 LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(
@@ -305,6 +305,10 @@ IcebergColumnDefinition::ParseStructField(
   auto& type = *field.type;
   if (type.primitive_type) {
     res->type = ParsePrimitiveType(*type.primitive_type);
+    if (field.required && res->type.id() == LogicalTypeId::SQLNULL) {
+      throw InvalidConfigurationException(
+        "Iceberg field '%s' of type unknown must be optional", field.name);
+    }
   } else if (type.struct_type) {
     auto& struct_type = *type.struct_type;
     child_list_t<LogicalType> struct_children;

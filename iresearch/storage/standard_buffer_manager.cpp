@@ -972,22 +972,21 @@ BlockManager& StandardBufferManager::GetTemporaryBlockManager() {
 std::vector<TemporaryFileInformation>
 StandardBufferManager::GetTemporaryFiles() {
   std::vector<TemporaryFileInformation> result;
-  const auto directory = GetTemporaryDirectory();
-  if (directory.empty()) {
-    return result;
-  }
+  std::string directory;
+  std::string own_prefix;
   {
     absl::MutexLock temp_handle_guard(temporary_directory.lock);
-    if (temporary_directory.handle) {
-      result = temporary_directory.handle->GetTempFile().GetTemporaryFiles();
+    if (!temporary_directory.handle) {
+      return result;
     }
+    result = temporary_directory.handle->GetTempFile().GetTemporaryFiles();
+    directory = temporary_directory.path;
+    own_prefix = temporary_directory.handle->GetFilePrefix();
   }
   auto& fs = irs::Runtime::Get().Files();
   fs.ListFiles(directory, [&](const std::string& name, bool is_dir) {
-    if (is_dir) {
-      return;
-    }
-    if (!absl::EndsWith(name, ".block")) {
+    if (is_dir || !absl::StartsWith(name, own_prefix) ||
+        !absl::EndsWith(name, ".block")) {
       return;
     }
 

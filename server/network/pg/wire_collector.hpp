@@ -24,12 +24,6 @@
 #include <absl/container/btree_map.h>
 
 #include <atomic>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/execution/physical_operator.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parallel/interrupt.hpp>
-#include <iresearch/pg/serialize.hpp>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -37,9 +31,15 @@
 #include <span>
 #include <vector>
 
-#include "network/cpu_resumer.hpp"
-#include "network/pg/wire_frames.hpp"
-#include "server/utils/message_buffer.hpp"
+#include "iresearch/parallel/interrupt.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/operator.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/network/cpu_resumer.hpp"
+#include "server/network/pg/wire_frames.hpp"
 
 namespace duckdb {
 

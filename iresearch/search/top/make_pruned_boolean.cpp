@@ -23,26 +23,26 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
 #include <limits>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/window_set.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/top/make.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs::top {
 namespace {

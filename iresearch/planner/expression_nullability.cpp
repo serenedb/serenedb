@@ -36,7 +36,6 @@ static bool BecomesNull(const Expression& expr,
   }
   if (expr.GetExpressionType() == ExpressionType::COMPARE_IN ||
       expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN) {
-    // a NULL in the list doesn't matter if another item is equal
     bool is_operand = true;
     bool operand_is_null = false;
     bool items_are_null = true;

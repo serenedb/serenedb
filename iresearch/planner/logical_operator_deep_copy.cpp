@@ -38,7 +38,6 @@ enum class RowsOfCopy : uint8_t {
   MayDiffer,
 };
 
-//! Zeros of both signs are equal, so it doesn't matter which one is returned
 bool EqualValuesCanDiffer(const LogicalType& type) {
   return !type.IsFloating() && TypeVisitor::EqualValuesCanDiffer(type);
 }
@@ -79,7 +78,6 @@ bool IgnoresOrder(const BoundAggregateFunction& function,
 
 using expressions_t = std::vector<std::reference_wrapper<const Expression>>;
 
-//! Adds the columns that have equal values in rows with equal keys
 void AddColumns(const Expression& key, std::vector<ColumnBinding>& columns) {
   if (key.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     columns.push_back(downCast<BoundColumnRefExpression>(key).Binding());
@@ -165,7 +163,6 @@ bool DependsOnlyOnRows(const BoundAggregateExpression& aggregate,
   } else if (aggregate.GetReturnType().IsFloating() && !returns_first) {
     return false;
   }
-  // rows that are equal in the keys are interchangeable
   const auto columns = GetColumns(keys);
   auto& input = *op.children[0];
   if (returns_first) {
@@ -284,7 +281,6 @@ void CollectLists(const Expression& expr, column_binding_set_t& sorted,
   });
 }
 
-//! The columns of the input that a projection reads only to sort them
 column_binding_set_t FindSortedLists(const LogicalOperator& op) {
   column_binding_set_t sorted;
   if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {

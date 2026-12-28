@@ -213,7 +213,6 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
            (!f.has_barrier && !crosses_distinct &&
             BoundCastExpression::CanThrowBesidesAnnotations(*f.filter));
   };
-  // a subquery computes its value outside of a TRY around the column
   auto catches_value_error = [&](const Filter& f) {
     return ExpressionIterator::CapturesErrors(*f.filter) &&
            ReferencesExpression(proj, *f.filter, SubqueryValue::CanThrow);

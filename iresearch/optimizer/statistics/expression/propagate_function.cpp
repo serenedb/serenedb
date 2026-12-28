@@ -265,8 +265,6 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
     return PropagateComparison(func, expr_ptr);
   }
   if (SubqueryValue::IsValue(func) && SubqueryValue::CanThrow(func)) {
-    // a value that no longer reads its subquery could be computed before the
-    // join with it, for rows without a match
     auto& computation = func.GetChildrenMutable()[0];
     auto propagated = computation->Copy();
     auto value_stats = PropagateExpression(propagated);

@@ -1818,7 +1818,6 @@ class FailingConditions {
     }
   }
 
-  //! Whether a part of the condition that can fail doesn't read every input
   bool Cross(const Expression& condition) const {
     return Visit(condition).crosses;
   }

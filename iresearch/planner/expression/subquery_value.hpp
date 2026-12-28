@@ -27,11 +27,6 @@
 
 namespace duckdb {
 
-//! __internal_subquery_value(x) returns x, the value of a scalar subquery that
-//! is computed above the join with the subquery. The optimizer treats it like
-//! the column it would be if the subquery computed it: it has a value for every
-//! row of that join, so an error in it restricts no other expression, and it
-//! counts as a single column. The function is gone when a plan is executed.
 struct SubqueryValue {
   using table_set_t = irs::containers::FlatHashSet<TableIndex>;
 
@@ -42,10 +37,7 @@ struct SubqueryValue {
   static std::unique_ptr<Expression> Unwrap(Expression& expr);
   static void Visit(const Expression& expr,
                     absl::FunctionRef<void(const Expression& value)> callback);
-  //! Whether the expression or the computation of a value in it can fail
   static bool CanThrow(const Expression& expr);
-  //! Whether the expression reads several tables if a value counts as a column
-  //! of its subquery
   static bool ReadsSeveralTables(const Expression& expr,
                                  const table_set_t& subqueries);
 };

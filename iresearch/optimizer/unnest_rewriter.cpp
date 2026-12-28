@@ -217,8 +217,6 @@ static bool ConvertTableInOutUnnest(ClientContext& context,
 using operator_path_t =
   std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>>;
 
-//! Returns the operator below the projections and filters and collects the
-//! projections
 static std::reference_wrapper<std::unique_ptr<LogicalOperator>> FindUnnest(
   std::unique_ptr<LogicalOperator>& op, operator_path_t& projections) {
   std::reference_wrapper<std::unique_ptr<LogicalOperator>> current = op;
@@ -434,8 +432,6 @@ void UnnestRewriter::RewriteCandidate(
                              candidate_domain_columns)) {
     return;
   }
-  // the join checks a condition on the elements once for every distinct list,
-  // so lists that can repeat stay there
   bool has_condition = false;
   for (optional_ptr<LogicalOperator> op = join.children[other_side];
        op != &unnest; op = op->children[0]) {

@@ -505,8 +505,6 @@ static std::unique_ptr<LogicalOperator> ExtractJoinRelation(
   throw InternalException("Could not find relation in parent node (?)");
 }
 
-//! A condition that moves above its filter still reads the columns that the
-//! filter drops.
 static void KeepColumnsOfMovedFilters(
   LogicalOperator& op,
   const reference_set_t<const LogicalOperator>& moved_filters) {

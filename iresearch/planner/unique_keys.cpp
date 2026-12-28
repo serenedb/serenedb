@@ -211,8 +211,6 @@ JoinType GetJoinType(const LogicalOperator& op) {
            : downCast<LogicalComparisonJoin>(op).join_type;
 }
 
-//! Adds the columns of one side that equal an operand of the other side for
-//! which the predicate holds
 template<typename F>
 void AddEqualColumns(const LogicalOperator& op, idx_t side, F&& is_fixed,
                      std::vector<ColumnBinding>& keys) {

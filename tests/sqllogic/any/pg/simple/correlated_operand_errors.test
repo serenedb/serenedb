@@ -168,14 +168,6 @@ id	total
 
 
 query
-SELECT id FROM oe_keys o WHERE id IN (SELECT i.v / i.w FROM oe_typed i WHERE i.k = o.id) ORDER BY id;
-----
-id
-1
-2
-
-
-query
 SELECT id, l.last FROM oe_keys o, LATERAL (SELECT max(i.s)::int AS last FROM oe_typed i WHERE i.k = o.id) l ORDER BY id;
 ----
 id	last

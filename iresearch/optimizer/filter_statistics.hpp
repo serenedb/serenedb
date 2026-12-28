@@ -24,8 +24,6 @@ class FilterStatisticsOptimizer {
 
   static bool ComparesLookup(const LogicalOperator& op);
   void Optimize(std::unique_ptr<LogicalOperator>& plan);
-  //! Splits the values of subqueries that are conditions of a join into the
-  //! comparisons they consist of, if none of them can fail
   void UnwrapJoinConditions(LogicalOperator& op);
 
  private:

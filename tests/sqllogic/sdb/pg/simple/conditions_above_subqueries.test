@@ -267,3 +267,29 @@ SELECT count(*) AS n FROM (SELECT (SELECT max(i.v) / o.z FROM cas_inner i WHERE 
 ----
 n
 1000
+
+
+# The values that IN compares are computed only for the rows of the subquery that an outer row asks for.
+
+statement ok
+CREATE TABLE cas_keys(id BIGINT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO cas_keys VALUES (1), (2), (4);
+
+
+statement ok
+CREATE TABLE cas_divided(k INT, v INT, w INT);
+
+
+statement ok
+INSERT INTO cas_divided VALUES (1, 1, 1), (2, 4, 2), (3, 1, 0);
+
+
+query
+SELECT id FROM cas_keys o WHERE id IN (SELECT i.v / i.w FROM cas_divided i WHERE i.k = o.id) ORDER BY id;
+----
+id
+1
+2

@@ -610,8 +610,6 @@ PulledUpValue PullUpValue(ClientContext& context,
       frees_keys |=
         colref.Depth() > 0 && !outer.columns.contains(colref.Binding());
     });
-  // a value that reads only outer columns could be computed before the join,
-  // for rows that never reach the subquery
   if (!frees_keys || !outer.is_complete ||
       (has_rows &&
        (outer.columns.empty() || (!reads_rows && projected.CanThrow())))) {

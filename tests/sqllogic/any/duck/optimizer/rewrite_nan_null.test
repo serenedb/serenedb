@@ -14,7 +14,7 @@ control substitution on
 #    [-x > c] and [-x >= c] are TRUE for a NaN input while the flipped [x < -c] / [x <= -c] are FALSE.
 #    Those two directions need OR isnan(x); only < and <= need AND NOT isnan(x). Rows were dropped.
 #
-# 2. DateTruncSimplificationRule folded an unsatisfiable date_trunc comparison to a bare TRUE/FALSE
+# 2. The rule for date_trunc folded an unsatisfiable date_trunc comparison to a bare TRUE/FALSE
 #    constant. That is right for the NULL-safe IS [NOT] DISTINCT FROM forms, but plain = and <> must
 #    still propagate NULL, so a NULL input silently became FALSE (resp. TRUE).
 

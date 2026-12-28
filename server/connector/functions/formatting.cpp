@@ -4958,7 +4958,7 @@ std::unique_ptr<duckdb::FunctionData> BindExtract(
     input.GetBoundFunction().SetFallible();
   }
   if constexpr (kSource == ExtractSource::kTimestampTz) {
-    return duckdb::ICUDateFunc::Bind(input);
+    return duckdb::ICUDateFunc::BindGregorian(input);
   } else {
     return nullptr;
   }
@@ -5040,8 +5040,8 @@ void RegisterPgFormattingFunctions(duckdb::BuiltinFunctions& loader) {
         {LogicalType::TIMESTAMP, LogicalType::VARCHAR,
          ToCharFunction<duckdb::timestamp_t>, nullptr, InitFormattingState},
         {LogicalType::TIMESTAMP_TZ, LogicalType::VARCHAR,
-         ToCharFunction<duckdb::timestamp_tz_t>, duckdb::ICUDateFunc::Bind,
-         InitZonedFormattingState},
+         ToCharFunction<duckdb::timestamp_tz_t>,
+         duckdb::ICUDateFunc::BindGregorian, InitZonedFormattingState},
         {LogicalType::INTERVAL, LogicalType::VARCHAR,
          ToCharFunction<duckdb::interval_t>, nullptr, InitFormattingState},
         {LogicalType::TIME, LogicalType::VARCHAR,
@@ -5068,7 +5068,7 @@ void RegisterPgFormattingFunctions(duckdb::BuiltinFunctions& loader) {
                    nullptr, InitFormattingState}});
   add("to_timestamp",
       {{LogicalType::VARCHAR, LogicalType::TIMESTAMP_TZ, ToTimestampFunction,
-        duckdb::ICUDateFunc::Bind, InitZonedFormattingState}});
+        duckdb::ICUDateFunc::BindGregorian, InitZonedFormattingState}});
 
   using enum duckdb::FunctionStability;
   {

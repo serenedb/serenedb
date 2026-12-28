@@ -49,6 +49,7 @@ struct MultiFileOptions {
   //! within its file - it is read from the row number virtual column of the
   //! reader
   bool file_row_number = false;
+  bool add_generated_columns = true;
   //! (Optional) The schema of the scan, given by the "schema" option. Every
   //! file is mapped onto it - by field id when its columns are identified by
   //! INTEGER, by name otherwise - instead of the schema being read from the

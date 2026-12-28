@@ -325,6 +325,8 @@ bool IsWrittenAsText(const duckdb::LogicalType& type) {
   switch (oid) {
     case kTid:
     case kPgLsn:
+    case kInet:
+    case kCidr:
     case kMacaddr:
     case kMacaddr8:
     case kInt4Range:

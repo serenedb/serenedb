@@ -1,0 +1,100 @@
+# A cast between two types that are stored alike can still make another value, so a filter compares what the cast returns.
+statement ok
+CREATE TABLE fnt_t (id INT, m8 MACADDR8, m MONEY, i INT, c "char", d NUMERIC(10,2), o OID);
+
+
+statement ok
+INSERT INTO fnt_t VALUES (1, '08:00:2b:01:02:03', '5.00', 5, 'a', 5.00, 1259), (2, '08:00:2b:ff:fe:01:02:04', '0.05', 97, 'b', 0.05, 5),
+  (3, NULL, NULL, NULL, NULL, NULL, NULL);
+
+
+query
+SELECT id, m8::macaddr = '08:00:2b:01:02:03' AS eq, m8::macaddr < '08:00:2b:01:02:04' AS lt, m8::macaddr IN ('08:00:2b:01:02:04', '08:00:2b:01:02:05') AS listed FROM fnt_t ORDER BY id;
+----
+id	eq	lt	listed
+1	t	t	f
+2	f	f	t
+3	NULL	NULL	NULL
+
+
+query
+SELECT id FROM fnt_t WHERE m8::macaddr = '08:00:2b:01:02:03';
+----
+id
+1
+
+
+query
+SELECT id FROM fnt_t WHERE m8::macaddr IN ('08:00:2b:01:02:03', '08:00:2b:01:02:04') ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM fnt_t WHERE m8::macaddr >= '08:00:2b:01:02:04';
+----
+id
+2
+
+
+query
+SELECT id FROM fnt_t WHERE m::numeric = 5.00;
+----
+id
+1
+
+
+query
+SELECT id FROM fnt_t WHERE m::numeric < 1;
+----
+id
+2
+
+
+query
+SELECT id FROM fnt_t WHERE i::money = '5.00'::money;
+----
+id
+1
+
+
+query
+SELECT id FROM fnt_t WHERE d::money IN ('0.05'::money, '7.00'::money);
+----
+id
+2
+
+
+query
+SELECT id FROM fnt_t WHERE c::int = 97;
+----
+id
+1
+
+
+query
+SELECT id FROM fnt_t WHERE i::"char" = 'a';
+----
+id
+2
+
+
+query
+SELECT id FROM fnt_t WHERE o::regclass = 'pg_class'::regclass;
+----
+id
+1
+
+
+query
+SELECT id, count(*) AS n FROM fnt_t WHERE m8::macaddr IS NOT NULL GROUP BY id, m8::macaddr ORDER BY id;
+----
+id	n
+1	1
+2	1
+
+
+statement ok
+DROP TABLE fnt_t;

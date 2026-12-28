@@ -86,11 +86,8 @@ std::unique_ptr<FunctionData> CreateSortKeyBind(
     AccumulateSortKeyWidth(arguments[i]->GetReturnType(), all_constant,
                            constant_size);
   }
-  if (all_constant) {
-    if (constant_size <= sizeof(int64_t)) {
-      function.SetReturnType(LogicalType::BIGINT);
-    }
-  }
+  const bool fits_bigint = all_constant && constant_size <= sizeof(int64_t);
+  function.SetReturnType(fits_bigint ? LogicalType::BIGINT : LogicalType::BLOB);
   result->all_constant = all_constant;
   return std::move(result);
 }
@@ -1437,7 +1434,7 @@ void CreateSortKeyHelpers::DecodeSortKey(
 //===--------------------------------------------------------------------===//
 ScalarFunction CreateSortKeyFun::GetFunction() {
   ScalarFunction sort_key_function("create_sort_key", {LogicalType::ANY},
-                                   LogicalType::BLOB, CreateSortKeyFunction,
+                                   LogicalType::ANY, CreateSortKeyFunction,
                                    CreateSortKeyBind);
   sort_key_function.GetSignature().GetParameter(0).SetName("key1");
   sort_key_function.GetSignature().AddArgs("args", LogicalType::ANY);

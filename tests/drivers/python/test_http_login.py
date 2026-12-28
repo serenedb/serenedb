@@ -47,6 +47,7 @@ ROLES = {
     "drv_login_samehost": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_recreated": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_raced": f"LOGIN PASSWORD '{PASSWORD}'",
+    "drv_login_limited": f"LOGIN PASSWORD '{PASSWORD}'",
 }
 
 RULES = """
@@ -66,6 +67,7 @@ host all drv_login_ldap 127.0.0.1/32 ldap ldapserver=nope ldapbasedn=dc=x
 host all drv_login_samehost samehost scram-sha-256
 host all drv_login_recreated 127.0.0.1/32 scram-sha-256
 host all drv_login_raced 127.0.0.1/32 scram-sha-256
+host all drv_login_limited 127.0.0.1/32 scram-sha-256
 """
 
 
@@ -77,6 +79,7 @@ def server(tmp_path_factory):
     serened.start()
     try:
         with psycopg.connect(serened.dsn(), autocommit=True) as conn:
+            conn.execute("CREATE DATABASE drv_login_other")
             for role, options in ROLES.items():
                 conn.execute(f"CREATE ROLE {role} {options}")
                 conn.execute(f"GRANT CONNECT ON DATABASE postgres TO {role}")
@@ -268,6 +271,37 @@ def _wait_alone(conn: psycopg.Connection) -> None:
                        "WHERE pid <> pg_backend_pid()").fetchone() != (0,):
         assert time.monotonic() < deadline, "other sessions stay"
         time.sleep(0.05)
+
+
+@pytest.mark.parametrize("limited, role", [
+    ("ROLE drv_login_limited", "drv_login_limited"),
+    ("DATABASE postgres", "drv_login_scram"),
+])
+def test_a_refused_request_leaves_the_connection_limit(server, limited, role):
+    first, refused, second = (
+        http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+        for _ in range(3))
+
+    def get(conn: http.client.HTTPConnection) -> tuple[int, str]:
+        return _get(conn, "/test/session_user", role, PASSWORD)
+
+    with psycopg.connect(server.dsn("drv_login_other"),
+                         autocommit=True) as admin:
+        _wait_alone(admin)
+        try:
+            admin.execute(f"ALTER {limited} CONNECTION LIMIT 1")
+            assert get(first) == (200, role)
+            assert get(refused)[0] == 500
+            open_socket = refused.sock
+            admin.execute(f"ALTER {limited} CONNECTION LIMIT 2")
+            assert get(second) == (200, role)
+            admin.execute(f"ALTER {limited} CONNECTION LIMIT 3")
+            assert get(refused) == (200, role)
+            assert refused.sock is open_socket
+        finally:
+            admin.execute(f"ALTER {limited} CONNECTION LIMIT -1")
+            for conn in (first, refused, second):
+                conn.close()
 
 
 def _run_over_postgres(server: Serened, sql: str) -> None:

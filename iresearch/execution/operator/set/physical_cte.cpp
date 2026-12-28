@@ -558,6 +558,11 @@ void PhysicalCTE::BuildPipelines(Pipeline& current,
   }
 }
 
+void PhysicalCTE::ClearStates() {
+  PhysicalOperator::ClearStates();
+  working_table->Reset();
+}
+
 bool PhysicalCTE::TryRegisterDirectConsumer(Pipeline& pipeline,
                                             idx_t consumer_idx) {
   if (!CanRegisterDirectConsumer(pipeline)) {

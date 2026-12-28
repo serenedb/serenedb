@@ -1,0 +1,72 @@
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+statement ok
+CREATE TABLE lttt (id INT, t TIME, tn TIME_NS, ts TIMESTAMP, s TIMESTAMP_S, ms TIMESTAMP_MS, ns TIMESTAMP_NS);
+
+
+statement ok
+INSERT INTO lttt VALUES
+  (1, '12:00', '12:00:00.0000006', '2024-07-01 12:00', '2024-07-01 12:00', '2024-07-01 12:00', '2024-07-01 12:00'),
+  (2, '23:59:59.999999', '23:59:59', '2024-01-01 23:30:00.000001', '2024-01-01 23:30', '2024-01-01 23:30:00.001', '2024-01-01 23:30:00.0000006'),
+  (3, NULL, NULL, 'infinity', '-infinity', 'infinity', '-infinity');
+
+
+query
+SELECT id, ts::TIMETZ AS ts, s::TIMETZ AS s, ms::TIMETZ AS ms, ns::TIMETZ AS ns FROM lttt ORDER BY id;
+----
+id	ts	s	ms	ns
+1	12:00:00-04	12:00:00-04	12:00:00-04	12:00:00-04
+2	23:30:00.000001-05	23:30:00-05	23:30:00.001-05	23:30:00.000001-05
+3	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, ts::TIMETZ IS NOT DISTINCT FROM ts::TIMESTAMPTZ::TIMETZ AS ts, ns::TIMETZ IS NOT DISTINCT FROM ns::TIMESTAMPTZ::TIMETZ AS ns, tn::TIMETZ IS NOT DISTINCT FROM tn::TIME::TIMETZ AS tn
+FROM lttt ORDER BY id;
+----
+id	ts	ns	tn
+1	t	t	t
+2	t	t	t
+3	t	t	t
+
+
+query
+SELECT '2024-07-01 12:00'::TIMESTAMP::TIMETZ AS summer, '2024-01-01 12:00'::TIMESTAMP::TIMETZ AS winter, '2024-07-01 12:00'::TIMESTAMP_NS::TIMETZ AS ns, TRY_CAST('2024-07-01 12:00'::TIMESTAMP_S AS TIMETZ) AS s;
+----
+summer	winter	ns	s
+12:00:00-04	12:00:00-05	12:00:00-04	12:00:00-04
+
+
+query
+SELECT id FROM lttt WHERE ts::TIMETZ = '12:00-04'::TIMETZ;
+----
+id
+1
+
+
+query
+SELECT count(*) AS n FROM lttt WHERE tn::TIMETZ = '12:00:00.000001'::TIMETZ;
+----
+n
+1
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+query
+SELECT ts::TIMETZ AS ts, tn::TIMETZ AS tn FROM lttt WHERE id = 1;
+----
+ts	tn
+12:00:00+00	12:00:00.000001+00
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+DROP TABLE lttt;

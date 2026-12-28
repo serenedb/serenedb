@@ -350,6 +350,11 @@ void PhysicalOperator::BuildPipelines(Pipeline& current,
   children[0].get().BuildPipelines(current, meta_pipeline);
 }
 
+void PhysicalOperator::ClearStates() {
+  op_state.reset();
+  sink_state.reset();
+}
+
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalOperator::GetSources() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;

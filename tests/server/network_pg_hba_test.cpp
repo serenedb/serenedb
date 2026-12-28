@@ -18,10 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <filesystem>
 #include <fstream>
@@ -178,8 +176,8 @@ TEST(HbaParse, RadiusOptions) {
 
 TEST(HbaParse, IncludeFiles) {
   const auto dir = std::filesystem::path{::testing::TempDir()} /
-                   absl::StrCat("hba_include_", getpid());
-  const absl::Cleanup remove = [&] { std::filesystem::remove_all(dir); };
+                   absl::StrCat("hba_include_", ::getpid());
+  std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir / "conf.d");
   std::ofstream{dir / "roles"} << "alice\nbob\n";
   std::ofstream{dir / "conf.d" / "b.conf"} << "host all carol 0.0.0.0/0 md5\n";
@@ -208,6 +206,7 @@ TEST(HbaParse, IncludeFiles) {
   error.clear();
   Parse("include loop.conf\n", main, error);
   EXPECT_TRUE(error.ends_with("maximum nesting depth exceeded")) << error;
+  std::filesystem::remove_all(dir);
 }
 
 TEST(HbaParse, CaseSensitiveConnTypeAndMethod) {

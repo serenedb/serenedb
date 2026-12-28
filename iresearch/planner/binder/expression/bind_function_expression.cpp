@@ -1035,6 +1035,9 @@ BindResult ExpressionBinder::BindLambdaFunction(
     error.AddQueryLocation(function);
     error.Throw();
   }
+  if (result->GetExpressionClass() == ExpressionClass::BOUND_PARAMETER) {
+    return BindResult(std::move(result));
+  }
 
   auto& bound_function_expr = downCast<BoundFunctionExpression>(*result);
 

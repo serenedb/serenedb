@@ -148,6 +148,7 @@ class PhysicalCTE : public PhysicalOperator {
  public:
   void DropOrder();
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
+  void ClearStates() override;
   bool CanRegisterDirectConsumer(Pipeline& pipeline) const;
   void RegisterDirectConsumer(Pipeline& pipeline, idx_t consumer_idx);
   bool TryRegisterDirectConsumer(Pipeline& pipeline, idx_t consumer_idx);

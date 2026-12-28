@@ -1741,13 +1741,13 @@ std::string markdown_utils::RenderInlinesToMarkdown(
   views.reserve(inlines.size());
   for (const auto& element : inlines) {
     views.push_back(
-      {.valid = true,
-       .kind = element.kind,
+      {.kind = element.kind,
        .element_type = element.block_type,
        .content = element.content,
        .encoding = element.encoding,
        .level = element.level,
        .has_level = true,
+       .valid = true,
        .attributes = {next_attribute, element.attributes.size()}});
     next_attribute += element.attributes.size();
   }

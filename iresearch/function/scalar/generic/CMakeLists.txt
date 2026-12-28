@@ -7,6 +7,7 @@ add_library_unity(
   getvariable.cpp
   invoke.cpp
   nullif.cpp
+  of_row.cpp
 )
 
 set(ALL_OBJECT_FILES

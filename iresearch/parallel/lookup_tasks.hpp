@@ -21,6 +21,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 
 #include "iresearch/common/enums/task_scheduler_type.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -34,7 +35,7 @@ struct LookupTaskOutput {
   std::vector<idx_t> found_rows;
 
   //! Empties `found`, making room for `count` rows of `types`
-  void ResetFound(ClientContext& context, const std::vector<LogicalType>& types,
+  void ResetFound(ClientContext& context, std::span<const LogicalType> types,
                   idx_t count);
   //! Appends the found rows to the output columns whose `column_map` entry is
   //! valid, and their row indexes to `survivors`, from row `w` on; returns the

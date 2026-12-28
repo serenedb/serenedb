@@ -778,16 +778,19 @@ DROP TABLE search_internal_include;
 statement error
 SET GLOBAL force_compression = 'compression_col_sequence';
 ----
-db error: ERROR: Enum value: unrecognized value "compression_col_sequence" for enum "CompressionType"<slt:ignore>
+db error: ERROR: invalid value for parameter "force_compression": "compression_col_sequence"
+HINT: Available values: auto, uncompressed, <slt:ignore>
 
 
 statement error
 SET GLOBAL force_compression = 'enum_size';
 ----
-db error: ERROR: Enum value: unrecognized value "enum_size" for enum "CompressionType"<slt:ignore>
+db error: ERROR: invalid value for parameter "force_compression": "enum_size"
+HINT: Available values: auto, uncompressed, <slt:ignore>
 
 
 statement error
 SET GLOBAL force_compression = 'compression_serenedb_count';
 ----
-db error: ERROR: Enum value: unrecognized value "compression_serenedb_count" for enum "CompressionType"<slt:ignore>
+db error: ERROR: invalid value for parameter "force_compression": "compression_serenedb_count"
+HINT: Available values: auto, uncompressed, <slt:ignore>

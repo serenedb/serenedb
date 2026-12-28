@@ -52,7 +52,7 @@ static bool FindNeedles(ExpressionState& state, const string_t& haystack,
 
 static string_t WriteReplaced(const string_t& haystack, const string_t& needle,
                               const string_t& thread,
-                              const std::vector<idx_t>& positions,
+                              std::span<const idx_t> positions,
                               Vector& result) {
   auto haystack_data = haystack.GetData();
   auto haystack_size = haystack.GetSize();

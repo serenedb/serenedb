@@ -249,8 +249,8 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
       const auto segment = static_cast<uint32_t>(holder.segment);
       replaced.set(row);
       if (_in_place) {
-        order.emplace_back(MakeRowPosition(segment, holder.doc),
-                           static_cast<duckdb::sel_t>(row));
+        order.push_back(
+          {.word = MakeRowPosition(segment, holder.doc), .row = row});
       } else {
         lstate.replaced.Add(segment, holder.doc);
       }

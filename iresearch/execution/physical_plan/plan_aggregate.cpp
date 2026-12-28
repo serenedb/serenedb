@@ -56,7 +56,7 @@ static bool CanUsePartitionedAggregate(
 
 bool PhysicalPlanGenerator::HasSingleValuePartitions(
   ClientContext& context,
-  const std::vector<std::unique_ptr<Expression>>& partitions,
+  std::span<const std::unique_ptr<Expression>> partitions,
   PhysicalOperator& child, std::vector<column_t>& partition_columns) {
   // check if the source is partitioned by the aggregate columns
   // figure out the columns we are grouping by
@@ -325,7 +325,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     auto& group_by = Make<PhysicalPerfectHashAggregate>(
       context, op.types, std::move(op.expressions), std::move(op.groups),
       std::move(op.group_stats), std::move(required_bits),
-      op.estimated_cardinality);
+      std::move(op.group_limit), op.estimated_cardinality);
     group_by.children.push_back(plan);
     return group_by;
   }
@@ -334,15 +334,16 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     context, op.types, std::move(op.expressions), std::move(op.groups),
     std::move(op.grouping_sets), std::move(op.grouping_functions),
     op.estimated_cardinality, group_validity, op.distinct_validity);
-  downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data.group_limit =
-    std::move(op.group_limit);
+  auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
+  data.group_limit = std::move(op.group_limit);
+  data.group_stats = std::move(op.group_stats);
   group_by.children.push_back(plan);
   return group_by;
 }
 
 PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
-  PhysicalOperator& child, std::vector<std::unique_ptr<Expression>>& aggregates,
-  std::vector<std::unique_ptr<Expression>>& groups,
+  PhysicalOperator& child, std::span<std::unique_ptr<Expression>> aggregates,
+  std::span<std::unique_ptr<Expression>> groups,
   optional_ptr<std::vector<GroupingSet>> grouping_sets) {
   std::vector<std::unique_ptr<Expression>> expressions;
   std::vector<LogicalType> types;

@@ -11,14 +11,14 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/bound_query_node.hpp"
 
 namespace duckdb {
-
-class OrderGlobalSinkState;
 
 //! PhysicalOrder sorts the input data
 class PhysicalOrder : public PhysicalOperator {
@@ -28,15 +28,14 @@ class PhysicalOrder : public PhysicalOperator {
 
  public:
   PhysicalOrder(PhysicalPlan& physical_plan, ClientContext& context,
-                const std::vector<LogicalType>& input_types,
+                std::span<const LogicalType> input_types,
                 std::vector<LogicalType> types,
                 std::vector<BoundOrderByNode> orders,
-                std::vector<idx_t> projections, idx_t estimated_cardinality,
-                bool is_index_sort = false);
+                std::vector<idx_t> projections, std::optional<SortTop> top,
+                idx_t estimated_cardinality);
 
   std::vector<BoundOrderByNode> orders;
   std::vector<idx_t> projections;
-  bool is_index_sort;
   Sort sort;
 
  public:
@@ -47,6 +46,9 @@ class PhysicalOrder : public PhysicalOperator {
     ExecutionContext& context, GlobalSourceState& gstate) const override;
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
     ClientContext& context) const override;
+  std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
+    ClientContext& context,
+    const OperatorPartitionInfo& partition_info) const override;
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
                                    OperatorSourceInput& input) const override;
   OperatorPartitionData GetPartitionData(
@@ -55,6 +57,8 @@ class PhysicalOrder : public PhysicalOperator {
     const OperatorPartitionInfo& partition_info) const override;
   ProgressData GetProgress(ClientContext& context,
                            GlobalSourceState& gstate) const override;
+  ProgressData GetSinkProgress(ClientContext& context, GlobalSinkState& gstate,
+                               ProgressData source_progress) const override;
 
   bool IsSource() const override { return true; }
 
@@ -87,9 +91,6 @@ class PhysicalOrder : public PhysicalOperator {
   SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
                             ClientContext& context,
                             OperatorSinkFinalizeInput& input) const override;
-  ProgressData GetSinkProgress(
-    ClientContext& context, GlobalSinkState& gstate,
-    const ProgressData source_progress) const override;
 
   bool IsSink() const override { return true; }
   bool ParallelSink() const override { return true; }

@@ -21,13 +21,14 @@
 #pragma once
 
 #include <algorithm>
-#include <compare>
 #include <limits>
 #include <span>
 
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
-#include "iresearch/utils/term_ranking.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs {
 
@@ -37,26 +38,20 @@ struct ScatterScratch {
   static constexpr size_t kBlockMask = kBlockValues - 1;
 
   struct Occurrence {
-    uint32_t doc;
-    uint32_t pos;
-    uint32_t offs_start;
-    uint32_t offs_end;
-
-    auto operator<=>(const Occurrence&) const = default;
+    uint64_t doc_pos;
+    uint64_t offsets;
   };
 
-  std::vector<uint32_t> doc_keys;
-  std::vector<uint32_t> doc_keys_alt;
-  std::vector<uint64_t> doc_pos;
-  std::vector<uint64_t> doc_pos_alt;
-  std::vector<Occurrence> occurrences;
-  std::vector<Occurrence> occurrences_alt;
+  template<typename T>
+  using SortBuffer = ordering::SortBuffer<T, ordering::kSpareForAll>;
+
+  SortBuffer<uint32_t> sorted_docs;
+  SortBuffer<uint64_t> sorted_positions;
+  SortBuffer<Occurrence> sorted_occurrences;
+  ordering::SortBuffer<ordering::WordRow> terms;
   std::vector<duckdb::AllocatedData> blocks;
   std::vector<uint32_t> cursors;
   std::vector<uint32_t> bounds;
-  std::vector<RankedTerm> ranked;
-  std::vector<RankedTerm> ranked_alt;
-  std::vector<uint32_t> radix_counts;
   std::vector<doc_id_t*> docs;
   std::vector<uint32_t*> pos;
   std::vector<uint32_t*> offs_start;
@@ -71,11 +66,11 @@ class ScatteredField : util::Noncopyable {
   void Reset(const FieldInverter& field, const DocOrder& order = {});
 
   const FieldInverter& Field() const noexcept { return *_field; }
-  size_t TermCount() const noexcept { return _s->ranked.size(); }
+  size_t TermCount() const noexcept { return _ranked.size(); }
 
   const duckdb::string_t& TermAt(size_t rank) const noexcept {
     const auto entries = _field->Dictionary().Entries();
-    return entries[_s->ranked[rank].id];
+    return entries[_ranked[rank].row];
   }
 
   uint64_t TermBegin(size_t rank) const noexcept { return _s->bounds[rank]; }
@@ -129,6 +124,7 @@ class ScatteredField : util::Noncopyable {
   duckdb::Allocator* _allocator;
   ScatterScratch* _s;
   const FieldInverter* _field = nullptr;
+  std::span<const ordering::WordRow> _ranked;
   uint64_t _term_bytes = 0;
   uint32_t _width = kNoWidth;
 };

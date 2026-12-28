@@ -1,5 +1,6 @@
 import contextlib
 import csv
+import http.client
 import json
 import math
 import os
@@ -10,6 +11,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -134,6 +136,33 @@ def test_a_side_reads_the_queries_its_own_revision_pins_once(tmp_path, monkeypat
     (repo / "queries.pin").write_text("o/r@main:q.sql\n")
     with pytest.raises(ValueError, match="must name <owner>/<repo>@<40-digit commit>:<path>"):
         head.upstream(repo / "queries.pin")
+
+
+def test_queries_are_fetched_again_unless_the_server_refuses_them(monkeypatch):
+    answers, waits = [], []
+
+    def urlopen(url, timeout):
+        answer = answers.pop(0)
+        if isinstance(answer, int):
+            raise urllib.error.HTTPError(url, answer, "", None, None)
+        if isinstance(answer, Exception):
+            raise answer
+        return contextlib.nullcontext(SimpleNamespace(read=lambda: answer))
+
+    monkeypatch.setattr(api.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(api.time, "sleep", waits.append)
+    answers[:] = [503, http.client.IncompleteRead(b"SEL"), b"SELECT 1;"]
+    assert api.fetch_text("q.sql") == "SELECT 1;" and waits == [1, 2]
+    waits.clear()
+    answers[:] = [503, TimeoutError(), 429, 503, b"SELECT 1;"]
+    with pytest.raises(urllib.error.HTTPError, match="503"):
+        api.fetch_text("q.sql")
+    assert waits == [1, 2, 4]
+    waits.clear()
+    answers[:] = [404, b"SELECT 1;"]
+    with pytest.raises(urllib.error.HTTPError, match="404"):
+        api.fetch_text("q.sql")
+    assert not waits
 
 
 def test_clickbench_and_searchbench_run_the_queries_their_repositories_publish(tmp_path, monkeypatch):

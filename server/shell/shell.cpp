@@ -2035,9 +2035,8 @@ bool ShellState::ImportData(std::span<const std::string> args) {
       function = "read_csv";
     }
   }
-  if (function == "read_csv" &&
-      generic_parameters.find("ignore_errors") == generic_parameters.end()) {
-    generic_parameters["ignore_errors"] = "true";
+  if (function == "read_csv") {
+    generic_parameters.try_emplace("ignore_errors", "true");
   }
   ClearInterrupt();
   auto& con = *conn;

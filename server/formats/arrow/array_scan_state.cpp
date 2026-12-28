@@ -21,21 +21,17 @@ ArrowArrayScanState::ArrowArrayScanState(ClientContext& context)
 }
 
 ArrowArrayScanState& ArrowArrayScanState::GetChild(idx_t child_idx) {
-  auto it = children.find(child_idx);
-  if (it == children.end()) {
-    auto child_p = std::make_unique<ArrowArrayScanState>(context);
-    auto& child = *child_p;
-    child.owned_data = owned_data;
-    child.utf8_validation = utf8_validation;
-    children.emplace(child_idx, std::move(child_p));
-    return child;
-  }
-  if (!it->second->owned_data) {
+  auto& child = children[child_idx];
+  if (!child) {
+    child = std::make_unique<ArrowArrayScanState>(context);
+    child->owned_data = owned_data;
+    child->utf8_validation = utf8_validation;
+  } else if (!child->owned_data) {
     // Propagate down the ownership, for dictionaries in children
     D_ASSERT(owned_data);
-    it->second->owned_data = owned_data;
+    child->owned_data = owned_data;
   }
-  return *it->second;
+  return *child;
 }
 
 void ArrowArrayScanState::AddDictionary(std::unique_ptr<Vector> dictionary_p,

@@ -34,12 +34,10 @@ void BinarySerializer::OnPropertyBegin(const field_id_t field_id,
 
   // Check that the tag is unique
   auto& state = debug_stack.back();
-  auto& seen_field_ids = state.seen_field_ids;
-  auto& seen_field_tags = state.seen_field_tags;
   auto& seen_fields = state.seen_fields;
 
-  if (seen_field_ids.find(field_id) != seen_field_ids.end() ||
-      seen_field_tags.find(tag) != seen_field_tags.end()) {
+  if (!state.seen_field_ids.insert(field_id).second ||
+      !state.seen_field_tags.insert(tag).second) {
     throw InternalException(
       "Duplicate field id/tag in field: \"%s\":%d, other fields: %s", tag,
       field_id,
@@ -50,8 +48,6 @@ void BinarySerializer::OnPropertyBegin(const field_id_t field_id,
         }));
   }
 
-  seen_field_ids.insert(field_id);
-  seen_field_tags.insert(tag);
   seen_fields.emplace_back(tag, field_id);
 #else
   (void)tag;

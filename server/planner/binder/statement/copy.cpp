@@ -1049,9 +1049,8 @@ void Binder::BindCopyOptions(CopyInfo& info) {
   // this is the first point where the format is known for every target shape --
   // a path that only resolves during binding (a parameter or getvariable())
   // included -- so all of them agree.
-  if (!info.is_from && info.format == "csv" &&
-      !info.options.contains("header")) {
-    info.options["header"] = {Value::BOOLEAN(false)};
+  if (!info.is_from && info.format == "csv") {
+    info.options.try_emplace("header", std::vector{Value::BOOLEAN(false)});
   }
   info.parsed_options.clear();
   if (partition_path) {

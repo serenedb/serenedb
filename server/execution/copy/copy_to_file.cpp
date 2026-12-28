@@ -2005,16 +2005,12 @@ PartitionWriteLease PartitionWriteManager::Acquire(
   PartitionWriteInfo* result;
   {
     absl::MutexLock guard(lock);
-    auto active_write_entry = active_writes.find(values);
-    if (active_write_entry != active_writes.end()) {
-      active_write_entry->second->active_writes++;
-      result = active_write_entry->second.get();
-    } else {
-      auto info = std::make_unique<PartitionWriteInfo>();
-      result = info.get();
-      info->active_writes = 1;
-      active_writes.insert(std::make_pair(values, std::move(info)));
+    auto& info = active_writes[values];
+    if (!info) {
+      info = std::make_unique<PartitionWriteInfo>();
     }
+    info->active_writes++;
+    result = info.get();
   }
   return PartitionWriteLease(*this, *result);
 }
@@ -2029,20 +2025,20 @@ void PartitionWriteManager::ClaimDirectory(
   const std::string& directory) ABSL_NO_THREAD_SAFETY_ANALYSIS {
   D_ASSERT(reservation_lock.guard.owns_lock());
   D_ASSERT(!directory.empty());
-  auto claimed = partition_directories.find(values);
-  if (claimed != partition_directories.end() && claimed->second == directory) {
+  auto& claimed = partition_directories[values];
+  if (claimed == directory) {
     return;
   }
-  auto owner = directory_partitions.find(directory);
-  if (owner != directory_partitions.end()) {
+  const auto [owner, is_free] =
+    directory_partitions.try_emplace(directory, values);
+  if (!is_free) {
     throw InvalidInputException(
       "PARTITION_PATH puts partitions (%s) and (%s) in the same directory "
       "\"%s\"",
       PartitionValuesToString(op, owner->second),
       PartitionValuesToString(op, values), directory);
   }
-  directory_partitions.emplace(directory, values);
-  partition_directories[values] = directory;
+  claimed = directory;
 }
 
 PartitionFileStateReservation PartitionWriteManager::ReserveFileState(

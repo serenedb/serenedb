@@ -335,16 +335,11 @@ VariantColumnStatsData& VariantShreddingStats::GetOrCreateElement(
 
 VariantColumnStatsData& VariantShreddingStats::GetOrCreateField(
   idx_t parent_index, const std::string& name) {
-  auto& parent_column = columns[parent_index];
-  auto it = parent_column.field_stats.find(name);
-
-  idx_t field_stats;
-  if (it == parent_column.field_stats.end()) {
-    it = parent_column.field_stats.emplace(name, columns.size()).first;
-    field_stats = it->second;
+  const auto [it, is_new] =
+    columns[parent_index].field_stats.try_emplace(name, columns.size());
+  const idx_t field_stats = it->second;
+  if (is_new) {
     columns.emplace_back(field_stats);
-  } else {
-    field_stats = it->second;
   }
   return GetColumnStats(field_stats);
 }

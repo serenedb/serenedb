@@ -94,17 +94,14 @@ static std::string FormatProgress(const ProgressData& progress) {
 ProgressVerifier::PipelineTrace& ProgressVerifier::GetTrace(
   Pipeline& pipeline) {
   absl::MutexLock guard(lock);
-  auto entry = traces.find(&pipeline);
-  if (entry != traces.end()) {
-    return *entry->second;
+  auto& trace = traces[&pipeline];
+  if (!trace) {
+    trace = std::make_unique<PipelineTrace>();
+    trace->source_name = OperatorName(*pipeline.GetSource());
+    trace->sink_name =
+      pipeline.GetSink() ? OperatorName(*pipeline.GetSink()) : "NONE";
   }
-  auto trace = std::make_unique<PipelineTrace>();
-  trace->source_name = OperatorName(*pipeline.GetSource());
-  trace->sink_name =
-    pipeline.GetSink() ? OperatorName(*pipeline.GetSink()) : "NONE";
-  auto& result = *trace;
-  traces[&pipeline] = std::move(trace);
-  return result;
+  return *trace;
 }
 
 void ProgressVerifier::Sample(Pipeline& pipeline, PipelineTrace& trace,

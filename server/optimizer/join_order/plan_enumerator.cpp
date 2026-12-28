@@ -169,35 +169,27 @@ optional_ptr<DPJoinNode> PlanEnumerator::EmitPair(
   if (!new_plan) {
     return nullptr;
   }
+  const auto new_right_cardinality = right_plan->second->cardinality;
   // check if this plan is the optimal plan we found for this set of relations
-  auto entry = plans.find(new_set);
-  auto new_cost = new_plan->cost;
-  double old_cost = NumericLimits<double>::Maximum();
-  if (entry != plans.end()) {
-    old_cost = entry->second->cost;
-  }
-  if (entry == plans.end() || new_cost < old_cost) {
+  const auto [entry, is_new] = plans.try_emplace(new_set);
+  auto& best_plan = entry->second;
+  if (is_new || new_plan->cost < best_plan->cost) {
     // the new plan costs less than the old plan. Update our DP table.
-    plans[new_set] = std::move(new_plan);
-    return plans[new_set].get();
+    best_plan = std::move(new_plan);
+    return best_plan.get();
   }
   // Tiebreaker for equal-cost plans: needed for LEFT JOINs,
   // because all orderings preserve the LHS cardinality and always tie.
   // This tiebreaker causes less joins to be flipped from LEFT to RIGHT
   // later by the BuildProbeSideOptimizer, and we strongly prefer LEFT
-  if (new_cost == old_cost) {
-    auto new_right_cardinality = right_plan->second->cardinality;
-    auto existing_right = plans.find(entry->second->right_set);
-    if (existing_right != plans.end()) {
-      auto old_right_cardinality = existing_right->second->cardinality;
-      if (new_right_cardinality > old_right_cardinality) {
-        plans[new_set] = std::move(new_plan);
-        return plans[new_set].get();
-      }
+  if (new_plan->cost == best_plan->cost) {
+    const auto existing_right = plans.find(best_plan->right_set);
+    if (existing_right != plans.end() &&
+        new_right_cardinality > existing_right->second->cardinality) {
+      best_plan = std::move(new_plan);
     }
   }
-  // Create join node from the plan currently in the DP table.
-  return entry->second.get();
+  return best_plan.get();
 }
 
 bool PlanEnumerator::TryEmitPair(
@@ -418,21 +410,17 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
       auto left = join_relations[i];
       for (idx_t j = i + 1; j < join_relations.size(); j++) {
         auto right = join_relations[j];
-        auto key = std::make_pair(&left.get(), &right.get());
-        auto entry = pair_costs.find(key);
-        if (entry == pair_costs.end()) {
-          PairCost pair_cost;
+        const auto [entry, is_new] =
+          pair_costs.try_emplace(std::pair(&left.get(), &right.get()));
+        if (is_new) {
           // check if we can connect these two relations
           auto& connection = GetConnections(left, right);
           if (!connection.empty()) {
             // we can check the cost of this connection
-            auto node = EmitPair(left, right, connection);
-            if (node) {
-              pair_cost.connected = true;
-              pair_cost.cost = node->cost;
+            if (const auto node = EmitPair(left, right, connection)) {
+              entry->second = {.connected = true, .cost = node->cost};
             }
           }
-          entry = pair_costs.emplace(key, pair_cost).first;
         }
         if (!entry->second.connected) {
           continue;

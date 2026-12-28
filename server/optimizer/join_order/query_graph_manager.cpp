@@ -48,14 +48,12 @@ void QueryGraphManager::BuildPredicateModel() {
   std::vector<idx_t> parents;
 
   auto get_component = [&](const ColumnBinding& binding) -> idx_t {
-    auto entry = binding_to_component.find(binding);
-    if (entry != binding_to_component.end()) {
-      return entry->second;
+    const auto [entry, is_new] =
+      binding_to_component.try_emplace(binding, parents.size());
+    if (is_new) {
+      parents.push_back(entry->second);
     }
-    auto component = parents.size();
-    parents.push_back(component);
-    binding_to_component[binding] = component;
-    return component;
+    return entry->second;
   };
 
   auto find_root = [&](idx_t component) -> idx_t {
@@ -108,11 +106,9 @@ void QueryGraphManager::BuildPredicateModel() {
     }
     auto root =
       find_root(binding_to_component[predicate.GetEqualityBinding(true)]);
-    auto entry = root_to_equivalence_id.find(root);
-    if (entry == root_to_equivalence_id.end()) {
-      entry = root_to_equivalence_id
-                .insert(std::make_pair(root, root_to_equivalence_id.size()))
-                .first;
+    const auto [entry, is_new] = root_to_equivalence_id.try_emplace(
+      root, equality_class_predicates.size());
+    if (is_new) {
       equality_class_predicates.emplace_back();
     }
     predicate.SetEqualityClassIndex(optional_idx(entry->second));

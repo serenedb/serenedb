@@ -572,11 +572,10 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
         throw BinderException(
           "read_csv %s cannot have empty (or all whitespace) value", key);
       }
-      if (column_names.find(name) != column_names.end()) {
+      if (!column_names.insert(name).second) {
         throw BinderException(
           "read_csv %s must have unique values. %s is repeated.", key, name);
       }
-      column_names.insert(name);
     }
   } else if (key == "column_types" || key == "types" || key == "dtypes") {
     auto& child_type = val.type();

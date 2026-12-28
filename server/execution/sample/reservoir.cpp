@@ -398,15 +398,10 @@ void ReservoirSample::Verify() {
     D_ASSERT(NumSamplesCollected() >= GetPriorityQueueSize());
   }
   auto base_reservoir_copy = base_reservoir_sample->Copy();
-  irs::containers::FlatHashMap<idx_t, idx_t> index_count;
-  while (!base_reservoir_copy->reservoir_weights.empty()) {
-    auto& pair = base_reservoir_copy->reservoir_weights.top();
-    if (index_count.find(pair.second) == index_count.end()) {
-      index_count[pair.second] = 1;
-      base_reservoir_copy->reservoir_weights.pop();
-    } else {
-      index_count[pair.second] += 1;
-      base_reservoir_copy->reservoir_weights.pop();
+  irs::containers::FlatHashSet<idx_t> indexes;
+  auto& weights = base_reservoir_copy->reservoir_weights;
+  for (; !weights.empty(); weights.pop()) {
+    if (!indexes.insert(weights.top().second).second) {
       throw InternalException("Duplicate selection index in reservoir weights");
     }
   }

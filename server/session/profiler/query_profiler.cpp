@@ -534,13 +534,6 @@ bool OperatorProfiler::OperatorMetricsIsInitialized(
 
 OperatorMetrics& OperatorProfiler::GetOperatorMetrics(
   const PhysicalOperator& phys_op) {
-  auto entry = operator_metrics.find(phys_op);
-  if (entry != operator_metrics.end()) {
-    return entry->second;
-  }
-
-  // Add a new entry.
-  operator_metrics[phys_op] = OperatorMetrics();
   return operator_metrics[phys_op];
 }
 

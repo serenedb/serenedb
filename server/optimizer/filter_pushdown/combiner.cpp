@@ -1413,30 +1413,23 @@ FilterResult FilterCombiner::AddBoundComparisonFilter(Expression& expr) {
       return FilterResult::SUCCESS;
     }
     // add the right bucket into the left bucket
-    D_ASSERT(equivalence_map.find(left_equivalence_set) !=
-             equivalence_map.end());
-    D_ASSERT(equivalence_map.find(right_equivalence_set) !=
-             equivalence_map.end());
-
-    auto& left_bucket = equivalence_map.find(left_equivalence_set)->second;
-    auto& right_bucket = equivalence_map.find(right_equivalence_set)->second;
-    for (StoredExpression& right_expr : right_bucket) {
+    const auto left_bucket = equivalence_map.find(left_equivalence_set);
+    D_ASSERT(left_bucket != equivalence_map.end());
+    const auto right_bucket = equivalence_map.find(right_equivalence_set);
+    D_ASSERT(right_bucket != equivalence_map.end());
+    for (StoredExpression& right_expr : right_bucket->second) {
       // rewrite the equivalence set mapping for this node
       right_expr.equivalence_set = left_equivalence_set;
       // add the node to the left bucket
-      left_bucket.push_back(right_expr);
+      left_bucket->second.push_back(right_expr);
     }
-    equivalence_map.erase(right_equivalence_set);
+    equivalence_map.erase(right_bucket);
     // now add all constant values from the right bucket to the left bucket
-    D_ASSERT(constant_values.find(left_equivalence_set) !=
-             constant_values.end());
-    D_ASSERT(constant_values.find(right_equivalence_set) !=
-             constant_values.end());
-    auto right_constant_bucket =
-      std::move(constant_values.find(right_equivalence_set)->second);
-    constant_values.erase(right_equivalence_set);
+    D_ASSERT(constant_values.contains(left_equivalence_set));
+    auto right_constants = constant_values.extract(right_equivalence_set);
+    D_ASSERT(right_constants);
     constant_indexes.erase(right_equivalence_set);
-    for (auto& right_constant : right_constant_bucket) {
+    for (auto& right_constant : right_constants.mapped()) {
       if (AddConstantComparison(left_equivalence_set, right_constant) ==
           FilterResult::UNSATISFIABLE) {
         return FilterResult::UNSATISFIABLE;

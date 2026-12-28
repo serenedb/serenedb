@@ -164,7 +164,7 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::PrepareInternal(
   SDB_ASSERT(entry != prepared_statements.end());
   auto prepared = entry->second;
   if (name && !prepared_statements.try_emplace(*name, prepared).second) {
-    prepared_statements.erase(handle);
+    prepared_statements.erase(entry);
     ThrowPreparedExists(*name);
   }
   return std::make_unique<duckdb::PreparedStatement>(

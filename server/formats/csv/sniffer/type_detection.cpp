@@ -102,12 +102,10 @@ std::string GenerateDateFormat(const std::string& separator,
 
 const StrpTimeFormat& CSVSniffer::ParsedDateFormat(
   const std::string& format_specifier) {
-  auto entry = parsed_date_formats.find(format_specifier);
-  if (entry == parsed_date_formats.end()) {
-    StrpTimeFormat format;
-    StrTimeFormat::ParseFormatSpecifier(format_specifier, format);
-    entry =
-      parsed_date_formats.emplace(format_specifier, std::move(format)).first;
+  const auto [entry, is_new] =
+    parsed_date_formats.try_emplace(format_specifier);
+  if (is_new) {
+    StrTimeFormat::ParseFormatSpecifier(format_specifier, entry->second);
   }
   return entry->second;
 }

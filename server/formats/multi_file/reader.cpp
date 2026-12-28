@@ -1249,16 +1249,10 @@ void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList& files,
           break;
         }
       }
-      auto entry = detected_types.find(name);
-      if (entry == detected_types.end()) {
-        // type was not yet detected - insert it
-        detected_types.insert(std::make_pair(name, std::move(detected_type)));
-      } else {
-        // type was already detected - check if the type matches
-        // if not promote to VARCHAR
-        if (entry->second != detected_type) {
-          entry->second = LogicalType::VARCHAR;
-        }
+      const auto entry = detected_types.try_emplace(name, detected_type).first;
+      // another type was detected before - promote to VARCHAR
+      if (entry->second != detected_type) {
+        entry->second = LogicalType::VARCHAR;
       }
     }
   }

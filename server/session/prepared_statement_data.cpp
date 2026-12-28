@@ -115,9 +115,8 @@ void PreparedStatementData::PopulateMissingParameterValues(
   }
   for (const auto& [name, position] : unbound_statement->named_param_map) {
     Value value;
-    if (!values.contains(name) &&
-        FindUserVariable(*this, context, name, value)) {
-      values.emplace(name, std::move(value));
+    if (FindUserVariable(*this, context, name, value)) {
+      values.try_emplace(name, std::move(value));
     }
   }
 }

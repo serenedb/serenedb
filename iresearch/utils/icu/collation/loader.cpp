@@ -92,9 +92,9 @@ class UnitCache {
   //! Decompresses a unit, or returns it when it was decompressed before
   const uint8_t* Load(uint32_t unit) {
     absl::MutexLock guard(lock);
-    auto entry = units.find(unit);
-    if (entry != units.end()) {
-      return entry->second.get();
+    auto& known = units[unit];
+    if (known) {
+      return known.get();
     }
     auto& compressed = collation_units[unit];
     auto data = std::unique_ptr<uint8_t[]>(new uint8_t[compressed.size]);
@@ -104,9 +104,8 @@ class UnitCache {
     if (ZSTD_isError(size) || size != compressed.size) {
       throw InternalException("Failed to decompress the collation data");
     }
-    auto result = data.get();
-    units[unit] = std::move(data);
-    return result;
+    known = std::move(data);
+    return known.get();
   }
 
  private:
@@ -197,9 +196,9 @@ const CollationTailoring& GetCollationTailoring(uint32_t unit) {
     tailorings;
 
   absl::MutexLock guard(lock);
-  auto entry = tailorings.find(unit);
-  if (entry != tailorings.end()) {
-    return *entry->second;
+  auto& known = tailorings[unit];
+  if (known) {
+    return *known;
   }
   UnitReader reader(UnitCache::Get().Load(unit), collation_units[unit].size,
                     TAILORING_ARRAY_COUNT);
@@ -217,9 +216,8 @@ const CollationTailoring& GetCollationTailoring(uint32_t unit) {
   auto reorder = reader.Read<uint8_t>(reorder_count);
   tailoring->reorder_table = reorder_count ? reorder : nullptr;
 
-  auto& result = *tailoring;
-  tailorings[unit] = std::move(tailoring);
-  return result;
+  known = std::move(tailoring);
+  return *known;
 }
 
 }  // namespace collation

@@ -143,11 +143,10 @@ void ParsedGrammar::AddTerminalRuleOverride(
     throw InvalidInputException(
       "Cannot add an empty terminal rule override for '%s'", rule_name);
   }
-  if (overrides.count(rule_name)) {
+  if (!overrides.try_emplace(rule_name, std::move(matcher)).second) {
     throw InvalidInputException(
       "Terminal rule override for '%s' already exists", rule_name);
   }
-  overrides.emplace(rule_name, std::move(matcher));
 }
 
 }  // namespace duckdb

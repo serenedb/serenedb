@@ -565,9 +565,8 @@ BoundStatement Binder::BindBoundPivot(PivotRef& ref) {
     std::vector<std::string> unique_names;
     identifier_set_t seen;
     for (auto& name : ref.bound_aggregate_names) {
-      if (seen.find(name) == seen.end()) {
+      if (seen.insert(name).second) {
         unique_names.push_back(name.GetIdentifierName());
-        seen.insert(name);
       }
     }
 

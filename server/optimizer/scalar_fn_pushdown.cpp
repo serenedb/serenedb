@@ -71,13 +71,9 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
   if (!binding) {
     return nullptr;
   }
-  auto& col_to_expr = binding->analysis.col_to_expr;
-
-  if (auto it = col_to_expr.find(binding->column_index);
-      it == col_to_expr.end()) {
-    // This is the first time we see the column used by a single function.
-    col_to_expr.emplace(binding->column_index, &expr);
-  } else if (it->second == nullptr || !it->second->Equals(expr)) {
+  const auto [it, is_new] =
+    binding->analysis.col_to_expr.try_emplace(binding->column_index, &expr);
+  if (!is_new && (it->second == nullptr || !it->second->Equals(expr))) {
     // Either column is used with different function in "expr" or
     // there already is a conflict.
     it->second = nullptr;

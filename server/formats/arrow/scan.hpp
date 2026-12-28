@@ -169,15 +169,12 @@ struct ArrowScanLocalState : public LocalTableFunctionState {
     }
   }
   ArrowArrayScanState& GetState(idx_t child_idx) {
-    auto it = array_states.find(child_idx);
-    if (it == array_states.end()) {
-      auto child_p = std::make_unique<ArrowArrayScanState>(context);
-      auto& child = *child_p;
-      child.utf8_validation = utf8_validation;
-      array_states.emplace(child_idx, std::move(child_p));
-      return child;
+    auto& state = array_states[child_idx];
+    if (!state) {
+      state = std::make_unique<ArrowArrayScanState>(context);
+      state->utf8_validation = utf8_validation;
     }
-    return *it->second;
+    return *state;
   }
 };
 

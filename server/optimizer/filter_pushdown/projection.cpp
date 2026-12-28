@@ -94,11 +94,9 @@ static void AddPassThroughColumns(
       if (colref.Depth() != 0) {
         return;
       }
-      auto entry = pass_through_indexes.find(colref.Binding());
-      if (entry == pass_through_indexes.end()) {
-        const auto projection_index = ProjectionIndex(lower_expressions.size());
-        entry = pass_through_indexes.emplace(colref.Binding(), projection_index)
-                  .first;
+      const auto [entry, is_new] = pass_through_indexes.try_emplace(
+        colref.Binding(), lower_expressions.size());
+      if (is_new) {
         lower_expressions.push_back(colref_expr->Copy());
       }
       colref.BindingMutable() = ColumnBinding(lower_table_index, entry->second);

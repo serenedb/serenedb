@@ -212,10 +212,10 @@ PhysicalHashAggregate::PhysicalHashAggregate(
     if (aggr.GetFilter()) {
       auto& filter_ref = *aggr.GetFilter();
       auto& bound_ref_expr = downCast<BoundReferenceExpression>(filter_ref);
-      if (!filter_indexes.count(filter_ref)) {
+      if (filter_indexes.try_emplace(filter_ref, bound_ref_expr.Index())
+            .second) {
         // Replace the bound reference expression's index with the corresponding
         // index of the payload chunk
-        filter_indexes[filter_ref] = bound_ref_expr.Index();
         bound_ref_expr.IndexMutable() = aggregate_input_idx;
       }
       aggregate_input_idx++;

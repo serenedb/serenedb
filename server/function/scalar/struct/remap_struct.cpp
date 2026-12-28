@@ -431,10 +431,9 @@ struct RemapEntry {
           target_type.ToString());
       }
       // add to the map at this level only if it does not yet exist
-      auto result_entry = result.find(default_target);
-      if (result_entry == result.end()) {
-        result.emplace(default_target, std::move(remap));
-        result_entry = result.find(default_target);
+      const auto [result_entry, is_new] =
+        result.try_emplace(default_target, std::move(remap));
+      if (is_new) {
         result_entry->second.child_remaps =
           std::make_unique<identifier_map_t<RemapEntry>>();
       } else {

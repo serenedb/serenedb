@@ -2482,13 +2482,12 @@ qualified_column_set_t PEGTransformerFactory::TransformExcludeNameList(
   const std::vector<QualifiedColumnName>& exclude_name) {
   qualified_column_set_t result;
   for (auto& exclude_column : exclude_name) {
-    if (result.find(exclude_column) != result.end()) {
+    if (!result.insert(exclude_column).second) {
       auto parts = exclude_column.table.Parts();
       parts.push_back(exclude_column.column);
       throw ParserException("Duplicate entry \"%s\" in EXCLUDE list",
                             absl::StrJoin(parts, "."));
     }
-    result.insert(exclude_column);
   }
   return result;
 }

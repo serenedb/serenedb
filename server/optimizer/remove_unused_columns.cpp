@@ -833,11 +833,11 @@ void RemoveUnusedColumns::PruneOperator(
         auto& lhs_col = downCast<BoundColumnRefExpression>(cond.GetLHS());
         auto& rhs_col = downCast<BoundColumnRefExpression>(cond.GetRHS());
         // if there are any columns that refer to the RHS,
-        auto colrefs = column_references.find(rhs_col.Binding());
-        if (colrefs == column_references.end()) {
+        auto colrefs = column_references.extract(rhs_col.Binding());
+        if (!colrefs) {
           continue;
         }
-        for (auto& entry : colrefs->second.bindings) {
+        for (auto& entry : colrefs.mapped().bindings) {
           auto& colref = entry.get();
           colref.BindingMutable() = lhs_col.Binding();
           AddBinding(colref);
@@ -853,7 +853,6 @@ void RemoveUnusedColumns::PruneOperator(
             projection_map.push_back(lhs_index);
           }
         }
-        column_references.erase(rhs_col.Binding());
       }
       break;
     }
@@ -1203,10 +1202,11 @@ void RemoveUnusedColumns::PruneOperator(
 
         auto& pending = root.pending_cte_ref_pruning;
         if (root.cte_region && root.active_secure_views.empty()) {
-          if (pending.find(cte.table_index) == pending.end()) {
+          if (pending
+                .try_emplace(cte.table_index,
+                             std::move(referenced_columns_in_rhs))
+                .second) {
             ApplySecureViewReplacements();
-            pending.emplace(cte.table_index,
-                            std::move(referenced_columns_in_rhs));
             return;
           }
           PruneCTEReferences(*root.cte_region, pending, false);
@@ -1493,10 +1493,10 @@ void RemoveUnusedColumns::RewriteExpressions(
           optional_ptr<const LogicalType> cast_type) -> ProjectionIndex {
         ColumnIndex full_path(i);
         full_path.AddChildIndex(extract_path);
-        auto new_binding_entry = new_bindings.find(full_path);
-        if (new_binding_entry != new_bindings.end()) {
+        const auto [new_binding, is_new] = new_bindings.try_emplace(full_path);
+        if (!is_new) {
           // already exists - emit it directly
-          return new_binding_entry->second;
+          return new_binding->second;
         }
         // binding does not exist - create it
         auto target = colref.Copy();
@@ -1514,10 +1514,9 @@ void RemoveUnusedColumns::RewriteExpressions(
                              std::move(new_extract));
         }
 
-        auto new_binding_idx =
+        new_binding->second =
           ColumnBinding::PushExpression(expressions, std::move(new_extract));
-        new_bindings.emplace(full_path, new_binding_idx);
-        return new_binding_idx;
+        return new_binding->second;
       });
     for (; start < expressions.size(); start++) {
       VisitExpression(&expressions[start]);
@@ -1774,12 +1773,9 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         ColumnIndex new_index(struct_column_index, {extract_path});
         new_index.SetPushdownExtractType(column_type, cast_type);
 
-        auto column_binding_index = new_column_ids.size();
-        auto child_entry = child_map.find(new_index);
-        if (child_entry == child_map.end()) {
-          //! Adds the binding for the child only if it doesn't exist yet
-          child_entry =
-            child_map.emplace(new_index, column_binding_index).first;
+        const auto [child_entry, is_new] =
+          child_map.try_emplace(new_index, new_column_ids.size());
+        if (is_new) {
           created_bindings[new_index.GetPrimaryIndex()]++;
 
           new_column_ids.emplace_back(std::move(new_index));
@@ -2138,25 +2134,17 @@ void BaseColumnPruner::MergeChildColumns(
 
 void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
                                   ColumnIndex child_column) {
-  auto entry = column_references.find(col.Binding());
-  if (entry == column_references.end()) {
-    // column not referenced yet - add a binding to it entirely
-    ReferencedColumn column;
-    column.bindings.push_back(col);
+  const auto [entry, is_new] = column_references.try_emplace(col.Binding());
+  auto& column = entry->second;
+  column.bindings.push_back(col);
+  if (is_new) {
     column.child_columns.push_back(std::move(child_column));
-    entry = column_references
-              .emplace(std::make_pair(col.Binding(), std::move(column)))
-              .first;
   } else {
-    // column reference already exists - check add the binding
-    auto& column = entry->second;
-    column.bindings.push_back(col);
-
     MergeChildColumns(column.child_columns, child_column);
   }
   if (mode == BaseColumnPrunerMode::DISABLE_PUSHDOWN_EXTRACT) {
     //! Any child referenced after this mode is set disables PUSHDOWN_EXTRACT
-    entry->second.supports_pushdown_extract = PushdownExtractSupport::DISABLED;
+    column.supports_pushdown_extract = PushdownExtractSupport::DISABLED;
   }
 }
 
@@ -2215,17 +2203,10 @@ void BaseColumnPruner::AddBinding(
 }
 
 void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col) {
-  auto entry = column_references.find(col.Binding());
-  if (entry == column_references.end()) {
-    // column not referenced yet - add a binding to it entirely
-    column_references[col.Binding()].bindings.push_back(col);
-  } else {
-    // column reference already exists - add the binding and clear any
-    // sub-references
-    auto& column = entry->second;
-    column.bindings.push_back(col);
-    column.child_columns.clear();
-  }
+  // the whole column is referenced - clear any sub-references
+  auto& column = column_references[col.Binding()];
+  column.bindings.push_back(col);
+  column.child_columns.clear();
 }
 
 static bool TryGetCastChild(std::unique_ptr<Expression>& expr,

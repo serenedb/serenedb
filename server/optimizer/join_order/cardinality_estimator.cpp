@@ -628,16 +628,8 @@ double CardinalityEstimator::GetJoinPairCap(JoinRelationSet& join_pair) {
 
 bool CardinalityEstimator::ApplyJoinPairCap(
   double& target_denom, JoinRelationSet& join_pair,
-  reference_map_t<JoinRelationSet, CompositeJoinPairStats>& join_pair_stats,
+  CompositeJoinPairStats& stats,
   reference_set_t<JoinRelationSet>& capped_join_pairs) {
-  if (capped_join_pairs.find(join_pair) != capped_join_pairs.end()) {
-    return false;
-  }
-  const auto it = join_pair_stats.find(join_pair);
-  if (it == join_pair_stats.end()) {
-    return false;
-  }
-  auto& stats = it->second;
   auto cap = GetJoinPairCap(join_pair);
   // The cap is an FK/PK heuristic. Avoid applying it to broad fact-to-fact
   // joins where the base row count is much larger than any observed
@@ -676,12 +668,14 @@ bool CardinalityEstimator::ApplyJoinIncrement(
         !predicate_model.HasDirectCompositeEquality(*target_pair)) {
       return false;
     }
-    if (capped_join_pairs.find(*target_pair) != capped_join_pairs.end()) {
+    if (capped_join_pairs.contains(*target_pair)) {
       // The composite-key cap already accounts for same-pair equality
       // predicates.
       return true;
     }
-    return ApplyJoinPairCap(target_denom, *target_pair, join_pair_stats,
+    const auto stats = join_pair_stats.find(*target_pair);
+    return stats != join_pair_stats.end() &&
+           ApplyJoinPairCap(target_denom, *target_pair, stats->second,
                             capped_join_pairs);
   }
 
@@ -700,9 +694,9 @@ bool CardinalityEstimator::ApplyCompositeJoinPairCaps(
   reference_map_t<JoinRelationSet, CompositeJoinPairStats>& join_pair_stats,
   reference_set_t<JoinRelationSet>& capped_join_pairs) {
   bool applied = false;
-  for (auto& entry : join_pair_stats) {
-    auto& join_pair = entry.first.get();
-    if (capped_join_pairs.find(join_pair) != capped_join_pairs.end()) {
+  for (auto& [pair, stats] : join_pair_stats) {
+    auto& join_pair = pair.get();
+    if (capped_join_pairs.contains(join_pair)) {
       continue;
     }
     if (!JoinRelationSet::IsSubset(scope, join_pair)) {
@@ -711,9 +705,8 @@ bool CardinalityEstimator::ApplyCompositeJoinPairCaps(
     if (!predicate_model.HasDirectCompositeEquality(join_pair)) {
       continue;
     }
-    applied = ApplyJoinPairCap(target_denom, join_pair, join_pair_stats,
-                               capped_join_pairs) ||
-              applied;
+    applied |=
+      ApplyJoinPairCap(target_denom, join_pair, stats, capped_join_pairs);
   }
   return applied;
 }
@@ -994,21 +987,18 @@ DenomInfo CardinalityEstimator::GetDenominator(JoinRelationSet& set) {
 template<>
 double CardinalityEstimator::EstimateCardinalityWithSet(
   JoinRelationSet& new_set) {
-  double result;
-  auto it = state->relation_set_2_cardinality.find(new_set);
-  if (it != state->relation_set_2_cardinality.end()) {
-    result = it->second.cardinality_before_filters;
-  } else {
+  const auto [it, is_new] =
+    state->relation_set_2_cardinality.try_emplace(new_set);
+  auto& cardinality = it->second.cardinality_before_filters;
+  if (is_new) {
     // can happen if a table has cardinality 0, or a tdom is set to 0
     auto denom = GetDenominator(new_set);
     // we pass numerator relations, because for semi and anti joins, we don't
     // want to include cardinalities of relations on the RHS of a semi/anti
     // join.
-    auto numerator = GetNumerator(denom.numerator_relations);
-    result = numerator / denom.denominator;
-    state->relation_set_2_cardinality[new_set] = CardinalityHelper(result);
+    cardinality = GetNumerator(denom.numerator_relations) / denom.denominator;
   }
-  return ApplyOrFilterSelectivities(new_set, result);
+  return ApplyOrFilterSelectivities(new_set, cardinality);
 }
 
 double CardinalityEstimator::ApplyOrFilterSelectivities(

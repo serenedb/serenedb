@@ -222,23 +222,18 @@ void GeoParquetFileMetadata::AddGeoParquetStats(const std::string& column_name,
   // Lock the metadata
   absl::MutexLock glock(write_lock);
 
-  const auto it = geometry_columns.find(column_name);
-  if (it == geometry_columns.end()) {
-    // Add a new column to the metadata
-    auto& column = geometry_columns[column_name];
-
+  const auto [it, is_new] = geometry_columns.try_emplace(column_name);
+  auto& column = it->second;
+  if (is_new) {
     // Attempt to convert the CRS to PROJJSON
     if (GeoType::HasCRS(type)) {
       ConvertCRS(column, column_name, GeoType::GetCRS(type), version);
     }
-
-    // Merge the stats
-    column.stats.Merge(stats);
     column.insertion_index = geometry_columns.size() - 1;
-
-  } else {
-    it->second.stats.Merge(stats);
   }
+
+  // Merge the stats
+  column.stats.Merge(stats);
 }
 
 bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,

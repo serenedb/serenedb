@@ -430,12 +430,12 @@ optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(
   if (dict_id.empty()) {
     return nullptr;
   }
-  auto it = dict_props.find(dict_id);
-  if (it != dict_props.end()) {
-    return &it->second;
+  const auto [it, is_new] = dict_props.try_emplace(dict_id);
+  auto& slot = it->second;
+  if (!is_new) {
+    return &slot;
   }
 
-  auto& slot = dict_props[dict_id];
   const auto dict_size_opt = DictionaryVector::DictionarySize(input);
   if (!dict_size_opt.IsValid()) {
     return &slot;

@@ -33,16 +33,12 @@ class PartitionedSortGlobalSinkState : public GlobalSinkState {
                                                      const Value& partition) {
     absl::MutexLock l(lock);
     // find the state that corresponds to this partition and combine
-    auto entry = strategy_sinks.find(partition);
-    if (entry != strategy_sinks.end()) {
-      return entry->second.get();
+    auto& sink = strategy_sinks[partition];
+    if (!sink) {
+      // no state yet for this partition - allocate a new one
+      sink = child_strategy.GetGlobalSinkState(client);
     }
-    // no state yet for this partition - allocate a new one
-    auto new_global_state = child_strategy.GetGlobalSinkState(client);
-    auto result = new_global_state.get();
-    strategy_sinks.insert(
-      std::make_pair(partition, std::move(new_global_state)));
-    return result;
+    return sink.get();
   }
 
   void SyncPartitioning(ClientContext& client,

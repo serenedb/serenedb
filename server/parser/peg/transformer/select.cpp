@@ -1050,11 +1050,9 @@ CommonTableExpressionMap PEGTransformerFactory::TransformWithClause(
       query_node = ToRecursiveCTE(std::move(query_node), cte_name,
                                   info->aliases, std::move(key_targets));
     }
-    auto it = result.map.find(cte_name);
-    if (it != result.map.end()) {
+    if (!result.map.insert(cte_name, std::move(info)).second) {
       throw ParserException("Duplicate CTE name %s", cte_name);
     }
-    result.map.insert(cte_name, std::move(info));
   }
   return result;
 }

@@ -124,11 +124,10 @@ void ParseGroupNameList(const std::string& function_name, const Value& list_val,
       throw BinderException("NULL group name in %s", function_name);
     }
     auto name = child.ToString();
-    if (name_set.find(name) != name_set.end()) {
+    if (!name_set.insert(Identifier(name)).second) {
       throw BinderException("Duplicate group name '%s' in %s", name,
                             function_name);
     }
-    name_set.insert(Identifier(name));
     out_names.push_back(name);
     out_struct_children.emplace_back(
       std::make_pair(name, LogicalType::VARCHAR));

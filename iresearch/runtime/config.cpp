@@ -154,8 +154,8 @@ void RuntimeConfig::SetOption(const ConfigurationOption& option,
   auto input = value.DefaultCastAs(option.type);
   if (!option.IsGeneric()) {
     absl::MutexLock lock{_set_mutex};
-    if (!option.reset_global && !_start_values.contains(option.index)) {
-      _start_values.emplace(option.index, CustomStart(option));
+    if (!option.reset_global) {
+      _start_values.try_emplace(option.index, CustomStart(option));
     }
     option.set_global(*this, input);
     return;

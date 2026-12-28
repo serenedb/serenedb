@@ -149,10 +149,8 @@ void TableFilterSet::PushFilter(ProjectionIndex col_idx,
     throw InternalException(
       "Cannot push a multi-column filter as a single-column filter");
   }
-  auto entry = filters.find(col_idx);
-  if (entry == filters.end()) {
-    // no filter yet: push the filter directly
-    filters[col_idx] = std::move(filter);
+  const auto [entry, is_new] = filters.try_emplace(col_idx, std::move(filter));
+  if (is_new) {
     return;
   }
   // there is already a filter: AND it together
@@ -293,16 +291,11 @@ void DynamicTableFilterSet::PushFilter(const PhysicalOperator& op,
                                        ProjectionIndex column_index,
                                        std::unique_ptr<TableFilter> filter) {
   absl::MutexLock l(lock);
-  auto entry = filters.find(op);
-  optional_ptr<TableFilterSet> filter_ptr;
-  if (entry == filters.end()) {
-    auto filter_set = std::make_unique<TableFilterSet>();
-    filter_ptr = filter_set.get();
-    filters[op] = std::move(filter_set);
-  } else {
-    filter_ptr = entry->second.get();
+  auto& filter_set = filters[op];
+  if (!filter_set) {
+    filter_set = std::make_unique<TableFilterSet>();
   }
-  filter_ptr->PushFilter(column_index, std::move(filter));
+  filter_set->PushFilter(column_index, std::move(filter));
 }
 
 bool DynamicTableFilterSet::HasFilters() const {

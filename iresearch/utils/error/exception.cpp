@@ -54,11 +54,12 @@ std::string Exception::ToJSON(
     auto extended_extra_info = extra_info;
     // We only want to add the stack trace pointers if they are not already
     // present, otherwise the original stack traces are lost
-    if (extended_extra_info.find("stack_trace_pointers") ==
-          extended_extra_info.end() &&
-        extended_extra_info.find("stack_trace") == extended_extra_info.end()) {
-      extended_extra_info["stack_trace_pointers"] =
-        StackTrace::GetStacktracePointers();
+    if (!extended_extra_info.contains("stack_trace")) {
+      const auto [pointers, is_new] =
+        extended_extra_info.try_emplace("stack_trace_pointers");
+      if (is_new) {
+        pointers->second = StackTrace::GetStacktracePointers();
+      }
     }
     return StringUtil::ExceptionToJSONMap(type, message, extended_extra_info);
   }

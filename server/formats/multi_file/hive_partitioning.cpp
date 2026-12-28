@@ -273,10 +273,8 @@ void HivePartitioning::ApplyFiltersToFileList(
         // filter evaluates to false
         should_prune_file = true;
         // convert the filter to a table filter.
-        if (filters_applied_to_files.find(j) ==
-            filters_applied_to_files.end()) {
+        if (filters_applied_to_files.insert(j).second) {
           info.extra_info.file_filters += filter->ToString();
-          filters_applied_to_files.insert(j);
         }
       }
     }

@@ -591,12 +591,12 @@ bool FilterTargetFinder::FilterTargetPreservesRightInput(JoinType type) {
 
 const filter_equality_graph_t& FilterTargetFinder::GetEqualities(
   const LogicalOperator& op) {
-  if (const auto known = equality_graphs.find(op);
-      known != equality_graphs.end()) {
-    return *known->second;
+  auto& known = equality_graphs[op];
+  if (known) {
+    return *known;
   }
   const auto graph = std::make_shared<filter_equality_graph_t>();
-  equality_graphs.emplace(op, graph);
+  known = graph;
   CollectEqualities(op, graph);
   return *graph;
 }

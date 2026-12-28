@@ -86,18 +86,17 @@ void CompressedMaterialization::PullUpSortKeys(LogicalAggregate& aggregate) {
     }
     const auto binding =
       downCast<BoundColumnRefExpression>(*children[1]).Binding();
-    auto sort_key = sort_keys.find(binding);
-    if (sort_key == sort_keys.end()) {
-      if (!IsSortKey(*projection.expressions[binding.column_index])) {
-        continue;
-      }
-      auto pulled_up = projection.expressions[binding.column_index]->Copy();
+    if (!IsSortKey(*projection.expressions[binding.column_index])) {
+      continue;
+    }
+    const auto [sort_key, is_new] = sort_keys.try_emplace(binding);
+    if (is_new) {
+      sort_key->second = projection.expressions[binding.column_index]->Copy();
       ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-        pulled_up,
+        sort_key->second,
         [&](BoundColumnRefExpression& column, std::unique_ptr<Expression>&) {
           column.BindingMutable() = pass_through(column);
         });
-      sort_key = sort_keys.emplace(binding, std::move(pulled_up)).first;
     }
     children[1] = sort_key->second->Copy();
   }
@@ -225,27 +224,30 @@ bool CompressedMaterialization::CompressOrderedDistinct(
 
   CompressedMaterializationInfo info(*op, {}, {});
   const auto restore = [&](const Expression& input, ColumnBinding output,
+                           const CompressExpression& compress,
                            BaseStatistics& stats) {
     CMBindingInfo binding_info(output, input.GetReturnType());
-    binding_info.materialization_type =
-      compressed.at(downCast<BoundColumnRefExpression>(input).Binding())
-        ->materialization_type;
+    binding_info.materialization_type = compress.materialization_type;
     binding_info.stats = stats.ToUnique();
     info.binding_map.emplace(output, std::move(binding_info));
   };
-  const auto is_compressed = [&](const Expression& input) {
-    return input.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
-           compressed.contains(
-             downCast<BoundColumnRefExpression>(input).Binding());
+  const auto compressed_input =
+    [&](const Expression& input) -> optional_ptr<const CompressExpression> {
+    if (input.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+      return nullptr;
+    }
+    const auto entry =
+      compressed.find(downCast<BoundColumnRefExpression>(input).Binding());
+    return entry == compressed.end() ? nullptr : entry->second.get();
   };
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
     auto& group = groups[group_idx];
-    if (is_compressed(*group)) {
+    if (const auto compress = compressed_input(*group)) {
       const auto binding = downCast<BoundColumnRefExpression>(*group).Binding();
-      restore(*group, bindings_out[group_idx],
+      restore(*group, bindings_out[group_idx], *compress,
               group_stats[group_idx] ? *group_stats[group_idx]
                                      : *statistics_map.at(binding));
-      group_stats[group_idx] = compressed.at(binding)->stats->ToUnique();
+      group_stats[group_idx] = compress->stats->ToUnique();
       statistics_map[bindings_out[group_idx]] =
         group_stats[group_idx]->ToUnique();
     }
@@ -257,7 +259,7 @@ bool CompressedMaterialization::CompressOrderedDistinct(
     auto& expression = aggregate.expressions[expr_idx];
     auto children = std::move(
       downCast<BoundAggregateExpression>(*expression).GetChildrenMutable());
-    if (is_compressed(*children[0])) {
+    if (const auto compress = compressed_input(*children[0])) {
       const auto output = bindings_out[groups.size() + expr_idx];
       const auto binding =
         downCast<BoundColumnRefExpression>(*children[0]).Binding();
@@ -266,12 +268,12 @@ bool CompressedMaterialization::CompressOrderedDistinct(
                                !result_stats->second ||
                                result_stats->second->CanHaveNull();
       auto input_stats = statistics_map.at(binding)->ToUnique();
-      auto output_stats = compressed.at(binding)->stats->ToUnique();
+      auto output_stats = compress->stats->ToUnique();
       if (can_be_null) {
         input_stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
         output_stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
       }
-      restore(*children[0], output, *input_stats);
+      restore(*children[0], output, *compress, *input_stats);
       statistics_map[output] = std::move(output_stats);
     }
     std::vector<LogicalType> types;

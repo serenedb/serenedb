@@ -250,19 +250,17 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
           if (distinct_group_it == pipe_info.distinct_groups.end()) {
             continue;
           }
-          if (ref_table_columns.find(col_ref.Binding().table_index) ==
-              ref_table_columns.end()) {
-            auto ref = DistinctGroupRef();
+          const auto [entry, is_new] =
+            ref_table_columns.try_emplace(col_ref.Binding().table_index);
+          auto& ref = entry->second;
+          if (is_new) {
             for (auto& col : distinct_group_it->second) {
               ref.ref_column_ids.insert(col.column_index);
             }
-            ref_table_columns[col_ref.Binding().table_index] = ref;
           }
-          ref_table_columns[col_ref.Binding().table_index]
-            .distinct_group.insert(
-              ColumnBinding(projection.table_index, ProjectionIndex(proj_idx)));
-          ref_table_columns[col_ref.Binding().table_index].ref_column_ids.erase(
-            col_ref.Binding().column_index);
+          ref.distinct_group.insert(
+            ColumnBinding(projection.table_index, ProjectionIndex(proj_idx)));
+          ref.ref_column_ids.erase(col_ref.Binding().column_index);
         }
       }
       for (auto& refs : ref_table_columns) {

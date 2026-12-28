@@ -171,11 +171,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
                               "Try using an alias for the aggregation.",
                               result.names[column_index]);
       }
-      if (key_references.find(column_index) != key_references.end()) {
+      if (!key_references.insert(column_index).second) {
         continue;
       }
 
-      key_references.insert(column_index);
       key_targets.push_back(std::move(bound_expr));
     } else if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
       auto& func_expr = downCast<FunctionExpression>(*expr);
@@ -277,7 +276,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
         best_function, std::move(bound_children), nullptr,
         AggregateType::NON_DISTINCT);
 
-      if (payload_references.find(aggregate_idx) != payload_references.end()) {
+      const auto [payload, is_new] =
+        payload_references.try_emplace(aggregate_idx, std::move(aggregate));
+      if (!is_new) {
         throw BinderException(
           func_expr.GetQueryLocation(),
           "Column %s referenced multiple times in USING KEY clause.\n"
@@ -285,7 +286,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           result.names[aggregate_idx]);
       }
 
-      if (key_references.find(aggregate_idx) != key_references.end()) {
+      if (key_references.contains(aggregate_idx)) {
         throw BinderException(func_expr.GetQueryLocation(),
                               "Column %s cannot be used as both key and "
                               "aggregate in USING KEY clause.\n"
@@ -293,8 +294,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
                               result.names[aggregate_idx]);
       }
 
-      return_types[aggregate_idx] = aggregate->GetReturnType();
-      payload_references[aggregate_idx] = std::move(aggregate);
+      return_types[aggregate_idx] = payload->second->GetReturnType();
     } else {
       throw BinderException(expr->GetQueryLocation(),
                             "'%s' can't be used in the USING KEY clause.\n"

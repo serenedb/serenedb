@@ -177,19 +177,17 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
     identifier_map_t<ProjectionIndex> node_name_map;
     for (idx_t i = 0; i < child_names.size(); ++i) {
       auto& col_name = child_names[i];
-      if (node_name_map.find(col_name) != node_name_map.end()) {
+      if (!node_name_map.try_emplace(col_name, i).second) {
         throw BinderException(
           "UNION (ALL) BY NAME operation doesn't support duplicate names in "
           "the SELECT list - "
           "the name \"%s\" occurs multiple times",
           col_name.GetIdentifierName());
       }
-      if (global_name_set.find(col_name) == global_name_set.end()) {
+      if (global_name_set.insert(col_name).second) {
         // column is not yet present in the result
         result.names.emplace_back(col_name);
-        global_name_set.insert(col_name);
       }
-      node_name_map[col_name] = ProjectionIndex(i);
     }
     node_name_maps.push_back(std::move(node_name_map));
   }

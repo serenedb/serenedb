@@ -192,8 +192,12 @@ void AddS3(const duckdb::ClientContext& context,
                               duckdb::Value{"path"});
     }
   }
-  if (!config.empty() && !values.contains("region")) {
-    values.emplace(duckdb::Identifier{"region"}, KnownRegion(context));
+  if (!config.empty()) {
+    const auto [region, is_new] =
+      values.try_emplace(duckdb::Identifier{"region"});
+    if (is_new) {
+      region->second = KnownRegion(context);
+    }
   }
 }
 

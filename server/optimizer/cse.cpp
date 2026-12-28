@@ -153,22 +153,18 @@ void CommonSubExpressionOptimizer::PerformCSEReplacement(
     auto& bound_column_ref = downCast<BoundColumnRefExpression>(expr);
     // bound column ref, check if this one has already been recorded in the
     // expression list
-    auto column_entry = state.column_map.find(bound_column_ref.Binding());
-    if (column_entry == state.column_map.end()) {
+    const auto [column, is_new] =
+      state.column_map.try_emplace(bound_column_ref.Binding());
+    if (is_new) {
       // not there yet: push the expression
-      auto new_col_ref = std::make_unique<BoundColumnRefExpression>(
-        bound_column_ref.GetAlias(), bound_column_ref.GetReturnType(),
-        bound_column_ref.Binding());
-      auto new_column_index = ColumnBinding::PushExpression(
-        state.expressions, std::move(new_col_ref));
-      state.column_map[bound_column_ref.Binding()] = new_column_index;
-      bound_column_ref.BindingMutable() =
-        ColumnBinding(state.projection_index, new_column_index);
-    } else {
-      // else: just update the column binding!
-      bound_column_ref.BindingMutable() =
-        ColumnBinding(state.projection_index, column_entry->second);
+      column->second = ColumnBinding::PushExpression(
+        state.expressions,
+        std::make_unique<BoundColumnRefExpression>(
+          bound_column_ref.GetAlias(), bound_column_ref.GetReturnType(),
+          bound_column_ref.Binding()));
     }
+    bound_column_ref.BindingMutable() =
+      ColumnBinding(state.projection_index, column->second);
     return;
   }
   // check if this child is eligible for CSE elimination

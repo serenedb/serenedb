@@ -175,17 +175,14 @@ class PlanSignatureTableIndexMap {
       for (const auto& child_op : op.children) {
         for (const auto& child_cb : GetExpandedColumnBindings(*child_op)) {
           const auto& original = child_cb.table_index;
-          auto it = to_canonical_table_index.find(original);
-          if (it != to_canonical_table_index.end()) {
+          const TableIndex canonical(CANONICAL_TABLE_INDEX_OFFSET +
+                                     to_canonical_table_index.size());
+          if (!to_canonical_table_index.try_emplace(original, canonical)
+                 .second) {
             continue;  // We've seen this table index before
           }
-          TableIndex canonical(CANONICAL_TABLE_INDEX_OFFSET +
-                               to_canonical_table_index.size());
-          D_ASSERT(to_canonical_table_index.find(original) ==
-                   to_canonical_table_index.end());
           D_ASSERT(restore_original_table_index.find(canonical) ==
                    restore_original_table_index.end());
-          to_canonical_table_index.emplace(std::make_pair(original, canonical));
           restore_original_table_index.emplace(
             std::make_pair(canonical, original));
         }
@@ -1021,12 +1018,9 @@ class CommonSubplanFinder {
         old_bindings[subplan_idx] = subplan.op.get()->GetColumnBindings();
         old_types[subplan_idx] = subplan.op.get()->types;
         for (auto& cb : subplan.canonical_bindings) {
-          if (required_canonical_binding_set.find(cb) !=
-              required_canonical_binding_set.end()) {
-            continue;
+          if (required_canonical_binding_set.insert(cb).second) {
+            required_canonical_bindings.push_back(cb);
           }
-          required_canonical_binding_set.insert(cb);
-          required_canonical_bindings.push_back(cb);
         }
       }
 

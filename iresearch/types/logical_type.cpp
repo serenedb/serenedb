@@ -1403,9 +1403,8 @@ void LogicalType::Verify() const {
         } else {
           // check for duplicate struct names
           all_empty = false;
-          auto existing_entry = child_names.find(entry.first);
-          D_ASSERT(existing_entry == child_names.end());
-          child_names.insert(entry.first);
+          const bool is_new = child_names.insert(entry.first).second;
+          D_ASSERT(is_new);
         }
         entry.second.Verify();
       }

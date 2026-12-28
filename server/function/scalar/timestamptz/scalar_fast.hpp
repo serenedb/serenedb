@@ -315,17 +315,17 @@ struct ICUScalarFast {
           return StringVector::AddString(result, Date::ToInfinity(input));
         }
         if (!last_format || spec != last_spec) {
-          auto entry = cache.find(spec.AsView());
-          if (entry == cache.end()) {
-            auto key = spec.GetString();
-            auto format = std::make_unique<StrfTimeFormat>();
-            if (!StrTimeFormat::ParseFormatSpecifier(key, *format).empty()) {
+          auto& format = cache[spec.AsView()];
+          if (!format) {
+            auto parsed = std::make_unique<StrfTimeFormat>();
+            if (!StrTimeFormat::ParseFormatSpecifier(spec.GetString(), *parsed)
+                   .empty()) {
               return fallback(input, spec);
             }
-            entry = cache.emplace(std::move(key), std::move(format)).first;
+            format = std::move(parsed);
           }
           last_spec = spec;
-          last_format = entry->second.get();
+          last_format = format.get();
         }
         return FormatOrFallback(lut, input, *last_format, tz_name, result,
                                 [&] { return fallback(input, spec); });

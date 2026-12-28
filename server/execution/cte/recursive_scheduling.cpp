@@ -531,14 +531,7 @@ void RecursiveCTESchedulerState::PrepareExecutors(Pipeline& pipeline,
   }
   D_ASSERT(executor_pool);
   absl::MutexLock pool_guard(executor_pool->lock);
-  auto pool_entry = executor_pool->executors.find(pipeline);
-  if (pool_entry == executor_pool->executors.end()) {
-    pool_entry = executor_pool->executors
-                   .emplace(std::reference_wrapper<Pipeline>(pipeline),
-                            std::vector<std::unique_ptr<PipelineExecutor>>())
-                   .first;
-  }
-  auto& shared_executors = pool_entry->second;
+  auto& shared_executors = executor_pool->executors[pipeline];
   while (executors.size() < max_threads) {
     if (!shared_executors.empty()) {
       executors.push_back(std::move(shared_executors.back()));
@@ -574,14 +567,7 @@ void RecursiveCTESchedulerState::ClearExecutors() {
   D_ASSERT(executor_pool);
   absl::MutexLock pool_guard(executor_pool->lock);
   for (auto& entry : cached_executors) {
-    auto pool_entry = executor_pool->executors.find(entry.first.get());
-    if (pool_entry == executor_pool->executors.end()) {
-      pool_entry = executor_pool->executors
-                     .emplace(entry.first,
-                              std::vector<std::unique_ptr<PipelineExecutor>>())
-                     .first;
-    }
-    auto& shared_executors = pool_entry->second;
+    auto& shared_executors = executor_pool->executors[entry.first];
     for (auto& executor : entry.second) {
       shared_executors.push_back(std::move(executor));
     }

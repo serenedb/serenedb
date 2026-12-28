@@ -469,8 +469,9 @@ bool LogicalPlanVerifier::ResolveOperatorTypes(
           output_valid = false;
           continue;
         }
-        auto entry = binding_indexes.find(binding);
-        if (entry != binding_indexes.end()) {
+        const auto [entry, is_new] =
+          binding_indexes.try_emplace(binding, binding_index);
+        if (!is_new) {
           auto first_index = entry->second;
           auto types_available =
             first_index < op.types.size() && binding_index < op.types.size();
@@ -480,8 +481,6 @@ bool LogicalPlanVerifier::ResolveOperatorTypes(
             extension_op, *identifier, first_index, binding_index, binding,
             types_available, types_equal);
           output_valid = false;
-        } else {
-          binding_indexes.emplace(binding, binding_index);
         }
       }
       for (idx_t type_index = 0; type_index < op.types.size(); type_index++) {
@@ -542,10 +541,11 @@ static void VerifyTableIndexes(
       verification_state.AddInvalidTableIndex(op, table_index_ordinal, index);
       continue;
     }
-    if (seen_indexes.find(index) != seen_indexes.end()) {
-      verification_state.AddDuplicateTableIndex(op, index);
+    const auto [entry, is_new] = seen_indexes.try_emplace(index);
+    if (is_new) {
+      entry->second = verification_state.GetPath(op);
     } else {
-      seen_indexes.emplace(index, verification_state.GetPath(op));
+      verification_state.AddDuplicateTableIndex(op, index);
     }
   }
 }

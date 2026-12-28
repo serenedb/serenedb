@@ -72,17 +72,13 @@ class PartitionedAggregateGlobalSinkState : public GlobalSinkState {
                                                       const Value& partition) {
     absl::MutexLock l(lock);
     // find the state that corresponds to this partition and combine
-    auto entry = aggregate_states.find(partition);
-    if (entry != aggregate_states.end()) {
-      return *entry->second;
+    auto& state = aggregate_states[partition];
+    if (!state) {
+      // no state yet for this partition - allocate a new one
+      state = std::make_unique<GlobalUngroupedAggregateState>(
+        BufferAllocator::Get(context), op.aggregates);
     }
-    // no state yet for this partition - allocate a new one
-    auto new_global_state = std::make_unique<GlobalUngroupedAggregateState>(
-      BufferAllocator::Get(context), op.aggregates);
-    auto& result = *new_global_state;
-    aggregate_states.insert(
-      std::make_pair(partition, std::move(new_global_state)));
-    return result;
+    return *state;
   }
 
   void Combine(ClientContext& context,

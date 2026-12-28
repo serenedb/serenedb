@@ -48,16 +48,16 @@ PEGTransformerFactory::TransformMergeIntoStatement(
     auto& action = merge_match_result.second;
     // Once an unconditional clause has been seen for a condition type, no
     // further clauses of the same type are allowed: they would be unreachable.
-    if (unconditional_actions.count(action_condition)) {
+    const bool is_reachable =
+      action->condition ? !unconditional_actions.contains(action_condition)
+                        : unconditional_actions.insert(action_condition).second;
+    if (!is_reachable) {
       const auto action_condition_str =
         MergeQueryNode::ActionConditionToString(action_condition);
       throw ParserException(
         "Unconditional %s clause was already defined - any following %s clause "
         "would be unreachable",
         action_condition_str, action_condition_str);
-    }
-    if (!action->condition) {
-      unconditional_actions.insert(action_condition);
     }
     node.actions[action_condition].push_back(std::move(action));
   }

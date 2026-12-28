@@ -657,11 +657,10 @@ PulledUpValue PullUpValue(ClientContext& context,
         colref.DepthMutable()--;
         return;
       }
-      auto entry = projected_columns.find(colref.Binding());
-      if (entry == projected_columns.end()) {
-        entry =
-          projected_columns.emplace(colref.Binding(), project(colref.Copy()))
-            .first;
+      const auto [entry, is_new] =
+        projected_columns.try_emplace(colref.Binding());
+      if (is_new) {
+        entry->second = project(colref.Copy());
       }
       colref.BindingMutable() = entry->second;
     });

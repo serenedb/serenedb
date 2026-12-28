@@ -588,11 +588,10 @@ void ShellState::RenderTableMetadata(std::span<ShellTableInfo> tables) {
       // try to colocate different tables on the same lines in a greedy manner
       irs::containers::FlatHashSet<idx_t> displayed_tables;
       for (idx_t table_idx = 0; table_idx < result.size(); table_idx++) {
-        if (displayed_tables.find(table_idx) != displayed_tables.end()) {
+        if (!displayed_tables.insert(table_idx).second) {
           // already displayed
           continue;
         }
-        displayed_tables.insert(table_idx);
         auto& initial_table = result[table_idx];
         TableMetadataDisplayInfo metadata_display;
         // the first line always has only one table (this table)

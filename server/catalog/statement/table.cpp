@@ -420,15 +420,12 @@ Options NewTableOptions(duckdb::ClientContext& context,
     options.insert_or_assign(name, CheckedOption(context, name, value));
   }
   for (const auto& option : kTableOptions) {
-    if (options.contains(option.name)) {
-      continue;
-    }
     if (const auto it = of_database.find(option.name);
         option.of_database && it != of_database.end()) {
-      options.insert_or_assign(option.name, it->second);
-      continue;
+      options.try_emplace(option.name, it->second);
+    } else if (!options.contains(option.name)) {
+      TakeSessionValue(context, options, option.name);
     }
-    TakeSessionValue(context, options, option.name);
   }
   return options;
 }

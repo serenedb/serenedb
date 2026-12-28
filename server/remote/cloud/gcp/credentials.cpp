@@ -259,14 +259,11 @@ std::shared_ptr<cloud::TokenSource> Default(std::string_view scope,
     containers::FlatHashMap<std::string, std::shared_ptr<cloud::TokenSource>>>
     servers;
   absl::MutexLock lock{mutex.get()};
-  auto it = servers->find(scope);
-  if (it == servers->end()) {
-    it = servers
-           ->emplace(std::string{scope},
-                     std::make_shared<Metadata>(std::string{scope}))
-           .first;
+  auto& server = (*servers)[scope];
+  if (!server) {
+    server = std::make_shared<Metadata>(std::string{scope});
   }
-  return it->second;
+  return server;
 }
 
 std::string DefaultCredentialsFile() {

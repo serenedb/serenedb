@@ -98,12 +98,9 @@ bool RelationManager::AddRelation(LogicalOperator& op,
     relation_bindings.insert(column.binding.table_index);
   }
   for (auto& binding : relation_bindings) {
-    auto entry = relation_mapping.find(binding);
-    if (entry == relation_mapping.end()) {
-      relation_mapping.emplace(binding, relation_id);
-    } else {
-      D_ASSERT(entry->second == relation_id);
-    }
+    [[maybe_unused]] const auto entry =
+      relation_mapping.try_emplace(binding, relation_id).first;
+    D_ASSERT(entry->second == relation_id);
   }
   RegisterRelationBindings(op, relation_id, relation->stats);
   operator_relations[op] = relation_id;
@@ -147,12 +144,9 @@ void RelationManager::RegisterRelationBindings(LogicalOperator& op,
   for (idx_t column_idx = 0; column_idx < bindings.size(); column_idx++) {
     auto normalized =
       ColumnBinding(TableIndex(relation_id.index), ProjectionIndex(column_idx));
-    auto entry = normalized_bindings.find(bindings[column_idx]);
-    if (entry == normalized_bindings.end()) {
-      normalized_bindings.emplace(bindings[column_idx], normalized);
-    } else {
-      D_ASSERT(entry->second == normalized);
-    }
+    [[maybe_unused]] const auto entry =
+      normalized_bindings.try_emplace(bindings[column_idx], normalized).first;
+    D_ASSERT(entry->second == normalized);
   }
 }
 
@@ -973,19 +967,16 @@ bool RelationManager::ExtractBindings(
     D_ASSERT(colref.Binding().table_index.IsValid());
     // map the base table index to the relation index used by the
     // JoinOrderOptimizer
-    if (expression.GetAlias() == "SUBQUERY" &&
-        relation_mapping.find(colref.Binding().table_index) ==
-          relation_mapping.end()) {
+    const auto relation = relation_mapping.find(colref.Binding().table_index);
+    if (relation != relation_mapping.end()) {
+      bindings.insert(relation->second);
+    } else if (expression.GetAlias() == "SUBQUERY") {
       // most likely a BoundSubqueryExpression that was created from an
       // uncorrelated subquery Here we return true and don't fill the bindings,
       // the expression can be reordered. A filter will be created using this
       // expression, and pushed back on top of the parent operator during plan
       // reconstruction
       return true;
-    }
-    if (relation_mapping.find(colref.Binding().table_index) !=
-        relation_mapping.end()) {
-      bindings.insert(relation_mapping[colref.Binding().table_index]);
     }
   }
   if (expression.GetExpressionType() == ExpressionType::BOUND_REF) {

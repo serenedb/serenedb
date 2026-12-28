@@ -103,11 +103,9 @@ class CardinalityEstimator {
       inner_join_pair_stats,
     reference_set_t<JoinRelationSet>& capped_join_pairs, JoinRelationSet& scope,
     optional_ptr<JoinRelationSet> join_pair = nullptr);
-  bool ApplyJoinPairCap(
-    double& target_denom, JoinRelationSet& join_pair,
-    reference_map_t<JoinRelationSet, CompositeJoinPairStats>&
-      inner_join_pair_stats,
-    reference_set_t<JoinRelationSet>& capped_join_pairs);
+  bool ApplyJoinPairCap(double& target_denom, JoinRelationSet& join_pair,
+                        CompositeJoinPairStats& stats,
+                        reference_set_t<JoinRelationSet>& capped_join_pairs);
   bool ApplyCompositeJoinPairCaps(
     double& target_denom, JoinRelationSet& scope,
     reference_map_t<JoinRelationSet, CompositeJoinPairStats>&

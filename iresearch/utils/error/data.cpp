@@ -142,8 +142,8 @@ void ErrorData::FinalizeError() {
   auto entry = extra_info.find("stack_trace_pointers");
   if (entry != extra_info.end()) {
     auto stack_trace = StackTrace::ResolveStacktraceSymbols(entry->second);
+    extra_info.erase(entry);
     extra_info["stack_trace"] = std::move(stack_trace);
-    extra_info.erase("stack_trace_pointers");
   }
 }
 

@@ -182,21 +182,23 @@ bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start,
 void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
                                           const WindowExpression& window) {
   D_ASSERT(named_windows);
-  if (named_windows->contains(window_name)) {
+  const auto [entry, is_new] = named_windows->try_emplace(window_name);
+  if (!is_new) {
     throw ParserException("window %s is already defined", window_name);
   }
-  (*named_windows)[window_name] = {downCast<WindowExpression>(window.Copy()),
-                                   height};
+  entry->second = {downCast<WindowExpression>(window.Copy()), height};
 }
 
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(
   const Identifier& window_name) {
-  if (!named_windows || !named_windows->contains(window_name)) {
-    throw ParserException("window %s does not exist", window_name);
+  if (named_windows) {
+    if (const auto entry = named_windows->find(window_name);
+        entry != named_windows->end()) {
+      height = std::max(height, entry->second.height);
+      return downCast<WindowExpression>(entry->second.window->Copy());
+    }
   }
-  auto& named_window = named_windows->at(window_name);
-  height = std::max(height, named_window.height);
-  return downCast<WindowExpression>(named_window.window->Copy());
+  throw ParserException("window %s does not exist", window_name);
 }
 
 }  // namespace duckdb

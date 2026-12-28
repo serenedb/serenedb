@@ -97,6 +97,15 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
   return duckdb::TableFilterPushdown::BeforeLimit;
 }
 
+bool HasLateFilter(const ScanBindData& bind, const duckdb::LogicalGet& get) {
+  const bool reads_several_columns = !bind.search.row_filters.empty();
+  const bool reads_unstored_column =
+    absl::c_any_of(get.table_filters, [&](const auto& filter) {
+      return !IsStoreServed(bind, get.GetColumnIds()[filter.GetIndex()]);
+    });
+  return reads_several_columns || reads_unstored_column;
+}
+
 }  // namespace
 
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
@@ -158,11 +167,7 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
   if (bindings[0].column_index >= column_ids.size()) {
     return false;
   }
-  if (duckdb::ExpressionBarrier::Contains(expr) &&
-      (!bind.search.row_filters.empty() ||
-       absl::c_any_of(get.table_filters, [&](const auto& filter) {
-         return !IsStoreServed(bind, column_ids[filter.GetIndex()]);
-       }))) {
+  if (duckdb::ExpressionBarrier::Contains(expr) && HasLateFilter(bind, get)) {
     return false;
   }
   const auto col_idx = column_ids[bindings[0].column_index].GetPrimaryIndex();

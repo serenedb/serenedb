@@ -299,8 +299,8 @@ void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
     return !projection.IsExtract() &&
            absl::c_linear_search(counted.keys.columns, projection.output_slot);
   };
-  if (g.shape != ScanShape::ColScan || g.sampling.do_system_sample ||
-      g.NumbersRows() ||
+  if (g.shape != ScanShape::ColScan || g.in_order ||
+      g.sampling.do_system_sample || g.NumbersRows() ||
       static_cast<size_t>(absl::c_count_if(g.cs_projections, is_key)) !=
         counted.keys.columns.size()) {
     return;
@@ -401,6 +401,8 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 
   ClassifyColumnstoreProjections(*state, bind_data);
   state->shape = DecideShape(*state, ss);
+  state->in_order = EmitsUnits(state->shape) && input.partition_info &&
+                    input.partition_info->RequiresOrder();
   if (input.op && input.op->type == duckdb::PhysicalOperatorType::TABLE_SCAN) {
     if (const auto& counted =
           irs::utils::downCast<duckdb::PhysicalTableScan>(*input.op)
@@ -614,7 +616,9 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
   }
-  irs::utils::downCast<ScanLocalState>(*result).worker = worker;
+  auto& local = irs::utils::downCast<ScanLocalState>(*result);
+  local.worker = worker;
+  local.batch = uint64_t{g.units.Size()} + worker;
   return result;
 }
 
@@ -868,12 +872,14 @@ duckdb::virtual_column_map_t ScanVirtualColumns(const ScanBindData& bind) {
                      duckdb::TableColumn("pk", std::move(*type))});
     }
     result.insert(
-      {kColumnIdentifierDocAddress,
+      {kColumnIdentifierRowId,
        duckdb::TableColumn("iresearch_pk", duckdb::LogicalType::BIGINT)});
     result.insert(
       {kColumnIdentifierTableOid,
        duckdb::TableColumn("tableoid", duckdb::LogicalType::BIGINT)});
   }
+  result.insert(
+    {kColumnIdentifierDocAddress, result.at(kColumnIdentifierRowId)});
   if (bind.relation.kind == ScanKind::Table && !bind.HasPushdowns()) {
     result.insert(
       {duckdb::COLUMN_IDENTIFIER_ROW_NUMBER,

@@ -1262,10 +1262,8 @@ static RecursiveCTEReferenceInfo CountRecursiveReferences(
   return result;
 }
 
-void PhysicalRecursiveCTE::BuildPipelines(Pipeline& current,
-                                          MetaPipeline& meta_pipeline) {
-  op_state.reset();
-  sink_state.reset();
+void PhysicalRecursiveCTE::ClearStates() {
+  PhysicalOperator::ClearStates();
   recursive_schedule_plan.reset();
   invariant_recursive_schedule_plan.reset();
   recursive_meta_pipeline.reset();
@@ -1277,6 +1275,13 @@ void PhysicalRecursiveCTE::BuildPipelines(Pipeline& current,
   recursive_references = RecursiveCTEReferenceInfo();
   recursive_scans.clear();
   invariant_meta_pipelines.clear();
+  working_table->Reset();
+  recurring_table->Reset();
+}
+
+void PhysicalRecursiveCTE::BuildPipelines(Pipeline& current,
+                                          MetaPipeline& meta_pipeline) {
+  ClearStates();
 
   auto& state = meta_pipeline.GetState();
   state.SetPipelineSource(current, *this);

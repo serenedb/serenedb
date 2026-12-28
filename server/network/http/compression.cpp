@@ -316,7 +316,8 @@ void Snappy(MakeSource make_source, DecodeSink sink) {
   const auto compressed = probe.Available();
   uint32_t length = 0;
   if (!snappy::GetUncompressedLength(&probe, &length) ||
-      length > duckdb::SnappyMaxUncompressedLength(compressed)) {
+      length >
+        duckdb::MaxUncompressedLength(duckdb::BlockCodec::SNAPPY, compressed)) {
     ThrowCorrupt("snappy", "corrupt or truncated body");
   }
   const auto decoded = std::make_unique_for_overwrite<char[]>(length);

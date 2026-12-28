@@ -202,7 +202,7 @@ X
 # Tags — boundary / negative cases
 #===================================================================
 
-# Numeric-first is NOT a tag (the scanner requires [A-Za-z_] as the first char)
+# Numeric-first is NOT a tag (the first character is a letter or _)
 query
 SELECT len(md_extract_tags('#123 #1abc'));
 ----

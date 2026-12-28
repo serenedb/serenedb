@@ -14,8 +14,12 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <string>
+
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/marked_name.hpp"
+#include "iresearch/parser/peg/matcher.hpp"
+#include "iresearch/parser/peg/special_string_utils.hpp"
 
 namespace duckdb {
 
@@ -39,15 +43,29 @@ void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type,
                    sql.substr(start, end - start), "\""),
       optional_idx(start));
   }
-  if (IsEmptyQuotedIdentifier(sql, start, end, type)) {
+  if (type == TokenType::IDENTIFIER) {
+    CheckName(start, end);
+  }
+  TokenizerBehavior::PushToken(start, end, type, unterminated);
+}
+
+void ParserTokenizerBehavior::CheckName(idx_t start, idx_t end) {
+  auto name = sql.substr(start, end - start);
+  std::string decoded;
+  if (HasUnicodePrefix(name)) {
+    decoded.resize(name.size());
+    decoded.resize(ParseResultAllocator::CopyUnicode(name, 3, decoded.data()));
+    name = decoded;
+  } else if (name.starts_with('"')) {
+    name = name.substr(1, name.size() - 2);
+  }
+  if (name.empty()) {
     throw ParserException::SyntaxError(sql, "zero-length delimited identifier",
                                        optional_idx(start));
   }
-  if (type == TokenType::IDENTIFIER &&
-      IsMarkedName(sql.substr(start + 1, end - start - 1))) {
+  if (IsMarkedName(name)) {
     OnMarkedName(start);
   }
-  TokenizerBehavior::PushToken(start, end, type, unterminated);
 }
 
 void ParserTokenizerBehavior::OnStatementEnd(idx_t pos) {

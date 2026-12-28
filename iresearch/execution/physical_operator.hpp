@@ -312,6 +312,7 @@ class PhysicalOperator {
   bool AllSourcesSupport(const OperatorPartitionInfo& partition_info) const;
 
   virtual void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline);
+  virtual void ClearStates();
 
  public:
   template<typename T>

@@ -1,0 +1,114 @@
+# An ordered aggregate sorts groups of up to 2,048 rows together and larger ones on their own: every group keeps its rows and their order.
+statement ok
+CREATE TABLE oag (g INT, i INT, k INT, t TEXT);
+
+
+statement ok
+INSERT INTO oag SELECT g, i, i * 7919 % 10007, 'the same first letters ' || lpad((i * 7919 % 10007)::TEXT, 5, '0') FROM (VALUES (1, 1), (2, 2047), (3, 2048), (4, 2), (5, 2049), (6, 5000), (7, 3), (8, 2048), (9, 1)) AS v(g, n), generate_series(1, n) AS t(i);
+
+
+statement ok
+INSERT INTO oag SELECT 10 + i / 3, i, 5000 - i, 'x' || i FROM generate_series(1, 5000) AS t(i);
+
+
+query
+SELECT g, count(*) AS n, md5(string_agg(i::TEXT, ',' ORDER BY k)) AS by_number, md5(string_agg(i::TEXT, ',' ORDER BY t DESC)) AS by_text FROM oag WHERE g < 10 GROUP BY g ORDER BY g;
+----
+g	n	by_number	by_text
+1	1	c4ca4238a0b923820dcc509a6f75849b	c4ca4238a0b923820dcc509a6f75849b
+2	2047	3bf1a73190f23d7b6b22ff68c3d4eace	627258b8c6f03965d6760bee38aab38f
+3	2048	8a5cb0bcf13c02d15f53a7a366d8f28e	9759ede3f29c3c9e77d4ee6499bfc691
+4	2	3bfeaa70694e93ec58fda45f8e40019c	05cf281c050be3da4eecf3bc6e8aac1b
+5	2049	7bcceeec3f7cebc2211012ea005b1d03	3cf59b3fc0acda1c1ef33f943b442bbe
+6	5000	854e6228be47f93d981b15426055b191	9ebf0b945cda0270b8bbb97d86234ff5
+7	3	62cd27924bfa70e719ed727c1f53778d	55b84a9d317184fe61224bfb4a060fb0
+8	2048	8a5cb0bcf13c02d15f53a7a366d8f28e	9759ede3f29c3c9e77d4ee6499bfc691
+9	1	c4ca4238a0b923820dcc509a6f75849b	c4ca4238a0b923820dcc509a6f75849b
+
+
+query
+SELECT count(*) AS groups, md5(string_agg(texts, ';' ORDER BY g)) AS texts, md5(string_agg(array_to_string(lists, ','), ';' ORDER BY g)) AS lists FROM (SELECT g, string_agg(i::TEXT, ',' ORDER BY k) AS texts, array_agg(t ORDER BY k DESC) AS lists FROM oag GROUP BY g) s;
+----
+groups	texts	lists
+1676	f031d05ecdbd5bad3fe9760284161276	9e4c61d9118408f9e2cf0b73cee70424
+
+
+query
+SELECT g, string_agg(i::TEXT, ',' ORDER BY nullif(i, 2) NULLS FIRST) AS nulls_first, string_agg(i::TEXT, ',' ORDER BY nullif(i, 2) DESC NULLS LAST) AS nulls_last, string_agg(i::TEXT, ',' ORDER BY i % 2, t DESC) AS two_keys FROM oag WHERE g IN (1, 4, 7, 10, 11) GROUP BY g ORDER BY g;
+----
+g	nulls_first	nulls_last	two_keys
+1	1	1	1
+4	2,1	1,2	2,1
+7	2,1,3	3,1,2	2,1,3
+10	2,1	1,2	2,1
+11	3,4,5	5,4,3	4,5,3
+
+
+query
+SELECT md5(string_agg(by_array, ';' ORDER BY g)) AS by_array, md5(string_agg(by_record, ';' ORDER BY g)) AS by_record, md5(string_agg(by_float, ';' ORDER BY g)) AS by_float FROM (SELECT g, string_agg(i::TEXT, ',' ORDER BY ARRAY[k % 5, i]) AS by_array, string_agg(i::TEXT, ',' ORDER BY ROW(k % 5, t)) AS by_record, string_agg(i::TEXT, ',' ORDER BY -k::DOUBLE PRECISION / 7) AS by_float FROM oag GROUP BY g) s;
+----
+by_array	by_record	by_float
+04373053df5c4c0d4297e03e02dfd9c5	465c07a4c70ba398cfbd1ca3296e5247	b2f5b4e37f940a10d4647db4ce464207
+
+
+# a group without rows has no value
+query
+SELECT g, length(string_agg(i::TEXT, ',' ORDER BY k) FILTER (WHERE i > 2047)) AS length, string_agg(i::TEXT, ',' ORDER BY k) FILTER (WHERE i % 1000 = 1) AS some FROM oag WHERE g < 12 GROUP BY g ORDER BY g;
+----
+g	length	some
+1	NULL	1
+2	NULL	1001,2001,1
+3	4	1001,2001,1
+4	NULL	1
+5	9	1001,2001,1
+6	14764	1001,4001,2001,1,3001
+7	NULL	1
+8	4	1001,2001,1
+9	NULL	1
+10	NULL	1
+11	NULL	NULL
+
+
+query
+SELECT string_agg(DISTINCT (i % 7)::TEXT, ',' ORDER BY (i % 7)::TEXT DESC) AS distinct_values, md5(string_agg(i::TEXT, ',' ORDER BY k, i, t)) AS one_group FROM oag;
+----
+distinct_values	one_group
+6,5,4,3,2,1,0	5276f071ecf7d8feefcaa7b5e3cc1d15
+
+
+skipif postgres
+statement ok
+SET ordered_aggregate_threshold = 1;
+
+
+query
+SELECT g, count(*) AS n, md5(string_agg(i::TEXT, ',' ORDER BY k)) AS by_number, md5(string_agg(i::TEXT, ',' ORDER BY t DESC)) AS by_text FROM oag WHERE g < 10 GROUP BY g ORDER BY g;
+----
+g	n	by_number	by_text
+1	1	c4ca4238a0b923820dcc509a6f75849b	c4ca4238a0b923820dcc509a6f75849b
+2	2047	3bf1a73190f23d7b6b22ff68c3d4eace	627258b8c6f03965d6760bee38aab38f
+3	2048	8a5cb0bcf13c02d15f53a7a366d8f28e	9759ede3f29c3c9e77d4ee6499bfc691
+4	2	3bfeaa70694e93ec58fda45f8e40019c	05cf281c050be3da4eecf3bc6e8aac1b
+5	2049	7bcceeec3f7cebc2211012ea005b1d03	3cf59b3fc0acda1c1ef33f943b442bbe
+6	5000	854e6228be47f93d981b15426055b191	9ebf0b945cda0270b8bbb97d86234ff5
+7	3	62cd27924bfa70e719ed727c1f53778d	55b84a9d317184fe61224bfb4a060fb0
+8	2048	8a5cb0bcf13c02d15f53a7a366d8f28e	9759ede3f29c3c9e77d4ee6499bfc691
+9	1	c4ca4238a0b923820dcc509a6f75849b	c4ca4238a0b923820dcc509a6f75849b
+
+
+skipif postgres
+statement ok
+RESET ordered_aggregate_threshold;
+
+
+# a window over whole partitions gives the values of GROUP BY
+skipif postgres
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE w.texts IS DISTINCT FROM s.texts OR w.lists IS DISTINCT FROM s.lists OR w.some IS DISTINCT FROM s.some) AS wrong FROM (SELECT g, row_number() OVER p AS n, string_agg(i::TEXT, ',' ORDER BY k) OVER p AS texts, array_agg(i ORDER BY t DESC) OVER p AS lists, sum(i ORDER BY k) FILTER (WHERE i % 5 = 0) OVER p AS some FROM oag WHERE g <> 6 OR i < 3000 WINDOW p AS (PARTITION BY g)) w JOIN (SELECT g, string_agg(i::TEXT, ',' ORDER BY k) AS texts, array_agg(i ORDER BY t DESC) AS lists, sum(i) FILTER (WHERE i % 5 = 0) AS some FROM oag WHERE g <> 6 OR i < 3000 GROUP BY g) s USING (g);
+----
+rows	wrong
+16198	0
+
+
+statement ok
+DROP TABLE oag;

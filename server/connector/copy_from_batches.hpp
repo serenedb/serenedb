@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <iresearch/common/open_file_info.hpp>
 #include <iresearch/formats/row_input.hpp>
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/table_function.hpp>
@@ -31,7 +32,7 @@
 namespace sdb::connector {
 
 std::unique_ptr<duckdb::ScanFile> OpenCopyFromFile(
-  duckdb::ClientContext& context, const std::string& path);
+  duckdb::ClientContext& context, const duckdb::OpenFileInfo& file);
 
 double CopyFromProgress(const duckdb::GlobalTableFunctionState& state);
 

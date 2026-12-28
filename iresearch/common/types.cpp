@@ -1514,18 +1514,24 @@ LogicalType LogicalType::Deserialize(Deserializer& deserializer) {
   if (info_type == LogicalTypeInfoType::DECIMAL_TYPE_INFO) {
     auto& decimal_info = downCast<DecimalTypeInfo>(*type_info);
     if (!Decimal::IsValidWidthScale(decimal_info.width, decimal_info.scale)) {
-      throw SerializationException(
-        "Failed to deserialize type: invalid DECIMAL(%d, %d)",
-        decimal_info.width, decimal_info.scale);
+      deserializer.ThrowInvalid(
+        absl::StrCat("Failed to deserialize type: invalid DECIMAL(",
+                     decimal_info.width, ", ", decimal_info.scale, ")"));
     }
   }
   LogicalType result(id, std::move(type_info));
   if (info_type != LogicalTypeInfoType::INVALID_TYPE_INFO &&
       info_type != LogicalTypeInfoType::GENERIC_TYPE_INFO &&
       !result.HasParameters()) {
-    throw SerializationException(
-      "Failed to deserialize type %s: type info %s does not match the type",
-      magic_enum::enum_name(id), magic_enum::enum_name(info_type));
+    deserializer.ThrowInvalid(absl::StrCat(
+      "Failed to deserialize type ", magic_enum::enum_name(id), ": type info ",
+      magic_enum::enum_name(info_type), " does not match the type"));
+  }
+  if ((result.IsNested() || id == LogicalTypeId::ENUM) &&
+      !result.HasParameters()) {
+    deserializer.ThrowInvalid(
+      absl::StrCat("Failed to deserialize type: ", magic_enum::enum_name(id),
+                   " is missing its type info"));
   }
   return result;
 }

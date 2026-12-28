@@ -1237,6 +1237,7 @@ bool TsDictFacetPushdown::ResolveExpressionKey(const duckdb::Expression& expr,
   const auto expr_ti = SingleReferencedTableIndex(expr);
   if (!expr_ti || !connector::ComputedFromRowAlone(expr) ||
       !AdoptScan(_plan_index.Scan(*expr_ti)) ||
+      _found->Get().table_index != *expr_ti ||
       !ColumnIndex()->HasTermExpressions()) {
     return false;
   }
@@ -2189,8 +2190,7 @@ class TsDictFilterClaim {
     if (acceptor) {
       info->nullable = false;
     }
-    if (info->tokenizer.analyzer && info->tokenizer.analyzer->type() !=
-                                      irs::Type<irs::KeywordTokenizer>::id()) {
+    if (!connector::TermsAreValues(*info)) {
       info->tokenizer.analyzer =
         irs::analysis::TokenizerPool::Lease{new irs::KeywordTokenizer(), {}};
     }

@@ -2963,8 +2963,7 @@ struct LocalGlobResult : public LazyMultiFileList {
   double ListedShare() const override { return finished ? 1 : listed_share; }
 
  private:
-  void Split(double share, bool has_files,
-             std::vector<ExpandDirectory> directories) const;
+  void PushNextDirectories(double share, bool has_files) const;
 
   LocalFileSystem& fs;
   std::string path;
@@ -2973,6 +2972,7 @@ struct LocalGlobResult : public LazyMultiFileList {
   bool absolute_path = false;
   mutable bool finished = false;
   mutable std::priority_queue<ExpandDirectory> expand_directories;
+  mutable std::vector<ExpandDirectory> next_directories;
   mutable double listed_share = 0;
 };
 
@@ -3035,21 +3035,20 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,
     }
   } else {
     // If file_search_path is set, use those paths as the first glob elements
-    std::vector<ExpandDirectory> search_directories;
     Value value;
     if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
       const auto search_paths = value.ToString();
       if (!search_paths.empty()) {
         for (const auto search_path :
              absl::StrSplit(absl::StripSuffix(search_paths, ","), ',')) {
-          search_directories.emplace_back(std::string{search_path}, 0);
+          next_directories.emplace_back(std::string{search_path}, 0);
         }
       }
     }
-    if (search_directories.empty()) {
-      search_directories.emplace_back(".", 0, true);
+    if (next_directories.empty()) {
+      next_directories.emplace_back(".", 0, true);
     }
-    Split(1, false, std::move(search_directories));
+    PushNextDirectories(1, false);
   }
 
   if (HasMultipleCrawl(splits)) {
@@ -3057,9 +3056,8 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,
   }
 }
 
-void LocalGlobResult::Split(double share, bool has_files,
-                            std::vector<ExpandDirectory> directories) const {
-  const auto parts = directories.size() + (has_files ? 1 : 0);
+void LocalGlobResult::PushNextDirectories(double share, bool has_files) const {
+  const auto parts = next_directories.size() + (has_files ? 1 : 0);
   if (parts == 0) {
     listed_share += share;
     return;
@@ -3068,10 +3066,11 @@ void LocalGlobResult::Split(double share, bool has_files,
   if (has_files) {
     listed_share += share;
   }
-  for (auto& directory : directories) {
+  for (auto& directory : next_directories) {
     directory.share = share;
     expand_directories.push(std::move(directory));
   }
+  next_directories.clear();
 }
 
 bool LocalGlobResult::ExpandNextPath() const {
@@ -3093,7 +3092,6 @@ bool LocalGlobResult::ExpandNextPath() const {
   auto split_index = next_dir.split_index;
   auto& current_path = next_dir.path;
   expand_directories.pop();
-  std::vector<ExpandDirectory> next_directories;
 
   auto& next_split = splits[split_index];
   bool is_last_component = split_index + 1 == splits.size();
@@ -3162,7 +3160,7 @@ bool LocalGlobResult::ExpandNextPath() const {
       }
     }
   }
-  Split(next_dir.share, is_last_component, std::move(next_directories));
+  PushNextDirectories(next_dir.share, is_last_component);
   return true;
 }
 

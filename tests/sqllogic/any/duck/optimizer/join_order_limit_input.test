@@ -1,0 +1,74 @@
+show-column-names false
+
+# description: A LIMIT below a join keeps its place when the join is reordered, also the one of a semi join that always matches
+
+statement ok
+CREATE TABLE jl_u(id INTEGER);
+
+statement ok
+INSERT INTO jl_u VALUES (1), (2);
+
+statement ok
+CREATE TABLE jl_p(x INTEGER);
+
+statement ok
+INSERT INTO jl_p VALUES (5), (6), (5);
+
+statement ok
+CREATE TABLE jl_s(x INTEGER);
+
+statement ok
+INSERT INTO jl_s VALUES (5);
+
+skipif duckdb
+query
+SELECT p.x FROM jl_p p, jl_s s SEMI JOIN (jl_u u1 CROSS JOIN jl_u u2) ON s.x IN (SELECT x FROM jl_p)
+WHERE p.x = s.x OR p.x = 6 ORDER BY 1
+----
+5
+5
+6
+
+query
+SELECT p.x, s.x FROM jl_p p, jl_s s SEMI JOIN (jl_u u1 JOIN jl_u u2 ON u1.id + u2.id > 2) ON s.x IN (SELECT x FROM jl_p)
+WHERE p.x > s.x OR p.x = 5 ORDER BY 1
+----
+5	5
+5	5
+6	5
+
+query
+SELECT p.x FROM jl_p p, jl_s s SEMI JOIN (jl_u u1 JOIN jl_u u2 ON u1.id + u2.id > 4) ON s.x IN (SELECT x FROM jl_p)
+WHERE p.x = s.x OR p.x = 6 ORDER BY 1
+----
+
+query
+SELECT s.x, u.id FROM (SELECT x FROM jl_p ORDER BY x LIMIT 2) s, jl_u u WHERE s.x > 5 ORDER BY ALL
+----
+
+query
+SELECT s.x, u.id FROM (SELECT x FROM jl_p ORDER BY x DESC LIMIT 2) s, jl_u u WHERE s.x > 5 ORDER BY ALL
+----
+6	1
+6	2
+
+query
+SELECT s.x, u.id FROM (SELECT x FROM jl_p ORDER BY x LIMIT 40%) s, jl_u u, jl_s o WHERE s.x = o.x ORDER BY ALL
+----
+5	1
+5	2
+
+query
+SELECT s.x, s.n, u.id FROM (SELECT x, count(*) n FROM jl_p GROUP BY x ORDER BY x LIMIT 1) s, jl_u u, jl_s o
+WHERE s.x = o.x ORDER BY ALL
+----
+5	2	1
+5	2	2
+
+query
+SELECT s.id, s.x, u.id FROM (SELECT * FROM jl_u POSITIONAL JOIN jl_p LIMIT 2) s
+JOIN jl_u u ON s.id = u.id JOIN jl_p p ON p.x = s.x ORDER BY ALL
+----
+1	5	1
+1	5	1
+2	6	2

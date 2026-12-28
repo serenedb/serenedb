@@ -229,9 +229,17 @@ void GroupedAggregateHashTable::Destroy() {
   if (!layout_ptr->HasDestructor() || !partitioned_data) {
     return;
   }
+  DestroyUncommitted(partitioned_append);
+  for (auto& data_collection : partitioned_data->GetPartitions()) {
+    DestroyStates(state.row_state, *data_collection, 0, 0, nullptr);
+  }
+}
+
+void GroupedAggregateHashTable::DestroyUncommitted(
+  PartitionedTupleDataAppendState& append_state) {
   const auto row_width = layout_ptr->GetRowWidth();
   const auto rows = FlatVector::GetDataMutable<data_ptr_t>(state.addresses);
-  for (auto& cursor : partitioned_append.cursors) {
+  for (auto& cursor : append_state.cursors) {
     const auto row_count = cursor.rows.Uncommitted() / row_width;
     D_ASSERT(row_count <= STANDARD_VECTOR_SIZE);
     for (idx_t i = 0; i < row_count; i++) {
@@ -240,9 +248,6 @@ void GroupedAggregateHashTable::Destroy() {
     FlatVector::SetSize(state.addresses, count_t(row_count));
     RowOperations::DestroyStates(state.row_state, *layout_ptr, state.addresses);
     cursor = TupleDataCursor();
-  }
-  for (auto& data_collection : partitioned_data->GetPartitions()) {
-    DestroyStates(state.row_state, *data_collection, 0, 0, nullptr);
   }
 }
 
@@ -916,8 +921,6 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(
     return optional_idx();
   }
 #endif
-  // Capture row_count before Reference+SetChildCardinality, which share the
-  // buffer and would corrupt groups.size()
   const idx_t row_count = groups.size();
   auto& dict_state = state.dict_state;
   auto& unique_values = dict_state.unique_values;
@@ -925,13 +928,8 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(
     unique_values.InitializeEmpty(groups.GetTypes());
   }
   // slice the dictionary
-  unique_values.Reference(groups);
-  unique_values.SetChildCardinality(1);
+  unique_values.Slice(groups, 0, 1);
   unique_values.Flatten();
-  // Restore the groups chunk's buffer v_size which was corrupted to 1 by
-  // SetChildCardinality(1) above. unique_values.Flatten() created new
-  // independent buffers, so restoring groups is safe.
-  groups.SetChildCardinality(row_count);
 
   auto& hashes = dict_state.hashes;
   unique_values.Hash(hashes);
@@ -1920,10 +1918,11 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(
   PartitionedTupleData source(ht.buffer_manager, ht.layout_ptr,
                               MemoryTag::HASH_TABLE, 0, hash_column,
                               ht.context);
-  auto& unsliced = *(source.GetPartitions()[0] = std::move(data));
   slices = std::make_unique<PartitionedTupleData>(
     ht.buffer_manager, ht.layout_ptr, MemoryTag::HASH_TABLE, slice_bits,
     hash_column, ht.context, radix_bits);
+  PartitionedTupleDataAppendState append_state;
+  slices->InitializeAppendState(append_state);
   const auto dropped_rows =
     FlatVector::GetDataMutable<data_ptr_t>(ht.Buffers().sources);
   const auto destroys = ht.layout_ptr->HasDestructor();
@@ -1932,7 +1931,9 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(
   SelectionVector sel(STANDARD_VECTOR_SIZE);
   idx_t moved_chunks = 0;
   idx_t offset = 0;
+  auto& unsliced = *(source.GetPartitions()[0] = std::move(data));
   absl::Cleanup destroy = [&] {
+    ht.DestroyUncommitted(append_state);
     unsliced.RemoveFirstChunks(moved_chunks);
     DestroyStates(ht.state.row_state, unsliced, 0, offset, &alive);
     for (auto& slice : slices->GetPartitions()) {
@@ -1941,8 +1942,6 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(
     slices.reset();
   };
   {
-    PartitionedTupleDataAppendState append_state;
-    slices->InitializeAppendState(append_state);
     TupleDataChunkIterator iterator(
       unsliced, TupleDataPinProperties::DESTROY_AFTER_DONE, false);
     const auto rows = iterator.GetRowLocations();
@@ -1974,8 +1973,8 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(
       offset += count;
       moved_chunks++;
     } while (iterator.Next());
-    slices->FlushAppendState(append_state);
   }
+  slices->FlushAppendState(append_state);
   unsliced.Reset();
   std::move(destroy).Cancel();
 

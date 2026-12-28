@@ -160,6 +160,33 @@ TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {
   EXPECT_EQ(read, data);
 }
 
+TEST_F(TemporaryFilesTest, InstancesOfOneDirectoryListTheirOwnFiles) {
+  const auto directory = (test_dir() / "temp").string();
+  duckdb::StandardBufferManager first{directory};
+  duckdb::StandardBufferManager second{directory};
+  const auto evict_block = [](duckdb::StandardBufferManager& buffer_manager) {
+    constexpr duckdb::idx_t kSize = 40000;
+    auto pinned =
+      buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, kSize, false);
+    std::memset(pinned.GetDataMutable(), 1, kSize);
+    auto block = pinned.GetBlockHandle();
+    pinned.Destroy();
+    tests::EvictEverything();
+    return block;
+  };
+
+  const auto block_of_first = evict_block(first);
+  ASSERT_EQ(first.GetTemporaryFiles().size(), 1U);
+  EXPECT_TRUE(second.GetTemporaryFiles().empty());
+
+  const auto block_of_second = evict_block(second);
+  const auto files_of_first = first.GetTemporaryFiles();
+  const auto files_of_second = second.GetTemporaryFiles();
+  ASSERT_EQ(files_of_first.size(), 1U);
+  ASSERT_EQ(files_of_second.size(), 1U);
+  EXPECT_NE(files_of_first[0].path, files_of_second[0].path);
+}
+
 TEST_F(TemporaryFilesTest, BlockFileCountsAsSpilledByItsQuery) {
   constexpr duckdb::idx_t kSize = 40000;
   constexpr duckdb::idx_t kUsed = 33000;

@@ -601,7 +601,7 @@ The [`information_schema.tables`](./information-schema.md#tables-tables-and-view
 
 ## `sdb_temporary_files`
 
-The `sdb_temporary_files()` function provides metadata about the temporary files SereneDB has written to disk, to offload data from memory. This function mostly exists for debugging and testing purposes.
+The `sdb_temporary_files()` function provides metadata about the temporary files this SereneDB instance has written to disk, to offload data from memory. Each [`serenedb shell`](../cli/serenedb-shell.md) lists only its own files, also when several of them share the `.tmp` of one directory. This function mostly exists for debugging and testing purposes.
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_026" />
 

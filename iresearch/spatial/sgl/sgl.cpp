@@ -861,15 +861,10 @@ bool distance_vertex_lines(const vertex_xy& vertex, const geometry& line,
     return false;
   }
 
-  // Special case: prepared. This is only a fast path, fall through to the loop
-  // below if it yields no distance
   if (line.is_prepared() && line.get_vertex_count() > 1) {
-    double dist = 0;
-    if (static_cast<const prepared_geometry&>(line).try_get_distance(vertex,
-                                                                     dist)) {
-      result.set(dist);
-      return true;
-    }
+    result.set(
+      static_cast<const prepared_geometry&>(line).get_distance(vertex));
+    return true;
   }
 
   result.set(get_line_distance(vertex, vertex_rows<vertex_xy>(line)));
@@ -1375,6 +1370,38 @@ void visit_child_boxes(const prepared_geometry& line, const uint32_t level,
   }
 }
 
+void find_nearest_segment(const prepared_geometry& line, const uint32_t level,
+                          const uint32_t entry, const vertex_xy& vertex,
+                          double& distance_sq) {
+  if (level == line.index.level_count - 1) {
+    visit_segments(get_leaf_vertices(line, entry), [&](const vertex_xy& prev,
+                                                       const vertex_xy& next) {
+      distance_sq =
+        std::min(distance_sq, vertex_segment_distance_sq(vertex, prev, next));
+    });
+    return;
+  }
+
+  const extent_xy vertex_box{vertex, vertex};
+  auto nearest = entry * prepared_geometry::prepared_index::NODE_SIZE;
+  auto nearest_distance_sq = std::numeric_limits<double>::infinity();
+  visit_child_boxes(
+    line, level, entry, [&](const uint32_t child, const extent_xy& box) {
+      const auto box_distance_sq = box.distance_to_sq(vertex_box);
+      if (box_distance_sq < nearest_distance_sq) {
+        nearest_distance_sq = box_distance_sq;
+        nearest = child;
+      }
+    });
+  find_nearest_segment(line, level + 1, nearest, vertex, distance_sq);
+  visit_child_boxes(
+    line, level, entry, [&](const uint32_t child, const extent_xy& box) {
+      if (child != nearest && box.distance_to_sq(vertex_box) <= distance_sq) {
+        find_nearest_segment(line, level + 1, child, vertex, distance_sq);
+      }
+    });
+}
+
 }  // namespace
 
 point_in_polygon_result prepared_geometry::contains(
@@ -1436,106 +1463,11 @@ point_in_polygon_result prepared_geometry::contains(
   }
 }
 
-// We use the "Branch and Bound" algorithm to find the distance.
-// The reason for this (instead of e.g. Best-First-Search) is that we don't need
-// to allocate or manipulate a  priority queue, which is more expensive than
-// just the stack. The stack is basically shallowly bounded due to the large
-// fan-out of the tree and doesn't require allocating any memory on the heap. In
-// comparison, the worst-case in Best-First-Search requires us to keep track of
-// all nodes in the priority queue.
-//
-// The trick of the branch-and-bound algorithm is to compute the worst case
-// upper bound of the distance for all the child nodes in a node, and only
-// expand a child node if its minimum distance is smaller than the worst-case
-// upper bound
-//
-// Basically, the distance to a box is an optimistic lower bound for the
-// distance to the closest element within it, but the "minimum maximum distance"
-// is a pessimistic upper bound.
-//
-bool prepared_geometry::try_get_distance_recursive(uint32_t level,
-                                                   uint32_t entry,
-                                                   const vertex_xy& vertex,
-                                                   double& distance_sq) const {
-  if (level == index.level_count - 1 || level == prepared_index::MAX_DEPTH) {
-    // We are at the leaf level, so we need to check the segments
-    const auto vertices = get_leaf_vertices(*this, entry);
-    visit_segments(vertices, [&](const vertex_xy& prev, const vertex_xy& next) {
-      distance_sq =
-        std::min(distance_sq, vertex_segment_distance_sq(vertex, prev, next));
-    });
-    return vertices.size() != 0;
-  }
-
-  const auto get_min_max_distance = [](const extent_xy& r, const vertex_xy& q) {
-    const auto squared = [](const double& x) { return x * x; };
-
-    const double qx = q.x, qy = q.y;
-    const double min_x = r.min.x, max_x = r.max.x;
-    const double min_y = r.min.y, max_y = r.max.y;
-
-    // Case 1: k = x
-    const double rmk_x = (qx <= (min_x + max_x) / 2.0) ? min_x : max_x;
-    const double rMi_y = (qy <= (min_y + max_y) / 2.0) ? max_y : min_y;
-
-    const double term1 = squared(rmk_x - qx) + squared(rMi_y - qy);
-
-    // Case 2: k = y
-    const double rmk_y = (qy <= (min_y + max_y) / 2.0) ? min_y : max_y;
-    const double rMi_x = (qx <= (min_x + max_x) / 2.0) ? max_x : min_x;
-
-    const double term2 = squared(rmk_y - qy) + squared(rMi_x - qx);
-
-    return std::max(std::min(term1, term2),
-                    0.0);  // Ensure we don't have negative distances
-  };
-
-  const auto get_min_distance = [](const extent_xy& r, const vertex_xy& q) {
-    const double dx = (q.x < r.min.x)   ? r.min.x - q.x
-                      : (q.x > r.max.x) ? q.x - r.max.x
-                                        : 0.0;
-    const double dy = (q.y < r.min.y)   ? r.min.y - q.y
-                      : (q.y > r.max.y) ? q.y - r.max.y
-                                        : 0.0;
-    return std::max((dx * dx + dy * dy),
-                    0.0);  // Ensure we don't have negative distances
-  };
-
-  // Compute the minimum maximum distance for this level
-  auto min_max_dist = std::numeric_limits<double>::infinity();
-  visit_child_boxes(*this, level, entry, [&](uint32_t, const extent_xy& box) {
-    min_max_dist = std::min(min_max_dist, get_min_max_distance(box, vertex));
-  });
-
-  bool found_any = false;
-
-  // Now we can check the child nodes
-  visit_child_boxes(
-    *this, level, entry, [&](const uint32_t child, const extent_xy& box) {
-      // Use a small epsilon to avoid floating point issues
-      // Because this is an optimization (a pessimistic upper bound), its ok if
-      // we are a bit too pessimistic We will just check some more boxes than
-      // theoretically neccessary, but the result will still be correct
-      if (get_min_distance(box, vertex) <= min_max_dist + 1e-6) {
-        found_any |=
-          try_get_distance_recursive(level + 1, child, vertex, distance_sq);
-      }
-    });
-
-  return found_any;
-}
-
-bool prepared_geometry::try_get_distance(const vertex_xy& vertex,
-                                         double& distance) const {
-  if (!is_prepared()) {
-    return false;  // Not prepared
-  }
+double prepared_geometry::get_distance(const vertex_xy& vertex) const {
+  SDB_ASSERT(is_prepared() && get_vertex_count() > 1);
   auto distance_sq = std::numeric_limits<double>::infinity();
-  if (try_get_distance_recursive(0, 0, vertex, distance_sq)) {
-    distance = std::sqrt(distance_sq);
-    return true;  // We found a distance
-  }
-  return false;  // No distance found
+  find_nearest_segment(*this, 0, 0, vertex, distance_sq);
+  return std::sqrt(distance_sq);
 }
 
 namespace {

@@ -81,12 +81,32 @@ BoostGeometry Deserialize(const string_t& blob) {
   return BoostSerde::Deserialize(blob.GetData(), blob.GetSize());
 }
 
+template<BoostGeometry (*Parse)(const string_t&)>
+class LastParsed {
+ public:
+  const BoostGeometry& operator()(const string_t& blob) {
+    const auto* data = blob.IsInlined() ? nullptr : blob.GetData();
+    if (!data || data != _data) {
+      _geom = Parse(blob);
+      _data = data;
+    }
+    return _geom;
+  }
+
+ private:
+  const char* _data = nullptr;
+  BoostGeometry _geom;
+};
+
 template<BoostPredicate PRED>
 void ExecutePredicate(DataChunk& args, ExpressionState& state, Vector& result) {
+  LastParsed<Deserialize> lhs;
+  LastParsed<Deserialize> rhs;
   BinaryExecutor::Execute<string_t, string_t, bool>(
     args.data[0], args.data[1], result, args.size(),
     [&](const string_t& lhs_blob, const string_t& rhs_blob) {
-      return EvalPredicate(PRED, Deserialize(lhs_blob), Deserialize(rhs_blob));
+      const auto& lhs_geom = lhs(lhs_blob);
+      return EvalPredicate(PRED, lhs_geom, rhs(rhs_blob));
     });
 }
 
@@ -158,11 +178,13 @@ BoostGeometry DeserializeOverlayInput(const string_t& blob) {
 
 template<BoostOverlay OP>
 void ExecuteOverlay(DataChunk& args, ExpressionState& state, Vector& result) {
+  LastParsed<DeserializeOverlayInput> lhs;
+  LastParsed<DeserializeOverlayInput> rhs;
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     args.data[0], args.data[1], result, args.size(),
-    [&](const string_t& lhs, const string_t& rhs) {
-      return Serialize(result, Overlay(OP, DeserializeOverlayInput(lhs),
-                                       DeserializeOverlayInput(rhs)));
+    [&](const string_t& lhs_blob, const string_t& rhs_blob) {
+      const auto& lhs_geom = lhs(lhs_blob);
+      return Serialize(result, Overlay(OP, lhs_geom, rhs(rhs_blob)));
     });
 }
 
@@ -190,16 +212,18 @@ string_t SerializeAnswer(Vector& result, const string_t& blob, Func&& func) {
 template<BoostGeometry (*FUNC)(const BoostGeometry&, const BoostGeometry&)>
 void ExecuteBinaryGeometryEmptyAsNull(DataChunk& args, ExpressionState& state,
                                       Vector& result) {
+  LastParsed<Deserialize> lhs;
+  LastParsed<Deserialize> rhs;
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](const string_t& lhs_blob,
         const string_t& rhs_blob) -> std::optional<string_t> {
-      const auto lhs = Deserialize(lhs_blob);
-      const auto rhs = Deserialize(rhs_blob);
-      if (lhs.IsEmpty() || rhs.IsEmpty()) {
+      const auto& lhs_geom = lhs(lhs_blob);
+      const auto& rhs_geom = rhs(rhs_blob);
+      if (lhs_geom.IsEmpty() || rhs_geom.IsEmpty()) {
         return {};
       }
-      return Serialize(result, FUNC(lhs, rhs));
+      return Serialize(result, FUNC(lhs_geom, rhs_geom));
     });
 }
 

@@ -7,10 +7,18 @@ SELECT TRY_CAST('hello' AS BIGNUM)::VARCHAR
 ----
 NULL
 
+onlyif duckdb
 query
 SELECT TRY_CAST('1e+24' AS BIGNUM)::VARCHAR
 ----
 NULL
+
+# serened reads an exponent, as for the other integer types
+skipif duckdb
+query
+SELECT TRY_CAST('1e+24' AS BIGNUM)::VARCHAR
+----
+1000000000000000000000000
 
 query
 SELECT TRY_CAST('123456789012345678901234567890' AS BIGNUM)::VARCHAR

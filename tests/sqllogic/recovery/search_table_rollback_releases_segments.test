@@ -62,6 +62,10 @@ left_over
 0
 
 
+statement ok
+DROP TABLE rrs_own_files;
+
+
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE id >= 1000) AS rolled_back FROM rrs_own;
 ----

@@ -23,9 +23,6 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstddef>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -34,13 +31,16 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.hpp"
-#include "catalog/lookup.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/operation.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/view.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/lookup.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/operation.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/view.hpp"
 
 namespace sdb::catalog {
 

@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
@@ -113,9 +114,10 @@ class TDigest {
     if (_is_folded || _centroid_count + _value_count == 0) {
       return;
     }
-    absl::FixedArray<double, kMostValues> spare(_value_count);
+    irs::containers::SmallVector<double, kMostValues> spare(
+      _value_count, boost::container::default_init);
     const std::span values{SortValues(spare.data()), _value_count};
-    const absl::FixedArray<Centroid, kMostCentroids> own(
+    const irs::containers::SmallVector<Centroid, kMostCentroids> own(
       _centroids, _centroids + _centroid_count);
     _weight += static_cast<double>(_value_count);
     _value_count = 0;
@@ -251,7 +253,7 @@ class TDigest {
     }
     _is_folded = false;
     ReserveCentroids(_centroid_count + other._centroid_count);
-    const absl::FixedArray<Centroid, kMostCentroids> own(
+    const irs::containers::SmallVector<Centroid, kMostCentroids> own(
       _centroids, _centroids + _centroid_count);
     std::span<const Centroid> taken = other.Centroids();
     std::span<const Centroid> waiting = own;

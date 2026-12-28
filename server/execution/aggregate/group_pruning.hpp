@@ -250,7 +250,7 @@ struct WideBins {
   static constexpr uint32_t MAXIMUM = std::numeric_limits<uint32_t>::max();
 
   static void Add(Word words[], const uint32_t bin, const uint64_t amount) {
-    words[bin] = uint32_t(std::min<uint64_t>(words[bin] + amount, MAXIMUM));
+    irs::AddLoad(words[bin], amount);
   }
   static uint32_t Get(const Word words[], const uint32_t bin) {
     return words[bin];
@@ -295,8 +295,8 @@ class RowBins {
   bool Packed() const { return packed; }
   idx_t KeptRows(idx_t row_count) const;
   bool MergeHeaviestFirst();
-  void MergeRest() { round = Round::REST; }
-  void MergeAll() { round = Round::ALL; }
+  void MergeRest() { rounds.TakeRest(); }
+  void MergeAll() { rounds.TakeAll(); }
 
   bool KnowsPositions() const { return positional; }
   void Add(TupleDataCollection& collection, bool at_positions);
@@ -305,21 +305,10 @@ class RowBins {
              validity_t kept[], validity_t dropped[]) const;
 
  private:
-  enum class Round : uint8_t {
-    ALL,
-    HEAVIEST,
-    REST,
-  };
-  struct Loads {
-    uint64_t low;
-    uint64_t high;
-    bool drops_lower;
-  };
-
   bool Prunes(idx_t row_count, double mean_amount, double group_rows,
               bool may_pack);
   uint64_t Threshold() const;
-  Loads MergedLoads(uint32_t maximum) const;
+  irs::LoadRange MergedLoads(uint32_t maximum) const;
   template<typename BINS, bool POSITIONAL, typename AMOUNT>
   void AddRows(typename BINS::Word words[], uint32_t bins_of_rows[],
                const data_ptr_t rows[], idx_t count, AMOUNT&& amount_of);
@@ -333,17 +322,15 @@ class RowBins {
 
   GroupPruning& pruning;
   const idx_t hash_offset;
-  Round round = Round::ALL;
+  irs::HeaviestFirst<uint32_t> rounds;
   bool packed = false;
   bool positional = false;
-  uint32_t heaviest_load = 0;
   idx_t bits = 0;
   idx_t amount_shift = 0;
   int64_t lowest_key = 0;
   double mean_load = 0;
   std::vector<uint32_t> wide_words;
   std::vector<uint64_t> packed_words;
-  std::vector<uint32_t> sorted_loads;
   std::unique_ptr<uint32_t[]> row_bins;
   idx_t row_bins_capacity = 0;
   uint64_t chunk_amounts[STANDARD_VECTOR_SIZE];

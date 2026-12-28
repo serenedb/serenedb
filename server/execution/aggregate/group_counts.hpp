@@ -214,8 +214,8 @@ class GroupCounts {
 
   void CollectRuns();
   void SumLoads(size_t range);
-  void GuessBins();
-  void TakeBinsAbove(uint64_t load);
+  void ChooseFirstBins();
+  void TakeBins();
   void RunPass(Pass& pass, size_t thread);
   void Divide(HashRunBlock& block, HashRunDivider& divider) const;
   void EndPass(Pass& pass);
@@ -241,11 +241,12 @@ class GroupCounts {
   size_t _runs = 0;
   size_t _most_winners = 0;
   std::vector<uint64_t> _loads;
-  uint64_t _heavy_load = 0;
+  uint64_t _rows = 0;
+  uint64_t _usual_load = 0;
+  HeaviestFirst<uint64_t> _rounds;
   BinSet _joined;
   size_t _joined_bins = 0;
   bool _takes_all = false;
-  uint64_t _counted_above = std::numeric_limits<uint64_t>::max();
   uint64_t _most_left_out = 0;
   size_t _parts = 0;
   size_t _passes = 0;

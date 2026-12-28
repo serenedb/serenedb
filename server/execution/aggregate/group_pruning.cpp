@@ -351,7 +351,6 @@ static constexpr idx_t MAXIMUM_WIDE_BITS = 16;
 static constexpr idx_t ROWS_PER_WIDE_BIN = 16;
 static constexpr idx_t PACKED_BINS_PER_GROUP = 4;
 static constexpr idx_t SCALED_FLOOR_BITS = 24;
-static constexpr idx_t HEAVIEST_BINS_PER_GROUP = 4;
 static constexpr double GROUP_ROWS_NOISE = 1.2;
 
 RowBins::RowBins(GroupPruning& pruning_p, const TupleDataLayout& layout)
@@ -483,7 +482,7 @@ bool RowBins::Prepare(const idx_t row_count, const double mean_amount,
     row_bins = std::make_unique_for_overwrite<uint32_t[]>(row_bins_capacity);
   }
   const auto bin_count = idx_t(1) << bits;
-  round = Round::ALL;
+  rounds.TakeAll();
   if (packed) {
     packed_words.assign(bin_count / PackedBins::BINS_PER_WORD, 0);
   } else {
@@ -492,32 +491,13 @@ bool RowBins::Prepare(const idx_t row_count, const double mean_amount,
   return true;
 }
 
-RowBins::Loads RowBins::MergedLoads(const uint32_t maximum) const {
-  static constexpr auto UNBOUNDED = std::numeric_limits<uint64_t>::max();
-  switch (round) {
-    case Round::HEAVIEST:
-      return {heaviest_load, UNBOUNDED, false};
-    case Round::REST:
-      return {std::min<uint64_t>(Threshold(), maximum), heaviest_load, true};
-    default:
-      return {std::min<uint64_t>(Threshold(), maximum), UNBOUNDED, true};
-  }
+irs::LoadRange RowBins::MergedLoads(const uint32_t maximum) const {
+  return rounds.Taken(std::min<uint64_t>(Threshold(), maximum));
 }
 
 bool RowBins::MergeHeaviestFirst() {
-  const auto heaviest = HEAVIEST_BINS_PER_GROUP * pruning.limit;
-  if (packed || heaviest >= wide_words.size()) {
-    return false;
-  }
-  sorted_loads = wide_words;
-  irs::ordering::Select(sorted_loads.data(), sorted_loads.size(), heaviest - 1,
-                        std::greater{});
-  if (sorted_loads[heaviest - 1] <= Threshold()) {
-    return false;
-  }
-  heaviest_load = sorted_loads[heaviest - 1];
-  round = Round::HEAVIEST;
-  return true;
+  return !packed && rounds.Start(std::span<const uint32_t>(wide_words),
+                                 4 * pruning.limit, Threshold());
 }
 
 idx_t PackedBins::KeptLoad(std::span<const Word> words, const uint64_t low) {

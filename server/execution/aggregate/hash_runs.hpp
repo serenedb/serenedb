@@ -25,6 +25,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
 #include <utility>
@@ -206,7 +207,7 @@ class TopKeys {
 
    private:
     static constexpr size_t kMostBins = size_t{1} << 17;
-    static constexpr uint32_t kMostLoad = 65535;
+    static constexpr uint32_t kMostLoad = std::numeric_limits<uint16_t>::max();
 
     std::vector<uint16_t> _loads;
     size_t _shift = 0;

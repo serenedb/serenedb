@@ -371,7 +371,7 @@ void GroupCounts::Search() {
   const size_t thread = _searching.fetch_add(1, std::memory_order_relaxed);
   _steps.Run(0, 1, [&](size_t) { CollectRuns(); });
   _steps.Run(1, kLoadRanges, [&](size_t range) { SumLoads(range); });
-  _steps.Run(2, 1, [&](size_t) { GuessBins(); });
+  _steps.Run(2, 1, [&](size_t) { ChooseFirstBins(); });
   for (auto* pass = _first_pass.get(); pass; pass = pass->next.get()) {
     RunPass(*pass, thread);
   }
@@ -402,56 +402,43 @@ void GroupCounts::SumLoads(size_t range) {
   }
 }
 
-void GroupCounts::GuessBins() {
+void GroupCounts::ChooseFirstBins() {
   SDB_PARK_ONCE_ON_FAILURE("pause_in_search_of_winners");
   static constexpr size_t kSampledBins = 1024;
   static constexpr uint64_t kWidestSpread = 8;
-  std::array<uint64_t, kSampledBins> sample;
-  std::copy_n(_loads.begin(), kSampledBins, sample.begin());
-  const auto largest = [&](std::span<uint64_t> loads, size_t nth) {
-    ordering::Select(loads.data(), loads.size(), nth, std::greater{});
-    return loads[nth];
-  };
-  const uint64_t typical = largest(sample, kSampledBins / 2);
-  const uint64_t spread = largest(sample, kSampledBins / 4) - typical;
+  _rows = absl::c_accumulate(_loads, uint64_t{0});
+  const auto sample = std::span<const uint64_t>{_loads}.first(kSampledBins);
+  std::vector<uint64_t> scratch;
+  const uint64_t typical = NthLargest(sample, kSampledBins / 2, scratch);
+  const uint64_t spread =
+    NthLargest(sample, kSampledBins / 4, scratch) - typical;
   const uint64_t rest = typical + kWidestSpread * spread;
-  _heavy_load = typical + rest;
-  std::vector<uint64_t> heavy;
-  absl::c_copy_if(_loads, std::back_inserter(heavy),
-                  [&](uint64_t load) { return load > _heavy_load; });
-  TakeBinsAbove(heavy.size() < _limit ? 0
-                                      : largest(heavy, _limit - 1) - rest - 1);
+  _usual_load = typical + rest;
+  _rounds.Start(_loads, _limit, _usual_load, rest);
+  TakeBins();
   _first_pass = std::make_unique<Pass>(0, _parts, _threads);
 }
 
-void GroupCounts::TakeBinsAbove(uint64_t load) {
+void GroupCounts::TakeBins() {
+  const auto range = _rounds.Taken(static_cast<uint64_t>(_floor.LeastKept()));
+  _takes_all = _rounds.TakesAll() && range.low == 1;
+  const uint64_t least_joined = _takes_all ? _usual_load + 1 : range.low;
   _most_left_out = 0;
-  _takes_all = load == 0;
-  if (_takes_all) {
-    _found.clear();
-    _counted_above = std::numeric_limits<uint64_t>::max();
-    _floor.Restart(1);
-  }
   _joined_bins = 0;
-  uint64_t rows = 0;
   uint64_t taken = 0;
   for (size_t bin = 0; bin < HashRun::kBins; ++bin) {
-    const uint64_t rows_of_bin = _loads[bin];
-    const bool takes = rows_of_bin > load && rows_of_bin <= _counted_above;
-    const bool joins = _takes_all ? rows_of_bin > _heavy_load : takes;
+    const uint64_t load = _loads[bin];
+    const bool takes = load >= range.low && load < range.high;
+    const bool joins = takes && load >= least_joined;
     _joined.Set(bin, joins);
     _joined_bins += joins;
-    rows += rows_of_bin;
-    taken += takes ? rows_of_bin : 0;
-    _most_left_out =
-      std::max(_most_left_out, rows_of_bin > load ? 0 : rows_of_bin);
+    taken += takes ? load : 0;
+    _most_left_out = std::max(_most_left_out, load < range.low ? load : 0);
   }
-  _counted_above = load;
-  const auto runs = taken == rows
-                      ? _runs
-                      : static_cast<size_t>(static_cast<double>(_runs) *
-                                            static_cast<double>(taken) /
-                                            static_cast<double>(rows));
+  const auto runs =
+    static_cast<size_t>(static_cast<double>(_runs) *
+                        (static_cast<double>(taken) /
+                         static_cast<double>(std::max(_rows, uint64_t{1}))));
   _parts = std::min(std::bit_ceil(std::max(runs / kRunsPerPart, _threads)),
                     kMostParts);
   const size_t bytes =
@@ -540,8 +527,9 @@ bool GroupCounts::Settle() {
   if (const uint64_t kth =
         _found.size() < _limit ? 0 : _found[_limit - 1].count;
       kth < _most_left_out) {
-    _floor.Raise(static_cast<int64_t>(kth), kth > 1 && most_dropped == kth);
-    TakeBinsAbove(kth > 1 ? kth - 1 : 0);
+    _floor.Raise(static_cast<int64_t>(kth), most_dropped == kth);
+    _rounds.TakeRest();
+    TakeBins();
     return false;
   }
   _winners = std::make_unique<Winners>(std::move(_found));

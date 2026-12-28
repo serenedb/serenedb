@@ -159,9 +159,7 @@ void TopKeys::Loads::Add(HashRuns runs) {
   const size_t mask = _loads.size() - 1;
   const size_t shift = _shift;
   for (const uint64_t run : runs) {
-    auto& load = loads[(run >> shift) & mask];
-    load =
-      static_cast<uint16_t>(std::min(load + HashRun::LengthOf(run), kMostLoad));
+    AddLoad(loads[(run >> shift) & mask], HashRun::LengthOf(run));
   }
 }
 
@@ -188,10 +186,9 @@ uint64_t TopKeys::Loads::Most() const {
 }
 
 uint64_t TopKeys::Loads::Kth(size_t limit) const {
-  auto loads = _loads;
-  const size_t at = std::min(limit, loads.size()) - 1;
-  ordering::Select(loads.data(), loads.size(), at, std::greater{});
-  return loads[at];
+  std::vector<uint16_t> scratch;
+  return NthLargest(std::span{_loads}, std::min(limit, _loads.size()) - 1,
+                    scratch);
 }
 
 void TopKeys::CountFrom(uint64_t least, uint64_t* runs, size_t count) {

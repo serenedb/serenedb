@@ -180,7 +180,7 @@ bool MarkRunStarts(Vector& vector, idx_t count, idx_t& most,
   if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
     validity_t entries[ValidityMask::STANDARD_ENTRY_COUNT] = {1};
     MarkRunStarts(format.sel->data(), {}, count, entries);
-    if (DictionaryVector::DictionarySize(vector).IsValid() ||
+    if (!DictionaryVector::DictionaryId(vector).empty() ||
         !RunKeyAxis::Contains(type) ||
         CountRunStarts(entries, count) != count) {
       for (idx_t word = 0; word < ValidityMask::EntryCount(count); word++) {

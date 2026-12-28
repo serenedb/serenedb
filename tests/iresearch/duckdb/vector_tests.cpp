@@ -37,6 +37,7 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/execution/group_runs.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
@@ -125,6 +126,34 @@ TEST(vector_test, borrowed_data_has_validity_for_every_row) {
     ++row;
   }
   EXPECT_EQ(row, rows.size());
+}
+
+TEST(vector_test, equal_neighbours_behind_a_selection_are_one_run) {
+  constexpr duckdb::idx_t kRun = 100;
+  duckdb::Vector keys{duckdb::LogicalType::INTEGER, STANDARD_VECTOR_SIZE};
+  auto* data = duckdb::FlatVector::GetDataMutable<int32_t>(keys);
+  duckdb::SelectionVector kept{STANDARD_VECTOR_SIZE};
+  duckdb::idx_t count = 0;
+  for (duckdb::idx_t row = 0; row != STANDARD_VECTOR_SIZE; ++row) {
+    const bool keeps = row % 16 != 15;
+    data[row] = keeps ? static_cast<int32_t>(count / kRun) : -1;
+    kept.set_index(count, row);
+    count += keeps;
+  }
+  for (const bool knows_size : {false, true}) {
+    SCOPED_TRACE(knows_size);
+    duckdb::FlatVector::SetSize(keys, knows_size ? STANDARD_VECTOR_SIZE : 0);
+    duckdb::DataChunk chunk;
+    chunk.InitializeEmpty({duckdb::LogicalType::INTEGER});
+    chunk.data[0].Slice(keys, kept, count);
+    chunk.SetChildCardinality(count);
+    duckdb::GroupRuns runs;
+    ASSERT_TRUE(runs.Mark(chunk, count / 2));
+    ASSERT_EQ(runs.count, (count + kRun - 1) / kRun);
+    for (duckdb::idx_t run = 0; run != runs.count; ++run) {
+      EXPECT_EQ(runs.starts.get_index(run), run * kRun);
+    }
+  }
 }
 
 TEST(vector_test, collected_array_slices_serialize_every_child_value) {

@@ -17,11 +17,13 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/aggregate/base_hashtable.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/execution/aggregate/group_limits.hpp"
-#include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/collection/row_operations.hpp"
+#include "server/execution/group_runs.hpp"
 
 namespace duckdb {
 
@@ -84,7 +86,6 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   //! The minimum values for each of the group columns
   std::vector<Value> group_minima;
 
-  GroupRuns runs;
   SelectionVector new_groups;
   idx_t new_group_count = 0;
 
@@ -94,14 +95,21 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   std::vector<std::unique_ptr<ArenaAllocator>> stored_allocators;
 
   ClusteredAggrState clustered_state;
+  GroupRuns runs;
+
+  std::string dictionary_id;
+  irs::ScratchVector<uintptr_t> dictionary_groups;
+  std::vector<uintptr_t> dictionary_addresses;
 
  private:
-  uintptr_t* FindGroups(DataChunk& groups, idx_t count);
   void AddDistinctGroups(DataChunk& groups);
-  //! Try adding a chunk using the clustered aggregation path. Returns false if
-  //! not applicable.
-  bool AddChunkClustered(uintptr_t* address_data, DataChunk& payload);
-  [[noreturn]] void ThrowOutOfRange(std::span<const uintptr_t> groups) const;
+  bool AddRuns(RowOperationsState& row_state, DataChunk& groups,
+               DataChunk& payload);
+  bool FindStates(DataChunk& groups, ClusteredAggr& clustered);
+  bool FindDictionaryStates(const Vector& group);
+  void FindGroupIds(DataChunk& groups, idx_t count,
+                    const sel_t* rows = nullptr);
+  void FindGroupStates(idx_t count);
   data_ptr_t SetGroup(idx_t group, idx_t& new_count) {
     if (!group_is_set[group]) {
       group_is_set[group] = true;
@@ -112,6 +120,8 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
     return data + group * tuple_size;
   }
   void InitializeNewStates(idx_t new_count);
+  template<typename Visit>
+  idx_t VisitGroups(idx_t from, idx_t end, Visit visit) const;
   bool HoldsStatesApart() const {
     return layout_ptr->HasDestructor() ||
            aggregate_allocator->SizeInBytes() != 0;

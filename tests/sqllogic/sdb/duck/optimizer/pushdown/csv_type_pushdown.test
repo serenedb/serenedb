@@ -51,6 +51,20 @@ SELECT column00::UTINYINT FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/
 3
 3
 
+query
+EXPLAIN SELECT column00::UTINYINT FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|', all_varchar = true)
+WHERE column00 LIKE '3%';
+----
+physical_plan	<REGEX>:.*PROJECTION.*CAST\(column00 AS UTINYINT\).*READ_CSV.*Column Filter.*
+
+query
+SELECT column00::UTINYINT FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|', all_varchar = true)
+WHERE column00 LIKE '3%' ORDER BY 1;
+----
+3
+3
+3
+
 # Column is used casted and uncasted
 query
 EXPLAIN SELECT column00, column00::UTINYINT FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');

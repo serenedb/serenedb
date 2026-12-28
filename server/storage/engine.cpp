@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "iresearch/index/merge/admission.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/settings.hpp"
@@ -60,6 +61,7 @@ SearchEngine::SearchEngine(irs::AsyncRuntime& runtime)
     },
     _merge_account{_build_workers.scheduler.CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
+  _merge_account->yields_disk = true;
   if (gInstance == nullptr) {
     gInstance = this;
   }
@@ -161,6 +163,7 @@ bool SearchEngine::IsStopping() const noexcept { return _runtime.IsStopping(); }
 void SearchEngine::Stop() {
   _loops.Done();
   _loops.Wait();
+  irs::MergeAdmission::WakeParked();
   {
     absl::MutexLock lock{&_merging_mutex};
     _merging_closed = true;

@@ -192,7 +192,9 @@ TaskScheduler& TaskScheduler::GetScheduler(ClientContext& context) {
 
 std::shared_ptr<SchedulerAccount> TaskScheduler::CreateAccount(
   SchedulerClass scheduler_class) {
-  return std::make_shared<SchedulerAccount>(queue, scheduler_class);
+  auto account = std::make_shared<SchedulerAccount>(queue, scheduler_class);
+  account->yields_disk = scheduler_class == SchedulerClass::BACKGROUND;
+  return account;
 }
 
 std::unique_ptr<ProducerToken> TaskScheduler::CreateProducer() {
@@ -880,6 +882,22 @@ std::shared_ptr<SchedulerAccount> TaskScheduler::CurrentAccount() {
   }
   auto worker = current_worker;
   return worker && worker->in_task ? worker->account : nullptr;
+}
+
+bool TaskScheduler::YieldsDisk() noexcept {
+  const auto* worker = current_worker;
+  return worker && worker->in_task && worker->account &&
+         worker->account->yields_disk;
+}
+
+bool TaskScheduler::OthersWait() noexcept {
+  const auto* worker = current_worker;
+  if (!worker || !worker->account) {
+    return false;
+  }
+  const auto mine =
+    worker->account->queued_tasks.load(std::memory_order_relaxed);
+  return std::cmp_greater(worker->scheduler.queue.GetTasksInQueue(), mine);
 }
 
 bool TaskScheduler::ShouldYield() {

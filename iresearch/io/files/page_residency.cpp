@@ -26,6 +26,8 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/io/files/disk_turns.hpp"
+
 #ifndef _WIN32
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -124,6 +126,7 @@ bool PageResidency::PollNow() noexcept {
   } else if (usage.ru_majflt != state.faults) {
     state.faults = usage.ru_majflt;
     Invalidate();
+    DiskTurns::Faulted();
   }
 #else
   Invalidate();

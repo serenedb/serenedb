@@ -51,6 +51,7 @@ class SchedulerAccount : public std::enable_shared_from_this<SchedulerAccount> {
   ~SchedulerAccount();
 
   InterruptListeners interrupts;
+  bool yields_disk = false;
 
  private:
   friend class TaskSchedulerQueue;

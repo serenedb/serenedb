@@ -38,6 +38,7 @@
 #include "iresearch/index/compaction_policy.hpp"
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/admission.hpp"
 #include "iresearch/index/merge/order.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/buffer/block_manager.hpp"
@@ -72,6 +73,12 @@ uint64_t MillisSince(std::chrono::steady_clock::time_point begin) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
            std::chrono::steady_clock::now() - begin)
     .count();
+}
+
+auto CountWaiter(std::atomic<uint32_t>& waiters) {
+  waiters.fetch_add(1, std::memory_order_relaxed);
+  return absl::Cleanup{
+    [&] { waiters.fetch_sub(1, std::memory_order_relaxed); }};
 }
 
 std::string NextMemoryRoot() {
@@ -1005,7 +1012,8 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
 }
 
 void Store::Merge::Submit(std::shared_ptr<Merge> merge,
-                          const MergeWorkers& workers, MergeDone done) {
+                          const MergeWorkers& workers, MergeDone done,
+                          bool yields_to_queries) {
   SDB_ASSERT(done);
   auto& self = *merge;
   self._done = std::move(done);
@@ -1013,11 +1021,17 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
     End(std::move(merge));
     return;
   }
+  irs::MergeProgress makes_way;
+  if (yields_to_queries) {
+    self._watch.emplace();
+    makes_way = [&self] { return self.MakesWay(); };
+  }
   try {
     self._lease.emplace(GetSearchEngine().Merges(), workers);
     self._running = irs::StartMerge(
       **self._lease, *self._merger, self._id,
-      [&self] { return self.Progress(); }, &self._workers);
+      [&self] { return self.Progress(); }, &self._workers, /*presorted=*/true,
+      std::move(makes_way));
   } catch (const std::exception& e) {
     self._error = absl::InternalError(
       absl::StrCat("compaction of table ", self._store->_id,
@@ -1040,7 +1054,21 @@ void Store::Merge::End(std::shared_ptr<Merge> merge) {
 }
 
 bool Store::Merge::Progress() {
-  return !GetSearchEngine().IsStopping() && _progress();
+  return !GetSearchEngine().IsStopping() && !_store->IsDropped() && _progress();
+}
+
+bool Store::Merge::MakesWay() {
+  const bool undisturbed =
+    duckdb::DiskTurns::Quiet() && !duckdb::TaskScheduler::OthersWait();
+  if (undisturbed || !Progress() ||
+      _store->_merges_awaited.load(std::memory_order_relaxed) != 0) {
+    return false;
+  }
+  const auto state = _store->State();
+  const size_t segments = absl::c_count_if(
+    state->entries, [](const auto& entry) { return !entry->piece; });
+  return segments <
+         _cold->entries.size() + std::max<size_t>(_entries.size() - 1, 1);
 }
 
 MergeOutcome Store::Merge::Commit() {
@@ -1176,6 +1204,7 @@ Store::GroupCompaction Store::CompactGroup(std::span<const uint64_t> ids,
 }
 
 void Store::AwaitMerges(duckdb::ClientContext& context) {
+  const auto awaited = CountWaiter(_merges_awaited);
   absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
   context.Await([this] { return _merges.load() == 0; });
 }
@@ -1208,6 +1237,7 @@ std::optional<StaleSegments> Store::ClaimStale(duckdb::ClientContext& context,
       };
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_search_backfill_floor_retry");
+    const auto awaited = CountWaiter(_merges_awaited);
     absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
     context.Await([&] { return !_claims.AnyClaimed(segments, stale); });
   }

@@ -39,6 +39,14 @@ bool GroupedAggregateData::KeepsValues() const {
                         });
 }
 
+bool GroupedAggregateData::DependsOnOrder() const {
+  return absl::c_any_of(bindings,
+                        [](const BoundAggregateExpression* aggregate) {
+                          return aggregate->Function().GetOrderDependent() ==
+                                 AggregateOrderDependent::ORDER_DEPENDENT;
+                        });
+}
+
 bool GroupedAggregateData::CanLimitGroups(
   std::span<const std::unique_ptr<Expression>> groups,
   std::span<const std::unique_ptr<Expression>> aggregates,

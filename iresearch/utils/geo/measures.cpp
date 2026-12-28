@@ -224,15 +224,20 @@ class AuthalicSphere {
 template<typename Globe, typename Ground>
 class OnGlobe {
  public:
-  OnGlobe(const Globe& globe, const Ground& ground, double surface) noexcept
-    : _globe{globe}, _ground{ground}, _surface{surface} {}
+  OnGlobe(const Globe& globe, const Ground& ground, double surface,
+          bool with_heights = true) noexcept
+    : _globe{globe},
+      _ground{ground},
+      _surface{surface},
+      _with_heights{with_heights} {}
 
   double LengthOf(const Vertices& line) const noexcept {
     double length = 0;
+    const bool has_heights = _with_heights && line.Has(2);
     ForEachEdge(_globe, line, [&](idx_t at, const auto& from, const auto& to) {
       const auto distance = _globe.Distance(from, to);
       const auto height =
-        line.Has(2) ? line.At(2, at) - line.At(2, at - 1) : 0.0;
+        has_heights ? line.At(2, at) - line.At(2, at - 1) : 0.0;
       length += height == 0 ? distance : std::hypot(distance, height);
     });
     return length;
@@ -268,6 +273,7 @@ class OnGlobe {
   const Globe& _globe;
   const Ground& _ground;
   double _surface;
+  bool _with_heights;
 };
 
 template<typename Of>
@@ -351,9 +357,10 @@ void MeasureOnGlobe(Measure measure, const Spheroid& spheroid,
     });
 }
 
-double LengthOnSpheroid(const GeometryRow& row, const Spheroid& spheroid) {
+double LengthOnSpheroid(const GeometryRow& row, const Spheroid& spheroid,
+                        bool with_heights) {
   const SpheroidSurface ground{spheroid};
-  const OnGlobe on_spheroid{spheroid, ground, spheroid.Surface()};
+  const OnGlobe on_spheroid{spheroid, ground, spheroid.Surface(), with_heights};
   return MeasureRow(Measure::Length, on_spheroid, row) +
          MeasureRow(Measure::Perimeter, on_spheroid, row);
 }

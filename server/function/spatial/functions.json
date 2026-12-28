@@ -836,6 +836,14 @@
     "type": "scalar_function"
   },
   {
+    "name": "st_length2dspheroid",
+    "parameters": "geog,spheroid",
+    "description": "Returns the length of lines, and of the rings of polygons, in meters on the given spheroid, without heights",
+    "example": "ST_Length2DSpheroid('LINESTRING(0 0, 1 1)', 'SPHEROID[\"GRS_1980\",6378137,298.257222101]')",
+    "categories": ["geography"],
+    "type": "scalar_function"
+  },
+  {
     "name": "st_distance",
     "parameters": "geom1,geom2,use_spheroid",
     "description": "Returns the shortest distance between two geometries, in the units of their coordinates, or between two geographies, in meters on the spheroid or, with `use_spheroid` false, on a sphere. It is 0 when they intersect and NULL when one is empty",
@@ -2126,5 +2134,206 @@
     "example": "ST_GeneratePoints('POLYGON((0 0, 9 0, 9 9, 5 1, 0 9, 0 0))'::GEOMETRY, 5, 42)",
     "categories": ["geometry"],
     "type": "scalar_function_set"
+  },
+  {
+    "name": "st_chaikinsmoothing",
+    "parameters": "geom,niterations,preserve_end_points",
+    "description": "Rounds the corners of lines and polygons by cutting each one off, once per iteration. Lines always keep their ends, and polygons keep their first vertex when preserve_end_points is true",
+    "example": "ST_ChaikinSmoothing('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_simplifyvw",
+    "parameters": "geom,tolerance",
+    "description": "Removes the vertices that form the smallest triangles with their neighbors, as long as the area of a triangle is below the tolerance",
+    "example": "ST_SimplifyVW('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY, 30)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_seteffectivearea",
+    "parameters": "geom,threshold,set_area",
+    "description": "Writes into M the area at which ST_SimplifyVW removes each vertex, and removes vertices below the threshold",
+    "example": "ST_SetEffectiveArea('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_quantizecoordinates",
+    "parameters": "geom,prec_x,prec_y,prec_z,prec_m",
+    "description": "Clears the bits of the coordinates that are not needed for the given number of digits after the decimal point, so that they compress better",
+    "example": "ST_QuantizeCoordinates('POINT(100.123456 0)'::GEOMETRY, 4)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_filterbym",
+    "parameters": "geom,min,max,returnm",
+    "description": "Keeps the vertices whose M lies between min and max, and drops M unless returnm is true",
+    "example": "ST_FilterByM('LINESTRING M (0 0 1, 4 4 2, 9 0 3)'::GEOMETRY, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_removesmallparts",
+    "parameters": "geom,minsizex,minsizey",
+    "description": "Removes the lines, polygons and holes that are narrower than minsizex or lower than minsizey",
+    "example": "ST_RemoveSmallParts('MULTILINESTRING((0 0, 1 1), (0 0, 5 5))'::GEOMETRY, 2, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_removeirrelevantpointsforview",
+    "parameters": "geom,bounds,cartesian_hint",
+    "description": "Removes vertices of lines and polygons that make no difference inside the bounds, more of them when cartesian_hint is true",
+    "example": "ST_RemoveIrrelevantPointsForView('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY, ST_MakeEnvelope(5, 0, 9, 9))",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_square",
+    "parameters": "size,cell_i,cell_j,origin",
+    "description": "Returns one square of a grid",
+    "example": "ST_Square(1, 0, 0)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_hexagon",
+    "parameters": "size,cell_i,cell_j,origin",
+    "description": "Returns one hexagon of a grid, with sides of the given size",
+    "example": "ST_Hexagon(1, 0, 0)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_square_grid",
+    "parameters": "size,bounds",
+    "description": "Returns the squares of a grid that cover the bounds as a list; `ST_SquareGrid` returns them as rows",
+    "example": "sdb_square_grid(4, 'POLYGON((0 0, 9 0, 9 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_hexagon_grid",
+    "parameters": "size,bounds",
+    "description": "Returns the hexagons of a grid that cover the bounds as a list; `ST_HexagonGrid` returns them as rows",
+    "example": "sdb_hexagon_grid(4, 'POLYGON((0 0, 9 0, 9 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_closestpointofapproach",
+    "parameters": "track1,track2",
+    "description": "Returns the time at which two objects that move along lines with the time as M are closest to each other",
+    "example": "ST_ClosestPointOfApproach('LINESTRING M (0 0 0, 9 9 9)'::GEOMETRY, 'LINESTRING M (0 9 0, 9 0 9)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_distancecpa",
+    "parameters": "track1,track2",
+    "description": "Returns the shortest distance between two objects that move along lines with the time as M",
+    "example": "ST_DistanceCPA('LINESTRING M (0 0 0, 9 9 9)'::GEOMETRY, 'LINESTRING M (0 9 0, 9 0 9)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "|=|",
+    "struct": "GeoTrackDistanceFun",
+    "parameters": "track1,track2",
+    "description": "Returns the shortest distance between two objects that move along lines with the time as M",
+    "example": "'LINESTRING M (0 0 0, 9 9 9)'::GEOMETRY |=| 'LINESTRING M (0 9 0, 9 0 9)'::GEOMETRY",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_cpawithin",
+    "parameters": "track1,track2,maxdist",
+    "description": "Returns true if two objects that move along lines with the time as M ever come within maxdist of each other",
+    "example": "ST_CPAWithin('LINESTRING M (0 0 0, 9 9 9)'::GEOMETRY, 'LINESTRING M (0 9 0, 9 0 9)'::GEOMETRY, 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isvalidtrajectory",
+    "parameters": "line",
+    "description": "Returns true if a line has M and it increases from each vertex to the next",
+    "example": "ST_IsValidTrajectory('LINESTRING M (0 0 1, 4 4 2, 9 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_wrapx",
+    "parameters": "geom,wrap,move",
+    "description": "Splits a geometry at the x coordinate wrap and moves what lies left of it by move, or what lies right of it when move is negative",
+    "example": "ST_WrapX('LINESTRING(-9 0, 9 0)'::GEOMETRY, 0, 360)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_linecrossingdirection",
+    "parameters": "line1,line2",
+    "description": "Returns how the second line crosses the first one: 0 for not at all, -1 and 1 for once to the left or right, -2 and 2 for several times ending on the left or right, -3 and 3 for several times ending on the side where it began, first to the left or right",
+    "example": "ST_LineCrossingDirection('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(5 -5, 5 5)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointinsidecircle",
+    "parameters": "point,center_x,center_y,radius",
+    "description": "Returns true if a point lies inside a circle",
+    "example": "ST_PointInsideCircle('POINT(1 2)'::GEOMETRY, 0.5, 2, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_combinebbox",
+    "parameters": "box,other",
+    "description": "Returns the smallest box around a box and a geometry or another box",
+    "example": "ST_CombineBBox('BOX(0 0, 1 1)'::BOX2D, 'POINT(5 5)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_summary",
+    "parameters": "geom",
+    "description": "Describes the parts of a geometry or geography. Z, M, G and S in the brackets stand for its axes, for GEOGRAPHY and for an SRID",
+    "example": "ST_Summary('POLYGON((0 0, 9 0, 9 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_memsize",
+    "parameters": "geom",
+    "description": "Returns the size of a geometry in bytes",
+    "example": "ST_MemSize('POLYGON((0 0, 9 0, 9 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_hasarc",
+    "parameters": "geom",
+    "description": "Returns false: no geometry has arcs",
+    "example": "ST_HasArc('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_curvetoline",
+    "parameters": "geom,tol,toltype,flags",
+    "description": "Returns the geometry, which has no arcs to turn into lines",
+    "example": "ST_CurveToLine('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_forcesfs",
+    "parameters": "geom,version",
+    "description": "Returns the geometry, whose type always belongs to the Simple Features standard",
+    "example": "ST_ForceSFS('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
   }
 ]

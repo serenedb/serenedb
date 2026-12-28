@@ -12,6 +12,8 @@
 
 #include "iresearch/utils/geo/simplify.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -109,6 +111,69 @@ void KeepFarVertices(const double* xs, const double* ys, uint32_t count,
       open.push_back({from, farthest.vertex});
     }
   }
+}
+
+std::span<const double> EffectiveAreas::Compute(const double* xs,
+                                                const double* ys,
+                                                const double* zs,
+                                                uint32_t count, uint32_t least,
+                                                double enough) {
+  _areas.assign(count, kKept);
+  _queue.clear();
+  _before.resize(count);
+  _after.resize(count);
+  double reached = 0;
+  const auto triangle = [&](uint32_t vertex) -> Triangle {
+    const auto before = _before[vertex];
+    const auto after = _after[vertex];
+    const auto x = xs[vertex] - xs[before];
+    const auto y = ys[vertex] - ys[before];
+    const auto to_x = xs[after] - xs[vertex];
+    const auto to_y = ys[after] - ys[vertex];
+    const auto flat = x * to_y - y * to_x;
+    if (!zs) {
+      return {std::max(std::abs(flat) / 2, reached), vertex, before, after};
+    }
+    const auto z = zs[vertex] - zs[before];
+    const auto to_z = zs[after] - zs[vertex];
+    const auto over_x = y * to_z - z * to_y;
+    const auto over_y = z * to_x - x * to_z;
+    const auto area =
+      std::sqrt(over_x * over_x + over_y * over_y + flat * flat) / 2;
+    return {std::max(area, reached), vertex, before, after};
+  };
+  for (uint32_t vertex = 1; vertex + 1 < count; ++vertex) {
+    _before[vertex] = vertex - 1;
+    _after[vertex] = vertex + 1;
+    _queue.push_back(triangle(vertex));
+  }
+  absl::c_make_heap(_queue);
+  const auto offer = [&](uint32_t vertex) {
+    if (vertex != 0 && vertex + 1 != count) {
+      _queue.push_back(triangle(vertex));
+      absl::c_push_heap(_queue);
+    }
+  };
+  for (auto left = count; left > least && !_queue.empty();) {
+    absl::c_pop_heap(_queue);
+    const auto [area, vertex, before, after] = _queue.back();
+    _queue.pop_back();
+    if (_areas[vertex] != kKept || _before[vertex] != before ||
+        _after[vertex] != after) {
+      continue;
+    }
+    reached = area;
+    if (reached >= enough) {
+      break;
+    }
+    _areas[vertex] = reached;
+    --left;
+    _after[before] = after;
+    _before[after] = before;
+    offer(before);
+    offer(after);
+  }
+  return _areas;
 }
 
 bool TopologySimplifier::MeetsInside(const Point& from, const Point& to,

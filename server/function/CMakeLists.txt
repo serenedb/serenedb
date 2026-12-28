@@ -93,16 +93,20 @@ target_sources(
         spatial/distances.cpp
         spatial/dumps.cpp
         spatial/editors.cpp
+        spatial/grids.cpp
         spatial/lines.cpp
         spatial/linework.cpp
         spatial/measures.cpp
         spatial/overlays.cpp
+        spatial/reducers.cpp
         spatial/relations.cpp
         spatial/shapes.cpp
         spatial/simplify.cpp
         spatial/space.cpp
+        spatial/summaries.cpp
         spatial/texts.cpp
         spatial/tiles.cpp
+        spatial/trajectories.cpp
         spatial/triangles.cpp
         spatial/types.cpp
         spatial/validity.cpp

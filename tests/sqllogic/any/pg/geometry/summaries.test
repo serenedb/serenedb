@@ -1,0 +1,104 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_Summary('POINT(0 0)'::geometry) AS point, ST_Summary('SRID=4326;LINESTRING Z (0 0 0, 1 1 1)'::geometry) AS line, ST_Summary('LINESTRING M (0 0 1, 1 1 1)'::geometry) AS with_m, ST_Summary('LINESTRING ZM (0 0 1 1, 1 1 1 1)'::geometry) AS with_both, ST_Summary('POINT(0 0)'::geography) AS geography, ST_Summary('POLYGON EMPTY'::geometry) AS empty_polygon, ST_Summary('LINESTRING EMPTY'::geometry) AS empty_line, ST_Summary('GEOMETRYCOLLECTION EMPTY'::geometry) AS empty_collection;
+----
+point	line	with_m	with_both	geography	empty_polygon	empty_line	empty_collection
+Point[]	LineString[ZS] with 2 points	LineString[M] with 2 points	LineString[ZM] with 2 points	Point[GS]	Polygon[] with 0 rings	LineString[] with 0 points	GeometryCollection[] with 0 elements
+
+
+query
+SELECT ST_Summary('SRID=4326;MULTIPOINT(0 0)'::geography) AS summary;
+----
+summary
+MultiPoint[GS] with 1 element:\n  Point[GS]
+
+
+# The B that PostGIS adds means that the shape stores its box.
+onlyif postgres
+query
+SELECT ST_Summary('SRID=4326;GEOMETRYCOLLECTION Z (MULTIPOLYGON Z (((0 0 0, 4 0 0, 4 4 0, 0 0 0), (3 1 0, 3.5 1 0, 3.5 2 0, 3 1 0)), ((10 0 0, 14 0 0, 14 4 0, 10 0 0))), MULTILINESTRING Z ((0 0 0, 1 1 1)), POINT Z (0 0 0))'::geometry) AS summary;
+----
+summary
+GeometryCollection[ZBS] with 3 elements:\n  MultiPolygon[ZS] with 2 elements:\n    Polygon[ZS] with 2 rings:\n   ring 0 has 4 points\n   ring 1 has 4 points\n    Polygon[ZS] with 1 ring:\n   ring 0 has 4 points\n  MultiLineString[ZS] with 1 element:\n    LineString[ZS] with 2 points\n  Point[ZS]
+
+
+skipif postgres
+query
+SELECT ST_Summary('SRID=4326;GEOMETRYCOLLECTION Z (MULTIPOLYGON Z (((0 0 0, 4 0 0, 4 4 0, 0 0 0), (3 1 0, 3.5 1 0, 3.5 2 0, 3 1 0)), ((10 0 0, 14 0 0, 14 4 0, 10 0 0))), MULTILINESTRING Z ((0 0 0, 1 1 1)), POINT Z (0 0 0))'::geometry) AS summary;
+----
+summary
+GeometryCollection[ZS] with 3 elements:\n  MultiPolygon[ZS] with 2 elements:\n    Polygon[ZS] with 2 rings:\n   ring 0 has 4 points\n   ring 1 has 4 points\n    Polygon[ZS] with 1 ring:\n   ring 0 has 4 points\n  MultiLineString[ZS] with 1 element:\n    LineString[ZS] with 2 points\n  Point[ZS]
+
+
+# The sizes are those of our own storage.
+onlyif postgres
+query
+SELECT ST_MemSize('POINT(0 0)'::geometry) AS point, ST_MemSize('LINESTRING(0 0, 1 1, 2 2)'::geometry) AS line, ST_MemSize('SRID=4326;POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry) AS polygon;
+----
+point	line	polygon
+32	80	104
+
+
+skipif postgres
+query
+SELECT ST_MemSize('POINT(0 0)'::geometry) AS point, ST_MemSize('LINESTRING(0 0, 1 1, 2 2)'::geometry) AS line, ST_MemSize('SRID=4326;POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry) AS polygon;
+----
+point	line	polygon
+21	57	77
+
+
+query
+SELECT ST_HasArc('LINESTRING(0 0, 1 1)'::geometry) AS arcs, ST_AsText(ST_CurveToLine('LINESTRING(0 0, 1 1)'::geometry)) AS lines, ST_AsText(ST_ForceSFS('POINT Z (1 2 3)'::geometry)) AS standard, ST_SRID(ST_CurveToLine('SRID=4326;POINT(0 0)'::geometry)) AS srid;
+----
+arcs	lines	standard	srid
+f	LINESTRING(0 0,1 1)	POINT Z (1 2 3)	4326
+
+
+query
+SELECT ST_AsEWKT(ST_BdPolyFromText('MULTILINESTRING((0 0, 4 0, 4 4, 0 0))', 4326)) AS polygon, ST_AsText(ST_BdMPolyFromText('MULTILINESTRING((0 0, 4 0, 4 4, 0 0), (10 0, 14 0, 14 4, 10 0))', 4326)) AS polygons;
+----
+polygon	polygons
+SRID=4326;POLYGON((0 0,4 4,4 0,0 0))	MULTIPOLYGON(((0 0,4 4,4 0,0 0)),((10 0,14 4,14 0,10 0)))
+
+
+onlyif postgres
+statement error
+SELECT ST_BdPolyFromText('MULTILINESTRING((0 0, 4 0, 4 4, 0 0), (10 0, 14 0, 14 4, 10 0))', 4326);
+----
+db error: ERROR: Input returns more then a single polygon, try using BdMPolyFromText instead
+
+
+
+skipif postgres
+statement error
+SELECT ST_BdPolyFromText('MULTILINESTRING((0 0, 4 0, 4 4, 0 0), (10 0, 14 0, 14 4, 10 0))', 4326);
+----
+db error: ERROR: ST_BdPolyFromText found more than one polygon, which ST_BdMPolyFromText returns
+
+
+
+onlyif postgres
+statement error
+SELECT ST_BdPolyFromText('LINESTRING(0 0, 4 0, 4 4, 0 0)', 4326);
+----
+db error: ERROR: Input is not a MultiLinestring
+
+
+
+skipif postgres
+statement error
+SELECT ST_BdPolyFromText('LINESTRING(0 0, 4 0, 4 4, 0 0)', 4326);
+----
+db error: ERROR: ST_BdPolyFromText takes a MULTILINESTRING
+
+
+
+query
+SELECT ST_CombineBBox('BOX(0 0, 1 1)'::box2d, 'POINT(5 5)'::geometry)::text AS grown, ST_CombineBBox(NULL::box2d, 'POINT(5 5)'::geometry)::text AS first, ST_CombineBBox('BOX(0 0, 1 1)'::box2d, NULL::geometry)::text AS nothing_new, ST_CombineBBox(NULL::box2d, NULL::geometry)::text AS nothing, ST_CombineBBox('BOX(0 0, 1 1)'::box2d, 'POINT EMPTY'::geometry)::text AS empty_point, ST_CombineBBox('BOX3D(0 0 0, 1 1 1)'::box3d, 'POINT Z (5 5 5)'::geometry)::text AS in_space, ST_CombineBBox('BOX3D(0 0 0, 1 1 1)'::box3d, 'BOX3D(3 3 3, 4 4 4)'::box3d)::text AS two_boxes;
+----
+grown	first	nothing_new	nothing	empty_point	in_space	two_boxes
+BOX(0 0,5 5)	BOX(5 5,5 5)	BOX(0 0,1 1)	NULL	BOX(0 0,1 1)	BOX3D(0 0 0,5 5 5)	BOX3D(0 0 0,4 4 4)

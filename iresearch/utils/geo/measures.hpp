@@ -47,6 +47,7 @@ void MeasureOnGlobe(Measure measure, const Spheroid& spheroid,
                     std::span<const duckdb::Vector> args, duckdb::idx_t count,
                     duckdb::Vector& result);
 
-double LengthOnSpheroid(const GeometryRow& row, const Spheroid& spheroid);
+double LengthOnSpheroid(const GeometryRow& row, const Spheroid& spheroid,
+                        bool with_heights);
 
 }  // namespace irs::geo

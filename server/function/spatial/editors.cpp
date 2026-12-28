@@ -36,6 +36,7 @@
 #include "iresearch/utils/geo/spheroid.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
+#include "server/function/spatial/edit.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/types.hpp"
 
@@ -54,51 +55,6 @@ using irs::geo::Vertex;
 using irs::geo::Vertices;
 using enum GeometryType;
 
-constexpr bool IsPointLike(GeometryType type) noexcept {
-  return type == POINT || type == MULTIPOINT;
-}
-
-template<typename Edit>
-class EditSink {
- public:
-  EditSink(ShapeWriter& writer, Edit& edit) noexcept
-    : _writer{writer}, _edit{edit} {}
-
-  void Begin(GeometryShape shape, uint32_t parts) {
-    _shape = shape;
-    _ring = 0;
-    _writer.Begin({shape.type, _edit.AxesOf(shape.vertex)}, parts);
-  }
-
-  void Part(const Vertices& vertices) {
-    _writer.Part(_edit.Vertices(_shape, _ring++, vertices));
-  }
-
-  void End() noexcept {}
-
- private:
-  ShapeWriter& _writer;
-  Edit& _edit;
-  GeometryShape _shape;
-  uint32_t _ring = 0;
-};
-
-struct Editing {
-  static VertexType AxesOf(VertexType axes) noexcept { return axes; }
-};
-
-template<typename... Arguments, typename MakeEdit>
-void Edit(DataChunk& args, Vector& result, MakeEdit&& make_edit) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, Arguments...>(
-    ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, const Arguments&... arguments) {
-      auto edit = make_edit(writer, arguments...);
-      row.Read(EditSink{writer, edit});
-      return writer.Finish();
-    });
-}
-
 template<VertexType Axes>
 struct Forced {
   static VertexType AxesOf(VertexType) noexcept { return Axes; }
@@ -109,23 +65,24 @@ struct Forced {
 };
 
 void Force2d(DataChunk& args, ExpressionState&, Vector& result) {
-  Edit<>(args, result, [](ShapeWriter&) { return Forced<VertexType::XY>{}; });
+  EditShapes<>(args, result,
+               [](ShapeWriter&) { return Forced<VertexType::XY>{}; });
 }
 
 template<VertexType Axes>
 void Force3d(DataChunk& args, ExpressionState&, Vector& result) {
-  Edit<double>(args, result, [](ShapeWriter& writer, double value) {
+  EditShapes<double>(args, result, [](ShapeWriter& writer, double value) {
     writer.SetMissing(value, value);
     return Forced<Axes>{};
   });
 }
 
 void Force4d(DataChunk& args, ExpressionState&, Vector& result) {
-  Edit<double, double>(args, result,
-                       [](ShapeWriter& writer, double z, double m) {
-                         writer.SetMissing(z, m);
-                         return Forced<VertexType::XYZM>{};
-                       });
+  EditShapes<double, double>(args, result,
+                             [](ShapeWriter& writer, double z, double m) {
+                               writer.SetMissing(z, m);
+                               return Forced<VertexType::XYZM>{};
+                             });
 }
 
 struct Permuted : Editing {
@@ -144,8 +101,8 @@ struct Permuted : Editing {
 };
 
 void FlipCoordinates(DataChunk& args, ExpressionState&, Vector& result) {
-  Edit<>(args, result,
-         [](ShapeWriter&) { return Permuted{.order = {1, 0, 2, 3}}; });
+  EditShapes<>(args, result,
+               [](ShapeWriter&) { return Permuted{.order = {1, 0, 2, 3}}; });
 }
 
 size_t AxisOf(char name) {
@@ -207,8 +164,8 @@ struct Reversed : Editing {
 
 void Reverse(DataChunk& args, ExpressionState&, Vector& result) {
   Columns columns;
-  Edit<>(args, result,
-         [&](ShapeWriter&) { return Reversed{.columns = columns}; });
+  EditShapes<>(args, result,
+               [&](ShapeWriter&) { return Reversed{.columns = columns}; });
 }
 
 double SignedArea(const Vertices& ring) noexcept {
@@ -238,7 +195,7 @@ struct Oriented : Editing {
 template<bool ShellsCounterClockwise>
 void OrientRings(DataChunk& args, ExpressionState&, Vector& result) {
   Columns columns;
-  Edit<>(args, result, [&](ShapeWriter&) {
+  EditShapes<>(args, result, [&](ShapeWriter&) {
     return Oriented{.columns = columns,
                     .shells_counter_clockwise = ShellsCounterClockwise};
   });
@@ -305,7 +262,7 @@ struct Moved : Editing {
 template<typename... Arguments, typename MakeMatrix>
 void Move(DataChunk& args, Vector& result, MakeMatrix&& make_matrix) {
   Columns columns;
-  Edit<Arguments...>(
+  EditShapes<Arguments...>(
     args, result, [&](ShapeWriter&, const Arguments&... arguments) {
       return Moved{.matrix = make_matrix(arguments...), .columns = columns};
     });
@@ -427,8 +384,8 @@ struct Shifted : Editing {
 
 void ShiftLongitude(DataChunk& args, ExpressionState&, Vector& result) {
   Columns columns;
-  Edit<>(args, result,
-         [&](ShapeWriter&) { return Shifted{.columns = columns}; });
+  EditShapes<>(args, result,
+               [&](ShapeWriter&) { return Shifted{.columns = columns}; });
 }
 
 template<typename Thin>
@@ -743,7 +700,7 @@ struct Segmented : Editing {
 template<typename Segment>
 void Segmentize(DataChunk& args, ExpressionState&, Vector& result) {
   Columns columns;
-  Edit<double>(args, result, [&](ShapeWriter&, double longest) {
+  EditShapes<double>(args, result, [&](ShapeWriter&, double longest) {
     if (!(longest > 0)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

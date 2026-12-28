@@ -18,10 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <array>
+#include <optional>
+#include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/globe_covers.hpp"
+#include "iresearch/utils/geo/plane.hpp"
+#include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/point_column.hpp"
 #include "iresearch/utils/geo/relate.hpp"
 #include "iresearch/vector/string.hpp"
@@ -37,6 +43,8 @@ using irs::geo::GeometryRow;
 using irs::geo::Globe;
 using irs::geo::IntersectionMatrix;
 using irs::geo::Location;
+using irs::geo::PlaneShape;
+using irs::geo::Point;
 using irs::geo::PointColumn;
 using irs::geo::RelateShape;
 using irs::geo::Relation;
@@ -268,6 +276,71 @@ ScalarFunction OfRelation() {
   return function;
 }
 
+void AddCrossings(const PlaneShape& line, const Point& from, const Point& to,
+                  std::vector<int>& turns) {
+  const auto box = irs::geo::Box::Of(from, to);
+  for (uint32_t at = 0; at + 1 < line.VertexCount(); ++at) {
+    const auto start = line.At(at);
+    const auto end = line.At(at + 1);
+    if (!box.Meets(irs::geo::Box::Of(start, end))) {
+      continue;
+    }
+    const auto side_from = Side(start, end, from);
+    const auto side_to = Side(start, end, to);
+    const auto side_start = Side(from, to, start);
+    const auto side_end = Side(from, to, end);
+    if (side_to != 0 && side_from != side_to && side_end != 0 &&
+        side_start != side_end) {
+      turns.push_back(side_to);
+    }
+  }
+}
+
+void CrossingDirections(DataChunk& args, ExpressionState&, Vector& result) {
+  PlaneShape line;
+  PlaneShape other;
+  std::vector<int> turns;
+  Evaluate<int32_t, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& line_row, const GeometryRow& other_row) {
+      if (line_row.Shape().type != GeometryType::LINESTRING ||
+          other_row.Shape().type != GeometryType::LINESTRING) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("ST_LineCrossingDirection takes only lines"));
+      }
+      line.Read(line_row);
+      other.Read(other_row);
+      turns.clear();
+      for (uint32_t at = 0; at + 1 < other.VertexCount(); ++at) {
+        AddCrossings(line, other.At(at), other.At(at + 1), turns);
+      }
+      if (turns.empty()) {
+        return 0;
+      }
+      const auto total = absl::c_accumulate(turns, 0);
+      const auto turn = total == 0 ? turns.front() : total > 0 ? 1 : -1;
+      const int32_t kind = turns.size() == 1 ? 1 : total == 0 ? 3 : 2;
+      return -turn * kind;
+    });
+}
+
+void ArePointsInCircles(DataChunk& args, ExpressionState&, Vector& result) {
+  Evaluate<bool, GeometryRow, double, double, double>(
+    ArgumentsOf(args), args.size(), result,
+    [](const GeometryRow& row, double x, double y,
+       double radius) -> std::optional<bool> {
+      if (!row.IsPoint()) {
+        return std::nullopt;
+      }
+      const auto vertex = PointOf(row);
+      if (vertex.empty) {
+        return std::nullopt;
+      }
+      return SquaredGap(Point{vertex.at[0], vertex.at[1]}, Point{x, y}) <
+             radius * radius;
+    });
+}
+
 }  // namespace
 
 ScalarFunctionSet StIntersectsFun::GetFunctions() {
@@ -335,6 +408,22 @@ ScalarFunctionSet StRelateFun::GetFunctions() {
   set.AddFunction(OfGeometries(LogicalType::BOOLEAN, RelatePattern,
                                /*with_pattern=*/true));
   return set;
+}
+
+ScalarFunction StLinecrossingdirectionFun::GetFunction() {
+  return MakeGeoFunction(
+    std::array{GeoParameter{"line1", LogicalType::GEOMETRY()},
+               GeoParameter{"line2", LogicalType::GEOMETRY()}},
+    LogicalType::INTEGER, CrossingDirections, GeoTypes::PropagateCRS);
+}
+
+ScalarFunction StPointinsidecircleFun::GetFunction() {
+  return MakeGeoFunction(
+    std::array{GeoParameter{"point", LogicalType::GEOMETRY()},
+               GeoParameter{"center_x", LogicalType::DOUBLE},
+               GeoParameter{"center_y", LogicalType::DOUBLE},
+               GeoParameter{"radius", LogicalType::DOUBLE}},
+    LogicalType::BOOLEAN, ArePointsInCircles);
 }
 
 ScalarFunction StRelatematchFun::GetFunction() {

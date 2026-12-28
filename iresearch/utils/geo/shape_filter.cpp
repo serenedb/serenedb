@@ -34,6 +34,10 @@ void ShapeFilter::Write(ShapeWriter& writer,
     const duckdb::GeometryShape shape{own.shape.type,
                                       axes.value_or(own.shape.vertex)};
     if (own.parts == 0) {
+      if (own.runs != 0) {
+        run += own.runs;
+        first = _ends[run - 1];
+      }
       writer.Empty(shape);
       return;
     }

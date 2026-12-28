@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -42,6 +43,32 @@ struct Path {
 void KeepFarVertices(const double* xs, const double* ys, uint32_t count,
                      double tolerance, uint32_t least,
                      std::vector<uint8_t>& kept);
+
+class EffectiveAreas {
+ public:
+  static constexpr double kKept = std::numeric_limits<float>::max();
+
+  std::span<const double> Compute(const double* xs, const double* ys,
+                                  const double* zs, uint32_t count,
+                                  uint32_t least, double enough);
+
+ private:
+  struct Triangle {
+    bool operator<(const Triangle& other) const noexcept {
+      return area != other.area ? area > other.area : vertex > other.vertex;
+    }
+
+    double area;
+    uint32_t vertex;
+    uint32_t before;
+    uint32_t after;
+  };
+
+  std::vector<double> _areas;
+  std::vector<uint32_t> _before;
+  std::vector<uint32_t> _after;
+  std::vector<Triangle> _queue;
+};
 
 class TopologySimplifier {
  public:

@@ -470,6 +470,56 @@ ScalarFunction PruningOperator(scalar_function_t execute) {
   return function;
 }
 
+template<typename Row, typename Other, typename BoxOfOther>
+void CombineBoxes(DataChunk& args, Vector& result, BoxOfOther&& box_of) {
+  const irs::geo::Argument<Row> boxes{args.data[0]};
+  const irs::geo::Argument<Other> others{args.data[1]};
+  const bool constant = irs::geo::AreConstant(ArgumentsOf(args));
+  result.SetVectorType(constant ? VectorType::CONSTANT_VECTOR
+                                : VectorType::FLAT_VECTOR);
+  irs::geo::ResultColumn<Row> out{result};
+  for (idx_t row = 0; row != (constant ? 1 : args.size()); ++row) {
+    auto box = boxes.IsValid(row) ? std::optional{boxes[row]} : std::nullopt;
+    const std::optional<Row> other =
+      others.IsValid(row) ? box_of(others[row]) : std::nullopt;
+    if (box && other) {
+      for (size_t axis = 0; axis != box->low.size(); ++axis) {
+        box->low[axis] = std::min(box->low[axis], other->low[axis]);
+        box->high[axis] = std::max(box->high[axis], other->high[axis]);
+      }
+    } else if (other) {
+      box = other;
+    }
+    if (box) {
+      out.Set(row, *box);
+    } else {
+      out.SetNull(row);
+    }
+  }
+  FlatVector::SetSize(result, args.size());
+}
+
+template<size_t Axes>
+void AddShapeToBox(DataChunk& args, ExpressionState&, Vector& result) {
+  CombineBoxes<BoxRow<Axes>, GeometryRow>(
+    args, result,
+    [](const GeometryRow& row) { return BoxOf(RangesOf<Axes>(row)); });
+}
+
+void AddBoxToBox(DataChunk& args, ExpressionState&, Vector& result) {
+  CombineBoxes<Box3d, Box3d>(
+    args, result, [](const Box3d& box) { return std::optional{box}; });
+}
+
+ScalarFunction Combining(const LogicalType& box, const LogicalType& other,
+                         scalar_function_t execute) {
+  auto function = MakeGeoFunction(
+    std::array{GeoParameter{"box", box}, GeoParameter{"other", other}}, box,
+    execute);
+  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  return function;
+}
+
 }  // namespace
 
 ScalarFunction Box2dFun::GetFunction() {
@@ -519,6 +569,15 @@ ScalarFunctionSet StExpandFun::GetFunctions() {
   set.AddFunction(OfBox(2, irs::pg::BOX2D(), ExpandBox2d, {dx, dy}));
   set.AddFunction(OfBox(3, irs::pg::BOX3D(), ExpandBox<3>, {units}));
   set.AddFunction(OfBox(3, irs::pg::BOX3D(), ExpandBox3d, {dx, dy, dz}));
+  return set;
+}
+
+ScalarFunctionSet StCombinebboxFun::GetFunctions() {
+  const auto geometry = LogicalType::GEOMETRY();
+  ScalarFunctionSet set;
+  set.AddFunction(Combining(irs::pg::BOX2D(), geometry, AddShapeToBox<2>));
+  set.AddFunction(Combining(irs::pg::BOX3D(), geometry, AddShapeToBox<3>));
+  set.AddFunction(Combining(irs::pg::BOX3D(), irs::pg::BOX3D(), AddBoxToBox));
   return set;
 }
 

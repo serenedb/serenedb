@@ -110,6 +110,27 @@ constexpr BuiltinMacro kMacros[] = {
    .parameters = {{"geom"}},
    .expression = "unnest(sdb_dump_rings(geom))",
    .returns_record = true},
+  {"st_bdpolyfromtext",
+   {{"wkt"}, {"srid"}},
+   "CASE WHEN geometrytype(st_geomfromtext(wkt)) <> 'MULTILINESTRING' "
+   "THEN error('ST_BdPolyFromText takes a MULTILINESTRING') "
+   "WHEN geometrytype(st_buildarea(st_geomfromtext(wkt))) = 'MULTIPOLYGON' "
+   "THEN error('ST_BdPolyFromText found more than one polygon, "
+   "which ST_BdMPolyFromText returns') "
+   "ELSE st_buildarea(st_geomfromtext(wkt, srid)) END"},
+  {"st_bdmpolyfromtext",
+   {{"wkt"}, {"srid"}},
+   "CASE WHEN geometrytype(st_geomfromtext(wkt)) <> 'MULTILINESTRING' "
+   "THEN error('ST_BdMPolyFromText takes a MULTILINESTRING') "
+   "ELSE st_multi(st_buildarea(st_geomfromtext(wkt, srid))) END"},
+  {.name = "st_squaregrid",
+   .parameters = {{"size"}, {"bounds"}},
+   .expression = "unnest(sdb_square_grid(size, bounds))",
+   .returns_record = true},
+  {.name = "st_hexagongrid",
+   .parameters = {{"size"}, {"bounds"}},
+   .expression = "unnest(sdb_hexagon_grid(size, bounds))",
+   .returns_record = true},
   {.name = "st_subdivide",
    .parameters = {{"geom"},
                   {.name = "maxvertices", .default_value = "256"},

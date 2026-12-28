@@ -358,16 +358,24 @@ void DistanceSpheroid(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
+template<bool WithHeights>
 void LengthSpheroid(DataChunk& args, ExpressionState&, Vector& result) {
   Evaluate<double, GeometryRow, string_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, const string_t& text) {
       const auto spheroid = ParseSpheroid(text.AsView());
-      return irs::geo::LengthOnSpheroid(row, spheroid);
+      return irs::geo::LengthOnSpheroid(row, spheroid, WithHeights);
     });
 }
 
 using MoreParameters = std::vector<GeoParameter>;
+
+template<bool WithHeights>
+ScalarFunction OfSpheroidLength() {
+  return MakeGeoFunction(MoreParameters{{"geog", LogicalType::GEOGRAPHY()},
+                                        {"spheroid", LogicalType::VARCHAR}},
+                         LogicalType::DOUBLE, LengthSpheroid<WithHeights>);
+}
 
 ScalarFunction OfPlane(LogicalType result, scalar_function_t execute,
                        const MoreParameters& more = {}) {
@@ -462,9 +470,11 @@ ScalarFunctionSet StDistancespheroidFun::GetFunctions() {
 }
 
 ScalarFunction StLengthspheroidFun::GetFunction() {
-  return MakeGeoFunction(MoreParameters{{"geog", LogicalType::GEOGRAPHY()},
-                                        {"spheroid", LogicalType::VARCHAR}},
-                         LogicalType::DOUBLE, LengthSpheroid);
+  return OfSpheroidLength<true>();
+}
+
+ScalarFunction StLength2DspheroidFun::GetFunction() {
+  return OfSpheroidLength<false>();
 }
 
 }  // namespace duckdb

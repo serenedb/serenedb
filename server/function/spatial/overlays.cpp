@@ -21,8 +21,10 @@
 #include <array>
 #include <optional>
 
+#include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/overlay.hpp"
+#include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -96,6 +98,118 @@ void UniteShapes(DataChunk& args, ExpressionState&, Vector& result) {
         return writer.Finish();
       }
       return overlay.Unite(shapes, grid_size, writer);
+    });
+}
+
+template<typename Sink>
+class ShiftedSink {
+ public:
+  ShiftedSink(Sink& sink, double by) noexcept : _sink{sink}, _by{by} {}
+
+  void Begin(GeometryShape shape, uint32_t parts) { _sink.Begin(shape, parts); }
+  void End() { _sink.End(); }
+
+  void Part(const irs::geo::Vertices& vertices) {
+    _columns.Clear();
+    _columns.Add(vertices);
+    auto* xs = _columns.Axis(0);
+    for (idx_t at = 0; at != vertices.size(); ++at) {
+      xs[at] += _by;
+    }
+    _sink.Part(_columns.View());
+  }
+
+ private:
+  Sink& _sink;
+  double _by;
+  irs::geo::Columns _columns;
+};
+
+class Wrapper {
+ public:
+  explicit Wrapper(Vector& result)
+    : _writer{StringVector::GetStringHeap(result)} {}
+
+  string_t Wrap(const GeometryRow& row, double at, double by) {
+    _shapes.Clear();
+    row.Read(_shapes);
+    auto box = irs::geo::Box::Nothing();
+    for (const auto& layer : _shapes.All()) {
+      layer.CheckFinite(kName);
+      box.Add(layer.Bounds());
+    }
+    const bool moves_left = by > 0;
+    const auto nearest = moves_left ? box.low.x : box.high.x;
+    const auto farthest = moves_left ? box.high.x : box.low.x;
+    const auto is_moved = [&](double x) {
+      return moves_left ? x < at : x > at;
+    };
+    if (by == 0 || _shapes.IsEmpty() || !is_moved(nearest)) {
+      row.Read(_writer);
+      return _writer.Finish();
+    }
+    if (is_moved(farthest)) {
+      row.Read(ShiftedSink{_writer, by});
+      return _writer.Finish();
+    }
+    const auto margin =
+      1 + std::max(box.high.x - box.low.x, box.high.y - box.low.y);
+    MoveParts({{moves_left ? at : box.low.x - margin, box.low.y - margin},
+               {moves_left ? box.high.x + margin : at, box.high.y + margin}},
+              by);
+    return _overlay.Unite(_wrapped, -1, _writer);
+  }
+
+ private:
+  static constexpr const char* kName = "ST_WrapX";
+
+  void MoveParts(const irs::geo::Box& stays, double by) {
+    const std::array ring{
+      stays.low, irs::geo::Point{stays.low.x, stays.high.y}, stays.high,
+      irs::geo::Point{stays.high.x, stays.low.y}, stays.low};
+    _side.Clear();
+    _side.Begin({GeometryType::POLYGON, VertexType::XY}, 1);
+    _side.Part(irs::geo::VerticesOf(ring));
+    _side.End();
+    _wrapped.Clear();
+    for (const auto& layer : _shapes.All()) {
+      if (layer.IsEmpty()) {
+        continue;
+      }
+      _overlay.ComputePair(OverlayKind::Intersection, layer, _side, -1, _part);
+      Add(layer, _wrapped);
+      _overlay.ComputePair(OverlayKind::Difference, layer, _side, -1, _part);
+      ShiftedSink shifted{_wrapped, by};
+      Add(layer, shifted);
+    }
+  }
+
+  template<typename Sink>
+  void Add(const irs::geo::PlaneShape& layer, Sink& sink) {
+    using irs::geo::Grouping;
+    if (layer.HasAreas() && !_part.RingCounts().empty()) {
+      _part.WritePolygons(sink, Grouping::Always);
+    } else if (layer.HasLines() && !_part.Lines().Lines().empty()) {
+      _part.WriteLines(sink, Grouping::Always);
+    } else if (layer.HasPoints() && _part.Points().VertexCount() != 0) {
+      _part.WritePoints(sink, Grouping::Always);
+    }
+  }
+
+  ShapeWriter _writer;
+  Overlay _overlay{kName};
+  ShapeLayers _shapes;
+  ShapeLayers _wrapped;
+  irs::geo::PlaneShape _side;
+  irs::geo::PlaneResult _part;
+};
+
+void WrapShapes(DataChunk& args, ExpressionState&, Vector& result) {
+  Wrapper wrapper{result};
+  Evaluate<string_t, GeometryRow, double, double>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, double at, double by) {
+      return wrapper.Wrap(row, at, by);
     });
 }
 
@@ -225,6 +339,14 @@ ScalarFunction StUnaryunionFun::GetFunction() {
   return MakeGeoFunction(
     std::array{GeoParameter{"geom", LogicalType::GEOMETRY()}, GridSize()},
     LogicalType::GEOMETRY(), UniteShapes, GeoTypes::PropagateCRS);
+}
+
+ScalarFunction StWrapxFun::GetFunction() {
+  return MakeGeoFunction(
+    std::array{GeoParameter{"geom", LogicalType::GEOMETRY()},
+               GeoParameter{"wrap", LogicalType::DOUBLE},
+               GeoParameter{"move", LogicalType::DOUBLE}},
+    LogicalType::GEOMETRY(), WrapShapes, GeoTypes::PropagateCRS);
 }
 
 ScalarFunction StDifferenceFun::GetFunction() {

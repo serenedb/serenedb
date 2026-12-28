@@ -24,20 +24,20 @@
 
 #include <thread>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/heap.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/thread.hpp"
-#include "iresearch/common/time_point.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/storage/block_allocator.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/heap.hpp"
+#include "iresearch/utils/system/thread.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "lightweightsemaphore.h"
 
 #if defined(_WIN32)
@@ -201,8 +201,8 @@ std::unique_ptr<ProducerToken> TaskScheduler::CreateProducer() {
 
 std::unique_ptr<ProducerToken> TaskScheduler::CreateProducer(
   std::shared_ptr<SchedulerAccount> account) {
-  return std::make_unique<ProducerToken>(
-    *this, account ? std::move(account) : background_account);
+  return std::make_unique<ProducerToken>(account ? std::move(account)
+                                                 : background_account);
 }
 
 void TaskScheduler::ScheduleTask(ProducerToken& token,
@@ -976,10 +976,6 @@ void TaskScheduler::ExecuteSpare(std::atomic<bool>* marker) {
 
 idx_t TaskScheduler::NumberOfThreads() { return pool->NumberOfThreads(); }
 
-bool TaskScheduler::HasWorkers() const {
-  return target.load(std::memory_order_relaxed) != 0;
-}
-
 idx_t TaskScheduler::QueryThreads(ClientContext& context) {
   const auto pool = GetScheduler(context).NumberOfThreads();
   const auto& cap = context.config.threads;
@@ -999,10 +995,6 @@ idx_t TaskScheduler::QueryAsyncThreads(ClientContext& context) {
 TaskSchedulerType TaskScheduler::QueryAsyncPool(ClientContext& context) {
   return QueryAsyncThreads(context) == 0 ? TaskSchedulerType::REGULAR
                                          : TaskSchedulerType::ASYNC;
-}
-
-idx_t TaskScheduler::GetTaskCountForProducer(ProducerToken& token) const {
-  return queue.GetTaskCountForProducer(token);
 }
 
 void TaskScheduler::SetThreads(idx_t total, idx_t external) {

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -23,15 +25,15 @@ class BufferManager;
 class BaseAggregateHashTable {
  public:
   BaseAggregateHashTable(ClientContext& context, Allocator& allocator,
-                         const std::vector<AggregateObject>& aggregates,
+                         std::span<const AggregateObject> aggregates,
                          std::vector<LogicalType> payload_types);
   virtual ~BaseAggregateHashTable() = default;
 
  protected:
   static bool AllAggregatesClustered(
-    const std::vector<AggregateObject>& aggregates);
+    std::span<const AggregateObject> aggregates);
   static idx_t CountAggregatesClustered(
-    const std::vector<AggregateObject>& aggregates);
+    std::span<const AggregateObject> aggregates);
 
   Allocator& allocator;
   BufferManager& buffer_manager;

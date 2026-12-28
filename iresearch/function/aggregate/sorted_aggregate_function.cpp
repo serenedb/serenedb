@@ -760,7 +760,7 @@ ResolvedFunction<AggregateFunction> FunctionBinder::BindSortedAggregateState(
 
 void FunctionBinder::BindSortedAggregate(
   ClientContext& context, BoundAggregateExpression& expr,
-  const std::vector<std::unique_ptr<Expression>>& groups,
+  std::span<const std::unique_ptr<Expression>> groups,
   optional_ptr<std::vector<GroupingSet>> grouping_sets) {
   if (!expr.GetOrderBys() || expr.GetOrderBys()->orders.empty() ||
       expr.GetChildren().empty()) {

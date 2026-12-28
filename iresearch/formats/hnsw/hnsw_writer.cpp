@@ -329,7 +329,7 @@ inline constexpr uint64_t kHnswMinRowsPerEncoder = 32768;
 bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
                   uint32_t d, bool normalize, QuantizerWriter& qw,
                   byte_type* codes, uint32_t record_size,
-                  std::vector<uint8_t>& valid, const Workers& workers) {
+                  std::span<uint8_t> valid, const Workers& workers) {
   const auto want =
     BuildWorkers(workers, rows * qw.EncodeWidth() / kHnswMinRowsPerEncoder);
   std::vector<std::unique_ptr<QuantizerWriter>> spare;
@@ -548,9 +548,8 @@ struct HnswCodeDistFactory {
 
 HnswCodeDistFactory MakeCodeFactory(const bstring& codes, uint32_t record_size,
                                     const QuantizerStats& stats,
-                                    const std::vector<float>& centroid,
-                                    uint32_t d, const float* resident,
-                                    uint64_t rows,
+                                    std::span<const float> centroid, uint32_t d,
+                                    const float* resident, uint64_t rows,
                                     std::vector<float>& pair_terms) {
   HnswCodeDistFactory factory{
     .codes = codes.data(),
@@ -981,7 +980,7 @@ bool PanoramaEnough(std::span<const uint8_t> valid, uint32_t d) {
   return static_cast<size_t>(absl::c_count(valid, uint8_t{1})) >= floor;
 }
 
-std::vector<float> TrainPanoramaBasis(const std::vector<float>& vectors,
+std::vector<float> TrainPanoramaBasis(std::span<const float> vectors,
                                       std::span<const uint8_t> valid,
                                       uint32_t d) {
   const size_t rows = valid.size();
@@ -1003,7 +1002,7 @@ std::vector<float> TrainPanoramaBasis(const std::vector<float>& vectors,
   return TrainPcaRotation(sample.data(), sample.size() / d, d);
 }
 
-void RotateForPanorama(std::vector<float>& vectors, size_t rows, uint32_t d,
+void RotateForPanorama(std::span<float> vectors, size_t rows, uint32_t d,
                        std::span<const float> basis, const Workers& workers,
                        std::vector<float>& rotation) {
   SDB_ASSERT(basis.size() == size_t{d} * d);
@@ -1019,7 +1018,7 @@ void RotateForPanorama(std::vector<float>& vectors, size_t rows, uint32_t d,
               });
 }
 
-std::vector<float> RowNorms(const std::vector<float>& vectors, size_t rows,
+std::vector<float> RowNorms(std::span<const float> vectors, size_t rows,
                             uint32_t d) {
   std::vector<float> norms(rows);
   NormsL2Sqr(vectors.data(), rows, d, norms.data());
@@ -1055,7 +1054,7 @@ void ForEachValidRun(std::span<const uint8_t> valid, Fn&& fn) {
 
 HnswBases::Basis AcquireBasis(HnswBases& bases, field_id field,
                               const MergeDonor& donor,
-                              const std::vector<float>& vectors,
+                              std::span<const float> vectors,
                               std::span<const uint8_t> valid, uint32_t d,
                               bool enough, const Workers& workers) {
   auto basis = bases.Find(field);

@@ -323,7 +323,7 @@ static inline void InitializeHeapSizes(const data_ptr_t row_locations[],
 void TupleDataAllocator::InitializeChunkStateInternal(
   TupleDataPinState& pin_state, TupleDataChunkState& chunk_state,
   const bool init_heap,
-  std::vector<std::reference_wrapper<TupleDataChunkPart>>& parts) {
+  std::span<std::reference_wrapper<TupleDataChunkPart>> parts) {
   const auto row_locations =
     FlatVector::GetDataMutable<data_ptr_t>(chunk_state.row_locations);
   const auto heap_sizes =

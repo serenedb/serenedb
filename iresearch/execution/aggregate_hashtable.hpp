@@ -156,7 +156,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     ClientContext& context, Allocator& allocator,
     std::vector<LogicalType> group_types,
     std::vector<LogicalType> payload_types,
-    const std::vector<BoundAggregateExpression*>& aggregates,
+    std::span<BoundAggregateExpression* const> aggregates,
     idx_t initial_capacity = InitialCapacity(), idx_t radix_bits = 0,
     TupleDataValidityType group_validity =
       TupleDataValidityType::CAN_HAVE_NULL_VALUES);

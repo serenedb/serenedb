@@ -97,7 +97,7 @@ bool DocsCompletions(const char* line, duckdb::idx_t length,
 }
 
 MetadataResult ShowDocumentation(ShellState& state,
-                                 const std::vector<std::string>& args) {
+                                 std::span<const std::string> args) {
   if (!Backend().run) {
     state.Print(PrintOutput::STDERR,
                 "Documentation is not available in this build.\n");

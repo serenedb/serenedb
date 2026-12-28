@@ -355,7 +355,7 @@ data_ptr_t BlockAllocator::AllocateData(const idx_t size) const {
 
 void BlockAllocator::FreeData(const data_ptr_t pointer,
                               const idx_t size) const {
-  deallocated_since_flush.fetch_add(size, std::memory_order_relaxed);
+  AddDeallocated(size);
   if (!IsInPool(pointer)) {
     return FreeUnpooled(pointer);
   }
@@ -398,7 +398,7 @@ void BlockAllocator::ThreadFlush(bool allocator_background_threads,
 }
 
 void BlockAllocator::FlushAll(const optional_idx extra_memory) const {
-  deallocated_since_flush.store(0, std::memory_order_relaxed);
+  deallocated_since_flush.total.store(0, std::memory_order_relaxed);
   if (IsActive() && IsEnabled() && extra_memory.IsValid()) {
     FreeInternal(extra_memory.GetIndex());
   }
@@ -408,15 +408,15 @@ void BlockAllocator::FlushAll(const optional_idx extra_memory) const {
 }
 
 idx_t BlockAllocator::GetDeallocatedSinceFlush() const {
-  return deallocated_since_flush.load(std::memory_order_relaxed);
+  return deallocated_since_flush.Get(false);
 }
 
 idx_t BlockAllocator::ClaimDeallocated(const idx_t threshold) const {
   if (!SupportsFlush()) {
     return 0;
   }
-  const auto claimed =
-    deallocated_since_flush.exchange(0, std::memory_order_relaxed);
+  const idx_t claimed =
+    deallocated_since_flush.total.exchange(0, std::memory_order_relaxed);
   if (claimed < threshold) {
     AddDeallocated(claimed);
     return 0;
@@ -425,7 +425,7 @@ idx_t BlockAllocator::ClaimDeallocated(const idx_t threshold) const {
 }
 
 void BlockAllocator::AddDeallocated(const idx_t size) const {
-  deallocated_since_flush.fetch_add(size, std::memory_order_relaxed);
+  deallocated_since_flush.Add(size, SharedCounter::SlotIndex());
 }
 
 void BlockAllocator::FreeInternal(const idx_t extra_memory) const {

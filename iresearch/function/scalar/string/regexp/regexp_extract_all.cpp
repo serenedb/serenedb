@@ -191,8 +191,8 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
 
 static list_entry_t ExtractStructAllSingleTuple(
   ExpressionState& state, const string_t& string_val, re2::RE2& re,
-  std::vector<re2::StringPiece>& group_spans,
-  std::vector<Vector>& child_entries, Vector& result) {
+  std::span<re2::StringPiece> group_spans, std::span<Vector> child_entries,
+  Vector& result) {
   const idx_t group_count = child_entries.size();
   idx_t current_list_size = ListVector::GetListSize(result);
   list_entry_t result_entry;

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types.hpp"
 #include "iresearch/execution/operator/csv_scanner/sniffer/sniff_result.hpp"
 
@@ -28,13 +30,13 @@ struct CSVColumnInfo {
 struct CSVSchema {
   explicit CSVSchema(const bool empty = false) : empty(empty) {}
 
-  CSVSchema(const std::vector<Identifier>& names,
-            const std::vector<LogicalType>& types, const std::string& file_path,
+  CSVSchema(std::span<const Identifier> names,
+            std::span<const LogicalType> types, const std::string& file_path,
             idx_t rows_read, const bool empty = false);
 
   //! Initializes the schema based on names and types
-  void Initialize(const std::vector<Identifier>& names,
-                  const std::vector<LogicalType>& types,
+  void Initialize(std::span<const Identifier> names,
+                  std::span<const LogicalType> types,
                   const std::string& file_path);
 
   //! If the schema is empty

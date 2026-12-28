@@ -605,6 +605,7 @@ The interactive line editor takes these keys, which `.help shortcuts` also lists
 | Option                   | Description                                          |
 | :----------------------- | :--------------------------------------------------- |
 | `--safe`                 | Start in [safe mode](#safe-mode)                     |
+| `--unredacted`           | Let `sdb_secrets(redact = false)` show the values of secrets |
 
 :::note
 The flags `-h`, `-s` and `--list` differ from [`serenedb psql`](./serenedb-psql.md): in the shell, `-h` shows the help message, `-s` is an alias for `-c`, and `--list` selects the `list` output mode. `-l` lists the databases in both.

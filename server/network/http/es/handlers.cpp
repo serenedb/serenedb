@@ -24,6 +24,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
@@ -811,7 +812,12 @@ class SearchHandler final : public HttpHandler {
     if (relevance) {
       absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
     } else if (!spec.order_by.empty()) {
-      absl::StrAppend(&sql, " ORDER BY ", spec.order_by, ", rowid");
+      const bool has_rowid_field =
+        absl::c_any_of(fields, [](const auto& field) {
+          return absl::EqualsIgnoreCase(field.first, "rowid");
+        });
+      absl::StrAppend(&sql, " ORDER BY ", spec.order_by,
+                      has_rowid_field ? ", \"_id\"" : ", rowid");
     }
     absl::StrAppend(&sql, " LIMIT ", spec.size, " OFFSET ", spec.from);
 

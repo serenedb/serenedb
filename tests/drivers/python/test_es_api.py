@@ -786,6 +786,23 @@ def test_pages_hold_every_document_once(conn, index, name):
     assert sorted(seen) == sorted(expected)
 
 
+def test_pages_of_an_index_with_a_field_named_rowid(conn, index):
+    _request(conn, "DELETE", f"/{index}")
+    status, body = _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {
+        "RowId": {"type": "keyword"}, "year": {"type": "integer"}}}})
+    assert status == 200, body
+    lines = "".join(json.dumps({"index": {"_id": f"d{i}"}}) + "\n"
+                    + json.dumps({"RowId": "same", "year": i % 3}) + "\n" for i in range(500))
+    assert _bulk(conn, index, lines)[0] == 200
+    seen = []
+    for start in range(0, 500, 50):
+        status, page = _search(conn, index, {
+            "sort": ["year"], "from": start, "size": 50, "_source": False})
+        assert status == 200, page
+        seen += [hit["_id"] for hit in page["hits"]["hits"]]
+    assert len(seen) == 500 and len(set(seen)) == 500
+
+
 FOX = {"match": {"title": "fox"}}
 DOG = {"match": {"title": "dog"}}
 VERNE = {"term": {"author": "verne"}}

@@ -40,20 +40,30 @@ static void StructExtractFunction(DataChunk& args, ExpressionState& state,
   result.Verify();
 }
 
+static const child_list_t<LogicalType>& FieldsToExtract(
+  const LogicalType& type) {
+  if (type.id() == LogicalTypeId::UNKNOWN) {
+    throw ParameterNotResolvedException();
+  }
+  if (!StructType::IsStruct(type)) {
+    throw BinderException(
+      "struct_extract can only be used on a STRUCT, not on %s",
+      type.ToString());
+  }
+  auto& fields = StructType::GetChildTypes(type);
+  if (fields.empty()) {
+    throw BinderException("Can't extract something from an empty struct");
+  }
+  return fields;
+}
+
 static std::unique_ptr<FunctionData> StructExtractBind(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   D_ASSERT(bound_function.GetArguments().size() == 2);
   auto& child_type = arguments[0]->GetReturnType();
-  if (child_type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
-  D_ASSERT(StructType::IsStruct(child_type));
-  auto& struct_children = StructType::GetChildTypes(child_type);
-  if (struct_children.empty()) {
-    throw BinderException("Can't extract something from an empty struct");
-  }
+  auto& struct_children = FieldsToExtract(child_type);
   if (child_type.id() == LogicalTypeId::TUPLE) {
     throw BinderException(
       "struct_extract with a string key cannot be used on an unnamed struct, "
@@ -105,14 +115,7 @@ static std::unique_ptr<FunctionData> StructExtractBindInternal(
   auto& arguments = input.GetArguments();
   D_ASSERT(bound_function.GetArguments().size() == 2);
   auto& child_type = arguments[0]->GetReturnType();
-  if (child_type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
-  D_ASSERT(StructType::IsStruct(child_type));
-  auto& struct_children = StructType::GetChildTypes(child_type);
-  if (struct_children.empty()) {
-    throw BinderException("Can't extract something from an empty struct");
-  }
+  auto& struct_children = FieldsToExtract(child_type);
   if (struct_extract && child_type.id() != LogicalTypeId::TUPLE) {
     throw BinderException(
       "struct_extract with an integer key can only be used on unnamed structs, "

@@ -58,10 +58,10 @@ struct CastParameters {
                  optional_ptr<FunctionLocalState> local_state)
     : cast_data(cast_data),
       strict(parent.strict),
+      nullify_parent(parent.nullify_parent),
       error_message(parent.error_message),
       local_state(local_state),
       query_location(parent.query_location),
-      nullify_parent(parent.nullify_parent),
       context(parent.context) {}
 
   void InterruptCheck() const;

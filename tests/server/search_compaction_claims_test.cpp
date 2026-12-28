@@ -116,6 +116,51 @@ TEST_F(CompactionClaimsTest, AClaimStaysWithinTheDocsAMergeTakes) {
   EXPECT_EQ(&segments[1], claim.Segments()[1]);
 }
 
+TEST_F(CompactionClaimsTest, ASegmentThatDoesNotFitIsLeftOut) {
+  const ::tests::EmptySegment most{irs::doc_limits::kMaxDocs - 1};
+  const ::tests::EmptySegment two{2};
+  const ::tests::EmptySegment one{1};
+  const std::vector<irs::SegmentView> segments{most, two, one};
+  const auto claim =
+    _claims.Select(BudgetedPolicy(segments.size()), segments, kNoMax, &Any);
+  ASSERT_EQ(2, claim.Segments().size());
+  EXPECT_EQ(&segments[0], claim.Segments()[0]);
+  EXPECT_EQ(&segments[2], claim.Segments()[1]);
+}
+
+TEST_F(CompactionClaimsTest, TheSegmentsBehindFullOnesAreMerged) {
+  const ::tests::EmptySegment full{irs::doc_limits::kMaxDocs};
+  const ::tests::EmptySegment most{irs::doc_limits::kMaxDocs - 1};
+  const ::tests::EmptySegment two{2};
+  const ::tests::EmptySegment three{3};
+  const std::vector<irs::SegmentView> segments{full, most, two, three};
+  const auto policy = BudgetedPolicy(segments.size());
+  {
+    const auto claim = _claims.Select(policy, segments, kNoMax, &Any);
+    ASSERT_EQ(2, claim.Segments().size());
+    EXPECT_EQ(&segments[2], claim.Segments()[0]);
+    EXPECT_EQ(&segments[3], claim.Segments()[1]);
+  }
+  EXPECT_TRUE(
+    _claims.Select(policy, std::span{segments}.first(2), kNoMax, &Any).Empty());
+}
+
+TEST_F(CompactionClaimsTest, AFullSegmentWithDeletesIsRewrittenAlone) {
+  const ::tests::EmptySegment full{irs::doc_limits::kMaxDocs};
+  const std::vector<irs::SegmentView> before{full, full};
+  irs::DocRemovalBuilder removal;
+  removal.Add(1, irs::doc_limits::kMin);
+  const auto removed = std::move(removal).Finish(before);
+  ASSERT_EQ(1, removed->groups.size());
+  const std::vector<irs::SegmentView> segments{
+    full,
+    irs::SegmentView{full.Base(), &removed->groups.front().docs, nullptr, 0}};
+  const auto claim =
+    _claims.Select(BudgetedPolicy(segments.size()), segments, kNoMax, &Any);
+  ASSERT_EQ(1, claim.Segments().size());
+  EXPECT_EQ(&segments[1], claim.Segments()[0]);
+}
+
 TEST_F(CompactionClaimsTest, ASingleSegmentWithDeletesIsRewritten) {
   {
     auto session = _dir.Session();

@@ -128,7 +128,7 @@ GramQuery Combine(Kind op, GramQuery a, GramQuery b) {
   return out;
 }
 
-size_t MinLen(const RuneSet& set) noexcept {
+size_t MinLen(std::span<const std::u32string> set) noexcept {
   size_t len = set.empty() ? 0 : set.front().size();
   for (const auto& s : set) {
     len = std::min(len, s.size());
@@ -136,7 +136,7 @@ size_t MinLen(const RuneSet& set) noexcept {
   return len;
 }
 
-size_t MaxLen(const RuneSet& set) noexcept {
+size_t MaxLen(std::span<const std::u32string> set) noexcept {
   size_t len = 0;
   for (const auto& s : set) {
     len = std::max(len, s.size());
@@ -156,7 +156,8 @@ void Clean(RuneSet& set, bool suffix) {
   set.erase(std::ranges::unique(set).begin(), set.end());
 }
 
-RuneSet Cross(const RuneSet& x, const RuneSet& y, bool suffix) {
+RuneSet Cross(std::span<const std::u32string> x,
+              std::span<const std::u32string> y, bool suffix) {
   RuneSet out;
   out.reserve(x.size() * y.size());
   for (const auto& a : x) {
@@ -168,7 +169,7 @@ RuneSet Cross(const RuneSet& x, const RuneSet& y, bool suffix) {
   return out;
 }
 
-RuneSet Union(RuneSet x, const RuneSet& y, bool suffix) {
+RuneSet Union(RuneSet x, std::span<const std::u32string> y, bool suffix) {
   x.insert(x.end(), y.begin(), y.end());
   Clean(x, suffix);
   return x;
@@ -290,7 +291,7 @@ class Extractor {
  public:
   Extractor(size_t gram_size, byte_type boundary, const GramQueryLimits& limits,
             bool bytes)
-    : _n{gram_size}, _boundary{boundary}, _limits{limits}, _bytes{bytes} {}
+    : _n{gram_size}, _boundary{boundary}, _bytes{bytes}, _limits{limits} {}
 
   GramQuery Extract(re2::Regexp* root) {
     std::vector<Info> pieces;
@@ -459,7 +460,7 @@ class Extractor {
 
   // Exact neighbours are joined before the left fold: folding `.*` + `abc` +
   // edge would cut the suffix set to `bc` before the edge arrives.
-  Info ConcatAll(std::vector<Info>& pieces) {
+  Info ConcatAll(std::span<Info> pieces) {
     std::vector<Info> groups;
     groups.reserve(pieces.size());
     for (auto& piece : pieces) {
@@ -593,7 +594,8 @@ class Extractor {
     set = std::move(kept);
   }
 
-  void AndLiterals(GramQuery& match, const RuneSet& set) const {
+  void AndLiterals(GramQuery& match,
+                   std::span<const std::u32string> set) const {
     if (set.empty() || MinLen(set) < _n) {
       return;
     }
@@ -601,9 +603,9 @@ class Extractor {
     for (const auto& s : set) {
       any = Combine(Kind::Or, std::move(any),
                     GramQuery{.kind = Kind::Literal,
-                              .literal = Encode(s, _boundary, _bytes),
                               .begin = s.front() == kEdge,
-                              .end = s.back() == kEdge});
+                              .end = s.back() == kEdge,
+                              .literal = Encode(s, _boundary, _bytes)});
     }
     match = Combine(Kind::And, std::move(match), std::move(any));
   }
@@ -616,10 +618,10 @@ class Extractor {
 
   size_t _n;
   byte_type _boundary;
-  GramQueryLimits _limits;
   bool _bytes;
-  size_t _visits{0};
   bool _poisoned{false};
+  GramQueryLimits _limits;
+  size_t _visits{0};
 };
 
 bool AnyButNewline(re2::Regexp* re) {
@@ -704,7 +706,8 @@ class LikeShape {
     Spellings spellings;
   };
 
-  static Spellings Cross(const Spellings& heads, const Spellings& tails) {
+  static Spellings Cross(std::span<const bstring> heads,
+                         std::span<const bstring> tails) {
     Spellings out;
     out.reserve(heads.size() * tails.size());
     for (const auto& head : heads) {
@@ -721,9 +724,9 @@ class LikeShape {
     for (auto& spelling : piece.spellings) {
       any = Combine(Kind::Or, std::move(any),
                     GramQuery{.kind = Kind::Literal,
-                              .literal = std::move(spelling),
                               .begin = piece.begin,
-                              .end = piece.end});
+                              .end = piece.end,
+                              .literal = std::move(spelling)});
     }
     return any;
   }
@@ -848,9 +851,9 @@ class LikeShape {
   size_t _n;
   byte_type _boundary;
   bool _bytes;
+  bool _end{false};
   std::vector<Token> _tokens;
   GramQueryLimits _limits;
-  bool _end{false};
 };
 
 }  // namespace

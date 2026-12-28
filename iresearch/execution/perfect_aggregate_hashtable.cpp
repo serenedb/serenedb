@@ -11,8 +11,11 @@
 
 #include "iresearch/execution/perfect_aggregate_hashtable.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
+#include <iterator>
 #include <limits>
 
 #include "iresearch/common/clustered_aggregate.hpp"
@@ -33,7 +36,7 @@ constexpr idx_t kFlags = 64;
 
 PerfectAggregateHashTable::PerfectAggregateHashTable(
   ClientContext& context, Allocator& allocator,
-  const std::vector<LogicalType>& group_types_p,
+  std::span<const LogicalType> group_types_p,
   std::vector<LogicalType> payload_types_p,
   std::vector<AggregateObject> aggregate_objects_p,
   std::vector<Value> group_minima_p, std::vector<idx_t> required_bits_p)
@@ -392,7 +395,9 @@ bool PerfectAggregateHashTable::FindStates(DataChunk& groups,
 
 bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
                                         DataChunk& groups, DataChunk& payload) {
-  if (!runs.Find(groups, groups.size() / ClusteredAggr::RUNLENGTH_THRESHOLD)) {
+  const auto count = groups.size();
+  if (count <= ValidityMask::BITS_PER_VALUE ||
+      !runs.Find(groups, count / ClusteredAggr::RUNLENGTH_THRESHOLD)) {
     return false;
   }
   FindGroupIds(groups, runs.count, runs.starts.data());
@@ -502,6 +507,8 @@ void PerfectAggregateHashTable::TakeAllocator(
   // FIXME: Destroy()-function of the hash table expects an allocator in some
   // cases (e.g., for sorted aggregates)
   stored_allocators.push_back(std::move(other.aggregate_allocator));
+  absl::c_move(other.stored_allocators, std::back_inserter(stored_allocators));
+  other.stored_allocators.clear();
   other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
 }
 

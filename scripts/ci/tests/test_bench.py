@@ -1237,8 +1237,10 @@ def test_searchbench_names_the_line_and_the_statements_under_each_query_header(t
     assert found["searchbench"].query_sources(tmp_path) == {
         "Q01": {"path": path, "line": 3, "sql": "SELECT count(*) FROM t;"},
         "Q02": {"path": path, "line": 7, "sql": "SET a = 1; SELECT 2;"}}
-    assert found["tpch"].query_sources(ROOT)["Q01"]["path"] == "third_party/dbgen/queries/q01.sql"
-    assert found["tpcds"].query_sources(ROOT)["Q99"]["path"] == "third_party/dsdgen/queries/99.sql"
+    (tmp_path / "serenedb" / "queries").mkdir()
+    (tmp_path / "serenedb" / "queries" / "tpcds.sql").write_text("-- Q01\nSELECT 1;\n-- Q99\nSELECT 99;\n")
+    assert found["tpcds"].query_sources(tmp_path)["Q99"] == {"path": "serenedb/queries/tpcds.sql", "line": 3,
+                                                             "sql": "SELECT 99;"}
 
 
 @pytest.mark.parametrize("argv, detail", [
@@ -1279,9 +1281,12 @@ def test_published_runs_take_the_benchmarks_with_a_driver_and_a_dataset_their_dr
     with pytest.raises(SystemExit, match="^a scale of searchbench is smoke, ci, large or a dataset of "
                                          "serenedb/searchbench by its rows, such as 1b, not 7$"):
         run_published(tmp_path, monkeypatch, "--test", "bench:searchbench", "--bench-scale", "searchbench=7")
+    taken.clear()
+    run_published(tmp_path, monkeypatch, "--test", "bench:tpch", "--test", "bench:tpcds", "--bench-scale", "tpch=10")
+    assert taken == {"tpch": {"scale": "10"}, "tpcds": {"scale": "1"}}
     for b in found:
         if b.name == "tpch":
-            del b.published
+            b.published = None
     with pytest.raises(SystemExit, match="^tpch has no published driver: run it without --bench-published$"):
         run_published(tmp_path, monkeypatch, "--test", "bench:tpch")
     with pytest.raises(SystemExit, match="the --bench-\\* options apply to --suite bench"):

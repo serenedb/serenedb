@@ -78,3 +78,71 @@ query
 SELECT count(*) FROM nullable_pairs WHERE least(a, b) > 2000000;
 ----
 0
+
+# BOOLEAN inputs: least(mixed, no) is always false and greatest(mixed, yes) always true
+statement ok
+CREATE TABLE flags AS
+SELECT i % 2 = 0 AS mixed, true AS yes, false AS no,
+       CASE WHEN i % 3 <> 0 THEN i % 2 = 0 END AS nullable,
+       CASE WHEN i % 5 <> 0 THEN true END AS yes_or_null,
+       CASE WHEN i % 5 <> 0 THEN false END AS no_or_null
+FROM range(0, 1000) tbl(i);
+
+query
+SELECT stats(least(mixed, no))::VARCHAR, stats(greatest(mixed, yes))::VARCHAR FROM flags LIMIT 1;
+----
+{'max': false, 'min': false, 'null_count': 0, 'value_count': NULL}	{'max': true, 'min': true, 'null_count': 0, 'value_count': NULL}
+
+query
+SELECT stats(least(mixed, yes))::VARCHAR, stats(greatest(mixed, no))::VARCHAR FROM flags LIMIT 1;
+----
+{'max': true, 'min': false, 'null_count': 0, 'value_count': NULL}	{'max': true, 'min': false, 'null_count': 0, 'value_count': NULL}
+
+query
+SELECT stats(least(nullable, no))::VARCHAR, stats(greatest(nullable, yes))::VARCHAR FROM flags LIMIT 1;
+----
+{'max': false, 'min': false, 'null_count': 0, 'value_count': NULL}	{'max': true, 'min': true, 'null_count': 0, 'value_count': NULL}
+
+# every input can be NULL, so no_or_null and yes_or_null don't bound the result
+query
+SELECT stats(least(nullable, no_or_null))::VARCHAR, stats(greatest(nullable, yes_or_null))::VARCHAR FROM flags LIMIT 1;
+----
+{'max': true, 'min': false, 'null_count': NULL, 'value_count': NULL}	{'max': true, 'min': false, 'null_count': NULL, 'value_count': NULL}
+
+query
+EXPLAIN SELECT count(*) FROM flags WHERE least(mixed, no) = greatest(nullable, yes);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT count(*) FROM flags WHERE least(nullable, no_or_null) = greatest(mixed, yes);
+----
+physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT count(*) FROM flags WHERE greatest(nullable, yes_or_null) = least(mixed, no);
+----
+physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FILTER (WHERE least(mixed, no)), count(*) FILTER (WHERE greatest(mixed, yes)),
+       count(*) FILTER (WHERE least(mixed, yes)), count(*) FILTER (WHERE greatest(mixed, no)),
+       count(*) FILTER (WHERE least(nullable, no)), count(*) FILTER (WHERE greatest(nullable, yes))
+FROM flags;
+----
+0	1000	500	500	0	1000
+
+query
+SELECT count(*) FROM flags WHERE least(mixed, no) = greatest(nullable, yes);
+----
+0
+
+query
+SELECT count(*) FROM flags WHERE least(nullable, no_or_null) = greatest(mixed, yes);
+----
+66
+
+query
+SELECT count(*) FROM flags WHERE greatest(nullable, yes_or_null) = least(mixed, no);
+----
+67

@@ -129,9 +129,13 @@ SPLIT = 700
 SPANNED = 1500
 
 
+def in_full(column):
+    return f"replace({column}, '~none~', '')"
+
+
 def differs(table, where, listed, test, name):
     pushed, computed = (f"(SELECT sum(hash({listed.format(value)})) FROM {table}{where}{test.format(value)})"
-                        for value in (name, f"{name} || ''"))
+                        for value in (name, in_full(name)))
     return f"({pushed} IS DISTINCT FROM {computed})::INT"
 
 
@@ -156,7 +160,7 @@ for dataset, columns in DATASETS:
                  ["column_name", "codecs"], sorted((name, codec) for name, codec, _ in columns if codec))
         for form in FORMS:
             computed = ", ".join(f"{form.format(name)} AS {name}" for name, _, _ in columns)
-            wrong = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(f"s.{name} || ''")
+            wrong = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(in_full(f"s.{name}"))
                                 for name, _, _ in columns)
             t.expect(f"SELECT count(*) AS mismatches FROM (SELECT i, {computed} FROM {table}{shape}) k "
                      f"JOIN {table} s USING (i) WHERE {wrong}", ["mismatches"], [[0]])
@@ -176,7 +180,7 @@ t.statement("VACUUM (FLUSH_TABLE) spp_long")
 for shape in ("", " WHERE i % 3 <> 1", " WHERE i % 101 = 5", " WHERE un <> ''", " ORDER BY i DESC LIMIT 60"):
     for form in ("octet_length({})", "length({})", "left({}, 3)", "substr({}, 4090, 12)"):
         computed = ", ".join(f"{form.format(name)} AS {name}" for name, _ in LONG_CODECS)
-        wrong = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(f"s.{name} || ''") for name, _ in LONG_CODECS)
+        wrong = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(in_full(f"s.{name}")) for name, _ in LONG_CODECS)
         t.expect(f"SELECT count(*) AS mismatches FROM (SELECT i, {computed} FROM spp_long{shape}) k "
                  f"JOIN spp_long s USING (i) WHERE {wrong}", ["mismatches"], [[0]])
 
@@ -200,7 +204,7 @@ t.expect("SELECT column_name, string_agg(start || '+' || count || ' ' || compres
 for where in ("i % 9 = 1", "i % 40 = 4", "i % 3 = 0", "i BETWEEN 650 AND 760", "i % 3 <> 1", "TRUE"):
     for form in ("octet_length({})", "length({})", "left({}, 3)", "left({}, 9)", "substr({}, 4, 6)"):
         computed = ", ".join(f"{form.format(name)} AS {name}" for name in halves)
-        wrong = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(f"s.{name} || ''") for name in halves)
+        wrong = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(in_full(f"s.{name}")) for name in halves)
         t.expect(f"SELECT count(*) AS mismatches FROM (SELECT i, {computed} FROM spp_halves_idx WHERE {where}) k "
                  f"JOIN spp_halves s USING (i) WHERE {wrong}", ["mismatches"], [[0]])
 t.write()

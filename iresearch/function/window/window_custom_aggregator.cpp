@@ -103,7 +103,6 @@ WindowCustomAggregatorLocalState::WindowCustomAggregatorLocalState(
     state(aggr.function.GetStateSize(aggr.GetFunctionData())),
     statef(LogicalType::POINTER, 1),
     frames(3, {0, 0}) {
-  // if we have a frame-by-frame method, share the single state
   SetStateAddresses(statef, state.data(), state.size(), 1);
   live_state.emplace(this->aggr.function, this->aggr.GetFunctionData(), statef,
                      1, allocator);
@@ -185,31 +184,16 @@ void WindowCustomAggregator::Evaluate(ExecutionContext& context,
                                  gcsink.input_ids, all_valids, filter_packed,
                                  stats, sink.interrupt_state);
 
-  // Batched window callback path: if the aggregate installs a batch callback,
-  // collect all `count` rows' subframes into a contiguous array and hand them
-  // off in a single call. This lets implementations amortise per-call
-  // overhead (e.g., RPC extensions that would otherwise fire one call per
-  // output row).
-  if (aggr.function.HasWindowBatchCallback()) {
-    auto& batch_frames = lcstate.batch_frames;
-    if (batch_frames.size() < count) {
-      batch_frames.resize(count);
-    }
-    EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames,
-                      [&](idx_t i) { batch_frames[i] = frames; });
-    AggregateInputData aggr_input_data(aggr, lcstate.allocator);
-    aggr.function.GetWindowBatchCallback()(
-      aggr_input_data, partition, gstate_p, lcstate.state.data(),
-      batch_frames.data(), count, result, row_idx);
-    return;
+  auto& batch_frames = lcstate.batch_frames;
+  if (batch_frames.size() < count) {
+    batch_frames.resize(count);
   }
-
-  EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
-    // Extract the range
-    AggregateInputData aggr_input_data(aggr, lcstate.allocator);
-    aggr.function.GetWindowCallback()(aggr_input_data, partition, gstate_p,
-                                      lcstate.state.data(), frames, result, i);
-  });
+  EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames,
+                    [&](idx_t i) { batch_frames[i] = frames; });
+  AggregateInputData aggr_input_data(aggr, lcstate.allocator);
+  aggr.function.GetWindowBatchCallback()(
+    aggr_input_data, partition, gstate_p, lcstate.state.data(),
+    batch_frames.data(), count, result, row_idx);
 }
 
 }  // namespace duckdb

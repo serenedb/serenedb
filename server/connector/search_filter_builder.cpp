@@ -68,7 +68,6 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -299,6 +298,16 @@ std::optional<uint32_t> TryGetMinMatchModifier(
   return mod->GetValue<uint32_t>();
 }
 
+bool TermsAreValues(const SearchColumnInfo& info) {
+  const auto element = irs::analysis::ElementType(info.logical_type).id();
+  if (element != duckdb::LogicalTypeId::VARCHAR &&
+      element != duckdb::LogicalTypeId::BLOB) {
+    return true;
+  }
+  return !info.tokenizer.analyzer || info.tokenizer.analyzer->type() ==
+                                       irs::Type<irs::KeywordTokenizer>::id();
+}
+
 namespace {
 
 bool IsComparisonExpr(const duckdb::Expression& expr) {
@@ -308,9 +317,7 @@ bool IsComparisonExpr(const duckdb::Expression& expr) {
 
 absl::Status RequireKeywordAnalyzed(const SearchColumnInfo& info,
                                     std::string_view hint) {
-  if (info.logical_type.id() == duckdb::LogicalTypeId::VARCHAR &&
-      info.tokenizer.analyzer->type() !=
-        irs::Type<irs::KeywordTokenizer>::id()) {
+  if (!TermsAreValues(info)) {
     return absl::InvalidArgumentError(
       absl::StrCat("Field is not indexed by keyword analyzer. ", hint));
   }
@@ -580,13 +587,11 @@ bool IsStrictComparisonShape(const duckdb::Expression& expr) {
       break;
   }
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& name =
+    const auto name =
       irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)
         .Function()
-        .GetName()
-        .GetIdentifierName();
-    return name == "~~" || name == "prefix" || name == "starts_with" ||
-           name == "^@";
+        .GetPrimaryName();
+    return name == "~~" || name == "prefix" || name == "^@";
   }
   return false;
 }
@@ -1085,8 +1090,8 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
                                   : filter);
     return absl::OkStatus();
   }
-  irs::TermClause clause{.scorer = LeafScorer(*column_info),
-                         .boost = ctx.boost};
+  irs::TermClause clause{.boost = ctx.boost,
+                         .scorer = LeafScorer(*column_info)};
   if (auto s = SetupTermClause(clause, *column_info, *exact); !s.ok()) {
     return s;
   }
@@ -1630,12 +1635,9 @@ const irs::containers::FlatHashMap<std::string_view, StringBuiltin>
   kBuiltinBuilder = {
     {"contains", {&BuildTSContainsLike, &BuildTSContainsLike}},
     {"^@", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
-    {"starts_with", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
     {"prefix", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
     {"suffix", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
-    {"ends_with", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
     {"regexp_matches", {&BuildTSRegexp, &BuildTSRegexp}},
-    {"regexp_like", {&BuildTSRegexp, &BuildTSRegexp}},
     {"regexp_full_match", {&BuildTSFullRegexp, &BuildTSFullRegexp}},
     {"~~", {&BuildTSLike, &BuildTSLike, true}},
     {"~~*", {&BuildTSILike, &BuildTSILike, true}},
@@ -1652,7 +1654,7 @@ const irs::containers::FlatHashMap<std::string_view, std::string_view>
 absl::Status FromFunctionExpression(
   BoolTarget filter, const FilterContext& ctx,
   const duckdb::BoundFunctionExpression& func) {
-  std::string_view name = func.Function().GetName().GetIdentifierName();
+  std::string_view name = func.Function().GetPrimaryName();
   std::span args = func.GetChildren();
 
   if (name == kTSQueryMatch) {
@@ -1705,7 +1707,8 @@ absl::Status FromFunctionExpression(
         .options;
     if (options.literal() || options.dot_nl()) {
       return absl::UnimplementedError(
-        absl::StrCat(name, ": only the case options are indexed"));
+        absl::StrCat(func.Function().GetName().GetIdentifierName(),
+                     ": only the case options are indexed"));
     }
     case_insensitive = !options.case_sensitive();
     args = args.subspan(0, 2);
@@ -1748,7 +1751,7 @@ absl::Status FromFunctionExpression(
       }
       const auto& analyzer = *column_info->tokenizer.analyzer;
       StringBuiltinBuilder builder = nullptr;
-      if (analyzer.type() == irs::Type<irs::KeywordTokenizer>::id()) {
+      if (TermsAreValues(*column_info)) {
         builder = builtin->second.keyword;
       } else if (analyzer.type() ==
                    irs::Type<irs::analysis::WildcardTokenizer>::id() &&
@@ -1887,7 +1890,7 @@ void FromTSQueryBoost(BoolTarget parent, const FilterContext& ctx,
   SDB_ASSERT(func.GetChildren().size() == 2);
   double factor_d;
   GetDoubleArg(*func.GetChildren()[1], factor_d, {"boost factor", kSyntaxHint});
-  const auto factor = static_cast<irs::score_t>(factor_d);
+  const auto factor = ClampedBoost(factor_d);
   if (factor < 0.0f) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("boost factor must be >= 0, got ", factor),
@@ -1912,7 +1915,7 @@ const duckdb::Expression* TryPeelBoostCast(const duckdb::Expression& peeled,
   if (!boost) {
     return nullptr;
   }
-  factor = static_cast<irs::score_t>(*boost);
+  factor = ClampedBoost(*boost);
   return &duckdb::BoundCastExpression::Child(cast_expr);
 }
 
@@ -3008,8 +3011,8 @@ struct NumericBound {
   };
 
   Kind kind = Kind::Unbounded;
-  irs::bstring term;
   bool strict = false;
+  irs::bstring term;
 };
 
 NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
@@ -3638,7 +3641,7 @@ absl::Status MakeSearchFilter(
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers) {
   irs::KeywordTokenizer identity;
-  duckdb::column_binding_map_t<SearchColumnInfo> column_cache;
+  ColumnCache column_cache;
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
@@ -3646,6 +3649,7 @@ absl::Status MakeSearchFilter(
 
   FilterContext ctx{
     .negated = false,
+    .levenshtein_max_terms = levenshtein_max_terms,
     .column_getter = column_getter,
     .expr_getter = expr_getter ? &expr_getter : nullptr,
     .column_cache = column_cache,
@@ -3653,7 +3657,6 @@ absl::Status MakeSearchFilter(
     .identity = identity,
     .tokenizer = identity,
     .client_context = context,
-    .levenshtein_max_terms = levenshtein_max_terms,
     .scorer_sink = scorers,
   };
 

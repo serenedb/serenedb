@@ -488,7 +488,7 @@ std::unique_ptr<FunctionData> BindReservoirQuantileDecimal(
   auto& arguments = input.GetArguments();
 
   auto decimal_type = arguments[0]->GetReturnType();
-  bool is_list = arguments[1]->GetReturnType().id() == LogicalTypeId::LIST;
+  bool is_list = function.GetArguments()[1].id() == LogicalTypeId::LIST;
 
   auto bind_data_ptr = BindReservoirQuantile(input);
   auto& bind_data = downCast<ReservoirQuantileBindData>(*bind_data_ptr);
@@ -537,9 +537,9 @@ void DefineReservoirQuantile(AggregateFunctionSet& set,
   set.AddFunction(fun);
 }
 
-void GetReservoirQuantileDecimalFunction(
-  AggregateFunctionSet& set, const std::vector<LogicalType>& arguments,
-  const LogicalType& return_value) {
+void GetReservoirQuantileDecimalFunction(AggregateFunctionSet& set,
+                                         std::span<const LogicalType> arguments,
+                                         const LogicalType& return_value) {
   auto fun =
     AggregateFunction::UnaryAggregate<ReservoirQuantileState<int64_t>, int64_t,
                                       int64_t,

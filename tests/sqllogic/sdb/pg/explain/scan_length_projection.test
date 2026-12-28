@@ -86,8 +86,20 @@ i	length
 19997	13
 
 
+# replace() of a text that no value holds reads the column in full: what a scan computes is compared with it, here and in the other tests of lengths and slices
+
+
 query
-SELECT (SELECT sum(octet_length(l)) FROM slk WHERE l < 'zzzz') = (SELECT sum(octet_length(l || '')) FROM slk WHERE l || '' < 'zzzz') AS always_true;
+EXPLAIN (FORMAT compact) SELECT sum(octet_length(replace(l, '~none~', ''))) FROM slk WHERE replace(l, '~none~', '') < 'zzzz';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  PROJECTION (est=4000) Projections: octet_length(replace(l, '~none~', ''))
+    IRESEARCH_SCAN (est=4000) Table: slk; Projections: l; Column Filter: (replace(l, '~none~', '') < 'zzzz')
+
+
+query
+SELECT (SELECT sum(octet_length(l)) FROM slk WHERE l < 'zzzz') = (SELECT sum(octet_length(replace(l, '~none~', ''))) FROM slk WHERE replace(l, '~none~', '') < 'zzzz') AS always_true;
 ----
 always_true
 t
@@ -128,8 +140,8 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1)
 
 
 query
-SELECT (SELECT sum(length(d)) FROM slk_idx WHERE a @@ 'ascii') = (SELECT sum(length(d || '')) FROM slk WHERE a LIKE 'ascii%') AS search_chars,
-       (SELECT sum(octet_length(l)) FROM slk_idx WHERE a @@ 'ascii') = (SELECT sum(octet_length(l || '')) FROM slk WHERE a LIKE 'ascii%') AS search_bytes;
+SELECT (SELECT sum(length(d)) FROM slk_idx WHERE a @@ 'ascii') = (SELECT sum(length(replace(d, '~none~', ''))) FROM slk WHERE a LIKE 'ascii%') AS search_chars,
+       (SELECT sum(octet_length(l)) FROM slk_idx WHERE a @@ 'ascii') = (SELECT sum(octet_length(replace(l, '~none~', ''))) FROM slk WHERE a LIKE 'ascii%') AS search_bytes;
 ----
 search_chars	search_bytes
 t	t
@@ -210,32 +222,32 @@ query
 SELECT count(*) AS mismatches
 FROM (SELECT i, length(d) AS d, octet_length(p) AS p, length(n) AS n FROM slk_live) k
 JOIN slk_live USING (i)
-WHERE k.d IS DISTINCT FROM length(slk_live.d || '')
-   OR k.p IS DISTINCT FROM octet_length(slk_live.p || '')
-   OR k.n IS DISTINCT FROM length(slk_live.n || '');
+WHERE k.d IS DISTINCT FROM length(replace(slk_live.d, '~none~', ''))
+   OR k.p IS DISTINCT FROM octet_length(replace(slk_live.p, '~none~', ''))
+   OR k.n IS DISTINCT FROM length(replace(slk_live.n, '~none~', ''));
 ----
 mismatches
 0
 
 
 query
-SELECT (SELECT sum(length(d)) FROM slk_live WHERE d <> '') = (SELECT sum(length(d || '')) FROM slk_live WHERE d || '' <> '') AS filtered,
-       (SELECT sum(octet_length(p)) FROM slk_live WHERE octet_length(p) > 3) = (SELECT sum(octet_length(p || '')) FROM slk_live WHERE octet_length(p || '') > 3) AS filtered_bytes,
-       (SELECT sum(length(n)) FROM slk_live WHERE n <> '') = (SELECT sum(length(n || '')) FROM slk_live WHERE n || '' <> '') AS added_column,
+SELECT (SELECT sum(length(d)) FROM slk_live WHERE d <> '') = (SELECT sum(length(replace(d, '~none~', ''))) FROM slk_live WHERE replace(d, '~none~', '') <> '') AS filtered,
+       (SELECT sum(octet_length(p)) FROM slk_live WHERE octet_length(p) > 3) = (SELECT sum(octet_length(replace(p, '~none~', ''))) FROM slk_live WHERE octet_length(replace(p, '~none~', '')) > 3) AS filtered_bytes,
+       (SELECT sum(length(n)) FROM slk_live WHERE n <> '') = (SELECT sum(length(replace(n, '~none~', ''))) FROM slk_live WHERE replace(n, '~none~', '') <> '') AS added_column,
        (SELECT count(length(n)) FROM slk_live WHERE n IS NULL) = 0 AS added_column_nulls,
-       (SELECT sum(length(d)) FROM slk_live WHERE i % 7 = 1) = (SELECT sum(length(d || '')) FROM slk_live WHERE i % 7 = 1) AS gathered,
-       (SELECT sum(length(d)) FROM slk_live WHERE i % 97 = 5) = (SELECT sum(length(d || '')) FROM slk_live WHERE i % 97 = 5) AS scattered;
+       (SELECT sum(length(d)) FROM slk_live WHERE i % 7 = 1) = (SELECT sum(length(replace(d, '~none~', ''))) FROM slk_live WHERE i % 7 = 1) AS gathered,
+       (SELECT sum(length(d)) FROM slk_live WHERE i % 97 = 5) = (SELECT sum(length(replace(d, '~none~', ''))) FROM slk_live WHERE i % 97 = 5) AS scattered;
 ----
 filtered	filtered_bytes	added_column	added_column_nulls	gathered	scattered
 t	t	t	t	t	t
 
 
 query
-SELECT (SELECT count(*) FROM slk_live WHERE d <> '') = (SELECT count(*) FROM slk_live WHERE d || '' <> '') AS patched_rows_only,
-       (SELECT count(*) FROM slk_live WHERE octet_length(p) > 3) = (SELECT count(*) FROM slk_live WHERE octet_length(p || '') > 3) AS hot_rows_only,
-       (SELECT count(*) FROM slk_live WHERE length(d) > 11) = (SELECT count(*) FROM slk_live WHERE length(d || '') > 11) AS patched_chars_only,
-       (SELECT count(*) FROM slk_live WHERE n <> '') = (SELECT count(*) FROM slk_live WHERE n || '' <> '') AS added_column_rows_only,
-       (SELECT count(*) FROM slk_live WHERE d LIKE '%новл%') = (SELECT count(*) FROM slk_live WHERE d || '' LIKE '%новл%') AS patched_like_only;
+SELECT (SELECT count(*) FROM slk_live WHERE d <> '') = (SELECT count(*) FROM slk_live WHERE replace(d, '~none~', '') <> '') AS patched_rows_only,
+       (SELECT count(*) FROM slk_live WHERE octet_length(p) > 3) = (SELECT count(*) FROM slk_live WHERE octet_length(replace(p, '~none~', '')) > 3) AS hot_rows_only,
+       (SELECT count(*) FROM slk_live WHERE length(d) > 11) = (SELECT count(*) FROM slk_live WHERE length(replace(d, '~none~', '')) > 11) AS patched_chars_only,
+       (SELECT count(*) FROM slk_live WHERE n <> '') = (SELECT count(*) FROM slk_live WHERE replace(n, '~none~', '') <> '') AS added_column_rows_only,
+       (SELECT count(*) FROM slk_live WHERE d LIKE '%новл%') = (SELECT count(*) FROM slk_live WHERE replace(d, '~none~', '') LIKE '%новл%') AS patched_like_only;
 ----
 patched_rows_only	hot_rows_only	patched_chars_only	added_column_rows_only	patched_like_only
 t	t	t	t	t
@@ -252,7 +264,7 @@ LOOKUP_JOIN (est=3) Key: rowid
 
 
 query
-SELECT k.i, k.d, length(s.d || '') AS d_ref, k.p, octet_length(s.p || '') AS p_ref, k.n, length(s.n || '') AS n_ref
+SELECT k.i, k.d, length(replace(s.d, '~none~', '')) AS d_ref, k.p, octet_length(replace(s.p, '~none~', '')) AS p_ref, k.n, length(replace(s.n, '~none~', '')) AS n_ref
 FROM (SELECT i, length(d) AS d, octet_length(p) AS p, length(n) AS n FROM slk_live ORDER BY i DESC LIMIT 3) k
 JOIN slk_live s USING (i)
 ORDER BY k.i DESC;
@@ -264,7 +276,7 @@ i	d	d_ref	p	p_ref	n	n_ref
 
 
 query
-SELECT k.i, k.d, length(s.d || '') AS d_ref, k.p, octet_length(s.p || '') AS p_ref, k.n, length(s.n || '') AS n_ref
+SELECT k.i, k.d, length(replace(s.d, '~none~', '')) AS d_ref, k.p, octet_length(replace(s.p, '~none~', '')) AS p_ref, k.n, length(replace(s.n, '~none~', '')) AS n_ref
 FROM (SELECT i, length(d) AS d, octet_length(p) AS p, length(n) AS n FROM slk_live WHERE i < 6000 ORDER BY i DESC LIMIT 6) k
 JOIN slk_live s USING (i)
 ORDER BY k.i DESC;
@@ -290,12 +302,12 @@ statement ok
 VACUUM (FLUSH_TABLE) slk_long;
 
 query
-SELECT (SELECT sum(octet_length(un)) FROM slk_long) = (SELECT sum(octet_length(un || '')) FROM slk_long) AS bytes,
-       (SELECT count(*) FROM slk_long WHERE un <> '') = (SELECT count(*) FROM slk_long WHERE un || '' <> '') AS nonempty,
-       (SELECT sum(length(un)) FROM slk_long WHERE i % 5 = 0) = (SELECT sum(length(un || '')) FROM slk_long WHERE i % 5 = 0) AS dense_chars,
-       (SELECT sum(octet_length(un)) FROM slk_long WHERE i % 5 = 0) = (SELECT sum(octet_length(un || '')) FROM slk_long WHERE i % 5 = 0) AS dense_bytes,
-       (SELECT md5(string_agg(substr(un, 2040, 12), ',' ORDER BY i)) FROM slk_long WHERE i % 4 <> 1) = (SELECT md5(string_agg(substr(un || '', 2040, 12), ',' ORDER BY i)) FROM slk_long WHERE i % 4 <> 1) AS dense_slices,
-       (SELECT sum(length(un)) FROM slk_long WHERE i % 97 = 0) = (SELECT sum(length(un || '')) FROM slk_long WHERE i % 97 = 0) AS sparse_chars,
+SELECT (SELECT sum(octet_length(un)) FROM slk_long) = (SELECT sum(octet_length(replace(un, '~none~', ''))) FROM slk_long) AS bytes,
+       (SELECT count(*) FROM slk_long WHERE un <> '') = (SELECT count(*) FROM slk_long WHERE replace(un, '~none~', '') <> '') AS nonempty,
+       (SELECT sum(length(un)) FROM slk_long WHERE i % 5 = 0) = (SELECT sum(length(replace(un, '~none~', ''))) FROM slk_long WHERE i % 5 = 0) AS dense_chars,
+       (SELECT sum(octet_length(un)) FROM slk_long WHERE i % 5 = 0) = (SELECT sum(octet_length(replace(un, '~none~', ''))) FROM slk_long WHERE i % 5 = 0) AS dense_bytes,
+       (SELECT md5(string_agg(substr(un, 2040, 12), ',' ORDER BY i)) FROM slk_long WHERE i % 4 <> 1) = (SELECT md5(string_agg(substr(replace(un, '~none~', ''), 2040, 12), ',' ORDER BY i)) FROM slk_long WHERE i % 4 <> 1) AS dense_slices,
+       (SELECT sum(length(un)) FROM slk_long WHERE i % 97 = 0) = (SELECT sum(length(replace(un, '~none~', ''))) FROM slk_long WHERE i % 97 = 0) AS sparse_chars,
        (SELECT count(*) FROM slk_long WHERE octet_length(un) >= 4096) AS overflowed;
 ----
 bytes	nonempty	dense_chars	dense_bytes	dense_slices	sparse_chars	overflowed

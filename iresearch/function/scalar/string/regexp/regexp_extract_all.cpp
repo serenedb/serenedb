@@ -192,8 +192,8 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
 
 static list_entry_t ExtractStructAllSingleTuple(
   ExpressionState& state, const string_t& string_val, re2::RE2& re,
-  std::vector<re2::StringPiece>& group_spans,
-  std::vector<Vector>& child_entries, Vector& result) {
+  std::span<re2::StringPiece> group_spans, std::span<Vector> child_entries,
+  Vector& result) {
   const idx_t group_count = child_entries.size();
   idx_t current_list_size = ListVector::GetListSize(result);
   list_entry_t result_entry;
@@ -306,7 +306,7 @@ std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(
   options.set_valid_utf8(true);
   std::string constant_string;
   bool constant_pattern =
-    TryParseConstantPattern(input.TryGetConstant(1), constant_string);
+    TryParseConstantPattern(input.GetConstant(1), constant_string);
   if (!constant_pattern) {
     throw BinderException("%s with LIST requires a constant pattern",
                           function.GetName());

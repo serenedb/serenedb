@@ -158,7 +158,7 @@ void PhysicalJoin::ConstructMarkJoinResult(
 }
 
 bool PhysicalNestedLoopJoin::IsSupported(
-  const std::vector<JoinCondition>& conditions, JoinType join_type) {
+  std::span<const JoinCondition> conditions, JoinType join_type) {
   if (join_type == JoinType::MARK) {
     return true;
   }
@@ -366,7 +366,7 @@ class PhysicalNestedLoopJoinState : public CachingOperatorState {
  public:
   PhysicalNestedLoopJoinState(ClientContext& context,
                               const PhysicalNestedLoopJoin& op,
-                              const std::vector<JoinCondition>& conditions)
+                              std::span<const JoinCondition> conditions)
     : lhs_executor(context),
       left_outer(IsLeftOuterJoin(op.join_type)),
       pred_executor(context) {
@@ -494,7 +494,7 @@ OperatorResultType PhysicalNestedLoopJoin::ExecuteInternal(
 }
 
 static void ResolveSimpleJoinPredicate(
-  const std::vector<JoinCondition>& conditions, DataChunk& input,
+  std::span<const JoinCondition> conditions, DataChunk& input,
   PhysicalNestedLoopJoinState& state, NestedLoopJoinGlobalState& gstate,
   bool found_match[]) {
   D_ASSERT(conditions.size() == 1);

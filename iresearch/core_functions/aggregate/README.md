@@ -26,7 +26,7 @@ Unlike simple scalar functions, there are several of these:
 | `cluster_update` | Accumulate multiple tuples for the same `State` in one update. |  |
 | `combine` | Merge one `State` into another |  |
 | `finalize` | Convert a `State` into a final value. | X |
-| `window` | Compute a windowed aggregate value from the inputs and frame bounds |  |
+| `window` | Compute the windowed aggregate values of a batch of rows from the inputs and frame bounds |  |
 | `bind` | Modify the binding of the aggregate |  |
 | `statistics` | Derive statistics of the result from the statistics of the arguments |  |
 | `serialize` | Write a `State` to a relocatable binary blob |  |
@@ -154,10 +154,9 @@ Finalize(const State &state, ResultType &result, AggregateFinalizeData &info)
 ### Window
 
 ```cpp
-window(Vector inputs[], const ValidityMask &filter,
-       AggregateInputData &info, idx_t ninputs, State *state,
-       const FrameBounds &frame, const FrameBounds &prev, Vector &result, idx_t rid,
-       idx_t bias)
+window(AggregateInputData &info, const WindowPartitionInput &partition,
+       const_data_ptr_t g_state, data_ptr_t l_state,
+       const SubFrames *frames, idx_t count, Vector &result, idx_t row_idx)
 ```
 
 The Window operator usually works with the basic aggregation operations `update`, `combine` and `finalize`
@@ -165,27 +164,11 @@ to compute moving aggregates via segment trees or simply computing the aggregate
 
 In some situations, this is either overkill (`COUNT(*)`) or too slow (`MODE`)
 and an optional window function can be defined.
-This function will be passed the values in the window frame,
-along with the current frame, the previous frame
-the result `Vector` and the result row number being computed.
+This function will be passed the values of the partition and the frames of `count` rows,
+the first of which is row `row_idx` of the partition, and writes a result for each of them.
 
-The previous frame is provided so the function can use
+The frames of neighbouring rows usually overlap, so the function can use
 the delta from the previous frame to update the `State`.
-This could be kept in the `State` itself.
-
-The `bias` argument was used for handling large input partitions,
-and contains the partition offset where the `inputs` rows start.
-Currently, it is always zero, but this could change in the future
-to handle constrained memory situations.
-
-The template generator method for windowing is:
-
-```cpp
-Window(const ArgType *arg, ValidityMask &filter, ValidityMask &valid,
-       AggregateInputData &info, State *state,
-       const FrameBounds &frame, const FrameBounds &prev,
-       ResultType &result, idx_t rid, idx_tbias)
-```
 
 ### Bind
 

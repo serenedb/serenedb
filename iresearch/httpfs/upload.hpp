@@ -122,12 +122,12 @@ class Upload {
   };
 
   struct Part {
-    uint32_t number = 0;
     uint64_t offset = 0;
     std::unique_ptr<Buffered> buffered;
     duckdb::const_data_ptr_t data = nullptr;
     uint64_t size = 0;
     absl::crc32c_t crc{0};
+    uint32_t number = 0;
   };
 
   struct Failure {
@@ -176,21 +176,21 @@ class Upload {
 
   absl::Mutex _mutex;
   Lifecycle _lifecycle ABSL_GUARDED_BY(_mutex) = Lifecycle::Active;
+  Start _start ABSL_GUARDED_BY(_mutex) = Start::NotStarted;
+  Cleanup _cleanup ABSL_GUARDED_BY(_mutex) = Cleanup::None;
+  bool _ambiguous ABSL_GUARDED_BY(_mutex) = false;
+  bool _abort_suppressed ABSL_GUARDED_BY(_mutex) = false;
   uint32_t _operations ABSL_GUARDED_BY(_mutex) = 0;
   uint32_t _in_flight ABSL_GUARDED_BY(_mutex) = 0;
+  uint32_t _committed ABSL_GUARDED_BY(_mutex) = 0;
+  absl::crc32c_t _crc ABSL_GUARDED_BY(_mutex){0};
   std::unique_ptr<duckdb::TaskExecutor> _executor ABSL_GUARDED_BY(_mutex);
   uint64_t _next_offset ABSL_GUARDED_BY(_mutex) = 0;
   uint64_t _reserved_bytes ABSL_GUARDED_BY(_mutex) = 0;
   std::unique_ptr<Buffered> _buffered ABSL_GUARDED_BY(_mutex);
-  Start _start ABSL_GUARDED_BY(_mutex) = Start::NotStarted;
   std::string _upload ABSL_GUARDED_BY(_mutex);
   std::vector<UploadPart> _parts ABSL_GUARDED_BY(_mutex);
-  uint32_t _committed ABSL_GUARDED_BY(_mutex) = 0;
-  absl::crc32c_t _crc ABSL_GUARDED_BY(_mutex){0};
   Failure _failure ABSL_GUARDED_BY(_mutex);
-  bool _ambiguous ABSL_GUARDED_BY(_mutex) = false;
-  bool _abort_suppressed ABSL_GUARDED_BY(_mutex) = false;
-  Cleanup _cleanup ABSL_GUARDED_BY(_mutex) = Cleanup::None;
 };
 
 }  // namespace irs::httpfs

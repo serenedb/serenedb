@@ -30,7 +30,7 @@ Wraps the tokens of `text` located at `offsets` in markup. `offsets` is an `INTE
 | Parameter | Type | Description |
 | :--- | :--- | :--- |
 | `text` | `VARCHAR` | The document text to render. `NULL` text yields `NULL`. |
-| `offsets` | `INTEGER[]` | Interleaved `start, end` byte pairs, sorted ascending by `start`. Must have an even length; `NULL` yields `NULL`. |
+| `offsets` | `INTEGER[]` | Interleaved `start, end` byte pairs, sorted ascending by `start`. Must have an even length; `NULL` yields `NULL`. An offset inside a character stands for the whole character. |
 | `options` | `VARCHAR` | Optional comma-separated `key = value` string. Must be a constant — per-row option expressions are rejected at bind time. |
 
 <SqlLogicTest id="sql/functions/full_text_search/ts_highlight" />
@@ -61,7 +61,7 @@ By default (`HighlightAll = false`) SereneDB picks the best-scoring passage arou
 
   <SqlLogicTest id="sql/functions/full_text_search/ts_highlight_fragments" />
 
-- **Validation.** `offsets` must have an even length and be sorted ascending by `start`, and each `start` must be `≤ end` and within the document — malformed pairs are rejected. Unknown option keys raise an error with a "did you mean" suggestion, and `options` must be a constant expression.
+- **Validation.** `offsets` must have an even length and be sorted ascending by `start`, and each `start` must be `≤ end` and within the document — malformed pairs are rejected. Unknown option keys raise an error with a "did you mean" suggestion, and `options` must be a constant expression or a query parameter.
 
 #### `ts_highlight(column [, options])` — virtual-column form {#virtual-column}
 

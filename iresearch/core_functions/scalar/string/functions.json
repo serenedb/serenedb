@@ -486,10 +486,10 @@
     {
         "name": "lpad",
         "parameters": "string,count,character",
-        "description": "Pads the `string` with the `character` on the left until it has `count` characters. Truncates the `string` on the right if it has more than `count` characters.",
+        "description": "Pads the `string` with the `character` on the left until it has `count` characters. `character` defaults to a space. Truncates the `string` on the right if it has more than `count` characters.",
         "example": "lpad('hello', 8, '>')",
         "categories": ["string"],
-        "type": "scalar_function"
+        "type": "scalar_function_set"
     },
     {
         "name": "ltrim",
@@ -630,10 +630,10 @@
     {
         "name": "rpad",
         "parameters": "string,count,character",
-        "description": "Pads the `string` with the `character` on the right until it has `count` characters. Truncates the `string` on the right if it has more than `count` characters.",
+        "description": "Pads the `string` with the `character` on the right until it has `count` characters. `character` defaults to a space. Truncates the `string` on the right if it has more than `count` characters.",
         "example": "rpad('hello', 10, '<')",
         "categories": ["string"],
-        "type": "scalar_function"
+        "type": "scalar_function_set"
     },
     {
         "name": "rtrim",

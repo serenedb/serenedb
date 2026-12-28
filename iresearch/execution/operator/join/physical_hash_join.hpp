@@ -11,9 +11,12 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -21,8 +24,8 @@ class JoinHashTable;
 
 //! Residual predicate information for hash joins
 struct ResidualPredicateInfo {
-  irs::containers::NodeHashMap<idx_t, idx_t> build_input_to_layout_map;
-  irs::containers::NodeHashMap<idx_t, idx_t> probe_input_to_probe_map;
+  irs::containers::FlatHashMap<idx_t, idx_t> build_input_to_layout_map;
+  irs::containers::FlatHashMap<idx_t, idx_t> probe_input_to_probe_map;
   std::vector<LogicalType> probe_types;
 
   ResidualPredicateInfo() = default;
@@ -50,8 +53,8 @@ class PhysicalHashJoin : public PhysicalComparisonJoin {
   PhysicalHashJoin(PhysicalPlan& physical_plan, LogicalOperator& op,
                    PhysicalOperator& left, PhysicalOperator& right,
                    std::vector<JoinCondition> conds, JoinType join_type,
-                   const std::vector<ProjectionIndex>& left_projection_map,
-                   const std::vector<ProjectionIndex>& right_projection_map,
+                   std::span<const ProjectionIndex> left_projection_map,
+                   std::span<const ProjectionIndex> right_projection_map,
                    std::vector<LogicalType> delim_types,
                    idx_t estimated_cardinality,
                    std::unique_ptr<JoinFilterPushdownInfo> pushdown_info);
@@ -154,22 +157,21 @@ class PhysicalHashJoin : public PhysicalComparisonJoin {
     std::unique_ptr<Expression>& predicate, idx_t probe_column_count,
     std::vector<idx_t>& probe_column_ids, std::vector<idx_t>& build_column_ids);
 
-  void InitializeResidualPredicate(
-    const std::vector<LogicalType>& lhs_input_types,
-    const std::vector<idx_t>& probe_cols);
+  void InitializeResidualPredicate(std::span<const LogicalType> lhs_input_types,
+                                   std::span<const idx_t> probe_cols);
 
   void InitializeBuildSide(
-    const std::vector<LogicalType>& lhs_input_types,
-    const std::vector<LogicalType>& rhs_input_types,
-    const std::vector<ProjectionIndex>& right_projection_map,
-    const std::vector<idx_t>& build_cols);
+    std::span<const LogicalType> lhs_input_types,
+    std::span<const LogicalType> rhs_input_types,
+    std::span<const ProjectionIndex> right_projection_map,
+    std::span<const idx_t> build_cols);
   void MapResidualBuildColumns(
-    const std::vector<LogicalType>& lhs_input_types,
-    const std::vector<LogicalType>& rhs_input_types,
-    const std::vector<idx_t>& build_cols,
-    const irs::containers::NodeHashMap<idx_t, idx_t>&
+    std::span<const LogicalType> lhs_input_types,
+    std::span<const LogicalType> rhs_input_types,
+    std::span<const idx_t> build_cols,
+    const irs::containers::FlatHashMap<idx_t, idx_t>&
       build_columns_in_conditions,
-    irs::containers::NodeHashMap<idx_t, idx_t>& build_input_to_layout);
+    irs::containers::FlatHashMap<idx_t, idx_t>& build_input_to_layout);
 };
 
 }  // namespace duckdb

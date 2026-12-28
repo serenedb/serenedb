@@ -80,7 +80,7 @@ compression::Frames WritePacked(duckdb::WriteStream& out,
                                 uint32_t frame_bytes,
                                 std::span<byte_type> slots, Parallel parallel) {
   compression::Frames frames{
-    .codec = method.codec, .raw_bytes = raw.size(), .frame_bytes = frame_bytes};
+    .codec = method.codec, .frame_bytes = frame_bytes, .raw_bytes = raw.size()};
   const auto batch = PackBatchBytes(raw, frame_bytes);
   for (uint64_t at = 0; at < raw.size(); at += batch) {
     const auto packed = compression::Compress(method, raw.substr(at, batch),

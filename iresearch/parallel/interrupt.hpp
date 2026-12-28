@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
@@ -83,11 +84,15 @@ class InterruptState {
   std::weak_ptr<InterruptDoneSignalState> signal_state;
 };
 
+void CallbackAll(std::span<const InterruptState> interrupts);
+
 class StateWithBlockableTasks {
  public:
   void PreventBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     can_block = false;
   }
+
+  void StopBlocking() ABSL_LOCKS_EXCLUDED(lock);
 
   void ResetBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     can_block = true;
@@ -133,9 +138,7 @@ class StateWithBlockableTasks {
     if (blocked_tasks.empty()) {
       return false;
     }
-    for (auto& entry : blocked_tasks) {
-      entry.Callback();
-    }
+    CallbackAll(blocked_tasks);
     blocked_tasks.clear();
     return true;
   }
@@ -180,7 +183,7 @@ class StateWithBlockableTasks {
 
  private:
   //! Whether we can block tasks
-  bool can_block ABSL_GUARDED_BY(lock) = true;
+  std::atomic<bool> can_block = true;
   //! Tasks that are currently blocked
   mutable std::vector<InterruptState> blocked_tasks ABSL_GUARDED_BY(lock);
 };

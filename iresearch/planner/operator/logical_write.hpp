@@ -39,10 +39,10 @@ class LogicalWrite : public LogicalOperator {
   std::string GetName() const final;
   void Serialize(Serializer& serializer) const final;
 
+  bool return_chunk = false;
   sdb::catalog::Relation relation;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
   TableIndex table_index;
-  bool return_chunk = false;
 
  protected:
   LogicalWrite(LogicalOperatorType type, sdb::catalog::Relation relation,

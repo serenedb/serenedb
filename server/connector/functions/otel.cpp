@@ -102,7 +102,7 @@ std::string ReadBodyArgument(const duckdb::Value& argument) {
 }
 
 // `protobuf` payloads are base64 so the binary body survives the SQL literal.
-bool ReadProtobufArgument(const std::vector<duckdb::Value>& inputs) {
+bool ReadProtobufArgument(std::span<const duckdb::Value> inputs) {
   if (inputs.size() < 2 || inputs[1].IsNull()) {
     return false;
   }
@@ -311,7 +311,7 @@ class Out {
   }
 
   duckdb::DataChunk& _output;
-  const std::vector<duckdb::idx_t>& _slots;
+  std::span<const duckdb::idx_t> _slots;
   duckdb::idx_t _row = 0;
 };
 

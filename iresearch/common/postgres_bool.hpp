@@ -22,9 +22,9 @@
 
 #include <absl/strings/match.h>
 
+#include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -49,7 +49,7 @@ inline bool ParsePostgresBool(std::string_view text, bool& result) {
   return false;
 }
 
-inline bool ParsePostgresBoolOption(const std::vector<Value>& values,
+inline bool ParsePostgresBoolOption(std::span<const Value> values,
                                     std::string_view option) {
   if (values.empty()) {
     return true;

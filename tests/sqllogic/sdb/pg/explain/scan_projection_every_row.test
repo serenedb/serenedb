@@ -265,10 +265,10 @@ FROM (SELECT i, CASE WHEN i % 1000 = 0 THEN left(d, 5) END AS branch,
              length(d) = 10 OR length(p) = 7 AS either
       FROM ser) k
 JOIN ser s USING (i)
-WHERE k.branch IS DISTINCT FROM CASE WHEN i % 1000 = 0 THEN left(s.d || '', 5) END
-   OR k.checked IS DISTINCT FROM CASE WHEN left(s.d || '', 5) = 'значе' THEN left(s.p || '', 5) END
-   OR k.filled IS DISTINCT FROM coalesce(left(s.d || '', 5), left(s.p || '', 5))
-   OR k.either IS DISTINCT FROM (length(s.d || '') = 10 OR length(s.p || '') = 7);
+WHERE k.branch IS DISTINCT FROM CASE WHEN i % 1000 = 0 THEN left(replace(s.d, '~none~', ''), 5) END
+   OR k.checked IS DISTINCT FROM CASE WHEN left(replace(s.d, '~none~', ''), 5) = 'значе' THEN left(replace(s.p, '~none~', ''), 5) END
+   OR k.filled IS DISTINCT FROM coalesce(left(replace(s.d, '~none~', ''), 5), left(replace(s.p, '~none~', ''), 5))
+   OR k.either IS DISTINCT FROM (length(replace(s.d, '~none~', '')) = 10 OR length(replace(s.p, '~none~', '')) = 7);
 ----
 mismatches
 0
@@ -284,7 +284,7 @@ rows	slices	lengths	characters
 
 query
 SELECT count(*) AS rows, count(s) AS slices, count(c) AS lengths, sum(c) AS characters
-FROM (SELECT left(a.d || '', 9) AS s, length(b.d || '') AS c FROM ser a FULL JOIN ser_view b ON a.i = b.i + 15000);
+FROM (SELECT left(replace(a.d, '~none~', ''), 9) AS s, length(replace(b.d, '~none~', '')) AS c FROM ser a FULL JOIN ser_view b ON a.i = b.i + 15000);
 ----
 rows	slices	lengths	characters
 35000	18181	18181	215273
@@ -292,9 +292,9 @@ rows	slices	lengths	characters
 
 query
 SELECT (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON length(a.d) = length(b.k) + 6 AND a.i >= b.i)
-     = (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON length(a.d || '') = length(b.k || '') + 6 AND a.i >= b.i) AS asof_key,
+     = (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON length(replace(a.d, '~none~', '')) = length(replace(b.k, '~none~', '')) + 6 AND a.i >= b.i) AS asof_key,
        (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON a.i >= b.i AND length(a.d) + length(b.k) > 14)
-     = (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON a.i >= b.i AND length(a.d || '') + length(b.k || '') > 14) AS asof_residual;
+     = (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON a.i >= b.i AND length(replace(a.d, '~none~', '')) + length(replace(b.k, '~none~', '')) > 14) AS asof_residual;
 ----
 asof_key	asof_residual
 t	t
@@ -302,7 +302,7 @@ t	t
 
 query
 SELECT (SELECT count(*) FROM ser a JOIN ser b ON a.i = b.i AND length(a.d) + length(b.p) > 21)
-     = (SELECT count(*) FROM ser a JOIN ser b ON a.i = b.i AND length(a.d || '') + length(b.p || '') > 21) AS residual;
+     = (SELECT count(*) FROM ser a JOIN ser b ON a.i = b.i AND length(replace(a.d, '~none~', '')) + length(replace(b.p, '~none~', '')) > 21) AS residual;
 ----
 residual
 t

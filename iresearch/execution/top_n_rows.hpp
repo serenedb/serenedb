@@ -120,6 +120,7 @@ class TopNRows {
   BatchKeys _batch_keys;
   std::vector<KnownRows::Point> _points;
   size_t _shared = 0;
+  Published<std::string>::Reader _bound;
 };
 
 class TopNMerge {

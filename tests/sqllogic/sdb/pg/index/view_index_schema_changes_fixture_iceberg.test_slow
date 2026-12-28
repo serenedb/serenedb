@@ -1,0 +1,133 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY viscf_en AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+# A column added with a default: the older data files do not have it, their rows show the default.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.viscf_docs (id INTEGER, body TEXT, note TEXT) WITH ('format-version' = '3');
+
+statement count 2
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.viscf_docs VALUES (1, 'red fox', 'note one'), (2, 'blue fox', 'note two');
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.viscf_docs ADD COLUMN level INTEGER DEFAULT 7;
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.viscf_docs VALUES (3, 'red owl', 'note three', 1);
+
+statement ok
+CREATE VIEW viscf_docs AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.viscf_docs;
+
+statement ok
+CREATE INDEX viscf_docs_i ON viscf_docs USING inverted(body viscf_en) WITH (compaction_interval=0);
+
+query
+SELECT * FROM viscf_docs_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	note	level
+1	red fox	note one	7
+3	red owl	note three	1
+
+query
+SELECT id FROM viscf_docs_i WHERE body @@ 'red' AND level = 7;
+----
+id
+1
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.viscf_docs ADD COLUMN lang TEXT DEFAULT 'en';
+
+query
+SELECT * FROM viscf_docs_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	note	level
+1	red fox	note one	7
+3	red owl	note three	1
+
+# The same table by its path: a search reads the data files by what the index knows and does not look for the metadata.
+
+statement ok
+SET SESSION unsafe_enable_version_guessing = true;
+
+statement ok
+CREATE VIEW viscf_path AS SELECT * FROM iceberg_scan('s3://${MINIO_BUCKET}/warehouse/${__DATABASE__}/viscf_docs');
+
+statement ok
+CREATE INDEX viscf_path_i ON viscf_path USING inverted(body viscf_en) WITH (compaction_interval=0);
+
+statement ok
+RESET SESSION unsafe_enable_version_guessing;
+
+statement error
+SELECT * FROM viscf_path;
+----
+db error: ERROR: Failed to read iceberg table. No version was provided and no version-hint could be found, globbing the filesystem to locate the latest version is disabled by default as this is considered unsafe and could result in reading uncommitted data. To enable this use 'SET unsafe_enable_version_guessing = true;'
+
+
+query
+SELECT * FROM viscf_path_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	note	level	lang
+1	red fox	note one	7	en
+3	red owl	note three	1	en
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.viscf_docs RENAME note TO remark;
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.viscf_docs DROP COLUMN level;
+
+query
+SELECT * FROM viscf_path_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	note	level	lang
+1	red fox	note one	7	en
+3	red owl	note three	1	en
+
+statement ok
+SET SESSION unsafe_enable_version_guessing = true;
+
+statement error
+REINDEX INDEX viscf_path_i;
+----
+db error: ERROR: column "note" of relation "iceberg_scan" does not exist
+
+
+statement ok
+CREATE VIEW viscf_remarks AS SELECT * FROM iceberg_scan('s3://${MINIO_BUCKET}/warehouse/${__DATABASE__}/viscf_docs');
+
+statement ok
+CREATE INDEX viscf_remarks_i ON viscf_remarks USING inverted(body viscf_en) WITH (compaction_interval=0);
+
+query
+SELECT * FROM viscf_remarks_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	remark	lang
+1	red fox	note one	en
+3	red owl	note three	en
+
+statement ok
+RESET SESSION unsafe_enable_version_guessing;
+
+statement ok
+DROP VIEW viscf_docs, viscf_path, viscf_remarks CASCADE;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.viscf_docs;
+
+statement ok
+DROP SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+DROP SERVER srv_${__DATABASE__};

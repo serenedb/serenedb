@@ -275,7 +275,7 @@ class FilterVerdicts {
     _accepted_bits = entries <= kBitEntries ? _mask[0] : 0;
   }
 
-  void Accept(const EntryRanges& ranges, uint32_t entries) {
+  void Accept(std::span<const EntryRange> ranges, uint32_t entries) {
     _lazy = false;
     _hole = kNoHole;
     _ranged = ranges.size() <= 1 ||
@@ -987,7 +987,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
       return false;
     }
     Published<duckdb::Value>::Reader constant;
-    constant.Refresh(data->Constant());
+    constant.TryRefresh(data->Constant());
     if (!constant) {
       out = Normalize({{0, entries.header.entry_count}});
     } else if (!HoldsString(*constant)) {

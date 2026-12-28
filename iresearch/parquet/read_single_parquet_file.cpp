@@ -22,6 +22,7 @@
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -44,7 +45,7 @@ struct ReadSingleParquetFileData : public TableFunctionData {
   optional_idx cardinality;
   //! The expressions the reader evaluates on columns instead of reading them
   //! (e.g. their length for strlen)
-  irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression>
+  irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
     projection_expressions;
 
   //! Read the given column as the result of an expression on it - the column
@@ -644,17 +645,13 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(
     ParquetReaderProjectionExpressionType::BYTE_LENGTH, type};
   auto& parquet_data = downCast<ReadSingleParquetFileData>(*reader.bind_data);
   parquet_data.AddProjectionExpression(idx, expression);
-  bind_data.types[idx] = type;
-  bind_data.columns[idx].type = type;
+  TableFunctionMultiFileWrapper::SetColumnType(bind_data, idx, type);
   bind_data.columns[idx].length_of = parquet_data.columns[idx].length_of;
   // the reader of the file was bound before the expression was pushed down -
   // update its types
   reader.types[idx] = type;
   if (idx < reader.columns.size()) {
     reader.columns[idx] = parquet_data.columns[idx];
-  }
-  if (idx < data.options.expected_types.size()) {
-    data.options.expected_types[idx] = type;
   }
   return true;
 }
@@ -693,6 +690,7 @@ TableFunctionMultiFileSettings ParquetScanFunction::GetMultiFileSettings() {
   settings.prepare_batch = ReadSingleParquetFilePrepareBatch;
   settings.finish_batch = ReadSingleParquetFileFinishBatch;
   settings.scans_partitions = true;
+  settings.supports_expression_map = true;
   settings.supports_read_ahead = ReadSingleParquetFileSupportsReadAhead;
   settings.schedule_io = ReadSingleParquetFileScheduleIO;
   settings.prepare_read_ahead = ReadSingleParquetFilePrepareReadAhead;

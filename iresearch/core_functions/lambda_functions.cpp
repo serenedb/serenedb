@@ -57,13 +57,11 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
       input_types.push_back(children[i]->GetReturnType());
     }
 
-    // get the result types
-    std::vector<LogicalType> result_types{lambda_expr.GetReturnType()};
-
     // initialize the data chunks
     input_chunk.InitializeEmpty(input_types);
     placeholders.InitializeEmpty(input_types);
-    lambda_chunk.Initialize(Allocator::DefaultAllocator(), result_types);
+    lambda_chunk.Initialize(Allocator::DefaultAllocator(),
+                            {lambda_expr.GetReturnType()});
     slice_sels.reserve(input_types.size());
     for (idx_t i = 0; i < input_types.size(); i++) {
       slice_sels.emplace_back(STANDARD_VECTOR_SIZE);
@@ -162,6 +160,8 @@ static void AppendToListChild(Vector& result, const Vector& source,
 
 //! ListTransformFunctor contains list_transform specific functionality
 struct ListTransformFunctor {
+  using ResultEntry = list_entry_t;
+
   static void ReserveNewLengths(std::vector<idx_t>&, const idx_t) {
     // NOP
   }
@@ -186,6 +186,8 @@ struct ListTransformFunctor {
 
 //! ListFilterFunctor contains list_filter specific functionality
 struct ListFilterFunctor {
+  using ResultEntry = list_entry_t;
+
   //! Initializes the entry_lengths vector
   static void ReserveNewLengths(std::vector<idx_t>& entry_lengths,
                                 const idx_t row_count) {
@@ -255,6 +257,32 @@ struct ListFilterFunctor {
     Vector result_lists(execute_info.input_chunk.data[source_list_idx], sel,
                         count);
     AppendToListChild(result, result_lists, count);
+  }
+};
+
+template<bool IsAny>
+struct ListQuantifierFunctor {
+  using ResultEntry = bool;
+
+  static void ReserveNewLengths(std::vector<idx_t>&, const idx_t) {}
+  static void PushEmptyList(std::vector<idx_t>&) {}
+  static void SetResultEntry(bool* result_entries, idx_t&, const list_entry_t&,
+                             const idx_t row_idx, std::vector<idx_t>&) {
+    result_entries[row_idx] = !IsAny;
+  }
+  static void AppendResult(Vector& result, const Vector& lambda_vector,
+                           const idx_t, bool* result_entries, ListFilterInfo&,
+                           LambdaExecuteInfo& execute_info) {
+    auto& validity = FlatVector::ValidityMutable(result);
+    for (auto entry : lambda_vector.Values<bool>()) {
+      const auto row_idx = execute_info.row_sel.get_index(entry.GetIndex());
+      if (entry.IsValid() && entry.GetValue() == IsAny) {
+        result_entries[row_idx] = IsAny;
+        validity.SetValid(row_idx);
+      } else if (!entry.IsValid() && result_entries[row_idx] != IsAny) {
+        validity.SetInvalid(row_idx);
+      }
+    }
   }
 };
 
@@ -379,7 +407,7 @@ LogicalType LambdaFunctions::DetermineListChildType(
 }
 
 LogicalType LambdaFunctions::BindBinaryChildren(
-  const std::vector<LogicalType>& function_child_types,
+  std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx) {
   auto list_type = DetermineListChildType(function_child_types[0]);
 
@@ -559,7 +587,8 @@ static void ExecuteLambda(DataChunk& args, ExpressionState& state,
     return;
   }
 
-  auto result_entries = FlatVector::GetDataMutable<list_entry_t>(result);
+  auto result_entries =
+    FlatVector::GetDataMutable<typename FUNCTION_FUNCTOR::ResultEntry>(result);
   auto& execute_info =
     downCast<LambdaExecuteInfo>(*ExecuteFunctionState::GetFunctionState(state));
   execute_info.expr_executor->lazy_columns =
@@ -673,7 +702,7 @@ void LambdaFunctions::RequireLambda(const Expression& argument) {
 }
 
 std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
-  std::vector<std::unique_ptr<Expression>>& arguments, ClientContext& context,
+  std::span<std::unique_ptr<Expression>> arguments, ClientContext& context,
   BoundScalarFunction& bound_function) {
   // NULL list parameter
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
@@ -696,7 +725,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
 
 std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaBind(
   ClientContext& context, BoundScalarFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments, const bool has_index) {
+  std::span<std::unique_ptr<Expression>> arguments, const bool has_index) {
   std::unique_ptr<FunctionData> bind_data =
     ListLambdaPrepareBind(arguments, context, bound_function);
   if (bind_data) {
@@ -726,6 +755,16 @@ void LambdaFunctions::ListFilterFunction(DataChunk& args,
                                          ExpressionState& state,
                                          Vector& result) {
   ExecuteLambda<ListFilterFunctor>(args, state, result);
+}
+
+void LambdaFunctions::ListAnyFunction(DataChunk& args, ExpressionState& state,
+                                      Vector& result) {
+  ExecuteLambda<ListQuantifierFunctor<true>>(args, state, result);
+}
+
+void LambdaFunctions::ListAllFunction(DataChunk& args, ExpressionState& state,
+                                      Vector& result) {
+  ExecuteLambda<ListQuantifierFunctor<false>>(args, state, result);
 }
 
 }  // namespace duckdb

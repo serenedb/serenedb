@@ -86,13 +86,17 @@ void MarkRunStarts(const T* data, const ValidityMask& validity, idx_t count,
     starts[word] |= differs << 1 | carry;
     carry = differs >> (BITS - 1);
   }
+  const auto rest = pairs % BITS;
   validity_t differs = 0;
-  for (idx_t pair = word * BITS; pair < pairs; pair++) {
-    differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair]))
-               << (pair - word * BITS);
+  if (std::is_integral_v<T> && rest != 0 && word != 0) {
+    differs = AdjacentDifferences(data + pairs - BITS) >> (BITS - rest);
+  } else {
+    for (idx_t pair = word * BITS; pair < pairs; pair++) {
+      differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair]))
+                 << (pair - word * BITS);
+    }
   }
-  differs =
-    with_nulls(differs, word) & ((validity_t(1) << (pairs - word * BITS)) - 1);
+  differs = with_nulls(differs, word) & ((validity_t(1) << rest) - 1);
   starts[word] |= differs << 1 | carry;
 }
 

@@ -28,6 +28,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -64,7 +65,7 @@ void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet& get) {
   if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
     return;
   }
-  irs::containers::NodeHashMap<idx_t, ColumnBinding> column_bindings;
+  irs::containers::FlatHashMap<idx_t, ColumnBinding> column_bindings;
   for (auto& binding : get.GetColumnBindings()) {
     auto& column_index = get.GetColumnIndex(binding);
     if (!column_index.HasPrimaryIndex() || column_index.HasChildren() ||

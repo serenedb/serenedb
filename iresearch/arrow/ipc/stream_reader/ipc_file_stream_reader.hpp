@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/arrow/ipc/stream_reader/base_stream_reader.hpp"
 #include "iresearch/formats/row_input.hpp"
 
@@ -86,7 +88,7 @@ class IPCFileStreamReader final : public IPCStreamReader {
   //! Whether a field the scan reads is dictionary encoded
   bool NeedsDictionaries();
   //! Decodes these dictionary blocks, which the record batch blocks need first
-  void LoadDictionaries(const std::vector<ArrowIpcBlock>& blocks);
+  void LoadDictionaries(std::span<const ArrowIpcBlock> blocks);
   //! The decoded dictionaries, for the other claim readers of the file to take
   const std::shared_ptr<ArrowIpcDictionaries>& Dictionaries() const {
     return decoder->Dictionaries();
@@ -121,13 +123,13 @@ class IPCFileStreamReader final : public IPCStreamReader {
   void SetMessages(StreamMessages messages);
 
  private:
+  //! Pipes and character devices must keep the sequential read
+  bool positional = false;
+  bool remote = false;
   BufferedFileReader file_reader;
   AllocatedData message_header;
   std::shared_ptr<void> message_body;
   std::shared_ptr<MappedRowSource> rows;
-  //! Pipes and character devices must keep the sequential read
-  bool positional = false;
-  bool remote = false;
   //! Runs the reads of a remote file at the same time, none for a local one
   optional_ptr<TaskScheduler> scheduler;
   //! Fetches a remote stream ahead of the sequential reads, made on the first
@@ -145,28 +147,28 @@ class IPCFileStreamReader final : public IPCStreamReader {
   std::vector<ArrowIpcBlock> record_batch_blocks;
   std::vector<ArrowIpcBlock> dictionary_blocks;
   bool footer_read = false;
-  //! The footer, its size and the magic, for claim readers to take the schema
-  //! from
-  AllocatedData footer_window;
-  AllocatedData schema_window;
   //! Whether the end of the file was looked at, and whether it lacks the
   //! closing magic
   bool file_end_read = false;
   bool missing_footer = false;
+  //! Whether the blocks being read are the dictionary blocks of the footer
+  bool reading_dictionaries = false;
+  //! Counting reads headers only, so regular files seek past the bodies
+  bool skip_bodies = false;
+  //! Whether a column without dictionaries bounds a batch's length, so a count
+  //! reads no body
+  bool countable = false;
+  //! The footer, its size and the magic, for claim readers to take the schema
+  //! from
+  AllocatedData footer_window;
+  AllocatedData schema_window;
   //! The claimed blocks still to read, both null outside a block scan
   const ArrowIpcBlock* next_block = nullptr;
   const ArrowIpcBlock* end_block = nullptr;
   const idx_t* next_length = nullptr;
   std::vector<idx_t> record_batch_lengths;
-  //! Whether the blocks being read are the dictionary blocks of the footer
-  bool reading_dictionaries = false;
-  //! Counting reads headers only, so regular files seek past the bodies
-  bool skip_bodies = false;
   //! Stands in for skipped bodies, untouched and outside the memory limit
   AllocatedData unread_body;
-  //! Whether a column without dictionaries bounds a batch's length, so a count
-  //! reads no body
-  bool countable = false;
   idx_t count_column = 0;
 
   void EnsureInputStreamAligned();
@@ -190,15 +192,14 @@ class IPCFileStreamReader final : public IPCStreamReader {
   //! Verifies and decodes a footer window into the decoder
   static std::unique_ptr<ArrowIpcFooter> DecodeFooter(IpcBytes window);
   //! Plans one read per run of neighbouring blocks, or of only their headers
-  void PlanRuns(const std::vector<idx_t>& indexes, bool headers_only,
-                std::vector<FetchedBlock>& fetched,
-                std::vector<FileRead>& reads);
+  void PlanRuns(std::span<const idx_t> indexes, bool headers_only,
+                std::span<FetchedBlock> fetched, std::vector<FileRead>& reads);
   //! Plans the body ranges a projection needs once the block header is in
   //! memory
   void PlanProjectedBlock(const ArrowIpcBlock& block, FetchedBlock& fetched,
                           std::vector<FileRead>& reads);
   //! Runs planned reads, at the same time when the file is remote
-  bool ReadAll(const std::vector<FileRead>& reads, bool without_waiting);
+  bool ReadAll(std::span<const FileRead> reads, bool without_waiting);
   bool FetchBlocks(bool whole, bool without_waiting);
   bool BlocksResident() const;
   void ReadInPlace(idx_t location, idx_t size);

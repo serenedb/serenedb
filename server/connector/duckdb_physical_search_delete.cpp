@@ -64,16 +64,16 @@ SereneDBSearchDelete::SereneDBSearchDelete(duckdb::PhysicalPlan& plan,
     _row_id_handling{del.row_id_handling} {
   if (_return_chunk) {
     _returned.reserve(GetTypes().size());
-    for (const auto column : del.return_columns) {
-      SDB_ASSERT(column != duckdb::DConstants::INVALID_INDEX);
-      _returned.push_back(InputOf(*del.expressions[column]));
-    }
-    for (const auto column : del.returning_virtual_columns) {
-      SDB_ASSERT(column == kColumnIdentifierDocAddress ||
-                 column == kColumnIdentifierTableOid);
-      _returned.push_back(column == kColumnIdentifierDocAddress
-                            ? _row_id
-                            : duckdb::DConstants::INVALID_INDEX);
+    auto read = del.expressions.begin() + 1;
+    for (const auto& column : del.returned) {
+      if (!column.IsVirtualColumn()) {
+        _returned.push_back(InputOf(**read++));
+      } else if (column.GetPrimaryIndex() == kColumnIdentifierDocAddress) {
+        _returned.push_back(_row_id);
+      } else {
+        SDB_ASSERT(column.GetPrimaryIndex() == kColumnIdentifierTableOid);
+        _returned.push_back(duckdb::DConstants::INVALID_INDEX);
+      }
     }
     SDB_ASSERT(_returned.size() == GetTypes().size());
   }
@@ -123,19 +123,10 @@ duckdb::SinkResultType SereneDBSearchDelete::Sink(
     lstate.written.count += chunk.size();
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
-  duckdb::DataChunk row;
-  row.InitializeEmpty(GetTypes());
-  for (duckdb::idx_t i = 0; i < row.ColumnCount(); ++i) {
-    if (const auto from = _returned[i];
-        from != duckdb::DConstants::INVALID_INDEX) {
-      row.data[i].Reference(chunk.data[from]);
-    } else {
-      row.data[i].Reference(duckdb::Value::BIGINT(static_cast<int64_t>(_table)),
-                            duckdb::count_t(chunk.size()));
-    }
-  }
-  row.SetCardinalityUnsafe(chunk.size());
-  lstate.written.Add(row);
+  lstate.written.Add(chunk, _returned, [&](duckdb::Vector& oid) {
+    oid.Reference(duckdb::Value::BIGINT(static_cast<int64_t>(_table)),
+                  duckdb::count_t(chunk.size()));
+  });
   return duckdb::SinkResultType::NEED_MORE_INPUT;
 }
 

@@ -23,6 +23,9 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <source_location>
 #include <string>
 #include <utility>
 
@@ -67,4 +70,15 @@ TEST(pg_errcodes_test, duckdb_file_and_corruption_errors_keep_their_sqlstate) {
     duckdb::ErrorData{duckdb::DataCorruptionException{"truncated"}});
   EXPECT_EQ(ERRCODE_DATA_CORRUPTED, corrupted.errcode);
   EXPECT_EQ("truncated", corrupted.errmsg);
+}
+
+TEST(pg_errcodes_test, sql_errors_keep_their_data) {
+  const irs::SqlException error{
+    SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNIQUE_VIOLATION), ERR_MSG("taken"),
+                   ERR_DETAIL("by another row")),
+    std::source_location::current()};
+  const auto data = irs::pg::ToSqlError(duckdb::ErrorData{error});
+  EXPECT_EQ(ERRCODE_UNIQUE_VIOLATION, data.errcode);
+  EXPECT_EQ("taken", data.errmsg);
+  EXPECT_EQ("by another row", data.errdetail);
 }

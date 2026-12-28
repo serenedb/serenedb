@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "connector/functions/es_bulk.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 
@@ -80,10 +81,28 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names);
 
+const EsBulkInput& EsRequest(duckdb::ClientContext& context,
+                             const EsWriteBindData& bind,
+                             std::string_view function);
+
 void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
                    simdjson::ondemand::document& doc, std::string_view id,
                    std::string_view source, duckdb::DataChunk& output,
                    duckdb::idx_t row,
                    const std::shared_ptr<const std::string>& storage = {});
+
+struct EsRowWriter {
+  utils::JsonParser json;
+  EsFieldOrder fields{};
+
+  void Write(const EsWriteBindData& bind, std::string_view id,
+             std::string_view source, const char* limit,
+             const std::shared_ptr<const std::string>& storage,
+             duckdb::DataChunk& output, duckdb::idx_t row);
+};
+
+void FailEsDocRow(const EsWriteBindData& bind, EsWriteItem& item,
+                  const irs::SqlException& error, duckdb::DataChunk& output,
+                  duckdb::idx_t row);
 
 }  // namespace sdb::connector

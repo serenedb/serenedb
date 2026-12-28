@@ -52,13 +52,24 @@ void LogicalWrite::Serialize(Serializer& serializer) const {
                            std::string{sdb::connector::NameOf(relation)});
 }
 
-std::vector<LogicalType> LogicalWrite::RowTypes() const {
-  std::vector<LogicalType> row;
+const LogicalType& LogicalWrite::ColumnType(column_t column) const {
+  if (const auto* remote =
+        std::get_if<sdb::catalog::RemoteRelation>(&relation)) {
+    return remote->object->columns[column].type;
+  }
+  return std::get<sdb::catalog::LocalRelation>(relation)
+    .object->As<sdb::catalog::TableDefinition>()
+    .columns[column]
+    .type;
+}
+
+std::vector<ColumnIndex> LogicalWrite::RowColumns() const {
+  std::vector<ColumnIndex> row;
   if (const auto* remote =
         std::get_if<sdb::catalog::RemoteRelation>(&relation)) {
     row.reserve(remote->object->columns.size());
-    for (const auto& column : remote->object->columns) {
-      row.push_back(column.type);
+    for (idx_t i = 0; i != remote->object->columns.size(); ++i) {
+      row.emplace_back(i);
     }
     return row;
   }
@@ -66,7 +77,15 @@ std::vector<LogicalType> LogicalWrite::RowTypes() const {
                         .object->As<sdb::catalog::TableDefinition>();
   row.reserve(table.columns.size());
   for (const auto& column : sdb::connector::RowColumns(table)) {
-    row.push_back(column.type);
+    row.emplace_back(static_cast<idx_t>(&column - table.columns.data()));
+  }
+  return row;
+}
+
+std::vector<LogicalType> LogicalWrite::RowTypes() const {
+  std::vector<LogicalType> row;
+  for (const auto& column : RowColumns()) {
+    row.push_back(ColumnType(column.GetPrimaryIndex()));
   }
   return row;
 }

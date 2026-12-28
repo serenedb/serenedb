@@ -29,7 +29,9 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/operator/logical_aggregate.hpp>
 #include <iresearch/planner/operator/logical_cteref.hpp>
+#include <iresearch/planner/operator/logical_delete.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_insert.hpp>
 #include <iresearch/planner/operator/logical_write.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -84,15 +86,23 @@ ColumnOrigin ReadFrom(const catalog::Relation& relation,
   };
 }
 
-std::vector<ColumnOrigin> RowOf(const catalog::Relation& relation) {
-  std::vector<ColumnOrigin> row;
-  const auto* object = Listed(relation);
-  const auto* table = object ? object->If<catalog::TableDefinition>() : nullptr;
-  if (table) {
-    row.reserve(table->columns.size());
-    for (const auto& column : connector::RowColumns(*table)) {
-      row.push_back(ReadFrom(relation, &column - table->columns.data()));
+std::vector<ColumnOrigin> RowOf(const duckdb::LogicalWrite& write) {
+  const auto columns = [&] {
+    switch (write.type) {
+      case LogicalOperatorType::LOGICAL_INSERT:
+        return irs::utils::downCast<duckdb::LogicalInsert>(write).returned;
+      case LogicalOperatorType::LOGICAL_DELETE:
+        return irs::utils::downCast<duckdb::LogicalDelete>(write).returned;
+      default:
+        return write.RowColumns();
     }
+  }();
+  std::vector<ColumnOrigin> row;
+  row.reserve(columns.size());
+  for (const auto& column : columns) {
+    row.push_back(column.IsVirtualColumn()
+                    ? ColumnOrigin{}
+                    : ReadFrom(write.relation, column.GetPrimaryIndex()));
   }
   return row;
 }
@@ -212,7 +222,7 @@ class Origins final {
         default: {
           const auto& write = static_cast<const duckdb::LogicalWrite&>(op);
           if (write.return_chunk) {
-            origins = RowOf(write.relation);
+            origins = RowOf(write);
           }
         }
       }

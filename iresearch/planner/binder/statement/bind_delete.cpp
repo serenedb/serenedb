@@ -82,16 +82,22 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
     return CountOf(std::move(remove));
   }
   remove->return_chunk = true;
-  remove->return_columns = BindOldRow(target, get, remove->expressions);
-  remove->AddChild(std::move(root));
   const auto index = remove->table_index;
-  auto returned = target.RowColumns();
+  auto& returned = remove->returned;
   auto result = BindReturning(std::move(node.returning_list),
                               WrittenRows(node, target, index, returned));
   ReturnVirtual(node, target, index, returned, result);
-  for (auto i = target.rows.size(); i < returned.size(); ++i) {
-    remove->returning_virtual_columns.push_back(returned[i].GetPrimaryIndex());
+  if (returned.empty()) {
+    for (const auto column : sdb::connector::RowIdOf(target.relation)) {
+      returned.emplace_back(column);
+    }
   }
+  for (const auto& column : returned) {
+    if (!column.IsVirtualColumn()) {
+      remove->expressions.push_back(ReadColumn(get, column.GetPrimaryIndex()));
+    }
+  }
+  remove->AddChild(std::move(root));
   result.plan->AddChild(std::move(remove));
   return result;
 }

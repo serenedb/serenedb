@@ -213,7 +213,7 @@ yaclib::Task<InsertOutcome> RunTransaction(RequestContext& ctx,
   if (prepared.error) {
     co_return Failed(*prepared.error);
   }
-  auto result = co_await ctx.RunPrepared(*prepared.statement);
+  auto result = co_await ctx.RunPrepared(*prepared.statement, {});
   if (!result->HasError()) {
     co_return InsertOutcome{};
   }
@@ -238,7 +238,7 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   const absl::Cleanup clear = [&] {
     connection.SetSideChannel<Request>(nullptr);
   };
-  auto result = co_await ctx.RunPrepared(*prepared.statement);
+  auto result = co_await ctx.RunPrepared(*prepared.statement, {});
   if (!result->HasError()) {
     co_return InsertOutcome{};
   }

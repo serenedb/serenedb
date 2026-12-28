@@ -98,6 +98,95 @@ statement ok
 DROP TABLE ret_idx;
 
 
+# A statement returns exactly the columns its list names, in that order, also
+# when the list names none, one twice, or one computed from others.
+
+statement ok
+CREATE TABLE ret_some(a INTEGER PRIMARY KEY, b TEXT, c INTEGER,
+                      twice INTEGER GENERATED ALWAYS AS (c * 2) VIRTUAL, e INTEGER);
+
+query
+INSERT INTO ret_some (a, b, c, e) VALUES (1, 'one', 10, 100), (2, 'two', 20, 200) RETURNING e, a;
+----
+e	a
+100	1
+200	2
+
+query
+INSERT INTO ret_some (a, b, c, e) VALUES (3, 'three', 30, 300) RETURNING 'new' AS state;
+----
+state
+new
+
+query
+INSERT INTO ret_some (a, b, c, e) VALUES (4, 'four', 40, 400) RETURNING e - c AS d, c, c AS again, twice;
+----
+d	c	again	twice
+360	40	40	80
+
+query
+INSERT INTO ret_some (a, b, c, e) VALUES (4, 'other', 0, 0), (5, 'five', 50, 500) ON CONFLICT (a) DO NOTHING RETURNING b;
+----
+b
+five
+
+query
+INSERT INTO ret_some (a, b, c, e) VALUES (5, 'FIVE', 55, 550) ON CONFLICT (a) DO UPDATE SET b = excluded.b, c = excluded.c RETURNING e, b, twice;
+----
+e	b	twice
+500	FIVE	110
+
+query
+DELETE FROM ret_some WHERE b = 'one' RETURNING e, a;
+----
+e	a
+100	1
+
+query
+DELETE FROM ret_some WHERE a = 2 RETURNING 'gone' AS state;
+----
+state
+gone
+
+query
+DELETE FROM ret_some WHERE e = 300 RETURNING twice, b, b AS again;
+----
+twice	b	again
+60	three	three
+
+query
+WITH gone AS (DELETE FROM ret_some WHERE a = 4 RETURNING *) SELECT twice, a FROM gone;
+----
+twice	a
+80	4
+
+query
+DELETE FROM ret_some USING (VALUES (5), (5), (6)) AS v(id) WHERE a = v.id RETURNING tableoid::regclass::text AS rel, c;
+----
+rel	c
+ret_some	55
+
+query
+SELECT count(*) FROM ret_some;
+----
+count
+0
+
+statement ok
+DROP TABLE ret_some;
+
+statement ok
+CREATE TABLE ret_none();
+
+query
+DELETE FROM ret_none RETURNING 'gone' AS state;
+----
+state
+
+statement ok
+DROP TABLE ret_none;
+
+
 # merge_action tells inserted rows from updated ones.
 
 statement ok

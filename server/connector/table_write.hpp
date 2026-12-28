@@ -30,6 +30,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "catalog/oid.hpp"
@@ -40,6 +41,25 @@ namespace sdb::connector {
 
 struct WrittenRows {
   void Add(duckdb::DataChunk& rows);
+  template<typename Compute>
+  void Add(duckdb::DataChunk& chunk, std::span<const duckdb::idx_t> columns,
+           Compute&& compute) {
+    if (!returned) {
+      count += chunk.size();
+      return;
+    }
+    duckdb::DataChunk rows;
+    rows.InitializeEmpty(returned->Types());
+    for (size_t i = 0; i != columns.size(); ++i) {
+      if (columns[i] == duckdb::DConstants::INVALID_INDEX) {
+        compute(rows.data[i]);
+      } else {
+        rows.data[i].Reference(chunk.data[columns[i]]);
+      }
+    }
+    rows.SetCardinalityUnsafe(chunk.size());
+    Add(rows);
+  }
   void Take(WrittenRows& rows);
 
   duckdb::idx_t count = 0;

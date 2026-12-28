@@ -105,10 +105,14 @@ class HttpWriter final : public connector::EsWriter {
     : EsWriter{*ctx.Connection().context, true}, _ctx{ctx} {}
 
  private:
-  Query ExecuteInsert(connector::EsInsert insert,
-                      const EsBulkInput& input) final {
-    auto prepared = PrepareCached(_ctx, PreparedSlotId::EsBulk, insert.Key(),
-                                  [&] { return insert.Statement(); });
+  Query Execute(connector::EsStatement statement,
+                const EsBulkInput& input) final {
+    auto prepared =
+      PrepareCached(_ctx, PreparedSlotId::EsBulk, statement.Key(),
+                    [&](duckdb::Connection& connection) {
+                      const auto types = statement.Types();
+                      return connection.Prepare(statement.Build(), &types);
+                    });
     if (prepared.error) {
       co_return std::make_unique<duckdb::QueryResult>(
         std::move(*prepared.error));
@@ -118,24 +122,10 @@ class HttpWriter final : public connector::EsWriter {
     const absl::Cleanup clear = [&] {
       connection.SetSideChannel<const EsBulkInput>(nullptr);
     };
-    co_return co_await Retry(
-      [&] { return _ctx.RunPrepared(*prepared.statement); });
-  }
-
-  Query ExecuteDelete(Group items) final {
-    Args args;
-    co_return co_await Retry([&] {
-      args.clear();
-      auto statement = DeleteStatement(items, args);
-      return _ctx.RunStatement(std::move(statement),
-                               args.empty() ? nullptr : &args);
-    });
-  }
-
-  static Query Retry(auto run) {
     constexpr int kAttempts = 256;
     for (int attempt = 1;; ++attempt) {
-      auto result = co_await run();
+      auto result =
+        co_await _ctx.RunPrepared(*prepared.statement, statement.Values(input));
       if (attempt == kAttempts || connector::ResultErrcode(*result) !=
                                     ERRCODE_T_R_SERIALIZATION_FAILURE) {
         co_return result;
@@ -353,9 +343,12 @@ class DocHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) final {
     const auto index = request.Param("index");
     const auto op = request.Query("op_type");
-    if (!op.empty() && op != "create" && op != "index") {
+    if (!op.empty() &&
+        (_action == EsAction::Update || (op != "create" && op != "index"))) {
       WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-                 "op_type must be create or index");
+                 _action == EsAction::Update
+                   ? "an update has no op_type"
+                   : "op_type must be create or index");
       co_return {};
     }
     for (const std::string_view condition :
@@ -1766,6 +1759,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<DocHandler>(EsAction::Create);
     case Endpoint::DeleteDoc:
       return std::make_unique<DocHandler>(EsAction::Delete);
+    case Endpoint::UpdateDoc:
+      return std::make_unique<DocHandler>(EsAction::Update);
     case Endpoint::GetDoc:
       return std::make_unique<GetDocHandler>();
     case Endpoint::ExistsDoc:

@@ -576,9 +576,8 @@ query
 EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_action VALUES (1, 1, 'e') RETURNING merge_action, k;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: merge_action, k
-  INSERT On Conflict: REPLACE; Patched Columns: a, b
-    COLUMN_DATA_SCAN (est=1)
+INSERT On Conflict: REPLACE; Patched Columns: a, b
+  COLUMN_DATA_SCAN (est=1)
 
 
 query rowsort

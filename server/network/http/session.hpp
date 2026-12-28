@@ -202,24 +202,22 @@ class HttpSession final : public StreamTransport<HttpSession>,
   }
 
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
-    duckdb::PreparedStatement& statement) final {
+    duckdb::PreparedStatement& statement,
+    std::vector<duckdb::Value> args) final {
     try {
       KickSend();
-      std::vector<duckdb::Value> params;
-      co_return co_await Drive(statement.Submit(params, MaterializedQuery()));
+      co_return co_await Drive(statement.Submit(args, MaterializedQuery()));
     } catch (const std::exception& ex) {
       co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
-    std::unique_ptr<duckdb::SQLStatement> statement,
-    StatementArgs* args) final {
+    std::unique_ptr<duckdb::SQLStatement> statement) final {
     try {
       KickSend();
       auto& conn = Connection();
-      auto parameters = MaterializedQuery();
-      parameters.statement_args = args;
-      co_return co_await Drive(conn.Submit(std::move(statement), parameters));
+      co_return co_await Drive(
+        conn.Submit(std::move(statement), MaterializedQuery()));
     } catch (const std::exception& ex) {
       co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }

@@ -12,9 +12,15 @@
 #pragma once
 
 #include <exception>
+#include <memory>
 #include <string>
 
 #include "iresearch/common/exception.hpp"
+
+namespace irs::pg {
+
+struct SqlErrorData;
+}
 
 namespace duckdb {
 
@@ -51,6 +57,8 @@ class ErrorData {
     return extra_info;
   }
 
+  const irs::pg::SqlErrorData* SqlError() const { return sql_error.get(); }
+
   void FinalizeError();
   void AddErrorLocation(std::string_view query);
   void ConvertErrorToJSON();
@@ -73,6 +81,7 @@ class ErrorData {
   irs::containers::NodeHashMap<std::string, std::string> extra_info;
   //! Original exception
   std::exception_ptr exception_ptr;
+  std::shared_ptr<const irs::pg::SqlErrorData> sql_error;
 
  private:
   static std::string SanitizeErrorMessage(std::string error);

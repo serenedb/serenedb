@@ -695,7 +695,7 @@ QueryResultState Executor::ExecuteTask(
       }
       return QueryResultState::NOT_READY;
     }
-    FailExecution();
+    return FailExecution();
   }
   return FinishExecution();
 }
@@ -738,12 +738,12 @@ QueryResultState Executor::IdleState(std::function<void()> on_reschedule_arg) {
   return QueryResultState::BLOCKED;
 }
 
-void Executor::FailExecution() {
+QueryResultState Executor::FailExecution() {
   execution_result = QueryResultState::EXECUTION_ERROR;
   // an exception has occurred executing one of the pipelines
   // we need to cancel all tasks associated with this executor
   CancelTasks();
-  ThrowException();
+  return execution_result;
 }
 
 QueryResultState Executor::FinishExecution() {
@@ -760,12 +760,8 @@ QueryResultState Executor::FinishExecution() {
     }
   }
   NextExecutor();
-  if (HasError()) {  // LCOV_EXCL_START
-    // an exception has occurred executing one of the pipelines
-    execution_result = QueryResultState::EXECUTION_ERROR;
-    ThrowException();
-  }  // LCOV_EXCL_STOP
-  execution_result = QueryResultState::FINISHED;
+  execution_result =
+    HasError() ? QueryResultState::EXECUTION_ERROR : QueryResultState::FINISHED;
   return execution_result;
 }
 

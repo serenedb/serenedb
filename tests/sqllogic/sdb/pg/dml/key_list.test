@@ -1,0 +1,225 @@
+statement ok
+CREATE TABLE key_list (id VARCHAR PRIMARY KEY, n INTEGER UNIQUE);
+
+statement ok
+INSERT INTO key_list VALUES ('a', 1), ('b', 2), ('c', 3), ('d', NULL);
+
+statement ok
+PREPARE list_keys(VARCHAR[]) AS
+SELECT id FROM key_list WHERE list_contains($1, id) ORDER BY id;
+
+statement ok
+INSERT INTO key_list VALUES ('e', 5);
+
+query
+EXECUTE list_keys(['e', 'b']);
+----
+id
+b
+e
+
+statement ok
+DELETE FROM key_list WHERE id = 'e';
+
+query
+EXECUTE list_keys(['c', NULL, 'e', 'a', 'c']);
+----
+id
+a
+c
+
+query
+EXECUTE list_keys(['d']);
+----
+id
+d
+
+query
+EXECUTE list_keys([]);
+----
+id
+
+query
+EXECUTE list_keys([NULL]);
+----
+id
+
+query
+EXECUTE list_keys(NULL);
+----
+id
+
+query
+EXECUTE list_keys(['b', 'c']);
+----
+id
+b
+c
+
+statement ok
+PREPARE list_unique(INTEGER[]) AS
+SELECT id FROM key_list WHERE list_contains($1, n) ORDER BY id;
+
+query
+EXECUTE list_unique([2, NULL, 3, 5]);
+----
+id
+b
+c
+
+statement ok
+BEGIN;
+
+statement ok
+UPDATE key_list SET n = 5 WHERE id = 'a';
+
+query
+EXECUTE list_unique([5, 2]);
+----
+id
+a
+b
+
+statement ok
+ROLLBACK;
+
+query
+EXECUTE list_unique([5, 2]);
+----
+id
+b
+
+statement ok
+PREPARE list_negated(INTEGER[]) AS
+SELECT id FROM key_list WHERE NOT list_contains($1, n) ORDER BY id;
+
+query
+EXECUTE list_negated([2, NULL]);
+----
+id
+a
+c
+
+statement error
+SELECT id FROM key_list WHERE list_contains([9000000000]::INTEGER[], n);
+----
+db error: ERROR: Type INT64 with value 9000000000 can't be cast because the value is out of range for the destination type INT32
+
+
+statement error
+SELECT id FROM key_list WHERE list_contains('[2, x]'::INTEGER[], n);
+----
+db error: ERROR: Could not convert string 'x' to INT32
+
+
+query
+SELECT id FROM key_list
+WHERE list_contains(range(2, 200000)::TEXT::INTEGER[], n) ORDER BY id;
+----
+id
+b
+c
+
+statement ok
+PREPARE list_text(TEXT) AS
+SELECT id FROM key_list WHERE list_contains($1::INTEGER[], n) ORDER BY id;
+
+query
+EXECUTE list_text('[3, 2]');
+----
+id
+b
+c
+
+statement error
+EXECUTE list_text('[2, x]');
+----
+db error: ERROR: Could not convert string 'x' to INT32
+
+
+statement ok
+PREPARE number_after(INTEGER) AS
+SELECT id FROM key_list WHERE n = $1 + 1;
+
+query
+EXECUTE number_after(1);
+----
+id
+b
+
+statement error
+EXECUTE number_after(2147483647);
+----
+db error: ERROR: Overflow in addition of INT32 (2147483647 + 1)!
+
+
+statement ok
+DEALLOCATE list_text;
+
+statement ok
+DEALLOCATE number_after;
+
+statement ok
+DEALLOCATE list_keys;
+
+statement ok
+DEALLOCATE list_unique;
+
+statement ok
+DEALLOCATE list_negated;
+
+statement ok
+DROP TABLE key_list;
+
+statement ok
+CREATE TYPE key_mood AS ENUM ('calm', 'glad');
+
+statement ok
+CREATE TABLE key_moods (mood key_mood PRIMARY KEY);
+
+statement ok
+INSERT INTO key_moods VALUES ('calm');
+
+statement ok
+PREPARE moods_in_list(TEXT[]) AS
+SELECT mood FROM key_moods WHERE list_contains($1::key_mood[], mood);
+
+query
+EXECUTE moods_in_list(['glad', 'calm']);
+----
+mood
+calm
+
+statement error
+EXECUTE moods_in_list(['calm', 'sad']);
+----
+db error: ERROR: Could not convert string 'sad' to key_mood
+
+
+statement ok
+PREPARE mood_equals(TEXT) AS
+SELECT mood FROM key_moods WHERE mood = $1::key_mood;
+
+query
+EXECUTE mood_equals('calm');
+----
+mood
+calm
+
+statement error
+EXECUTE mood_equals('sad');
+----
+db error: ERROR: Could not convert string 'sad' to key_mood
+
+
+statement ok
+DEALLOCATE moods_in_list;
+
+statement ok
+DEALLOCATE mood_equals;
+
+statement ok
+DROP TABLE key_moods;
+
+statement ok
+DROP TYPE key_mood;

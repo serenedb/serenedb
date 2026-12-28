@@ -26,6 +26,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -42,12 +43,14 @@ enum class EsAction : uint8_t {
   Index,
   Create,
   Delete,
+  Update,
 };
 enum class EsResult : uint8_t {
   Created,
   Updated,
   Deleted,
   NotFound,
+  Noop,
 };
 
 struct EsWriteItem {
@@ -76,11 +79,15 @@ struct EsBulkItem {
   bool create = false;
 };
 
+using EsItemsById =
+  irs::containers::FlatHashMap<std::string_view, EsWriteItem*>;
+
 struct EsBulkInput {
   std::shared_ptr<const std::string> body;
   const char* limit = nullptr;
   std::vector<std::vector<EsBulkItem>>* items = nullptr;
   std::span<EsWriteItem*> group;
+  const EsItemsById* ids = nullptr;
   size_t bytes = 0;
   bool require_index = false;
 };

@@ -40,8 +40,7 @@ class LogicalDelete final : public LogicalWrite {
 
   std::vector<ColumnBinding> GetColumnBindings() final;
 
-  std::vector<idx_t> return_columns;
-  std::vector<column_t> returning_virtual_columns;
+  std::vector<ColumnIndex> returned;
   RowIdHandling row_id_handling = RowIdHandling::ASSUME_UNIQUE;
 
  protected:

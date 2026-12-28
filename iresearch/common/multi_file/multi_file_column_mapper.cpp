@@ -11,9 +11,11 @@
 
 #include "iresearch/common/multi_file/multi_file_column_mapper.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/multi_file/file_columns.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -122,6 +124,10 @@ struct ColumnMapper {
     std::span<const MultiFileColumnDefinition> global_columns) const = 0;
   virtual MultiFileLocalIndex Find(
     const MultiFileColumnDefinition& column) const = 0;
+  virtual MultiFileLocalIndex FindListChild(
+    const MultiFileColumnDefinition& column) const {
+    return Find(column);
+  }
   virtual std::unique_ptr<Expression> GetDefaultExpression(
     ClientContext& context, const MultiFileColumnDefinition& column,
     bool is_root) const = 0;
@@ -194,7 +200,9 @@ struct NameMapper : public ColumnMapper {
   NameMapper(MultiFileColumnMapper& mapper,
              std::span<const MultiFileColumnDefinition> local_columns,
              std::span<const MultiFileColumnDefinition> global_columns)
-    : mapper(mapper), columns(local_columns, global_columns) {}
+    : mapper(mapper),
+      columns(local_columns, global_columns),
+      column_count(local_columns.size()) {}
 
   std::unique_ptr<ColumnMapper> Create(
     std::span<const MultiFileColumnDefinition> local_columns,
@@ -204,6 +212,10 @@ struct NameMapper : public ColumnMapper {
   MultiFileLocalIndex Find(
     const MultiFileColumnDefinition& column) const override {
     return columns.Find(column);
+  }
+  MultiFileLocalIndex FindListChild(
+    const MultiFileColumnDefinition& column) const override {
+    return column_count == 1 ? MultiFileLocalIndex(0) : Find(column);
   }
   std::unique_ptr<Expression> GetDefaultExpression(
     ClientContext& context, const MultiFileColumnDefinition& column,
@@ -224,6 +236,7 @@ struct NameMapper : public ColumnMapper {
  private:
   MultiFileColumnMapper& mapper;
   FileColumns columns;
+  size_t column_count;
 };
 
 void MultiFileColumnMapper::ThrowColumnNotFoundError(
@@ -290,6 +303,13 @@ static ColumnMapResult MapColumn(
   const ColumnMapper& mapper,
   MultiFileLocalIndex top_level_index = MultiFileLocalIndex());
 
+static ColumnMapResult MapColumnToLocal(
+  ClientContext& context, const MultiFileColumnDefinition& global_column,
+  const ColumnIndex& global_index,
+  std::span<const MultiFileColumnDefinition> local_columns,
+  const ColumnMapper& mapper, MultiFileLocalIndex local_idx,
+  MultiFileLocalIndex top_level_index = MultiFileLocalIndex());
+
 static ColumnMapResult MapColumnList(
   ClientContext& context, const MultiFileColumnDefinition& global_column,
   const ColumnIndex& global_index,
@@ -335,8 +355,9 @@ static ColumnMapResult MapColumnList(
 
   ColumnMapResult child_map;
   if (is_selected) {
-    child_map = MapColumn(context, global_child, global_child_index.get(),
-                          local_column.children, *nested_mapper);
+    child_map = MapColumnToLocal(
+      context, global_child, global_child_index.get(), local_column.children,
+      *nested_mapper, nested_mapper->FindListChild(global_child));
   } else {
     // column is not relevant for the query - push a NULL value
     child_map.default_value =
@@ -354,7 +375,7 @@ static ColumnMapResult MapColumnList(
 
   ColumnMapResult result;
   result.local_column = local_column;
-  if (!column_mapping.empty()) {
+  if (!column_mapping.empty() || !is_root) {
     // we have column mappings at this level - construct the struct
     result.column_map = Value::STRUCT(std::move(column_mapping));
     if (!is_root) {
@@ -378,7 +399,7 @@ static ColumnMapResult MapColumnList(
   result.column_index = std::make_unique<ColumnIndex>(local_id.GetIndex(),
                                                       std::move(child_indexes));
   if (global_index.HasType()) {
-    result.column_index->SetType(global_column.type);
+    result.column_index->SetType(local_column.type);
   }
   result.mapping = std::move(mapping);
   return result;
@@ -443,7 +464,6 @@ static ColumnMapResult MapColumnMap(
   }
 
   D_ASSERT(local_column.children.size() == 1);
-  D_ASSERT(local_column.children[0].name == "key_value");
   auto& local_key_value = local_column.children[0];
 
   auto nested_mapper =
@@ -497,7 +517,7 @@ static ColumnMapResult MapColumnMap(
 
   ColumnMapResult result;
   result.local_column = local_column;
-  if (!column_mapping.empty()) {
+  if (!column_mapping.empty() || !is_root) {
     // we have column mappings at this level - construct the struct
     result.column_map = Value::STRUCT(std::move(column_mapping));
     if (!is_root) {
@@ -519,7 +539,7 @@ static ColumnMapResult MapColumnMap(
   result.column_index =
     std::make_unique<ColumnIndex>(local_id.GetIndex(), std::move(map_indexes));
   if (global_index.HasType()) {
-    result.column_index->SetType(global_column.type);
+    result.column_index->SetType(local_column.type);
   }
   result.mapping = std::move(mapping);
   return result;
@@ -552,7 +572,7 @@ static ColumnMapResult MapColumnStruct(
       single_child.push_back(std::move(*child_mapping.column_index));
       child_mapping.column_index =
         std::make_unique<ColumnIndex>(local_id.GetIndex(), single_child);
-      child_mapping.column_index->SetType(global_column.type);
+      child_mapping.column_index->SetType(local_column.type);
       child_mapping.column_index->SetPushdownExtract();
 
       mapping->child_mapping.emplace(MultiFileGlobalIndex(0),
@@ -618,7 +638,7 @@ static ColumnMapResult MapColumnStruct(
   ColumnMapResult result;
   result.local_column = local_column;
 
-  if (!column_mapping.empty()) {
+  if (!column_mapping.empty() || !is_root) {
     // we have column mappings at this level - construct the struct
     result.column_map = Value::STRUCT(std::move(column_mapping));
     if (!is_root) {
@@ -637,7 +657,7 @@ static ColumnMapResult MapColumnStruct(
   result.column_index = std::make_unique<ColumnIndex>(local_id.GetIndex(),
                                                       std::move(child_indexes));
   if (global_index.HasType()) {
-    result.column_index->SetType(global_column.type);
+    result.column_index->SetType(local_column.type);
   }
   result.mapping = std::move(mapping);
   return result;
@@ -648,9 +668,53 @@ static ColumnMapResult MapColumn(
   const ColumnIndex& global_index,
   std::span<const MultiFileColumnDefinition> local_columns,
   const ColumnMapper& mapper, MultiFileLocalIndex top_level_index) {
+  return MapColumnToLocal(context, global_column, global_index, local_columns,
+                          mapper, mapper.Find(global_column), top_level_index);
+}
+
+static bool MapFieldsToLocal(ColumnIndex& index, const LogicalType& global_type,
+                             const LogicalType& local_type) {
+  if (!index.HasChildren()) {
+    return true;
+  }
+  auto& children = index.GetChildIndexesMutable();
+  if (global_type.id() != LogicalTypeId::STRUCT ||
+      local_type.id() != LogicalTypeId::STRUCT ||
+      !absl::c_all_of(children, [](const ColumnIndex& child) {
+        return child.HasPrimaryIndex();
+      })) {
+    children.clear();
+    return true;
+  }
+  const auto& global_fields = StructType::GetChildTypes(global_type);
+  const auto& local_fields = StructType::GetChildTypes(local_type);
+  const auto matches = MatchFields(global_type, local_type);
+  std::vector<ColumnIndex> fields;
+  for (const auto& child : children) {
+    const auto global = child.GetPrimaryIndex();
+    for (idx_t local = 0; local < matches.size(); ++local) {
+      if (!matches[local].IsValid() || matches[local].GetIndex() != global) {
+        continue;
+      }
+      auto field = child.RemapRootIndex(local);
+      if (MapFieldsToLocal(field, global_fields[global].second,
+                           local_fields[local].second)) {
+        fields.push_back(std::move(field));
+      }
+    }
+  }
+  children = std::move(fields);
+  return !children.empty();
+}
+
+static ColumnMapResult MapColumnToLocal(
+  ClientContext& context, const MultiFileColumnDefinition& global_column,
+  const ColumnIndex& global_index,
+  std::span<const MultiFileColumnDefinition> local_columns,
+  const ColumnMapper& mapper, MultiFileLocalIndex local_idx,
+  MultiFileLocalIndex top_level_index) {
   bool is_root = top_level_index.IsValid();
   ColumnMapResult result;
-  auto local_idx = mapper.Find(global_column);
   if (!local_idx.IsValid()) {
     // entry not present in map, use default value
     result.default_value =
@@ -679,6 +743,14 @@ static ColumnMapResult MapColumn(
     result.column_map = Value(local_column.name);
     result.column_index = std::make_unique<ColumnIndex>(
       global_index.RemapRootIndex(local_idx.GetIndex()));
+    if (global_column.children.empty() && !global_index.IsPushdownExtract() &&
+        !MapFieldsToLocal(*result.column_index, global_column.type,
+                          local_column.type)) {
+      ColumnMapResult missing;
+      missing.default_value =
+        std::make_unique<BoundConstantExpression>(Value(global_column.type));
+      return missing;
+    }
     result.mapping = std::move(mapping);
     result.local_column = local_column;
     return result;
@@ -712,30 +784,42 @@ static ColumnMapResult MapColumn(
   }
 }
 
+static const LogicalType& ExtractedType(const LogicalType& type,
+                                        const ColumnIndex& index) {
+  if (!index.HasChildren() || !StructType::IsStruct(type)) {
+    return type;
+  }
+  const auto& child = index.GetChildIndex(0);
+  return ExtractedType(StructType::GetChildType(type, child.GetPrimaryIndex()),
+                       child);
+}
+
 static std::unique_ptr<Expression> ConstructMapExpression(
   ClientContext& context, MultiFileLocalIndex local_idx,
-  ColumnMapResult& mapping, const LogicalType& global_column_type,
-  const LogicalType& local_column_type, bool is_trivially_mappable) {
+  ColumnMapResult& mapping, const LogicalType& declared_type,
+  const LogicalType& scan_type, const LogicalType& local_column_type,
+  bool is_trivially_mappable) {
   std::unique_ptr<Expression> expr = std::make_unique<BoundReferenceExpression>(
     local_column_type, local_idx.GetIndex());
+  if (mapping.column_map.type().id() == LogicalTypeId::TUPLE) {
+    auto child_mapping = StructValue::GetChildren(mapping.column_map)[1];
+    mapping.column_map = std::move(child_mapping);
+  }
   const bool can_use_remap_struct =
-    global_column_type.IsNested() &&
+    declared_type.IsNested() &&
     (mapping.column_map.IsNull() ||
      mapping.column_map.type().id() == LogicalTypeId::STRUCT) &&
     !is_trivially_mappable && local_column_type.IsNested();
   if (!can_use_remap_struct) {
     // not a struct - potentially add a cast
-    if (local_column_type != global_column_type) {
-      expr = BoundCastExpression::AddCastToType(context, std::move(expr),
-                                                global_column_type);
-    }
-    return expr;
+    return BoundCastExpression::AddCastToType(context, std::move(expr),
+                                              scan_type);
   }
   // generate the remap_struct function call
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(expr));
   children.push_back(
-    std::make_unique<BoundConstantExpression>(Value(global_column_type)));
+    std::make_unique<BoundConstantExpression>(Value(declared_type)));
   children.push_back(
     std::make_unique<BoundConstantExpression>(std::move(mapping.column_map)));
   if (!mapping.default_value) {
@@ -743,8 +827,10 @@ static std::unique_ptr<Expression> ConstructMapExpression(
   } else {
     children.push_back(std::move(mapping.default_value));
   }
-  return BindBuiltinScalarFunction(context, RemapStructFun::Name,
+  expr = BindBuiltinScalarFunction(context, RemapStructFun::Name,
                                    std::move(children));
+  return BoundCastExpression::AddCastToType(context, std::move(expr),
+                                            scan_type);
 }
 
 ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
@@ -908,9 +994,12 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
 
     auto column_map = MapColumn(context, global_column, global_id,
                                 local_columns, mapper, local_idx);
+    const auto global_column_type =
+      global_id.HasType() ? global_id.GetScanType() : global_column.type;
     if (!column_map.column_index) {
       // no columns were emitted
-      reader_data.expressions.push_back(std::move(column_map.default_value));
+      reader_data.expressions.push_back(BoundCastExpression::AddCastToType(
+        context, std::move(column_map.default_value), global_column_type));
       continue;
     }
     auto trivial_map =
@@ -918,13 +1007,14 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
     auto local_index = std::move(column_map.column_index);
     auto local_id = local_index->GetPrimaryIndex();
     auto& local_type = local_columns[local_id].type;
-    auto global_column_type =
-      global_id.HasType() ? global_id.GetScanType() : global_column.type;
     auto local_column_type =
       local_index->HasType() ? local_index->GetScanType() : local_type;
-    auto expr =
-      ConstructMapExpression(context, local_idx, column_map, global_column_type,
-                             local_column_type, trivial_map);
+    const auto& declared_type = global_id.IsPushdownExtract()
+                                  ? ExtractedType(global_column.type, global_id)
+                                  : global_column.type;
+    auto expr = ConstructMapExpression(context, local_idx, column_map,
+                                       declared_type, global_column_type,
+                                       local_column_type, trivial_map);
     reader_data.expressions.push_back(std::move(expr));
     auto filter_conversion = trivial_map ? FilterConversionType::COPY_DIRECTLY
                                          : FilterConversionType::CAST_FILTER;
@@ -991,8 +1081,8 @@ Value MultiFileColumnMapper::GetConstantValue(
   MultiFileGlobalIndex global_index) {
   auto global_column_id = global_column_ids[global_index].GetPrimaryIndex();
   auto& expr = reader_data.expressions[global_index];
-  if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    return downCast<BoundConstantExpression>(*expr).GetValue();
+  if (expr->IsFoldable()) {
+    return ExpressionExecutor::EvaluateScalar(context, *expr);
   }
   for (idx_t i = 0; i < reader_data.constant_map.size(); i++) {
     auto& constant_map_entry =
@@ -1176,7 +1266,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
         return nullptr;
       }
       auto lhs = RewriteMappedValueExpression(left, mapping, target_type);
-      if (!lhs.expr || !lhs.type) {
+      if (!lhs.expr || !lhs.type || lhs.type->IsNested()) {
         return nullptr;
       }
       auto constant = downCast<BoundConstantExpression>(right).GetValue();
@@ -1225,7 +1315,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
           }
           auto lhs = RewriteMappedValueExpression(*op.GetChildren()[0], mapping,
                                                   target_type);
-          if (!lhs.expr || !lhs.type) {
+          if (!lhs.expr || !lhs.type || lhs.type->IsNested()) {
             return nullptr;
           }
           auto result = std::make_unique<BoundOperatorExpression>(

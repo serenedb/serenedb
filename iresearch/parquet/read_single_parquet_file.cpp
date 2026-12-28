@@ -47,6 +47,21 @@ struct ReadSingleParquetFileData : public TableFunctionData {
   irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
     projection_expressions;
 
+  bool SupportStatementCache() const override { return false; }
+
+  std::unique_ptr<FunctionData> Copy() const override {
+    auto result = std::make_unique<ReadSingleParquetFileData>();
+    result->file = file;
+    result->options = options;
+    result->parquet_names = parquet_names;
+    result->parquet_types = parquet_types;
+    result->columns = columns;
+    result->metadata = metadata;
+    result->cardinality = cardinality;
+    result->projection_expressions = projection_expressions;
+    return std::move(result);
+  }
+
   //! Read the given column as the result of an expression on it - the column
   //! then has the type of that result
   void AddProjectionExpression(
@@ -681,6 +696,11 @@ TableFunction ParquetScanFunction::GetSingleFileFunction() {
   read_parquet.get_metrics = ReadSingleParquetFileGetMetrics;
   read_parquet.projection_pushdown = true;
   read_parquet.late_materialization = true;
+  read_parquet.get_row_id_columns = [](ClientContext&,
+                                       optional_ptr<FunctionData>) {
+    return std::vector<column_t>{
+      MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER};
+  };
   read_parquet.filter_pushdown = true;
   read_parquet.filter_prune = true;
   ParquetScanFunction::AddNamedParameters(read_parquet);

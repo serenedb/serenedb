@@ -48,6 +48,7 @@
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/sort/top_n_rows.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 

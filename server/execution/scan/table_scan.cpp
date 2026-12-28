@@ -25,6 +25,7 @@
 #include "server/execution/scan/execution_strategy.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 

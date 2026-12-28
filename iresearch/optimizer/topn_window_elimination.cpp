@@ -232,12 +232,9 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
       // If an operator has multiple children, we do not want them to overwrite
       // each other's stop operator. Thus, first update only the column binding
       // in op, then set op as the new stop operator.
-      for (idx_t i = 0; i < op->children.size(); i++) {
+      for (auto& child : op->children) {
         ColumnBindingReplacer r2;
-        LogicalOperatorVisitor::RewriteChild(
-          *op, i, [&](std::unique_ptr<LogicalOperator>& child) {
-            child = OptimizeInternal(std::move(child), r2);
-          });
+        child = OptimizeInternal(std::move(child), r2);
 
         if (!r2.replacement_bindings.empty()) {
           r2.VisitOperator(*op);
@@ -248,10 +245,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
         }
       }
     } else if (!op->children.empty()) {
-      LogicalOperatorVisitor::RewriteChild(
-        *op, 0, [&](std::unique_ptr<LogicalOperator>& child) {
-          child = OptimizeInternal(std::move(child), replacer);
-        });
+      op->children[0] = OptimizeInternal(std::move(op->children[0]), replacer);
     }
 
     return op;

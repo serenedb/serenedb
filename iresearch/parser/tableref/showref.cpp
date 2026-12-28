@@ -22,6 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -53,6 +54,11 @@ std::string ShowRef::ToString() const {
     return absl::StrCat(statement, "(", query->ToString(), ")");
   }
   return absl::StrCat(statement, name.ToString());
+}
+
+void ShowRef::VerifyQuery(const Deserializer& deserializer) const {
+  deserializer.RequirePart("query", query || (show_type != ShowType::SUMMARY &&
+                                              show_type != ShowType::DESCRIBE));
 }
 
 bool ShowRef::Equals(const TableRef& other_ref) const {

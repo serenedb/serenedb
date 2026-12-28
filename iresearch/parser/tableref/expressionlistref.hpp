@@ -47,6 +47,7 @@ class ExpressionListRef : public TableRef {
   //! Deserializes a blob back into a ExpressionListRef
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<TableRef> Deserialize(Deserializer& source);
+  void VerifyShape(const Deserializer& deserializer) const;
 };
 
 }  // namespace duckdb

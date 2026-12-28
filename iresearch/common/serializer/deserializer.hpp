@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -161,11 +162,24 @@ class Deserializer {
     }
   }
 
+  void RequireNames(const char* tag, std::span<const Identifier> names) const {
+    RequirePart(tag, !IsText() || absl::c_none_of(names, [](const auto& name) {
+      return name.empty();
+    }));
+  }
+
+  template<typename DERIVED, typename BASE>
+  void RequireKind(const char* tag, const BASE& value) const {
+    if (!value.template AllowsDownCast<DERIVED>()) {
+      ThrowInvalid(absl::StrCat("Property '", tag, "' has an unexpected type"));
+    }
+  }
+
   template<typename DERIVED, typename BASE>
   std::unique_ptr<DERIVED> CastProperty(const char* tag,
                                         std::unique_ptr<BASE> value) const {
-    if (value && !value->template AllowsDownCast<DERIVED>()) {
-      ThrowInvalid(absl::StrCat("Property '", tag, "' has an unexpected type"));
+    if (value) {
+      RequireKind<DERIVED>(tag, *value);
     }
     return downCast<DERIVED>(std::move(value));
   }

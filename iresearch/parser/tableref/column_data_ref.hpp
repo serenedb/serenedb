@@ -43,6 +43,7 @@ class ColumnDataRef : public TableRef {
   //! Deserializes a blob back into a ColumnDataRef
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<TableRef> Deserialize(Deserializer& source);
+  void VerifyCollection(const Deserializer& deserializer) const;
 };
 
 optionally_owned_ptr<ColumnDataCollection> CopyCollection(

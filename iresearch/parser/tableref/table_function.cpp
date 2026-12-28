@@ -11,6 +11,8 @@
 
 #include <vector>
 
+#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -35,6 +37,10 @@ bool TableFunctionRef::Equals(const TableRef& other_p) const {
   return bind_info == other.bind_info &&
          with_ordinality == other.with_ordinality &&
          function->Equals(*other.function);
+}
+
+void TableFunctionRef::VerifyFunction(const Deserializer& deserializer) const {
+  deserializer.RequireKind<FunctionExpression>("function", *function);
 }
 
 const std::unique_ptr<ParsedExpression>&

@@ -139,6 +139,23 @@ PivotColumnEntry PivotColumnEntry::Copy() const {
 //===--------------------------------------------------------------------===//
 // PivotRef
 //===--------------------------------------------------------------------===//
+void PivotRef::VerifyPivots(const Deserializer& deserializer) const {
+  const bool unpivots = aggregates.empty();
+  const auto fits = [&](const PivotColumn& column) {
+    return column.pivot_expressions.empty() == unpivots &&
+           column.unpivot_names.size() == unpivots &&
+           absl::c_all_of(column.entries, [&](const PivotColumnEntry& entry) {
+             return entry.expr ? entry.values.empty()
+                               : !unpivots && !entry.values.empty();
+           });
+  };
+  if (!absl::c_all_of(pivots, fits) ||
+      (unpivots && (pivots.size() != 1 || !groups.empty()))) {
+    deserializer.ThrowInvalid(absl::StrCat(
+      unpivots ? "UNPIVOT" : "PIVOT", " can't have these columns to pivot"));
+  }
+}
+
 std::string PivotRef::ToString() const {
   auto result = source->ToString();
   if (!aggregates.empty()) {

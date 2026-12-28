@@ -293,7 +293,8 @@
     "constructor": [
       "lambda_idx",
       "column_name"
-    ]
+    ],
+    "verify": "VerifyTransient"
   },
   {
     "class": "ComparisonExpression",
@@ -466,7 +467,8 @@
         "serialize_property": "IsBuiltin()",
         "setter": "SetBuiltin"
       }
-    ]
+    ],
+    "verify": "VerifyCall"
   },
   {
     "class": "LambdaExpression",

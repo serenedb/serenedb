@@ -53,6 +53,7 @@ class ShowRef final : public TableRef {
   std::unique_ptr<TableRef> Copy() final;
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);
+  void VerifyQuery(const Deserializer& deserializer) const;
 
   ShowType show_type = ShowType::DESCRIBE;
   QualifiedName name;

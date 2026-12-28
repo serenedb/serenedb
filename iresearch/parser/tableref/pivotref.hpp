@@ -94,6 +94,7 @@ class PivotRef : public TableRef {
   //! Deserializes a blob back into a PivotRef
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<TableRef> Deserialize(Deserializer& source);
+  void VerifyPivots(const Deserializer& deserializer) const;
 };
 
 }  // namespace duckdb

@@ -29,6 +29,7 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/match_recognize.hpp"
@@ -270,6 +271,15 @@ std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
   }();
   result->is_operator = true;
   return result;
+}
+
+void FunctionExpression::VerifyCall(const Deserializer& deserializer) const {
+  deserializer.RequirePart("function_name", !qualified_name.name.empty());
+  if (is_operator && (distinct || arguments.empty())) {
+    deserializer.ThrowInvalid(
+      absl::StrCat("Operator ", qualified_name.name.GetIdentifierName(),
+                   " can't have ", distinct ? "DISTINCT" : "0 operands"));
+  }
 }
 
 std::string FunctionExpression::ToString() const {

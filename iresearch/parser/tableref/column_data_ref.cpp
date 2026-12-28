@@ -11,6 +11,7 @@
 
 #include "iresearch/parser/tableref/column_data_ref.hpp"
 
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -25,6 +26,13 @@ ColumnDataRef::ColumnDataRef(
 
 std::string ColumnDataRef::ToString() const {
   return BaseToString(collection->ToString(), expected_names);
+}
+
+void ColumnDataRef::VerifyCollection(const Deserializer& deserializer) const {
+  deserializer.RequirePart("collection", collection);
+  if (expected_names.size() > collection->ColumnCount()) {
+    deserializer.ThrowInvalid("A collection has more names than columns");
+  }
 }
 
 bool ColumnDataRef::Equals(const TableRef& other_p) const {

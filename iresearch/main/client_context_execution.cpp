@@ -470,11 +470,14 @@ uint64_t ClientContext::CurrentQueryNumber() const {
   return _active_query ? _active_query->number : 0;
 }
 
+bool ClientContext::IsExecuting() const noexcept {
+  return !planned_properties && _active_query && _active_query->prepared;
+}
+
 optional_ptr<const StatementProperties>
 ClientContext::ActiveStatementProperties() const {
-  return _active_query && _active_query->prepared
-           ? &_active_query->prepared->properties
-           : planned_properties;
+  return IsExecuting() ? &_active_query->prepared->properties
+                       : planned_properties;
 }
 
 bool ClientContext::IsActiveResult(ClientContextLock& lock,
@@ -490,16 +493,14 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
   for (const auto& [name, value] : ArgumentsOf(parameters)) {
     planner.parameter_data.emplace(name, value);
   }
-  const absl::Cleanup restore = [&, properties = planned_properties,
-                                 outer = uses.Swap(nullptr)] {
-    planned_properties = properties;
+  const absl::Cleanup restore = [&, outer = uses.Swap(nullptr)] {
     uses.Swap(outer);
   };
   {
     auto timer = profiler.StartTimer<MetricPlannerTotalTime>();
     planner.CreatePlan(std::move(statement));
   }
-  planned_properties = &planner.properties;
+  const PlanningGuard planning{*this, planner.properties};
   if (planner.properties.bound_all_parameters) {
     OnShownPlan(*planner.binder, *planner.plan, *prepared);
     planner.Optimize();
@@ -855,11 +856,13 @@ class ClientContext::NestedQuery final {
       std::swap(_context._read_progress_bar, _progress_bar);
     }
     std::swap(_context._active_query, _query);
+    std::swap(_context.planned_properties, _planned_properties);
     std::swap(_context.profiler, _profiler);
   }
 
   ClientContext& _context;
   std::unique_ptr<ActiveQueryContext> _query;
+  optional_ptr<const StatementProperties> _planned_properties;
   std::shared_ptr<QueryProfiler> _profiler;
   optional_ptr<ProgressBar> _progress_bar;
 };
@@ -877,21 +880,21 @@ std::unique_ptr<QueryResult> ClientContext::RunBound(Binder& binder,
                                                      BoundStatement statement) {
   binder.CheckPrivileges();
   const NestedQuery nested{*this, _active_query->query};
-  const absl::Cleanup restore = [&, properties = planned_properties] {
-    planned_properties = properties;
-  };
-  planned_properties = &binder.GetStatementProperties();
-  auto plan = Planner::Decorrelate(binder, std::move(statement.plan));
-  Optimizer optimizer{binder, *this};
-  plan = Settings::Get<EnableOptimizerSetting>(*this)
-           ? optimizer.Optimize(std::move(plan))
-           : optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
   auto prepared =
     std::make_shared<PreparedStatementData>(StatementType::SELECT_STATEMENT);
-  prepared->names = std::move(statement.names);
-  prepared->types = std::move(statement.types);
-  prepared->properties = binder.GetStatementProperties();
-  prepared->physical_plan = PhysicalPlanGenerator{*this}.Plan(std::move(plan));
+  {
+    const PlanningGuard planning{*this, binder.GetStatementProperties()};
+    auto plan = Planner::Decorrelate(binder, std::move(statement.plan));
+    Optimizer optimizer{binder, *this};
+    plan = Settings::Get<EnableOptimizerSetting>(*this)
+             ? optimizer.Optimize(std::move(plan))
+             : optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
+    prepared->names = std::move(statement.names);
+    prepared->types = std::move(statement.types);
+    prepared->properties = binder.GetStatementProperties();
+    prepared->physical_plan =
+      PhysicalPlanGenerator{*this}.Plan(std::move(plan));
+  }
   RunToEnd(std::move(prepared));
   return GetExecutor().GetResult();
 }

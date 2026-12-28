@@ -122,7 +122,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM fo_bst_docs_idx WHERE body @@ (ts_phrase
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: fo_bst_docs_idx; Lookup: search; Projections: id
   Index Filter:
-    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Boost: 2}
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"}
 
 
 statement ok

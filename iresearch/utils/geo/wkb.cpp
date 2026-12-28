@@ -69,65 +69,6 @@ enum class WkbType : uint32_t {
   Max = GeometryCollection,
 };
 
-struct Position {
-  S2Point Point() const {
-    return S2LatLng::FromDegrees(lat, lng).Normalized().ToPoint();
-  }
-
-  double lng;
-  double lat;
-};
-
-constexpr double kMaxDistance = 1.5e-7;
-constexpr double kMaxProduct =
-  16 * kMaxDistance * (180 / std::numbers::pi) * (180 / std::numbers::pi);
-
-class PlanarPath {
- public:
-  void Clear() noexcept {
-    _points.clear();
-    _doubled_area = 0;
-  }
-
-  void Reserve(size_t count) { _points.reserve(count); }
-
-  void Add(const Position& to) {
-    if (_points.empty()) {
-      _start = to;
-    } else {
-      const double x = to.lng - _last.lng;
-      const double y = to.lat - _last.lat;
-      _doubled_area +=
-        (_last.lng - _start.lng) * y - (_last.lat - _start.lat) * x;
-      const double product = std::abs(x) * (std::abs(x) + 4 * std::abs(y));
-      if (product > kMaxProduct) [[unlikely]] {
-        const auto steps = std::ceil(std::sqrt(product / kMaxProduct));
-        for (double step = 1; step < steps; ++step) {
-          Push({_last.lng + x * step / steps, _last.lat + y * step / steps});
-        }
-      }
-    }
-    Push(to);
-    _last = to;
-  }
-
-  std::span<const S2Point> Points() const noexcept { return _points; }
-  bool IsClockwise() const noexcept { return _doubled_area < 0; }
-
- private:
-  void Push(const Position& position) {
-    const auto point = position.Point();
-    if (_points.empty() || _points.back() != point) {
-      _points.push_back(point);
-    }
-  }
-
-  std::vector<S2Point> _points;
-  Position _start;
-  Position _last;
-  double _doubled_area = 0;
-};
-
 // Byte-oriented cursor with typed little-/big-endian fixed-size readers.
 // The cursor is the only stateful piece; templated readers are stateless
 // lenses that share it by reference, so a sub-geometry can be parsed with
@@ -144,6 +85,14 @@ class WkbCursor {
     : _ptr{bytes.data()}, _end{bytes.data() + bytes.size()}, _source{source} {}
 
   bool NeedsValidation() const noexcept { return _source == Source::Input; }
+
+  bool TakeAddedPoints(size_t count) noexcept {
+    if (count > _added_points_left) {
+      return false;
+    }
+    _added_points_left -= count;
+    return true;
+  }
 
   bool ReadByte(uint8_t& out) noexcept {
     if (_ptr >= _end) {
@@ -206,6 +155,72 @@ class WkbCursor {
   const char* _ptr;
   const char* _end;
   Source _source;
+  size_t _added_points_left = size_t{1} << 22;
+};
+
+struct Position {
+  S2Point Point() const {
+    return S2LatLng::FromDegrees(lat, lng).Normalized().ToPoint();
+  }
+
+  double lng;
+  double lat;
+};
+
+constexpr double kMaxDistance = 1.5e-7;
+constexpr double kMaxProduct =
+  16 * kMaxDistance * (180 / std::numbers::pi) * (180 / std::numbers::pi);
+constexpr double kGlobe = 360 * (360 + 4 * 180);
+
+class PlanarPath {
+ public:
+  explicit PlanarPath(WkbCursor& cursor) noexcept : _cursor{cursor} {}
+
+  void Clear() noexcept {
+    _points.clear();
+    _doubled_area = 0;
+  }
+
+  void Reserve(size_t count) { _points.reserve(count); }
+
+  void Add(const Position& to) {
+    if (_points.empty()) {
+      _start = to;
+    } else {
+      const double x = to.lng - _last.lng;
+      const double y = to.lat - _last.lat;
+      _doubled_area +=
+        (_last.lng - _start.lng) * y - (_last.lat - _start.lat) * x;
+      const double product = std::abs(x) * (std::abs(x) + 4 * std::abs(y));
+      if (product > kMaxProduct && product <= kGlobe) [[unlikely]] {
+        const auto steps = std::ceil(std::sqrt(product / kMaxProduct));
+        if (_cursor.TakeAddedPoints(static_cast<size_t>(steps))) {
+          for (double step = 1; step < steps; ++step) {
+            Push({_last.lng + x * step / steps, _last.lat + y * step / steps});
+          }
+        }
+      }
+    }
+    Push(to);
+    _last = to;
+  }
+
+  std::span<const S2Point> Points() const noexcept { return _points; }
+  bool IsClockwise() const noexcept { return _doubled_area < 0; }
+
+ private:
+  void Push(const Position& position) {
+    const auto point = position.Point();
+    if (_points.empty() || _points.back() != point) {
+      _points.push_back(point);
+    }
+  }
+
+  WkbCursor& _cursor;
+  std::vector<S2Point> _points;
+  Position _start;
+  Position _last;
+  double _doubled_area = 0;
 };
 
 // Stateless typed lens over a WkbCursor. `LittleEndian` is set at
@@ -350,7 +365,7 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated Polygon ring count"));
   }
   irs::containers::ReserveMore(out, ring_count);
-  PlanarPath path;
+  PlanarPath path{r.cursor()};
   S2Loop* first = nullptr;
   for (uint32_t i = 0; i < ring_count; ++i) {
     uint32_t vcount;
@@ -408,7 +423,7 @@ void ParsePoint(R& r, ShapeContainer& region) {
 
 template<typename R>
 void ParseLineString(R& r, ShapeContainer& region) {
-  PlanarPath path;
+  PlanarPath path{r.cursor()};
   ReadLineString(r, path);
   auto line = std::make_unique<S2Polyline>(path.Points(), S2Debug::DISABLE);
   if (r.cursor().NeedsValidation() && !line->IsValid()) {
@@ -476,7 +491,7 @@ void ParseMultiLineString(R& r, ShapeContainer& region) {
   multi->Impl().reserve(count);
   // Reused across sub-iterations so per-line scratch allocations don't
   // hit the allocator inside the loop.
-  PlanarPath path;
+  PlanarPath path{r.cursor()};
   for (uint32_t i = 0; i < count; ++i) {
     WithGeometryReader(r.cursor(), [&]<typename Sub>(Sub& sub) {
       WkbType sub_type;

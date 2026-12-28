@@ -68,6 +68,35 @@ t
 endloop
 
 
+# Edges longer than the globe, and a line with 20,000 edges across it
+
+statement ok
+CREATE TABLE ipe_far (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+CREATE INDEX ipe_far_i ON ipe_far USING inverted (id, geo ipe_shapes);
+
+
+statement ok
+INSERT INTO ipe_far VALUES (1, 'LINESTRING(0 0, 1e300 5)'::GEOMETRY('OGC:CRS84')), (2, 'LINESTRING(0 0, 1e10 5)'::GEOMETRY('OGC:CRS84')), (3, 'LINESTRING(20 20, 30 20)'::GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+INSERT INTO ipe_far SELECT 4, ('LINESTRING(' || string_agg(format('%s %s', CASE WHEN i % 2 = 0 THEN -170 ELSE 170 END, i % 160 - 80), ',' ORDER BY i) || ')')::GEOMETRY('OGC:CRS84') FROM range(20000) r(i);
+
+
+query
+SELECT (SELECT count(*) FROM ipe_far_i) AS rows, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ipe_far_i WHERE id < 4 AND ST_Intersects(geo, 'POLYGON((24 19,26 19,26 21,24 21,24 19))'::GEOMETRY('OGC:CRS84'))) AS found;
+----
+rows	found
+4	3
+
+
+statement ok
+DROP TABLE ipe_far;
+
+
 statement ok
 DROP TABLE ipe_p, ipe_p_indexed, ipe_s, ipe_s_indexed;
 

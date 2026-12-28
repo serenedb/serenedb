@@ -49,6 +49,7 @@ struct OperatorPartitionInfo {
 
   bool batch_index = false;
   bool any_batch_order = false;
+  bool order_dependent = false;
   optional_idx preferred_batch_size;
   std::vector<column_t> partition_columns;
 
@@ -64,11 +65,19 @@ struct OperatorPartitionInfo {
     result.any_batch_order = true;
     return result;
   }
+  static OperatorPartitionInfo InOrder() {
+    OperatorPartitionInfo result(false);
+    result.order_dependent = true;
+    return result;
+  }
   static OperatorPartitionInfo PartitionColumns(std::vector<column_t> columns) {
     return OperatorPartitionInfo(std::move(columns));
   }
   bool RequiresPartitionColumns() const { return !partition_columns.empty(); }
   bool RequiresBatchIndex() const { return batch_index; }
+  bool RequiresOrder() const {
+    return order_dependent || (batch_index && !any_batch_order);
+  }
   bool AnyRequired() const {
     return RequiresPartitionColumns() || RequiresBatchIndex();
   }

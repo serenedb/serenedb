@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression/list.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
@@ -244,12 +245,25 @@ idx_t ExpressionHeuristics::ExpressionCost(
     return CastExpressionCost(expr);
   }
   static const irs::containers::FlatHashMap<std::string_view, idx_t>
-    function_costs = {
-      {"+", 5},       {"-", 5},    {"&", 5},          {"xor", 5},
-      {">>", 5},      {"<<", 5},   {"@", 5},          {"*", 10},
-      {"%", 10},      {"/", 15},   {"date_part", 20}, {"year", 20},
-      {"round", 100}, {"~~", 200}, {"!~~", 200},      {"regexp_matches", 200},
-      {"||", 200}};
+    function_costs = {{SubqueryValue::NAME, 0},
+                      {"+", 5},
+                      {"-", 5},
+                      {"&", 5},
+                      {"xor", 5},
+                      {">>", 5},
+                      {"<<", 5},
+                      {"@", 5},
+                      {"*", 10},
+                      {"%", 10},
+                      {"/", 15},
+                      {"//", 15},
+                      {"date_part", 20},
+                      {"year", 20},
+                      {"round", 100},
+                      {"~~", 200},
+                      {"!~~", 200},
+                      {"regexp_matches", 200},
+                      {"||", 200}};
 
   idx_t cost_children = 0;
   for (auto& child : expr.GetChildren()) {

@@ -27,11 +27,27 @@ EXPLAIN SELECT g, min(x) AS m FROM t GROUP BY g HAVING m > 20000;
 ----
 physical_plan	<REGEX>:.*EMPTY_RESULT.*
 
-# aggregate results remain nullable, so retain the null-preserving HAVING filter
+# every group has a row and x has no NULL, so a HAVING that is always true goes
 query
 EXPLAIN SELECT g, min(x) AS m FROM t GROUP BY g HAVING m >= 0;
 ----
+physical_plan	<!REGEX>:.*constant_or_null.*
+
+# with a NULL in the input, a FILTER, or an empty grouping set the result can be NULL, so the filter stays
+query
+EXPLAIN SELECT g, min(nullif(x, 3)) AS m FROM t GROUP BY g HAVING m >= 0;
+----
+physical_plan	<REGEX>:.*constant_or_null.*
+
+query
+EXPLAIN SELECT g, min(x) FILTER (WHERE x > 5) AS m FROM t GROUP BY g HAVING m >= 0;
+----
 physical_plan	<REGEX>:.*constant_or_null\(true, m, 0\).*
+
+query
+EXPLAIN SELECT g, min(x) AS m FROM t GROUP BY ROLLUP (g) HAVING m >= 0;
+----
+physical_plan	<REGEX>:.*m >= 0.*
 
 query
 SELECT count(*) FROM (SELECT g, min(x) AS m FROM t GROUP BY g HAVING m > 20000) sub;

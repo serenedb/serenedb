@@ -231,19 +231,19 @@ query
 EXPLAIN (ANALYZE, FORMAT compact)
 SELECT count(*)
 FROM filters_places_idx
-WHERE ST_Intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.2,37 55.2,37 55))'::GEOMETRY('OGC:CRS84'));
+WHERE ST_Intersects(geo, 'POLYGON((36.995 54.995,37.495 54.995,37.495 55.195,36.995 55.195,36.995 54.995))'::GEOMETRY('OGC:CRS84'));
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=1000, rows=997, time=0.000000s) Index: filters_places_idx; Lookup: search; Output: row-count only
+      TABLE_SCAN (est=1000, rows=1000, time=0.000000s) Index: filters_places_idx; Lookup: search; Output: row-count only
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: false; Estimated Matches: 1,288; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 997
-          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 997}
-        Column Filter: Rows: 1,288; Rows Removed: 291; Time: 0µs
+        Index Filter Execute: Total: 0µs; Rows: 1,000
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,000}
+        Column Filter: Rows: 1,288; Rows Removed: 288; Time: 0µs
           Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: table filter}
 
 

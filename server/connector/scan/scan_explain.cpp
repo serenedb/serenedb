@@ -272,7 +272,8 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
   if (col_id == kColumnIdentifierPkRowNumber) {
     return "row_number";
   }
-  if (col_id == kColumnIdentifierDocAddress) {
+  if (col_id == kColumnIdentifierRowId ||
+      col_id == kColumnIdentifierDocAddress) {
     return bind.relation.OnTable() ? "rowid" : "iresearch_pk";
   }
   return absl::StrCat("column_", col_id);

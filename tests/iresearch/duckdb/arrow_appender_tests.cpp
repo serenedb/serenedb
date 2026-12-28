@@ -21,16 +21,16 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/arrow/arrow_appender.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/value.hpp>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
@@ -94,7 +94,7 @@ void CheckListViews(duckdb::ArrowOffsetSize offset_size) {
 
 }  // namespace
 
-TEST(arrow_appender_test, list_views_hold_the_elements_of_selected_rows) {
+TEST(ArrowAppenderTest, list_views_hold_the_elements_of_selected_rows) {
   CheckListViews<int32_t>(duckdb::ArrowOffsetSize::REGULAR);
   CheckListViews<int64_t>(duckdb::ArrowOffsetSize::LARGE);
 }

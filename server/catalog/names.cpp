@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/names.hpp"
+#include "server/catalog/names.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -26,18 +26,18 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
-#include <iresearch/common/type_visitor.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
-#include "catalog/builtin.hpp"
-#include "catalog/print.hpp"
-#include "catalog/references.hpp"
-#include "catalog/search_path.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/builtin.hpp"
+#include "server/catalog/definition/print.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/search_path.hpp"
 
 namespace sdb::catalog {
 namespace {

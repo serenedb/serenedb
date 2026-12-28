@@ -757,6 +757,13 @@ def test_es9_keyword(client, fresh_indices):
     for i in [256, 257]:
         query = {"term": {"tag.keyword": "é" * i}}
         assert client.count(index=name, query=query)["count"] == (i == 256)
+    for last, kept in [(None, 0), ("x" * 257, 0), ("b", 1)]:
+        client.perform_request(
+            "PUT", f"/{name}/_doc/twice?refresh=true",
+            body=f'{{"tag":"first","tag":{json.dumps(last)}}}',
+            headers={"content-type": "application/json", "accept": "application/json"})
+        assert client.count(index=name, query={"term": {"tag.keyword": "first"}})["count"] == 0
+        assert client.count(index=name, query={"term": {"tag.keyword": "b"}})["count"] == kept
     doc = {"tag": "a", "empty": None}
     client.index(index=name, id="empty", document=doc)
     assert "empty" not in client.indices.get_mapping(index=name)[name]["mappings"]["properties"]

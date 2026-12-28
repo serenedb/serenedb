@@ -1,0 +1,33 @@
+# description: A condition that the statistics turn into a constant is dropped or empties the result
+
+statement ok
+CREATE TABLE ccs_p (id INT PRIMARY KEY, v INT);
+
+statement ok
+INSERT INTO ccs_p SELECT i, i % 7 FROM generate_series(0, 49) g(i);
+
+statement ok
+CREATE TABLE ccs_b (id INT, v INT);
+
+statement ok
+INSERT INTO ccs_b SELECT i, i % 5 FROM generate_series(0, 49) g(i);
+
+query
+SELECT count(*) AS n FROM (SELECT (p.id IS NULL)::INT AS c FROM ccs_p p) r CROSS JOIN ccs_b b
+WHERE CASE WHEN ((b.v * 2) IN (SELECT i.v FROM ccs_b i)) IS TRUE THEN r.c ELSE 4 END > 3 AND r.c IN (1, 2, NULL);
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM (SELECT (p.id IS NULL)::INT AS c FROM ccs_p p) r CROSS JOIN ccs_b b
+WHERE CASE WHEN ((b.v * 2) IN (SELECT i.v FROM ccs_b i)) IS TRUE THEN r.c ELSE 4 END > 3 AND r.c IN (0, 2, NULL);
+----
+n
+1000
+
+query
+SELECT count(*) AS n FROM (SELECT (p.id IS NOT NULL)::INT AS c FROM ccs_p p) r WHERE r.c + 1 IN (2, 3);
+----
+n
+50

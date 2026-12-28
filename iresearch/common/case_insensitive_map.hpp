@@ -21,8 +21,6 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -44,12 +42,12 @@ struct CaseInsensitiveStringEquality {
 
 template<typename T>
 using case_insensitive_map_t =
-  irs::containers::NodeHashMap<std::string, T,
+  irs::containers::FlatHashMap<std::string, T,
                                CaseInsensitiveStringHashFunction,
                                CaseInsensitiveStringEquality>;
 
 using case_insensitive_set_t =
-  irs::containers::NodeHashSet<std::string, CaseInsensitiveStringHashFunction,
+  irs::containers::FlatHashSet<std::string, CaseInsensitiveStringHashFunction,
                                CaseInsensitiveStringEquality>;
 
 struct CaseInsensitiveStringCompare {

@@ -16,15 +16,18 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
 struct ExtendedOpenFileInfo {
-  irs::containers::NodeHashMap<std::string, Value> options;
+  irs::containers::FlatHashMap<std::string, Value> options;
   optional_idx file_size;
   std::optional<timestamp_t> last_modified;
   std::optional<std::string> etag;
   std::optional<bool> directory;
+  std::string indexed_by;
+  std::optional<uint32_t> indexed_tail;
 
  public:
   //! Read an option as a T - returns false when the option is not set, throws
@@ -64,6 +67,11 @@ struct OpenFileInfo {
   optional_idx file_index;
 
  public:
+  const ExtendedOpenFileInfo* Indexed() const {
+    return extended_info && !extended_info->indexed_by.empty()
+             ? extended_info.get()
+             : nullptr;
+  }
   bool operator<(const OpenFileInfo& rhs) const { return path < rhs.path; }
 };
 

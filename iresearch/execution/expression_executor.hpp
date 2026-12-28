@@ -129,6 +129,9 @@ class ExpressionExecutor {
 
   void ExecuteArgument(ExpressionState& state, idx_t child,
                        const SelectionVector* sel, idx_t count, Vector& result);
+  bool ExecuteUndecided(ExpressionState& state, idx_t operand,
+                        UndecidedRows& rows, const Vector& decided,
+                        const SelectionVector* sel, idx_t count);
 
   optional_ptr<LazyColumns> lazy_columns;
 

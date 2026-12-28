@@ -1188,7 +1188,7 @@ TEST(GroupsInBoundTest, EveryRowGoesIntoTheTableOfItsHash) {
     while (keys.size() < kRows) {
       const size_t key = rng() % kDistinct;
       const size_t neighbours =
-        std::min(1 + rng() % most_neighbours, kRows - keys.size());
+        std::min<size_t>(1 + rng() % most_neighbours, kRows - keys.size());
       keys.insert(keys.end(), neighbours, static_cast<int64_t>(key));
       sizes[key] += static_cast<int64_t>(neighbours);
     }

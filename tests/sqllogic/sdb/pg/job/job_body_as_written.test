@@ -1,0 +1,294 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE "jbw_T b" ("I d" INT PRIMARY KEY, "order" INT);
+
+
+statement ok
+CREATE TABLE jbw_src ("order" INT, kind TEXT, v INT);
+
+
+statement ok
+INSERT INTO jbw_src VALUES (1, 'a', 10), (2, 'b', 20);
+
+
+statement ok
+CREATE JOB jbw_text AFTER 1 HOUR SUSPENDED AS INSERT   INTO "jbw_T b" /* kept */ SELECT 7,
+  '7'::INT ; -- not part of it
+
+
+query
+SELECT replace(body, chr(10), '|') AS body, replace(replace(sql, chr(10), '|'), current_database() || '.', '') AS sql FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jbw_text';
+----
+body	sql
+INSERT   INTO "jbw_T b" /* kept */ SELECT 7,|  '7'::INT	CREATE JOB public.jbw_text AFTER INTERVAL '01:00:00' SUSPENDED AS INSERT   INTO "jbw_T b" /* kept */ SELECT 7,|  '7'::INT;
+
+
+statement ok
+EXECUTE JOB jbw_text;
+
+
+query
+SELECT "I d", "order" FROM "jbw_T b";
+----
+I d	order
+7	7
+
+
+statement ok
+CREATE JOB jbw_table AFTER 1 HOUR SUSPENDED AS CREATE TABLE jbw_made (id SERIAL PRIMARY KEY, v INT CONSTRAINT "My check" CHECK (v > 0));
+
+
+statement ok
+EXECUTE JOB jbw_table;
+
+
+statement ok
+INSERT INTO jbw_made (v) VALUES (10), (20);
+
+
+query
+SELECT id, v FROM jbw_made ORDER BY id;
+----
+id	v
+1	10
+2	20
+
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'jbw_made'::regclass AND contype = 'c';
+----
+conname
+My check
+
+
+statement ok
+CREATE JOB jbw_domain AFTER 1 HOUR SUSPENDED AS CREATE DOMAIN jbw_positive AS INT NOT NULL CHECK (value > 0);
+
+
+statement ok
+EXECUTE JOB jbw_domain;
+
+
+statement error
+SELECT NULL::jbw_positive;
+----
+db error: ERROR: domain jbw_positive does not allow null values
+
+
+statement ok
+CREATE JOB jbw_function AFTER 1 HOUR SUSPENDED AS CREATE FUNCTION jbw_twice(a INT) RETURNS BIGINT LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT a * 2';
+
+
+statement ok
+EXECUTE JOB jbw_function;
+
+
+query
+SELECT prorettype::regtype AS returns, provolatile, prosecdef FROM pg_proc WHERE proname = 'jbw_twice';
+----
+returns	provolatile	prosecdef
+bigint	s	t
+
+
+statement ok
+CREATE JOB jbw_procedure AFTER 1 HOUR SUSPENDED AS CREATE PROCEDURE jbw_add(a INT) LANGUAGE sql AS 'INSERT INTO "jbw_T b" VALUES (a, a)';
+
+
+statement ok
+EXECUTE JOB jbw_procedure;
+
+
+statement ok
+CALL jbw_add(8);
+
+
+statement ok
+CREATE JOB jbw_merge AFTER 1 HOUR SUSPENDED AS MERGE INTO "jbw_T b" USING jbw_src USING ("order") WHEN NOT MATCHED THEN INSERT ("I d", "order") VALUES (jbw_src.v, jbw_src."order");
+
+
+statement ok
+EXECUTE JOB jbw_merge;
+
+
+query
+SELECT "I d", "order" FROM "jbw_T b" ORDER BY 1;
+----
+I d	order
+7	7
+8	8
+10	1
+20	2
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jbw_plain AS split_text();
+
+
+statement ok
+CREATE JOB jbw_dictionary AFTER 1 HOUR SUSPENDED AS CREATE TEXT SEARCH DICTIONARY jbw_positions AS split_text() WITH (frequency, position);
+
+
+statement ok
+EXECUTE JOB jbw_dictionary;
+
+
+statement ok
+CREATE TABLE jbw_docs (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+INSERT INTO jbw_docs VALUES (1, 'quick fox'), (2, 'fox quick');
+
+
+statement ok
+CREATE INDEX jbw_docs_idx ON jbw_docs USING inverted (id, body jbw_positions);
+
+
+query
+SELECT id FROM jbw_docs_idx WHERE body @@ ts_phrase('quick fox');
+----
+id
+1
+
+
+statement ok
+CREATE ROLE jbw_reader_${__DATABASE__};
+
+
+statement ok
+CREATE JOB jbw_grant AFTER 1 HOUR SUSPENDED AS GRANT ALL (kind) ON jbw_src TO jbw_reader_${__DATABASE__};
+
+
+statement ok
+EXECUTE JOB jbw_grant;
+
+
+query
+SELECT column_name, privilege_type FROM information_schema.column_privileges WHERE grantee = 'jbw_reader_${__DATABASE__}' ORDER BY 1, 2;
+----
+column_name	privilege_type
+kind	INSERT
+kind	REFERENCES
+kind	SELECT
+kind	UPDATE
+
+
+statement ok
+CREATE JOB jbw_several AFTER 1 HOUR SUSPENDED AS TRUNCATE jbw_made, jbw_docs RESTART IDENTITY;
+
+
+statement ok
+EXECUTE JOB jbw_several;
+
+
+query
+SELECT (SELECT count(*) FROM jbw_made) AS made, (SELECT count(*) FROM jbw_docs) AS docs, nextval('jbw_made_id_seq') AS id;
+----
+made	docs	id
+0	0	1
+
+
+statement ok
+CREATE JOB jbw_pivot AFTER 1 HOUR SUSPENDED AS CREATE TABLE jbw_pivoted AS PIVOT (SELECT kind, v FROM jbw_src) ON kind USING sum(v);
+
+
+statement ok
+EXECUTE JOB jbw_pivot;
+
+
+query
+SELECT a, b FROM jbw_pivoted;
+----
+a	b
+10	20
+
+
+statement ok
+CREATE DATABASE "jbw-${__DATABASE__}";
+
+
+statement ok
+CREATE JOB jbw_export AFTER 1 HOUR SUSPENDED AS EXPORT DATABASE "jbw-${__DATABASE__}" TO '${__TEST_DIR__}/jbw_it''s';
+
+
+statement ok
+EXECUTE JOB jbw_export;
+
+
+query
+SELECT count(*) AS n FROM glob('${__TEST_DIR__}/jbw_it''s/schema.sql');
+----
+n
+1
+
+
+statement ok
+DROP DATABASE "jbw-${__DATABASE__}";
+
+
+statement ok
+CREATE JOB jbw_server AFTER 1 HOUR SUSPENDED AS CREATE SERVER jbw_remote FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'jbw');
+
+
+statement error
+EXECUTE JOB jbw_server;
+----
+db error: ERROR: <slt:ignore>port 1 failed<slt:ignore>
+
+
+statement ok
+DROP JOB jbw_text;
+
+
+statement ok
+DROP JOB jbw_table;
+
+
+statement ok
+DROP JOB jbw_domain;
+
+
+statement ok
+DROP JOB jbw_function;
+
+
+statement ok
+DROP JOB jbw_procedure;
+
+
+statement ok
+DROP JOB jbw_merge;
+
+
+statement ok
+DROP JOB jbw_dictionary;
+
+
+statement ok
+DROP JOB jbw_grant;
+
+
+statement ok
+DROP JOB jbw_several;
+
+
+statement ok
+DROP JOB jbw_pivot;
+
+
+statement ok
+DROP JOB jbw_export;
+
+
+statement ok
+DROP JOB jbw_server;
+
+
+statement ok
+DROP TABLE jbw_src;
+
+
+statement ok
+DROP ROLE jbw_reader_${__DATABASE__};

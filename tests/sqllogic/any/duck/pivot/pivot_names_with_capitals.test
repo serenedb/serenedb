@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE "Sales" ("Year" int, "City" text, "Amount" int, "Net Price" int);
+
+
+statement ok
+INSERT INTO "Sales" VALUES (2020, 'A', 1, 2), (2021, 'A', 3, 4), (2020, 'B', 5, 6);
+
+
+query
+PIVOT "Sales" ON "Year" USING sum("Amount"), max("Net Price") GROUP BY "City" ORDER BY "City";
+----
+City	2020_sum(Amount)	2020_max("Net Price")	2021_sum(Amount)	2021_max("Net Price")
+A	1	2	3	4
+B	5	6	NULL	NULL
+
+
+query
+SELECT "2020_sum((Amount + 1))" AS a FROM (PIVOT "Sales" ON "Year" USING sum("Amount" + 1), max("Net Price") GROUP BY "City") ORDER BY 1;
+----
+a
+2
+6
+
+
+statement ok
+DROP TABLE "Sales";

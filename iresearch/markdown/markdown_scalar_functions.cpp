@@ -171,8 +171,11 @@ void MarkdownFunctions::RegisterMarkdownTypeFunctions(
       auto result_data = FlatVector::GetDataMutable<string_t>(result);
       for (idx_t row = 0; row < count; row++) {
         const auto idx = texts.sel->get_index(row);
-        result_data[row] =
-          texts.validity.RowIsValid(idx) ? data[idx] : string_t();
+        if (!texts.validity.RowIsValid(idx)) {
+          FlatVector::SetNull(result, row, true);
+          continue;
+        }
+        result_data[row] = data[idx];
       }
     });
 
@@ -186,11 +189,6 @@ void MarkdownFunctions::RegisterMarkdownTypeFunctions(
 
 namespace {
 
-// `has_exact_arg` says whether this is the two-argument overload. The flag is
-// read per row, so a non-constant expression works. Both overloads use DuckDB's
-// default null handling, so a NULL in either argument yields a NULL struct
-// without the function running at all; the IsNull guard below is belt and
-// braces for the paths that do not fold.
 void ExecuteStats(DataChunk& args, Vector& result, bool has_exact_arg) {
   const auto count = args.size();
   UnifiedVectorFormat markdowns;
@@ -211,8 +209,11 @@ void ExecuteStats(DataChunk& args, Vector& result, bool has_exact_arg) {
       bool exact = false;
       if (has_exact_arg) {
         const auto exact_idx = exacts.sel->get_index(row);
-        exact = exacts.validity.RowIsValid(exact_idx) &&
-                UnifiedVectorFormat::GetData<bool>(exacts)[exact_idx];
+        if (!exacts.validity.RowIsValid(exact_idx)) {
+          FlatVector::SetNull(result, row, true);
+          continue;
+        }
+        exact = UnifiedVectorFormat::GetData<bool>(exacts)[exact_idx];
       }
 
       const auto md_str =
@@ -254,8 +255,11 @@ void ExtractSectionFunction(DataChunk& args, ExpressionState&, Vector& result) {
     bool include = false;
     if (has_include) {
       const auto include_idx = include_subsections.sel->get_index(row);
+      if (!include_subsections.validity.RowIsValid(include_idx)) {
+        markdown_writer::WriteNull(result, row);
+        continue;
+      }
       include =
-        include_subsections.validity.RowIsValid(include_idx) &&
         UnifiedVectorFormat::GetData<bool>(include_subsections)[include_idx];
     }
 
@@ -389,7 +393,7 @@ void MarkdownFunctions::RegisterMetadataFunctions(BuiltinFunctions& loader) {
       for (idx_t row = 0; row < count; row++) {
         const auto idx = markdowns.sel->get_index(row);
         if (!markdowns.validity.RowIsValid(idx)) {
-          markdown_writer::WriteStringMap(result, row, no_fields);
+          FlatVector::SetNull(result, row, true);
           continue;
         }
 

@@ -73,14 +73,7 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
 }
 
 bool ExpressionExecutor::IsSystemError(const std::exception& ex) {
-  switch (ErrorData(ex).Type()) {
-    case ExceptionType::INTERRUPT:
-    case ExceptionType::FATAL:
-    case ExceptionType::OUT_OF_MEMORY:
-      return true;
-    default:
-      return false;
-  }
+  return Exception::IsSystemError(ErrorData(ex).Type());
 }
 
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(

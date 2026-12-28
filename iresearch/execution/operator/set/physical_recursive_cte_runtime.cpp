@@ -33,6 +33,7 @@
 #include "iresearch/parallel/pipeline_prepare_finish_event.hpp"
 #include "iresearch/parallel/pipeline_schedule.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -522,8 +523,8 @@ BuildRecursivePipelineSchedulePlan(
     if (recursive_stage_idx == DConstants::INVALID_INDEX) {
       continue;
     }
-    irs::containers::NodeHashSet<idx_t> visited_dependencies;
-    irs::containers::NodeHashSet<idx_t> resolved_dependencies;
+    irs::containers::FlatHashSet<idx_t> visited_dependencies;
+    irs::containers::FlatHashSet<idx_t> resolved_dependencies;
     std::vector<idx_t> pending_dependencies =
       schedule->stages[stage_idx].dependencies;
     while (!pending_dependencies.empty()) {
@@ -1261,10 +1262,8 @@ static RecursiveCTEReferenceInfo CountRecursiveReferences(
   return result;
 }
 
-void PhysicalRecursiveCTE::BuildPipelines(Pipeline& current,
-                                          MetaPipeline& meta_pipeline) {
-  op_state.reset();
-  sink_state.reset();
+void PhysicalRecursiveCTE::ClearStates() {
+  PhysicalOperator::ClearStates();
   recursive_schedule_plan.reset();
   invariant_recursive_schedule_plan.reset();
   recursive_meta_pipeline.reset();
@@ -1276,6 +1275,13 @@ void PhysicalRecursiveCTE::BuildPipelines(Pipeline& current,
   recursive_references = RecursiveCTEReferenceInfo();
   recursive_scans.clear();
   invariant_meta_pipelines.clear();
+  working_table->Reset();
+  recurring_table->Reset();
+}
+
+void PhysicalRecursiveCTE::BuildPipelines(Pipeline& current,
+                                          MetaPipeline& meta_pipeline) {
+  ClearStates();
 
   auto& state = meta_pipeline.GetState();
   state.SetPipelineSource(current, *this);

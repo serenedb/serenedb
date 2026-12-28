@@ -104,6 +104,10 @@ bool TableFunctionFileReader::UseCastMap() const {
   return settings.supports_cast_map;
 }
 
+bool TableFunctionFileReader::UseExpressionMap() const {
+  return settings.supports_expression_map;
+}
+
 void TableFunctionFileReader::Reopen(ClientContext& context, OpenFileInfo next,
                                      idx_t file_idx) {
   D_ASSERT(global_state);
@@ -845,6 +849,22 @@ void TableFunctionMultiFileWrapper::ReleaseBindData(
   std::span<const std::shared_ptr<BaseUnionData>> union_data) {
   for (auto& data : union_data) {
     downCast<TableFunctionUnionData>(*data).bind_data.reset();
+  }
+}
+
+void TableFunctionMultiFileWrapper::SetColumnType(MultiFileBindData& bind_data,
+                                                  idx_t column,
+                                                  const LogicalType& type) {
+  bind_data.types[column] = type;
+  bind_data.columns[column] = MultiFileColumnDefinition::CreateFromNameAndType(
+    bind_data.names[column], type);
+  if (!bind_data.reader_bind.schema.empty()) {
+    bind_data.reader_bind.schema[column].type = type;
+  }
+  auto& options =
+    downCast<TableFunctionMultiFileData>(*bind_data.bind_data).options;
+  if (column < options.expected_types.size()) {
+    options.expected_types[column] = type;
   }
 }
 

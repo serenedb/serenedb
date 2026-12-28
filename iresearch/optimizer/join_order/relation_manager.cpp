@@ -25,6 +25,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -84,7 +85,7 @@ bool RelationManager::AddRelation(LogicalOperator& op,
     std::make_unique<SingleJoinRelation>(op, parent, std::move(*aligned_stats));
   RelationIndex relation_id(relations.size());
 
-  irs::containers::NodeHashSet<TableIndex> relation_bindings;
+  irs::containers::FlatHashSet<TableIndex> relation_bindings;
   auto table_indexes = op.GetTableIndex();
   auto is_mark =
     op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
@@ -1002,7 +1003,7 @@ optional_ptr<JoinRelationSet> RelationManager::GetJoinRelations(
 
 bool RelationManager::ExtractBindings(
   const Expression& expression,
-  irs::containers::NodeHashSet<RelationIndex>& bindings) {
+  irs::containers::FlatHashSet<RelationIndex>& bindings) {
   if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     auto& colref = downCast<BoundColumnRefExpression>(expression);
     D_ASSERT(colref.Depth() == 0);
@@ -1268,7 +1269,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
             }
 
             if (is_new_filter(*expr)) {
-              irs::containers::NodeHashSet<RelationIndex> bindings;
+              irs::containers::FlatHashSet<RelationIndex> bindings;
               ExtractBindings(*expr, bindings);
               auto& set = set_manager.GetJoinRelation(bindings);
               auto filter_info = std::make_unique<FilterInfo>(
@@ -1288,7 +1289,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
       // handle filters from logical filters
       for (auto& expression : f_op.expressions) {
         if (is_new_filter(*expression)) {
-          irs::containers::NodeHashSet<RelationIndex> bindings;
+          irs::containers::FlatHashSet<RelationIndex> bindings;
           ExtractBindings(*expression, bindings);
           if (bindings.empty()) {
             // the filter is on a column that is not in our relational map.
@@ -1366,7 +1367,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     if (conditions_entry != operator_conditions.end()) {
       conditions = std::move(conditions_entry->second);
     }
-    irs::containers::NodeHashSet<RelationIndex> syntactic_relations;
+    irs::containers::FlatHashSet<RelationIndex> syntactic_relations;
     for (auto& condition : conditions) {
       if (condition.IsComparison()) {
         ExtractBindings(condition.GetLHS(), syntactic_relations);

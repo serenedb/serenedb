@@ -1,0 +1,160 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY visr_en AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+SET logging_level = 'debug';
+
+statement ok
+SET enable_external_file_cache = false;
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.visr_docs (id INTEGER, day DATE, body TEXT, note TEXT) PARTITIONED BY (day);
+
+statement count 3
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visr_docs VALUES
+  (1, DATE '2026-09-01', 'blue fox', 'one'), (2, DATE '2026-09-02', 'red owl', 'two'), (3, DATE '2026-09-03', 'red cat', 'three');
+
+statement ok
+CREATE VIEW visr_docs AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visr_docs;
+
+statement ok
+CREATE INDEX visr_docs_i ON visr_docs USING inverted(body visr_en) WITH (compaction_interval=0);
+
+statement ok
+CREATE MACRO requests() AS TABLE (
+  SELECT count(*) AS requests,
+         count(*) FILTER (WHERE request.type = 'HEAD') AS heads,
+         count(DISTINCT split_part(request.url, '?', 1)) FILTER (WHERE contains(request.url, '.parquet')) AS files
+  FROM sdb_logs_parsed('HTTP') WHERE connection_id = current_connection_id()
+);
+
+# Only the data files with a hit are read, and their size is known without a request.
+
+connection one_file
+query
+SELECT id, note FROM visr_docs_i WHERE body @@ 'owl';
+----
+id	note
+2	two
+
+connection one_file
+query
+SELECT heads, files FROM requests();
+----
+heads	files
+0	1
+
+connection two_files
+query
+SELECT id, note FROM visr_docs_i WHERE body @@ 'red' ORDER BY id;
+----
+id	note
+2	two
+3	three
+
+connection two_files
+query
+SELECT heads, files FROM requests();
+----
+heads	files
+0	2
+
+connection one_day
+query
+SELECT id, day FROM visr_docs_i WHERE body @@ 'red' AND day = DATE '2026-09-03';
+----
+id	day
+3	2026-09-03
+
+connection one_day
+query
+SELECT heads, files FROM requests();
+----
+heads	files
+0	1
+
+# The index knows the values of the column the table is partitioned by.
+
+connection only_days
+query
+SELECT day FROM visr_docs_i WHERE body @@ 'red' ORDER BY day;
+----
+day
+2026-09-02
+2026-09-03
+
+connection only_days
+query
+SELECT requests FROM requests();
+----
+requests
+0
+
+# ALTER TABLE changes no data file: REINDEX records the new column and does not list the files again.
+
+connection default
+statement ok
+CREATE MACRO metadata_files_read() AS TABLE (
+  SELECT count(*) AS n FROM sdb_logs_parsed('HTTP')
+  WHERE request.type = 'GET' AND contains(request.url, '${__DATABASE__}') AND contains(request.url, '.avro')
+);
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visr_docs ADD COLUMN extra TEXT;
+
+statement ok
+CREATE TABLE visr_before AS SELECT n FROM metadata_files_read();
+
+statement ok
+REINDEX INDEX visr_docs_i;
+
+query
+SELECT after.n - before.n AS metadata_files FROM metadata_files_read() after, visr_before before;
+----
+metadata_files
+0
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visr_docs DROP COLUMN extra;
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visr_docs ADD COLUMN extra TEXT;
+
+statement ok
+REINDEX INDEX visr_docs_i;
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'visr_docs_i' ORDER BY start_time;
+----
+action
+up_to_date
+rebuild
+
+statement ok
+DROP TABLE visr_before;
+
+statement ok
+DROP VIEW visr_docs CASCADE;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.visr_docs;
+
+statement ok
+DROP SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+DROP SERVER srv_${__DATABASE__};

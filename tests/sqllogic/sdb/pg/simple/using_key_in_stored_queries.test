@@ -1,0 +1,65 @@
+# a stored query knows what the aggregates of USING KEY refer to
+
+
+statement ok
+CREATE TABLE uks (n INT, m INT);
+
+
+statement ok
+INSERT INTO uks VALUES (1, 1), (7, 2);
+
+
+statement ok
+CREATE FUNCTION uks_plus(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 100';
+
+
+statement ok
+CREATE VIEW uks_view AS
+WITH RECURSIVE r (n, m) USING KEY (n, max(uks_plus(m)) AS m) AS (SELECT n, m FROM uks UNION SELECT n, m FROM r WHERE false)
+SELECT n, m FROM r;
+
+
+statement ok
+CREATE FUNCTION uks_sum() RETURNS BIGINT LANGUAGE sql BEGIN ATOMIC
+  WITH RECURSIVE r (n, m) USING KEY (n, max(uks_plus(m)) AS m) AS (SELECT n, m FROM uks UNION SELECT n, m FROM r WHERE false)
+  SELECT sum(m) FROM r;
+END;
+
+
+statement error depend
+DROP FUNCTION uks_plus;
+
+
+statement ok
+ALTER FUNCTION uks_plus RENAME TO uks_more;
+
+
+query rowsort
+SELECT n, m, uks_sum() AS sum FROM uks_view;
+----
+n	m	sum
+1	101	203
+7	102	203
+
+
+query
+SELECT pg_get_viewdef('uks_view'::regclass) AS definition;
+----
+definition
+WITH RECURSIVE r (n, m) USING KEY (n, max(uks_more(m)) AS m) AS ((SELECT n, m FROM uks) UNION (SELECT n, m FROM r WHERE false)) SELECT n, m FROM r;
+
+
+statement ok
+DROP FUNCTION uks_sum;
+
+
+statement ok
+DROP VIEW uks_view;
+
+
+statement ok
+DROP FUNCTION uks_more;
+
+
+statement ok
+DROP TABLE uks;

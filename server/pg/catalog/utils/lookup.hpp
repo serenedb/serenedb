@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "catalog/definition.hpp"
+#include "catalog/names.hpp"
 #include "catalog/object.hpp"
 #include "catalog/oid.hpp"
 #include "catalog/progress.hpp"
@@ -104,6 +105,7 @@ class ArrayTypeNames final {
 
  private:
   const catalog::CatalogVersion* _version = nullptr;
+  catalog::ArrayNames _known;
   catalog::Oid _schema = 0;
   bool _unprefixed = false;
 };

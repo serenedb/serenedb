@@ -51,18 +51,22 @@ def _cached(path: Path) -> list[bool]:
     return [state & 1 == 1 for state in states]
 
 
-def _evict(path: Path) -> None:
-    with path.open("rb") as file:
-        os.fsync(file.fileno())
-        os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+def _evict(path: Path) -> bool:
+    for _ in range(50):
+        with path.open("rb") as file:
+            os.fsync(file.fileno())
+            os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        if not any(_cached(path)):
+            return True
+        time.sleep(0.1)
+    return False
 
 
 @pytest.fixture
 def cold_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     binary = tmp_path / "serened"
     shutil.copy2(test_startup.SERENED_BIN, binary)
-    _evict(binary)
-    if any(_cached(binary)):
+    if not _evict(binary):
         pytest.skip("the temporary directory is in memory")
     monkeypatch.setattr(test_startup, "SERENED_BIN", str(binary))
     return binary
@@ -79,7 +83,7 @@ def test_a_cold_start_reads_the_listed_blocks_and_not_all_code(
     args = ("--remap_executable=false",)
     first = (elf.code - elf.base) // BLOCK + 1
     constants = range(elf.constants_size // BLOCK)
-    code = range(first, first + elf.code_size // BLOCK - 1)
+    code = range(first, first + elf.code_size // BLOCK - 2)
 
     def read() -> set[int]:
         cached = _cached(cold_binary)
@@ -95,8 +99,15 @@ def test_a_cold_start_reads_the_listed_blocks_and_not_all_code(
             time.sleep(0.1)
         return found
 
+    def print_version() -> None:
+        subprocess.run([cold_binary, "--version"], check=True, timeout=60,
+                       stdout=subprocess.DEVNULL)
+
     _run_until_ready(datadir, args=args)
-    unread = sorted({*code} - read())
+    print_version()
+    found = read()
+    unread = [block for block in code
+              if found.isdisjoint((block - 1, block, block + 1))]
     assert len(unread) > 2, "a cold start read all of the code"
     every_command, used, server_only = (
         unread[0], unread[len(unread) // 2], unread[-1])
@@ -105,8 +116,7 @@ def test_a_cold_start_reads_the_listed_blocks_and_not_all_code(
         file.write(struct.pack("<6H", used, used + 1, 1, 2, every_command,
                                server_only))
     _evict(cold_binary)
-    subprocess.run([cold_binary, "--version"], check=True, timeout=60,
-                   stdout=subprocess.DEVNULL)
+    print_version()
     assert not {used, server_only} & wait_for(every_command)
     server = _Server(datadir, args=(*args, "--log_level=debug"))
     try:

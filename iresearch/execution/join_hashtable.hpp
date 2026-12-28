@@ -14,6 +14,7 @@
 #include <bit>
 #include <memory>
 #include <optional>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/join_type.hpp"
@@ -201,7 +202,7 @@ class JoinHashTable {
         remaining_sel(STANDARD_VECTOR_SIZE) {}
 
     void Initialize(Allocator& allocator,
-                    const std::vector<LogicalType>& eval_types,
+                    std::span<const LogicalType> eval_types,
                     const std::vector<bool>& initialize_columns) {
       eval_chunk.Initialize(allocator, eval_types, initialize_columns,
                             STANDARD_VECTOR_SIZE);
@@ -218,8 +219,7 @@ class JoinHashTable {
 #endif
 
   struct CorrelatedKeys {
-    CorrelatedKeys(const std::vector<LogicalType>& types,
-                   bool outer_can_be_null);
+    CorrelatedKeys(std::span<const LogicalType> types, bool outer_can_be_null);
     void Add(ClientContext& context, DataChunk& join_keys);
     void Combine(CorrelatedKeys& other);
     bool Empty() const { return !with_value && !with_null; }
@@ -237,7 +237,7 @@ class JoinHashTable {
   };
 
   struct CorrelatedLookup {
-    explicit CorrelatedLookup(const std::vector<LogicalType>& types);
+    explicit CorrelatedLookup(std::span<const LogicalType> types);
     void MarkUnknown(const CorrelatedKeys& keys, const DataChunk& join_keys,
                      Vector& marks);
 
@@ -738,7 +738,7 @@ class JoinHashTable {
                     InsertState& insert_state, bool parallel);
   //! Prepares keys by filtering NULLs
   idx_t PrepareKeys(DataChunk& keys,
-                    std::vector<TupleDataVectorFormat>& vector_data,
+                    std::span<TupleDataVectorFormat> vector_data,
                     optional_ptr<const SelectionVector>& current_sel,
                     SelectionVector& sel, bool build_side);
 
@@ -929,7 +929,7 @@ class JoinHashTable {
   //! Creates the per-key-column bloom filters that an external join with
   //! several equality keys fills during Sink. They split the memory budget
   //! between them
-  void InitializeBloomFilters(const std::vector<idx_t>& key_idxs,
+  void InitializeBloomFilters(std::span<const idx_t> key_idxs,
                               idx_t build_estimate, idx_t memory_budget);
   void SetBloomFilters(std::vector<std::shared_ptr<BloomFilter>> filters) {
 #ifdef DEBUG
@@ -984,22 +984,23 @@ class JoinHashTable {
   //! other key columns
   PrefixRangeBuildStates InitializePrefixRangeBuildState();
   idx_t GetPrefixRangeBuildStateSize() const;
-  void MergePrefixRangeBuildState(PrefixRangeBuildStates& states);
+  void MergePrefixRangeBuildState(
+    std::span<std::unique_ptr<PrefixRangeFilter::BuildState>> states);
 
   void MergePerfectHashBounds(
-    const std::vector<std::reference_wrapper<JoinHashTable>>& local_hts);
+    std::span<const std::reference_wrapper<JoinHashTable>> local_hts);
   enum class LookupSizing : uint8_t {
     SELECTED,
     HASH_ONLY,
   };
   //! Cost the whole build using the selected lookup representation.
   idx_t GetTotalSize(
-    const std::vector<std::reference_wrapper<JoinHashTable>>& local_hts,
+    std::span<const std::reference_wrapper<JoinHashTable>> local_hts,
     idx_t& max_partition_size, idx_t& max_partition_count,
     LookupSizing lookup_sizing = LookupSizing::SELECTED) const;
   //! External partitions always use ordinary hashing.
-  idx_t GetTotalSize(const std::vector<idx_t>& partition_sizes,
-                     const std::vector<idx_t>& partition_counts,
+  idx_t GetTotalSize(std::span<const idx_t> partition_sizes,
+                     std::span<const idx_t> partition_counts,
                      idx_t& max_partition_size,
                      idx_t& max_partition_count) const;
   //! Dictionaries retained outside spillable tuple storage.
@@ -1046,9 +1047,10 @@ class JoinHashTable {
   //! Gathers one key column of a chunk of materialized rows
   void GatherKeyColumn(TupleDataChunkState& chunk_state, idx_t count,
                        idx_t key_idx, Vector& result);
-  void InsertPrefixRangeChunk(TupleDataChunkState& chunk_state, idx_t count,
-                              PrefixRangeBuildStates& states,
-                              KeyFilterBuildScratch& scratch, bool parallel);
+  void InsertPrefixRangeChunk(
+    TupleDataChunkState& chunk_state, idx_t count,
+    std::span<const std::unique_ptr<PrefixRangeFilter::BuildState>> states,
+    KeyFilterBuildScratch& scratch, bool parallel);
   //! Inserts a chunk into the per-key-column bloom filters
   void InsertKeyBloomFilterChunk(TupleDataChunkState& chunk_state, idx_t count,
                                  KeyFilterBuildScratch& scratch);

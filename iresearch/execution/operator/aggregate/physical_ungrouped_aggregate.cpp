@@ -117,7 +117,7 @@ class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
 
 GlobalUngroupedAggregateState::GlobalUngroupedAggregateState(
   Allocator& client_allocator,
-  const std::vector<std::unique_ptr<Expression>>& aggregates)
+  std::span<const std::unique_ptr<Expression>> aggregates)
   : client_allocator(client_allocator),
     layout(std::make_shared<TupleDataLayout>()) {
   TupleDataLayout::Aggregates aggregate_objects;
@@ -140,7 +140,7 @@ void GlobalUngroupedAggregateState::Combine(
 UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
   ClientContext& context,
   const std::vector<std::unique_ptr<Expression>>& aggregates,
-  const std::vector<LogicalType>& child_types)
+  std::span<const LogicalType> child_types)
   : aggregates(aggregates),
     child_executor(context),
     aggregate_input_chunk(),
@@ -225,7 +225,7 @@ LocalUngroupedAggregateState::LocalUngroupedAggregateState(
 class UngroupedAggregateLocalSinkState : public LocalSinkState {
  public:
   UngroupedAggregateLocalSinkState(const PhysicalUngroupedAggregate& op,
-                                   const std::vector<LogicalType>& child_types,
+                                   std::span<const LogicalType> child_types,
                                    UngroupedAggregateGlobalSinkState& gstate,
                                    ExecutionContext& context)
     : op(op),
@@ -716,7 +716,7 @@ ProgressData PhysicalUngroupedAggregate::GetProgress(
 
 void VerifyNullHandling(
   DataChunk& chunk, UngroupedAggregateState& state,
-  const std::vector<std::unique_ptr<Expression>>& aggregates) {
+  std::span<const std::unique_ptr<Expression>> aggregates) {
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_FUNCTIONS) {
     return;

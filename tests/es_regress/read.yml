@@ -1,0 +1,96 @@
+setup:
+  - do: {indices.create: {index: art1, body: {mappings: {properties: {tag: {type: keyword}, n: {type: long}}}}}}
+  - do: {indices.create: {index: art2, body: {mappings: {properties: {tag: {type: keyword}, n: {type: long}}}}}}
+  - do: {index: {index: art1, id: "1", body: {tag: a, n: 1}}}
+  - do: {index: {index: art1, id: "2", body: {tag: b, n: 2}}}
+  - do: {index: {index: art2, id: "1", body: {tag: a, n: 3}}}
+  - do: {indices.refresh: {index: "art1,art2"}}
+
+"Searches over several indices":
+  - do: {search: {index: "art1,art2", body: {sort: [{n: asc}]}}}
+  - match: {hits.total.value: 3}
+  - match: {hits.hits.2._index: art2}
+  - do: {search: {index: "art*", body: {query: {term: {tag: a}}, sort: [{n: desc}]}}}
+  - match: {hits.hits.0._index: art2}
+  - do: {search: {index: _all, body: {sort: [{n: asc}]}}}
+  - match: {hits.total.value: 3}
+  - do: {search: {body: {sort: [{n: asc}]}}}
+  - match: {hits.total.value: 3}
+  - do: {search: {index: "art*,-art2", body: {sort: [{n: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {search: {index: "art*", body: {size: 0, aggs: {t: {terms: {field: tag}}}}}}
+  - match: {aggregations.t.buckets.0.doc_count: 2}
+
+"Counts over several indices":
+  - do: {count: {index: "art1,art2"}}
+  - match: {count: 3}
+  - do: {count: {index: "art*", body: {query: {term: {tag: a}}}}}
+  - match: {count: 2}
+  - do: {count: {}}
+  - match: {count: 3}
+  - do: {catch: bad_request, count: {index: art1, body: {size: 1}}}
+  - match: {error.type: parsing_exception}
+
+"Names without an index":
+  - do: {catch: missing, search: {index: absent}}
+  - match: {error.type: index_not_found_exception}
+  - do: {catch: missing, search: {index: "art1,absent"}}
+  - do: {search: {index: "art1,absent", ignore_unavailable: true, body: {sort: [{n: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {search: {index: "zz*"}}
+  - match: {hits.total.value: 0}
+  - do: {catch: missing, search: {index: "zz*", allow_no_indices: false}}
+  - do: {catch: missing, count: {index: absent}}
+  - do: {count: {index: "zz*"}}
+  - match: {count: 0}
+  - do: {catch: missing, get: {index: absent, id: "1"}}
+  - match: {error.type: index_not_found_exception}
+
+"One and many documents by ID":
+  - do: {get: {index: art1, id: "1"}}
+  - match: {_source: {tag: a, n: 1}}
+  - do: {catch: missing, get: {index: art1, id: "9"}}
+  - match: {found: false}
+  - do: {request: {method: HEAD, path: /art1/_doc/1}}
+  - is_true: ""
+  - do: {request: {method: GET, path: /art1/_source/1}}
+  - match: {$body: {tag: a, n: 1}}
+  - do: {request: {method: HEAD, path: /art1/_source/1}}
+  - is_true: ""
+  - do: {mget: {index: art1, body: {ids: ["2", "9", "1"]}}}
+  - match: {docs.0._id: "2"}
+  - do: {mget: {body: {docs: [{_index: art1, _id: "1"}, {_index: art2, _id: "1"}, {_index: absent, _id: "1"}]}}}
+  - match: {docs.1._source.n: 3}
+  - do: {mget: {index: art1, body: {docs: [{_id: "1", _source: [tag]}, {_id: "2", _source: false}]}}}
+  - match: {docs.0._source: {tag: a}}
+
+"Several searches in one request":
+  - do:
+      msearch:
+        index: art1
+        body: [{}, {query: {match_all: {}}, sort: [{n: asc}]}, {index: art2}, {query: {term: {tag: a}}}, {index: absent}, {query: {match_all: {}}}]
+  - match: {responses.0.hits.total.value: 2}
+  - match: {responses.2.status: 404}
+
+"Pages of a scroll and of a point in time":
+  - do: {search: {index: art1, scroll: 1m, size: 1, body: {sort: [{n: asc}]}}}
+  - set: {_scroll_id: scroll}
+  - do: {request: {method: POST, path: /_search/scroll, body: {scroll: 1m, scroll_id: $scroll}}}
+  - match: {hits.hits.0._id: "2"}
+  - do: {request: {method: POST, path: /art1/_pit, keep_alive: 1m}}
+  - set: {id: pit}
+  - do: {search: {body: {pit: {id: $pit}, sort: [{n: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {request: {method: DELETE, path: /_pit, body: {id: $pit}}}
+
+"Changes by query, field capabilities and text analysis":
+  - do: {request: {method: POST, path: /art1/_delete_by_query, refresh: true, body: {query: {term: {tag: b}}}}}
+  - match: {deleted: 1}
+  - do: {request: {method: POST, path: /art1/_update_by_query, refresh: true, body: {query: {term: {tag: a}}}}}
+  - match: {updated: 1}
+  - do: {count: {index: art1}}
+  - match: {count: 1}
+  - do: {field_caps: {index: "art*", fields: [tag, n]}}
+  - match: {fields.n.long.type: long}
+  - do: {request: {method: POST, path: /_analyze, body: {analyzer: standard, text: The Quick fox}}}
+  - match: {tokens.1.token: quick}

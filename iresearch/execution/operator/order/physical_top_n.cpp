@@ -199,7 +199,7 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(
 
 void PhysicalTopN::TopNParamsToString(
   InsertionOrderPreservingMap<std::string>& result, idx_t limit, idx_t offset,
-  const std::vector<OrderParam>& order_params) {
+  std::span<const OrderParam> order_params) {
   result["Top"] = absl::StrCat(limit);
   if (offset > 0) {
     result["Offset"] = absl::StrCat(offset);
@@ -213,7 +213,7 @@ void PhysicalTopN::TopNParamsToString(
 
 void PhysicalTopN::TopNParamsToString(
   InsertionOrderPreservingMap<std::string>& result, idx_t limit, idx_t offset,
-  const std::vector<BoundOrderByNode>& orders) {
+  std::span<const BoundOrderByNode> orders) {
   std::vector<OrderParam> order_params;
   order_params.reserve(orders.size());
   for (auto& order : orders) {

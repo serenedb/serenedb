@@ -132,7 +132,7 @@ class ProbeScore : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
   ABSL_CACHELINE_ALIGNED mutable score_t _scratch[kScoreBlock];
 };
 
-bool AnyProbed(const std::vector<ScoreFunction>& probed) noexcept {
+bool AnyProbed(std::span<const ScoreFunction> probed) noexcept {
   return absl::c_any_of(probed,
                         [](const ScoreFunction& s) { return !s.IsDefault(); });
 }

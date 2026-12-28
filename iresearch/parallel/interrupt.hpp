@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
@@ -83,7 +84,7 @@ class InterruptState {
   std::weak_ptr<InterruptDoneSignalState> signal_state;
 };
 
-void CallbackAll(const std::vector<InterruptState>& interrupts);
+void CallbackAll(std::span<const InterruptState> interrupts);
 
 class StateWithBlockableTasks {
  public:

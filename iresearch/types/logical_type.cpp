@@ -765,8 +765,6 @@ bool LogicalType::IsFloating() const {
   }
 }
 
-bool LogicalType::IsNumeric() const { return IsNumeric(id()); }
-
 bool LogicalType::IsNumeric(const LogicalTypeId type) {
   switch (type) {
     case LogicalTypeId::TINYINT:
@@ -1748,10 +1746,6 @@ idx_t StructType::GetChildIndexUnsafe(const LogicalType& type,
 
 idx_t StructType::GetChildCount(const LogicalType& type) {
   return StructType::GetChildTypes(type).size();
-}
-
-bool StructType::IsUnnamed(const LogicalType& type) {
-  return type.id() == LogicalTypeId::TUPLE;
 }
 
 bool StructType::AllUnnamed(

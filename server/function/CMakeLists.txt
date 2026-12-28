@@ -424,17 +424,6 @@ sdb_unity_sources(
 
 sdb_unity_sources(
     sereneserver
-    function_scalar_tablefilter
-    scalar/tablefilter/bloom.cpp
-    scalar/tablefilter/dynamic.cpp
-    scalar/tablefilter/filters.cpp
-    scalar/tablefilter/optional.cpp
-    scalar/tablefilter/prefix_range.cpp
-    scalar/tablefilter/selectivity_optional.cpp
-)
-
-sdb_unity_sources(
-    sereneserver
     function_scalar_variant
     scalar/variant/path_function.cpp
     scalar/variant/variant_array_length.cpp

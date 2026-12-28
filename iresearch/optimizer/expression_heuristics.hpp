@@ -23,6 +23,8 @@ class TableFilter;
 
 class ExpressionHeuristics : public LogicalOperatorVisitor {
  public:
+  static constexpr idx_t EXPENSIVE = 100;
+
   explicit ExpressionHeuristics(Optimizer& optimizer) : optimizer(optimizer) {}
 
   Optimizer& optimizer;

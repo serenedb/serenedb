@@ -54,8 +54,6 @@ void LogicalSpatialJoin::ResolveColumnBindings(
   res.VisitOperator(*children[0]);
   res.VisitExpression(&cond.GetChildrenMutable()[0]);
 
-  // TODO: Duplicate eliminated joins?
-
   res.VisitOperator(*children[1]);
   res.VisitExpression(&cond.GetChildrenMutable()[1]);
 

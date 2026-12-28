@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/common/fault_points.hpp"
 
 namespace irs {
 
@@ -66,6 +67,7 @@ duckdb::SourceResultType PartsAhead::Next(
         part = TakePart();
         StartHelpers();
         if (!part) {
+          SDB_PARK_ONCE_ON_FAILURE("pause_waiting_reader");
           return _reader.BlockSource(interrupt);
         }
       }
@@ -126,6 +128,7 @@ void PartsAhead::Help() {
       if (!merger) {
         merger = std::make_unique<Merger>(_format);
       }
+      SDB_PARK_ONCE_ON_FAILURE("pause_part_ahead");
       Fill(*part, *merger);
     }
   } catch (const std::exception& error) {

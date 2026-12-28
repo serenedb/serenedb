@@ -405,7 +405,6 @@ void GroupedAggregateHashTable::SetRadixBits(idx_t radix_bits_p) {
 
 idx_t GroupedAggregateHashTable::GetRadixBits() const { return radix_bits; }
 
-
 idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
                                            const idx_t max_count) const {
   idx_t found = 0;

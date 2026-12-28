@@ -79,10 +79,23 @@ void RunRules(Filter::ptr& slot, const OptimizeContext& ctx) {
 
 namespace {
 
+void DropBoosts(Filter& filter) {
+  filter.SetBoost(kNoBoost);
+  if (filter.type() != Type<BooleanFilter>::id()) {
+    return;
+  }
+  auto& node = irs::utils::downCast<BooleanFilter>(filter);
+  for (const auto occur : kAllOccur) {
+    for (auto& term : node.Bucket(occur).terms) {
+      term.boost = kNoBoost;
+    }
+  }
+}
+
 void RunPass(Filter::ptr& root, const OptimizeContext& ctx) {
   if (!ctx.scored) {
     TraverseFilter(root, [&](Filter::ptr& slot, bool) {
-      slot->SetBoost(kNoBoost);
+      DropBoosts(*slot);
       RunRules(slot, ctx);
     });
     return;

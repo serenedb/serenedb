@@ -1,4 +1,3 @@
-
 statement ok
 CREATE TABLE fo_bst (id INTEGER PRIMARY KEY, w VARCHAR);
 
@@ -42,7 +41,7 @@ WHERE (w @@ 'alpha')::boost(2.0) OR (w @@ 'alpha')::boost(3.0);
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: fo_bst_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: w(string); Value: alpha; Boost: 2}
+    Term {Field: w(string); Value: alpha}
 
 
 query
@@ -109,6 +108,15 @@ id	score
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM fo_bst_docs_idx WHERE body @@ ts_phrase('quick brown') ^ 2 AND NOT body @@ ts_phrase('quick brown');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=0) Index: fo_bst_docs_idx; Lookup: search; Projections: id
+  Index Filter:
+    Empty
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bst_docs_idx WHERE body @@ ts_any(['quick'::tsquery ^ 2, 'brown', 'fox'], 2) AND NOT body @@ ts_any(['quick'::tsquery ^ 5, 'brown', 'fox'], 2);
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=0) Index: fo_bst_docs_idx; Lookup: search; Projections: id

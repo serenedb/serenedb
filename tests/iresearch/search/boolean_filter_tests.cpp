@@ -2248,7 +2248,7 @@ TEST(BooleanFilter_test, equal) {
     auto rhs = build(irs::field_limits::invalid());
     rhs.SetMergeType(irs::ScoreMergeType::Max);
     ASSERT_NE(lhs, rhs);
-    ASSERT_TRUE(lhs.SameClause(rhs));
+    ASSERT_FALSE(lhs.SameClause(rhs));
   }
 
   {
@@ -2318,6 +2318,25 @@ TEST(BooleanDedup_test, boosts_inside_do_not_hide_a_contradiction) {
             OptimizedPair(irs::Occur::MustNot, 2.f, scorer.get())->type());
   EXPECT_EQ(irs::Type<irs::Empty>::id(),
             OptimizedPair(irs::Occur::MustNot, 5.f, nullptr)->type());
+}
+
+TEST(BooleanDedup_test, boosts_of_words_inside_do_not_matter_without_a_score) {
+  irs::BooleanFilter root;
+  for (const auto boost : {2.f, 5.f}) {
+    auto& two_of_three = AddBool(root, irs::Occur::Must);
+    AddTerm(two_of_three, irs::Occur::Should, kFieldTestField, "ab");
+    AddTerm(two_of_three, irs::Occur::Should, kFieldTestField, "cd");
+    AddTerm(two_of_three, irs::Occur::Should, kFieldTestField, "ef");
+    two_of_three.Bucket(irs::Occur::Should).terms.front().boost = boost;
+    two_of_three.SetMinShouldMatch(2);
+  }
+  const auto optimized = tests::Optimized(std::move(root));
+  const auto& terms = irs::utils::downCast<irs::BooleanFilter>(*optimized)
+                        .Bucket(irs::Occur::Should)
+                        .terms;
+  ASSERT_EQ(3, terms.size());
+  EXPECT_TRUE(absl::c_all_of(
+    terms, [](const auto& term) { return term.boost == irs::kNoBoost; }));
 }
 
 TEST(BooleanDedup_test, copies_with_other_boosts_run_once_without_a_score) {
@@ -3720,7 +3739,7 @@ TEST(RangeDegenerate_test, equal_inclusive_bounds_become_term) {
   range->SetBoost(2.f);
 
   irs::Filter::ptr filter = std::move(range);
-  irs::Optimize(filter);
+  irs::Optimize(filter, {.scored = true});
 
   ASSERT_EQ(irs::Type<irs::ByTerm>::id(), filter->type());
   const auto& term = irs::utils::downCast<irs::ByTerm>(*filter);

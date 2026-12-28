@@ -2510,11 +2510,11 @@ IRESEARCH_SCAN (est=1) Index: score_idx; Lookup: search; Projections: id
 
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM score_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(score_idx.tableoid) AS score FROM score_idx
 WHERE (body @@ 'fox' OR body @@ 'cat')::boost(2.0)::merge('max');
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: score_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
   Index Filter:
     Or {Merge: max; Boost: 2}
       Terms {Field: body(string); Values: 'cat', 'fox'}

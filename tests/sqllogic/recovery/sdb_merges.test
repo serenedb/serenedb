@@ -480,3 +480,54 @@ REVOKE SELECT ON mrg_held FROM mrg_reader;
 connection default
 statement ok
 DROP ROLE mrg_reader;
+
+# an inverted index on a view lists its own merges; an index on a table has no
+# store of its own and lists none
+control substitution on
+
+connection default
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(0, 10) t(i)) TO '${__TEST_DIR__}/mrg_view_1.parquet' (FORMAT parquet);
+
+connection default
+statement ok
+CREATE VIEW mrg_view AS SELECT * FROM read_parquet('${__TEST_DIR__}/mrg_view_*.parquet');
+
+connection default
+statement ok
+CREATE INDEX mrg_view_idx ON mrg_view USING inverted (id, body)
+  WITH (reindex_interval = 0, compaction_interval = 0);
+
+connection default
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(10, 20) t(i)) TO '${__TEST_DIR__}/mrg_view_2.parquet' (FORMAT parquet);
+
+connection default
+statement ok
+REINDEX INDEX mrg_view_idx;
+
+connection default
+statement ok
+VACUUM (COMPACT_INDEX) mrg_view_idx;
+
+connection default
+query
+SELECT origin, outcome, output_docs FROM sdb_merges_history
+WHERE relation_id = 'mrg_view_idx'::regclass AND origin = 'vacuum';
+----
+origin	outcome	output_docs
+vacuum	merged	20
+
+connection default
+statement ok
+CREATE INDEX mrg_held_idx ON mrg_held (id);
+
+connection default
+query
+SELECT (SELECT count(*) FROM sdb_merges
+        WHERE relation_id = 'mrg_held_idx'::regclass) AS running,
+       (SELECT count(*) FROM sdb_merges_history
+        WHERE relation_id = 'mrg_held_idx'::regclass) AS finished;
+----
+running	finished
+0	0

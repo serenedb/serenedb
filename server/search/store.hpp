@@ -267,7 +267,7 @@ class Store final : public catalog::Running,
   ResultWithTime CleanupUnsafe();
   void RequestCleanup() noexcept;
 
-  bool Settle();
+  void Settle();
   bool TrySettle(const MergeContexts::Lease& lease)
     ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void Pack();

@@ -491,12 +491,11 @@ void Store::PruneVersions(std::span<const Tick> running, Tick published) {
 
 bool Store::FreeVersions() { return Versions().FreeRetired(); }
 
-bool Store::Settle() {
+void Store::Settle() {
   if (!Unsettled()) {
-    return false;
+    return;
   }
   WriteOut();
-  return true;
 }
 
 bool Store::TrySettle(const MergeContexts::Lease& lease) {

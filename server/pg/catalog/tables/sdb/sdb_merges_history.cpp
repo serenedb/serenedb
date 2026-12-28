@@ -27,6 +27,7 @@
 #include <tuple>
 #include <vector>
 
+#include "catalog/definition.hpp"
 #include "catalog/object.hpp"
 #include "pg/catalog/engine/system_table.hpp"
 #include "pg/catalog/tables/sdb/merge_rows.hpp"
@@ -127,8 +128,16 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
     Col<"error">(
       [](const auto& r) { return NonEmpty(std::string_view{r.row.error}); }));
 
-  template<typename D>
-  void Row(const catalog::Object& object, const D&) {
+  void Row(const catalog::Object& object, const catalog::TableDefinition&) {
+    Relation(object);
+  }
+
+  void Row(const catalog::Object& object, const catalog::IndexDefinition&) {
+    Relation(object);
+  }
+
+ private:
+  void Relation(const catalog::Object& object) {
     const auto relation = object.header.oid;
     if (!object.running || !Allows<"relation_id">(relation)) {
       return;
@@ -143,7 +152,6 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
     }
   }
 
- private:
   std::optional<std::vector<FinishedMerge>> _history;
 };
 

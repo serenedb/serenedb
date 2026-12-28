@@ -26,6 +26,7 @@
 #include <tuple>
 #include <vector>
 
+#include "catalog/definition.hpp"
 #include "catalog/object.hpp"
 #include "pg/catalog/engine/system_table.hpp"
 #include "pg/catalog/tables/sdb/merge_rows.hpp"
@@ -119,8 +120,16 @@ class SdbMerges final : public SystemTableScan<kSdbMergesSql> {
     Col<"state">([](const auto&) { return std::string_view{"waiting"}; }),
     Col<"waiting_since">([](const auto& r) { return r.row.since; }));
 
-  template<typename D>
-  void Row(const catalog::Object& object, const D&) {
+  void Row(const catalog::Object& object, const catalog::TableDefinition&) {
+    Relation(object);
+  }
+
+  void Row(const catalog::Object& object, const catalog::IndexDefinition&) {
+    Relation(object);
+  }
+
+ private:
+  void Relation(const catalog::Object& object) {
     const auto relation = object.header.oid;
     if (!object.running || !Allows<"relation_id">(relation)) {
       return;
@@ -141,7 +150,6 @@ class SdbMerges final : public SystemTableScan<kSdbMergesSql> {
     }
   }
 
- private:
   struct Merges {
     std::vector<RunningMergeRow> running;
     std::vector<WaitingMerge> waiting;

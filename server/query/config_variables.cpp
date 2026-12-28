@@ -1496,11 +1496,14 @@ constexpr NamedVariable kSettings[] = {
       kSuperuserSetting,
       LogicalTypeId::UINTEGER,
       "Limits how much background compaction of tables and of inverted "
-      "indexes over views adds to a busy server: while this many merges of "
-      "any kind run at once, background compaction starts no new one. "
-      "Merges that VACUUM runs and writes of rows held in memory to disk "
-      "count toward the limit but never wait for it. 0 = no limit. Default "
-      "0. Server-global.",
+      "indexes over views adds to a busy server: while this many merges run "
+      "at once, in any database, background compaction checks no further "
+      "table. Every merge counts, but only background compaction waits: "
+      "merges that VACUUM runs, the rewrite of the segment with the most "
+      "deletes, and writes and merges of a table's in-memory rows start at "
+      "once. Rows a write or an index build puts on disk as segments of "
+      "their own are not merges and do not count. 0 = no limit. Default 0. "
+      "Server-global.",
       [] { return duckdb::Value::UINTEGER(0); },
       [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       nullptr,

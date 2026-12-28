@@ -309,7 +309,7 @@ IcebergScanPlanner::GetDataFileDescriptor(idx_t file_id) const {
   return CreateDataFileDescriptor(data_manifest_entries[file_id]);
 }
 
-irs::containers::NodeHashMap<int32_t, Value>
+irs::containers::FlatHashMap<int32_t, Value>
 IcebergScanPlanner::GetPartitionConstants(idx_t file_id) const {
   absl::MutexLock guard(shared_state->lock);
   GetDataFile(file_id, guard);

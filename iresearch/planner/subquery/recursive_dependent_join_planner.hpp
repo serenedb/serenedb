@@ -16,7 +16,7 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -42,7 +42,7 @@ class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
     Binder& binder, std::unique_ptr<LogicalOperator> left,
     std::unique_ptr<LogicalOperator> right,
     std::unique_ptr<Expression> condition,
-    const irs::containers::NodeHashSet<TableIndex>& left_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
     JoinType join_type);
   BindingReplacementGraph PlanOperator(std::unique_ptr<LogicalOperator>& op);
   BindingReplacementGraph PlanAnyJoinCondition(

@@ -990,6 +990,14 @@ A temporary function or macro can be called by its name alone. PostgreSQL needs 
 
 **Why:** temporary tables work by their name alone too. A permanent function that fits the call goes first, so a temporary one can't take the place of a function that the code of other roles calls.
 
+### Calls That Fit Several Functions
+
+When PostgreSQL's rules leave several overloads of a function for a call, PostgreSQL has the error `function ... is not unique`. SereneDB calls the one whose types are [closest to the arguments](../sql/statements/create-macro.md#overloading), and a text without a type is closer to a number than to a date or a boolean:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/closest_overload" />
+
+**Why:** fewer calls need a cast. A call that works in PostgreSQL goes to the same function here.
+
 ### New Types for Columns of Views
 
 `ALTER TABLE ... ALTER COLUMN ... TYPE` works on a column that a view uses, and the view shows the new type. PostgreSQL refuses it with `cannot alter type of a column used by a view or rule`. When the view's query doesn't work with the new type, the statement fails here too. The same holds for functions with a `RETURN` or `BEGIN ATOMIC` body, and for triggers. **Why:** a view doesn't have to be dropped and created again with all its grants for each change of a type.

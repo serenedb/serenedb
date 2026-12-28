@@ -13,6 +13,7 @@
 
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ class ColumnAliasBinder {
 
  private:
   SelectBindState& bind_state;
-  irs::containers::NodeHashSet<idx_t> visited_select_indexes;
+  irs::containers::FlatHashSet<idx_t> visited_select_indexes;
 };
 
 }  // namespace duckdb

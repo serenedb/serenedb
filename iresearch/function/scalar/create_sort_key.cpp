@@ -466,18 +466,18 @@ struct SortKeyConstructInfo {
   SortKeyConstructInfo(OrderModifiers modifiers_p, std::span<idx_t> offsets,
                        data_ptr_t* result_data, SortKeyValues values)
     : modifiers(modifiers_p),
+      values(values),
       offsets(offsets),
-      result_data(result_data),
-      values(values) {
+      result_data(result_data) {
     flip_bytes = modifiers.order_type == OrderType::DESCENDING;
   }
 
   OrderModifiers modifiers;
+  SortKeyValues values;
+  bool flip_bytes;
+  bool decodes_exactly = true;
   std::span<idx_t> offsets;
   data_ptr_t* result_data;
-  bool flip_bytes;
-  SortKeyValues values;
-  bool decodes_exactly = true;
 };
 
 static void ConstructSortKeyRecursive(SortKeyVectorData& vector_data,
@@ -1120,8 +1120,8 @@ struct DecodeSortKeyVectorData {
 
   data_t null_byte;
   data_t valid_byte;
-  std::vector<DecodeSortKeyVectorData> child_data;
   bool flip_bytes;
+  std::vector<DecodeSortKeyVectorData> child_data;
 };
 
 struct DecodeSortKeyData {

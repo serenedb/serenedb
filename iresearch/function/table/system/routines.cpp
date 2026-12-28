@@ -208,7 +208,6 @@ CatalogRows<ListedObject> ListCoordinateSystems(ClientContext& context,
 struct ListedFunction : ListedObject {
   const SimpleFunction* function = nullptr;
   std::span<const catalog::FunctionDescription> descriptions;
-  std::string_view alias_of;
   std::optional<FunctionStability> stability;
   const catalog::FunctionDescription* description = nullptr;
 };
@@ -406,8 +405,9 @@ constexpr std::tuple kFunctionColumns{
   Col{"function_name", listed::kName},
   Col{"alias_of",
       [](const auto& row) {
-        return row.alias_of.empty() ? std::nullopt
-                                    : std::optional{row.alias_of};
+        return row.function && !row.function->alias_of.empty()
+                 ? std::optional{row.function->alias_of}
+                 : std::nullopt;
       }},
   Col{"function_type", TypeOfFunction},
   Col{"description",
@@ -468,7 +468,7 @@ void AddFunction(const ListedObject& object,
       const auto& definition = object.object->As<D>();
       for (const auto& function : definition.functions.functions) {
         rows.push_back({object, function.get(), definition.descriptions,
-                        definition.alias_of, StabilityOf<D::kKind>(*function)});
+                        StabilityOf<D::kKind>(*function)});
       }
     });
     return;

@@ -172,8 +172,8 @@ class Transaction final {
   };
   struct Advanced {
     Oid object = 0;
-    ProgressChange change;
     bool wakes = false;
+    ProgressChange change;
   };
   struct RemotePart {
     Oid server = 0;

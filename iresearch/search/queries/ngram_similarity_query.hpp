@@ -42,10 +42,10 @@ class NGramSimilarityQuery : public QueryBuilderImpl<NGramSimilarityQuery> {
                        size_t total_terms, NGramState&& state,
                        score_t boost = kNoBoost)
     : QueryBuilderImpl{segment},
+      _boost{boost},
       _min_match_count{min_match_count},
       _total_terms{total_terms},
-      _state{std::move(state)},
-      _boost{boost} {
+      _state{std::move(state)} {
     SDB_ASSERT(_state.metas.size() >= _min_match_count);
     uint64_t sum = 0;
     for (const auto& meta : _state.metas) {
@@ -73,10 +73,10 @@ class NGramSimilarityQuery : public QueryBuilderImpl<NGramSimilarityQuery> {
   score_t Boost() const noexcept final { return _boost; }
 
  private:
+  score_t _boost;
   size_t _min_match_count;
   size_t _total_terms;
   NGramState _state;
-  score_t _boost;
 };
 
 extern template class QueryBuilderImpl<NGramSimilarityQuery>;

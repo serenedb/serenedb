@@ -164,8 +164,6 @@ bool KeepsOrder(const BoundFunctionExpression& func, idx_t argument) {
 constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
   {"date_trunc", 1, 2, std::numeric_limits<idx_t>::max(),
    InfinityRule::PRESERVED, OrderRule::FIXED_UNITS},
-  {"datetrunc", 1, 2, std::numeric_limits<idx_t>::max(),
-   InfinityRule::PRESERVED, OrderRule::FIXED_UNITS},
   {"date_bin", 1, 2, std::numeric_limits<idx_t>::max(),
    InfinityRule::PRESERVED},
   {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED, OrderRule::AS_DECLARED},
@@ -348,7 +346,7 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
   }
   auto& func = downCast<BoundFunctionExpression>(expr);
   auto& children = func.GetChildren();
-  const std::string_view name = func.Function().GetName().GetIdentifierName();
+  const auto name = func.Function().GetPrimaryName();
   auto monotone = absl::c_find_if(
     MONOTONE_FUNCTIONS,
     [&](const MonotoneFunction& entry) { return name == entry.name; });
@@ -365,7 +363,7 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     infinity = monotone->infinity;
     return function_step(optional_idx(monotone->input_index));
   }
-  if (NameIn(name, {"date_part", "datepart"})) {
+  if (name == "date_part") {
     if (children.size() != 2 ||
         !MonotoneDatePart(*children[0], IsGregorian(func, *children[1]))) {
       return optional_idx();
@@ -373,7 +371,7 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     infinity = InfinityRule::NULLED;
     return function_step(optional_idx(1));
   }
-  if (NameIn(name, {"floor", "ceil", "ceiling", "trunc", "round"})) {
+  if (NameIn(name, {"floor", "ceil", "trunc", "round"})) {
     if (children.empty() || children.size() > 2 ||
         !OthersFoldable(children, 0)) {
       return optional_idx();
@@ -815,7 +813,7 @@ struct Search {
 bool IsBucket(const BoundFunctionExpression& func,
               std::initializer_list<std::string_view> names) {
   return func.GetChildren().size() == 2 &&
-         NameIn(func.Function().GetName().GetIdentifierName(), names);
+         NameIn(func.Function().GetPrimaryName(), names);
 }
 
 bool OnlyCastsAndBuckets(const Chain& chain) {
@@ -823,7 +821,7 @@ bool OnlyCastsAndBuckets(const Chain& chain) {
   for (const auto input : chain.path) {
     auto& func = downCast<BoundFunctionExpression>(step.get());
     if (!BoundCastExpression::IsCast(func) &&
-        !IsBucket(func, {"date_trunc", "datetrunc", "time_bucket"})) {
+        !IsBucket(func, {"date_trunc", "time_bucket"})) {
       return false;
     }
     step = *BucketRewriteInput(step.get(), input);
@@ -837,7 +835,7 @@ bool TruncatesColumn(const Chain& chain) {
          input.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
          input.GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ &&
          IsBucket(downCast<BoundFunctionExpression>(chain.root.get()),
-                  {"date_trunc", "datetrunc"});
+                  {"date_trunc"});
 }
 
 class Rewriter {

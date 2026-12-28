@@ -16,6 +16,7 @@
 
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -23,7 +24,7 @@ class ClientContext;
 
 ChildShreddingTypes::ChildShreddingTypes()
   : types(std::make_unique<
-          irs::containers::NodeHashMap<std::string, ShreddingType>>()) {}
+          irs::containers::FlatHashMap<std::string, ShreddingType>>()) {}
 
 ChildShreddingTypes ChildShreddingTypes::Copy() const {
   ChildShreddingTypes result;

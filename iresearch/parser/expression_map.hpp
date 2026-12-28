@@ -13,8 +13,8 @@
 
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/planner/expression.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -61,33 +61,33 @@ struct HashedExpressionEquality {
 
 template<typename T, typename V>
 using hashed_expression_map_t =
-  irs::containers::NodeHashMap<HashedExpression<T>, V, HashedExpressionHash<T>,
+  irs::containers::FlatHashMap<HashedExpression<T>, V, HashedExpressionHash<T>,
                                HashedExpressionEquality<T>>;
 
 template<typename T>
 using hashed_expression_set_t =
-  irs::containers::NodeHashSet<HashedExpression<T>, HashedExpressionHash<T>,
+  irs::containers::FlatHashSet<HashedExpression<T>, HashedExpressionHash<T>,
                                HashedExpressionEquality<T>>;
 
 template<typename T>
 using expression_map_t =
-  irs::containers::NodeHashMap<std::reference_wrapper<const Expression>, T,
+  irs::containers::FlatHashMap<std::reference_wrapper<const Expression>, T,
                                ExpressionHashFunction<Expression>,
                                ExpressionEquality<Expression>>;
 
 using expression_set_t =
-  irs::containers::NodeHashSet<std::reference_wrapper<const Expression>,
+  irs::containers::FlatHashSet<std::reference_wrapper<const Expression>,
                                ExpressionHashFunction<Expression>,
                                ExpressionEquality<Expression>>;
 
 template<typename T>
 using parsed_expression_map_t =
-  irs::containers::NodeHashMap<std::reference_wrapper<const ParsedExpression>,
+  irs::containers::FlatHashMap<std::reference_wrapper<const ParsedExpression>,
                                T, ExpressionHashFunction<ParsedExpression>,
                                ExpressionEquality<ParsedExpression>>;
 
 using parsed_expression_set_t =
-  irs::containers::NodeHashSet<std::reference_wrapper<const ParsedExpression>,
+  irs::containers::FlatHashSet<std::reference_wrapper<const ParsedExpression>,
                                ExpressionHashFunction<ParsedExpression>,
                                ExpressionEquality<ParsedExpression>>;
 

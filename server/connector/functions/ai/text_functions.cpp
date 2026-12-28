@@ -128,10 +128,10 @@ enum class Second : uint8_t {
 struct TextSpec {
   std::string_view name;
   TextKind kind = TextKind::Generate;
-  std::string_view input;
-  std::string_view second;
   Second second_type = Second::None;
   bool input_second = false;
+  std::string_view input;
+  std::string_view second;
   std::string_view option;
   double temperature = 0;
 };
@@ -147,62 +147,62 @@ constexpr TextSpec kSpecs[] = {
   {
     .name = "ai_classify",
     .kind = TextKind::Classify,
+    .second_type = Second::Categories,
     .input = "text",
     .second = "categories",
-    .second_type = Second::Categories,
   },
   {
     .name = "ai_classify_labels",
     .kind = TextKind::ClassifyLabels,
+    .second_type = Second::Categories,
     .input = "text",
     .second = "categories",
-    .second_type = Second::Categories,
   },
   {
     .name = "ai_extract",
     .kind = TextKind::Extract,
+    .second_type = Second::Text,
     .input = "text",
     .second = "instruction_or_schema",
-    .second_type = Second::Text,
   },
   {
     .name = "ai_filter",
     .kind = TextKind::Filter,
+    .second_type = Second::Text,
     .input = "text",
     .second = "condition",
-    .second_type = Second::Text,
   },
   {
     .name = "ai_translate",
     .kind = TextKind::Translate,
+    .second_type = Second::Text,
     .input = "text",
     .second = "target_language",
-    .second_type = Second::Text,
     .option = "instructions",
     .temperature = 0.3,
   },
   {
     .name = "ai_redact",
     .kind = TextKind::Redact,
+    .second_type = Second::List,
     .input = "text",
     .second = "categories",
-    .second_type = Second::List,
     .option = "replacement",
   },
   {
     .name = "ai_score",
     .kind = TextKind::Score,
+    .second_type = Second::Text,
     .input = "text",
     .second = "criteria",
-    .second_type = Second::Text,
   },
   {
     .name = "ai_rerank",
     .kind = TextKind::Rerank,
-    .input = "document",
-    .second = "query",
     .second_type = Second::Text,
     .input_second = true,
+    .input = "document",
+    .second = "query",
   },
 };
 

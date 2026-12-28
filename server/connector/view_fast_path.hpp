@@ -116,18 +116,18 @@ struct ViewFastPath {
   std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
   catalog::Oid server = 0;
+  bool samples_files = false;
+  bool is_glob = false;
+  PkSpec pk_spec = PkSpec::FileRowNumber;
+  bool supports_filters = false;
+  bool supports_delta = false;
   catalog::RemotePath path;
   std::shared_ptr<const catalog::RemoteObject> remote;
   duckdb::LogicalType remote_key;
   bool key_changed = false;
   std::string function_name;
-  bool samples_files = false;
-  bool is_glob = false;
-  PkSpec pk_spec = PkSpec::FileRowNumber;
   // ExternalColumnKey: the key columns in order (any types, count >= 1).
   std::vector<ExternalKeyColumn> key_columns;
-  bool supports_filters = false;
-  bool supports_delta = false;
 
   bool ReadsIceberg() const { return function_name == "iceberg_scan"; }
   bool FilesCanGrow() const {

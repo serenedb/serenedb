@@ -68,7 +68,6 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -588,13 +587,11 @@ bool IsStrictComparisonShape(const duckdb::Expression& expr) {
       break;
   }
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& name =
+    const auto name =
       irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)
         .Function()
-        .GetName()
-        .GetIdentifierName();
-    return name == "~~" || name == "prefix" || name == "starts_with" ||
-           name == "^@";
+        .GetPrimaryName();
+    return name == "~~" || name == "prefix" || name == "^@";
   }
   return false;
 }
@@ -1093,8 +1090,8 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
                                   : filter);
     return absl::OkStatus();
   }
-  irs::TermClause clause{.scorer = LeafScorer(*column_info),
-                         .boost = ctx.boost};
+  irs::TermClause clause{.boost = ctx.boost,
+                         .scorer = LeafScorer(*column_info)};
   if (auto s = SetupTermClause(clause, *column_info, *exact); !s.ok()) {
     return s;
   }
@@ -1638,12 +1635,9 @@ const irs::containers::FlatHashMap<std::string_view, StringBuiltin>
   kBuiltinBuilder = {
     {"contains", {&BuildTSContainsLike, &BuildTSContainsLike}},
     {"^@", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
-    {"starts_with", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
     {"prefix", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
     {"suffix", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
-    {"ends_with", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
     {"regexp_matches", {&BuildTSRegexp, &BuildTSRegexp}},
-    {"regexp_like", {&BuildTSRegexp, &BuildTSRegexp}},
     {"regexp_full_match", {&BuildTSFullRegexp, &BuildTSFullRegexp}},
     {"~~", {&BuildTSLike, &BuildTSLike, true}},
     {"~~*", {&BuildTSILike, &BuildTSILike, true}},
@@ -1660,7 +1654,7 @@ const irs::containers::FlatHashMap<std::string_view, std::string_view>
 absl::Status FromFunctionExpression(
   BoolTarget filter, const FilterContext& ctx,
   const duckdb::BoundFunctionExpression& func) {
-  std::string_view name = func.Function().GetName().GetIdentifierName();
+  std::string_view name = func.Function().GetPrimaryName();
   std::span args = func.GetChildren();
 
   if (name == kTSQueryMatch) {
@@ -1713,7 +1707,8 @@ absl::Status FromFunctionExpression(
         .options;
     if (options.literal() || options.dot_nl()) {
       return absl::UnimplementedError(
-        absl::StrCat(name, ": only the case options are indexed"));
+        absl::StrCat(func.Function().GetName().GetIdentifierName(),
+                     ": only the case options are indexed"));
     }
     case_insensitive = !options.case_sensitive();
     args = args.subspan(0, 2);
@@ -3012,8 +3007,8 @@ struct NumericBound {
   };
 
   Kind kind = Kind::Unbounded;
-  irs::bstring term;
   bool strict = false;
+  irs::bstring term;
 };
 
 NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
@@ -3642,7 +3637,7 @@ absl::Status MakeSearchFilter(
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers) {
   irs::KeywordTokenizer identity;
-  duckdb::column_binding_map_t<SearchColumnInfo> column_cache;
+  ColumnCache column_cache;
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
@@ -3650,6 +3645,7 @@ absl::Status MakeSearchFilter(
 
   FilterContext ctx{
     .negated = false,
+    .levenshtein_max_terms = levenshtein_max_terms,
     .column_getter = column_getter,
     .expr_getter = expr_getter ? &expr_getter : nullptr,
     .column_cache = column_cache,
@@ -3657,7 +3653,6 @@ absl::Status MakeSearchFilter(
     .identity = identity,
     .tokenizer = identity,
     .client_context = context,
-    .levenshtein_max_terms = levenshtein_max_terms,
     .scorer_sink = scorers,
   };
 

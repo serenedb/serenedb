@@ -52,10 +52,10 @@ struct AlterSequenceInfo final
   : AlterInfoOf<AlterSequenceInfo, AlterType::Sequence> {
   std::string ToString() const final;
 
+  bool restart = false;
   AlterTarget target;
   std::optional<int64_t> restart_with;
   std::optional<QualifiedColumnName> owned_by;
-  bool restart = false;
 };
 
 struct AlterFunctionInfo final
@@ -95,9 +95,9 @@ struct AlterDomainInfo final : AlterInfoOf<AlterDomainInfo, AlterType::Domain> {
 struct AlterJobInfo final : AlterInfoOf<AlterJobInfo, AlterType::Job> {
   std::string ToString() const final;
 
+  bool suspended = false;
   AlterTarget target;
   std::optional<ParsedSchedule> schedule;
-  bool suspended = false;
 };
 
 struct AlterSchemaInfo final : AlterInfoOf<AlterSchemaInfo, AlterType::Schema> {
@@ -112,8 +112,8 @@ struct AlterDatabaseInfo final
   : AlterInfoOf<AlterDatabaseInfo, AlterType::Database> {
   std::string ToString() const final;
 
-  AlterTarget target;
   DatabaseOptions options;
+  AlterTarget target;
 };
 
 struct AlterServerInfo final : AlterInfoOf<AlterServerInfo, AlterType::Server> {
@@ -149,9 +149,8 @@ struct AlterSubscriptionInfo final
   };
 
   std::string ToString() const final;
-
-  AlterTarget target;
   Action action = Action::Enable;
+  AlterTarget target;
   std::string connection;
   std::vector<std::string> publications;
   sdb::catalog::Options options;

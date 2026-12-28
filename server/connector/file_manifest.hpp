@@ -29,7 +29,7 @@
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/storage/external_file_cache/cache_validation.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
 #include <optional>
@@ -54,7 +54,7 @@ struct FileManifestEntry {
   std::optional<uint64_t> size;
   int64_t observed_micros = 0;
   std::optional<uint32_t> tail;
-  irs::containers::NodeHashMap<int32_t, duckdb::Value> partition_constants;
+  irs::containers::FlatHashMap<int32_t, duckdb::Value> partition_constants;
 
   duckdb::FileVersion Version() const {
     return {
@@ -75,7 +75,7 @@ struct IcebergTableColumns {
 };
 
 struct FileManifest {
-  irs::containers::NodeHashMap<uint64_t, FileManifestEntry> entries;
+  irs::containers::FlatHashMap<uint64_t, FileManifestEntry> entries;
   // Iceberg: the indexed snapshot id (everything else -- the sequence
   // baseline, the diff -- resolves from the table metadata by it). 0 for
   // the stat regime.

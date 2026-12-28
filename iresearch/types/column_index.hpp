@@ -168,7 +168,9 @@ struct ColumnIndex {
   bool IsRowIdColumn() const;
   bool IsRowNumberColumn() const;
   bool IsEmptyColumn() const;
-  bool IsVirtualColumn() const;
+  bool IsVirtualColumn() const {
+    return has_index && index >= VIRTUAL_COLUMN_START;
+  }
   void VerifySinglePath() const;
   bool IsChildPathOf(const ColumnIndex& path) const;
 

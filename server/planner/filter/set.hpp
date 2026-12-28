@@ -29,7 +29,9 @@ class TableFilterSet {
   bool HasFilters() const;
   idx_t FilterCount() const;
   bool HasMultiColumnFilters() const;
-  bool HasFilter(ProjectionIndex col_idx) const;
+  bool HasFilter(ProjectionIndex col_idx) const {
+    return filters.contains(col_idx);
+  }
   TableFilter& GetFilterByColumnIndexMutable(ProjectionIndex col_idx);
   optional_ptr<TableFilter> TryGetFilterByColumnIndexMutable(
     ProjectionIndex col_idx);

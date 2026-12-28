@@ -49,6 +49,7 @@
 #include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
 #include "server/formats/csv/reader/buffer_manager.hpp"
 #include "server/formats/rows/input.hpp"
@@ -411,7 +412,7 @@ TEST_F(RowInputTest, RemoteCursorReadsSequentiallyAndPastExpectedSpans) {
   auto handle = fs.OpenFile(
     path, FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS);
   RemoteRowSource source{*handle, bytes.size(), Allocator::DefaultAllocator(),
-                         duckdb::TaskScheduler::GetScheduler(context)};
+                         irs::Runtime::Get().Scheduler()};
   EXPECT_EQ(source.End().GetIndex(), bytes.size());
   auto whole = std::make_unique_for_overwrite<char[]>(bytes.size());
   ASSERT_EQ(source.Read(whole.get(), bytes.size() + 10, 0), bytes.size());

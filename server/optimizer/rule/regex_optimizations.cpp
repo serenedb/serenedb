@@ -21,11 +21,11 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/re2.h"
 #include "re2/regexp.h"
-#include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/string/regexp.hpp"
@@ -204,28 +204,14 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
       return nullptr;
     }
   }
-  auto regexp_bind_data =
-    downCast<RegexpMatchesBindData>(*root.BindInfo().get());
-
-  auto constant_value =
-    ExpressionExecutor::EvaluateScalar(rewriter.context, constant_expr);
-  D_ASSERT(constant_value.type() == constant_expr.GetReturnType());
-
-  re2::RE2::Options parsed_options = regexp_bind_data.options;
-
   if (constant_expr.GetValue().IsNull()) {
     return std::make_unique<BoundConstantExpression>(
       Value(root.GetReturnType()));
   }
-  auto patt_str = StringValue::Get(constant_value);
-
-  // the constant_expr is a scalar expression that we have to fold
-  if (!constant_expr.IsFoldable()) {
-    return nullptr;
-  };
-
-  re2::RE2 pattern(patt_str, parsed_options);
-  if (!pattern.ok()) {
+  const auto regexp =
+    irs::ParseRegexp(StringValue::Get(constant_expr.GetValue()),
+                     downCast<RegexpMatchesBindData>(*root.BindInfo()).options);
+  if (!regexp) {
     return nullptr;  // this should fail somewhere else
   }
 
@@ -237,7 +223,7 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
     return BindBuiltinScalarFunction(rewriter.context, function,
                                      std::move(arguments));
   };
-  const PatternParts parts(*pattern.Regexp());
+  const PatternParts parts(*regexp);
   if (auto substring = parts.Substring()) {
     return rewrite_to("contains", std::move(*substring));
   }
@@ -291,12 +277,11 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   group_index = replace_str[1] - '0';
 
   const auto& pattern = bind_data.constant_string;
-  re2::RE2 compiled(re2::StringPiece(pattern.c_str(), pattern.size()),
-                    bind_data.options);
-  if (!compiled.ok() || !RegexpHasWholeTextAnchors(compiled.Regexp())) {
+  const auto regexp = irs::ParseRegexp(pattern, bind_data.options);
+  if (!regexp || !RegexpHasWholeTextAnchors(regexp.get())) {
     return nullptr;
   }
-  if (group_index > compiled.NumberOfCapturingGroups()) {
+  if (group_index > regexp->NumCaptures()) {
     // leave reporting the invalid back-reference to regexp_replace
     return nullptr;
   }

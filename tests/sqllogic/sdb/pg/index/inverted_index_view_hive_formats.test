@@ -155,6 +155,19 @@ id	body	day	team
 4	lina burns pudge	2024-01-02	dire
 
 statement ok
+CREATE VIEW ivhf_csv_names_v AS
+  SELECT * FROM read_csv('${__TEST_DIR__}/ivhf_csv/team=dire/day=2024-01-02/data_0.csv', names=['nr', 'words', 'day', 'team']);
+
+statement ok
+CREATE INDEX ivhf_csv_names_idx ON ivhf_csv_names_v USING inverted(words ivhf_en);
+
+query
+SELECT * FROM ivhf_csv_names_idx WHERE words @@ ts_phrase('pudge');
+----
+nr	words	day	team
+4	lina burns pudge	2024-01-02	dire
+
+statement ok
 CREATE VIEW ivhf_json_one_v AS
   SELECT * FROM read_json('${__TEST_DIR__}/ivhf_json/team=radiant/*.json', hive_partitioning=true);
 
@@ -181,6 +194,12 @@ DROP INDEX ivhf_json_one_idx;
 
 statement ok
 DROP VIEW ivhf_json_one_v;
+
+statement ok
+DROP INDEX ivhf_csv_names_idx;
+
+statement ok
+DROP VIEW ivhf_csv_names_v;
 
 statement ok
 DROP INDEX ivhf_csv_one_idx;

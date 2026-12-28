@@ -62,8 +62,8 @@ struct Reference {
 struct SeenColumn {
   std::string name;
   sdb::catalog::Oid column = 0;
-  LogicalType type;
   bool is_virtual = false;
+  LogicalType type;
 
   bool operator==(const SeenColumn&) const = default;
 

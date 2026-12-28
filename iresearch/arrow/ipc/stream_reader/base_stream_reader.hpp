@@ -109,6 +109,8 @@ class IPCStreamReader {
   static const char* MessageTypeString(ArrowIpcMessageType message_type);
 
   ArrowIpcValidation validation = ArrowIpcValidation::FULL;
+  bool big_endian = false;
+  bool finished{false};
   std::unique_ptr<ArrowIpcDecoder> decoder;
   //! The header of the current message, which points into the bytes the reader
   //! keeps for it
@@ -119,7 +121,6 @@ class IPCStreamReader {
   ArrowSchemaWrapper projected_schema;
   //! Schema without projection applied to it
   ArrowSchemaWrapper base_schema;
-  bool big_endian = false;
 
   //! Information on current buffer
   const_data_ptr_t cur_ptr{};
@@ -127,8 +128,6 @@ class IPCStreamReader {
 
   //! Allocator used to allocate buffers with decoded arrow information
   Allocator& allocator;
-
-  bool finished{false};
 
   ArrowIpcMessagePrefix message_prefix{};
   static constexpr uint32_t kContinuationToken = 0xFFFFFFFF;

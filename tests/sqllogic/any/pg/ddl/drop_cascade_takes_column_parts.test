@@ -1,0 +1,138 @@
+show-column-names false
+
+
+statement ok
+CREATE SCHEMA dctc_types;
+
+
+statement ok
+CREATE SCHEMA dctc;
+
+
+statement ok
+CREATE TYPE dctc_types.mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE FUNCTION dctc_types.pos(x INT) RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS 'SELECT x > 0';
+
+
+statement ok
+CREATE TABLE dctc.status (a INT, m dctc_types.mood DEFAULT 'ok'::dctc_types.mood CHECK (m <> 'sad'::dctc_types.mood), n INT DEFAULT 5);
+
+
+statement ok
+CREATE TABLE dctc.several (
+  score INT GENERATED ALWAYS AS (CASE WHEN m = 'ok'::dctc_types.mood THEN 1 ELSE 0 END) STORED,
+  a INT CHECK (dctc_types.pos(a)),
+  m dctc_types.mood,
+  other dctc_types.mood DEFAULT 'sad'::dctc_types.mood,
+  t TEXT DEFAULT 'ok'::dctc_types.mood::TEXT CHECK (t::dctc_types.mood = 'ok'::dctc_types.mood),
+  CONSTRAINT with_other CHECK (a > 0 OR (other = m AND other = 'ok'::dctc_types.mood)),
+  CONSTRAINT stays CHECK (a < 100)
+);
+
+
+statement ok
+CREATE TABLE dctc.quoted ("M" dctc_types.mood DEFAULT 'ok', m dctc_types.mood DEFAULT 'sad', a INT);
+
+
+statement ok
+INSERT INTO dctc.status (a) VALUES (1);
+
+
+statement ok
+INSERT INTO dctc.several (a, m) VALUES (1, 'ok');
+
+
+statement ok
+INSERT INTO dctc.quoted (a) VALUES (1);
+
+
+statement ok
+DROP SCHEMA dctc_types CASCADE;
+
+
+query
+SELECT * FROM dctc.status;
+----
+1	5
+
+
+query
+INSERT INTO dctc.several (a, t) VALUES (-1, 'any') RETURNING *;
+----
+-1	any
+
+
+statement error
+INSERT INTO dctc.several (a) VALUES (100);
+----
+<REGEX>:(?s).*(violates check constraint "stays"|CHECK constraint failed on table "several" with expression CHECK\(\(a < 100\)\)).*
+
+
+query
+SELECT * FROM dctc.several ORDER BY a;
+----
+-1	any
+1	ok
+
+
+query
+SELECT * FROM dctc.quoted;
+----
+1
+
+
+query
+SELECT conrelid::regclass::TEXT, conname FROM pg_constraint WHERE connamespace = 'dctc'::regnamespace ORDER BY 1, 2;
+----
+dctc.several	stays
+
+
+statement ok
+CREATE TYPE dctc.mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+ALTER TABLE dctc.status ADD COLUMN m dctc.mood DEFAULT 'ok'::dctc.mood;
+
+
+statement ok
+DROP TYPE dctc.mood CASCADE;
+
+
+query
+SELECT * FROM dctc.status;
+----
+1	5
+
+
+statement ok
+CREATE DOMAIN dctc.positive AS INT CHECK (VALUE > 0);
+
+
+statement ok
+CREATE TABLE dctc.typed_by_domain (id INT, n dctc.positive DEFAULT 1::dctc.positive, CHECK (n::dctc.positive < 10));
+
+
+statement ok
+INSERT INTO dctc.typed_by_domain (id) VALUES (7);
+
+
+statement ok
+DROP DOMAIN dctc.positive CASCADE;
+
+
+query
+SELECT * FROM dctc.typed_by_domain;
+----
+7
+
+
+statement ok
+DROP TABLE dctc.status, dctc.several, dctc.quoted, dctc.typed_by_domain;
+
+
+statement ok
+DROP SCHEMA dctc;

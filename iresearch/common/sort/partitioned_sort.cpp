@@ -97,7 +97,7 @@ class PartitionedSortLocalSinkState : public LocalSinkState {
 // PartitionedSort
 //===--------------------------------------------------------------------===//
 PartitionedSort::PartitionedSort(ClientContext& client,
-                                 const std::vector<BoundOrderByNode>& order_bys,
+                                 std::span<const BoundOrderByNode> order_bys,
                                  const Types& payload_types,
                                  const OperatorPartitionInfo& partition_info)
   : SortStrategy(payload_types), partition_info(partition_info) {

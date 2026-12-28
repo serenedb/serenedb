@@ -207,6 +207,15 @@ bool IsLiteral(const ParsedExpression& tree) {
            : tree.GetExpressionClass() == ExpressionClass::CONSTANT;
 }
 
+bool IsWrittenText(const ParsedExpression& tree) {
+  const auto& value = tree.GetExpressionClass() == ExpressionClass::CAST
+                        ? downCast<CastExpression>(tree).Child()
+                        : tree;
+  return value.GetExpressionClass() == ExpressionClass::CONSTANT &&
+         downCast<ConstantExpression>(value).GetLiteral().kind ==
+           LiteralKind::STRING;
+}
+
 template<typename Pointer>
 void ReplaceKeywords(Pointer& tree) {
   const auto replace = [](std::unique_ptr<ParsedExpression>& child) {
@@ -422,8 +431,15 @@ class Creation final {
     return seen;
   }
 
+  void RequireValue(const Expression& literal) {
+    ExpressionExecutor::EvaluateScalar(
+      binder->context, *BoundCastExpression::AddCastToType(
+                         *binder, literal.Copy(), in.target.Base()));
+  }
+
   std::unique_ptr<Expression> Bind(ExpressionBinder& expression,
                                    std::unique_ptr<ParsedExpression>& tree) {
+    const bool is_text = IsWrittenText(*tree);
     auto bound = expression.Bind(tree);
     if (in.target.id() == LogicalTypeId::ANY) {
       return bound;
@@ -438,6 +454,9 @@ class Creation final {
                 " but default expression is of type ",
                 sdb::catalog::TypeName(lookup, type)),
         ERR_HINT("You will need to rewrite or cast the expression."));
+    }
+    if (is_text) {
+      RequireValue(*bound);
     }
     return BoundCastExpression::AddCastToType(*binder, std::move(bound),
                                               in.target);
@@ -462,9 +481,7 @@ class Creation final {
                 sdb::catalog::TypeName(lookup, type)));
     }
     if (IsLiteral(tree)) {
-      ExpressionExecutor::EvaluateScalar(
-        binder->context, *BoundCastExpression::AddCastToType(
-                           *binder, std::move(bound), in.target));
+      RequireValue(*bound);
     }
     return type;
   }

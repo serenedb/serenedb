@@ -19,6 +19,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/typedefs.hpp"
+#include "iresearch/storage/buffer/memory_budget.hpp"
 
 namespace duckdb {
 
@@ -79,7 +80,7 @@ class BlockAllocator {
 
  private:
   //! Memory freed since the last flush
-  mutable std::atomic<idx_t> deallocated_since_flush{0};
+  mutable SharedCounter deallocated_since_flush;
 
   //! Block size (power of two)
   const idx_t block_size;

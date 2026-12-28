@@ -41,6 +41,16 @@ select strptime('2022-03-05 17:59:17.123456789 CST', '%Y-%m-%d %H:%M:%S.%n %Z'):
 ----
 2022-03-05 15:59:17.123456789-08
 
+query
+select try_strptime('2022-03-05 17:59:17.123456789 CST', '%Y-%m-%d %H:%M:%S.%n %Z')::VARCHAR;
+----
+2022-03-05 15:59:17.123456789-08
+
+query
+select try_strptime('2022-03-05 17:59:17.123456789 Nowhere', '%Y-%m-%d %H:%M:%S.%n %Z')::VARCHAR;
+----
+NULL
+
 # Parse specials
 
 foreach func strptime try_strptime

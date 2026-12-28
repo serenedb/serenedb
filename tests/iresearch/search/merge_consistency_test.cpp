@@ -89,8 +89,8 @@ irs::BooleanFilter MakeTerms(
   irs::BooleanFilter q;
   for (const auto& [term, boost] : terms) {
     q.Add(irs::TermClause{.field = tests::FieldIdFor(field),
-                          .term = irs::bstring{Bytes(term)},
-                          .boost = boost},
+                          .boost = boost,
+                          .term = irs::bstring{Bytes(term)}},
           irs::Occur::Should);
   }
   q.SetMinShouldMatch(static_cast<uint32_t>(min_match));

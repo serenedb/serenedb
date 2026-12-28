@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort_strategy.hpp"
 
 namespace duckdb {
@@ -20,16 +22,16 @@ class HashedSort : public SortStrategy {
   using Orders = std::vector<BoundOrderByNode>;
 
   static Orders GenerateOrderings(
-    const std::vector<std::unique_ptr<Expression>>& partition_bys,
-    const Orders& order_bys,
-    const std::vector<std::unique_ptr<BaseStatistics>>& partitions_stats);
+    std::span<const std::unique_ptr<Expression>> partition_bys,
+    std::span<const BoundOrderByNode> order_bys,
+    std::span<const std::unique_ptr<BaseStatistics>> partitions_stats);
 
-  HashedSort(
-    ClientContext& context,
-    const std::vector<std::unique_ptr<Expression>>& partition_bys,
-    const std::vector<BoundOrderByNode>& order_bys, const Types& payload_types,
-    const std::vector<std::unique_ptr<BaseStatistics>>& partitions_stats,
-    idx_t estimated_cardinality, bool group_partitions);
+  HashedSort(ClientContext& context,
+             std::span<const std::unique_ptr<Expression>> partition_bys,
+             std::span<const BoundOrderByNode> order_bys,
+             const Types& payload_types,
+             std::span<const std::unique_ptr<BaseStatistics>> partitions_stats,
+             idx_t estimated_cardinality, bool group_partitions);
 
  public:
   //===--------------------------------------------------------------------===//
@@ -87,6 +89,8 @@ class HashedSort : public SortStrategy {
   //! The host's estimated row count
   const idx_t estimated_cardinality;
   const bool group_partitions;
+  //! Whether single-key hash groups can skip sorting
+  bool can_bypass_single_key_sort = false;
 
   //! The ORDER BY sorting
   Orders orders;
@@ -98,8 +102,6 @@ class HashedSort : public SortStrategy {
   std::vector<LogicalType> partition_key_types;
   //! The number of PARTITION BY keys
   const idx_t partition_key_count;
-  //! Whether single-key hash groups can skip sorting
-  bool can_bypass_single_key_sort = false;
   //! Common sort description
   std::unique_ptr<Sort> sort;
 };

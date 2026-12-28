@@ -537,15 +537,15 @@ statement ok
 RESET disabled_optimizers;
 
 
-# the last rows of a chunk are compared together with the ones before them: chunks of 65 to 200 rows with a border among the last 64, keys of every width and NULL
+# the last rows of a chunk are compared together with the ones before them: chunks of 65 to 200 rows with a border among the last 64, keys of every width, text, NULLs before the border and behind it
 loop n 65 201
 
 
 query
-WITH rows AS (SELECT i >= ${n} - 1 - ${n} * 37 % 64 AS after FROM range(${n}) r(i)), groups(type, key, c) AS (SELECT 0, after::TINYINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 1, after::SMALLINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 2, after::INT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 3, after::BIGINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 4, after::HUGEINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 5, after::DOUBLE, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 6, CASE WHEN after THEN 1 END, count(*) FROM rows GROUP BY 2) SELECT count(*) AS groups, count(*) FILTER (WHERE c <> CASE WHEN key = 1 THEN 1 + ${n} * 37 % 64 ELSE ${n} - 1 - ${n} * 37 % 64 END) AS wrong FROM groups;
+WITH rows AS (SELECT i >= ${n} - 1 - (${n} * 37 + 3) % 64 AS after FROM range(${n}) r(i)), groups(type, key, c) AS (SELECT 0, after::TINYINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 1, after::SMALLINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 2, after::INT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 3, after::BIGINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 4, after::HUGEINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 5, key::INT, c FROM (SELECT after::INT::TEXT AS key, count(*) AS c FROM rows GROUP BY 1) t UNION ALL SELECT 6, CASE WHEN after THEN 1 END, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 7, CASE WHEN NOT after THEN 0 END, count(*) FROM rows GROUP BY 2) SELECT count(*) AS groups, count(*) FILTER (WHERE c <> CASE WHEN key = 1 OR (type = 7 AND key IS NULL) THEN 1 + (${n} * 37 + 3) % 64 ELSE ${n} - 1 - (${n} * 37 + 3) % 64 END) AS wrong FROM groups;
 ----
 groups	wrong
-14	0
+16	0
 
 
 endloop

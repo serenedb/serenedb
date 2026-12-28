@@ -15,14 +15,12 @@
 #include "iresearch/function/function_set.hpp"
 
 namespace duckdb {
-
 namespace {
 
 template<typename OP>
 AggregateFunction VarianceFunction() {
-  auto fun =
-    AggregateFunction::UnaryAggregate<StddevState, double, double, OP>(
-      LogicalType::DOUBLE, LogicalType::DOUBLE);
+  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double, OP>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE);
   fun.GetSignature().GetParameter(0).SetName("x");
   fun.SetHasExactRuns(false);
   return fun;

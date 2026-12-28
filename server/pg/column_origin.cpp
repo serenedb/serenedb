@@ -194,7 +194,7 @@ class Origins final {
     }
     const auto& get = irs::utils::downCast<duckdb::LogicalGet>(*maker->second);
     return get.relation && get.GetColumnIndex(binding).GetPrimaryIndex() ==
-                             connector::kColumnIdentifierDocAddress
+                             connector::kColumnIdentifierRowId
              ? ReadFrom(*get.relation, duckdb::COLUMN_IDENTIFIER_CTID)
              : ColumnOrigin{};
   }

@@ -1,5 +1,3 @@
-control substitution on
-
 # description: Test order preservation for materialized CTE scans
 
 skipif postgres
@@ -10,7 +8,7 @@ statement ok
 SET threads=4;
 
 statement ok
-CREATE VIEW cte_order_batch AS SELECT i FROM range(1000000) tbl(i);
+CREATE TABLE cte_order_batch AS SELECT i FROM range(1000000) tbl(i);
 
 statement ok
 SET explain_output_format = 'CLI'
@@ -25,8 +23,6 @@ SELECT i FROM t LIMIT 5 OFFSET 500000;
 explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Order Mode: BATCH_INDEX.*
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 query
 EXPLAIN ANALYZE
 CREATE TABLE cte_order_direct AS
@@ -37,15 +33,6 @@ SELECT i FROM t;
 ----
 explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: DIRECT.*Order Mode: BATCH_INDEX.*Preferred Batch Size: 122880.*
-
-mode unskip
-
-statement ok
-CREATE TABLE cte_order_direct AS
-WITH t(i) AS MATERIALIZED (
-	SELECT i FROM cte_order_batch
-)
-SELECT i FROM t;
 
 query
 SELECT count(*), min(i), max(i) FROM cte_order_direct;
@@ -144,21 +131,20 @@ i
 250004
 
 statement ok
-CREATE VIEW cte_order_left AS SELECT i FROM range(4000) tbl(i);
+CREATE TABLE cte_order_left AS SELECT i FROM range(4000) tbl(i);
 
 statement ok
-CREATE VIEW cte_order_right AS SELECT i + 4000 AS i FROM range(4000) tbl(i);
+CREATE TABLE cte_order_right AS SELECT i + 4000 AS i FROM range(4000) tbl(i);
 
 query
 EXPLAIN ANALYZE
-COPY (
-	WITH t AS MATERIALIZED (
-		SELECT * FROM cte_order_left
-		UNION ALL
-		SELECT * FROM cte_order_right
-	)
-	SELECT i FROM t
-) TO '${__TEST_DIR__}/cte_order_union_copy.parquet' (FORMAT parquet);
+CREATE TABLE cte_order_union_copy AS
+WITH t AS MATERIALIZED (
+	SELECT * FROM cte_order_left
+	UNION ALL
+	SELECT * FROM cte_order_right
+)
+SELECT i FROM t;
 ----
 explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Order Mode: BATCH_INDEX.*Preferred Batch Size: 122880.*

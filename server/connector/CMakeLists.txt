@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         constraint_keys.cpp
         relation_plan.cpp
+        row_batches.cpp
         row_checks.cpp
         row_position_deduplicator.cpp
         segment_info.cpp

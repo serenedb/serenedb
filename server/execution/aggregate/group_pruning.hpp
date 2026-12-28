@@ -32,6 +32,7 @@
 #include "iresearch/utils/sort/ordered_bytes.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/aggregate/top_amounts.hpp"
 #include "server/execution/collection/key_type_axis.hpp"
 
 namespace duckdb {
@@ -160,13 +161,18 @@ class GroupPruning {
                    int64_t unset) const;
   int64_t NthLargest(int64_t amounts[], idx_t count) const;
 
-  int64_t Floor() const { return floor.load(std::memory_order_relaxed); }
-  bool DropsTies(const int64_t proven) const {
-    return strict && proven != std::numeric_limits<int64_t>::min() &&
-           proven != std::numeric_limits<int64_t>::max();
+  int64_t Proven() const { return floor.Proven(); }
+  int64_t LeastKept() const { return floor.LeastKept(); }
+  int64_t LeastMerged() const {
+    return value.amount == PrunedAmount::COUNT ? LeastKept() : Proven();
   }
-  void RaiseFloor(int64_t proven) {
-    floor.fetch_max(proven, std::memory_order_relaxed);
+  bool FloorIsAbove(const double amount) const {
+    return double(LeastKept()) - double(strict) > amount;
+  }
+  void RaiseFloor(const int64_t proven, const bool holds_groups) {
+    floor.Raise(proven, holds_groups && strict &&
+                          proven != std::numeric_limits<int64_t>::min() &&
+                          proven != std::numeric_limits<int64_t>::max());
   }
   bool Samples() const {
     return limit != 0 || value.amount != PrunedAmount::COUNT;
@@ -194,7 +200,7 @@ class GroupPruning {
 
   const int64_t minimum;
   const optional_idx sign_column;
-  std::atomic<int64_t> floor;
+  irs::TopFloor floor;
   std::atomic<double> sampled_amount{0};
   std::atomic<idx_t> sampled_rows{0};
   std::atomic<bool> unsound{false};
@@ -231,7 +237,6 @@ class TopCandidates {
   std::unique_ptr<int64_t[]> amounts;
   irs::ordering::BestValues<int64_t> best;
   idx_t row_count = 0;
-  idx_t known_count = 0;
   idx_t next_compaction = 0;
   bool filtering = false;
   bool distinct = true;

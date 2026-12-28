@@ -165,16 +165,16 @@ void TopKeys::Loads::Add(HashRuns runs) {
   }
 }
 
-size_t TopKeys::Loads::Select(HashRuns runs, uint64_t above,
+size_t TopKeys::Loads::Select(HashRuns runs, uint64_t least,
                               uint64_t* out) const {
   const uint16_t* const loads = _loads.data();
   const size_t mask = _loads.size() - 1;
   const size_t shift = _shift;
-  const uint64_t most = std::min<uint64_t>(above, kMostLoad - 1);
+  const uint64_t lowest = std::min<uint64_t>(least, kMostLoad);
   size_t count = 0;
   for (const uint64_t run : runs) {
     out[count] = run;
-    count += loads[(run >> shift) & mask] > most;
+    count += loads[(run >> shift) & mask] >= lowest;
   }
   return count;
 }
@@ -194,11 +194,11 @@ uint64_t TopKeys::Loads::Kth(size_t limit) const {
   return loads[at];
 }
 
-void TopKeys::CountAbove(uint64_t above, uint64_t* runs, size_t count) {
+void TopKeys::CountFrom(uint64_t least, uint64_t* runs, size_t count) {
   for (size_t round = 1; round < kShifts.size() && count > kFewRuns; ++round) {
     _finer.Restart(count, kShifts[round]);
     _finer.Add({runs, count});
-    count = _finer.Select({runs, count}, above, runs);
+    count = _finer.Select({runs, count}, least, runs);
   }
   _table.assign(std::bit_ceil(count * 3 / 2 + 1), KeyCount{});
   const size_t mask = _table.size() - 1;
@@ -213,10 +213,10 @@ void TopKeys::CountAbove(uint64_t above, uint64_t* runs, size_t count) {
   }
   _new.clear();
   absl::c_copy_if(_table, std::back_inserter(_new),
-                  [&](const KeyCount& slot) { return slot.count > above; });
+                  [&](const KeyCount& slot) { return slot.count >= least; });
 }
 
-void TopKeys::RaiseKth() {
+void TopKeys::RaiseFloor() {
   if (_new.empty() || _found.size() + _new.size() < _limit) {
     return;
   }
@@ -229,14 +229,15 @@ void TopKeys::RaiseKth() {
   }
   ordering::Select(_counts.data(), _counts.size(), _limit - 1, std::greater{});
   const uint64_t kth = _counts[_limit - 1];
-  _kth.Raise(kth, static_cast<size_t>(absl::c_count(_counts, kth)) >= _most);
+  _floor.Raise(static_cast<int64_t>(kth),
+               static_cast<size_t>(absl::c_count(_counts, kth)) >= _most);
 }
 
 void TopKeys::Keep() {
   if (_new.empty()) {
     return;
   }
-  const uint64_t kth = _kth.Get();
+  const auto kth = static_cast<uint64_t>(_floor.Proven());
   absl::c_move(_new, std::back_inserter(_found));
   _new.clear();
   std::erase_if(_found,

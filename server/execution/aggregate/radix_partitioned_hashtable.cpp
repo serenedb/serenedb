@@ -1880,7 +1880,7 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
       (ht.GetPartitionedData().SizeInBytes() + GenerationBytes(lstate)) / rows;
     if (const auto pruning = gstate.Pruning()) {
       const auto mean = pruning->MeanAmount(ht.GetSinkCount(), rows);
-      config.SetPrunedRadixBits(bytes_per_row, double(pruning->Floor()) > mean);
+      config.SetPrunedRadixBits(bytes_per_row, pruning->FloorIsAbove(mean));
     } else {
       config.SetRadixBits(config.SinkRadixBitsTarget(bytes_per_row));
     }
@@ -3078,8 +3078,8 @@ void RadixHTLocalSourceState::PublishFloor(GroupPruning& pruning) {
   if (top_amounts.size() < pruning.limit) {
     return;
   }
-  pruning.RaiseFloor(
-    pruning.NthLargest(top_amounts.data(), top_amounts.size()));
+  pruning.RaiseFloor(pruning.NthLargest(top_amounts.data(), top_amounts.size()),
+                     true);
   top_amounts.resize(pruning.limit);
 }
 

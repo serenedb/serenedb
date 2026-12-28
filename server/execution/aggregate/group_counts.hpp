@@ -250,7 +250,7 @@ class GroupCounts {
   size_t _parts = 0;
   size_t _passes = 0;
   std::unique_ptr<Pass> _first_pass;
-  KthCount _kth;
+  TopFloor _floor{1};
   std::vector<std::unique_ptr<TopKeys>> _tops;
   std::vector<KeyCount> _found;
 

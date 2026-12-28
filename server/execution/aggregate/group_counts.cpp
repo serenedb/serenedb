@@ -430,6 +430,7 @@ void GroupCounts::TakeBinsAbove(uint64_t load) {
   if (_takes_all) {
     _found.clear();
     _counted_above = std::numeric_limits<uint64_t>::max();
+    _floor.Restart(1);
   }
   _joined_bins = 0;
   uint64_t rows = 0;
@@ -483,7 +484,7 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
     _context.InterruptCheck();
     auto& top = _tops[thread];
     if (!top) {
-      top = std::make_unique<TopKeys>(_limit, _most_winners, _kth);
+      top = std::make_unique<TopKeys>(_limit, _most_winners, _floor);
     }
     top->Count([&](const auto& use) IRS_FORCE_INLINE {
       for (const auto& divider : pass.dividers) {
@@ -524,12 +525,13 @@ bool GroupCounts::Settle() {
       absl::c_move(top->Take(), std::back_inserter(_found));
     }
   }
+  const auto proven = static_cast<uint64_t>(_floor.Proven());
   std::erase_if(_found,
-                [&](const KeyCount& key) { return key.count < _kth.Get(); });
+                [&](const KeyCount& key) { return key.count < proven; });
   absl::c_sort(_found, [](const KeyCount& l, const KeyCount& r) {
     return l.count > r.count;
   });
-  uint64_t most_dropped = _kth.LeftOut();
+  auto most_dropped = static_cast<uint64_t>(_floor.LeastKept() - 1);
   if (_found.size() > _most_winners) {
     most_dropped = std::max(most_dropped, _found[_most_winners].count);
     _found.resize(_most_winners);
@@ -538,7 +540,7 @@ bool GroupCounts::Settle() {
   if (const uint64_t kth =
         _found.size() < _limit ? 0 : _found[_limit - 1].count;
       kth < _most_left_out) {
-    _kth.Restart(kth, kth > 1 && most_dropped == kth);
+    _floor.Raise(static_cast<int64_t>(kth), kth > 1 && most_dropped == kth);
     TakeBinsAbove(kth > 1 ? kth - 1 : 0);
     return false;
   }

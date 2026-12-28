@@ -20,11 +20,8 @@
 
 #pragma once
 
-#include <absl/base/optimization.h>
-
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +35,7 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/size.hpp"
+#include "server/execution/aggregate/top_amounts.hpp"
 
 namespace irs {
 
@@ -187,37 +185,10 @@ struct KeyCount {
   uint64_t count;
 };
 
-class KthCount {
- public:
-  bool IsKnown() const { return Twice() != 0; }
-  uint64_t Get() const { return Twice() / 2; }
-  uint64_t LeftOut() const {
-    const uint64_t twice = Twice();
-    return twice == 0 ? 0 : (twice - 1) / 2;
-  }
-  void Raise(uint64_t count, bool leaves_ties) {
-    const uint64_t twice = TwiceOf(count, leaves_ties);
-    if (Twice() < twice) {
-      _twice.fetch_max(twice, std::memory_order_relaxed);
-    }
-  }
-  void Restart(uint64_t count, bool leaves_ties) {
-    _twice.store(TwiceOf(count, leaves_ties), std::memory_order_relaxed);
-  }
-
- private:
-  static uint64_t TwiceOf(uint64_t count, bool leaves_ties) {
-    return 2 * count + (leaves_ties ? 1 : 0);
-  }
-  uint64_t Twice() const { return _twice.load(std::memory_order_relaxed); }
-
-  ABSL_CACHELINE_ALIGNED std::atomic<uint64_t> _twice{0};
-};
-
 class TopKeys {
  public:
-  TopKeys(size_t limit, size_t most, KthCount& kth)
-    : _limit{limit}, _most{most}, _kth{kth} {}
+  TopKeys(size_t limit, size_t most, TopFloor& floor)
+    : _limit{limit}, _most{most}, _floor{floor} {}
 
   template<typename ForEachChunk>
   void Count(const ForEachChunk& for_each_chunk);
@@ -229,7 +200,7 @@ class TopKeys {
    public:
     void Restart(size_t runs, size_t shift);
     void Add(HashRuns runs);
-    size_t Select(HashRuns runs, uint64_t above, uint64_t* out) const;
+    size_t Select(HashRuns runs, uint64_t least, uint64_t* out) const;
     uint64_t Most() const;
     uint64_t Kth(size_t limit) const;
 
@@ -244,13 +215,16 @@ class TopKeys {
   static constexpr std::array<size_t, 4> kShifts{24, 41, 33, 28};
   static constexpr size_t kFewRuns = 1024;
 
-  void CountAbove(uint64_t above, uint64_t* runs, size_t count);
-  void RaiseKth();
+  uint64_t LeastKept() const {
+    return static_cast<uint64_t>(_floor.LeastKept());
+  }
+  void CountFrom(uint64_t least, uint64_t* runs, size_t count);
+  void RaiseFloor();
   void Keep();
 
   const size_t _limit;
   const size_t _most;
-  KthCount& _kth;
+  TopFloor& _floor;
   Loads _loads;
   Loads _finer;
   ScratchVector<uint64_t> _left;
@@ -269,20 +243,23 @@ void TopKeys::Count(const ForEachChunk& for_each_chunk) {
   }
   _loads.Restart(runs, kShifts[0]);
   for_each_chunk([&](HashRuns chunk) { _loads.Add(chunk); });
-  uint64_t above = _kth.IsKnown() ? _kth.LeftOut() : _loads.Kth(_limit) / 2;
+  uint64_t least = LeastKept();
+  if (least == 1) {
+    least += _loads.Kth(_limit) / 2;
+  }
   const uint64_t most = _loads.Most();
-  while (most > above) {
+  while (most >= least) {
     uint64_t* const left = RoomFor(_left, runs);
     size_t count = 0;
     for_each_chunk([&](HashRuns chunk) {
-      count += _loads.Select(chunk, above, left + count);
+      count += _loads.Select(chunk, least, left + count);
     });
-    CountAbove(above, left, count);
-    RaiseKth();
-    if (_kth.LeftOut() >= above) {
+    CountFrom(least, left, count);
+    RaiseFloor();
+    if (LeastKept() >= least) {
       break;
     }
-    above = _kth.LeftOut();
+    least = LeastKept();
   }
   Keep();
 }

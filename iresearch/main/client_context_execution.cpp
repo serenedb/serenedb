@@ -468,6 +468,12 @@ ClientContext::ActiveStatementProperties() const {
            : planned_properties;
 }
 
+StatementType ClientContext::ActiveStatementType() const {
+  return _active_query && _active_query->prepared
+           ? _active_query->prepared->statement_type
+           : StatementType::INVALID_STATEMENT;
+}
+
 bool ClientContext::IsActiveResult(ClientContextLock& lock,
                                    BaseQueryResult& result) {
   return _active_query && _active_query->IsOpenResult(result);

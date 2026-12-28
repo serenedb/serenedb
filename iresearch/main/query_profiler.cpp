@@ -943,7 +943,10 @@ void QueryProfiler::WriteToFile(const char* path, std::string& info) const {
 std::unique_ptr<ProfilingNode> QueryProfiler::CreateTree(
   const PhysicalOperator& root_p, const idx_t depth) {
   if (root_p.type == PhysicalOperatorType::EXECUTE) {
-    return CreateTree(downCast<PhysicalExecute>(root_p).plan, depth);
+    const auto& execute = downCast<PhysicalExecute>(root_p);
+    query_requires_profiling |=
+      execute.prepared->statement_type == StatementType::SELECT_STATEMENT;
+    return CreateTree(execute.plan, depth);
   }
   if (OperatorRequiresProfiling(root_p.type)) {
     query_requires_profiling = true;
@@ -982,7 +985,9 @@ void QueryProfiler::Initialize(const PhysicalOperator& root_op) {
   if (!IsEnabled() || !running) {
     return;
   }
-  query_requires_profiling = false;
+  query_requires_profiling =
+    is_explain_analyze ||
+    context.ActiveStatementType() == StatementType::SELECT_STATEMENT;
   root = CreateTree(root_op, 0);
   if (!query_requires_profiling) {
     // query does not require profiling: disable profiling for this query

@@ -189,6 +189,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   };
 
   optional_ptr<const StatementProperties> ActiveStatementProperties() const;
+  StatementType ActiveStatementType() const;
   void CheckFileAccess(const std::string& path, RoleCapability sufficient);
   sdb::catalog::SecretsOf SecretsFor(std::string_view path) const;
 

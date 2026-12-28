@@ -497,7 +497,7 @@
         "description": "The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its queries use.",
         "type": "VARCHAR",
         "scope": "global_local",
-        "initial_value": "80%",
+        "initial_value": "80% of available memory, less on small machines",
         "resets": [
             "local"
         ],

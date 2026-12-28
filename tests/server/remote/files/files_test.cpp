@@ -220,7 +220,7 @@ bool Has(const Seen& seen, std::string_view header) {
 }
 
 TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
-  ::tests::Environment env;
+  tests::Environment env;
   env.Unset("HF_ENDPOINT");
   Objects hub;
   hub.Add("/datasets/owner/repo/resolve/main/data/a.csv", "x\n1\n");
@@ -251,7 +251,7 @@ TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
 }
 
 TEST(HttpfsTest, HuggingFaceListingFollowsALinkWithTrailingSeparators) {
-  ::tests::Environment env;
+  tests::Environment env;
   env.Unset("HF_ENDPOINT");
   Objects hub;
   hub.Add("/api/datasets/owner/repo/tree/main/data",
@@ -273,7 +273,7 @@ TEST(HttpfsTest, HuggingFaceListingFollowsALinkWithTrailingSeparators) {
 }
 
 TEST(HttpfsTest, HuggingFaceGlobListsOnlyDirectoriesItCanMatch) {
-  ::tests::Environment env;
+  tests::Environment env;
   env.Unset("HF_ENDPOINT");
   Objects hub;
   constexpr std::string_view kTree = "/api/datasets/owner/repo/tree/main";
@@ -540,7 +540,7 @@ TEST(HttpfsTest, TakesUrlParametersOnlyWhenEnabled) {
 }
 
 TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
-  ::tests::Directory directory;
+  tests::Directory directory;
   auto connection = std::make_unique<duckdb::Connection>();
   const auto local = directory.Path("data.parquet");
   Execute(*connection,
@@ -780,8 +780,8 @@ TEST(HttpfsTest, SendsRequestsThroughTheProxy) {
 }
 
 TEST(HttpfsTest, AssumesRolesThroughTheProxyAndAsksTheContainerDirectly) {
-  ::tests::Environment env;
-  ::tests::Directory home;
+  tests::Environment env;
+  tests::Directory home;
   env.Set("AWS_CONFIG_FILE", home.Path("config"));
   env.Set("AWS_SHARED_CREDENTIALS_FILE", home.Path("credentials"));
   env.Set("AWS_EC2_METADATA_DISABLED", "true");

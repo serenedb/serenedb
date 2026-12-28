@@ -73,6 +73,16 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
            VectorType::DICTIONARY_VECTOR;
 }
 
+static void SetRowCount(DataChunk& arguments, idx_t count) {
+  for (auto& argument : arguments.data) {
+    if (argument.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+        argument.size() != count) {
+      argument.Slice(*ConstantVector::ZeroSelectionVector(), count);
+    }
+  }
+  arguments.SetChildCardinality(count);
+}
+
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
   Vector& result) {
@@ -152,7 +162,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         Vector offset_input(DictionaryVector::Child(unary_input), offset,
                             offset + count);
         input_chunk.data[input_col_idx.GetIndex()].Reference(offset_input);
-        input_chunk.SetChildCardinality(count);
+        SetRowCount(input_chunk, count);
 
         // Execute, storing the result in an intermediate vector, and copying it
         // to the output dictionary
@@ -162,14 +172,12 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
                                0, offset);
       }
     } catch (std::exception& ex) {
-      args.SetChildCardinality(args.size());
       if (Exception::IsSystemError(ErrorData(ex).Type())) {
         throw;
       }
       failed_input_dictionary_id = input_dictionary_id;
       return false;
     }
-    args.SetChildCardinality(args.size());
 
     output_dictionary = std::move(new_dictionary);
   }
@@ -315,12 +323,7 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
       }
     }
   }
-  if (all_constant) {
-    // if all arguments are constant temporarily set the child cardinality to 1
-    arguments.SetChildCardinality(1ULL);
-  } else {
-    arguments.SetChildCardinality(count);
-  }
+  SetRowCount(arguments, all_constant ? 1 : count);
   arguments.Verify();
 
   auto& execute_function_state = downCast<ExecuteFunctionState>(*state);
@@ -341,11 +344,6 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
     }
   }
   if (all_constant) {
-    // restore the input cardinality
-    for (auto& arg : arguments.data) {
-      arg.SetVectorType(VectorType::CONSTANT_VECTOR);
-    }
-    arguments.SetChildCardinality(count);
     // ensure the result type is constant
     result.FlattenAndSetConstant();
   }
@@ -382,15 +380,10 @@ RowMask ExpressionExecutor::Match(const BoundFunctionExpression& expr,
       return RowMask(count, false);
     }
   }
-  arguments.SetChildCardinality(all_constant ? 1 : count);
+  SetRowCount(arguments, all_constant ? 1 : count);
   arguments.Verify();
   if (all_constant) {
-    const bool matches = expr.Function().Match(arguments, state).Any();
-    for (auto& argument : arguments.data) {
-      argument.SetVectorType(VectorType::CONSTANT_VECTOR);
-    }
-    arguments.SetChildCardinality(count);
-    return RowMask(count, matches);
+    return RowMask(count, expr.Function().Match(arguments, state).Any());
   }
   if (expr.Function().HasFunctionCallback() &&
       function_state.MayExecuteDictionaryExpression(arguments)) {

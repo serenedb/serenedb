@@ -596,7 +596,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     writer.Commit(0);
     dir.Seal("seg", *writer.TakeReader());
   }
-  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
   const auto* plain = reader.Column(kPlain);
   ASSERT_NE(nullptr, plain);
   ASSERT_TRUE(plain->HasValidity());
@@ -695,7 +695,7 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
   auto& store = tests::ObjectStore();
   const tests::IndexDir dir{Root()};
   WriteMixedColumn(dir, kPlain, kRgSize, kRows);
-  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kPlain);
   ASSERT_NE(nullptr, column);
   const auto blocks = column->DataBlocks();
@@ -773,7 +773,7 @@ TEST(ObjectStoreIndexTest, gathers_read_column_blocks_across_cache_blocks) {
   tests::ObjectStore();
   const tests::IndexDir dir{Root()};
   WriteMixedColumn(dir, kPlain, kRgSize, kRows);
-  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kPlain);
   ASSERT_NE(nullptr, column);
   const auto blocks = column->DataBlocks();
@@ -837,7 +837,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
     writer.Commit(0);
     dir.Seal("seg", *writer.TakeReader());
   }
-  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kVariant);
   ASSERT_NE(nullptr, column);
 

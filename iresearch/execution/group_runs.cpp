@@ -31,74 +31,11 @@
 #include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
+#include "iresearch/execution/run_starts.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
 namespace {
-
-template<typename T>
-validity_t AdjacentDifferences(const T* data) {
-  static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-  if constexpr (std::is_integral_v<T>) {
-    using V =
-      irs::simd::Vec<std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>,
-                     32 / sizeof(T)>;
-    validity_t equal = 0;
-    for (idx_t lane = 0; lane < BITS; lane += irs::simd::kLanes<V>) {
-      const auto next = irs::simd::Load<V>(data + lane + 1);
-      const auto current = irs::simd::Load<V>(data + lane);
-      equal |= validity_t(irs::simd::MoveMask(next == current)) << lane;
-    }
-    return ~equal;
-  } else {
-    validity_t differs = 0;
-    for (idx_t pair = 0; pair < BITS; pair++) {
-      differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair]))
-                 << pair;
-    }
-    return differs;
-  }
-}
-
-template<typename T>
-void MarkRunStarts(const T* data, const ValidityMask& validity, idx_t count,
-                   validity_t starts[]) {
-  static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-  const auto pairs = count - 1;
-  const bool nullable = validity.CanHaveNull();
-  const auto with_nulls = [&](validity_t differs, idx_t word) {
-    if (!nullable) {
-      return differs;
-    }
-    const auto current = validity.GetValidityEntry(word);
-    auto next = current >> 1;
-    if ((word + 1) * BITS < count) {
-      next |= validity.GetValidityEntry(word + 1) << (BITS - 1);
-    }
-    return (current ^ next) | (current & next & differs);
-  };
-  validity_t carry = 0;
-  idx_t word = 0;
-  for (; word < pairs / BITS; word++) {
-    const auto differs =
-      with_nulls(AdjacentDifferences(data + word * BITS), word);
-    starts[word] |= differs << 1 | carry;
-    carry = differs >> (BITS - 1);
-  }
-  const auto rest = pairs % BITS;
-  validity_t differs = 0;
-  if (std::is_integral_v<T> && rest != 0 && word != 0) {
-    differs = AdjacentDifferences(data + pairs - BITS) >> (BITS - rest);
-  } else {
-    for (idx_t pair = word * BITS; pair < pairs; pair++) {
-      differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair]))
-                 << (pair - word * BITS);
-    }
-  }
-  differs = with_nulls(differs, word) & ((validity_t(1) << rest) - 1);
-  starts[word] |= differs << 1 | carry;
-}
 
 template<typename T>
 IRS_NO_INLINE void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
@@ -151,7 +88,7 @@ void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
   UnifiedVectorFormat format;
   vector.ToUnifiedFormat(format);
   if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-    MarkRunStarts(format.sel->data(), {}, count, starts);
+    MarkRunStarts(format.sel->data(), ValidityMask{}, count, starts);
     return;
   }
   irs::Resolve<RunKeyAxis>(vector.GetType().InternalType(),
@@ -176,18 +113,21 @@ bool GroupRuns::Find(DataChunk& chunk, idx_t most) {
   return true;
 }
 
-void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
+DataChunk& GroupRuns::Reduce(DataChunk& chunk) {
   const auto rows = chunk.size();
   if (!Find(chunk, rows - rows / kRowsPerRepeat)) {
     count = rows;
-    chunk.Hash(hashes);
-    return;
+    return chunk;
   }
   if (groups.ColumnCount() == 0) {
     groups.InitializeEmpty(chunk.GetTypes());
   }
   groups.Slice(chunk, starts, count);
-  groups.Hash(hashes);
+  return groups;
+}
+
+void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
+  Reduce(chunk).Hash(hashes);
 }
 
 bool GroupRuns::Mark(DataChunk& chunk, idx_t most) {

@@ -414,8 +414,24 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
   return true;
 }
 
+void PerfectAggregateHashTable::AddDistinctGroups(DataChunk& groups) {
+  const bool constant = groups.AllConstant();
+  auto& distinct = constant ? groups : runs.Reduce(groups);
+  if (distinct.ColumnCount() == 1 && FindDictionaryStates(distinct.data[0])) {
+    return;
+  }
+  const auto count =
+    constant ? std::min<idx_t>(groups.size(), 1) : distinct.size();
+  FindGroupIds(distinct, count);
+  FindGroupStates(count);
+}
+
 void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
                                          DataChunk& payload) {
+  if (layout_ptr->GetAggregates().empty()) {
+    AddDistinctGroups(groups);
+    return;
+  }
   RowOperationsState row_state(*aggregate_allocator);
   if (groups.size() > 1 && groups.AllConstant()) {
     FindGroupIds(groups, 1);

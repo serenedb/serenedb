@@ -102,6 +102,7 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   std::vector<uintptr_t> dictionary_addresses;
 
  private:
+  void AddDistinctGroups(DataChunk& groups);
   bool AddRuns(RowOperationsState& row_state, DataChunk& groups,
                DataChunk& payload);
   bool FindStates(DataChunk& groups, ClusteredAggr& clustered);

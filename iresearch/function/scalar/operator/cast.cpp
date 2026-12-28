@@ -20,6 +20,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -278,10 +279,11 @@ static bool AnnotatesPredicate(const Expression& expr) {
 }
 
 bool BoundCastExpression::CanThrowBesidesAnnotations(const Expression& expr) {
-  return (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-          downCast<BoundFunctionExpression>(expr).NodeCanThrow() &&
-          !AnnotatesPredicate(expr)) ||
-         ExpressionIterator::AnyChild(expr, CanThrowBesidesAnnotations);
+  return !SubqueryValue::IsValue(expr) &&
+         ((expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+           downCast<BoundFunctionExpression>(expr).NodeCanThrow() &&
+           !AnnotatesPredicate(expr)) ||
+          ExpressionIterator::AnyChild(expr, CanThrowBesidesAnnotations));
 }
 
 const Expression& BoundCastExpression::Child(

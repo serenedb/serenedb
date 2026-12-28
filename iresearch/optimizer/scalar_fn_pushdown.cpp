@@ -58,7 +58,6 @@ bool ReadsSomeRows(const LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_FILTER:
       return op.expressions.size() > 1;
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       return !absl::c_all_of(downCast<LogicalComparisonJoin>(op).conditions,
                              [](const JoinCondition& condition) {

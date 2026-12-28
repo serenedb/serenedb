@@ -11,10 +11,13 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/logical_operator_deep_copy.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
@@ -28,7 +31,7 @@ class CTEInlining {
   explicit CTEInlining(Optimizer& optimizer);
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);
-  static bool EndsInAggregateOrDistinct(const LogicalOperator& op);
+  static bool EndsInAggregate(const LogicalOperator& op);
 
  private:
   struct CTEScan {
@@ -37,20 +40,18 @@ class CTEInlining {
   };
   struct SubtreeInfo {
     bool has_side_effects = false;
-    bool contains_delim_get = false;
-    bool prevents_inlining = false;
     idx_t base_table_references = 0;
 
     void Add(const SubtreeInfo& other, idx_t times = 1);
   };
 
-  SubtreeInfo TryInlining(std::unique_ptr<LogicalOperator>& op,
-                          bool collect_volatility);
+  SubtreeInfo TryInlining(std::unique_ptr<LogicalOperator>& op);
   SubtreeInfo TryInliningCTE(std::unique_ptr<LogicalOperator>& op,
                              const SubtreeInfo& definition,
-                             const SubtreeInfo& body, bool knows_volatility);
+                             const SubtreeInfo& body);
   idx_t Inline(LogicalOperator& materialized_cte,
-               const std::vector<idx_t>& scan_ids, bool requires_copy);
+               const std::vector<idx_t>& scan_ids,
+               std::optional<PlanCopyRows> copied_rows);
   void RemoveCTE(std::unique_ptr<LogicalOperator>& op, bool definition_moved);
   bool RegisterScans(std::unique_ptr<LogicalOperator>& op);
   void UnregisterScans(LogicalOperator& op);
@@ -63,16 +64,6 @@ class CTEInlining {
   std::vector<CTEScan> scans;
   irs::containers::FlatHashMap<const LogicalOperator*, idx_t> scan_index;
   irs::containers::FlatHashMap<TableIndex, std::vector<idx_t>> cte_scans;
-};
-
-class PreventInlining : public LogicalOperatorVisitor {
- public:
-  PreventInlining() : prevent_inlining(false) {};
-
-  void VisitOperator(LogicalOperator& op) override;
-  bool prevent_inlining;
-
-  void VisitExpression(std::unique_ptr<Expression>* expression) override;
 };
 
 }  // namespace duckdb

@@ -76,7 +76,8 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
   std::vector<LogicalType> group_types_p,
   std::vector<LogicalType> payload_types_p,
   std::vector<AggregateObject> aggregate_objects_p, idx_t initial_capacity,
-  idx_t radix_bits, TupleDataValidityType group_validity)
+  idx_t radix_bits, TupleDataValidityType group_validity,
+  idx_t trailing_region_width)
   : BaseAggregateHashTable(context_p, allocator, aggregate_objects_p,
                            std::move(payload_types_p)),
     context(context_p),
@@ -102,7 +103,8 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
 
   auto layout = std::make_shared<TupleDataLayout>();
   layout->Initialize(std::move(group_types_p), std::move(aggregate_objects_p),
-                     group_validity);
+                     group_validity, TupleDataNestednessType::TOP_LEVEL_LAYOUT,
+                     trailing_region_width);
   layout_ptr = std::move(layout);
 
   hash_offset = layout_ptr->GetOffsets()[layout_ptr->ColumnCount() - 1];
@@ -149,6 +151,7 @@ void GroupedAggregateHashTable::AppendGroups(const SelectionVector& sel,
   RowOperations::InitializeStates(
     *layout_ptr, partitioned_append.chunk_state.row_locations,
     *FlatVector::IncrementalSelectionVector(), count);
+  ZeroTrailingRegion(partitioned_append.chunk_state.row_locations, count);
 }
 
 const PartitionedTupleData& GroupedAggregateHashTable::GetPartitionedData()
@@ -509,7 +512,7 @@ std::vector<data_ptr_t> GroupedAggregateHashTable::AllRows() {
 void GroupedAggregateHashTable::KeepRows(const data_ptr_t* rows,
                                          const idx_t row_count,
                                          const idx_t new_capacity) {
-  Abandon(new_capacity);
+  Abandon(std::max(new_capacity, MinimumCapacityForCount(row_count)));
   D_ASSERT(row_count <= ResizeThreshold());
   for (idx_t i = 0; i < row_count; i++) {
     InsertRow(rows[i]);
@@ -1649,6 +1652,23 @@ struct FlushMoveState {
   SelectionVector new_groups_sel;
 };
 
+void GroupedAggregateHashTable::ZeroTrailingRegion(Vector& row_locations,
+                                                   idx_t count) const {
+  const auto region_width = layout_ptr->GetTrailingRegionWidth();
+  if (region_width == 0) {
+    return;
+  }
+  const auto region_offset = layout_ptr->GetTrailingRegionOffset();
+  const auto locations = FlatVector::GetData<data_ptr_t>(row_locations);
+  D_ASSERT(region_width % sizeof(uint64_t) == 0);
+  for (idx_t offset = region_offset; offset < region_offset + region_width;
+       offset += sizeof(uint64_t)) {
+    for (idx_t row_idx = 0; row_idx < count; row_idx++) {
+      Store<uint64_t>(0, locations[row_idx] + offset);
+    }
+  }
+}
+
 void GroupedAggregateHashTable::Combine(GroupedAggregateHashTable& other) {
   auto other_partitioned_data = other.AcquirePartitionedData();
   auto other_data = other_partitioned_data->GetUnpartitioned();
@@ -1669,7 +1689,9 @@ void GroupedAggregateHashTable::Combine(
   optional_ptr<std::atomic<idx_t>> combined_chunks) {
   D_ASSERT(other_data.GetLayout().GetAggrWidth() == layout_ptr->GetAggrWidth());
   D_ASSERT(other_data.GetLayout().GetDataWidth() == layout_ptr->GetDataWidth());
-  D_ASSERT(other_data.GetLayout().GetRowWidth() == layout_ptr->GetRowWidth());
+  D_ASSERT(other_data.GetLayout().GetTrailingRegionWidth() != 0 ||
+           layout_ptr->GetTrailingRegionWidth() != 0 ||
+           other_data.GetLayout().GetRowWidth() == layout_ptr->GetRowWidth());
 
   if (other_data.Count() == 0) {
     return;

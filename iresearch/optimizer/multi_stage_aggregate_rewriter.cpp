@@ -115,7 +115,7 @@ static std::vector<std::unique_ptr<Expression>> DistinctKeys(
     auto& key = keys.emplace_back(child->Copy());
     if (!are_keys) {
       ExpressionBinder::PushCollation(context, key, key->GetReturnType(),
-                                      CollationType::DISTINCT_COLLATIONS);
+                                      CollationType::EQUALITY_COLLATIONS);
     }
   }
   return keys;

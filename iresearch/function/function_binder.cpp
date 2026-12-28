@@ -1017,7 +1017,7 @@ std::unique_ptr<BoundAggregateExpression> BindAggregate(
     for (auto& argument : call.positional) {
       ExpressionBinder::PushCollation(context, argument,
                                       argument->GetReturnType(),
-                                      CollationType::DISTINCT_COLLATIONS);
+                                      CollationType::EQUALITY_COLLATIONS);
     }
   }
   auto resolved = Resolve(context, binder, std::move(function), call);

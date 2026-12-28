@@ -29,14 +29,14 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/norm_column_reader.hpp"
-#include "iresearch/formats/column/norm_writer.hpp"
-#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/norm/column_reader.hpp"
+#include "iresearch/formats/norm/column_writer.hpp"
+#include "iresearch/formats/norm/segment_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/merge/merge_order.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/index/merge/order.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

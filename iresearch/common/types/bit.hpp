@@ -55,8 +55,8 @@ class Bit {
   //! Convert a string to a bit
   static bool ToBit(string_t str, bitstring_t& output,
                     std::string* error_message);
-  //! Convert a hexadecimal string, e.g., 'x2F', to a bit string
-  static bool HexToBit(string_t str, bitstring_t& output,
+  //! Convert hexadecimal digits, e.g., '2F', to a bit string
+  static bool HexToBit(std::string_view digits, bitstring_t& output,
                        std::string* error_message);
 
   static std::string ToBit(string_t str);

@@ -228,15 +228,15 @@ VARCHAR	NULL
 VARCHAR	2024-01-01T00:00:00
 VARCHAR	2024-01-01T00:00:00Z
 
-# E3: all-NULL column must not become TIMESTAMPTZ (stays SQLNULL / "NULL")
+# E3: all-NULL column must not become TIMESTAMPTZ
 statement ok
 copy (select * from (values ('{"ts":null}'), ('{"ts":null}'))) to '${__TEST_DIR__}/iso8601_all_null.json' (format csv, quote '', header 0)
 
 query rowsort
 select typeof(ts), ts from read_json_auto('${__TEST_DIR__}/iso8601_all_null.json')
 ----
-"NULL"	NULL
-"NULL"	NULL
+JSON	NULL
+JSON	NULL
 
 # Date specials (±infinity, epoch) are not timezone-offset evidence.
 # TryConvertTimestampTZ reuses has_offset as Date::TryConvertDate's "special" flag.

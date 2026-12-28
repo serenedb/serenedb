@@ -18,8 +18,8 @@
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
 #include "iresearch/function/window/window_aggregate_function.hpp"
 #include "iresearch/function/window/window_collection.hpp"
+#include "iresearch/function/window/window_order_index.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -46,13 +46,13 @@ class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
                          const idx_t group_count)
     : WindowAggregatorGlobalState(client, aggregator, group_count) {
     if (!aggregator.arg_order_idx.empty()) {
-      arg_order = std::make_unique<WindowTokenTree>(
+      arg_order = std::make_unique<WindowOrderIndex>(
         client, aggregator.wexpr.ArgOrders(), aggregator.arg_order_idx,
-        group_count);
+        group_count, WindowOrderIndex::Use::COMPARE_PEERS);
     }
   }
 
-  std::unique_ptr<WindowTokenTree> arg_order;
+  std::unique_ptr<WindowOrderIndex> arg_order;
 };
 
 class WindowNaiveLocalState : public WindowAggregatorLocalState {
@@ -257,7 +257,7 @@ void WindowNaiveLocalState::OrderRows(const WindowNaiveGlobalState& gsink) {
     });
     for (auto f = ordered_frame.end; f < frame.end; ++f) {
       if (filter_mask.RowIsValid(f)) {
-        const OrderedRow row(arg_order.Token(f), f);
+        const OrderedRow row(arg_order.Place(f), f);
         ordered_rows.insert(absl::c_upper_bound(ordered_rows, row), row);
       }
     }
@@ -266,7 +266,7 @@ void WindowNaiveLocalState::OrderRows(const WindowNaiveGlobalState& gsink) {
     for (const auto& part : frames) {
       for (auto f = part.start; f < part.end; ++f) {
         if (filter_mask.RowIsValid(f)) {
-          ordered_rows.emplace_back(arg_order.Token(f), f);
+          ordered_rows.emplace_back(arg_order.Place(f), f);
         }
       }
     }

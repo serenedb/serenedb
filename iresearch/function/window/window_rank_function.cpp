@@ -11,8 +11,8 @@
 
 #include "iresearch/function/window/ranking_functions.hpp"
 #include "iresearch/function/window/window_executor.hpp"
+#include "iresearch/function/window/window_order_index.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/function/window_function.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
@@ -47,8 +47,9 @@ class WindowPeerGlobalState : public WindowExecutorGlobalState {
         BoundWindowExpression::GetSharedOrders(orders, arg_orders);
       if (!optimize || shared != arg_orders.size() ||
           arg_orders.size() != orders.size()) {
-        token_tree = std::make_unique<WindowTokenTree>(
-          client, arg_orders, executor.arg_order_idx, payload_count);
+        arg_order = std::make_unique<WindowOrderIndex>(
+          client, arg_orders, executor.arg_order_idx, payload_count,
+          WindowOrderIndex::Use::RANK_PEERS);
       }
     }
   }
@@ -56,8 +57,8 @@ class WindowPeerGlobalState : public WindowExecutorGlobalState {
   //! Use framing instead of partitions (ORDER BY arguments)
   bool use_framing = false;
 
-  //! The token tree for ORDER BY arguments
-  std::unique_ptr<WindowTokenTree> token_tree;
+  //! The rows in the order of the ORDER BY arguments
+  std::unique_ptr<WindowOrderIndex> arg_order;
 };
 
 //===--------------------------------------------------------------------===//
@@ -69,8 +70,8 @@ class WindowPeerLocalState : public WindowExecutorLocalState {
   WindowPeerLocalState(ExecutionContext& context,
                        const WindowPeerGlobalState& gpstate)
     : WindowExecutorLocalState(context, gpstate), gpstate(gpstate) {
-    if (gpstate.token_tree) {
-      local_tree.emplace(context, *gpstate.token_tree);
+    if (gpstate.arg_order) {
+      local_order.emplace(context, *gpstate.arg_order);
     }
   }
 
@@ -92,27 +93,27 @@ class WindowPeerLocalState : public WindowExecutorLocalState {
   //! The corresponding global peer state
   const WindowPeerGlobalState& gpstate;
   //! The optional sorting state for secondary sorts
-  std::optional<WindowIndexSort::Local> local_tree;
+  std::optional<WindowIndexSort::Local> local_order;
 };
 
 void WindowPeerLocalState::Sinker(ExecutionContext& context,
                                   DataChunk& sink_chunk, DataChunk& coll_chunk,
                                   idx_t input_idx, OperatorSinkInput& sink) {
-  auto& local_tree =
-    downCast<WindowPeerLocalState>(sink.local_state).local_tree;
-  if (local_tree) {
-    local_tree->Sink(context, sink_chunk, input_idx, nullptr, 0,
-                     sink.interrupt_state);
+  auto& local_order =
+    downCast<WindowPeerLocalState>(sink.local_state).local_order;
+  if (local_order) {
+    local_order->Sink(context, sink_chunk, input_idx, nullptr, 0,
+                      sink.interrupt_state);
   }
 }
 
 void WindowPeerLocalState::Finalizer(ExecutionContext& context,
                                      CollectionPtr collection,
                                      OperatorSinkInput& sink) {
-  auto& token_tree =
-    downCast<WindowPeerGlobalState>(sink.global_state).token_tree;
-  if (token_tree) {
-    token_tree->Build(context, sink.interrupt_state);
+  auto& arg_order =
+    downCast<WindowPeerGlobalState>(sink.global_state).arg_order;
+  if (arg_order) {
+    arg_order->Build(context, sink.interrupt_state);
   }
 }
 
@@ -261,10 +262,10 @@ void WindowRankExecutor::GetData(ExecutionContext& context,
     auto frame_begin =
       FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
     auto frame_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
-    if (gpeer.token_tree) {
+    if (gpeer.arg_order) {
       for (idx_t i = 0; i < count; ++i, ++row_idx) {
         rdata.WriteValue(UnsafeNumericCast<int64_t>(
-          gpeer.token_tree->Rank(frame_begin[i], frame_end[i], row_idx)));
+          gpeer.arg_order->Rank(frame_begin[i], frame_end[i], row_idx)));
       }
     } else {
       auto peer_begin =
@@ -502,11 +503,11 @@ void WindowPercentRankExecutor::GetData(ExecutionContext& context,
     auto frame_begin =
       FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
     auto frame_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
-    if (gpeer.token_tree) {
+    if (gpeer.arg_order) {
       for (idx_t i = 0; i < count; ++i, ++row_idx) {
         const auto begin = frame_begin[i];
         const auto end = std::max(frame_end[i], begin);
-        const auto rank = gpeer.token_tree->Rank(begin, end, row_idx);
+        const auto rank = gpeer.arg_order->Rank(begin, end, row_idx);
         rdata.WriteValue(PercentRank(begin, end, rank));
       }
     } else {
@@ -615,11 +616,11 @@ void WindowCumeDistExecutor::GetData(ExecutionContext& context,
     auto frame_begin =
       FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
     auto frame_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
-    if (gpeer.token_tree) {
+    if (gpeer.arg_order) {
       for (idx_t i = 0; i < count; ++i, ++row_idx) {
         const auto begin = frame_begin[i];
         const auto end = std::max(frame_end[i], begin);
-        const auto peer_end = gpeer.token_tree->PeerEnd(begin, end, row_idx);
+        const auto peer_end = gpeer.arg_order->PeerEnd(begin, end, row_idx);
         rdata.WriteValue(CumeDist(begin, end, peer_end));
       }
     } else {

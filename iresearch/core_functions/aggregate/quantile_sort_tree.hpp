@@ -32,6 +32,7 @@
 #include "iresearch/function/window/window_collection.hpp"
 #include "iresearch/function/window/window_counted_rows.hpp"
 #include "iresearch/function/window/window_index_sort.hpp"
+#include "iresearch/function/window/window_wavelet.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -39,7 +40,6 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/select.hpp"
-#include "iresearch/utils/wavelet_matrix.hpp"
 
 namespace duckdb {
 
@@ -258,9 +258,7 @@ struct QuantileIncluded {
 template<typename T>
 class QuantileSortTree final : public WindowIndexSort {
  public:
-  static constexpr idx_t kMaxFrames = 3;
-  using Range = irs::WaveletMatrix::Range;
-  using Ranges = std::array<Range, kMaxFrames>;
+  using Ranges = WindowWavelet::Ranges;
 
   QuantileSortTree(const AggregateInputData& aggr_input_data,
                    const WindowPartitionInput& partition)
@@ -272,9 +270,9 @@ class QuantileSortTree final : public WindowIndexSort {
       filtered(partition.filter_mask.CanHaveNull() || !partition.all_valid[0]),
       sink_tasks(std::min(
         threads, std::max<idx_t>(inputs.ChunkCount() / kSinkChunks, 1))),
-      build_steps(LevelStep(std::bit_width(partition.count)) + 1) {
+      wavelet(partition.count) {
     if (filtered) {
-      included = irs::RankBitVector(partition.count);
+      wavelet.included = irs::RankBitVector(partition.count);
     }
   }
 
@@ -284,11 +282,7 @@ class QuantileSortTree final : public WindowIndexSort {
     }
     build_steps.Run(SINK, sink_tasks,
                     [&](const idx_t task) { Sink(context, interrupt, task); });
-    build_steps.Run(INCLUDE, 1, [&](idx_t) {
-      if (filtered) {
-        included.Finish();
-      }
-    });
+    build_steps.Run(INCLUDE, 1, [&](idx_t) { wavelet.FinishIncluded(); });
     Finalize(context, interrupt);
     ResolveIndex([&]<typename E> {
       BuildWavelet(context.client, std::get<Ranks<E>>(ranks));
@@ -296,25 +290,14 @@ class QuantileSortTree final : public WindowIndexSort {
   }
 
   idx_t FrameRanges(std::span<const FrameBounds> frames, Ranges& ranges) const {
-    D_ASSERT(frames.size() <= kMaxFrames);
-    idx_t count = 0;
-    for (idx_t f = 0; f < frames.size(); ++f) {
-      const auto& frame = frames[f];
-      if (included.Size()) {
-        ranges[f] = {included.Rank1(frame.start), included.Rank1(frame.end)};
-      } else {
-        ranges[f] = {frame.start, frame.end};
-      }
-      count += ranges[f].end - ranges[f].begin;
-    }
-    return count;
+    return wavelet.FrameRanges(frames, ranges);
   }
 
   template<size_t M>
   std::array<T, M> SelectValues(QuantileCursor<T>& data, const Ranges& ranges,
                                 const idx_t count,
                                 const std::array<idx_t, M>& order) const {
-    const auto positions = wavelet.Select(ranges, count, order);
+    const auto positions = wavelet.matrix.Select(ranges, count, order);
     std::array<T, M> selected;
     for (idx_t m = 0; m < M; ++m) {
       if constexpr (kKeepsValues) {
@@ -344,17 +327,14 @@ class QuantileSortTree final : public WindowIndexSort {
 
  private:
   static constexpr bool kKeepsValues = !std::is_same_v<T, string_t>;
-  static constexpr idx_t kBuildChunk = irs::RankBitVector::kLineBits * 256;
   static constexpr idx_t kSinkChunks = 16;
 
   enum BuildStep : uint8_t {
     SINK,
     INCLUDE,
     SCATTER,
-    LEVELS,
+    STEPS,
   };
-
-  static idx_t LevelStep(const idx_t level) { return LEVELS + 2 * level; }
 
   template<typename E>
   struct Ranks {
@@ -419,24 +399,14 @@ class QuantileSortTree final : public WindowIndexSort {
       WindowCountedRows counted(input.size());
       counted.KeepValid(filter_mask, row_idx);
       counted.KeepValid(input.data[0]);
-      counted.AddTo(included, row_idx);
+      counted.AddTo(wavelet.included, row_idx);
       const auto selected = counted.Select(included_sel);
       local.Sink(context, input, row_idx, included_sel, selected, interrupt);
     }
   }
 
   void Allocate(const idx_t count) final {
-    if (included.Size() == count) {
-      included = {};
-    }
-    const auto levels = count > 1 ? std::bit_width(count - 1) : 0;
-    wavelet = irs::WaveletMatrix(count, levels);
-    for (idx_t level = 0; level < levels; ++level) {
-      const auto half = idx_t(1) << (levels - 1 - level);
-      wavelet.SetZeros(
-        level, count / (2 * half) * half + std::min(count % (2 * half), half));
-    }
-    chunk_zeros.resize(irs::math::DivCeil64(count, kBuildChunk));
+    wavelet.Allocate(count, count - (count != 0));
     ResolveIndex([&]<typename E> {
       auto& data = std::get<Ranks<E>>(ranks);
       data.rows = std::make_unique_for_overwrite<E[]>(count);
@@ -461,44 +431,25 @@ class QuantileSortTree final : public WindowIndexSort {
 
   template<typename E>
   void BuildWavelet(ClientContext& client, Ranks<E>& data) {
-    const auto levels = wavelet.Levels();
-    const auto run = [&](const idx_t step, auto&& build) {
-      build_steps.Run(step, chunk_zeros.size(), [&](const idx_t chunk) {
+    const auto count = wavelet.matrix.Size();
+    build_steps.Run(
+      SCATTER, irs::math::DivCeil64(count, WindowWavelet::kBuildChunk),
+      [&](const idx_t chunk) {
         client.InterruptCheck();
-        const auto begin = chunk * kBuildChunk;
-        build(chunk, begin,
-              std::min<idx_t>(begin + kBuildChunk, wavelet.Size()));
+        const auto begin = chunk * WindowWavelet::kBuildChunk;
+        const auto end =
+          std::min<idx_t>(begin + WindowWavelet::kBuildChunk, count);
+        const auto& included = wavelet.included;
+        irs::Resolve(included.Size() != 0, [&]<bool INCLUDED> {
+          const auto rows = data.rows.get();
+          const auto by_row = data.ranks.get();
+          for (auto rank = begin; rank < end; ++rank) {
+            const idx_t row = rows[rank];
+            by_row[INCLUDED ? included.Rank1(row) : row] = static_cast<E>(rank);
+          }
+        });
       });
-    };
-    run(SCATTER, [&](idx_t, const idx_t begin, const idx_t end) {
-      irs::Resolve(included.Size() != 0, [&]<bool INCLUDED> {
-        const auto rows = data.rows.get();
-        const auto by_row = data.ranks.get();
-        for (auto rank = begin; rank < end; ++rank) {
-          const idx_t row = rows[rank];
-          by_row[INCLUDED ? included.Rank1(row) : row] = static_cast<E>(rank);
-        }
-      });
-    });
-    for (idx_t level = 0; level < levels; ++level) {
-      run(LevelStep(level),
-          [&](const idx_t chunk, const idx_t begin, const idx_t end) {
-            chunk_zeros[chunk] =
-              wavelet.CountZeros(level, data.AtLevel(level), begin, end);
-          });
-      idx_t counted = 0;
-      idx_t zeros_before = 0;
-      run(LevelStep(level) + 1,
-          [&](const idx_t chunk, const idx_t begin, const idx_t end) {
-            zeros_before =
-              std::accumulate(chunk_zeros.begin() + counted,
-                              chunk_zeros.begin() + chunk, zeros_before);
-            counted = chunk;
-            wavelet.Partition(level, data.AtLevel(level),
-                              data.AfterLevel(level), begin, end, zeros_before);
-          });
-    }
-    build_steps.Run(LevelStep(levels), 1, [&](idx_t) {
+    wavelet.Build(client, data, [&] {
       data.ranks.reset();
       data.Scratch().reset();
       built.store(true, std::memory_order_release);
@@ -510,11 +461,9 @@ class QuantileSortTree final : public WindowIndexSort {
   const ValidityMask& filter_mask;
   const bool filtered;
   const idx_t sink_tasks;
-  SharedSteps build_steps;
+  SharedSteps build_steps{STEPS};
   std::atomic<bool> built{false};
-  irs::RankBitVector included;
-  irs::WaveletMatrix wavelet;
-  std::vector<idx_t> chunk_zeros;
+  WindowWavelet wavelet;
   std::unique_ptr<T[]> values;
   std::tuple<Ranks<uint32_t>, Ranks<uint64_t>> ranks;
 };

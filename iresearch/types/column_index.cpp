@@ -83,12 +83,6 @@ bool ColumnIndex::IsEmptyColumn() const {
   }
   return index == COLUMN_IDENTIFIER_EMPTY;
 }
-bool ColumnIndex::IsVirtualColumn() const {
-  if (!has_index) {
-    return false;
-  }
-  return index >= VIRTUAL_COLUMN_START;
-}
 void ColumnIndex::VerifySinglePath() const {
   if (child_indexes.empty()) {
     return;
@@ -139,7 +133,6 @@ bool ColumnIndex::IsChildPathOf(const ColumnIndex& path) const {
     a = a.get().GetChildIndexes()[0];
     b = b.get().GetChildIndexes()[0];
   }
-  return true;
 }
 
 std::string ColumnIndex::GetName(const std::string& column_name) const {

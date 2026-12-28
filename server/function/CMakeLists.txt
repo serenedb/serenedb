@@ -47,12 +47,6 @@ target_sources(
         aggregate/otel.cpp
         scalar/string/pg_formatting.cpp
         scalar/string/pg_string.cpp
-        scalar/tablefilter/bloom.cpp
-        scalar/tablefilter/dynamic.cpp
-        scalar/tablefilter/filters.cpp
-        scalar/tablefilter/optional.cpp
-        scalar/tablefilter/prefix_range.cpp
-        scalar/tablefilter/selectivity_optional.cpp
         scalar/timestamptz/bucket.cpp
         scalar/timestamptz/current.cpp
         scalar/timestamptz/date_add.cpp

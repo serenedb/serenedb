@@ -39,6 +39,26 @@ statement ok
 COMMIT;
 
 
+# A sleep is never shorter than asked, also when it is less than half a millisecond.
+statement ok
+BEGIN;
+
+
+statement ok
+SELECT pg_sleep(0.0004) FROM generate_series(1, 200);
+
+
+query
+SELECT clock_timestamp() >= now() + interval '80 milliseconds' AS slept;
+----
+slept
+t
+
+
+statement ok
+COMMIT;
+
+
 query
 SELECT count(DISTINCT clock_timestamp()) > 1 AS per_row FROM generate_series(1, 200000);
 ----

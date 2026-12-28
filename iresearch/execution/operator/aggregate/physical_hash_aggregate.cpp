@@ -319,8 +319,6 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
 
   Read read = Read::EVERYTHING;
   std::atomic<bool> has_many_groups{false};
-  std::atomic<idx_t> trial_chunks{0};
-  std::atomic<idx_t> trial_rows{0};
   std::atomic<idx_t> judged_rows{0};
   std::atomic<idx_t> judged_rows_in_top{0};
   //! Whether or not the aggregate is finished
@@ -396,7 +394,6 @@ class HashAggregateLocalSinkState : public LocalSinkState {
   AggregateFilterDataSet filter_set;
   idx_t trial_chunks = 0;
   idx_t trial_rows = 0;
-  idx_t noted_rows = 0;
   idx_t next_judgement = FIRST_JUDGED_ROWS;
   RowsOfTop judged;
 
@@ -761,17 +758,18 @@ static bool CountsFirst(ExecutionContext& context,
     std::get<RadixPartitionedHashTable>(op.groupings[0].table_data);
   const auto& table_gstate = *gstate.grouping_states[0].table_state;
   const auto& table_lstate = *lstate.grouping_states[0].table_state;
-  const auto chunks = static_cast<double>(
-    gstate.trial_chunks += std::exchange(lstate.trial_chunks, 0));
-  const auto rows = static_cast<double>(
-    gstate.trial_rows +=
-    lstate.trial_rows - std::exchange(lstate.noted_rows, lstate.trial_rows));
-  const auto part_read =
-    chunks / static_cast<double>(op.counted_scan->live_windows);
+  const auto threads = context.pipeline->GetScheduledThreads().GetIndex();
+  const auto rows = static_cast<double>(lstate.trial_rows);
+  const auto rows_read =
+    static_cast<double>(lstate.trial_chunks * STANDARD_VECTOR_SIZE);
+  const auto part_of_thread =
+    static_cast<double>(lstate.trial_chunks) /
+    static_cast<double>(op.counted_scan->live_windows);
+  const auto part_read = static_cast<double>(threads) * part_of_thread;
   if (part_read >= MOST_READ ||
-      part_read * chunks * STANDARD_VECTOR_SIZE >
-        ROWS_READ_FOR_ONE_GROUPED * rows ||
-      !table.HasManyRareGroups(table_gstate, table_lstate, rows / part_read)) {
+      part_read * rows_read > ROWS_READ_FOR_ONE_GROUPED * rows ||
+      !table.HasManyRareGroups(table_gstate, table_lstate,
+                               rows / part_of_thread)) {
     return false;
   }
   const auto top = table.CountRowsOfTop(table_gstate, table_lstate);
@@ -781,7 +779,6 @@ static bool CountsFirst(ExecutionContext& context,
   }
   const auto judged = gstate.judged_rows += top.rows - before.rows;
   const auto in_top = gstate.judged_rows_in_top += top.in_top - before.in_top;
-  const auto threads = context.pipeline->GetScheduledThreads().GetIndex();
   return 2 * judged >= threads * FIRST_JUDGED_ROWS && 2 * in_top <= judged;
 }
 

@@ -89,3 +89,28 @@ t
 endloop
 
 endloop
+
+foreach threads,starts 1,true 2,false
+
+statement ok
+SET threads = ${threads};
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/counts_first.json';
+
+query
+SELECT count(*) AS rows FROM (SELECT rare, count(*) FROM shapes WHERE percent >= 96 GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
+----
+rows
+10
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/other.json';
+
+query
+SELECT regexp_extract(content, '"Counts First": *"(\w+)"', 1) = '${starts}' AS as_expected FROM read_text('${__TEST_DIR__}/counts_first.json');
+----
+as_expected
+t
+
+endloop

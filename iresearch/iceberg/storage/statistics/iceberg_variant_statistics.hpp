@@ -83,8 +83,10 @@ struct IcebergVariantBoundsReader {
 
   //! Re-key a decoded bounds VARIANT (whose object keys are JSON paths like
   //! "$['age']") to the plain field names used at the call site ("age",
-  //! "person.age"), returning a VARIANT Value with the renamed keys.
-  static bool RekeyBoundsVariant(const Value& bounds_variant, Value& result);
+  //! "person.age"), returning a VARIANT Value with the renamed keys below path.
+  static bool RekeyBoundsVariant(const Value& bounds_variant,
+                                 const std::vector<std::string>& path,
+                                 Value& result);
 };
 
 }  // namespace duckdb

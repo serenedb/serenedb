@@ -485,9 +485,8 @@ struct ICUBucket : public ICUDateFunc {
       const timestamp_tz_t min(min_micros);
       const timestamp_tz_t max(max_micros);
       if (max_year_span &&
-          DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(max.value))).year -
-              DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(min.value)))
-                .year >=
+          AnyDayToCivil(DateTrunc::ToDays(timestamp_t(max.value))).year -
+              AnyDayToCivil(DateTrunc::ToDays(timestamp_t(min.value))).year >=
             max_year_span - 1) {
         return false;
       }

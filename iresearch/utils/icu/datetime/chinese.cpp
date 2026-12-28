@@ -212,7 +212,7 @@ int32_t ChineseCalendar::WinterSolstice(int32_t gyear) const {
   }
   // search forward from the first of December, which is always before the
   // solstice
-  const auto millis = DaysToMillis(double(Grego::FieldsToDay(gyear, 11, 1)));
+  const auto millis = DaysToMillis(double(AnyCivilToDay(gyear, 12)));
   Astronomer astronomer(millis);
   const auto days =
     MillisToDays(astronomer.GetSunTime(Astronomer::WINTER_SOLSTICE, true));
@@ -428,8 +428,7 @@ int64_t ChineseCalendar::ComputeMonthStart(int32_t eyear, int32_t month,
   if (HasFailedInternal()) {
     return 0;
   }
-  int16_t unused_doy;
-  const auto month_year = Grego::DayToYear(new_moon, unused_doy);
+  const auto month_year = AnyDayToCivil(new_moon).year;
   const auto month_info = ComputeMonthInfo(month_year, new_moon);
   if (HasFailedInternal()) {
     return 0;

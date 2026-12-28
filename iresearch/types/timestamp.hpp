@@ -78,7 +78,6 @@ class Timestamp {
   static std::string ToString(timestamp_t timestamp);
 
   static date_t GetDate(timestamp_t timestamp);
-  static date_t GetDateNS(timestamp_ns_t timestamp);
 
   static dtime_t GetTime(timestamp_t timestamp) {
     if (!timestamp.IsFinite()) {

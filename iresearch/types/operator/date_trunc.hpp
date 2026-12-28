@@ -23,6 +23,7 @@
 #include <limits>
 #include <optional>
 
+#include "iresearch/types/civil.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
@@ -36,8 +37,8 @@ namespace duckdb {
 struct DateTruncTable {
   static constexpr int32_t FIRST_YEAR = 1900;
   static constexpr int32_t FIRST_DAY = -25567;
-  static constexpr int32_t YEAR_COUNT = Date::YEAR_INTERVAL;
-  static constexpr int32_t DAY_COUNT = Date::DAYS_PER_YEAR_INTERVAL;
+  static constexpr int32_t YEAR_COUNT = CIVIL_CYCLE_YEARS;
+  static constexpr int32_t DAY_COUNT = CIVIL_CYCLE_DAYS;
   static constexpr int32_t MONTH_COUNT = YEAR_COUNT * Interval::MONTHS_PER_YEAR;
 
   DateTruncTable();
@@ -255,48 +256,6 @@ struct DateTrunc {
     }
   }
 
-  struct YearDay {
-    int64_t year;
-    int64_t year_start;
-    int32_t doy;
-    bool leap;
-  };
-
-  static inline YearDay ToYearDay(int32_t days) {
-    int32_t cycle = 0;
-    uint32_t n = static_cast<uint32_t>(days);
-    if (n >= static_cast<uint32_t>(Date::DAYS_PER_YEAR_INTERVAL)) [[unlikely]] {
-      cycle = FloorDiv(days, Date::DAYS_PER_YEAR_INTERVAL);
-      n = UnsafeNumericCast<uint32_t>(days -
-                                      cycle * Date::DAYS_PER_YEAR_INTERVAL);
-    }
-    uint32_t year_offset = n / 365;
-    year_offset -=
-      n < UnsafeNumericCast<uint32_t>(Date::CUMULATIVE_YEAR_DAYS[year_offset]);
-    const int32_t year_start = Date::CUMULATIVE_YEAR_DAYS[year_offset];
-    return {
-      int64_t(cycle) * Date::YEAR_INTERVAL + year_offset + Date::EPOCH_YEAR,
-      int64_t(cycle) * Date::DAYS_PER_YEAR_INTERVAL + year_start,
-      UnsafeNumericCast<int32_t>(n) - year_start,
-      Date::CUMULATIVE_YEAR_DAYS[year_offset + 1] - year_start == 366};
-  }
-
-  static inline int64_t YearStart(int64_t year) {
-    const int64_t offset = year - Date::EPOCH_YEAR;
-    const int64_t cycle = FloorDiv(offset, int64_t(Date::YEAR_INTERVAL));
-    return cycle * Date::DAYS_PER_YEAR_INTERVAL +
-           Date::CUMULATIVE_YEAR_DAYS[offset - cycle * Date::YEAR_INTERVAL];
-  }
-
-  static inline int32_t MonthOf(const YearDay& yd) {
-    return (yd.leap ? Date::LEAP_MONTH_PER_DAY_OF_YEAR
-                    : Date::MONTH_PER_DAY_OF_YEAR)[yd.doy];
-  }
-
-  static inline int64_t MonthStart(const YearDay& yd, int32_t month) {
-    return yd.year_start + (yd.leap ? Date::CUMULATIVE_LEAP_DAYS
-                                    : Date::CUMULATIVE_DAYS)[month - 1];
-  }
   static inline bool TryTableMonthStart(int32_t days, int64_t months,
                                         int64_t& start) {
     if (!DateTruncTable::Contains(days)) {
@@ -310,8 +269,8 @@ struct DateTrunc {
   }
 
   static int64_t YearsStart(int32_t days, int64_t years, int64_t first_year) {
-    return YearStart(
-      FloorDiv(ToYearDay(days).year - first_year, years) * years + first_year);
+    const auto year = AnyDayToCivil(days).year - first_year;
+    return AnyCivilToDay(FloorDiv(year, years) * years + first_year, 1);
   }
 
   static inline int64_t MonthIndex(int64_t days) {
@@ -319,8 +278,8 @@ struct DateTrunc {
       return int64_t(DateTruncTable::FIRST_YEAR) * Interval::MONTHS_PER_YEAR +
              DateTruncTable::INSTANCE.Month(days);
     }
-    const auto yd = ToYearDay(UnsafeNumericCast<int32_t>(days));
-    return yd.year * Interval::MONTHS_PER_YEAR + MonthOf(yd) - 1;
+    const auto date = AnyDayToCivil(days);
+    return int64_t{date.year} * Interval::MONTHS_PER_YEAR + date.month - 1;
   }
   static inline int64_t MonthIndex(timestamp_t input) {
     return MonthIndex(int64_t(ToDays(input)));
@@ -332,9 +291,7 @@ struct DateTrunc {
         year > std::numeric_limits<int32_t>::max()) [[unlikely]] {
       ThrowOutOfRange();
     }
-    const bool leap = Date::IsLeapYear(UnsafeNumericCast<int32_t>(year));
-    return YearStart(year) +
-           (leap ? Date::CUMULATIVE_LEAP_DAYS : Date::CUMULATIVE_DAYS)[month];
+    return AnyCivilToDay(year, month + 1);
   }
   static inline timestamp_t MonthIndexStart(int64_t months) {
     return FromDays(MonthIndexStartDays(months));
@@ -361,8 +318,7 @@ struct DateTrunc {
       }
       const int64_t offset = int64_t(days) - year_2001;
       const int64_t cycle_start =
-        FloorDiv(offset, int64_t(Date::DAYS_PER_YEAR_INTERVAL)) *
-        Date::DAYS_PER_YEAR_INTERVAL;
+        FloorDiv(offset, int64_t(CIVIL_CYCLE_DAYS)) * CIVIL_CYCLE_DAYS;
       const int64_t century =
         std::min<int64_t>((offset - cycle_start) / 36524, 3);
       return year_2001 + cycle_start + century * 36524;
@@ -395,7 +351,7 @@ struct DateTrunc {
       if (TryTableMonthStart(days, Interval::MONTHS_PER_YEAR, start)) {
         return start;
       }
-      return ToYearDay(days).year_start;
+      return AnyCivilToDay(AnyDayToCivil(days).year, 1);
     }
 
     template<typename TA, typename TR>
@@ -410,8 +366,8 @@ struct DateTrunc {
       if (TryTableMonthStart(days, Interval::MONTHS_PER_QUARTER, start)) {
         return start;
       }
-      const auto yd = ToYearDay(days);
-      return MonthStart(yd, 1 + ((MonthOf(yd) - 1) / 3) * 3);
+      const auto date = AnyDayToCivil(days);
+      return AnyCivilToDay(date.year, (date.month - 1) / 3 * 3 + 1);
     }
 
     template<typename TA, typename TR>
@@ -426,8 +382,7 @@ struct DateTrunc {
       if (TryTableMonthStart(days, 1, start)) {
         return start;
       }
-      const auto yd = ToYearDay(days);
-      return MonthStart(yd, MonthOf(yd));
+      return int64_t{days} + 1 - AnyDayToCivil(days).day;
     }
 
     template<typename TA, typename TR>
@@ -437,7 +392,7 @@ struct DateTrunc {
   };
 
   struct WeekOperator {
-    static inline int64_t Days(int32_t days) {
+    static inline int64_t Days(int64_t days) {
       return EPOCH_MONDAY +
              FloorDiv(days - EPOCH_MONDAY, int64_t(Interval::DAYS_PER_WEEK)) *
                Interval::DAYS_PER_WEEK;
@@ -451,10 +406,9 @@ struct DateTrunc {
 
   struct ISOYearOperator {
     static inline int64_t Days(int32_t days) {
-      const auto thursday =
-        UnsafeNumericCast<int32_t>(WeekOperator::Days(days) + 3);
-      const auto january_fourth = YearStart(ToYearDay(thursday).year) + 3;
-      return WeekOperator::Days(UnsafeNumericCast<int32_t>(january_fourth));
+      const auto thursday = WeekOperator::Days(days) + 3;
+      return WeekOperator::Days(
+        AnyCivilToDay(AnyDayToCivil(thursday).year, 1, 4));
     }
 
     template<typename TA, typename TR>

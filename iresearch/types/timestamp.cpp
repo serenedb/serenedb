@@ -474,18 +474,6 @@ date_t Timestamp::GetDate(timestamp_t timestamp) {
     (timestamp.value < 0)));
 }
 
-date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
-  if (timestamp == timestamp_ns_t::infinity()) [[unlikely]] {
-    return date_t::infinity();
-  }
-  if (timestamp == timestamp_ns_t::ninfinity()) [[unlikely]] {
-    return date_t::ninfinity();
-  }
-  return date_t(UnsafeNumericCast<int32_t>(
-    (timestamp.value + (timestamp.value < 0)) / Interval::NANOS_PER_DAY -
-    (timestamp.value < 0)));
-}
-
 [[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(
   const char* type) {
   throw ConversionException("Can't get %s of infinite TIMESTAMP", type);
@@ -520,11 +508,15 @@ void Timestamp::Convert(timestamp_t timestamp, date_t& out_date,
 
 void Timestamp::Convert(timestamp_ns_t input, date_t& out_date,
                         dtime_t& out_time, int32_t& out_nanos) {
-  out_date = Timestamp::GetDateNS(input);
-  auto time_nanos = Timestamp::GetTimeNs(input).value;
-  out_time = dtime_t(time_nanos / Interval::NANOS_PER_MICRO);
-  out_nanos =
-    UnsafeNumericCast<int32_t>(time_nanos % Interval::NANOS_PER_MICRO);
+  if (!input.IsFinite()) [[unlikely]] {
+    ThrowInfiniteTime("TIME_NS");
+  }
+  int64_t days;
+  int64_t nanos;
+  SplitCivilDays<CIVIL_NANOS_PER_DAY>(input.value, days, nanos);
+  out_date = date_t(static_cast<int32_t>(days));
+  out_time = dtime_t(nanos / Interval::NANOS_PER_MICRO);
+  out_nanos = static_cast<int32_t>(nanos % Interval::NANOS_PER_MICRO);
 }
 
 timestamp_t Timestamp::GetCurrentTimestamp() {

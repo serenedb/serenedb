@@ -54,7 +54,7 @@ class ZoneLUT {
   static constexpr int64_t MULTIPLE_TRANSITIONS =
     std::numeric_limits<int64_t>::min();
   static inline const int64_t FIRST_ANNO_DOMINI =
-    DateTrunc::FromDays(DateTrunc::YearStart(1)).value;
+    DateTrunc::FromDays(CivilToDays(1, 1)).value;
 
   explicit ZoneLUT(const datetime::TimeZone& tz);
 

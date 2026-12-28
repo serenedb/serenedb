@@ -15,6 +15,7 @@
 #include <functional>
 #include <limits>
 
+#include "iresearch/types/civil.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 
@@ -90,13 +91,6 @@ class Date {
   static const string_t MONTH_NAMES_ABBREVIATED[12];
   static const string_t DAY_NAMES[7];
   static const string_t DAY_NAMES_ABBREVIATED[7];
-  static const int32_t NORMAL_DAYS[13];
-  static const int32_t CUMULATIVE_DAYS[13];
-  static const int32_t LEAP_DAYS[13];
-  static const int32_t CUMULATIVE_LEAP_DAYS[13];
-  static const int32_t CUMULATIVE_YEAR_DAYS[401];
-  static const int8_t MONTH_PER_DAY_OF_YEAR[365];
-  static const int8_t LEAP_MONTH_PER_DAY_OF_YEAR[366];
 
   // min date is 5877642-06-25 (BC) (-2^31+2)
   constexpr static const int32_t DATE_MIN_YEAR = -5877641;
@@ -107,9 +101,6 @@ class Date {
   constexpr static const int32_t DATE_MAX_MONTH = 7;
   constexpr static const int32_t DATE_MAX_DAY = 10;
   constexpr static const int32_t EPOCH_YEAR = 1970;
-
-  constexpr static const int32_t YEAR_INTERVAL = 400;
-  constexpr static const int32_t DAYS_PER_YEAR_INTERVAL = 146097;
 
  public:
   //! Convert a string in the format "YYYY-MM-DD" to a date object
@@ -148,37 +139,40 @@ class Date {
   static date_t FromDate(int32_t year, int32_t month, int32_t day);
   static bool TryFromDate(int32_t year, int32_t month, int32_t day,
                           date_t& result) {
-    const auto shifted = static_cast<uint32_t>(year) -
-                         static_cast<uint32_t>(EPOCH_YEAR - YEAR_INTERVAL);
-    if (shifted >= 2 * YEAR_INTERVAL || month < 1 || month > 12 || day < 1) {
-      return TryFromDateSlow(year, month, day, result);
-    }
-    const bool late = shifted >= YEAR_INTERVAL;
-    const uint32_t index = late ? shifted - YEAR_INTERVAL : shifted;
-    const int32_t year_days = CUMULATIVE_YEAR_DAYS[index];
-    const bool leap_year = CUMULATIVE_YEAR_DAYS[index + 1] - year_days == 366;
-    const int32_t* cumulative =
-      leap_year ? CUMULATIVE_LEAP_DAYS : CUMULATIVE_DAYS;
-    if (day > cumulative[month] - cumulative[month - 1]) {
+    if (month < 1 || month > 12 ||
+        (static_cast<uint32_t>(day) - 1 >= 28 &&
+         (day < 1 || day > MonthDays(year, month)))) {
       return false;
     }
-    const int32_t year_start =
-      late ? year_days : year_days - DAYS_PER_YEAR_INTERVAL;
-    result = date_t(year_start + cumulative[month - 1] + day - 1);
+    if (year < CIVIL_MIN_YEAR || year > CIVIL_MAX_YEAR) [[unlikely]] {
+      const auto days = AnyCivilToDay(year, month, day);
+      if (days <= date_t::ninfinity().days || days >= date_t::infinity().days) {
+        return false;
+      }
+      result = date_t(static_cast<int32_t>(days));
+      return true;
+    }
+    result = date_t(CivilToDays(year, month, day));
     return true;
   }
-  static bool TryFromDateSlow(int32_t year, int32_t month, int32_t day,
-                              date_t& result);
 
   //! Returns true if (year) is a leap year, and false otherwise
-  static bool IsLeapYear(int32_t year);
+  static constexpr bool IsLeapYear(int32_t year) {
+    return (year & (year % 25 == 0 ? 15 : 3)) == 0;
+  }
 
   //! Returns true if the specified (year, month, day) combination is a valid
   //! date
-  static bool IsValid(int32_t year, int32_t month, int32_t day);
+  static bool IsValid(int32_t year, int32_t month, int32_t day) {
+    date_t date;
+    return TryFromDate(year, month, day, date);
+  }
 
   //! The max number of days in a month of a given year
-  static int32_t MonthDays(int32_t year, int32_t month);
+  static constexpr int32_t MonthDays(int32_t year, int32_t month) {
+    return month == 2 ? 28 + IsLeapYear(year)
+                      : 30 + ((month + (month >> 3)) & 1);
+  }
 
   //! Extract the epoch from the date (seconds since 1970-01-01)
   static int64_t Epoch(date_t date);
@@ -208,7 +202,11 @@ class Date {
   //! Extract day of a date entry
   static int32_t ExtractDay(date_t date);
   //! Extract the day of the week (1-7)
-  static int32_t ExtractISODayOfTheWeek(date_t date);
+  static constexpr int32_t ExtractISODayOfTheWeek(date_t date) {
+    constexpr uint32_t EPOCH_THURSDAY = (uint32_t{1} << 31) + 1;
+    return static_cast<int32_t>(
+      (static_cast<uint32_t>(date.days) + EPOCH_THURSDAY) % 7 + 1);
+  }
   //! Extract the day of the year
   static int32_t ExtractDayOfTheYear(date_t date);
   //! Extract the day of the year
@@ -241,10 +239,6 @@ class Date {
 
   static std::string RangeError(std::string_view str);
   static std::string RangeError(string_t str);
-
- private:
-  static void ExtractYearOffset(int32_t& n, int32_t& year,
-                                int32_t& year_offset);
 };
 
 }  // namespace duckdb

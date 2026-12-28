@@ -216,13 +216,13 @@ static const int32_t INDIAN_LIMITS[CAL_FIELD_COUNT][4] = {
 //! The Julian day of noon on a Gregorian date, which is what the Indian
 //! calendar is defined relative to
 static double GregorianToJulianDay(int32_t year, int32_t month, int32_t dom) {
-  return double(Grego::FieldsToDay(year, month, dom)) + JULIAN_1970_CE - 0.5;
+  return double(AnyCivilToDay(year, month + 1, dom)) + JULIAN_1970_CE - 0.5;
 }
 
 //! The Julian day of a 1-based Indian month and day in a Saka year
 static double IndianToJulianDay(int32_t year, int32_t month, int32_t dom) {
   const auto gregorian_year = year + INDIAN_ERA_START;
-  const auto leap = Grego::IsLeapYear(gregorian_year);
+  const auto leap = Date::IsLeapYear(gregorian_year);
   // the year starts on the day after the vernal equinox
   const auto leap_month = leap ? 31 : 30;
   auto julian_day = GregorianToJulianDay(gregorian_year, 2, leap ? 21 : 22);
@@ -263,7 +263,7 @@ int32_t IndianCalendar::HandleGetMonthLength(int32_t eyear,
   if (month < 0 || month > 11) {
     eyear += FloorDiv::Divide(month, 12, month);
   }
-  if (Grego::IsLeapYear(eyear + INDIAN_ERA_START) && month == 0) {
+  if (Date::IsLeapYear(eyear + INDIAN_ERA_START) && month == 0) {
     return 31;
   }
   if (month >= 1 && month <= 5) {
@@ -273,7 +273,7 @@ int32_t IndianCalendar::HandleGetMonthLength(int32_t eyear,
 }
 
 int32_t IndianCalendar::HandleGetYearLength(int32_t eyear) const {
-  return Grego::IsLeapYear(eyear + INDIAN_ERA_START) ? 366 : 365;
+  return Date::IsLeapYear(eyear + INDIAN_ERA_START) ? 366 : 365;
 }
 
 int32_t IndianCalendar::HandleGetExtendedYear() {
@@ -293,10 +293,10 @@ void IndianCalendar::HandleComputeFields(int32_t julian_day) {
     // the day is still in the Saka year that started in the previous Gregorian
     // year
     year -= 1;
-    leap_month = Grego::IsLeapYear(gregorian_year - 1) ? 31 : 30;
+    leap_month = Date::IsLeapYear(gregorian_year - 1) ? 31 : 30;
     doy += leap_month + (31 * 5) + (30 * 3) + 10;
   } else {
-    leap_month = Grego::IsLeapYear(gregorian_year) ? 31 : 30;
+    leap_month = Date::IsLeapYear(gregorian_year) ? 31 : 30;
     doy -= INDIAN_YEAR_START;
   }
 

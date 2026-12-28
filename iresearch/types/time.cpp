@@ -21,6 +21,7 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -386,27 +387,23 @@ dtime_t Time::FromCString(const char* buf, idx_t len, bool strict,
 }
 
 idx_t Time::WriteUTCOffset(int32_t offset_secs, char* data) {
-  const bool negative = offset_secs < 0;
-  const int32_t magnitude = negative ? -offset_secs : offset_secs;
-  const int32_t minutes =
-    magnitude % Interval::SECS_PER_HOUR / Interval::SECS_PER_MINUTE;
-  const int32_t secs = magnitude % Interval::SECS_PER_MINUTE;
-  idx_t length = 0;
-  data[length++] = negative ? '-' : '+';
-  TimeToStringCast::FormatTwoDigits(data + length,
-                                    magnitude / Interval::SECS_PER_HOUR);
-  length += 2;
-  if (minutes || secs) {
-    data[length++] = ':';
-    TimeToStringCast::FormatTwoDigits(data + length, minutes);
-    length += 2;
+  const auto magnitude = static_cast<uint32_t>(std::abs(offset_secs));
+  if (magnitude >= 100 * Interval::SECS_PER_HOUR) [[unlikely]] {
+    throw OutOfRangeException("UTC offset %d is out of range", offset_secs);
   }
-  if (secs) {
-    data[length++] = ':';
-    TimeToStringCast::FormatTwoDigits(data + length, secs);
-    length += 2;
+  char* out = data;
+  *out++ = offset_secs < 0 ? '-' : '+';
+  out = WriteDigitPair(out, magnitude / Interval::SECS_PER_HOUR);
+  const uint32_t rest = magnitude % Interval::SECS_PER_HOUR;
+  if (rest != 0) {
+    *out++ = ':';
+    out = WriteDigitPair(out, rest / Interval::SECS_PER_MINUTE);
   }
-  return length;
+  if (rest % Interval::SECS_PER_MINUTE != 0) {
+    *out++ = ':';
+    out = WriteDigitPair(out, rest % Interval::SECS_PER_MINUTE);
+  }
+  return out - data;
 }
 
 std::string Time::ToUTCOffset(int hour_offset, int minute_offset) {

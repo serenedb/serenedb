@@ -14,6 +14,7 @@
 #include <cmath>
 #include <vector>
 
+#include "iresearch/types/date.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 
@@ -76,15 +77,12 @@ struct FloorDiv {
 //! Proleptic Gregorian calendar arithmetic shared by the time zone and calendar
 //! code. Years are extended years, i.e. 0 is 1 BCE, -1 is 2 BCE, and so on.
 struct Grego {
-  static bool IsLeapYear(int32_t year) {
-    return ((year & 0x3) == 0) && ((year % 100 != 0) || (year % 400 == 0));
-  }
   //! The number of days in a 0-based month
   static int8_t MonthLength(int32_t month, bool is_leap) {
     return MONTH_LENGTH[month + (is_leap ? 12 : 0)];
   }
   static int8_t MonthLength(int32_t year, int32_t month) {
-    return MonthLength(month, IsLeapYear(year));
+    return MonthLength(month, Date::IsLeapYear(year));
   }
   //! The number of days in the month before a 0-based month
   static int8_t PreviousMonthLength(int32_t year, int32_t month) {
@@ -95,14 +93,9 @@ struct Grego {
     return DAYS_BEFORE[month + (is_leap ? 12 : 0)];
   }
   static int16_t DaysBeforeMonth(int32_t year, int32_t month) {
-    return DaysBeforeMonth(month, IsLeapYear(year));
+    return DaysBeforeMonth(month, Date::IsLeapYear(year));
   }
 
-  //! Converts a year, 0-based month and 1-based day of month to days since
-  //! 1970-01-01
-  static int64_t FieldsToDay(int32_t year, int32_t month, int32_t dom);
-  //! Converts days since 1970-01-01 to a year and 1-based day of year
-  static int32_t DayToYear(int32_t day, int16_t& doy);
   //! Converts days since 1970-01-01 to a year, 0-based month, 1-based day of
   //! month, 1-based day of week (1 == Sunday) and 1-based day of year
   static void DayToFields(int32_t day, int32_t& year, int8_t& month,
@@ -114,12 +107,13 @@ struct Grego {
                            int8_t& dom, int8_t& dow, int16_t& doy,
                            int32_t& mid);
   //! The 1-based day of week (1 == Sunday) of a day since 1970-01-01
-  static int32_t DayOfWeek(int32_t day);
+  static int32_t DayOfWeek(int32_t day) {
+    return Date::ExtractISODayOfTheWeek(date_t(day)) % 7 + 1;
+  }
   //! The 1-based day of week (1 == Sunday) of a Julian day, which is Monday on
   //! day zero
   static int32_t JulianDayToDayOfWeek(int32_t julian) {
-    const auto dow = int32_t((int64_t(julian) + 1) % 7);
-    return dow + (dow < 0 ? 8 : 1);
+    return DayOfWeek(julian - JULIAN_1970_CE);
   }
 
   //! Converts a Julian day to milliseconds since 1970-01-01

@@ -1313,16 +1313,16 @@ bool DateBucketRewrite::TryBucketRange(const BaseStatistics& stats,
   const auto limit =
     std::numeric_limits<int64_t>::max() - Interval::MICROS_PER_WEEK;
   const auto lower = anno_domini_only && spec.calendar
-                       ? DateTrunc::YearStart(1) * Interval::MICROS_PER_DAY
+                       ? CivilToDays(1, 1) * Interval::MICROS_PER_DAY
                        : -limit;
   if (min < lower || max > limit) {
     return false;
   }
   if (max_year_span) {
     const auto first_year =
-      DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(min))).year;
+      AnyDayToCivil(DateTrunc::ToDays(timestamp_t(min))).year;
     const auto last_year =
-      DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(max))).year;
+      AnyDayToCivil(DateTrunc::ToDays(timestamp_t(max))).year;
     if (first_year < 0 || last_year - first_year >= max_year_span) {
       return false;
     }

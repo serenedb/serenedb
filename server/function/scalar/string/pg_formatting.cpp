@@ -43,6 +43,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/civil.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
@@ -157,7 +158,7 @@ constexpr std::array<int64_t, kMaxTimestampPrecision + 1> kTimestampOffsets = {
   500000, 50000, 5000, 500, 50, 5, 0,
 };
 
-int32_t DateToJulian(int32_t year, int32_t month, int32_t day) {
+int64_t DateToJulian(int32_t year, int32_t month, int32_t day) {
   int64_t shifted_year = year;
   int64_t shifted_month = month;
   if (month > 2) {
@@ -168,50 +169,35 @@ int32_t DateToJulian(int32_t year, int32_t month, int32_t day) {
     shifted_year += 4799;
   }
   const int64_t century = shifted_year / 100;
-  const int64_t julian = shifted_year * 365 - 32167 + shifted_year / 4 -
-                         century + century / 4 + 7834 * shifted_month / 256 +
-                         day;
-  return static_cast<int32_t>(julian);
+  return shifted_year * 365 - 32167 + shifted_year / 4 - century + century / 4 +
+         7834 * shifted_month / 256 + day;
 }
 
-void JulianToDate(int32_t julian_day, int32_t& year, int32_t& month,
+duckdb::date_t JulianToDate(int64_t julian_day) {
+  return duckdb::date_t{static_cast<int32_t>(julian_day - kUnixEpochJulianDay)};
+}
+
+void JulianToDate(int64_t julian_day, int32_t& year, int32_t& month,
                   int32_t& day) {
-  auto julian = static_cast<uint32_t>(julian_day);
-  julian += 32044;
-  uint32_t quad = julian / 146097;
-  const uint32_t extra = (julian - quad * 146097) * 4 + 3;
-  julian += 60 + quad * 3 + extra / 146097;
-  quad = julian / 1461;
-  julian -= quad * 1461;
-  auto y = static_cast<int32_t>(julian * 4 / 1461);
-  julian = (y != 0 ? (julian + 305) % 365 : (julian + 306) % 366) + 123;
-  y += static_cast<int32_t>(quad * 4);
-  year = y - 4800;
-  quad = julian * 2141 / 65536;
-  day = static_cast<int32_t>(julian - 7834 * quad / 256);
-  month = static_cast<int32_t>((quad + 10) % kMonthsPerYear + 1);
+  const auto date = duckdb::AnyDayToCivil(julian_day - kUnixEpochJulianDay);
+  year = date.year;
+  month = static_cast<int32_t>(date.month);
+  day = static_cast<int32_t>(date.day);
 }
 
-int32_t JulianToWeekday(int32_t julian_day) {
-  julian_day += 1;
-  julian_day %= 7;
-  if (julian_day < 0) {
-    julian_day += 7;
-  }
-  return julian_day;
+int32_t JulianToWeekday(int64_t julian_day) {
+  return duckdb::Date::ExtractISODayOfTheWeek(JulianToDate(julian_day)) % 7;
 }
 
-int32_t IsoWeekToJulian(int32_t year, int32_t week) {
-  const int32_t day4 = DateToJulian(year, 1, 4);
-  const int32_t day0 = JulianToWeekday(day4 - 1);
-  return static_cast<int32_t>((int64_t{week} - 1) * 7 + day4 - day0);
+int64_t IsoWeekToJulian(int32_t year, int32_t week) {
+  const auto day4 = DateToJulian(year, 1, 4);
+  return (int64_t{week} - 1) * 7 + day4 - JulianToWeekday(day4 - 1);
 }
 
 void IsoWeekDateToDate(int32_t week, int32_t weekday, int32_t& year,
                        int32_t& month, int32_t& day) {
-  const int64_t julian_day =
-    int64_t{IsoWeekToJulian(year, week)} + (weekday > 1 ? weekday - 2 : 6);
-  JulianToDate(static_cast<int32_t>(julian_day), year, month, day);
+  JulianToDate(IsoWeekToJulian(year, week) + (weekday > 1 ? weekday - 2 : 6),
+               year, month, day);
 }
 
 int32_t WrappingNegate(int32_t value) {
@@ -224,22 +210,13 @@ struct IsoWeek {
 };
 
 IsoWeek DateToIsoWeek(int32_t year, int32_t month, int32_t day) {
-  const int32_t day_number = DateToJulian(year, month, day);
-  int32_t start = IsoWeekToJulian(year, 1);
-  if (day_number < start) {
-    start = IsoWeekToJulian(--year, 1);
-  }
-  int32_t week = (day_number - start) / 7 + 1;
-  if (week >= 52) {
-    if (const int32_t next = IsoWeekToJulian(year + 1, 1); day_number >= next) {
-      ++year;
-      week = (day_number - next) / 7 + 1;
-    }
-  }
-  return {year, week};
+  IsoWeek result;
+  duckdb::Date::ExtractISOYearWeek(JulianToDate(DateToJulian(year, month, day)),
+                                   result.year, result.week);
+  return result;
 }
 
-int32_t DateToIsoYearDay(int32_t year, int32_t month, int32_t day) {
+int64_t DateToIsoYearDay(int32_t year, int32_t month, int32_t day) {
   return DateToJulian(year, month, day) -
          IsoWeekToJulian(DateToIsoWeek(year, month, day).year, 1) + 1;
 }
@@ -2249,9 +2226,7 @@ bool IsValidDate(int32_t mask, const PgTm& tm) {
     return false;
   }
   return (mask & kFieldDate) != kFieldDate ||
-         tm.tm_mday <= (duckdb::Date::IsLeapYear(tm.tm_year)
-                          ? duckdb::Date::LEAP_DAYS
-                          : duckdb::Date::NORMAL_DAYS)[tm.tm_mon];
+         tm.tm_mday <= duckdb::Date::MonthDays(tm.tm_year, tm.tm_mon);
 }
 
 void ApplyCentury(TmFromChar& tmfc, PgTm& tm, const char* text) {
@@ -2286,25 +2261,23 @@ void ApplyDayOfYear(const TmFromChar& tmfc, PgTm& tm, int32_t& mask) {
       ERR_MSG("cannot calculate day of year without year information"));
   }
   if (tmfc.mode == DateMode::kIsoWeek) {
-    const int64_t julian_day =
-      int64_t{IsoWeekToJulian(tm.tm_year, 1)} - 1 + tmfc.ddd;
-    JulianToDate(static_cast<int32_t>(julian_day), tm.tm_year, tm.tm_mon,
-                 tm.tm_mday);
+    JulianToDate(IsoWeekToJulian(tm.tm_year, 1) - 1 + tmfc.ddd, tm.tm_year,
+                 tm.tm_mon, tm.tm_mday);
     mask |= kFieldDate;
     return;
   }
-  const auto* days = duckdb::Date::IsLeapYear(tm.tm_year)
-                       ? duckdb::Date::CUMULATIVE_LEAP_DAYS
-                       : duckdb::Date::CUMULATIVE_DAYS;
   int32_t month = 1;
-  while (month <= kMonthsPerYear && tmfc.ddd > days[month]) {
+  int32_t day = tmfc.ddd;
+  for (int32_t days = 31; month <= kMonthsPerYear && day > days;
+       days = duckdb::Date::MonthDays(tm.tm_year, month)) {
+    day -= days;
     ++month;
   }
   if (tm.tm_mon <= 1) {
     tm.tm_mon = month;
   }
   if (tm.tm_mday <= 1) {
-    tm.tm_mday = tmfc.ddd - days[month - 1];
+    tm.tm_mday = day;
   }
   mask |= kFieldMonth | kFieldDay;
 }
@@ -4283,7 +4256,7 @@ void ToDateFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
           ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG("date out of range: \"", local.input.c_str(), "\""));
       }
-      return duckdb::date_t{julian_day - kUnixEpochJulianDay};
+      return JulianToDate(julian_day);
     },
     [](const ReadPlan&, const ReadColumns& columns, size_t count,
        duckdb::date_t* IRS_RESTRICT out) {

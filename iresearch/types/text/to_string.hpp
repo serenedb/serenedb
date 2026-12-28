@@ -22,6 +22,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/constants.hpp"
@@ -152,87 +153,6 @@ struct DateToStringCast {
 };
 
 struct TimeToStringCast {
-  //! Format microseconds to a buffer of length 6. Returns the number of
-  //! trailing zeros
-  static int32_t FormatMicros(int32_t microseconds, char micro_buffer[],
-                              int32_t nanos = 0) {
-    idx_t buf_len = 6;
-    if (nanos) {
-      microseconds *= 1000;
-      microseconds += nanos;
-      buf_len += 3;
-    }
-    char* endptr = micro_buffer + buf_len;
-    endptr = NumericHelper::FormatUnsigned<int32_t>(microseconds, endptr);
-    while (endptr > micro_buffer) {
-      *--endptr = '0';
-    }
-    idx_t trailing_zeros = 0;
-    for (idx_t i = buf_len - 1; i > 0; i--) {
-      if (micro_buffer[i] != '0') {
-        break;
-      }
-      trailing_zeros++;
-    }
-    return UnsafeNumericCast<int32_t>(trailing_zeros);
-  }
-
-  static idx_t MicrosLength(int32_t micros, char micro_buffer[],
-                            int32_t nanos = 0) {
-    // format is HH:MM:DD.MS
-    // microseconds come after the time with a period separator
-    idx_t length;
-    if (micros == 0 && nanos == 0) {
-      // no microseconds
-      // format is HH:MM:DD
-      length = 8;
-    } else {
-      length = 15;
-      if (nanos) {
-        length += 3;
-      }
-      // for microseconds, we truncate any trailing zeros (i.e. "90000" becomes
-      // ".9") first write the microseconds to the microsecond buffer we write
-      // backwards and pad with zeros to the left now we figure out how many
-      // digits we need to include by looking backwards and checking how many
-      // zeros we encounter
-      length -= NumericCast<idx_t>(FormatMicros(micros, micro_buffer, nanos));
-    }
-    return length;
-  }
-
-  static idx_t Length(int32_t time[], char micro_buffer[], int32_t nanos = 0) {
-    return MicrosLength(time[3], micro_buffer, nanos);
-  }
-
-  static void FormatTwoDigits(char* ptr, int32_t value) {
-    if (value < 0 || value > 99) {
-      throw InternalException(
-        "FormatTwoDigits called with out-of-range value %d", value);
-    }
-    memcpy(ptr, fmt::detail::digits2(UnsafeNumericCast<size_t>(value)), 2);
-  }
-
-  static void Format(char* data, idx_t length, int32_t hour, int32_t minute,
-                     int32_t second, int32_t unused, char micro_buffer[]) {
-    // first write hour, month and day
-    FormatTwoDigits(data, hour);
-    data[2] = ':';
-    FormatTwoDigits(data + 3, minute);
-    data[5] = ':';
-    FormatTwoDigits(data + 6, second);
-    if (length > 8) {
-      // write the micro seconds at the end
-      data[8] = '.';
-      memcpy(data + 9, micro_buffer, length - 9);
-    }
-  }
-
-  static void Format(char* data, idx_t length, int32_t time[],
-                     char micro_buffer[]) {
-    Format(data, length, time[0], time[1], time[2], time[3], micro_buffer);
-  }
-
   static constexpr idx_t MAX_LENGTH = 15 + 6;
   static idx_t Write(dtime_t time, char* data);
   static idx_t Write(dtime_ns_t time, char* data);
@@ -263,12 +183,6 @@ struct IntervalToStringCast {
     if (sign) {
       *--endptr = '-';
     }
-  }
-
-  static void FormatTwoDigits(int64_t value, char buffer[], idx_t& length) {
-    TimeToStringCast::FormatTwoDigits(buffer + length,
-                                      UnsafeNumericCast<int32_t>(value));
-    length += 2;
   }
 
   static void FormatIntervalValue(int32_t value, char buffer[], idx_t& length,
@@ -323,39 +237,25 @@ struct IntervalToStringCast {
         // space if there is already something in the buffer
         buffer[length++] = ' ';
       }
-      int64_t micros = interval.micros;
-      if (micros < 0) {
-        // negative time: append negative sign
+      auto micros = static_cast<uint64_t>(interval.micros);
+      if (interval.micros < 0) {
         buffer[length++] = '-';
-      } else {
+        micros = 0 - micros;
+      } else if (last_was_negative) {
         // PG-compatible: explicit '+' for mixed-sign intervals
         // (e.g. "-3 days +05:00:00"), on the field where the sign flips back
-        if (last_was_negative) {
-          buffer[length++] = '+';
-        }
-        micros = -micros;
+        buffer[length++] = '+';
       }
-      int64_t hour = -(micros / Interval::MICROS_PER_HOUR);
-      micros += hour * Interval::MICROS_PER_HOUR;
-      int64_t min = -(micros / Interval::MICROS_PER_MINUTE);
-      micros += min * Interval::MICROS_PER_MINUTE;
-      int64_t sec = -(micros / Interval::MICROS_PER_SEC);
-      micros += sec * Interval::MICROS_PER_SEC;
-      micros = -micros;
-
-      if (hour < 10) {
-        buffer[length++] = '0';
-      }
-      FormatSignedNumber(hour, buffer, length);
-      buffer[length++] = ':';
-      FormatTwoDigits(min, buffer, length);
-      buffer[length++] = ':';
-      FormatTwoDigits(sec, buffer, length);
-      if (micros != 0) {
-        buffer[length++] = '.';
-        auto trailing_zeros = TimeToStringCast::FormatMicros(
-          NumericCast<int32_t>(micros), buffer + length);
-        length += NumericCast<idx_t>(6 - trailing_zeros);
+      const uint64_t hours = micros / Interval::MICROS_PER_HOUR;
+      const auto digits = std::max<uint32_t>(NumberText::Digits(hours), 2);
+      char* const text = buffer + length;
+      length += digits - 2 +
+                WriteCivilTime<6>(text + digits - 2,
+                                  micros % Interval::MICROS_PER_HOUR);
+      if (hours < 100) {
+        WriteDigitPair(text, static_cast<uint32_t>(hours));
+      } else {
+        NumberText::Portable::WriteUnsignedExact(hours, digits, text);
       }
     } else if (length == 0) {
       // empty interval: default to 00:00:00

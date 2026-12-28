@@ -55,8 +55,7 @@ class GregorianCalendar : public FieldCalendar {
   //! Leap years follow the Julian rules before the cutover and the Gregorian
   //! ones after it
   bool IsLeapYear(int32_t eyear) const {
-    return eyear >= cutover_year ? Grego::IsLeapYear(eyear)
-                                 : (eyear & 0x3) == 0;
+    return eyear >= cutover_year ? Date::IsLeapYear(eyear) : (eyear & 0x3) == 0;
   }
 
   int64_t HandleComputeMonthStart(int32_t eyear, int32_t month,

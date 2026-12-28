@@ -860,12 +860,10 @@ interval_t Interval::GetAge(TimestampComponents ts1, TimestampComponents ts2,
   }
   while (day_diff < 0) {
     if (is_negative) {
-      day_diff += Date::IsLeapYear(ts1.year) ? Date::LEAP_DAYS[ts1.month]
-                                             : Date::NORMAL_DAYS[ts1.month];
+      day_diff += Date::MonthDays(ts1.year, ts1.month);
       month_diff--;
     } else {
-      day_diff += Date::IsLeapYear(ts2.year) ? Date::LEAP_DAYS[ts2.month]
-                                             : Date::NORMAL_DAYS[ts2.month];
+      day_diff += Date::MonthDays(ts2.year, ts2.month);
       month_diff--;
     }
   }

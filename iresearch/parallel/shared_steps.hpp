@@ -26,11 +26,11 @@
 #include <atomic>
 #include <vector>
 
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/utils/relax.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/sync/relax.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 

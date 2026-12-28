@@ -18,15 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/listen_protocol.hpp"
+#include "server/network/listen_protocol.hpp"
 
 #include <absl/flags/flag.h>
 #include <absl/time/time.h>
 
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/timeout.hpp>
 #include <memory>
 #include <utility>
+
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/timeout.hpp"
 
 ABSL_FLAG(
   absl::Duration, auth_timeout, absl::Seconds(30),

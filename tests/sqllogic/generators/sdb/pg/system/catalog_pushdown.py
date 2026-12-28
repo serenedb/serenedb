@@ -1,10 +1,16 @@
 import re
+import sys
 from pathlib import Path
 
 from sqllogic_gen import HERE, Test
 
-CATALOG = Path(HERE).parents[1] / "server" / "pg" / "catalog"
-PG_GENERATED = Path(HERE).parents[1] / "third_party" / "postgres-cmake" / "server" / "pg" / "catalog" / "generated"
+ROOT = Path(HERE).parents[1]
+CATALOG = ROOT / "server" / "catalog"
+PG_GENERATED = ROOT / "third_party" / "postgres-cmake" / "server" / "catalog" / "system" / "generated"
+sys.path.append(str(ROOT / "scripts"))
+
+from pg_catalog import registry  # noqa: E402
+
 COLUMNS = re.compile(r"SystemSqlColumn k(\w+)Columns\[\] = \{(.*?)\n\};", re.S)
 COLUMN = re.compile(r'\{"(\w+)", (k\w+), (\w+), \w+, (true|false), [^,]+, \d+, SystemKey::(\w+)\}')
 RELATION = re.compile(r'SystemSql k(\w+)Sql\{\s*(?:\.oid = )?k\w+?(Table|Function),\s*'
@@ -175,15 +181,15 @@ SERIALIZED_SHAPES = [
 
 def relations():
     texts = [(PG_GENERATED / "tables.gen.inc").read_text()]
-    texts += [path.read_text() for path in sorted((CATALOG / "tables").rglob("*.cpp"))]
+    texts += [path.read_text() for schema in ("information_schema", "pg_catalog", "sdb")
+              for path in sorted((CATALOG / schema).rglob("*.cpp"))]
     columns, names = {}, {}
     for text in texts:
         for name, body in COLUMNS.findall(text):
             columns[name] = COLUMN.findall(body)
         for name, kind, schema, relation in RELATION.findall(text):
             names[name] = (schema, relation, kind == "Function")
-    registry = (CATALOG / "generated" / "registry.gen.inc").read_text()
-    for name in re.findall(r"&g(\w+),", registry):
+    for name in re.findall(r"&g(\w+),", "\n".join(registry.outputs()["registry.gen.inc"])):
         schema, relation, function = names[name]
         if relation not in LIVE:
             yield relation, f'{schema}."{relation}"' + ("()" if function else ""), columns[name]

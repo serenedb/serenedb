@@ -31,6 +31,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -234,13 +235,12 @@ class ConnectionContext final
 
   class [[nodiscard]] AccessScopeGuard final {
    public:
-    AccessScopeGuard(duckdb::optional_ptr<duckdb::ClientContext> client,
-                     const AccessScope& scope) {
-      if (!client || (!scope.during_execution &&
-                      Get(*client).ActiveStatementProperties())) {
+    AccessScopeGuard(duckdb::ClientContext& client, const AccessScope& scope) {
+      auto& context = Get(client);
+      if (!scope.during_execution && context.IsExecuting()) {
         return;
       }
-      _context = Get(*client);
+      _context = context;
       _previous = _context->access_scope;
       _context->access_scope = &scope;
     }
@@ -257,6 +257,22 @@ class ConnectionContext final
     duckdb::optional_ptr<const AccessScope> _previous;
   };
 
+  class [[nodiscard]] PlanningGuard final {
+   public:
+    PlanningGuard(ConnectionContext& context,
+                  const duckdb::StatementProperties& planned)
+      : _context{context},
+        _previous{std::exchange(context.planned_properties, &planned)} {}
+    ~PlanningGuard() { _context.planned_properties = _previous; }
+    PlanningGuard(const PlanningGuard&) = delete;
+    PlanningGuard& operator=(const PlanningGuard&) = delete;
+
+   private:
+    ConnectionContext& _context;
+    duckdb::optional_ptr<const duckdb::StatementProperties> _previous;
+  };
+
+  bool IsExecuting() const noexcept;
   duckdb::optional_ptr<const duckdb::StatementProperties>
   ActiveStatementProperties() const;
   void CheckFileAccess(const std::string& path,

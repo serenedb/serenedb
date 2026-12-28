@@ -14,6 +14,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <functional>
+#include <ranges>
 #include <vector>
 
 #include "iresearch/types/projection_index.hpp"
@@ -49,8 +50,8 @@ class ChildSelections {
     }
   }
   void Restore() {
-    for (; !selections.empty(); selections.pop_back()) {
-      selections.back().Restore();
+    for (auto& selection : std::views::reverse(selections)) {
+      selection.Restore();
     }
   }
 

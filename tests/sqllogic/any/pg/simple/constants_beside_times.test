@@ -1,3 +1,6 @@
+control substitution on
+
+
 # A constant without a type is first taken for the type of the other operand, then for one that keeps the other operand as it is.
 statement ok
 CREATE TABLE cbt (d date, t time, i interval, ts timestamp, n int, f float8);
@@ -59,6 +62,18 @@ SELECT abs('-5.5') AS abs, ceil('2.3') AS ceil, sign('-3') AS sign, @ '-5' AS at
 ----
 abs	ceil	sign	at	sqrt
 5.5	3	-1	5	2
+
+
+# Where its versions take dates, intervals or addresses too, constants alone don't say which one is meant.
+foreach expression '1'+'2' '3'-'2' '6'/'2' '2024-01-02'-'2024-01-01' '10.1.0.0/16'<<'10.0.0.0/8'
+
+statement error
+SELECT ${expression};
+----
+<REGEX>:(?s).*(is not unique|Could not choose a best candidate function).*
+
+
+endloop
 
 
 statement ok

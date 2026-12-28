@@ -401,10 +401,11 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
     }
   }
   const auto shared = SharedType(std::span{typed}.first(positional));
+  const bool only_constants = constants.size() == positional;
   const auto fits = [&](uint32_t version) {
     const auto& signature = signature_at(version);
     return OverloadCost(signature, arguments) != kNoMatch &&
-           ReadsConstants(context, signature, arguments);
+           (only_constants || ReadsConstants(context, signature, arguments));
   };
 
   if (shared.IsValid() && shared.id() != LogicalTypeId::DECIMAL &&
@@ -448,9 +449,11 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
       return measures[i++] != *lowest;
     });
   };
-  keep_lowest([&](const FunctionSignature& signature) {
-    return OverloadCost(signature, arguments);
-  });
+  if (!only_constants) {
+    keep_lowest([&](const FunctionSignature& signature) {
+      return OverloadCost(signature, arguments);
+    });
+  }
   keep_lowest([&](const FunctionSignature& signature) {
     idx_t cost = 0;
     for (idx_t i = 0; i < positional; ++i) {

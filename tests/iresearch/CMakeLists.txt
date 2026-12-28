@@ -146,6 +146,7 @@ add_library(
     parallel/shared_steps_test.cpp
     runtime/client_context_test.cpp
     runtime/config_test.cpp
+    search/bitset/segment_folds_test.cpp
     search/boolean/window_test.cpp
     search/count/single_valued_test.cpp
     search/count/subtract_test.cpp
@@ -201,7 +202,6 @@ add_library(
     search/scorers/score_function_test.cpp
     search/scorers/scorer_to_string_test.cpp
     search/scorers/tfidf_test.cpp
-    search/segment_folds_test.cpp
     search/terms/acceptor_walk_test.cpp
     search/terms/pattern_cache_test.cpp
     search/terms/predicate_test.cpp

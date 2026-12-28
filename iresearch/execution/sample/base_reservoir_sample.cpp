@@ -71,10 +71,10 @@ void BaseReservoirSampling::SetNextEntry() {
   //! amount of elements to skip
   min_weight_threshold = t_w;
   min_weighted_entry_index = min_key.second;
-  if (x_w >= 1.0 && std::isfinite(x_w)) {
-    next_index_to_sample = idx_t(ceil(x_w));
-  } else {
+  if (!std::isfinite(x_w)) {
     next_index_to_sample = 1;
+  } else {
+    next_index_to_sample = x_w <= 1.0 ? 0 : idx_t(ceil(x_w)) - 1;
   }
   num_entries_to_skip_b4_next_sample = 0;
 }

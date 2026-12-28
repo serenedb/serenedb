@@ -459,6 +459,27 @@ def test_an_image_the_machine_lacks_has_hours_to_download_before_its_container_s
     assert [call for call in calls if call[0][0] == "pull"] == ([] if here else [(("pull", "image"), 7200)])
 
 
+@pytest.mark.parametrize(("failures", "pulls"), [(0, 1), (3, 4), (9, 4)])
+def test_an_image_that_fails_to_download_is_tried_again_and_the_error_says_why(monkeypatch, tmp_path, failures, pulls):
+    docker = tmp_path / "docker"
+    docker.write_text(f"""#!/bin/sh
+[ "$1" = pull ] || exit 1
+echo "$2" >>{tmp_path}/pulls
+[ "$(wc -l <{tmp_path}/pulls)" -gt {failures} ] || {{ echo "auth.docker.io: 502 Bad Gateway" >&2; exit 1; }}
+""")
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    waits = []
+    monkeypatch.setattr(services, "time", SimpleNamespace(sleep=waits.append))
+    if failures < pulls:
+        services._fetch("image")
+    else:
+        with pytest.raises(subprocess.CalledProcessError, match="exit status 1. auth.docker.io: 502 Bad Gateway"):
+            services._fetch("image")
+    assert (tmp_path / "pulls").read_text().split() == ["image"] * pulls
+    assert waits == [1, 2, 4][:pulls - 1]
+
+
 def test_a_service_that_fails_to_start_goes_with_its_volatile_volume(monkeypatch, tmp_path):
     calls = []
 
@@ -851,6 +872,15 @@ def test_a_cancelled_unit_kills_the_server_its_test_started_in_its_own_session(t
     server = int(pid_file.read_text())
     assert not result.stuck
     assert wait_until(lambda: not alive(server))
+
+
+def test_every_image_a_test_can_start_is_listed_once(capsys):
+    ci.main(["images"])
+    listed = capsys.readouterr().out.split()
+    named = {image for name, image in vars(services).items() if name.endswith("_IMAGE")}
+    assert named | {ci.image_name()} <= set(listed) and len(listed) == len(set(listed))
+    assert sorted(image.split(":")[0] for image in listed if "serenedb-test-" in image) == [
+        f"serenedb/serenedb-test-{fixture}" for fixture in ("kev", "ollama", "postgres")]
 
 
 def test_the_shard_count_follows_the_work_whatever_box_built_the_config():

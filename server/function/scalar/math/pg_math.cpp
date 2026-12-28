@@ -43,6 +43,7 @@
 #include "iresearch/types/operator/greatest_common_divisor.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -914,52 +915,14 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
   const auto physical_type = type.id() == duckdb::LogicalTypeId::TIME_TZ
                                ? duckdb::PhysicalType::INVALID
                                : type.InternalType();
-  switch (physical_type) {
-    case duckdb::PhysicalType::BOOL:
-    case duckdb::PhysicalType::INT8:
-      function.SetFunctionCallback(ClampFunction<int8_t>);
-      break;
-    case duckdb::PhysicalType::INT16:
-      function.SetFunctionCallback(ClampFunction<int16_t>);
-      break;
-    case duckdb::PhysicalType::INT32:
-      function.SetFunctionCallback(ClampFunction<int32_t>);
-      break;
-    case duckdb::PhysicalType::INT64:
-      function.SetFunctionCallback(ClampFunction<int64_t>);
-      break;
-    case duckdb::PhysicalType::INT128:
-      function.SetFunctionCallback(ClampFunction<duckdb::hugeint_t>);
-      break;
-    case duckdb::PhysicalType::UINT8:
-      function.SetFunctionCallback(ClampFunction<uint8_t>);
-      break;
-    case duckdb::PhysicalType::UINT16:
-      function.SetFunctionCallback(ClampFunction<uint16_t>);
-      break;
-    case duckdb::PhysicalType::UINT32:
-      function.SetFunctionCallback(ClampFunction<uint32_t>);
-      break;
-    case duckdb::PhysicalType::UINT64:
-      function.SetFunctionCallback(ClampFunction<uint64_t>);
-      break;
-    case duckdb::PhysicalType::UINT128:
-      function.SetFunctionCallback(ClampFunction<duckdb::uhugeint_t>);
-      break;
-    case duckdb::PhysicalType::FLOAT:
-      function.SetFunctionCallback(ClampFunction<float>);
-      break;
-    case duckdb::PhysicalType::DOUBLE:
-      function.SetFunctionCallback(ClampFunction<double>);
-      break;
-    case duckdb::PhysicalType::VARCHAR:
-      function.SetFunctionCallback(ClampFunction<duckdb::string_t>);
-      break;
-    default:
+  irs::ResolveOr<
+    duckdb::NumericTypes::With<bool, duckdb::string_t>::BoolAsByte>(
+    physical_type,
+    [&]<typename T> { function.SetFunctionCallback(ClampFunction<T>); },
+    [&] {
       function.SetFunctionCallback(ClampSortKeyFunction);
       function.SetInitStateCallback(ClampSortKeyInit);
-      break;
-  }
+    });
   return nullptr;
 }
 

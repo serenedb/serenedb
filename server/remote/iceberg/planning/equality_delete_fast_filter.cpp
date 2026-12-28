@@ -18,6 +18,7 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
@@ -41,26 +42,6 @@ struct EqualityDeleteField {
   idx_t source_index;
   idx_t target_index;
 };
-
-static bool TypeIsSupported(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::VARCHAR:
-      return true;
-    default:
-      return false;
-  }
-}
 
 static bool AddDeleteFile(GroupedAggregateHashTable& hash_table,
                           std::span<const LogicalType> types,
@@ -143,7 +124,8 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
       if (entry == field_indexes.end() ||
           entry->second >= target_types.size() ||
           !local_field_ids.count(field_id) ||
-          !TypeIsSupported(target_types[entry->second])) {
+          !IntegralTypes::With<bool, string_t>::Contains(
+            target_types[entry->second].InternalType())) {
         supported = false;
         break;
       }

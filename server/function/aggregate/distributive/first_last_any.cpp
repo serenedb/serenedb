@@ -11,6 +11,7 @@
 
 #include <bit>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
@@ -485,65 +486,19 @@ AggregateFunction GetFirstAggregateTemplated(const LogicalType& type) {
 }
 
 template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetFirstFunction(const LogicalType& type);
-
-template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetDecimalFirstFunction(const LogicalType& type) {
-  D_ASSERT(type.id() == LogicalTypeId::DECIMAL);
-  switch (type.InternalType()) {
-    case PhysicalType::INT16:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::SMALLINT);
-    case PhysicalType::INT32:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::INTEGER);
-    case PhysicalType::INT64:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::BIGINT);
-    default:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::HUGEINT);
-  }
-}
-template<bool LAST, bool SKIP_NULLS>
 AggregateFunction GetFirstFunction(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::DECIMAL) {
-    type.Verify();
-    AggregateFunction function =
-      GetDecimalFirstFunction<LAST, SKIP_NULLS>(type);
-    function.GetSignature().GetParameter(0).SetType(type);
-    function.SetReturnType(type);
-    return function;
-  }
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return GetFirstAggregateTemplated<int8_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT16:
-      return GetFirstAggregateTemplated<int16_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT32:
-      return GetFirstAggregateTemplated<int32_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT64:
-      return GetFirstAggregateTemplated<int64_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT8:
-      return GetFirstAggregateTemplated<uint8_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT16:
-      return GetFirstAggregateTemplated<uint16_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT32:
-      return GetFirstAggregateTemplated<uint32_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT64:
-      return GetFirstAggregateTemplated<uint64_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT128:
-      return GetFirstAggregateTemplated<hugeint_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT128:
-      return GetFirstAggregateTemplated<uhugeint_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::FLOAT:
-      return GetFirstAggregateTemplated<float, LAST, SKIP_NULLS>(type);
-    case PhysicalType::DOUBLE:
-      return GetFirstAggregateTemplated<double, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INTERVAL:
-      return GetFirstAggregateTemplated<interval_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::VARCHAR:
-      return AggregateFunction::UnaryAggregate<
-        FirstStringState, string_t, string_t,
-        FirstFunctionString<LAST, SKIP_NULLS>>(type, type);
-    default: {
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    type.InternalType(),
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        return AggregateFunction::UnaryAggregate<
+          FirstStringState, string_t, string_t,
+          FirstFunctionString<LAST, SKIP_NULLS>>(type, type);
+      } else {
+        return GetFirstAggregateTemplated<T, LAST, SKIP_NULLS>(type);
+      }
+    },
+    [&] {
       using OP = FirstVectorFunction<LAST, SKIP_NULLS>;
       using STATE = FirstSortKeyState;
       auto fun = AggregateFunction(
@@ -554,8 +509,7 @@ AggregateFunction GetFirstFunction(const LogicalType& type) {
         FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, OP::Bind);
       AggregateFunction::WireStructStateType<STATE>(fun);
       return fun;
-    }
-  }
+    });
 }
 
 template<bool LAST, bool SKIP_NULLS>

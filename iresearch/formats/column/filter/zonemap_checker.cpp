@@ -29,6 +29,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
@@ -425,47 +426,23 @@ class ConstantZonemapChecker final : public ZonemapChecker {
 template<typename OP, typename... ARGS>
 std::unique_ptr<ZonemapChecker> MakeIntegralChecker(PhysicalType physical,
                                                     ARGS&&... args) {
-  switch (physical) {
-    case PhysicalType::INT8:
-      return OP::template Make<int8_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::INT16:
-      return OP::template Make<int16_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::INT32:
-      return OP::template Make<int32_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::INT64:
-      return OP::template Make<int64_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT8:
-      return OP::template Make<uint8_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT16:
-      return OP::template Make<uint16_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT32:
-      return OP::template Make<uint32_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT64:
-      return OP::template Make<uint64_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::INT128:
-      return OP::template Make<hugeint_t>(std::forward<ARGS>(args)...);
-    default:
-      return nullptr;
-  }
+  return irs::ResolveOr<IntegerTypes::With<hugeint_t>>(
+    physical,
+    [&]<typename T> {
+      return OP::template Make<T>(std::forward<ARGS>(args)...);
+    },
+    [] { return std::unique_ptr<ZonemapChecker>{}; });
 }
 
 template<typename OP, typename... ARGS>
 std::unique_ptr<ZonemapChecker> MakeNumericChecker(PhysicalType physical,
                                                    ARGS&&... args) {
-  switch (physical) {
-    case PhysicalType::BOOL:
-      return OP::template Make<bool>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT128:
-      return OP::template Make<uhugeint_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::FLOAT:
-      return OP::template Make<float>(std::forward<ARGS>(args)...);
-    case PhysicalType::DOUBLE:
-      return OP::template Make<double>(std::forward<ARGS>(args)...);
-    case PhysicalType::INTERVAL:
-      return OP::template Make<interval_t>(std::forward<ARGS>(args)...);
-    default:
-      return MakeIntegralChecker<OP>(physical, std::forward<ARGS>(args)...);
-  }
+  return irs::ResolveOr<FixedWidthTypes>(
+    physical,
+    [&]<typename T> {
+      return OP::template Make<T>(std::forward<ARGS>(args)...);
+    },
+    [] { return std::unique_ptr<ZonemapChecker>{}; });
 }
 
 struct MakeComparisonChecker {

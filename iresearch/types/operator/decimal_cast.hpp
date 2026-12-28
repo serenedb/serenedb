@@ -32,19 +32,9 @@ enum class ExponentType : uint8_t {
 };
 
 template<typename T>
-struct DecimalCastTraits {
-  using POWERS_OF_TEN_CLASS = NumericHelper;
-};
-
-template<>
-struct DecimalCastTraits<hugeint_t> {
-  using POWERS_OF_TEN_CLASS = Hugeint;
-};
-
-template<>
-struct DecimalCastTraits<uhugeint_t> {
-  using POWERS_OF_TEN_CLASS = Uhugeint;
-};
+using PowersOfTen = std::conditional_t<
+  std::is_same_v<T, hugeint_t>, Hugeint,
+  std::conditional_t<std::is_same_v<T, uhugeint_t>, Uhugeint, NumericHelper>>;
 
 //===--------------------------------------------------------------------===//
 // Numeric -> Decimal Cast
@@ -59,9 +49,8 @@ bool TryCastBoolToDecimal(bool input, DST& result, CastParameters& parameters,
       parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
-  result = UnsafeNumericCast<DST>(
-    input ? DecimalCastTraits<DST>::POWERS_OF_TEN_CLASS::POWERS_OF_TEN[scale]
-          : 0);
+  result =
+    UnsafeNumericCast<DST>(input ? PowersOfTen<DST>::POWERS_OF_TEN[scale] : 0);
   return true;
 }
 
@@ -88,7 +77,7 @@ template<typename SRC, typename DST>
 bool WideNumericToDecimalCast(SRC input, DST& result,
                               CastParameters& parameters, uint8_t width,
                               uint8_t scale) {
-  using POWERS = typename DecimalCastTraits<SRC>::POWERS_OF_TEN_CLASS;
+  using POWERS = PowersOfTen<SRC>;
   // check for overflow
   const auto max_width = POWERS::POWERS_OF_TEN[width - scale];
   bool overflows = input >= max_width;
@@ -174,8 +163,7 @@ template<typename SRC, typename DST>
 bool TryCastDecimalToNumeric(SRC input, DST& result, CastParameters& parameters,
                              uint8_t scale) {
   // Round away from 0.
-  const auto power =
-    DecimalCastTraits<SRC>::POWERS_OF_TEN_CLASS::POWERS_OF_TEN[scale];
+  const auto power = PowersOfTen<SRC>::POWERS_OF_TEN[scale];
   const auto rounding = (input < 0 ? -power : power) / 2;
   const auto scaled_value = (input + rounding) / power;
   if (!TryCast::Operation<SRC, DST>(static_cast<SRC>(scaled_value), result)) {

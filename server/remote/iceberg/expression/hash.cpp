@@ -16,6 +16,7 @@
 #include <bit>
 
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -98,43 +99,20 @@ int32_t IcebergHash::HashDate(date_t date) { return HashInt32(date.days); }
 int32_t IcebergHash::HashDecimal(const Value& value) {
   D_ASSERT(value.type().id() == LogicalTypeId::DECIMAL);
 
-  // Extract the unscaled integer value based on physical storage type
-  int64_t unscaled = 0;
-  bool is_hugeint = false;
-  hugeint_t hugeint_val{};
-
-  switch (value.type().InternalType()) {
-    case PhysicalType::INT16:
-      unscaled = value.GetValueUnsafe<int16_t>();
-      break;
-    case PhysicalType::INT32:
-      unscaled = value.GetValueUnsafe<int32_t>();
-      break;
-    case PhysicalType::INT64:
-      unscaled = value.GetValueUnsafe<int64_t>();
-      break;
-    case PhysicalType::INT128:
-      is_hugeint = true;
-      hugeint_val = value.GetValueUnsafe<hugeint_t>();
-      break;
-    default:
-      return 0;
-  }
-
-  // Serialize to minimum bytes, big-endian two's complement
-  uint8_t buf[16];
-  idx_t byte_len = 0;
-
-  if (is_hugeint) {
-    // Write 16 bytes big-endian
-    absl::big_endian::Store64(buf, static_cast<uint64_t>(hugeint_val.upper));
-    absl::big_endian::Store64(buf + 8, hugeint_val.lower);
-    byte_len = 16;
-  } else {
-    // Write 8 bytes big-endian
-    absl::big_endian::Store64(buf, static_cast<uint64_t>(unscaled));
-    byte_len = 8;
-  }
+  uint8_t buf[sizeof(hugeint_t)];
+  const auto byte_len = irs::Resolve<DecimalTypes>(
+    value.type().InternalType(), [&]<typename T> -> idx_t {
+      const auto unscaled = value.GetValueUnsafe<T>();
+      if constexpr (std::is_same_v<T, hugeint_t>) {
+        absl::big_endian::Store64(buf, static_cast<uint64_t>(unscaled.upper));
+        absl::big_endian::Store64(buf + 8, unscaled.lower);
+        return 16;
+      } else {
+        absl::big_endian::Store64(buf,
+                                  static_cast<uint64_t>(int64_t{unscaled}));
+        return 8;
+      }
+    });
 
   // Strip leading redundant sign bytes (keep minimum representation)
   // A byte is redundant if it equals the sign of the next byte
@@ -320,21 +298,11 @@ Value IcebergHash::TruncateValue(const Value& v, idx_t width) {
       // Truncate the unscaled integer value, preserving type (scale/precision)
       auto decimal_width = DecimalType::GetWidth(v.type());
       auto scale = DecimalType::GetScale(v.type());
-      switch (v.type().InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(TruncateDecimal(W, v.GetValueUnsafe<int16_t>()),
+      return irs::Resolve<DecimalTypes>(
+        v.type().InternalType(), [&]<typename T> {
+          return Value::DECIMAL(TruncateDecimal(W, v.GetValueUnsafe<T>()),
                                 decimal_width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(TruncateDecimal(W, v.GetValueUnsafe<int32_t>()),
-                                decimal_width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(TruncateDecimal(W, v.GetValueUnsafe<int64_t>()),
-                                decimal_width, scale);
-        default:
-          return Value::DECIMAL(
-            TruncateDecimal(W, v.GetValueUnsafe<hugeint_t>()), decimal_width,
-            scale);
-      }
+        });
     }
     case LogicalTypeId::BLOB: {
       auto bytes = StringValue::Get(v);

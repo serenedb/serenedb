@@ -14,6 +14,7 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/operator/interpolate.hpp"
@@ -1479,34 +1480,8 @@ typedef double (*fill_slope_t)(WindowCursor& cursor, idx_t row_idx,
                                idx_t prev_valid, idx_t next_valid);
 
 static fill_slope_t GetFillSlopeFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-      return FillSlopeFunc<uint8_t>;
-    case PhysicalType::UINT16:
-      return FillSlopeFunc<uint16_t>;
-    case PhysicalType::UINT32:
-      return FillSlopeFunc<uint32_t>;
-    case PhysicalType::UINT64:
-      return FillSlopeFunc<uint64_t>;
-    case PhysicalType::UINT128:
-      return FillSlopeFunc<uhugeint_t>;
-    case PhysicalType::INT8:
-      return FillSlopeFunc<int8_t>;
-    case PhysicalType::INT16:
-      return FillSlopeFunc<int16_t>;
-    case PhysicalType::INT32:
-      return FillSlopeFunc<int32_t>;
-    case PhysicalType::INT64:
-      return FillSlopeFunc<int64_t>;
-    case PhysicalType::INT128:
-      return FillSlopeFunc<hugeint_t>;
-    case PhysicalType::FLOAT:
-      return FillSlopeFunc<float>;
-    case PhysicalType::DOUBLE:
-      return FillSlopeFunc<double>;
-    default:
-      throw InternalException("Unsupported FILL slope type.");
-  }
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillSlopeFunc<T>; });
 }
 
 struct TryExtrapolateOperator {
@@ -1591,34 +1566,8 @@ static void FillInterpolateFunc(Vector& result, idx_t i, WindowCursor& cursor,
 }
 
 static fill_interpolate_t GetFillInterpolateFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-      return FillInterpolateFunc<uint8_t>;
-    case PhysicalType::UINT16:
-      return FillInterpolateFunc<uint16_t>;
-    case PhysicalType::UINT32:
-      return FillInterpolateFunc<uint32_t>;
-    case PhysicalType::UINT64:
-      return FillInterpolateFunc<uint64_t>;
-    case PhysicalType::UINT128:
-      return FillInterpolateFunc<uhugeint_t>;
-    case PhysicalType::INT8:
-      return FillInterpolateFunc<int8_t>;
-    case PhysicalType::INT16:
-      return FillInterpolateFunc<int16_t>;
-    case PhysicalType::INT32:
-      return FillInterpolateFunc<int32_t>;
-    case PhysicalType::INT64:
-      return FillInterpolateFunc<int64_t>;
-    case PhysicalType::INT128:
-      return FillInterpolateFunc<hugeint_t>;
-    case PhysicalType::FLOAT:
-      return FillInterpolateFunc<float>;
-    case PhysicalType::DOUBLE:
-      return FillInterpolateFunc<double>;
-    default:
-      throw InternalException("Unsupported FILL interpolation type.");
-  }
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillInterpolateFunc<T>; });
 }
 
 typedef bool (*fill_value_t)(idx_t i, WindowCursor& cursor);
@@ -1645,34 +1594,8 @@ static fill_value_t GetFillValueFunction(const LogicalType& type) {
       break;
   }
 
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-      return FillValueFunction<uint8_t>;
-    case PhysicalType::UINT16:
-      return FillValueFunction<uint16_t>;
-    case PhysicalType::UINT32:
-      return FillValueFunction<uint32_t>;
-    case PhysicalType::UINT64:
-      return FillValueFunction<uint64_t>;
-    case PhysicalType::UINT128:
-      return FillValueFunction<uhugeint_t>;
-    case PhysicalType::INT8:
-      return FillValueFunction<int8_t>;
-    case PhysicalType::INT16:
-      return FillValueFunction<int16_t>;
-    case PhysicalType::INT32:
-      return FillValueFunction<int32_t>;
-    case PhysicalType::INT64:
-      return FillValueFunction<int64_t>;
-    case PhysicalType::INT128:
-      return FillValueFunction<hugeint_t>;
-    case PhysicalType::FLOAT:
-      return FillValueFunction<float>;
-    case PhysicalType::DOUBLE:
-      return FillValueFunction<double>;
-    default:
-      throw InternalException("Unsupported FILL value type.");
-  }
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillValueFunction<T>; });
 }
 
 static bool IsFillType(const LogicalType& type) {

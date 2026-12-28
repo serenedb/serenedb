@@ -16,6 +16,7 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
@@ -323,19 +324,9 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
       }
       break;
     case LogicalTypeId::ENUM:
-      switch (type.InternalType()) {
-        case PhysicalType::UINT8:
-          InitializeAppenderForType<ArrowEnumData<uint8_t>>(append_data);
-          break;
-        case PhysicalType::UINT16:
-          InitializeAppenderForType<ArrowEnumData<uint16_t>>(append_data);
-          break;
-        case PhysicalType::UINT32:
-          InitializeAppenderForType<ArrowEnumData<uint32_t>>(append_data);
-          break;
-        default:
-          throw InternalException("Unsupported internal enum type");
-      }
+      irs::Resolve<EnumTypes>(type.InternalType(), [&]<typename T> {
+        InitializeAppenderForType<ArrowEnumData<T>>(append_data);
+      });
       break;
     case LogicalTypeId::INTERVAL:
       InitializeAppenderForType<

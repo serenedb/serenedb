@@ -11,6 +11,7 @@
 
 #include <absl/strings/ascii.h>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -404,73 +405,24 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
     D_ASSERT(aggr.Function().GetArguments().size() == 1);
     auto key_type = aggr.Function().GetArguments()[0];
 
-    switch (key_type.InternalType()) {
-      case PhysicalType::BOOL:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       bool>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::UINT8:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       uint8_t>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::UINT16:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       uint16_t>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::UINT32:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       uint32_t>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::UINT64:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       uint64_t>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::INT8:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       int8_t>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::INT16:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       int16_t>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::INT32:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       int32_t>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::INT64:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       int64_t>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::FLOAT:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       float>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::DOUBLE:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
-                                                       double>(
-          result, state_vector, count, state);
-        break;
-      case PhysicalType::VARCHAR:
-        FUNCTION_FUNCTOR::template ListExecuteFunction<
-          FinalizeStringValueFunctor, string_t, OwningStringMap<idx_t>>(
-          result, state_vector, count, state);
-        break;
-      default:
+    irs::ResolveOr<IntegerTypes::With<bool, float, double, string_t>>(
+      key_type.InternalType(),
+      [&]<typename T> {
+        if constexpr (std::is_same_v<T, string_t>) {
+          FUNCTION_FUNCTOR::template ListExecuteFunction<
+            FinalizeStringValueFunctor, T, OwningStringMap<idx_t>>(
+            result, state_vector, count, state);
+        } else {
+          FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
+                                                         T>(
+            result, state_vector, count, state);
+        }
+      },
+      [&] {
         FUNCTION_FUNCTOR::template ListExecuteFunction<
           FinalizeGenericValueFunctor, string_t, OwningStringMap<idx_t>>(
           result, state_vector, count, state);
-        break;
-    }
+      });
   }
 }
 

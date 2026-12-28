@@ -12,6 +12,7 @@
 #include <stdlib.h>
 
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -328,53 +329,12 @@ AggregateFunction GetApproximateQuantileAggregateFunction(
                                              ApproxQuantileScalarOperation>(
       type, type);
   }
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-      return AggregateFunction::UnaryAggregate<
-        ApproxQuantileState, int8_t, int8_t, ApproxQuantileScalarOperation>(
-        type, type);
-    case PhysicalType::INT16:
-      return AggregateFunction::UnaryAggregate<
-        ApproxQuantileState, int16_t, int16_t, ApproxQuantileScalarOperation>(
-        type, type);
-    case PhysicalType::INT32:
-      return AggregateFunction::UnaryAggregate<
-        ApproxQuantileState, int32_t, int32_t, ApproxQuantileScalarOperation>(
-        type, type);
-    case PhysicalType::INT64:
-      return AggregateFunction::UnaryAggregate<
-        ApproxQuantileState, int64_t, int64_t, ApproxQuantileScalarOperation>(
-        type, type);
-    case PhysicalType::INT128:
-      return AggregateFunction::UnaryAggregate<ApproxQuantileState, hugeint_t,
-                                               hugeint_t,
+  return irs::Resolve<DecimalTypes::With<int8_t, float, double>>(
+    type.InternalType(), [&]<typename T> {
+      return AggregateFunction::UnaryAggregate<ApproxQuantileState, T, T,
                                                ApproxQuantileScalarOperation>(
         type, type);
-    case PhysicalType::FLOAT:
-      return AggregateFunction::UnaryAggregate<
-        ApproxQuantileState, float, float, ApproxQuantileScalarOperation>(type,
-                                                                          type);
-    case PhysicalType::DOUBLE:
-      return AggregateFunction::UnaryAggregate<
-        ApproxQuantileState, double, double, ApproxQuantileScalarOperation>(
-        type, type);
-    default:
-      throw InternalException("Unimplemented quantile aggregate");
-  }
-}
-
-AggregateFunction GetApproximateQuantileDecimalAggregateFunction(
-  const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-      return GetApproximateQuantileAggregateFunction(type);
-    default:
-      throw InternalException("Unimplemented quantile decimal aggregate");
-  }
+    });
 }
 
 float CheckApproxQuantile(const Value& quantile_val) {
@@ -417,7 +377,7 @@ std::unique_ptr<FunctionData> BindApproxQuantile(
 }
 
 AggregateFunction ApproxQuantileDecimalFunction(const LogicalType& type) {
-  auto function = GetApproximateQuantileDecimalAggregateFunction(type);
+  auto function = GetApproximateQuantileAggregateFunction(type);
   function.SetName("approx_quantile");
   function.SetSerializeCallback(ApproximateQuantileBindData::Serialize);
   function.SetDeserializeCallback(ApproximateQuantileBindData::Deserialize);
@@ -562,23 +522,9 @@ AggregateFunction GetApproxQuantileListAggregateFunction(
     case LogicalTypeId::DOUBLE:
       return GetTypedApproxQuantileListAggregateFunction<double, double>(type);
     case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return GetTypedApproxQuantileListAggregateFunction<int16_t, int16_t>(
-            type);
-        case PhysicalType::INT32:
-          return GetTypedApproxQuantileListAggregateFunction<int32_t, int32_t>(
-            type);
-        case PhysicalType::INT64:
-          return GetTypedApproxQuantileListAggregateFunction<int64_t, int64_t>(
-            type);
-        case PhysicalType::INT128:
-          return GetTypedApproxQuantileListAggregateFunction<hugeint_t,
-                                                             hugeint_t>(type);
-        default:
-          throw NotImplementedException(
-            "Unimplemented approximate quantile list decimal aggregate");
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return GetTypedApproxQuantileListAggregateFunction<T, T>(type);
+      });
     default:
       throw NotImplementedException(
         "Unimplemented approximate quantile list aggregate");

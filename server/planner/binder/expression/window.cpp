@@ -11,6 +11,7 @@
 
 #include "server/parser/expression/window.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -40,27 +41,6 @@ static std::unique_ptr<Expression> CastWindowExpression(
   return BoundCastExpression::AddCastToType(binder, std::move(bound), type);
 }
 
-static bool IsRangeType(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-    case PhysicalType::INTERVAL:
-      return true;
-    default:
-      return false;
-  }
-}
-
 static LogicalType BindRangeExpression(
   ClientContext& context, std::string_view name,
   std::unique_ptr<Expression>& bound, std::unique_ptr<Expression>& bound_order,
@@ -85,7 +65,8 @@ static LogicalType BindRangeExpression(
     function_binder.BindScalarFunction(name, std::move(children), true);
   // +/- can be applied to non-scalar types,
   // so we can't rely on function binding to catch all problems.
-  if (!IsRangeType(function->GetReturnType())) {
+  if (!NumericTypes::With<interval_t>::Contains(
+        function->GetReturnType().InternalType())) {
     throw BinderException(error_context,
                           "Invalid type for Window RANGE expression");
   }

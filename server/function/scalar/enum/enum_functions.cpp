@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/unified_format.hpp"
 #include "server/function/scalar/enum/functions.hpp"
@@ -58,7 +59,7 @@ static void EnumRangeFunction(DataChunk& input, ExpressionState& state,
 
 static void ReadPositions(const Vector& values, uint32_t if_null, idx_t count,
                           uint32_t* positions) {
-  const auto read = [&]<typename T>(T) {
+  const auto read = [&]<typename T> {
     UnifiedVectorFormat format;
     values.ToUnifiedFormat(format);
     const auto* data = UnifiedVectorFormat::GetData<T>(format);
@@ -82,14 +83,7 @@ static void ReadPositions(const Vector& values, uint32_t if_null, idx_t count,
     std::fill_n(positions, count, if_null);
     return;
   }
-  switch (EnumType::GetPhysicalType(values.GetType())) {
-    case PhysicalType::UINT8:
-      return read(uint8_t());
-    case PhysicalType::UINT16:
-      return read(uint16_t());
-    default:
-      return read(uint32_t());
-  }
+  irs::Resolve<EnumTypes>(EnumType::GetPhysicalType(values.GetType()), read);
 }
 
 static void EnumRangeBoundaryFunction(DataChunk& input, ExpressionState& state,
@@ -151,24 +145,9 @@ static std::unique_ptr<FunctionData> BindEnumCodeFunction(
     throw BinderException("This function needs an ENUM as an argument");
   }
 
-  auto phy_type = EnumType::GetPhysicalType(arguments[0]->GetReturnType());
-  switch (phy_type) {
-    case PhysicalType::UINT8:
-      bound_function.SetReturnType(LogicalType(LogicalTypeId::UTINYINT));
-      break;
-    case PhysicalType::UINT16:
-      bound_function.SetReturnType(LogicalType(LogicalTypeId::USMALLINT));
-      break;
-    case PhysicalType::UINT32:
-      bound_function.SetReturnType(LogicalType(LogicalTypeId::UINTEGER));
-      break;
-    case PhysicalType::UINT64:
-      bound_function.SetReturnType(LogicalType(LogicalTypeId::UBIGINT));
-      break;
-    default:
-      throw InternalException("Unsupported Enum Internal Type");
-  }
-
+  bound_function.SetReturnType(irs::Resolve<EnumTypes>(
+    EnumType::GetPhysicalType(arguments[0]->GetReturnType()),
+    []<typename T> { return PrimitiveToLogicalType<T>(); }));
   return nullptr;
 }
 

@@ -11,6 +11,7 @@
 
 #include "server/function/aggregate_state_serialization.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -24,57 +25,16 @@ namespace {
 
 template<typename OP, typename... ARGS>
 void TemplateDispatch(PhysicalType type, ARGS&&... args) {
-  switch (type) {
-    case PhysicalType::BOOL:
-      OP::template Operation<bool>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT8:
-      OP::template Operation<uint8_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT16:
-      OP::template Operation<uint16_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT32:
-      OP::template Operation<uint32_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT64:
-      OP::template Operation<uint64_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT128:
-      OP::template Operation<uhugeint_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT8:
-      OP::template Operation<int8_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT16:
-      OP::template Operation<int16_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT32:
-      OP::template Operation<int32_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT64:
-      OP::template Operation<int64_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT128:
-      OP::template Operation<hugeint_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::FLOAT:
-      OP::template Operation<float>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::DOUBLE:
-      OP::template Operation<double>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::VARCHAR:
-      OP::template Operation<string_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INTERVAL:
-      OP::template Operation<interval_t>(std::forward<ARGS>(args)...);
-      break;
-    default:
+  irs::ResolveOr<PrimitiveTypes>(
+    type,
+    [&]<typename T> IRS_FORCE_INLINE {
+      OP::template Operation<T>(std::forward<ARGS>(args)...);
+    },
+    [&] {
       throw NotImplementedException(
         "Unsupported physical type for default aggregate state export: %s",
         magic_enum::enum_name(type));
-  }
+    });
 }
 
 // Load rows from input_vec into the packed binary state buffer. Skips null

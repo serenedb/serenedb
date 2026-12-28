@@ -56,6 +56,7 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
@@ -1232,19 +1233,13 @@ struct EnumCore {
     if (pos < 0) {
       return false;
     }
-    switch (duckdb::EnumType::GetPhysicalType(type)) {
-      case duckdb::PhysicalType::UINT8:
-        sink.template Enum<uint8_t>(static_cast<uint8_t>(pos));
+    return irs::ResolveOr<duckdb::EnumTypes>(
+      duckdb::EnumType::GetPhysicalType(type),
+      [&]<typename T> IRS_FORCE_INLINE {
+        sink.template Enum<T>(static_cast<T>(pos));
         return true;
-      case duckdb::PhysicalType::UINT16:
-        sink.template Enum<uint16_t>(static_cast<uint16_t>(pos));
-        return true;
-      case duckdb::PhysicalType::UINT32:
-        sink.template Enum<uint32_t>(static_cast<uint32_t>(pos));
-        return true;
-      default:
-        return false;
-    }
+      },
+      [] { return false; });
   }
 };
 

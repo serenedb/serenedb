@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -300,37 +301,38 @@ void KeyColumns::AppendFixed(Column& column, const duckdb::Vector& values,
     std::fill_n(column.null_ranks.data() + _rows, count, uint8_t{nulls_first});
   }
   const bool starts = valid != 0 && column.range.words[0].Empty();
-  duckdb::VisitPhysicalType(column.type, [&]<typename T>() {
-    using Word = OrderedWordOf<T>;
-    const auto add = [&]<size_t Part>() {
-      Word* const words = column.Words<Word>(Part);
-      ordering::WordRange& range = column.range.words[Part];
-      if (starts) {
-        const T* const data = duckdb::UnifiedVectorFormat::GetData<T>(format);
-        const uint64_t word =
-          OrderedWord<Part>(data[sel.get_index(first)]) ^ flip;
-        range = {word, word, 0};
-        column.null_words[Part] = word;
-        std::fill_n(words, _rows, static_cast<Word>(word));
-      }
-      FillWords<Part, T>(format, count, flip, column.null_words[Part],
-                         words + _rows);
-      if (valid == 0) {
-        return;
-      }
-      if constexpr (std::is_integral_v<T>) {
-        if (valid == count) {
-          range.Add(RangeOf<T>(format, count, flip));
+  irs::Resolve<duckdb::FixedWidthTypes>(
+    column.type, [&]<typename T> IRS_FORCE_INLINE {
+      using Word = OrderedWordOf<T>;
+      const auto add = [&]<size_t Part>() {
+        Word* const words = column.Words<Word>(Part);
+        ordering::WordRange& range = column.range.words[Part];
+        if (starts) {
+          const T* const data = duckdb::UnifiedVectorFormat::GetData<T>(format);
+          const uint64_t word =
+            OrderedWord<Part>(data[sel.get_index(first)]) ^ flip;
+          range = {word, word, 0};
+          column.null_words[Part] = word;
+          std::fill_n(words, _rows, static_cast<Word>(word));
+        }
+        FillWords<Part, T>(format, count, flip, column.null_words[Part],
+                           words + _rows);
+        if (valid == 0) {
           return;
         }
+        if constexpr (std::is_integral_v<T>) {
+          if (valid == count) {
+            range.Add(RangeOf<T>(format, count, flip));
+            return;
+          }
+        }
+        range.Add(ordering::WordRange::Of(words + _rows, count));
+      };
+      add.template operator()<0>();
+      if constexpr (kOrderedWords<T> == 2) {
+        add.template operator()<1>();
       }
-      range.Add(ordering::WordRange::Of(words + _rows, count));
-    };
-    add.template operator()<0>();
-    if constexpr (kOrderedWords<T> == 2) {
-      add.template operator()<1>();
-    }
-  });
+    });
 }
 
 void KeyColumns::AppendText(Column& column, const duckdb::Vector& values,
@@ -435,19 +437,20 @@ KeyRange KeyRange::Of(const duckdb::LogicalType& type,
     range.shared.has_text = true;
     return range;
   }
-  duckdb::VisitPhysicalType(type.InternalType(), [&]<typename T>() {
-    if constexpr (std::is_integral_v<T>) {
-      auto least = std::numeric_limits<T>::min();
-      auto most = std::numeric_limits<T>::max();
-      if (statistics && duckdb::NumericStats::HasMinMax(*statistics)) {
-        least = duckdb::NumericStats::GetMin<T>(*statistics);
-        most = duckdb::NumericStats::GetMax<T>(*statistics);
+  irs::Resolve<duckdb::FixedWidthTypes>(
+    type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      if constexpr (std::is_integral_v<T>) {
+        auto least = std::numeric_limits<T>::min();
+        auto most = std::numeric_limits<T>::max();
+        if (statistics && duckdb::NumericStats::HasMinMax(*statistics)) {
+          least = duckdb::NumericStats::GetMin<T>(*statistics);
+          most = duckdb::NumericStats::GetMax<T>(*statistics);
+        }
+        range.words[0] = between(OrderedWord<0>(least), OrderedWord<0>(most));
+      } else if constexpr (std::is_same_v<T, float>) {
+        range.words[0] = between(0, std::numeric_limits<uint32_t>::max());
       }
-      range.words[0] = between(OrderedWord<0>(least), OrderedWord<0>(most));
-    } else if constexpr (std::is_same_v<T, float>) {
-      range.words[0] = between(0, std::numeric_limits<uint32_t>::max());
-    }
-  });
+    });
   return range;
 }
 
@@ -515,9 +518,10 @@ void KeyColumns::StartWords(std::span<const uint32_t> order, bool streams,
 void OrderedWords(const duckdb::Vector& values, size_t count, uint64_t* to) {
   duckdb::UnifiedVectorFormat format;
   values.ToUnifiedFormat(format);
-  duckdb::VisitPhysicalType(values.GetType().InternalType(), [&]<typename T>() {
-    FillWords<0, T>(format, count, 0, 0, to);
-  });
+  irs::Resolve<duckdb::FixedWidthTypes>(
+    values.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      FillWords<0, T>(format, count, 0, 0, to);
+    });
 }
 
 }  // namespace irs

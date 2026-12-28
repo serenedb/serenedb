@@ -23,6 +23,7 @@
 #include <iterator>
 
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/perfect_hash_budget.hpp"
@@ -67,26 +68,10 @@ bool TryAddPerfectHashBits(const BaseStatistics& stats, idx_t& total_bits) {
 
 bool TryAddPerfectHashBits(const LogicalType& type, const BaseStatistics& stats,
                            idx_t& total_bits) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-      return TryAddPerfectHashBits<int8_t>(stats, total_bits);
-    case PhysicalType::INT16:
-      return TryAddPerfectHashBits<int16_t>(stats, total_bits);
-    case PhysicalType::INT32:
-      return TryAddPerfectHashBits<int32_t>(stats, total_bits);
-    case PhysicalType::INT64:
-      return TryAddPerfectHashBits<int64_t>(stats, total_bits);
-    case PhysicalType::UINT8:
-      return TryAddPerfectHashBits<uint8_t>(stats, total_bits);
-    case PhysicalType::UINT16:
-      return TryAddPerfectHashBits<uint16_t>(stats, total_bits);
-    case PhysicalType::UINT32:
-      return TryAddPerfectHashBits<uint32_t>(stats, total_bits);
-    case PhysicalType::UINT64:
-      return TryAddPerfectHashBits<uint64_t>(stats, total_bits);
-    default:
-      return false;
-  }
+  return irs::ResolveOr<IntegerTypes>(
+    type.InternalType(),
+    [&]<typename T> { return TryAddPerfectHashBits<T>(stats, total_bits); },
+    [&] { return false; });
 }
 
 Expression& RewriteInput(Expression& group, const BucketRewrite& rewrite) {

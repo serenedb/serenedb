@@ -24,9 +24,9 @@
 #include <bit>
 #include <new>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
-#include "server/execution/collection/key_type_axis.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
 
 namespace duckdb {
@@ -439,20 +439,14 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
   idx_t domain_size = 0;
 };
 
-using PerfectHashKeyAxis =
-  KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32,
-              PhysicalType::INT64, PhysicalType::INT128, PhysicalType::UINT8,
-              PhysicalType::UINT16, PhysicalType::UINT32, PhysicalType::UINT64,
-              PhysicalType::UINT128>;
-
 }  // namespace
 
 std::unique_ptr<PerfectHashJoinTable> PerfectHashJoinTable::Create(
   PhysicalType key_type, Type type, bool nulls_equal, bool track_matches) {
-  if (!PerfectHashKeyAxis::Contains(key_type)) {
+  if (!IntegralTypes::Contains(key_type)) {
     return nullptr;
   }
-  return irs::Resolve<PerfectHashKeyAxis>(
+  return irs::Resolve<IntegralTypes>(
     key_type, [&]<typename T> -> std::unique_ptr<PerfectHashJoinTable> {
       return std::make_unique<TypedPerfectHashJoinTable<T>>(type, nulls_equal,
                                                             track_matches);

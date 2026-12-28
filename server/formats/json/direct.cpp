@@ -28,6 +28,7 @@
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -1340,24 +1341,11 @@ bool JsonDirectDecoder::CastScalar(const LogicalType& column_type,
       const auto width = DecimalType::GetWidth(column_type);
       const auto scale = DecimalType::GetScale(column_type);
       auto& parameters = options.parameters;
-      switch (column_type.InternalType()) {
-        case PhysicalType::INT16:
-          return JsonScalarDecimal<int16_t>(
-            scalar, parameters, width, scale,
-            reinterpret_cast<int16_t*>(data)[row]);
-        case PhysicalType::INT32:
-          return JsonScalarDecimal<int32_t>(
-            scalar, parameters, width, scale,
-            reinterpret_cast<int32_t*>(data)[row]);
-        case PhysicalType::INT64:
-          return JsonScalarDecimal<int64_t>(
-            scalar, parameters, width, scale,
-            reinterpret_cast<int64_t*>(data)[row]);
-        default:
-          return JsonScalarDecimal<hugeint_t>(
-            scalar, parameters, width, scale,
-            reinterpret_cast<hugeint_t*>(data)[row]);
-      }
+      return irs::Resolve<DecimalTypes>(
+        column_type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+          return JsonScalarDecimal<T>(scalar, parameters, width, scale,
+                                      reinterpret_cast<T*>(data)[row]);
+        });
     }
     default:
       throw InternalException(

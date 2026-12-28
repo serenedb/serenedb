@@ -11,6 +11,7 @@
 
 #include "iresearch/types/statistics/base.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/array.hpp"
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/statistics/struct.hpp"
@@ -134,22 +135,10 @@ StatisticsType BaseStatistics::GetStatsType(const LogicalType& type) {
   if (type.id() == LogicalTypeId::VARIANT) {
     return StatisticsType::VARIANT_STATS;
   }
+  if (FixedWidthTypes::Contains(type.InternalType())) {
+    return StatisticsType::NUMERIC_STATS;
+  }
   switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-    case PhysicalType::INTERVAL:
-      return StatisticsType::NUMERIC_STATS;
     case PhysicalType::VARCHAR:
       return StatisticsType::STRING_STATS;
     case PhysicalType::STRUCT:
@@ -182,28 +171,6 @@ bool BaseStatistics::CanHaveNull() const { return null_count != 0; }
 
 bool BaseStatistics::CanHaveNoNull() const { return value_count != 0; }
 
-static bool IsConstantType(const PhysicalType physical_type) {
-  switch (physical_type) {
-    case PhysicalType::BIT:
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool BaseStatistics::IsConstant() const {
   if (type.id() == LogicalTypeId::VALIDITY) {
     // validity mask
@@ -215,14 +182,9 @@ bool BaseStatistics::IsConstant() const {
     }
     return false;
   }
-  switch (GetStatsType()) {
-    case StatisticsType::NUMERIC_STATS:
-      return IsConstantType(type.InternalType()) &&
-             NumericStats::IsConstant(*this);
-    default:
-      break;
-  }
-  return false;
+  return GetStatsType() == StatisticsType::NUMERIC_STATS &&
+         type.InternalType() != PhysicalType::INTERVAL &&
+         NumericStats::IsConstant(*this);
 }
 
 bool BaseStatistics::CanHaveSum(const LogicalType& type) {

@@ -14,6 +14,7 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -58,38 +59,9 @@ static AggregateFunction GetUnaryAggregate(const LogicalType& type) {
   if (type.id() == LogicalTypeId::TIME_TZ) {
     return GetPlainMinMax<dtime_tz_t, OP>(type);
   }
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      return GetPlainMinMax<int8_t, OP>(type);
-    case PhysicalType::INT8:
-      return GetPlainMinMax<int8_t, OP>(type);
-    case PhysicalType::INT16:
-      return GetPlainMinMax<int16_t, OP>(type);
-    case PhysicalType::INT32:
-      return GetPlainMinMax<int32_t, OP>(type);
-    case PhysicalType::INT64:
-      return GetPlainMinMax<int64_t, OP>(type);
-    case PhysicalType::UINT8:
-      return GetPlainMinMax<uint8_t, OP>(type);
-    case PhysicalType::UINT16:
-      return GetPlainMinMax<uint16_t, OP>(type);
-    case PhysicalType::UINT32:
-      return GetPlainMinMax<uint32_t, OP>(type);
-    case PhysicalType::UINT64:
-      return GetPlainMinMax<uint64_t, OP>(type);
-    case PhysicalType::INT128:
-      return GetPlainMinMax<hugeint_t, OP>(type);
-    case PhysicalType::UINT128:
-      return GetPlainMinMax<uhugeint_t, OP>(type);
-    case PhysicalType::FLOAT:
-      return GetPlainMinMax<float, OP>(type);
-    case PhysicalType::DOUBLE:
-      return GetPlainMinMax<double, OP>(type);
-    case PhysicalType::INTERVAL:
-      return GetPlainMinMax<interval_t, OP>(type);
-    default:
-      throw InternalException("Unimplemented type for min/max aggregate");
-  }
+  return irs::Resolve<FixedWidthTypes::BoolAsByte>(
+    type.InternalType(),
+    [&]<typename T> { return GetPlainMinMax<T, OP>(type); });
 }
 
 struct MinMaxBase {
@@ -527,62 +499,17 @@ void SpecializeMinMaxNFunction(BoundAggregateFunction& function) {
 template<typename COMPARATOR>
 void SpecializeMinMaxNFunction(PhysicalType arg_type,
                                BoundAggregateFunction& function) {
-  switch (arg_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeMinMaxNFunction<MinMaxStringValue, COMPARATOR>(function);
-      break;
-    case PhysicalType::BOOL:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<bool>, COMPARATOR>(function);
-      break;
-    case PhysicalType::INT8:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<int8_t>, COMPARATOR>(function);
-      break;
-    case PhysicalType::INT16:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<int16_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<int32_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<int64_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT128:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<hugeint_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT8:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uint8_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT16:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uint16_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT32:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uint32_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT64:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uint64_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT128:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uhugeint_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<float>, COMPARATOR>(function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<double>, COMPARATOR>(function);
-      break;
-    default:
+  irs::ResolveOr<NumericTypes::With<bool, string_t>>(
+    arg_type,
+    [&]<typename T> {
+      SpecializeMinMaxNFunction<
+        std::conditional_t<std::is_same_v<T, string_t>, MinMaxStringValue,
+                           MinMaxFixedValue<T>>,
+        COMPARATOR>(function);
+    },
+    [&] {
       SpecializeMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(function);
-      break;
-  }
+    });
 }
 
 template<typename COMPARATOR>

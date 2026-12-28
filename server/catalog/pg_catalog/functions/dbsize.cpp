@@ -35,6 +35,7 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -453,20 +454,9 @@ std::unique_ptr<duckdb::FunctionData> BindPrettyDecimal(
   input.GetArguments()[0]->GetReturnType().GetDecimalProperties(width, scale);
   const auto type = duckdb::LogicalType::DECIMAL(width, scale);
   function.GetArguments()[0] = type;
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::INT16:
-      function.SetFunctionCallback(PrettyDecimalFunction<int16_t>);
-      break;
-    case duckdb::PhysicalType::INT32:
-      function.SetFunctionCallback(PrettyDecimalFunction<int32_t>);
-      break;
-    case duckdb::PhysicalType::INT64:
-      function.SetFunctionCallback(PrettyDecimalFunction<int64_t>);
-      break;
-    default:
-      function.SetFunctionCallback(PrettyDecimalFunction<duckdb::hugeint_t>);
-      break;
-  }
+  irs::Resolve<duckdb::DecimalTypes>(type.InternalType(), [&]<typename T> {
+    function.SetFunctionCallback(PrettyDecimalFunction<T>);
+  });
   return nullptr;
 }
 

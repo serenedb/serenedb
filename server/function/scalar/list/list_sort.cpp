@@ -20,6 +20,7 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
@@ -337,7 +338,7 @@ void AppendElements(ClientContext& context, Vector& result, const Vector& child,
   if (can_have_null) {
     validity.EnsureWritable();
   }
-  VisitPhysicalType<true>(type, [&]<typename T>() {
+  irs::Resolve<PrimitiveTypes>(type, [&]<typename T> IRS_FORCE_INLINE {
     const auto* const from = UnifiedVectorFormat::GetData<T>(format);
     auto* const to = FlatVector::GetDataMutable<T>(target);
     const auto copy = [&](const idx_t begin, const idx_t end) {

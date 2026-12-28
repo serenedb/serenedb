@@ -15,6 +15,7 @@
 
 #include "iresearch/types/operator/abs.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -63,24 +64,11 @@ inline Value QuantileAbs(const Value& v) {
       const auto integral = IntegralValue::Get(v);
       const auto width = DecimalType::GetWidth(type);
       const auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(
-            QuantileAbs<int16_t>(Cast::Operation<hugeint_t, int16_t>(integral)),
-            width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(
-            QuantileAbs<int32_t>(Cast::Operation<hugeint_t, int32_t>(integral)),
-            width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(
-            QuantileAbs<int64_t>(Cast::Operation<hugeint_t, int64_t>(integral)),
-            width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(QuantileAbs<hugeint_t>(integral), width, scale);
-        default:
-          throw InternalException("Unknown DECIMAL type");
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return Value::DECIMAL(
+          QuantileAbs<T>(Cast::Operation<hugeint_t, T>(integral)), width,
+          scale);
+      });
     }
     default:
       return Value::DOUBLE(QuantileAbs<double>(v.GetValue<double>()));
@@ -466,28 +454,11 @@ struct QuantileListFallback : QuantileOperation {
 //===--------------------------------------------------------------------===//
 template<typename OP>
 AggregateFunction GetDiscreteQuantileTemplated(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-      return OP::template GetFunction<int8_t>(type);
-    case PhysicalType::INT16:
-      return OP::template GetFunction<int16_t>(type);
-    case PhysicalType::INT32:
-      return OP::template GetFunction<int32_t>(type);
-    case PhysicalType::INT64:
-      return OP::template GetFunction<int64_t>(type);
-    case PhysicalType::INT128:
-      return OP::template GetFunction<hugeint_t>(type);
-    case PhysicalType::FLOAT:
-      return OP::template GetFunction<float>(type);
-    case PhysicalType::DOUBLE:
-      return OP::template GetFunction<double>(type);
-    case PhysicalType::INTERVAL:
-      return OP::template GetFunction<interval_t>(type);
-    case PhysicalType::VARCHAR:
-      return OP::template GetFunction<string_t>(type);
-    default:
-      return OP::GetFallback(type);
-  }
+  return irs::ResolveOr<
+    DecimalTypes::With<int8_t, float, double, interval_t, string_t>>(
+    type.InternalType(),
+    [&]<typename T> { return OP::template GetFunction<T>(type); },
+    [&] { return OP::GetFallback(type); });
 }
 
 struct ScalarDiscreteQuantile {
@@ -639,19 +610,13 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
       return OP::template GetFunction<double, double>(LogicalType::DOUBLE,
                                                       LogicalType::DOUBLE);
     case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return OP::template GetFunction<int16_t, int16_t>(type, type);
-        case PhysicalType::INT32:
-          return OP::template GetFunction<int32_t, int32_t>(type, type);
-        case PhysicalType::INT64:
-          return OP::template GetFunction<int64_t, int64_t>(type, type);
-        case PhysicalType::INT128:
-          return OP::template GetFunction<hugeint_t, hugeint_t>(type, type);
-        default:
+      return irs::ResolveOr<DecimalTypes>(
+        type.InternalType(),
+        [&]<typename T> { return OP::template GetFunction<T, T>(type, type); },
+        [&] {
           throw NotImplementedException(
             "Unimplemented continuous quantile DECIMAL aggregate");
-      }
+        });
     case LogicalTypeId::DATE:
       return OP::template GetFunction<date_t, timestamp_t>(
         type, LogicalType::TIMESTAMP);

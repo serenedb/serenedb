@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -86,13 +87,14 @@ class RowWords {
       WithWords<0, StoredTextWord>(source, use);
       return;
     }
-    duckdb::VisitPhysicalType(source.type, [&]<typename T>() {
-      if (source.part == 0) {
-        WithWords<0, T>(source, use);
-      } else if constexpr (kOrderedWords<T> == 2) {
-        WithWords<1, T>(source, use);
-      }
-    });
+    irs::Resolve<duckdb::FixedWidthTypes>(
+      source.type, [&]<typename T> IRS_FORCE_INLINE {
+        if (source.part == 0) {
+          WithWords<0, T>(source, use);
+        } else if constexpr (kOrderedWords<T> == 2) {
+          WithWords<1, T>(source, use);
+        }
+      });
   }
 
   const void* Text(const Source& source, uint64_t row) const {

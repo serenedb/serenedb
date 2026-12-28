@@ -11,6 +11,7 @@
 
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
@@ -157,26 +158,10 @@ static std::unique_ptr<FunctionData> BindDecimalAverage(
   auto return_type = LogicalType::DECIMAL(width, scale);
 
   auto name = function.GetName();
-  switch (input_type.InternalType()) {
-    case PhysicalType::INT16:
-      function.ReplaceImplementation(MakeDecimalAvgFunction<int16_t>(
-        LogicalType::DECIMAL(Decimal::MAX_WIDTH_INT16, scale), return_type));
-      break;
-    case PhysicalType::INT32:
-      function.ReplaceImplementation(MakeDecimalAvgFunction<int32_t>(
-        LogicalType::DECIMAL(Decimal::MAX_WIDTH_INT32, scale), return_type));
-      break;
-    case PhysicalType::INT64:
-      function.ReplaceImplementation(MakeDecimalAvgFunction<int64_t>(
-        LogicalType::DECIMAL(Decimal::MAX_WIDTH_INT64, scale), return_type));
-      break;
-    case PhysicalType::INT128:
-      function.ReplaceImplementation(MakeDecimalAvgFunction<hugeint_t>(
-        LogicalType::DECIMAL(Decimal::MAX_WIDTH_DECIMAL, scale), return_type));
-      break;
-    default:
-      throw InternalException("decimal_average: unexpected physical type");
-  }
+  irs::Resolve<DecimalTypes>(input_type.InternalType(), [&]<typename T> {
+    function.ReplaceImplementation(MakeDecimalAvgFunction<T>(
+      LogicalType::DECIMAL(DecimalWidth<T>::max, scale), return_type));
+  });
   function.SetName(std::move(name));
   function.GetArguments()[0] = input_type;
   return nullptr;

@@ -12,6 +12,7 @@
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/types/null_value.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/vector/array.hpp"
@@ -1262,89 +1263,44 @@ tuple_data_scatter_function_t TupleDataGetScatterFunction(
 TupleDataScatterFunction TupleDataCollection::GetScatterFunction(
   const LogicalType& type, bool within_collection) {
   TupleDataScatterFunction result;
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      result.function = TupleDataGetScatterFunction<bool>(within_collection);
-      break;
-    case PhysicalType::INT8:
-      result.function = TupleDataGetScatterFunction<int8_t>(within_collection);
-      break;
-    case PhysicalType::INT16:
-      result.function = TupleDataGetScatterFunction<int16_t>(within_collection);
-      break;
-    case PhysicalType::INT32:
-      result.function = TupleDataGetScatterFunction<int32_t>(within_collection);
-      break;
-    case PhysicalType::INT64:
-      result.function = TupleDataGetScatterFunction<int64_t>(within_collection);
-      break;
-    case PhysicalType::INT128:
-      result.function =
-        TupleDataGetScatterFunction<hugeint_t>(within_collection);
-      break;
-    case PhysicalType::UINT8:
-      result.function = TupleDataGetScatterFunction<uint8_t>(within_collection);
-      break;
-    case PhysicalType::UINT16:
-      result.function =
-        TupleDataGetScatterFunction<uint16_t>(within_collection);
-      break;
-    case PhysicalType::UINT32:
-      result.function =
-        TupleDataGetScatterFunction<uint32_t>(within_collection);
-      break;
-    case PhysicalType::UINT64:
-      result.function =
-        TupleDataGetScatterFunction<uint64_t>(within_collection);
-      break;
-    case PhysicalType::UINT128:
-      result.function =
-        TupleDataGetScatterFunction<uhugeint_t>(within_collection);
-      break;
-    case PhysicalType::FLOAT:
-      result.function = TupleDataGetScatterFunction<float>(within_collection);
-      break;
-    case PhysicalType::DOUBLE:
-      result.function = TupleDataGetScatterFunction<double>(within_collection);
-      break;
-    case PhysicalType::INTERVAL:
-      result.function =
-        TupleDataGetScatterFunction<interval_t>(within_collection);
-      break;
-    case PhysicalType::VARCHAR:
-      result.function =
-        TupleDataGetScatterFunction<string_t>(within_collection);
-      break;
-    case PhysicalType::STRUCT: {
-      result.function = within_collection
-                          ? TupleDataStructWithinCollectionScatter
-                          : TupleDataStructScatter;
-      for (const auto& child_type : StructType::GetChildTypes(type)) {
-        result.child_functions.push_back(
-          GetScatterFunction(child_type.second, within_collection));
+  irs::ResolveOr<PrimitiveTypes>(
+    type.InternalType(),
+    [&]<typename T> {
+      result.function = TupleDataGetScatterFunction<T>(within_collection);
+    },
+    [&] {
+      switch (type.InternalType()) {
+        case PhysicalType::STRUCT: {
+          result.function = within_collection
+                              ? TupleDataStructWithinCollectionScatter
+                              : TupleDataStructScatter;
+          for (const auto& child_type : StructType::GetChildTypes(type)) {
+            result.child_functions.push_back(
+              GetScatterFunction(child_type.second, within_collection));
+          }
+          break;
+        }
+        case PhysicalType::LIST:
+          result.function =
+            within_collection
+              ? TupleDataCollectionWithinCollectionScatter<ListVector>
+              : TupleDataListScatter;
+          result.child_functions.emplace_back(
+            GetScatterFunction(ListType::GetChildType(type), true));
+          break;
+        case PhysicalType::ARRAY:
+          result.function =
+            within_collection
+              ? TupleDataCollectionWithinCollectionScatter<ArrayVector>
+              : TupleDataArrayScatter;
+          result.child_functions.emplace_back(
+            GetScatterFunction(ArrayType::GetChildType(type), true));
+          break;
+        default:
+          throw InternalException(
+            "Unsupported type for TupleDataCollection::GetScatterFunction");
       }
-      break;
-    }
-    case PhysicalType::LIST:
-      result.function =
-        within_collection
-          ? TupleDataCollectionWithinCollectionScatter<ListVector>
-          : TupleDataListScatter;
-      result.child_functions.emplace_back(
-        GetScatterFunction(ListType::GetChildType(type), true));
-      break;
-    case PhysicalType::ARRAY:
-      result.function =
-        within_collection
-          ? TupleDataCollectionWithinCollectionScatter<ArrayVector>
-          : TupleDataArrayScatter;
-      result.child_functions.emplace_back(
-        GetScatterFunction(ArrayType::GetChildType(type), true));
-      break;
-    default:
-      throw InternalException(
-        "Unsupported type for TupleDataCollection::GetScatterFunction");
-  }
+    });
   return result;
 }
 
@@ -1904,77 +1860,41 @@ static TupleDataGatherFunction TupleDataGetGatherFunctionInternal(
   const LogicalType& type, bool within_collection) {
   tuple_data_gather_function_t function = nullptr;
   std::vector<TupleDataGatherFunction> child_functions;
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      function = TupleDataGetGatherFunction<bool>(within_collection);
-      break;
-    case PhysicalType::INT8:
-      function = TupleDataGetGatherFunction<int8_t>(within_collection);
-      break;
-    case PhysicalType::INT16:
-      function = TupleDataGetGatherFunction<int16_t>(within_collection);
-      break;
-    case PhysicalType::INT32:
-      function = TupleDataGetGatherFunction<int32_t>(within_collection);
-      break;
-    case PhysicalType::INT64:
-      function = TupleDataGetGatherFunction<int64_t>(within_collection);
-      break;
-    case PhysicalType::INT128:
-      function = TupleDataGetGatherFunction<hugeint_t>(within_collection);
-      break;
-    case PhysicalType::UINT8:
-      function = TupleDataGetGatherFunction<uint8_t>(within_collection);
-      break;
-    case PhysicalType::UINT16:
-      function = TupleDataGetGatherFunction<uint16_t>(within_collection);
-      break;
-    case PhysicalType::UINT32:
-      function = TupleDataGetGatherFunction<uint32_t>(within_collection);
-      break;
-    case PhysicalType::UINT64:
-      function = TupleDataGetGatherFunction<uint64_t>(within_collection);
-      break;
-    case PhysicalType::UINT128:
-      function = TupleDataGetGatherFunction<uhugeint_t>(within_collection);
-      break;
-    case PhysicalType::FLOAT:
-      function = TupleDataGetGatherFunction<float>(within_collection);
-      break;
-    case PhysicalType::DOUBLE:
-      function = TupleDataGetGatherFunction<double>(within_collection);
-      break;
-    case PhysicalType::INTERVAL:
-      function = TupleDataGetGatherFunction<interval_t>(within_collection);
-      break;
-    case PhysicalType::VARCHAR:
-      function = TupleDataGetGatherFunction<string_t>(within_collection);
-      break;
-    case PhysicalType::STRUCT: {
-      function = within_collection ? TupleDataStructWithinCollectionGather
-                                   : TupleDataStructGather;
-      for (const auto& child_type : StructType::GetChildTypes(type)) {
-        child_functions.push_back(TupleDataGetGatherFunctionInternal(
-          child_type.second, within_collection));
+  irs::ResolveOr<PrimitiveTypes>(
+    type.InternalType(),
+    [&]<typename T> {
+      function = TupleDataGetGatherFunction<T>(within_collection);
+    },
+    [&] {
+      switch (type.InternalType()) {
+        case PhysicalType::STRUCT: {
+          function = within_collection ? TupleDataStructWithinCollectionGather
+                                       : TupleDataStructGather;
+          for (const auto& child_type : StructType::GetChildTypes(type)) {
+            child_functions.push_back(TupleDataGetGatherFunctionInternal(
+              child_type.second, within_collection));
+          }
+          break;
+        }
+        case PhysicalType::LIST:
+          function = within_collection
+                       ? TupleDataCollectionWithinCollectionGather
+                       : TupleDataListGather;
+          child_functions.push_back(TupleDataGetGatherFunctionInternal(
+            ListType::GetChildType(type), true));
+          break;
+        case PhysicalType::ARRAY:
+          function = within_collection
+                       ? TupleDataCollectionWithinCollectionGather
+                       : TupleDataListGather;
+          child_functions.push_back(TupleDataGetGatherFunctionInternal(
+            ArrayType::GetChildType(type), true));
+          break;
+        default:
+          throw InternalException(
+            "Unsupported type for TupleDataCollection::GetGatherFunction");
       }
-      break;
-    }
-    case PhysicalType::LIST:
-      function = within_collection ? TupleDataCollectionWithinCollectionGather
-                                   : TupleDataListGather;
-      child_functions.push_back(
-        TupleDataGetGatherFunctionInternal(ListType::GetChildType(type), true));
-      break;
-    case PhysicalType::ARRAY:
-      function = within_collection ? TupleDataCollectionWithinCollectionGather
-                                   : TupleDataListGather;
-      child_functions.push_back(TupleDataGetGatherFunctionInternal(
-        ArrayType::GetChildType(type), true));
-      break;
-    default:
-      throw InternalException(
-        "Unsupported type for TupleDataCollection::GetGatherFunction");
-  }
+    });
   return TupleDataGatherFunction(function, std::move(child_functions));
 }
 

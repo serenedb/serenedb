@@ -18,6 +18,7 @@
 #include "iresearch/formats/column/filter/compare_values.hpp"
 #include "iresearch/formats/column/filter/filters.hpp"
 #include "iresearch/formats/column/filter/masks.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 
@@ -237,8 +238,8 @@ class InFilterExecutor final : public FilterExecutor {
 
 std::unique_ptr<FilterExecutor> MakeInFilter(PhysicalType type,
                                              std::vector<Value> literals) {
-  return VisitPhysicalType<true>(
-    type, [&]<typename T>() -> std::unique_ptr<FilterExecutor> {
+  return irs::Resolve<PrimitiveTypes>(
+    type, [&]<typename T> -> std::unique_ptr<FilterExecutor> {
       return std::make_unique<InFilterExecutor<T>>(std::move(literals));
     });
 }

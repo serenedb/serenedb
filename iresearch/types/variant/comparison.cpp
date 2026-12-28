@@ -23,6 +23,7 @@
 #include "fast_float/fast_float.h"
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/number_float.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/variant/iterator.hpp"
@@ -243,20 +244,10 @@ void VisitNumber(VariantLogicalType type_id, const VariantNode& node,
     case VariantLogicalType::DECIMAL: {
       const auto decimal = node.GetDecimal();
       const auto exponent = -static_cast<int>(decimal.scale);
-      switch (decimal.GetPhysicalType()) {
-        case PhysicalType::INT16:
-          return VisitInteger(Load<int16_t>(decimal.value_ptr), exponent,
-                              visit);
-        case PhysicalType::INT32:
-          return VisitInteger(Load<int32_t>(decimal.value_ptr), exponent,
-                              visit);
-        case PhysicalType::INT64:
-          return VisitInteger(Load<int64_t>(decimal.value_ptr), exponent,
-                              visit);
-        default:
-          return VisitInteger(Load<hugeint_t>(decimal.value_ptr), exponent,
-                              visit);
-      }
+      return irs::Resolve<DecimalTypes>(
+        decimal.GetPhysicalType(), [&]<typename T> IRS_FORCE_INLINE {
+          return VisitInteger(Load<T>(decimal.value_ptr), exponent, visit);
+        });
     }
     case VariantLogicalType::BIGNUM:
       return VisitBignum(bignum_t(node.GetString()), visit);

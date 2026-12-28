@@ -18,6 +18,7 @@
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -110,18 +111,8 @@ static BoundCastInfo VectorStringCastNumericSwitch(BindCastInput& input,
   // now switch on the result type
   switch (target.id()) {
     case LogicalTypeId::ENUM: {
-      switch (target.InternalType()) {
-        case PhysicalType::UINT8:
-          return StringEnumCast<uint8_t>;
-        case PhysicalType::UINT16:
-          return StringEnumCast<uint16_t>;
-        case PhysicalType::UINT32:
-          return StringEnumCast<uint32_t>;
-        default:
-          throw InternalException(
-            "ENUM can only have unsigned integers (except UINT64) as physical "
-            "types");
-      }
+      return irs::Resolve<EnumTypes>(
+        target.InternalType(), [&]<typename T> { return StringEnumCast<T>; });
     }
     case LogicalTypeId::BOOLEAN:
       return BoundCastInfo(

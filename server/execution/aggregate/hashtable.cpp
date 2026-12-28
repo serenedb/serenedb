@@ -24,6 +24,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -31,7 +32,6 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
-#include "server/execution/collection/key_type_axis.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
@@ -1028,7 +1028,7 @@ static void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
   }
 }
 
-using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
+using RunKeyAxis = IntegralTypes::With<bool, string_t>;
 static constexpr idx_t ROWS_PER_REPEAT = 8;
 static constexpr idx_t MAX_RUN_SKIP = 64;
 

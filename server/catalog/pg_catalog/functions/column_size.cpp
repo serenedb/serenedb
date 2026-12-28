@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "iresearch/types/bit.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -212,16 +213,10 @@ int64_t DecimalDatumSize(const duckdb::LogicalType& type,
                          duckdb::idx_t index) {
   const auto width = duckdb::DecimalType::GetWidth(type);
   const auto scale = duckdb::DecimalType::GetScale(type);
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::INT16:
-      return DecimalDatumSize<int16_t>(format, index, width, scale);
-    case duckdb::PhysicalType::INT32:
-      return DecimalDatumSize<int32_t>(format, index, width, scale);
-    case duckdb::PhysicalType::INT64:
-      return DecimalDatumSize<int64_t>(format, index, width, scale);
-    default:
-      return DecimalDatumSize<duckdb::hugeint_t>(format, index, width, scale);
-  }
+  return irs::Resolve<duckdb::DecimalTypes>(
+    type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      return DecimalDatumSize<T>(format, index, width, scale);
+    });
 }
 
 int64_t RowDatumSize(duckdb::Vector& input,

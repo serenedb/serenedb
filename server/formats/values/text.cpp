@@ -29,6 +29,7 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/decimal.hpp"
 #include "iresearch/types/text/to_string.hpp"
@@ -657,16 +658,13 @@ struct ValueBinder {
               return Bind<JsonDecimalText<int64_t>>();
           }
         }
-        switch (type.InternalType()) {
-          case PhysicalType::INT16:
-            return Bind<DecimalText<int16_t>>();
-          case PhysicalType::INT32:
-            return Bind<DecimalText<int32_t>>();
-          case PhysicalType::INT64:
-            return Bind<DecimalText<int64_t>>();
-          default:
+        return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+          if constexpr (std::is_same_v<T, hugeint_t>) {
             return Bind<HugeDecimalText>();
-        }
+          } else {
+            return Bind<DecimalText<T>>();
+          }
+        });
       case LogicalTypeId::FLOAT:
         return BindFloat<FORM, float>();
       case LogicalTypeId::DOUBLE:

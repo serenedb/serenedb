@@ -11,6 +11,7 @@
 
 #include "server/planner/expression/function.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -48,13 +49,14 @@ bool TryEvaluateAtConstants(ClientContext& context,
 // this optimization for those values. Floating-point bounds only lose
 // information for the sign of zero.
 bool CanInferConstantFromNumericBounds(const BaseStatistics& stats) {
-  return VisitPhysicalType(stats.GetType().InternalType(), [&]<typename T>() {
-    if constexpr (std::is_floating_point_v<T>) {
-      return NumericStats::GetMinUnsafe<T>(stats) != 0;
-    } else {
-      return !std::is_same_v<T, interval_t>;
-    }
-  });
+  return irs::Resolve<FixedWidthTypes>(
+    stats.GetType().InternalType(), [&]<typename T> {
+      if constexpr (std::is_floating_point_v<T>) {
+        return NumericStats::GetMinUnsafe<T>(stats) != 0;
+      } else {
+        return !std::is_same_v<T, interval_t>;
+      }
+    });
 }
 
 column_binding_set_t ReadColumns(const Expression& expr) {

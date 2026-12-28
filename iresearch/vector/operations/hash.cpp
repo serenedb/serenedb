@@ -14,6 +14,7 @@
 #include "iresearch/types/hash.hpp"
 
 #include "iresearch/types/null_value.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/vector/array.hpp"
@@ -352,62 +353,28 @@ template<bool HAS_RSEL>
 void HashTypeSwitch(const Vector& input, Vector& result,
                     const SelectionVector* rsel, idx_t count) {
   D_ASSERT(result.GetType().id() == LogicalType::HASH);
-  switch (input.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      TemplatedLoopHash<HAS_RSEL, int8_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::INT16:
-      TemplatedLoopHash<HAS_RSEL, int16_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::INT32:
-      TemplatedLoopHash<HAS_RSEL, int32_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::INT64:
-      TemplatedLoopHash<HAS_RSEL, int64_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedLoopHash<HAS_RSEL, uint8_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedLoopHash<HAS_RSEL, uint16_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedLoopHash<HAS_RSEL, uint32_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedLoopHash<HAS_RSEL, uint64_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::INT128:
-      TemplatedLoopHash<HAS_RSEL, hugeint_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT128:
-      TemplatedLoopHash<HAS_RSEL, uhugeint_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedLoopHash<HAS_RSEL, float>(input, result, rsel, count);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedLoopHash<HAS_RSEL, double>(input, result, rsel, count);
-      break;
-    case PhysicalType::INTERVAL:
-      TemplatedLoopHash<HAS_RSEL, interval_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::VARCHAR:
-      TemplatedLoopHash<HAS_RSEL, string_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::STRUCT:
-      StructLoopHash<HAS_RSEL, true>(input, result, rsel, count);
-      break;
-    case PhysicalType::LIST:
-      NestedLoopHash<ListHashOp, HAS_RSEL, true>(input, result, rsel, count);
-      break;
-    case PhysicalType::ARRAY:
-      NestedLoopHash<ArrayHashOp, HAS_RSEL, true>(input, result, rsel, count);
-      break;
-    default:
-      throw InvalidTypeException(input.GetType(), "Invalid type for hash");
-  }
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    input.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedLoopHash<HAS_RSEL, T>(input, result, rsel, count);
+    },
+    [&] {
+      switch (input.GetType().InternalType()) {
+        case PhysicalType::STRUCT:
+          StructLoopHash<HAS_RSEL, true>(input, result, rsel, count);
+          break;
+        case PhysicalType::LIST:
+          NestedLoopHash<ListHashOp, HAS_RSEL, true>(input, result, rsel,
+                                                     count);
+          break;
+        case PhysicalType::ARRAY:
+          NestedLoopHash<ArrayHashOp, HAS_RSEL, true>(input, result, rsel,
+                                                      count);
+          break;
+        default:
+          throw InvalidTypeException(input.GetType(), "Invalid type for hash");
+      }
+    });
 }
 
 template<bool HAS_RSEL, typename T, bool INPUT_IS_ALREADY_HASH>
@@ -514,64 +481,28 @@ template<bool HAS_RSEL>
 void CombineHashTypeSwitch(Vector& hashes, const Vector& input,
                            const SelectionVector* rsel, idx_t count) {
   D_ASSERT(hashes.GetType().id() == LogicalType::HASH);
-  switch (input.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      TemplatedLoopCombineHash<HAS_RSEL, int8_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INT16:
-      TemplatedLoopCombineHash<HAS_RSEL, int16_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INT32:
-      TemplatedLoopCombineHash<HAS_RSEL, int32_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INT64:
-      TemplatedLoopCombineHash<HAS_RSEL, int64_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedLoopCombineHash<HAS_RSEL, uint8_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedLoopCombineHash<HAS_RSEL, uint16_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedLoopCombineHash<HAS_RSEL, uint32_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedLoopCombineHash<HAS_RSEL, uint64_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INT128:
-      TemplatedLoopCombineHash<HAS_RSEL, hugeint_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT128:
-      TemplatedLoopCombineHash<HAS_RSEL, uhugeint_t>(input, hashes, rsel,
-                                                     count);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedLoopCombineHash<HAS_RSEL, float>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedLoopCombineHash<HAS_RSEL, double>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INTERVAL:
-      TemplatedLoopCombineHash<HAS_RSEL, interval_t>(input, hashes, rsel,
-                                                     count);
-      break;
-    case PhysicalType::VARCHAR:
-      TemplatedLoopCombineHash<HAS_RSEL, string_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::STRUCT:
-      StructLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::LIST:
-      NestedLoopHash<ListHashOp, HAS_RSEL, false>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::ARRAY:
-      NestedLoopHash<ArrayHashOp, HAS_RSEL, false>(input, hashes, rsel, count);
-      break;
-    default:
-      throw InvalidTypeException(input.GetType(), "Invalid type for hash");
-  }
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    input.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedLoopCombineHash<HAS_RSEL, T>(input, hashes, rsel, count);
+    },
+    [&] {
+      switch (input.GetType().InternalType()) {
+        case PhysicalType::STRUCT:
+          StructLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
+          break;
+        case PhysicalType::LIST:
+          NestedLoopHash<ListHashOp, HAS_RSEL, false>(input, hashes, rsel,
+                                                      count);
+          break;
+        case PhysicalType::ARRAY:
+          NestedLoopHash<ArrayHashOp, HAS_RSEL, false>(input, hashes, rsel,
+                                                       count);
+          break;
+        default:
+          throw InvalidTypeException(input.GetType(), "Invalid type for hash");
+      }
+    });
 }
 
 }  // namespace

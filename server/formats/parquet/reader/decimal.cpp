@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "parquet_types.h"
@@ -27,25 +28,11 @@ struct hugeint_t;
 template<bool FIXED>
 static std::unique_ptr<ColumnReader> CreateDecimalReaderInternal(
   const ParquetReader& reader, const ParquetColumnSchema& schema) {
-  switch (schema.type.InternalType()) {
-    case PhysicalType::INT16:
-      return std::make_unique<DecimalColumnReader<int16_t, FIXED>>(reader,
-                                                                   schema);
-    case PhysicalType::INT32:
-      return std::make_unique<DecimalColumnReader<int32_t, FIXED>>(reader,
-                                                                   schema);
-    case PhysicalType::INT64:
-      return std::make_unique<DecimalColumnReader<int64_t, FIXED>>(reader,
-                                                                   schema);
-    case PhysicalType::INT128:
-      return std::make_unique<DecimalColumnReader<hugeint_t, FIXED>>(reader,
-                                                                     schema);
-    case PhysicalType::DOUBLE:
-      return std::make_unique<DecimalColumnReader<double, FIXED>>(reader,
-                                                                  schema);
-    default:
-      throw InternalException("Unrecognized type for Decimal");
-  }
+  return irs::Resolve<DecimalTypes::With<double>>(
+    schema.type.InternalType(),
+    [&]<typename T> -> std::unique_ptr<ColumnReader> {
+      return std::make_unique<DecimalColumnReader<T, FIXED>>(reader, schema);
+    });
 }
 
 template<>

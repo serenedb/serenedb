@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -158,60 +159,25 @@ static void StructSearchOp(const Vector& input_vector,
                            const Vector& target, const idx_t count,
                            Vector& result) {
   const auto& target_type = target.GetType().InternalType();
-  switch (target_type) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return TemplatedStructSearch<int8_t, RETURN_TYPE, FIND_NULLS>(
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    target_type,
+    [&]<typename T> IRS_FORCE_INLINE {
+      return TemplatedStructSearch<T, RETURN_TYPE, FIND_NULLS>(
         input_vector, members, target, count, result);
-    case PhysicalType::INT16:
-      return TemplatedStructSearch<int16_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT32:
-      return TemplatedStructSearch<int32_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT64:
-      return TemplatedStructSearch<int64_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT128:
-      return TemplatedStructSearch<hugeint_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT8:
-      return TemplatedStructSearch<uint8_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT16:
-      return TemplatedStructSearch<uint16_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT32:
-      return TemplatedStructSearch<uint32_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT64:
-      return TemplatedStructSearch<uint64_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT128:
-      return TemplatedStructSearch<uhugeint_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::FLOAT:
-      return TemplatedStructSearch<float, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::DOUBLE:
-      return TemplatedStructSearch<double, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::VARCHAR:
-      return TemplatedStructSearch<string_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INTERVAL:
-      return TemplatedStructSearch<interval_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::STRUCT:
-    case PhysicalType::LIST:
-    case PhysicalType::ARRAY:
-      return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members,
-                                                     target, count, result);
-    default:
-      throw NotImplementedException(
-        "This function has not been implemented for logical type %s",
-        magic_enum::enum_name(target_type));
-  }
+    },
+    [&] {
+      switch (target_type) {
+        case PhysicalType::STRUCT:
+        case PhysicalType::LIST:
+        case PhysicalType::ARRAY:
+          return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members,
+                                                         target, count, result);
+        default:
+          throw NotImplementedException(
+            "This function has not been implemented for logical type %s",
+            magic_enum::enum_name(target_type));
+      }
+    });
 }
 
 template<typename RETURN_TYPE, bool FIND_NULLS = false>

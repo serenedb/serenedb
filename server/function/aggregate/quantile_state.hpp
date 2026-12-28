@@ -27,6 +27,7 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/ranked_multiset.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -685,24 +686,11 @@ inline Value QuantileNeg(const Value& v) {
       const auto integral = IntegralValue::Get(v);
       const auto width = DecimalType::GetWidth(type);
       const auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(
-            QuantileNeg<int16_t>(Cast::Operation<hugeint_t, int16_t>(integral)),
-            width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(
-            QuantileNeg<int32_t>(Cast::Operation<hugeint_t, int32_t>(integral)),
-            width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(
-            QuantileNeg<int64_t>(Cast::Operation<hugeint_t, int64_t>(integral)),
-            width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(QuantileNeg<hugeint_t>(integral), width, scale);
-        default:
-          throw InternalException("Unknown DECIMAL type");
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return Value::DECIMAL(
+          QuantileNeg<T>(Cast::Operation<hugeint_t, T>(integral)), width,
+          scale);
+      });
     }
     default:
       return Value::DOUBLE(QuantileNeg<double>(v.GetValue<double>()));

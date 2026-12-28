@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -544,10 +545,11 @@ std::unique_ptr<BaseStatistics> PropagateLeastGreatestStats(
       return nullptr;
     }
   }
-  return VisitPhysicalType(return_type.InternalType(), [&]<typename T>() {
-    return PropagateLeastGreatestStats<LEAST_GREATER_OP, T>(child_stats,
-                                                            return_type);
-  });
+  return irs::Resolve<FixedWidthTypes>(
+    return_type.InternalType(), [&]<typename T> {
+      return PropagateLeastGreatestStats<LEAST_GREATER_OP, T>(child_stats,
+                                                              return_type);
+    });
 }
 
 template<typename LEAST_GREATER_OP>
@@ -611,56 +613,19 @@ std::unique_ptr<FunctionData> BindLeastGreatest(
   auto physical_type = child_type.id() == LogicalTypeId::TIME_TZ
                          ? PhysicalType::INVALID
                          : child_type.InternalType();
-  switch (physical_type) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<int8_t, OP>);
-      break;
-    case PhysicalType::INT16:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<int16_t, OP>);
-      break;
-    case PhysicalType::INT32:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<int32_t, OP>);
-      break;
-    case PhysicalType::INT64:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<int64_t, OP>);
-      break;
-    case PhysicalType::INT128:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<hugeint_t, OP>);
-      break;
-    case PhysicalType::UINT8:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uint8_t, OP>);
-      break;
-    case PhysicalType::UINT16:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uint16_t, OP>);
-      break;
-    case PhysicalType::UINT32:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uint32_t, OP>);
-      break;
-    case PhysicalType::UINT64:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uint64_t, OP>);
-      break;
-    case PhysicalType::UINT128:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uhugeint_t, OP>);
-      break;
-    case PhysicalType::FLOAT:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<float, OP>);
-      break;
-    case PhysicalType::DOUBLE:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<double, OP>);
-      break;
-    case PhysicalType::VARCHAR:
+  irs::ResolveOr<NumericTypes::With<bool, string_t>::BoolAsByte>(
+    physical_type,
+    [&]<typename T> {
       bound_function.SetFunctionCallback(
-        LeastGreatestFunction<string_t, OP, StandardLeastGreatest<true>>);
-      break;
-    default:
-      // fallback with sort keys
+        LeastGreatestFunction<
+          T, OP, StandardLeastGreatest<std::is_same_v<T, string_t>>>);
+    },
+    [&] {
       bound_function.SetFunctionCallback(
         LeastGreatestFunction<string_t, OP, SortKeyLeastGreatest>);
       bound_function.SetInitStateCallback(
         LeastGreatestSortKeyInit<LEAST_GREATER_OP>);
-      break;
-  }
+    });
   return nullptr;
 }
 

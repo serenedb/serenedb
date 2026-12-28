@@ -32,6 +32,7 @@
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -1185,17 +1186,13 @@ static std::unique_ptr<ColumnStatsUnifier> GetBaseStatsUnifier(
     case LogicalTypeId::DECIMAL: {
       auto width = DecimalType::GetWidth(type);
       auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-        case PhysicalType::INT32:
-          return std::make_unique<DecimalStatsUnifier<int32_t>>(width, scale);
-        case PhysicalType::INT64:
-          return std::make_unique<DecimalStatsUnifier<int64_t>>(width, scale);
-        case PhysicalType::INT128:
-          return std::make_unique<DecimalStatsUnifier<hugeint_t>>(width, scale);
-        default:
-          return std::make_unique<NullStatsUnifier>();
-      }
+      return irs::Resolve<DecimalTypes>(
+        type.InternalType(),
+        [&]<typename T> -> std::unique_ptr<ColumnStatsUnifier> {
+          return std::make_unique<DecimalStatsUnifier<
+            std::conditional_t<std::is_same_v<T, int16_t>, int32_t, T>>>(width,
+                                                                         scale);
+        });
     }
     case LogicalTypeId::BLOB:
       return std::make_unique<BlobStatsUnifier>();

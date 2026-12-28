@@ -32,6 +32,7 @@
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/oid.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
@@ -379,48 +380,28 @@ const std::vector<LogicalType> LogicalType::AllTypes() {
 
 const PhysicalType ROW_TYPE = PhysicalType::INT64;
 
+void ThrowUnsupportedPhysicalType(PhysicalType type) {
+  throw InternalException("Unsupported physical type %s",
+                          magic_enum::enum_name(type));
+}
+
 idx_t GetTypeIdSize(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::BIT:
-    case PhysicalType::BOOL:
-      return sizeof(bool);
-    case PhysicalType::INT8:
-      return sizeof(int8_t);
-    case PhysicalType::INT16:
-      return sizeof(int16_t);
-    case PhysicalType::INT32:
-      return sizeof(int32_t);
-    case PhysicalType::INT64:
-      return sizeof(int64_t);
-    case PhysicalType::UINT8:
-      return sizeof(uint8_t);
-    case PhysicalType::UINT16:
-      return sizeof(uint16_t);
-    case PhysicalType::UINT32:
-      return sizeof(uint32_t);
-    case PhysicalType::UINT64:
-      return sizeof(uint64_t);
-    case PhysicalType::INT128:
-      return sizeof(hugeint_t);
-    case PhysicalType::UINT128:
-      return sizeof(uhugeint_t);
-    case PhysicalType::FLOAT:
-      return sizeof(float);
-    case PhysicalType::DOUBLE:
-      return sizeof(double);
-    case PhysicalType::VARCHAR:
-      return sizeof(string_t);
-    case PhysicalType::INTERVAL:
-      return sizeof(interval_t);
-    case PhysicalType::STRUCT:
-    case PhysicalType::UNKNOWN:
-    case PhysicalType::ARRAY:
-      return 0;  // no own payload
-    case PhysicalType::LIST:
-      return sizeof(list_entry_t);  // offset + len
-    default:
-      throw InternalException("Invalid PhysicalType for GetTypeIdSize");
-  }
+  return irs::ResolveOr<PrimitiveTypes>(
+    type, [&]<typename T> IRS_FORCE_INLINE { return idx_t{sizeof(T)}; },
+    [&] -> idx_t {
+      switch (type) {
+        case PhysicalType::BIT:
+          return sizeof(bool);
+        case PhysicalType::STRUCT:
+        case PhysicalType::UNKNOWN:
+        case PhysicalType::ARRAY:
+          return 0;  // no own payload
+        case PhysicalType::LIST:
+          return sizeof(list_entry_t);  // offset + len
+        default:
+          throw InternalException("Invalid PhysicalType for GetTypeIdSize");
+      }
+    });
 }
 
 bool TypeIsConstantSize(PhysicalType type) {

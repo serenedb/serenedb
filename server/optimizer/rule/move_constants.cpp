@@ -12,6 +12,7 @@
 #include "server/optimizer/rule/move_constants.hpp"
 
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -321,25 +322,10 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(
     }
     auto width = DecimalType::GetWidth(constant_type);
     auto scale = DecimalType::GetScale(constant_type);
-    switch (constant_type.InternalType()) {
-      case PhysicalType::INT16:
-        outer_constant.SetValue(Value::DECIMAL(
-          Cast::Operation<hugeint_t, int16_t>(negated_value), width, scale));
-        break;
-      case PhysicalType::INT32:
-        outer_constant.SetValue(Value::DECIMAL(
-          Cast::Operation<hugeint_t, int32_t>(negated_value), width, scale));
-        break;
-      case PhysicalType::INT64:
-        outer_constant.SetValue(Value::DECIMAL(
-          Cast::Operation<hugeint_t, int64_t>(negated_value), width, scale));
-        break;
-      case PhysicalType::INT128:
-        outer_constant.SetValue(Value::DECIMAL(negated_value, width, scale));
-        break;
-      default:
-        throw InternalException("Unknown DECIMAL physical type");
-    }
+    irs::Resolve<DecimalTypes>(constant_type.InternalType(), [&]<typename T> {
+      outer_constant.SetValue(Value::DECIMAL(
+        Cast::Operation<hugeint_t, T>(negated_value), width, scale));
+    });
   } else {
     // integer path
     hugeint_t negated_value;

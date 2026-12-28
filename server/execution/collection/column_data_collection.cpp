@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -977,77 +978,36 @@ ColumnDataCopyFunction ColumnDataCollection::GetCopyFunction(
   const LogicalType& type) {
   ColumnDataCopyFunction result;
   column_data_copy_function_t function;
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      function = ColumnDataCopy<bool>;
-      break;
-    case PhysicalType::INT8:
-      function = ColumnDataCopy<int8_t>;
-      break;
-    case PhysicalType::INT16:
-      function = ColumnDataCopy<int16_t>;
-      break;
-    case PhysicalType::INT32:
-      function = ColumnDataCopy<int32_t>;
-      break;
-    case PhysicalType::INT64:
-      function = ColumnDataCopy<int64_t>;
-      break;
-    case PhysicalType::INT128:
-      function = ColumnDataCopy<hugeint_t>;
-      break;
-    case PhysicalType::UINT8:
-      function = ColumnDataCopy<uint8_t>;
-      break;
-    case PhysicalType::UINT16:
-      function = ColumnDataCopy<uint16_t>;
-      break;
-    case PhysicalType::UINT32:
-      function = ColumnDataCopy<uint32_t>;
-      break;
-    case PhysicalType::UINT64:
-      function = ColumnDataCopy<uint64_t>;
-      break;
-    case PhysicalType::UINT128:
-      function = ColumnDataCopy<uhugeint_t>;
-      break;
-    case PhysicalType::FLOAT:
-      function = ColumnDataCopy<float>;
-      break;
-    case PhysicalType::DOUBLE:
-      function = ColumnDataCopy<double>;
-      break;
-    case PhysicalType::INTERVAL:
-      function = ColumnDataCopy<interval_t>;
-      break;
-    case PhysicalType::VARCHAR:
-      function = ColumnDataCopy<string_t>;
-      break;
-    case PhysicalType::STRUCT: {
-      function = ColumnDataCopyStruct;
-      auto& child_types = StructType::GetChildTypes(type);
-      for (auto& kv : child_types) {
-        result.child_functions.push_back(GetCopyFunction(kv.second));
+  irs::ResolveOr<PrimitiveTypes>(
+    type.InternalType(), [&]<typename T> { function = ColumnDataCopy<T>; },
+    [&] {
+      switch (type.InternalType()) {
+        case PhysicalType::STRUCT: {
+          function = ColumnDataCopyStruct;
+          auto& child_types = StructType::GetChildTypes(type);
+          for (auto& kv : child_types) {
+            result.child_functions.push_back(GetCopyFunction(kv.second));
+          }
+          break;
+        }
+        case PhysicalType::LIST: {
+          function = ColumnDataCopy<list_entry_t>;
+          result.child_functions.push_back(
+            GetCopyFunction(ListType::GetChildType(type)));
+          break;
+        }
+        case PhysicalType::ARRAY: {
+          function = ColumnDataCopyArray;
+          result.child_functions.push_back(
+            GetCopyFunction(ArrayType::GetChildType(type)));
+          break;
+        }
+        default:
+          throw InternalException(
+            "Unsupported type %s for ColumnDataCollection::GetCopyFunction",
+            magic_enum::enum_name(type.InternalType()));
       }
-      break;
-    }
-    case PhysicalType::LIST: {
-      function = ColumnDataCopy<list_entry_t>;
-      result.child_functions.push_back(
-        GetCopyFunction(ListType::GetChildType(type)));
-      break;
-    }
-    case PhysicalType::ARRAY: {
-      function = ColumnDataCopyArray;
-      result.child_functions.push_back(
-        GetCopyFunction(ArrayType::GetChildType(type)));
-      break;
-    }
-    default:
-      throw InternalException(
-        "Unsupported type %s for ColumnDataCollection::GetCopyFunction",
-        magic_enum::enum_name(type.InternalType()));
-  }
+    });
   result.function = function;
   return result;
 }

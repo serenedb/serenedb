@@ -1412,8 +1412,7 @@ struct TextParse {
     DecimalState<T> state;
     state.width = width;
     state.scale = scale;
-    state.limit = UnsafeNumericCast<T>(
-      DecimalCastTraits<T>::POWERS_OF_TEN_CLASS::POWERS_OF_TEN[width]);
+    state.limit = UnsafeNumericCast<T>(PowersOfTen<T>::POWERS_OF_TEN[width]);
     if (ScanNumberText<DecimalDigits>(value, size, separator, true, state)) {
       out = state.result;
       return Parsed(size);

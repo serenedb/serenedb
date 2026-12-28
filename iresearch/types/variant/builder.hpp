@@ -22,6 +22,7 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/variant/iterator.hpp"
@@ -350,28 +351,10 @@ struct VariantBuilder {
         type.GetDecimalProperties(width, scale);
         VariantBuilderAppendVarint(blob, width);
         VariantBuilderAppendVarint(blob, scale);
-        switch (type.InternalType()) {
-          case PhysicalType::INT16:
-            VariantBuilderAppendFixed(blob,
-                                      primitive.GetValueUnsafe<int16_t>());
-            break;
-          case PhysicalType::INT32:
-            VariantBuilderAppendFixed(blob,
-                                      primitive.GetValueUnsafe<int32_t>());
-            break;
-          case PhysicalType::INT64:
-            VariantBuilderAppendFixed(blob,
-                                      primitive.GetValueUnsafe<int64_t>());
-            break;
-          case PhysicalType::INT128:
-            VariantBuilderAppendFixed(blob,
-                                      primitive.GetValueUnsafe<hugeint_t>());
-            break;
-          default:
-            throw InternalException(
-              "Unexpected physical type for Decimal value: %s",
-              magic_enum::enum_name(type.InternalType()));
-        }
+        irs::Resolve<DecimalTypes>(
+          type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+            VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<T>());
+          });
         break;
       }
       case LogicalTypeId::BLOB:
@@ -497,20 +480,11 @@ struct VariantBuilder {
         auto properties = it.GetDecimalProperties();
         VariantBuilderAppendVarint(blob, properties.width);
         VariantBuilderAppendVarint(blob, properties.scale);
-        switch (VariantDecimalPhysicalType(properties.width)) {
-          case PhysicalType::INT16:
-            VariantBuilderAppendFixed(blob, it.template GetData<int16_t>());
-            break;
-          case PhysicalType::INT32:
-            VariantBuilderAppendFixed(blob, it.template GetData<int32_t>());
-            break;
-          case PhysicalType::INT64:
-            VariantBuilderAppendFixed(blob, it.template GetData<int64_t>());
-            break;
-          default:
-            VariantBuilderAppendFixed(blob, it.template GetData<hugeint_t>());
-            break;
-        }
+        irs::Resolve<DecimalTypes>(VariantDecimalPhysicalType(properties.width),
+                                   [&]<typename T> IRS_FORCE_INLINE {
+                                     VariantBuilderAppendFixed(
+                                       blob, it.template GetData<T>());
+                                   });
         break;
       }
       case VariantLogicalType::VARCHAR:

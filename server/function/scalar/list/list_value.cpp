@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -91,65 +92,28 @@ void ListFunction(DataChunk& args, Vector& result);
 bool StructFunction(DataChunk& args, Vector& result);
 
 bool PopulateChild(DataChunk& args, Vector& result) {
-  switch (result.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      TemplatedPopulateChild<int8_t>(args, result);
-      break;
-    case PhysicalType::INT16:
-      TemplatedPopulateChild<int16_t>(args, result);
-      break;
-    case PhysicalType::INT32:
-      TemplatedPopulateChild<int32_t>(args, result);
-      break;
-    case PhysicalType::INT64:
-      TemplatedPopulateChild<int64_t>(args, result);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedPopulateChild<uint8_t>(args, result);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedPopulateChild<uint16_t>(args, result);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedPopulateChild<uint32_t>(args, result);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedPopulateChild<uint64_t>(args, result);
-      break;
-    case PhysicalType::INT128:
-      TemplatedPopulateChild<hugeint_t>(args, result);
-      break;
-    case PhysicalType::UINT128:
-      TemplatedPopulateChild<uhugeint_t>(args, result);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedPopulateChild<float>(args, result);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedPopulateChild<double>(args, result);
-      break;
-    case PhysicalType::INTERVAL:
-      TemplatedPopulateChild<interval_t>(args, result);
-      break;
-    case PhysicalType::VARCHAR:
-      TemplatedPopulateChild<string_t>(args, result);
-      break;
-    case PhysicalType::LIST:
-      ListFunction(args, result);
-      break;
-    case PhysicalType::STRUCT:
-      return StructFunction(args, result);
-    case PhysicalType::UNKNOWN:
-    case PhysicalType::INVALID:
-      throw InternalException(
-        "Cannot create a list of types %s - an explicit cast is required",
-        result.GetType().ToString());
-    default:
-      // execute the fallback instead, which requires the parent result
-      return false;
-  }
-  return true;
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    result.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedPopulateChild<T>(args, result);
+      return true;
+    },
+    [&] {
+      switch (result.GetType().InternalType()) {
+        case PhysicalType::LIST:
+          ListFunction(args, result);
+          return true;
+        case PhysicalType::STRUCT:
+          return StructFunction(args, result);
+        case PhysicalType::UNKNOWN:
+        case PhysicalType::INVALID:
+          throw InternalException(
+            "Cannot create a list of types %s - an explicit cast is required",
+            result.GetType().ToString());
+        default:
+          return false;
+      }
+    });
 }
 
 void ListFunction(DataChunk& args, Vector& result) {

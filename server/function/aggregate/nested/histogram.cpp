@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -198,34 +199,18 @@ AggregateFunction GetStringMapType(const LogicalType& type) {
 
 template<bool IS_ORDERED = true>
 AggregateFunction GetHistogramFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      return GetMapType<HistogramFunctor, bool, IS_ORDERED>(type);
-    case PhysicalType::UINT8:
-      return GetMapType<HistogramFunctor, uint8_t, IS_ORDERED>(type);
-    case PhysicalType::UINT16:
-      return GetMapType<HistogramFunctor, uint16_t, IS_ORDERED>(type);
-    case PhysicalType::UINT32:
-      return GetMapType<HistogramFunctor, uint32_t, IS_ORDERED>(type);
-    case PhysicalType::UINT64:
-      return GetMapType<HistogramFunctor, uint64_t, IS_ORDERED>(type);
-    case PhysicalType::INT8:
-      return GetMapType<HistogramFunctor, int8_t, IS_ORDERED>(type);
-    case PhysicalType::INT16:
-      return GetMapType<HistogramFunctor, int16_t, IS_ORDERED>(type);
-    case PhysicalType::INT32:
-      return GetMapType<HistogramFunctor, int32_t, IS_ORDERED>(type);
-    case PhysicalType::INT64:
-      return GetMapType<HistogramFunctor, int64_t, IS_ORDERED>(type);
-    case PhysicalType::FLOAT:
-      return GetMapType<HistogramFunctor, float, IS_ORDERED>(type);
-    case PhysicalType::DOUBLE:
-      return GetMapType<HistogramFunctor, double, IS_ORDERED>(type);
-    case PhysicalType::VARCHAR:
-      return GetStringMapType<HistogramStringFunctor, IS_ORDERED>(type);
-    default:
+  return irs::ResolveOr<IntegerTypes::With<bool, float, double, string_t>>(
+    type.InternalType(),
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        return GetStringMapType<HistogramStringFunctor, IS_ORDERED>(type);
+      } else {
+        return GetMapType<HistogramFunctor, T, IS_ORDERED>(type);
+      }
+    },
+    [&] {
       return GetStringMapType<HistogramGenericFunctor, IS_ORDERED>(type);
-  }
+    });
 }
 
 static FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(

@@ -14,6 +14,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -100,36 +101,21 @@ static idx_t GetMinMaxDistinctCount(const BaseStatistics& base_stats,
     return 0;
   }
 
-  switch (base_stats.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-      return GetBooleanMinMaxDistinctCount(base_stats, base_table_cardinality);
-    case PhysicalType::INT8:
-      return GetSignedMinMaxDistinctCount<int8_t>(base_stats,
-                                                  base_table_cardinality);
-    case PhysicalType::INT16:
-      return GetSignedMinMaxDistinctCount<int16_t>(base_stats,
-                                                   base_table_cardinality);
-    case PhysicalType::INT32:
-      return GetSignedMinMaxDistinctCount<int32_t>(base_stats,
-                                                   base_table_cardinality);
-    case PhysicalType::INT64:
-      return GetSignedMinMaxDistinctCount<int64_t>(base_stats,
-                                                   base_table_cardinality);
-    case PhysicalType::UINT8:
-      return GetUnsignedMinMaxDistinctCount<uint8_t>(base_stats,
-                                                     base_table_cardinality);
-    case PhysicalType::UINT16:
-      return GetUnsignedMinMaxDistinctCount<uint16_t>(base_stats,
-                                                      base_table_cardinality);
-    case PhysicalType::UINT32:
-      return GetUnsignedMinMaxDistinctCount<uint32_t>(base_stats,
-                                                      base_table_cardinality);
-    case PhysicalType::UINT64:
-      return GetUnsignedMinMaxDistinctCount<uint64_t>(base_stats,
-                                                      base_table_cardinality);
-    default:
-      return 0;
-  }
+  return irs::ResolveOr<IntegerTypes::With<bool>>(
+    base_stats.GetType().InternalType(),
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, bool>) {
+        return GetBooleanMinMaxDistinctCount(base_stats,
+                                             base_table_cardinality);
+      } else if constexpr (std::is_signed_v<T>) {
+        return GetSignedMinMaxDistinctCount<T>(base_stats,
+                                               base_table_cardinality);
+      } else {
+        return GetUnsignedMinMaxDistinctCount<T>(base_stats,
+                                                 base_table_cardinality);
+      }
+    },
+    [] { return idx_t{0}; });
 }
 
 static DistinctCount GetDistinctCountFromStats(BaseStatistics& base_stats,

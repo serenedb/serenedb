@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -273,60 +274,25 @@ idx_t ListSearchOp(const Vector& list_v, const Vector& source_v,
     return ListSearchMapOp<RETURN_TYPE, FIND_NULLS>(
       list_v, source_v, target_v, result_v, target_count, state);
   }
-  switch (type) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return ListSearchSimpleOp<int8_t, RETURN_TYPE, FIND_NULLS>(
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    type,
+    [&]<typename T> IRS_FORCE_INLINE {
+      return ListSearchSimpleOp<T, RETURN_TYPE, FIND_NULLS>(
         list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::INT16:
-      return ListSearchSimpleOp<int16_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::INT32:
-      return ListSearchSimpleOp<int32_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::INT64:
-      return ListSearchSimpleOp<int64_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::INT128:
-      return ListSearchSimpleOp<hugeint_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::UINT8:
-      return ListSearchSimpleOp<uint8_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::UINT16:
-      return ListSearchSimpleOp<uint16_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::UINT32:
-      return ListSearchSimpleOp<uint32_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::UINT64:
-      return ListSearchSimpleOp<uint64_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::UINT128:
-      return ListSearchSimpleOp<uhugeint_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::FLOAT:
-      return ListSearchSimpleOp<float, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::DOUBLE:
-      return ListSearchSimpleOp<double, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::VARCHAR:
-      return ListSearchSimpleOp<string_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::INTERVAL:
-      return ListSearchSimpleOp<interval_t, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    case PhysicalType::STRUCT:
-    case PhysicalType::LIST:
-    case PhysicalType::ARRAY:
-      return ListSearchNestedOp<RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    default:
-      throw NotImplementedException(
-        "This function has not been implemented for logical type %s",
-        magic_enum::enum_name(type));
-  }
+    },
+    [&] {
+      switch (type) {
+        case PhysicalType::STRUCT:
+        case PhysicalType::LIST:
+        case PhysicalType::ARRAY:
+          return ListSearchNestedOp<RETURN_TYPE, FIND_NULLS>(
+            list_v, source_v, target_v, result_v, target_count);
+        default:
+          throw NotImplementedException(
+            "This function has not been implemented for logical type %s",
+            magic_enum::enum_name(type));
+      }
+    });
 }
 
 }  // namespace duckdb

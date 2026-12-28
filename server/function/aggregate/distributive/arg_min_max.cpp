@@ -13,6 +13,7 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
@@ -488,29 +489,18 @@ AggregateFunction GetVectorArgMinMaxFunctionInternal(
   return function;
 }
 
+using ArgMinMaxByTypes =
+  PhysicalTypeAxis<int32_t, int64_t, hugeint_t, double, string_t>;
+
 template<typename OP, typename ARG_TYPE>
 AggregateFunction GetVectorArgMinMaxFunctionBy(
   const LogicalType& by_type, const LogicalType& type,
   const ArgMinMaxNullHandling null_handling) {
-  switch (by_type.InternalType()) {
-    case PhysicalType::INT32:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, int32_t>(
-        by_type, type, null_handling);
-    case PhysicalType::INT64:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, int64_t>(
-        by_type, type, null_handling);
-    case PhysicalType::INT128:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, hugeint_t>(
-        by_type, type, null_handling);
-    case PhysicalType::DOUBLE:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, double>(
-        by_type, type, null_handling);
-    case PhysicalType::VARCHAR:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, string_t>(
-        by_type, type, null_handling);
-    default:
-      throw InternalException("Unimplemented arg_min/arg_max aggregate");
-  }
+  return irs::Resolve<ArgMinMaxByTypes>(
+    by_type.InternalType(), [&]<typename T> {
+      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, T>(by_type, type,
+                                                                 null_handling);
+    });
 }
 
 const std::vector<LogicalType> ArgMaxByTypes() {
@@ -551,25 +541,11 @@ template<typename OP, typename ARG_TYPE>
 AggregateFunction GetArgMinMaxFunctionBy(
   const LogicalType& by_type, const LogicalType& type,
   const ArgMinMaxNullHandling null_handling) {
-  switch (by_type.InternalType()) {
-    case PhysicalType::INT32:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, int32_t>(by_type, type,
-                                                                 null_handling);
-    case PhysicalType::INT64:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, int64_t>(by_type, type,
-                                                                 null_handling);
-    case PhysicalType::INT128:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, hugeint_t>(
-        by_type, type, null_handling);
-    case PhysicalType::DOUBLE:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, double>(by_type, type,
-                                                                null_handling);
-    case PhysicalType::VARCHAR:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, string_t>(
-        by_type, type, null_handling);
-    default:
-      throw InternalException("Unimplemented arg_min/arg_max by aggregate");
-  }
+  return irs::Resolve<ArgMinMaxByTypes>(
+    by_type.InternalType(), [&]<typename T> {
+      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, T>(by_type, type,
+                                                           null_handling);
+    });
 }
 
 template<typename OP, typename ARG_TYPE>
@@ -587,17 +563,9 @@ AggregateFunction GetDecimalArgMinMaxFunction(
   const LogicalType& by_type, const LogicalType& type,
   ArgMinMaxNullHandling null_handling) {
   D_ASSERT(type.id() == LogicalTypeId::DECIMAL);
-  switch (type.InternalType()) {
-    case PhysicalType::INT16:
-      return GetArgMinMaxFunctionBy<OP, int16_t>(by_type, type, null_handling);
-    case PhysicalType::INT32:
-      return GetArgMinMaxFunctionBy<OP, int32_t>(by_type, type, null_handling);
-    case PhysicalType::INT64:
-      return GetArgMinMaxFunctionBy<OP, int64_t>(by_type, type, null_handling);
-    default:
-      return GetArgMinMaxFunctionBy<OP, hugeint_t>(by_type, type,
-                                                   null_handling);
-  }
+  return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+    return GetArgMinMaxFunctionBy<OP, T>(by_type, type, null_handling);
+  });
 }
 
 template<typename OP, ArgMinMaxNullHandling NULL_HANDLING>
@@ -775,180 +743,67 @@ struct ArgMinMaxNRows {
 //------------------------------------------------------------------------------
 // Bind
 //------------------------------------------------------------------------------
-template<typename VAL_TYPE, typename ARG_TYPE, typename COMPARATOR>
-void SpecializeArgMinMaxNFunction(BoundAggregateFunction& function) {
-  using STATE = ArgMinMaxNState<VAL_TYPE, ARG_TYPE, COMPARATOR>;
-  MinMaxNOperation::SetCallbacks<STATE, ArgMinMaxNRows<STATE>>(function);
-}
+struct ArgMinMaxNoNulls {
+  template<typename T>
+  using Fixed = MinMaxFixedValue<T>;
+  using StringValue = MinMaxStringValue;
+  using StringKey = MinMaxStringValue;
+  using WidenedKey = MinMaxWidenedValue;
+};
 
-template<typename VAL_TYPE, typename COMPARATOR>
+template<bool NULLS_LAST>
+struct ArgMinMaxNulls {
+  template<typename T>
+  using Fixed = MinMaxFixedValueOrNull<T, NULLS_LAST>;
+  using StringValue = MinMaxFallbackValue;
+  using StringKey = MinMaxSortKey;
+  using WidenedKey = MinMaxWidenedValueOrNull<NULLS_LAST>;
+};
+
+template<typename NULLS, typename VAL_TYPE, typename COMPARATOR>
 void SpecializeArgMinMaxNFunction(PhysicalType arg_type,
                                   BoundAggregateFunction& function) {
-  switch (arg_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxStringValue, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<int32_t>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<int64_t>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<float>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<double>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::INT128:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<hugeint_t>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::UINT128:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<uhugeint_t>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::INTERVAL:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<interval_t>,
-                                   COMPARATOR>(function);
-      break;
-    default:
-      if (MinMaxWidenedValue::CanWiden(arg_type)) {
-        SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxWidenedValue, COMPARATOR>(
-          function);
+  const auto specialize = [&]<typename ARG_TYPE> {
+    using STATE = ArgMinMaxNState<VAL_TYPE, ARG_TYPE, COMPARATOR>;
+    MinMaxNOperation::SetCallbacks<STATE, ArgMinMaxNRows<STATE>>(function);
+  };
+  irs::ResolveOr<PhysicalTypeAxis<int32_t, int64_t, float, double, hugeint_t,
+                                  uhugeint_t, interval_t, string_t>>(
+    arg_type,
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        specialize.template operator()<typename NULLS::StringKey>();
       } else {
-        SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxSortKey, COMPARATOR>(
-          function);
+        specialize.template operator()<typename NULLS::template Fixed<T>>();
       }
-      break;
-  }
+    },
+    [&] {
+      if (MinMaxWidenedValue::Types::Contains(arg_type)) {
+        specialize.template operator()<typename NULLS::WidenedKey>();
+      } else {
+        specialize.template operator()<MinMaxSortKey>();
+      }
+    });
 }
 
-template<typename COMPARATOR>
+template<typename NULLS, typename COMPARATOR>
 void SpecializeArgMinMaxNFunction(PhysicalType val_type, PhysicalType arg_type,
                                   BoundAggregateFunction& function) {
-  switch (val_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeArgMinMaxNFunction<MinMaxStringValue, COMPARATOR>(arg_type,
-                                                                  function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeArgMinMaxNFunction<MinMaxFixedValue<int32_t>, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeArgMinMaxNFunction<MinMaxFixedValue<int64_t>, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeArgMinMaxNFunction<MinMaxFixedValue<float>, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeArgMinMaxNFunction<MinMaxFixedValue<double>, COMPARATOR>(
-        arg_type, function);
-      break;
-    default:
-      SpecializeArgMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(arg_type,
-                                                                    function);
-      break;
-  }
-}
-
-template<typename VAL_TYPE, bool NULLS_LAST, typename COMPARATOR>
-void SpecializeArgMinMaxNullNFunction(PhysicalType arg_type,
-                                      BoundAggregateFunction& function) {
-  switch (arg_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxSortKey, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<int32_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<int64_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<float, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<double, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT128:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<hugeint_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT128:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<uhugeint_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INTERVAL:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<interval_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    default:
-      if (MinMaxWidenedValue::CanWiden(arg_type)) {
-        SpecializeArgMinMaxNFunction<
-          VAL_TYPE, MinMaxWidenedValueOrNull<NULLS_LAST>, COMPARATOR>(function);
+  irs::ResolveOr<PhysicalTypeAxis<int32_t, int64_t, float, double, string_t>>(
+    val_type,
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        SpecializeArgMinMaxNFunction<NULLS, typename NULLS::StringValue,
+                                     COMPARATOR>(arg_type, function);
       } else {
-        SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxSortKey, COMPARATOR>(
-          function);
+        SpecializeArgMinMaxNFunction<NULLS, typename NULLS::template Fixed<T>,
+                                     COMPARATOR>(arg_type, function);
       }
-      break;
-  }
-}
-
-template<bool NULLS_LAST, typename COMPARATOR>
-void SpecializeArgMinMaxNullNFunction(PhysicalType val_type,
-                                      PhysicalType arg_type,
-                                      BoundAggregateFunction& function) {
-  switch (val_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST,
-                                       COMPARATOR>(arg_type, function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeArgMinMaxNullNFunction<
-        MinMaxFixedValueOrNull<int32_t, NULLS_LAST>, NULLS_LAST, COMPARATOR>(
+    },
+    [&] {
+      SpecializeArgMinMaxNFunction<NULLS, MinMaxFallbackValue, COMPARATOR>(
         arg_type, function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeArgMinMaxNullNFunction<
-        MinMaxFixedValueOrNull<int64_t, NULLS_LAST>, NULLS_LAST, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeArgMinMaxNullNFunction<
-        MinMaxFixedValueOrNull<float, NULLS_LAST>, NULLS_LAST, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeArgMinMaxNullNFunction<
-        MinMaxFixedValueOrNull<double, NULLS_LAST>, NULLS_LAST, COMPARATOR>(
-        arg_type, function);
-      break;
-    default:
-      SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST,
-                                       COMPARATOR>(arg_type, function);
-      break;
-  }
+    });
 }
 
 template<ArgMinMaxNullHandling NULL_HANDLING, bool NULLS_LAST,
@@ -973,12 +828,10 @@ std::unique_ptr<FunctionData> ArgMinMaxNBind(
   // Specialize the function based on the input types
   auto function_data =
     std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING, NULLS_LAST);
-  if (NULL_HANDLING != ArgMinMaxNullHandling::IGNORE_ANY_NULL) {
-    SpecializeArgMinMaxNullNFunction<NULLS_LAST, COMPARATOR>(val_type, arg_type,
-                                                             function);
-  } else {
-    SpecializeArgMinMaxNFunction<COMPARATOR>(val_type, arg_type, function);
-  }
+  using NULLS =
+    std::conditional_t<NULL_HANDLING == ArgMinMaxNullHandling::IGNORE_ANY_NULL,
+                       ArgMinMaxNoNulls, ArgMinMaxNulls<NULLS_LAST>>;
+  SpecializeArgMinMaxNFunction<NULLS, COMPARATOR>(val_type, arg_type, function);
 
   return std::unique_ptr<FunctionData>(std::move(function_data));
 }

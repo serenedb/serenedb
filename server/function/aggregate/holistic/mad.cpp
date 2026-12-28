@@ -17,6 +17,7 @@
 #include "iresearch/types/operator/abs.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -414,23 +415,16 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
                                                               double>(type,
                                                                       type);
     case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int16_t, int16_t, int16_t>(type, type);
-        case PhysicalType::INT32:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int32_t, int32_t, int32_t>(type, type);
-        case PhysicalType::INT64:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int64_t, int64_t, int64_t>(type, type);
-        case PhysicalType::INT128:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            hugeint_t, hugeint_t, hugeint_t>(type, type);
-        default:
+      return irs::ResolveOr<DecimalTypes>(
+        type.InternalType(),
+        [&]<typename T> {
+          return GetTypedMedianAbsoluteDeviationAggregateFunction<T, T, T>(
+            type, type);
+        },
+        [&] {
           throw NotImplementedException(
             "Unimplemented Median Absolute Deviation DECIMAL aggregate");
-      }
+        });
 
     case LogicalTypeId::DATE:
       return GetTypedMedianAbsoluteDeviationAggregateFunction<

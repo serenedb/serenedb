@@ -16,6 +16,7 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/geometry.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
@@ -62,32 +63,20 @@ Value IcebergValue::TransformPartitionValue(const Value& value,
     }
     return value.DefaultCastAs(type);
   }
-  switch (value.type().InternalType()) {
-    case PhysicalType::BOOL:
-      return TransformPartitionValueTemplated<bool>(value, type);
-    case PhysicalType::INT8:
-      return TransformPartitionValueTemplated<int8_t>(value, type);
-    case PhysicalType::INT16:
-      return TransformPartitionValueTemplated<int16_t>(value, type);
-    case PhysicalType::INT32:
-      return TransformPartitionValueTemplated<int32_t>(value, type);
-    case PhysicalType::INT64:
-      return TransformPartitionValueTemplated<int64_t>(value, type);
-    case PhysicalType::INT128:
-      return TransformPartitionValueTemplated<hugeint_t>(value, type);
-    case PhysicalType::FLOAT:
-      return TransformPartitionValueTemplated<float>(value, type);
-    case PhysicalType::DOUBLE:
-      return TransformPartitionValueTemplated<double>(value, type);
-    case PhysicalType::VARCHAR: {
-      return TransformPartitionValueFromBlob(value.GetValueUnsafe<string_t>(),
-                                             type);
-    }
-    default:
+  return irs::ResolveOr<DecimalTypes::With<bool, int8_t, float, double>>(
+    value.type().InternalType(),
+    [&]<typename T> {
+      return TransformPartitionValueTemplated<T>(value, type);
+    },
+    [&] {
+      if (value.type().InternalType() == PhysicalType::VARCHAR) {
+        return TransformPartitionValueFromBlob(value.GetValueUnsafe<string_t>(),
+                                               type);
+      }
       throw NotImplementedException(
         "TransformPartitionValue: Value: '%s' -> '%s'", value.ToString(),
         type.ToString());
-  }
+    });
 }
 
 static DeserializeResult DeserializeError(const string_t& blob,
@@ -160,24 +149,13 @@ static DeserializeResult DeserializeDecimal(const string_t& blob,
   if (blob.GetSize() == 0 || blob.GetSize() > GetTypeIdSize(physical_type)) {
     return DeserializeError(blob, type);
   }
-  switch (physical_type) {
-    case PhysicalType::INT16: {
-      return DeserializeDecimalTemplated<int16_t>(blob, width, scale);
-    }
-    case PhysicalType::INT32: {
-      return DeserializeDecimalTemplated<int32_t>(blob, width, scale);
-    }
-    case PhysicalType::INT64: {
-      return DeserializeDecimalTemplated<int64_t>(blob, width, scale);
-    }
-    case PhysicalType::INT128: {
+  return irs::Resolve<DecimalTypes>(physical_type, [&]<typename T> {
+    if constexpr (std::is_same_v<T, hugeint_t>) {
       return DeserializeHugeintDecimal(blob, width, scale);
+    } else {
+      return DeserializeDecimalTemplated<T>(blob, width, scale);
     }
-    default:
-      throw InternalException(
-        "DeserializeDecimal not implemented for physical type '%s'",
-        magic_enum::enum_name(physical_type));
-  }
+  });
 }
 
 static DeserializeResult DeserializeUUID(const string_t& blob,

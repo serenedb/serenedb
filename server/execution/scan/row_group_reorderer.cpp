@@ -18,6 +18,7 @@
 #include <limits>
 #include <type_traits>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/type_util.hpp"
@@ -72,8 +73,8 @@ bool Encode(const BaseStatistics& stats, bool min, OrderModifiers modifiers,
       throw InternalException("RowGroupOrderKey: unsupported type %s",
                               stats.GetType().ToString());
     default:
-      return VisitPhysicalType(
-        stats.GetType().InternalType(), [&]<typename T>() {
+      return irs::Resolve<FixedWidthTypes>(
+        stats.GetType().InternalType(), [&]<typename T> {
           return EncodeNumeric<T>(stats, min, modifiers, key);
         });
   }
@@ -383,7 +384,7 @@ RowGroupOrderKey RowGroupOrderKeys::Get(const Value& value,
                                         const_data_ptr_cast(&prefix), modifiers,
                                         data_ptr_cast(key.words));
   } else {
-    VisitPhysicalType(value.type().InternalType(), [&]<typename T>() {
+    irs::Resolve<FixedWidthTypes>(value.type().InternalType(), [&]<typename T> {
       const auto data = value.GetValueUnsafe<T>();
       CreateSortKeyHelpers::CreateSortKey(value.type(),
                                           const_data_ptr_cast(&data), modifiers,
@@ -443,7 +444,7 @@ Value RowGroupOrderKeys::ValueBehind(const RowGroupOrderKey& key,
                                      OrderType order_type,
                                      OrderByNullType null_order) {
   const auto value = ValueOf(key, type, order_type, null_order);
-  return VisitPhysicalType(type.InternalType(), [&]<typename T>() {
+  return irs::Resolve<FixedWidthTypes>(type.InternalType(), [&]<typename T> {
     auto next = value.GetValueUnsafe<T>();
     return StepTowards(order_type, next)
              ? Value::CreateValue<T>(next).WithType(type)

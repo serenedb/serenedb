@@ -13,6 +13,7 @@
 
 #include <bit>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -260,6 +261,29 @@ void ListConcatTyped(std::span<const ListConcatInputData> input_data,
   }
 }
 
+void ListConcatNested(std::span<const ListConcatInputData> input_data,
+                      const std::vector<bool>& row_invalid, Vector& result,
+                      idx_t count) {
+  auto result_writer = FlatVector::Writer<list_entry_t>(result, count);
+  for (idx_t r = 0; r < count; r++) {
+    if (row_invalid[r]) {
+      result_writer.WriteNull();
+      continue;
+    }
+    auto list = result_writer.WriteDynamicList();
+    for (auto& input : input_data) {
+      auto list_val = input.list_data[r];
+      if (!list_val.IsValid()) {
+        continue;
+      }
+      const auto& list_entry = list_val.GetValue();
+      list.Append(input.child_vec, *FlatVector::IncrementalSelectionVector(),
+                  list_entry.offset + list_entry.length, list_entry.offset,
+                  list_entry.length);
+    }
+  }
+}
+
 void ListConcatFunction(DataChunk& args, ExpressionState& state, Vector& result,
                         bool is_operator) {
   auto count = args.size();
@@ -286,61 +310,12 @@ void ListConcatFunction(DataChunk& args, ExpressionState& state, Vector& result,
     }
   }
 
-  switch (ListType::GetChildType(result.GetType()).InternalType()) {
-    case PhysicalType::BOOL:
-      return ListConcatTyped<bool>(input_data, row_invalid, result, count);
-    case PhysicalType::INT8:
-      return ListConcatTyped<int8_t>(input_data, row_invalid, result, count);
-    case PhysicalType::INT16:
-      return ListConcatTyped<int16_t>(input_data, row_invalid, result, count);
-    case PhysicalType::INT32:
-      return ListConcatTyped<int32_t>(input_data, row_invalid, result, count);
-    case PhysicalType::INT64:
-      return ListConcatTyped<int64_t>(input_data, row_invalid, result, count);
-    case PhysicalType::INT128:
-      return ListConcatTyped<hugeint_t>(input_data, row_invalid, result, count);
-    case PhysicalType::UINT8:
-      return ListConcatTyped<uint8_t>(input_data, row_invalid, result, count);
-    case PhysicalType::UINT16:
-      return ListConcatTyped<uint16_t>(input_data, row_invalid, result, count);
-    case PhysicalType::UINT32:
-      return ListConcatTyped<uint32_t>(input_data, row_invalid, result, count);
-    case PhysicalType::UINT64:
-      return ListConcatTyped<uint64_t>(input_data, row_invalid, result, count);
-    case PhysicalType::UINT128:
-      return ListConcatTyped<uhugeint_t>(input_data, row_invalid, result,
-                                         count);
-    case PhysicalType::FLOAT:
-      return ListConcatTyped<float>(input_data, row_invalid, result, count);
-    case PhysicalType::DOUBLE:
-      return ListConcatTyped<double>(input_data, row_invalid, result, count);
-    case PhysicalType::INTERVAL:
-      return ListConcatTyped<interval_t>(input_data, row_invalid, result,
-                                         count);
-    case PhysicalType::VARCHAR:
-      return ListConcatTyped<string_t>(input_data, row_invalid, result, count);
-    default:
-      break;
-  }
-
-  auto result_writer = FlatVector::Writer<list_entry_t>(result, count);
-  for (idx_t r = 0; r < count; r++) {
-    if (row_invalid[r]) {
-      result_writer.WriteNull();
-      continue;
-    }
-    auto list = result_writer.WriteDynamicList();
-    for (auto& input : input_data) {
-      auto list_val = input.list_data[r];
-      if (!list_val.IsValid()) {
-        continue;
-      }
-      const auto& list_entry = list_val.GetValue();
-      list.Append(input.child_vec, *FlatVector::IncrementalSelectionVector(),
-                  list_entry.offset + list_entry.length, list_entry.offset,
-                  list_entry.length);
-    }
-  }
+  irs::ResolveOr<PrimitiveTypes>(
+    ListType::GetChildType(result.GetType()).InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      ListConcatTyped<T>(input_data, row_invalid, result, count);
+    },
+    [&] { ListConcatNested(input_data, row_invalid, result, count); });
 }
 
 void ConcatFunction(DataChunk& args, ExpressionState& state, Vector& result) {

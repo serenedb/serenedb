@@ -21,6 +21,7 @@
 #pragma once
 
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 
@@ -168,22 +169,11 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
       uint8_t width;
       uint8_t scale;
       type.GetDecimalProperties(width, scale);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return fn(ParsedAs<int16_t>(),
-                    DecimalParser<int16_t>{limit, separator, width, scale});
-        case PhysicalType::INT32:
-          return fn(ParsedAs<int32_t>(),
-                    DecimalParser<int32_t>{limit, separator, width, scale});
-        case PhysicalType::INT64:
-          return fn(ParsedAs<int64_t>(),
-                    DecimalParser<int64_t>{limit, separator, width, scale});
-        case PhysicalType::INT128:
-          return fn(ParsedAs<hugeint_t>(),
-                    DecimalParser<hugeint_t>{limit, separator, width, scale});
-        default:
-          throw InternalException("Invalid physical type for a decimal");
-      }
+      return irs::Resolve<DecimalTypes>(
+        type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+          return fn(ParsedAs<T>(),
+                    DecimalParser<T>{limit, separator, width, scale});
+        });
     }
     default:
       return unsupported();

@@ -28,6 +28,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
@@ -251,31 +252,17 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
           }
           return Value::DECIMAL(Load<int64_t>(stats_data), width, scale);
         case ParquetExtraTypeInfo::DECIMAL_BYTE_ARRAY:
-          switch (type.InternalType()) {
-            case PhysicalType::INT16:
-              return Value::DECIMAL(
-                ParquetDecimalUtils::ReadDecimalValue<int16_t>(
-                  stats_data, stats.size(), schema_ele),
-                width, scale);
-            case PhysicalType::INT32:
-              return Value::DECIMAL(
-                ParquetDecimalUtils::ReadDecimalValue<int32_t>(
-                  stats_data, stats.size(), schema_ele),
-                width, scale);
-            case PhysicalType::INT64:
-              return Value::DECIMAL(
-                ParquetDecimalUtils::ReadDecimalValue<int64_t>(
-                  stats_data, stats.size(), schema_ele),
-                width, scale);
-            case PhysicalType::INT128:
-              return Value::DECIMAL(
-                ParquetDecimalUtils::ReadDecimalValue<hugeint_t>(
-                  stats_data, stats.size(), schema_ele),
-                width, scale);
-            default:
+          return irs::ResolveOr<DecimalTypes>(
+            type.InternalType(),
+            [&]<typename T> {
+              return Value::DECIMAL(ParquetDecimalUtils::ReadDecimalValue<T>(
+                                      stats_data, stats.size(), schema_ele),
+                                    width, scale);
+            },
+            [&] {
               throw InvalidInputException(
                 "Unsupported internal type for decimal");
-          }
+            });
         default:
           throw NotImplementedException(
             "Unrecognized Parquet type for Decimal");
@@ -1011,39 +998,19 @@ static std::optional<uint64_t> ValueXXH64(
       break;
   }
 
-  switch (constant.type().InternalType()) {
-    case PhysicalType::UINT8:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::INT8:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::UINT16:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::INT16:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::UINT32:
-      return ValueXH64FixedWidth<uint32_t>(constant);
-    case PhysicalType::INT32:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::UINT64:
-      return ValueXH64FixedWidth<uint64_t>(constant);
-    case PhysicalType::INT64:
-      return ValueXH64FixedWidth<int64_t>(constant);
-    case PhysicalType::INT128:
-      // We do not support bloom filter hashing for hugeints/large decimals yet.
-      // Returning nullopt safely disables pruning. Throwing an exception would
-      // crash valid reads.
-      return std::nullopt;
-    case PhysicalType::FLOAT:
-      return ValueXH64FixedWidth<float>(constant);
-    case PhysicalType::DOUBLE:
-      return ValueXH64FixedWidth<double>(constant);
-    case PhysicalType::VARCHAR: {
-      auto& val = StringValue::Get(constant);
-      return XXH64(val.data(), val.size(), 0);
-    }
-    default:
-      return std::nullopt;
-  }
+  return irs::ResolveOr<IntegerTypes::With<float, double, string_t>>(
+    constant.type().InternalType(),
+    [&]<typename T> -> std::optional<uint64_t> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        auto& val = StringValue::Get(constant);
+        return XXH64(val.data(), val.size(), 0);
+      } else {
+        return ValueXH64FixedWidth<
+          std::conditional_t<(sizeof(T) < sizeof(int32_t)), int32_t, T>>(
+          constant);
+      }
+    },
+    [] { return std::nullopt; });
 }
 
 static bool BloomFilterExcludes(const Value& constant,

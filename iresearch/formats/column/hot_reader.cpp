@@ -30,6 +30,7 @@
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/statistics/writer.hpp"
@@ -112,7 +113,7 @@ duckdb::BaseStatistics FlatChunkStatistics(const duckdb::LogicalType& type,
   auto stats = ChunkStatistics(type, chunk.data, chunk.count);
   if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS &&
       duckdb::BaseStatistics::CanHaveSum(type)) {
-    duckdb::VisitPhysicalType(type.InternalType(), [&]<typename T>() {
+    irs::Resolve<duckdb::FixedWidthTypes>(type.InternalType(), [&]<typename T> {
       if constexpr (duckdb::SUMMABLE<T>) {
         stats.SetSum(duckdb::SumOfValues(
           duckdb::FlatVector::GetData<T>(chunk.data),
@@ -131,7 +132,7 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
   const ChunkView chunk{data, count};
   auto stats = duckdb::BaseStatistics::CreateEmpty(type);
   if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
-    duckdb::VisitPhysicalType(type.InternalType(), [&]<typename T>() {
+    irs::Resolve<duckdb::FixedWidthTypes>(type.InternalType(), [&]<typename T> {
       CollectNumeric<T>(stats, chunk);
     });
     return stats;

@@ -38,6 +38,7 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -150,20 +151,6 @@ struct EnumBinCore {
       duckdb::EnumType::GetString(vdata.logical_type, value).AsView());
   }
 };
-
-template<typename Visit>
-auto VisitEnumIndex(const duckdb::LogicalType& type, Visit&& visit) {
-  switch (duckdb::EnumType::GetPhysicalType(type)) {
-    case duckdb::PhysicalType::UINT8:
-      return visit.template operator()<uint8_t>();
-    case duckdb::PhysicalType::UINT16:
-      return visit.template operator()<uint16_t>();
-    case duckdb::PhysicalType::UINT32:
-      return visit.template operator()<uint32_t>();
-    default:
-      SDB_UNREACHABLE();
-  }
-}
 
 // The unsigned counterpart of a numeric backing type (absl::int128 is not a
 // standard integral, so std::make_unsigned does not cover it).
@@ -1274,9 +1261,10 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
       }
       return visit.template operator()<RecordBinCore, kDynamicOid>();
     case ENUM:
-      return VisitEnumIndex(type, [&]<typename Index>() {
-        return visit.template operator()<EnumBinCore<Index>, kDynamicOid>();
-      });
+      return irs::Resolve<duckdb::EnumTypes>(
+        duckdb::EnumType::GetPhysicalType(type), [&]<typename Index> {
+          return visit.template operator()<EnumBinCore<Index>, kDynamicOid>();
+        });
     case LIST:
       if (IsInt2vector(type)) {
         return visit.template
@@ -2150,9 +2138,10 @@ class TextBuilder {
       case GEOMETRY:
         return Exact<GeometryRender>(std::move(null_text));
       case ENUM:
-        return VisitEnumIndex(type, [&]<typename Index>() {
-          return Exact<EnumRender<Index>>(std::move(null_text));
-        });
+        return irs::Resolve<duckdb::EnumTypes>(
+          duckdb::EnumType::GetPhysicalType(type), [&]<typename Index> {
+            return Exact<EnumRender<Index>>(std::move(null_text));
+          });
       case BIT:
         return Exact<BitRender>(std::move(null_text));
       case BIGINT:

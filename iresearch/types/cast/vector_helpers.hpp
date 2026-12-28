@@ -19,6 +19,7 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -333,22 +334,11 @@ struct VectorCastHelpers {
     auto& result_type = result.GetType();
     auto width = DecimalType::GetWidth(result_type);
     auto scale = DecimalType::GetScale(result_type);
-    switch (result_type.InternalType()) {
-      case PhysicalType::INT16:
-        return NumericToDecimalCast<T, int16_t, OP>(source, result, count,
-                                                    parameters, width, scale);
-      case PhysicalType::INT32:
-        return NumericToDecimalCast<T, int32_t, OP>(source, result, count,
-                                                    parameters, width, scale);
-      case PhysicalType::INT64:
-        return NumericToDecimalCast<T, int64_t, OP>(source, result, count,
-                                                    parameters, width, scale);
-      case PhysicalType::INT128:
-        return NumericToDecimalCast<T, hugeint_t, OP>(source, result, count,
-                                                      parameters, width, scale);
-      default:
-        throw InternalException("Unimplemented internal type for decimal");
-    }
+    return irs::Resolve<DecimalTypes>(
+      result_type.InternalType(), [&]<typename V> IRS_FORCE_INLINE {
+        return NumericToDecimalCast<T, V, OP>(source, result, count, parameters,
+                                              width, scale);
+      });
   }
 
   template<bool STRUCT_KEY>

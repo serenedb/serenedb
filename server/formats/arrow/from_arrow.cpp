@@ -20,6 +20,7 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
@@ -867,72 +868,20 @@ static void FlattenRunEndsSwitch(Vector& result,
   auto& values = *run_end_encoding.values;
   auto physical_type = values.GetType().InternalType();
 
-  switch (physical_type) {
-    case PhysicalType::INT8:
-      FlattenRunEnds<RUN_END_TYPE, int8_t>(result, run_end_encoding,
-                                           compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::INT16:
-      FlattenRunEnds<RUN_END_TYPE, int16_t>(result, run_end_encoding,
-                                            compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::INT32:
-      FlattenRunEnds<RUN_END_TYPE, int32_t>(result, run_end_encoding,
-                                            compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::INT64:
-      FlattenRunEnds<RUN_END_TYPE, int64_t>(result, run_end_encoding,
-                                            compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::INT128:
-      FlattenRunEnds<RUN_END_TYPE, hugeint_t>(
-        result, run_end_encoding, compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::UINT8:
-      FlattenRunEnds<RUN_END_TYPE, uint8_t>(result, run_end_encoding,
-                                            compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::UINT16:
-      FlattenRunEnds<RUN_END_TYPE, uint16_t>(
-        result, run_end_encoding, compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::UINT32:
-      FlattenRunEnds<RUN_END_TYPE, uint32_t>(
-        result, run_end_encoding, compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::UINT64:
-      FlattenRunEnds<RUN_END_TYPE, uint64_t>(
-        result, run_end_encoding, compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::BOOL:
-      FlattenRunEnds<RUN_END_TYPE, bool>(result, run_end_encoding,
-                                         compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::FLOAT:
-      FlattenRunEnds<RUN_END_TYPE, float>(result, run_end_encoding,
-                                          compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::DOUBLE:
-      FlattenRunEnds<RUN_END_TYPE, double>(result, run_end_encoding,
-                                           compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::INTERVAL:
-      FlattenRunEnds<RUN_END_TYPE, interval_t>(
-        result, run_end_encoding, compressed_size, scan_offset, size);
-      break;
-    case PhysicalType::VARCHAR: {
-      // Share the string heap, we don't need to allocate new strings, we just
-      // reference the existing ones
-      StringVector::AddHeapReference(result, values);
-      FlattenRunEnds<RUN_END_TYPE, string_t>(
-        result, run_end_encoding, compressed_size, scan_offset, size);
-      break;
-    }
-    default:
+  irs::ResolveOr<PrimitiveTypes>(
+    physical_type,
+    [&]<typename T> IRS_FORCE_INLINE {
+      if constexpr (std::is_same_v<T, string_t>) {
+        StringVector::AddHeapReference(result, values);
+      }
+      FlattenRunEnds<RUN_END_TYPE, T>(result, run_end_encoding, compressed_size,
+                                      scan_offset, size);
+    },
+    [&] {
       throw NotImplementedException(
         "RunEndEncoded value type '%s' not supported yet",
         magic_enum::enum_name(physical_type));
-  }
+    });
 }
 
 void ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(
@@ -981,24 +930,17 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(
   idx_t scan_offset = GetEffectiveOffset(
     array, NumericCast<int64_t>(parent_offset), chunk_offset, nested_offset);
   auto physical_type = run_ends_type.GetDuckType().InternalType();
-  switch (physical_type) {
-    case PhysicalType::INT16:
-      FlattenRunEndsSwitch<int16_t>(vector, run_end_encoding, compressed_size,
-                                    scan_offset, size);
-      break;
-    case PhysicalType::INT32:
-      FlattenRunEndsSwitch<int32_t>(vector, run_end_encoding, compressed_size,
-                                    scan_offset, size);
-      break;
-    case PhysicalType::INT64:
-      FlattenRunEndsSwitch<int64_t>(vector, run_end_encoding, compressed_size,
-                                    scan_offset, size);
-      break;
-    default:
+  irs::ResolveOr<PhysicalTypeAxis<int16_t, int32_t, int64_t>>(
+    physical_type,
+    [&]<typename T> IRS_FORCE_INLINE {
+      FlattenRunEndsSwitch<T>(vector, run_end_encoding, compressed_size,
+                              scan_offset, size);
+    },
+    [&] {
       throw NotImplementedException(
         "Type '%s' not implemented for RunEndEncoding",
         magic_enum::enum_name(physical_type));
-  }
+    });
 }
 template<typename TGT, typename SRC>
 TGT DecimalValue(SRC value) {
@@ -1055,28 +997,17 @@ void ConvertDecimal(const SRC* src_ptr, Vector& vector, ArrowArray& array,
                     idx_t size, int64_t nested_offset, uint64_t parent_offset,
                     idx_t chunk_offset, ValidityMask& val_mask,
                     const ROWS& rows) {
-  switch (vector.GetType().InternalType()) {
-    case PhysicalType::INT16:
-      ConvertDecimalTo<int16_t>(src_ptr, vector, array, size, nested_offset,
-                                parent_offset, chunk_offset, val_mask, rows);
-      break;
-    case PhysicalType::INT32:
-      ConvertDecimalTo<int32_t>(src_ptr, vector, array, size, nested_offset,
-                                parent_offset, chunk_offset, val_mask, rows);
-      break;
-    case PhysicalType::INT64:
-      ConvertDecimalTo<int64_t>(src_ptr, vector, array, size, nested_offset,
-                                parent_offset, chunk_offset, val_mask, rows);
-      break;
-    case PhysicalType::INT128:
-      ConvertDecimalTo<hugeint_t>(src_ptr, vector, array, size, nested_offset,
-                                  parent_offset, chunk_offset, val_mask, rows);
-      break;
-    default:
+  irs::ResolveOr<DecimalTypes>(
+    vector.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      ConvertDecimalTo<T>(src_ptr, vector, array, size, nested_offset,
+                          parent_offset, chunk_offset, val_mask, rows);
+    },
+    [&] {
       throw NotImplementedException(
         "Unsupported physical type for Decimal: %s",
         magic_enum::enum_name(vector.GetType().InternalType()));
-  }
+    });
 }
 
 template<typename ROWS>

@@ -17,6 +17,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -520,7 +521,7 @@ FilterPropagateResult BloomFilterScalarFun::FilterPrune(
   if (!TypeIsIntegral(key_type)) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  return VisitPhysicalType(key_type, [&]<typename T>() {
+  return irs::Resolve<FixedWidthTypes>(key_type, [&]<typename T> {
     if constexpr (NumericLimits<T>::IsIntegral() && !std::is_same_v<T, bool>) {
       return TemplatedBloomFilterPrune<T>(data.filter->GetReadView(),
                                           *column_stats);

@@ -30,8 +30,8 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -483,16 +483,16 @@ class ScalarFunction : public BaseScalarFunction, public SimpleFunction {
 
   template<typename Op>
   static scalar_function_t GetScalarUnaryFunction(const LogicalType& type) {
-    return irs::Resolve<irs::codecs::NumericAxis>(
-      type.InternalType(),
-      []<typename T> { return scalar_function_t{UnaryFunction<T, T, Op>}; });
+    return irs::Resolve<NumericTypes>(type.InternalType(), []<typename T> {
+      return scalar_function_t{UnaryFunction<T, T, Op>};
+    });
   }
   template<typename R, typename Op>
   static scalar_function_t GetScalarUnaryFunctionFixedReturn(
     const LogicalType& type) {
-    return irs::Resolve<irs::codecs::NumericAxis>(
-      type.InternalType(),
-      []<typename T> { return scalar_function_t{UnaryFunction<T, R, Op>}; });
+    return irs::Resolve<NumericTypes>(type.InternalType(), []<typename T> {
+      return scalar_function_t{UnaryFunction<T, R, Op>};
+    });
   }
 
  private:

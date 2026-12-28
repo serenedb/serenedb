@@ -220,6 +220,15 @@ IRS_FORCE_INLINE decltype(auto) Resolve(const Selector& selector, F&& f) {
     });
 }
 
+template<DispatchAxis A, typename Selector, typename F, typename Otherwise>
+IRS_FORCE_INLINE auto ResolveOr(const Selector& selector, F&& f,
+                                Otherwise&& otherwise) {
+  auto call = [&]<typename A::Key K> IRS_FORCE_INLINE -> decltype(auto) {
+    return A::template Call<K>(f);
+  };
+  return A::Dispatch(A::Of(selector), call, otherwise);
+}
+
 template<typename P = NoPins, typename Selector, typename F>
   requires kIsPins<P>
 IRS_FORCE_INLINE decltype(auto) Resolve(const Selector& selector, F&& f) {

@@ -12,6 +12,7 @@
 #include <bit>
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -587,7 +588,9 @@ AggregateFunction GetFallbackModeFunction(const LogicalType& type) {
   return aggr;
 }
 
-template<typename INPUT_TYPE, typename TYPE_OP = ModeStandard<INPUT_TYPE>>
+template<typename INPUT_TYPE, typename TYPE_OP = std::conditional_t<
+                                std::is_same_v<INPUT_TYPE, string_t>,
+                                ModeString, ModeStandard<INPUT_TYPE>>>
 AggregateFunction GetTypedModeFunction(const LogicalType& type) {
   using STATE = ModeState<INPUT_TYPE, TYPE_OP>;
   using OP = ModeFunction<TYPE_OP>;
@@ -602,38 +605,10 @@ AggregateFunction GetTypedModeFunction(const LogicalType& type) {
 }
 
 AggregateFunction GetModeAggregate(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-      return GetTypedModeFunction<int8_t>(type);
-    case PhysicalType::UINT8:
-      return GetTypedModeFunction<uint8_t>(type);
-    case PhysicalType::INT16:
-      return GetTypedModeFunction<int16_t>(type);
-    case PhysicalType::UINT16:
-      return GetTypedModeFunction<uint16_t>(type);
-    case PhysicalType::INT32:
-      return GetTypedModeFunction<int32_t>(type);
-    case PhysicalType::UINT32:
-      return GetTypedModeFunction<uint32_t>(type);
-    case PhysicalType::INT64:
-      return GetTypedModeFunction<int64_t>(type);
-    case PhysicalType::UINT64:
-      return GetTypedModeFunction<uint64_t>(type);
-    case PhysicalType::INT128:
-      return GetTypedModeFunction<hugeint_t>(type);
-    case PhysicalType::UINT128:
-      return GetTypedModeFunction<uhugeint_t>(type);
-    case PhysicalType::FLOAT:
-      return GetTypedModeFunction<float>(type);
-    case PhysicalType::DOUBLE:
-      return GetTypedModeFunction<double>(type);
-    case PhysicalType::INTERVAL:
-      return GetTypedModeFunction<interval_t>(type);
-    case PhysicalType::VARCHAR:
-      return GetTypedModeFunction<string_t, ModeString>(type);
-    default:
-      return GetFallbackModeFunction(type);
-  }
+  return irs::ResolveOr<NumericTypes::With<interval_t, string_t>>(
+    type.InternalType(),
+    [&]<typename T> { return GetTypedModeFunction<T>(type); },
+    [&] { return GetFallbackModeFunction(type); });
 }
 
 std::unique_ptr<FunctionData> BindModeAggregate(
@@ -744,7 +719,9 @@ struct EntropyFallbackFunction : BaseModeFunction<TYPE_OP> {
   }
 };
 
-template<typename INPUT_TYPE, typename TYPE_OP = ModeStandard<INPUT_TYPE>>
+template<typename INPUT_TYPE, typename TYPE_OP = std::conditional_t<
+                                std::is_same_v<INPUT_TYPE, string_t>,
+                                ModeString, ModeStandard<INPUT_TYPE>>>
 AggregateFunction GetTypedEntropyFunction(const LogicalType& type) {
   using STATE = ModeState<INPUT_TYPE, TYPE_OP>;
   using OP = EntropyFunction<TYPE_OP>;
@@ -774,28 +751,12 @@ AggregateFunction GetFallbackEntropyFunction(const LogicalType& type) {
 }
 
 AggregateFunction GetEntropyFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT16:
-      return GetTypedEntropyFunction<uint16_t>(type);
-    case PhysicalType::UINT32:
-      return GetTypedEntropyFunction<uint32_t>(type);
-    case PhysicalType::UINT64:
-      return GetTypedEntropyFunction<uint64_t>(type);
-    case PhysicalType::INT16:
-      return GetTypedEntropyFunction<int16_t>(type);
-    case PhysicalType::INT32:
-      return GetTypedEntropyFunction<int32_t>(type);
-    case PhysicalType::INT64:
-      return GetTypedEntropyFunction<int64_t>(type);
-    case PhysicalType::FLOAT:
-      return GetTypedEntropyFunction<float>(type);
-    case PhysicalType::DOUBLE:
-      return GetTypedEntropyFunction<double>(type);
-    case PhysicalType::VARCHAR:
-      return GetTypedEntropyFunction<string_t, ModeString>(type);
-    default:
-      return GetFallbackEntropyFunction(type);
-  }
+  return irs::ResolveOr<
+    PhysicalTypeAxis<uint16_t, uint32_t, uint64_t, int16_t, int32_t, int64_t,
+                     float, double, string_t>>(
+    type.InternalType(),
+    [&]<typename T> { return GetTypedEntropyFunction<T>(type); },
+    [&] { return GetFallbackEntropyFunction(type); });
 }
 
 std::unique_ptr<FunctionData> BindEntropyAggregate(

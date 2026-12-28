@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/filters.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -553,7 +554,7 @@ std::unique_ptr<FilterExecutor> TryCreateComparisonExecutor(
   }
   const auto column_type = column->GetReturnType().InternalType();
   const auto constant_type = constant->GetValue().type().InternalType();
-  if (column_type != constant_type || !IsSupportedComparisonType(column_type)) {
+  if (column_type != constant_type || !PrimitiveTypes::Contains(column_type)) {
     return nullptr;
   }
   return MakeComparisonFilter(comparison_type, constant->GetValue());
@@ -567,7 +568,7 @@ std::unique_ptr<FilterExecutor> TryCreateBetweenExecutor(
   }
   const auto column_type =
     BoundBetweenExpression::Input(func).GetReturnType().InternalType();
-  if (!IsSupportedComparisonType(column_type)) {
+  if (!PrimitiveTypes::Contains(column_type)) {
     return nullptr;
   }
   std::vector<std::unique_ptr<FilterExecutor>> children;
@@ -600,7 +601,7 @@ std::unique_ptr<FilterExecutor> TryCreateInExecutor(
     return nullptr;
   }
   const auto type = expressions[0]->GetReturnType().InternalType();
-  if (!IsSupportedComparisonType(type)) {
+  if (!PrimitiveTypes::Contains(type)) {
     return nullptr;
   }
   std::vector<Value> literals;
@@ -647,8 +648,7 @@ std::unique_ptr<FilterExecutor> TryCreateFunctionExecutor(
     auto& filter_data =
       downCast<DynamicFilterFunctionData>(*func.BindInfo()).filter_data;
     const auto& column_type = func.GetChildren()[0]->GetReturnType();
-    if (!filter_data ||
-        !IsSupportedComparisonType(column_type.InternalType())) {
+    if (!filter_data || !PrimitiveTypes::Contains(column_type.InternalType())) {
       return nullptr;
     }
     return MakeDynamicFilter(filter_data, column_type);

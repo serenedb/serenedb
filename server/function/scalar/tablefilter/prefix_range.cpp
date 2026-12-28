@@ -18,6 +18,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
 #include "iresearch/types/statistics/string.hpp"
@@ -609,32 +610,20 @@ bool ComputeStringPrefixSpan(const Value& lower_bound, const Value& upper_bound,
 
 std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(
   const LogicalType& key_type) {
-  switch (key_type.InternalType()) {
-    case PhysicalType::UINT8:
-      return std::make_unique<NumericPrefixRangeFilter<uint8_t>>();
-    case PhysicalType::UINT16:
-      return std::make_unique<NumericPrefixRangeFilter<uint16_t>>();
-    case PhysicalType::UINT32:
-      return std::make_unique<NumericPrefixRangeFilter<uint32_t>>();
-    case PhysicalType::UINT64:
-      return std::make_unique<NumericPrefixRangeFilter<uint64_t>>();
-    case PhysicalType::INT8:
-      return std::make_unique<NumericPrefixRangeFilter<int8_t>>();
-    case PhysicalType::INT16:
-      return std::make_unique<NumericPrefixRangeFilter<int16_t>>();
-    case PhysicalType::INT32:
-      return std::make_unique<NumericPrefixRangeFilter<int32_t>>();
-    case PhysicalType::INT64:
-      return std::make_unique<NumericPrefixRangeFilter<int64_t>>();
-    case PhysicalType::VARCHAR:
-      return std::make_unique<StringPrefixRangeFilter>();
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    default:
+  return irs::ResolveOr<IntegerTypes::With<string_t>>(
+    key_type.InternalType(),
+    [&]<typename T> -> std::unique_ptr<PrefixRangeFilter> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        return std::make_unique<StringPrefixRangeFilter>();
+      } else {
+        return std::make_unique<NumericPrefixRangeFilter<T>>();
+      }
+    },
+    [&] {
       throw NotImplementedException(
         "Prefix range filter is not implemented for type %s",
         key_type.ToString());
-  }
+    });
 }
 
 bool PrefixRangeFilter::TryComputeSpan(const Value& lower_bound,
@@ -644,49 +633,20 @@ bool PrefixRangeFilter::TryComputeSpan(const Value& lower_bound,
     return false;
   }
 
-  switch (lower_bound.type().InternalType()) {
-    case PhysicalType::UINT8:
-      return ComputeSpan<uint8_t>(lower_bound, upper_bound, result);
-    case PhysicalType::UINT16:
-      return ComputeSpan<uint16_t>(lower_bound, upper_bound, result);
-    case PhysicalType::UINT32:
-      return ComputeSpan<uint32_t>(lower_bound, upper_bound, result);
-    case PhysicalType::UINT64:
-      return ComputeSpan<uint64_t>(lower_bound, upper_bound, result);
-    case PhysicalType::INT8:
-      return ComputeSpan<int8_t>(lower_bound, upper_bound, result);
-    case PhysicalType::INT16:
-      return ComputeSpan<int16_t>(lower_bound, upper_bound, result);
-    case PhysicalType::INT32:
-      return ComputeSpan<int32_t>(lower_bound, upper_bound, result);
-    case PhysicalType::INT64:
-      return ComputeSpan<int64_t>(lower_bound, upper_bound, result);
-    case PhysicalType::VARCHAR:
-      return ComputeStringPrefixSpan(lower_bound, upper_bound, result);
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    default:
-      return false;
-  }
+  return irs::ResolveOr<IntegerTypes::With<string_t>>(
+    lower_bound.type().InternalType(),
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        return ComputeStringPrefixSpan(lower_bound, upper_bound, result);
+      } else {
+        return ComputeSpan<T>(lower_bound, upper_bound, result);
+      }
+    },
+    [] { return false; });
 }
 
 bool PrefixRangeFilter::SupportedType(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::VARCHAR:
-      return true;
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    default:
-      return false;
-  }
+  return IntegerTypes::With<string_t>::Contains(type.InternalType());
 }
 
 PrefixRangeFunctionData::PrefixRangeFunctionData(

@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/aggregate/clustered.hpp"
@@ -125,43 +126,11 @@ static void ComputeGroupLocation(const Vector& group, Value& min,
   UnifiedVectorFormat vdata;
   group.ToUnifiedFormat(vdata);
 
-  switch (group.GetType().InternalType()) {
-    case PhysicalType::INT8:
-      ComputeGroupLocationTemplated<int8_t>(vdata, min, address_data,
-                                            current_shift, count);
-      break;
-    case PhysicalType::INT16:
-      ComputeGroupLocationTemplated<int16_t>(vdata, min, address_data,
-                                             current_shift, count);
-      break;
-    case PhysicalType::INT32:
-      ComputeGroupLocationTemplated<int32_t>(vdata, min, address_data,
-                                             current_shift, count);
-      break;
-    case PhysicalType::INT64:
-      ComputeGroupLocationTemplated<int64_t>(vdata, min, address_data,
-                                             current_shift, count);
-      break;
-    case PhysicalType::UINT8:
-      ComputeGroupLocationTemplated<uint8_t>(vdata, min, address_data,
-                                             current_shift, count);
-      break;
-    case PhysicalType::UINT16:
-      ComputeGroupLocationTemplated<uint16_t>(vdata, min, address_data,
-                                              current_shift, count);
-      break;
-    case PhysicalType::UINT32:
-      ComputeGroupLocationTemplated<uint32_t>(vdata, min, address_data,
-                                              current_shift, count);
-      break;
-    case PhysicalType::UINT64:
-      ComputeGroupLocationTemplated<uint64_t>(vdata, min, address_data,
-                                              current_shift, count);
-      break;
-    default:
-      throw InternalException(
-        "Unsupported group type for perfect aggregate hash table");
-  }
+  irs::Resolve<IntegerTypes>(
+    group.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      ComputeGroupLocationTemplated<T>(vdata, min, address_data, current_shift,
+                                       count);
+    });
 }
 
 uintptr_t* PerfectAggregateHashTable::FindGroups(DataChunk& groups,
@@ -435,42 +404,11 @@ static void ReconstructGroupVector(uint32_t group_values[], Value& min,
                                    idx_t entry_count, Vector& result) {
   // construct the mask for this entry
   idx_t mask = ((uint64_t)1 << required_bits) - 1;
-  switch (result.GetType().InternalType()) {
-    case PhysicalType::INT8:
-      ReconstructGroupVectorTemplated<int8_t>(group_values, min, mask, shift,
-                                              entry_count, result);
-      break;
-    case PhysicalType::INT16:
-      ReconstructGroupVectorTemplated<int16_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::INT32:
-      ReconstructGroupVectorTemplated<int32_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::INT64:
-      ReconstructGroupVectorTemplated<int64_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::UINT8:
-      ReconstructGroupVectorTemplated<uint8_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::UINT16:
-      ReconstructGroupVectorTemplated<uint16_t>(group_values, min, mask, shift,
-                                                entry_count, result);
-      break;
-    case PhysicalType::UINT32:
-      ReconstructGroupVectorTemplated<uint32_t>(group_values, min, mask, shift,
-                                                entry_count, result);
-      break;
-    case PhysicalType::UINT64:
-      ReconstructGroupVectorTemplated<uint64_t>(group_values, min, mask, shift,
-                                                entry_count, result);
-      break;
-    default:
-      throw InternalException("Invalid type for perfect aggregate HT group");
-  }
+  irs::Resolve<IntegerTypes>(
+    result.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      ReconstructGroupVectorTemplated<T>(group_values, min, mask, shift,
+                                         entry_count, result);
+    });
 }
 
 void PerfectAggregateHashTable::Scan(

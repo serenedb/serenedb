@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/enum_type_info.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -263,19 +264,10 @@ const idx_t& EnumTypeInfo::GetDictSize() const { return dict_size; }
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::CreateTypeInfo(
   const Vector& ordered_data, idx_t size) {
   auto enum_internal_type = EnumTypeInfo::DictType(size);
-  switch (enum_internal_type) {
-    case PhysicalType::UINT8:
-      return std::make_unique<EnumTypeInfoTemplated<uint8_t>>(ordered_data,
-                                                              size);
-    case PhysicalType::UINT16:
-      return std::make_unique<EnumTypeInfoTemplated<uint16_t>>(ordered_data,
-                                                               size);
-    case PhysicalType::UINT32:
-      return std::make_unique<EnumTypeInfoTemplated<uint32_t>>(ordered_data,
-                                                               size);
-    default:
-      throw InternalException("Invalid Physical Type for ENUMs");
-  }
+  return irs::Resolve<EnumTypes>(
+    enum_internal_type, [&]<typename T> -> std::unique_ptr<LogicalTypeInfo> {
+      return std::make_unique<EnumTypeInfoTemplated<T>>(ordered_data, size);
+    });
 }
 
 LogicalType EnumTypeInfo::CreateType(const Vector& ordered_data, idx_t size) {
@@ -293,21 +285,11 @@ int64_t TemplatedGetPos(const string_map_t<T>& map, const string_t& key) {
 
 int64_t EnumType::GetPos(const LogicalType& type, const string_t& key) {
   auto& info = type.GetTypeInfo();
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
+  return irs::Resolve<EnumTypes>(
+    type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
       return TemplatedGetPos(
-        downCast<EnumTypeInfoTemplated<uint8_t>>(info).GetValues(), key);
-    case PhysicalType::UINT16:
-      return TemplatedGetPos(
-        downCast<EnumTypeInfoTemplated<uint16_t>>(info).GetValues(), key);
-    case PhysicalType::UINT32:
-      return TemplatedGetPos(
-        downCast<EnumTypeInfoTemplated<uint32_t>>(info).GetValues(), key);
-    default:
-      throw InternalException(
-        "ENUM can only have unsigned integers (except UINT64) as physical "
-        "types");
-  }
+        downCast<EnumTypeInfoTemplated<T>>(info).GetValues(), key);
+    });
 }
 
 string_t EnumType::GetString(const LogicalType& type, idx_t pos) {
@@ -325,19 +307,11 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(
                    " exceeds maximum ", std::numeric_limits<uint32_t>::max()));
   }
   auto enum_internal_type = EnumTypeInfo::DictType(values_count);
-  switch (enum_internal_type) {
-    case PhysicalType::UINT8:
-      return EnumTypeInfoTemplated<uint8_t>::Deserialize(
+  return irs::Resolve<EnumTypes>(
+    enum_internal_type, [&]<typename T> -> std::unique_ptr<LogicalTypeInfo> {
+      return EnumTypeInfoTemplated<T>::Deserialize(
         deserializer, NumericCast<uint32_t>(values_count));
-    case PhysicalType::UINT16:
-      return EnumTypeInfoTemplated<uint16_t>::Deserialize(
-        deserializer, NumericCast<uint32_t>(values_count));
-    case PhysicalType::UINT32:
-      return EnumTypeInfoTemplated<uint32_t>::Deserialize(
-        deserializer, NumericCast<uint32_t>(values_count));
-    default:
-      throw InternalException("Invalid Physical Type for ENUMs");
-  }
+    });
 }
 
 // Equalities are only used in enums with different catalog entries
@@ -378,16 +352,9 @@ void EnumTypeInfo::Serialize(Serializer& serializer) const {
 
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
   auto result = [&] {
-    switch (DictType(dict_size)) {
-      case PhysicalType::UINT8:
-        return downCast<EnumTypeInfoTemplated<uint8_t>>(*this).Share();
-      case PhysicalType::UINT16:
-        return downCast<EnumTypeInfoTemplated<uint16_t>>(*this).Share();
-      case PhysicalType::UINT32:
-        return downCast<EnumTypeInfoTemplated<uint32_t>>(*this).Share();
-      default:
-        throw InternalException("Invalid Physical Type for ENUMs");
-    }
+    return irs::Resolve<EnumTypes>(DictType(dict_size), [&]<typename T> {
+      return downCast<EnumTypeInfoTemplated<T>>(*this).Share();
+    });
   }();
   CopyBaseInfo(*result);
   return result;

@@ -12,6 +12,7 @@
 #include "iresearch/types/value_operations.hpp"
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -91,63 +92,12 @@ bool ValuePositionComparator::Final<duckdb::GreaterThan>(const Value& lhs,
 }
 
 template<typename OP>
-static bool TemplatedBooleanOperation(const Value& left, const Value& right) {
+static bool TemplatedBooleanOperation(const Value& left, const Value& right);
+
+template<typename OP>
+static bool VariableSizeOperation(const Value& left, const Value& right) {
   const auto& left_type = left.type();
-  const auto& right_type = right.type();
-  if (left_type != right_type) {
-    auto comparison_type =
-      LogicalType::DefaultForceMaxLogicalType(left_type, right_type);
-    auto left_copy = left.DefaultTryCastAs(comparison_type);
-    auto right_copy = right.DefaultTryCastAs(comparison_type);
-    if (!left_copy || !right_copy) {
-      return false;
-    }
-    D_ASSERT(left_copy->type() == right_copy->type());
-    return TemplatedBooleanOperation<OP>(*left_copy, *right_copy);
-  }
   switch (left_type.InternalType()) {
-    case PhysicalType::BOOL:
-      return OP::Operation(left.GetValueUnsafe<bool>(),
-                           right.GetValueUnsafe<bool>());
-    case PhysicalType::INT8:
-      return OP::Operation(left.GetValueUnsafe<int8_t>(),
-                           right.GetValueUnsafe<int8_t>());
-    case PhysicalType::INT16:
-      return OP::Operation(left.GetValueUnsafe<int16_t>(),
-                           right.GetValueUnsafe<int16_t>());
-    case PhysicalType::INT32:
-      return OP::Operation(left.GetValueUnsafe<int32_t>(),
-                           right.GetValueUnsafe<int32_t>());
-    case PhysicalType::INT64:
-      return OP::Operation(left.GetValueUnsafe<int64_t>(),
-                           right.GetValueUnsafe<int64_t>());
-    case PhysicalType::UINT8:
-      return OP::Operation(left.GetValueUnsafe<uint8_t>(),
-                           right.GetValueUnsafe<uint8_t>());
-    case PhysicalType::UINT16:
-      return OP::Operation(left.GetValueUnsafe<uint16_t>(),
-                           right.GetValueUnsafe<uint16_t>());
-    case PhysicalType::UINT32:
-      return OP::Operation(left.GetValueUnsafe<uint32_t>(),
-                           right.GetValueUnsafe<uint32_t>());
-    case PhysicalType::UINT64:
-      return OP::Operation(left.GetValueUnsafe<uint64_t>(),
-                           right.GetValueUnsafe<uint64_t>());
-    case PhysicalType::UINT128:
-      return OP::Operation(left.GetValueUnsafe<uhugeint_t>(),
-                           right.GetValueUnsafe<uhugeint_t>());
-    case PhysicalType::INT128:
-      return OP::Operation(left.GetValueUnsafe<hugeint_t>(),
-                           right.GetValueUnsafe<hugeint_t>());
-    case PhysicalType::FLOAT:
-      return OP::Operation(left.GetValueUnsafe<float>(),
-                           right.GetValueUnsafe<float>());
-    case PhysicalType::DOUBLE:
-      return OP::Operation(left.GetValueUnsafe<double>(),
-                           right.GetValueUnsafe<double>());
-    case PhysicalType::INTERVAL:
-      return OP::Operation(left.GetValueUnsafe<interval_t>(),
-                           right.GetValueUnsafe<interval_t>());
     case PhysicalType::VARCHAR:
       return OP::Operation(StringValue::Get(left), StringValue::Get(right));
     case PhysicalType::STRUCT: {
@@ -236,6 +186,29 @@ static bool TemplatedBooleanOperation(const Value& left, const Value& right) {
     default:
       throw InternalException("Unimplemented type for value comparison");
   }
+}
+
+template<typename OP>
+static bool TemplatedBooleanOperation(const Value& left, const Value& right) {
+  const auto& left_type = left.type();
+  const auto& right_type = right.type();
+  if (left_type != right_type) {
+    auto comparison_type =
+      LogicalType::DefaultForceMaxLogicalType(left_type, right_type);
+    auto left_copy = left.DefaultTryCastAs(comparison_type);
+    auto right_copy = right.DefaultTryCastAs(comparison_type);
+    if (!left_copy || !right_copy) {
+      return false;
+    }
+    D_ASSERT(left_copy->type() == right_copy->type());
+    return TemplatedBooleanOperation<OP>(*left_copy, *right_copy);
+  }
+  return irs::ResolveOr<FixedWidthTypes>(
+    left_type.InternalType(),
+    [&]<typename T> {
+      return OP::Operation(left.GetValueUnsafe<T>(), right.GetValueUnsafe<T>());
+    },
+    [&] { return VariableSizeOperation<OP>(left, right); });
 }
 
 }  // namespace

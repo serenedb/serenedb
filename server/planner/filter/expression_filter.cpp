@@ -19,6 +19,7 @@
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/statistics.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
@@ -262,30 +263,15 @@ static FilterPropagateResult CheckZonemapAgainstConstants(
   const BaseStatistics& stats, ExpressionType comparison_type,
   std::span<const Value> values) {
   D_ASSERT(values.size() > 0);
-  switch (values[0].type().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-    case PhysicalType::INTERVAL:
-      return NumericStats::CheckZonemap(stats, comparison_type, values);
-    case PhysicalType::VARCHAR:
-      if (stats.GetStatsType() == StatisticsType::STRING_STATS) {
-        return StringStats::CheckZonemap(stats, comparison_type, values);
-      }
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    default:
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  const auto type = values[0].type().InternalType();
+  if (FixedWidthTypes::Contains(type)) {
+    return NumericStats::CheckZonemap(stats, comparison_type, values);
   }
+  if (type == PhysicalType::VARCHAR &&
+      stats.GetStatsType() == StatisticsType::STRING_STATS) {
+    return StringStats::CheckZonemap(stats, comparison_type, values);
+  }
+  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
 static optional_ptr<const BaseStatistics> TryGetExpressionStats(

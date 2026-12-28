@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/bit.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/operator/functions.hpp"
@@ -17,65 +18,11 @@
 namespace duckdb {
 
 template<typename OP>
-static scalar_function_t GetScalarIntegerUnaryFunction(
-  const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-      return &ScalarFunction::UnaryFunction<int8_t, int8_t, OP>;
-    case LogicalTypeId::SMALLINT:
-      return &ScalarFunction::UnaryFunction<int16_t, int16_t, OP>;
-    case LogicalTypeId::INTEGER:
-      return &ScalarFunction::UnaryFunction<int32_t, int32_t, OP>;
-    case LogicalTypeId::BIGINT:
-      return &ScalarFunction::UnaryFunction<int64_t, int64_t, OP>;
-    case LogicalTypeId::UTINYINT:
-      return &ScalarFunction::UnaryFunction<uint8_t, uint8_t, OP>;
-    case LogicalTypeId::USMALLINT:
-      return &ScalarFunction::UnaryFunction<uint16_t, uint16_t, OP>;
-    case LogicalTypeId::UINTEGER:
-      return &ScalarFunction::UnaryFunction<uint32_t, uint32_t, OP>;
-    case LogicalTypeId::UBIGINT:
-      return &ScalarFunction::UnaryFunction<uint64_t, uint64_t, OP>;
-    case LogicalTypeId::HUGEINT:
-      return &ScalarFunction::UnaryFunction<hugeint_t, hugeint_t, OP>;
-    case LogicalTypeId::UHUGEINT:
-      return &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
-    default:
-      throw NotImplementedException(
-        "Unimplemented type for GetScalarIntegerUnaryFunction");
-  }
-}
-
-template<typename OP>
 static scalar_function_t GetScalarIntegerBinaryFunction(
   const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-      return &ScalarFunction::BinaryFunction<int8_t, int8_t, int8_t, OP>;
-    case LogicalTypeId::SMALLINT:
-      return &ScalarFunction::BinaryFunction<int16_t, int16_t, int16_t, OP>;
-    case LogicalTypeId::INTEGER:
-      return &ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, OP>;
-    case LogicalTypeId::BIGINT:
-      return &ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, OP>;
-    case LogicalTypeId::UTINYINT:
-      return &ScalarFunction::BinaryFunction<uint8_t, uint8_t, uint8_t, OP>;
-    case LogicalTypeId::USMALLINT:
-      return &ScalarFunction::BinaryFunction<uint16_t, uint16_t, uint16_t, OP>;
-    case LogicalTypeId::UINTEGER:
-      return &ScalarFunction::BinaryFunction<uint32_t, uint32_t, uint32_t, OP>;
-    case LogicalTypeId::UBIGINT:
-      return &ScalarFunction::BinaryFunction<uint64_t, uint64_t, uint64_t, OP>;
-    case LogicalTypeId::HUGEINT:
-      return &ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t,
-                                             OP>;
-    case LogicalTypeId::UHUGEINT:
-      return &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t,
-                                             OP>;
-    default:
-      throw NotImplementedException(
-        "Unimplemented type for GetScalarIntegerBinaryFunction");
-  }
+  return irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
+    return &ScalarFunction::BinaryFunction<T, T, T, OP>;
+  });
 }
 
 //===--------------------------------------------------------------------===//
@@ -236,8 +183,11 @@ void BitwiseNOTOperation(DataChunk& args, ExpressionState& state,
 ScalarFunctionSet BitwiseNotFun::GetFunctions() {
   ScalarFunctionSet functions;
   for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun({}, type,
-                       GetScalarIntegerUnaryFunction<BitwiseNotOperator>(type));
+    ScalarFunction fun(
+      {}, type,
+      irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
+        return &ScalarFunction::UnaryFunction<T, T, BitwiseNotOperator>;
+      }));
     fun.GetSignature().AddParameter("input", type);
     functions.AddFunction(fun);
   }

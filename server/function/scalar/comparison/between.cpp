@@ -11,6 +11,7 @@
 
 #include "server/parser/expression/between.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -162,114 +163,30 @@ static idx_t BetweenLoopTypeSwitch(const Vector& input, const Vector& lower,
                                    idx_t count,
                                    optional_ptr<SelectionVector> true_sel,
                                    optional_ptr<SelectionVector> false_sel) {
-  switch (input.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return TernaryExecutor::Select<int8_t, int8_t, int8_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INT16:
-      return TernaryExecutor::Select<int16_t, int16_t, int16_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INT32:
-      return TernaryExecutor::Select<int32_t, int32_t, int32_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INT64:
-      return TernaryExecutor::Select<int64_t, int64_t, int64_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INT128:
-      return TernaryExecutor::Select<hugeint_t, hugeint_t, hugeint_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT8:
-      return TernaryExecutor::Select<uint8_t, uint8_t, uint8_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT16:
-      return TernaryExecutor::Select<uint16_t, uint16_t, uint16_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT32:
-      return TernaryExecutor::Select<uint32_t, uint32_t, uint32_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT64:
-      return TernaryExecutor::Select<uint64_t, uint64_t, uint64_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT128:
-      return TernaryExecutor::Select<uhugeint_t, uhugeint_t, uhugeint_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::FLOAT:
-      return TernaryExecutor::Select<float, float, float, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::DOUBLE:
-      return TernaryExecutor::Select<double, double, double, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::VARCHAR:
-      return TernaryExecutor::Select<string_t, string_t, string_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INTERVAL:
-      return TernaryExecutor::Select<interval_t, interval_t, interval_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    default:
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    input.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      return TernaryExecutor::Select<T, T, T, OP>(input, lower, upper, sel,
+                                                  count, true_sel, false_sel);
+    },
+    [&] {
       throw InvalidTypeException(input.GetType(), "Invalid type for BETWEEN");
-  }
-}
-
-template<typename T, typename OP>
-static void BetweenExecute(const Vector& input, const Vector& lower,
-                           const Vector& upper, Vector& result) {
-  TernaryExecutor::Execute<T, T, T, bool>(
-    input, lower, upper, result, [](T value, T lower_bound, T upper_bound) {
-      return OP::template Operation<T>(value, lower_bound, upper_bound);
     });
 }
 
 template<typename OP>
 static bool BetweenExecuteTypeSwitch(const Vector& input, const Vector& lower,
                                      const Vector& upper, Vector& result) {
-  switch (input.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      BetweenExecute<int8_t, OP>(input, lower, upper, result);
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    input.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TernaryExecutor::Execute<T, T, T, bool>(
+        input, lower, upper, result, [](T value, T lower_bound, T upper_bound) {
+          return OP::template Operation<T>(value, lower_bound, upper_bound);
+        });
       return true;
-    case PhysicalType::INT16:
-      BetweenExecute<int16_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::INT32:
-      BetweenExecute<int32_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::INT64:
-      BetweenExecute<int64_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::INT128:
-      BetweenExecute<hugeint_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT8:
-      BetweenExecute<uint8_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT16:
-      BetweenExecute<uint16_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT32:
-      BetweenExecute<uint32_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT64:
-      BetweenExecute<uint64_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT128:
-      BetweenExecute<uhugeint_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::FLOAT:
-      BetweenExecute<float, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::DOUBLE:
-      BetweenExecute<double, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::VARCHAR:
-      BetweenExecute<string_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::INTERVAL:
-      BetweenExecute<interval_t, OP>(input, lower, upper, result);
-      return true;
-    default:
-      return false;
-  }
+    },
+    [] { return false; });
 }
 
 static bool TryBetweenExecute(const Vector& input, const Vector& lower,

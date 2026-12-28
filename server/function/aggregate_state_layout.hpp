@@ -14,6 +14,7 @@
 #include <map>
 #include <span>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -408,27 +409,13 @@ struct AggregateStateField {
       }
       return alignment;
     }
-    switch (type.InternalType()) {
-      case PhysicalType::VARCHAR:
-        return alignof(string_t);
-      case PhysicalType::INT64:
-      case PhysicalType::UINT64:
-        return alignof(int64_t);
-      case PhysicalType::DOUBLE:
-        return alignof(double);
-      case PhysicalType::INT128:
-        return alignof(hugeint_t);
-      case PhysicalType::UINT128:
-        return alignof(uhugeint_t);
-      case PhysicalType::INTERVAL:
-        return alignof(interval_t);
-      case PhysicalType::LIST:
-        return alignof(list_entry_t);
-      default:
-        // the remaining primitive types are at most 4 bytes - their alignment
-        // equals their size
-        return std::min<idx_t>(GetTypeIdSize(type.InternalType()), 8);
-    }
+    return irs::ResolveOr<PrimitiveTypes>(
+      type.InternalType(), [&]<typename T> { return idx_t{alignof(T)}; },
+      [&] {
+        return type.InternalType() == PhysicalType::LIST
+                 ? idx_t{alignof(list_entry_t)}
+                 : std::min<idx_t>(GetTypeIdSize(type.InternalType()), 8);
+      });
   }
 
   static void PopulateChildren(const LogicalType& type,

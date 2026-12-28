@@ -17,6 +17,7 @@
 
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -137,21 +138,10 @@ static Value NegatePercentileValue(const Value& v, const bool desc) {
       const auto integral = IntegralValue::Get(v);
       const auto width = DecimalType::GetWidth(type);
       const auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(Cast::Operation<hugeint_t, int16_t>(-integral),
-                                width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(Cast::Operation<hugeint_t, int32_t>(-integral),
-                                width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(Cast::Operation<hugeint_t, int64_t>(-integral),
-                                width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(-integral, width, scale);
-        default:
-          throw InternalException("Unknown DECIMAL type");
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return Value::DECIMAL(Cast::Operation<hugeint_t, T>(-integral), width,
+                              scale);
+      });
     }
     default:
       // Everything else can just be a DOUBLE

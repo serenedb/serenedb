@@ -27,6 +27,7 @@
 
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -70,8 +71,9 @@ class JoinChainRule {
 
   template<typename NEXT>
   Rows FindDeciding(const data_ptr_t row, NEXT&& next) const {
-    return VisitPhysicalType<true>(
-      type, [&]<typename T>() { return FindDeciding<T>(row, next); });
+    return irs::Resolve<PrimitiveTypes>(type, [&]<typename T> IRS_FORCE_INLINE {
+      return FindDeciding<T>(row, next);
+    });
   }
 
  private:

@@ -15,6 +15,7 @@
 
 #include <magic_enum/magic_enum.hpp>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -363,49 +364,24 @@ MatchFunction RowMatcher::GetMatchFunction(const bool no_match_sel,
 template<bool NO_MATCH_SEL>
 MatchFunction RowMatcher::GetMatchFunction(const LogicalType& type,
                                            const ExpressionType predicate) {
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      return GetMatchFunction<NO_MATCH_SEL, bool>(predicate);
-    case PhysicalType::INT8:
-      return GetMatchFunction<NO_MATCH_SEL, int8_t>(predicate);
-    case PhysicalType::INT16:
-      return GetMatchFunction<NO_MATCH_SEL, int16_t>(predicate);
-    case PhysicalType::INT32:
-      return GetMatchFunction<NO_MATCH_SEL, int32_t>(predicate);
-    case PhysicalType::INT64:
-      return GetMatchFunction<NO_MATCH_SEL, int64_t>(predicate);
-    case PhysicalType::INT128:
-      return GetMatchFunction<NO_MATCH_SEL, hugeint_t>(predicate);
-    case PhysicalType::UINT8:
-      return GetMatchFunction<NO_MATCH_SEL, uint8_t>(predicate);
-    case PhysicalType::UINT16:
-      return GetMatchFunction<NO_MATCH_SEL, uint16_t>(predicate);
-    case PhysicalType::UINT32:
-      return GetMatchFunction<NO_MATCH_SEL, uint32_t>(predicate);
-    case PhysicalType::UINT64:
-      return GetMatchFunction<NO_MATCH_SEL, uint64_t>(predicate);
-    case PhysicalType::UINT128:
-      return GetMatchFunction<NO_MATCH_SEL, uhugeint_t>(predicate);
-    case PhysicalType::FLOAT:
-      return GetMatchFunction<NO_MATCH_SEL, float>(predicate);
-    case PhysicalType::DOUBLE:
-      return GetMatchFunction<NO_MATCH_SEL, double>(predicate);
-    case PhysicalType::INTERVAL:
-      return GetMatchFunction<NO_MATCH_SEL, interval_t>(predicate);
-    case PhysicalType::VARCHAR:
-      return GetMatchFunction<NO_MATCH_SEL, string_t>(predicate);
-    case PhysicalType::STRUCT:
-      return GetStructMatchFunction<NO_MATCH_SEL>(type, predicate);
-    case PhysicalType::LIST:
-      return GetListMatchFunction<NO_MATCH_SEL>(predicate);
-    case PhysicalType::ARRAY:
-      // Same logic as for lists
-      return GetListMatchFunction<NO_MATCH_SEL>(predicate);
-    default:
-      throw InternalException(
-        "Unsupported PhysicalType for RowMatcher::GetMatchFunction: %s",
-        magic_enum::enum_name(type.InternalType()));
-  }
+  return irs::ResolveOr<PrimitiveTypes>(
+    type.InternalType(),
+    [&]<typename T> { return GetMatchFunction<NO_MATCH_SEL, T>(predicate); },
+    [&] {
+      switch (type.InternalType()) {
+        case PhysicalType::STRUCT:
+          return GetStructMatchFunction<NO_MATCH_SEL>(type, predicate);
+        case PhysicalType::LIST:
+          return GetListMatchFunction<NO_MATCH_SEL>(predicate);
+        case PhysicalType::ARRAY:
+          // Same logic as for lists
+          return GetListMatchFunction<NO_MATCH_SEL>(predicate);
+        default:
+          throw InternalException(
+            "Unsupported PhysicalType for RowMatcher::GetMatchFunction: %s",
+            magic_enum::enum_name(type.InternalType()));
+      }
+    });
 }
 
 template<bool NO_MATCH_SEL, typename T>

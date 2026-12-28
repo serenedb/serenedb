@@ -13,6 +13,7 @@
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 
 namespace duckdb {
 namespace variant {
@@ -428,32 +429,19 @@ bool ConvertPrimitiveToVariant(
       type.GetDecimalProperties(width, scale);
       DecimalConversionPayloadToVariant payload(width, scale);
 
-      switch (physical_type) {
-        case PhysicalType::INT16:
-          return ConvertPrimitiveTemplated<
-            WRITE_DATA, IGNORE_NULLS, VariantLogicalType::DECIMAL, int16_t>(
+      return irs::ResolveOr<DecimalTypes>(
+        physical_type,
+        [&]<typename T> IRS_FORCE_INLINE {
+          return ConvertPrimitiveTemplated<WRITE_DATA, IGNORE_NULLS,
+                                           VariantLogicalType::DECIMAL, T>(
             source, result, count, selvec, values_index_selvec, payload,
             is_root);
-        case PhysicalType::INT32:
-          return ConvertPrimitiveTemplated<
-            WRITE_DATA, IGNORE_NULLS, VariantLogicalType::DECIMAL, int32_t>(
-            source, result, count, selvec, values_index_selvec, payload,
-            is_root);
-        case PhysicalType::INT64:
-          return ConvertPrimitiveTemplated<
-            WRITE_DATA, IGNORE_NULLS, VariantLogicalType::DECIMAL, int64_t>(
-            source, result, count, selvec, values_index_selvec, payload,
-            is_root);
-        case PhysicalType::INT128:
-          return ConvertPrimitiveTemplated<
-            WRITE_DATA, IGNORE_NULLS, VariantLogicalType::DECIMAL, hugeint_t>(
-            source, result, count, selvec, values_index_selvec, payload,
-            is_root);
-        default:
+        },
+        [&] {
           throw NotImplementedException(
             "Can't convert DECIMAL value of physical type: %s",
             magic_enum::enum_name(physical_type));
-      };
+        });
     }
     case LogicalTypeId::VARCHAR:
     case LogicalTypeId::CHAR:
@@ -482,27 +470,19 @@ bool ConvertPrimitiveToVariant(
       D_ASSERT(enum_values.GetVectorType() == VectorType::FLAT_VECTOR);
       EnumConversionPayload payload(FlatVector::GetData<string_t>(enum_values),
                                     dict_size);
-      switch (physical_type) {
-        case PhysicalType::UINT8:
-          return ConvertPrimitiveTemplated<
-            WRITE_DATA, IGNORE_NULLS, VariantLogicalType::VARCHAR, uint8_t>(
+      return irs::ResolveOr<EnumTypes>(
+        physical_type,
+        [&]<typename T> IRS_FORCE_INLINE {
+          return ConvertPrimitiveTemplated<WRITE_DATA, IGNORE_NULLS,
+                                           VariantLogicalType::VARCHAR, T>(
             source, result, count, selvec, values_index_selvec, payload,
             is_root);
-        case PhysicalType::UINT16:
-          return ConvertPrimitiveTemplated<
-            WRITE_DATA, IGNORE_NULLS, VariantLogicalType::VARCHAR, uint16_t>(
-            source, result, count, selvec, values_index_selvec, payload,
-            is_root);
-        case PhysicalType::UINT32:
-          return ConvertPrimitiveTemplated<
-            WRITE_DATA, IGNORE_NULLS, VariantLogicalType::VARCHAR, uint32_t>(
-            source, result, count, selvec, values_index_selvec, payload,
-            is_root);
-        default:
+        },
+        [&] {
           throw NotImplementedException(
             "ENUM conversion for PhysicalType (%s) not supported",
             magic_enum::enum_name(physical_type));
-      }
+        });
     }
     case LogicalTypeId::BIGNUM:
       return ConvertPrimitiveTemplated<WRITE_DATA, IGNORE_NULLS,

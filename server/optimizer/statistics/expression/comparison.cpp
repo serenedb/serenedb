@@ -11,6 +11,7 @@
 
 #include "server/planner/expression/comparison.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
@@ -135,14 +136,15 @@ FilterPropagateResult StatisticsPropagator::PropagateComparison(
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   const bool has_null = lstats.CanHaveNull() || rstats.CanHaveNull();
-  return VisitPhysicalType(lstats.GetType().InternalType(), [&]<typename T>() {
-    const auto lmin = NumericStats::GetMinUnsafe<T>(lstats);
-    const auto lmax = NumericStats::GetMaxUnsafe<T>(lstats);
-    const auto rmin = NumericStats::GetMinUnsafe<T>(rstats);
-    const auto rmax = NumericStats::GetMaxUnsafe<T>(rstats);
-    return PropagateRangeComparison(&lmin, &lmax, &rmin, &rmax, comparison,
-                                    has_null);
-  });
+  return irs::Resolve<FixedWidthTypes>(
+    lstats.GetType().InternalType(), [&]<typename T> {
+      const auto lmin = NumericStats::GetMinUnsafe<T>(lstats);
+      const auto lmax = NumericStats::GetMaxUnsafe<T>(lstats);
+      const auto rmin = NumericStats::GetMinUnsafe<T>(rstats);
+      const auto rmax = NumericStats::GetMaxUnsafe<T>(rstats);
+      return PropagateRangeComparison(&lmin, &lmax, &rmin, &rmax, comparison,
+                                      has_null);
+    });
 }
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateComparison(

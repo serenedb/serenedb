@@ -341,18 +341,8 @@ static bool CanPushdown(const ArrowType& type) {
       // PyArrow doesn't support binary and string view filters yet
       return type.GetTypeInfo<ArrowStringInfo>().GetSizeType() !=
              ArrowVariableSizeType::VIEW;
-    case LogicalTypeId::DECIMAL: {
-      switch (duck_type.InternalType()) {
-        case PhysicalType::INT16:
-        case PhysicalType::INT32:
-        case PhysicalType::INT64:
-          return false;
-        case PhysicalType::INT128:
-          return true;
-        default:
-          return false;
-      }
-    }
+    case LogicalTypeId::DECIMAL:
+      return duck_type.InternalType() == PhysicalType::INT128;
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
       const auto& struct_info = type.GetTypeInfo<ArrowStructInfo>();

@@ -26,6 +26,7 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "server/function/integer_overflow_mode.hpp"
 #include "server/function/scalar/operator/negate.hpp"
@@ -310,32 +311,14 @@ void OverflowCheckFunction(DataChunk& input, ExpressionState& state,
 
 template<typename CHECKED_OP, IntegerOverflowMode MODE>
 scalar_function_t GetOverflowCheckFunction(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::INT8:
-      return &OverflowCheckFunction<int8_t, CHECKED_OP, MODE>;
-    case PhysicalType::INT16:
-      return &OverflowCheckFunction<int16_t, CHECKED_OP, MODE>;
-    case PhysicalType::INT32:
-      return &OverflowCheckFunction<int32_t, CHECKED_OP, MODE>;
-    case PhysicalType::INT64:
-      return &OverflowCheckFunction<int64_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT8:
-      return &OverflowCheckFunction<uint8_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT16:
-      return &OverflowCheckFunction<uint16_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT32:
-      return &OverflowCheckFunction<uint32_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT64:
-      return &OverflowCheckFunction<uint64_t, CHECKED_OP, MODE>;
-    case PhysicalType::INT128:
-      return &OverflowCheckFunction<hugeint_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT128:
-      return &OverflowCheckFunction<uhugeint_t, CHECKED_OP, MODE>;
-    default:
+  return irs::ResolveOr<IntegralTypes>(
+    type,
+    [&]<typename T> { return &OverflowCheckFunction<T, CHECKED_OP, MODE>; },
+    [&] {
       throw NotImplementedException(
         "Unimplemented type for GetOverflowCheckFunction: %s",
         magic_enum::enum_name(type));
-  }
+    });
 }
 
 }  // namespace duckdb

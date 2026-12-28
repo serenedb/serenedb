@@ -16,6 +16,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -383,7 +384,7 @@ std::unique_ptr<CompressExpression> CMHelper::CreateIntegralFunctionCompress(
 
   auto compress_stats = BaseStatistics::CreateEmpty(target_type);
   compress_stats.CopyBase(stats);
-  VisitPhysicalType(target_type.InternalType(), [&]<typename T>() {
+  irs::Resolve<FixedWidthTypes>(target_type.InternalType(), [&]<typename T> {
     if constexpr (std::is_unsigned_v<T> && !std::is_same_v<T, bool>) {
       NumericStats::SetMin<T>(compress_stats, 0);
       NumericStats::SetMax<T>(compress_stats, UnsafeNumericCast<T>(range));

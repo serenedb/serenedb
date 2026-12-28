@@ -26,13 +26,13 @@
 
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
-#include "server/execution/collection/key_type_axis.hpp"
 
 namespace duckdb {
 
@@ -43,14 +43,9 @@ enum class PrunedAmount : uint8_t {
   MINIMUM,
 };
 
-using ExtremeTypes =
-  KeyTypeAxis<PhysicalType::BOOL, PhysicalType::INT8, PhysicalType::INT16,
-              PhysicalType::INT32, PhysicalType::INT64, PhysicalType::UINT8,
-              PhysicalType::UINT16, PhysicalType::UINT32, PhysicalType::UINT64,
-              PhysicalType::FLOAT, PhysicalType::DOUBLE>;
+using ExtremeTypes = IntegerTypes::With<bool, float, double>;
 using SignedTypes =
-  KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32,
-              PhysicalType::INT64, PhysicalType::INT128>;
+  PhysicalTypeAxis<int8_t, int16_t, int32_t, int64_t, hugeint_t>;
 
 template<typename T>
 IRS_FORCE_INLINE int64_t PrunedKey(const T value) {

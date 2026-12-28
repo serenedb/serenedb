@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -97,22 +98,11 @@ void EnumColumnWriter::WriteVector(WriteStream& temp_writer,
                                    Vector& input_column, idx_t chunk_start,
                                    idx_t chunk_end) {
   auto& page_state = downCast<EnumWriterPageState>(*page_state_p);
-  switch (Type().InternalType()) {
-    case PhysicalType::UINT8:
-      WriteEnumInternal<uint8_t>(temp_writer, input_column, chunk_start,
-                                 chunk_end, page_state);
-      break;
-    case PhysicalType::UINT16:
-      WriteEnumInternal<uint16_t>(temp_writer, input_column, chunk_start,
-                                  chunk_end, page_state);
-      break;
-    case PhysicalType::UINT32:
-      WriteEnumInternal<uint32_t>(temp_writer, input_column, chunk_start,
-                                  chunk_end, page_state);
-      break;
-    default:
-      throw InternalException("Unsupported internal enum type");
-  }
+  irs::Resolve<EnumTypes>(
+    Type().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      WriteEnumInternal<T>(temp_writer, input_column, chunk_start, chunk_end,
+                           page_state);
+    });
 }
 
 std::unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(

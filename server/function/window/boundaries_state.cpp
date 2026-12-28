@@ -16,6 +16,7 @@
 
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -199,62 +200,12 @@ static idx_t FindRangeBound(WindowCursor& range_lo, WindowCursor& range_hi,
                             const WindowBoundary range,
                             WindowInputExpression& boundary,
                             const idx_t chunk_idx, const FrameBounds& prev) {
-  switch (boundary.InternalType()) {
-    case PhysicalType::INT8:
-      return FindTypedRangeBound<int8_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::INT16:
-      return FindTypedRangeBound<int16_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::INT32:
-      return FindTypedRangeBound<int32_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::INT64:
-      return FindTypedRangeBound<int64_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::UINT8:
-      return FindTypedRangeBound<uint8_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::UINT16:
-      return FindTypedRangeBound<uint16_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::UINT32:
-      return FindTypedRangeBound<uint32_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::UINT64:
-      return FindTypedRangeBound<uint64_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::INT128:
-      return FindTypedRangeBound<hugeint_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::UINT128:
-      return FindTypedRangeBound<uhugeint_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::FLOAT:
-      return FindTypedRangeBound<float, OP, FROM>(range_lo, range_hi,
-                                                  order_begin, order_end, range,
-                                                  boundary, chunk_idx, prev);
-    case PhysicalType::DOUBLE:
-      return FindTypedRangeBound<double, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    case PhysicalType::INTERVAL:
-      return FindTypedRangeBound<interval_t, OP, FROM>(
-        range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
-        prev);
-    default:
-      throw InternalException("Unsupported column type for RANGE");
-  }
+  return irs::Resolve<NumericTypes::With<interval_t>>(
+    boundary.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      return FindTypedRangeBound<T, OP, FROM>(range_lo, range_hi, order_begin,
+                                              order_end, range, boundary,
+                                              chunk_idx, prev);
+    });
 }
 
 template<bool FROM>

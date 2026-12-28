@@ -18,6 +18,7 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/variant/json_writer.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
@@ -807,28 +808,18 @@ static bool CastVariant(FromVariantConversionData& conversion_data,
         target_type.GetDecimalProperties(width, scale);
         DecimalConversionPayloadFromVariant decimal_payload(width, scale);
 
-        switch (physical_type) {
-          case PhysicalType::INT16:
-            return CastVariantToPrimitive<VariantDecimalConversion<int16_t>>(
+        return irs::ResolveOr<DecimalTypes>(
+          physical_type,
+          [&]<typename T> IRS_FORCE_INLINE {
+            return CastVariantToPrimitive<VariantDecimalConversion<T>>(
               conversion_data, result, sel, offset, count, row,
               decimal_payload);
-          case PhysicalType::INT32:
-            return CastVariantToPrimitive<VariantDecimalConversion<int32_t>>(
-              conversion_data, result, sel, offset, count, row,
-              decimal_payload);
-          case PhysicalType::INT64:
-            return CastVariantToPrimitive<VariantDecimalConversion<int64_t>>(
-              conversion_data, result, sel, offset, count, row,
-              decimal_payload);
-          case PhysicalType::INT128:
-            return CastVariantToPrimitive<VariantDecimalConversion<hugeint_t>>(
-              conversion_data, result, sel, offset, count, row,
-              decimal_payload);
-          default:
+          },
+          [&] {
             throw NotImplementedException(
               "Can't convert VARIANT to DECIMAL value of physical type: %s",
               magic_enum::enum_name(physical_type));
-        };
+          });
       }
       case LogicalTypeId::TIME:
         return CastVariantToPrimitive<

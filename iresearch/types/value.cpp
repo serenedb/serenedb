@@ -34,6 +34,8 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -272,22 +274,10 @@ Value Value::MinimumValue(const LogicalType& type) {
     case LogicalTypeId::DECIMAL: {
       auto width = DecimalType::GetWidth(type);
       auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(
-            int16_t(-NumericHelper::POWERS_OF_TEN[width] + 1), width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(
-            int32_t(-NumericHelper::POWERS_OF_TEN[width] + 1), width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(
-            int64_t(-NumericHelper::POWERS_OF_TEN[width] + 1), width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(-Hugeint::POWERS_OF_TEN[width] + 1, width,
-                                scale);
-        default:
-          throw InternalException("Unknown decimal type");
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return Value::DECIMAL(T(-PowersOfTen<T>::POWERS_OF_TEN[width] + 1),
+                              width, scale);
+      });
     }
     case LogicalTypeId::ENUM:
       return Value::ENUM(0, type);
@@ -380,22 +370,10 @@ Value Value::MaximumValue(const LogicalType& type) {
     case LogicalTypeId::DECIMAL: {
       auto width = DecimalType::GetWidth(type);
       auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(
-            int16_t(NumericHelper::POWERS_OF_TEN[width] - 1), width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(
-            int32_t(NumericHelper::POWERS_OF_TEN[width] - 1), width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(
-            int64_t(NumericHelper::POWERS_OF_TEN[width] - 1), width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(Hugeint::POWERS_OF_TEN[width] - 1, width,
-                                scale);
-        default:
-          throw InternalException("Unknown decimal type");
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return Value::DECIMAL(T(PowersOfTen<T>::POWERS_OF_TEN[width] - 1),
+                              width, scale);
+      });
     }
     case LogicalTypeId::ENUM: {
       auto enum_size = EnumType::GetSize(type);

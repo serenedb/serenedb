@@ -20,6 +20,7 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -1056,27 +1057,17 @@ void ColumnReader::ApplyPendingSkips(data_ptr_t define_out,
 template<typename T>
 static std::unique_ptr<ColumnReader> CreateDecimalReader(
   const ParquetReader& reader, const ParquetColumnSchema& schema) {
-  switch (schema.type.InternalType()) {
-    case PhysicalType::INT16:
+  return irs::ResolveOr<DecimalTypes>(
+    schema.type.InternalType(),
+    [&]<typename V> -> std::unique_ptr<ColumnReader> {
       return std::make_unique<
-        TemplatedColumnReader<int16_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    case PhysicalType::INT32:
-      return std::make_unique<
-        TemplatedColumnReader<int32_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    case PhysicalType::INT64:
-      return std::make_unique<
-        TemplatedColumnReader<int64_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    case PhysicalType::INT128:
-      return std::make_unique<
-        TemplatedColumnReader<hugeint_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    default:
+        TemplatedColumnReader<V, TemplatedParquetValueConversion<T>>>(reader,
+                                                                      schema);
+    },
+    [&] {
       throw NotImplementedException(
         "Unimplemented internal type for CreateDecimalReader");
-  }
+    });
 }
 
 static_assert(ParquetTimestampLogicalType(ParquetExtraTypeInfo::UNIT_NS) !=

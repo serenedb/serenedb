@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
@@ -78,6 +79,9 @@ std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(
 }
 
 void InClauseRewriter::VisitExpressionChildren(Expression& expression) {
+  if (ExpressionBarrier::IsBarrier(expression)) {
+    return;
+  }
   const bool outer_guarded = guarded;
   idx_t child_no = 0;
   ExpressionIterator::EnumerateChildren(

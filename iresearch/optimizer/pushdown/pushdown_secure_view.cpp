@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -60,6 +62,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(
       op->children[0]->EstimateCardinality(optimizer.context));
   }
   FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+  absl::c_stable_partition(
+    filters, [](const std::unique_ptr<Filter>& f) { return !f->has_barrier; });
   for (auto& f : filters) {
     auto expr = std::move(f->filter);
     if (secure_view.has_source) {

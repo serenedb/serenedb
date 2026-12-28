@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/in_clause_rewriter.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -72,35 +74,36 @@ void FilterPushdown::PushdownBarrierFilters(
   if (!get.function.ordered_filter_pushdown) {
     return;
   }
-  for (idx_t i = 0; i < barrier_filters.size(); i++) {
-    auto& expr = *barrier_filters[i]->filter;
+  idx_t pushed = 0;
+  ProjectionIndex last;
+  for (; pushed < barrier_filters.size(); ++pushed) {
+    auto& expr = *barrier_filters[pushed]->filter;
     if (expr.IsVolatile()) {
-      continue;
+      break;
     }
     // restrict this to single-column expressions - a multi-column expression is
     // only pushed down partially, and is then also used for zone map pruning
     std::vector<ColumnBinding> bindings;
     ExtractFilterBindings(expr, bindings);
-    if (bindings.empty()) {
-      continue;
+    if (bindings.empty() ||
+        absl::c_any_of(bindings, [&](const ColumnBinding& binding) {
+          return binding != bindings[0];
+        })) {
+      break;
     }
-    bool single_column = true;
-    for (idx_t binding_idx = 1; binding_idx < bindings.size(); binding_idx++) {
-      if (bindings[binding_idx] != bindings[0]) {
-        single_column = false;
-        break;
-      }
-    }
-    if (!single_column) {
-      continue;
+    const auto column = bindings[0].column_index;
+    if (pushed != 0 && column != last &&
+        (column < last || get.table_filters.HasFilter(column))) {
+      break;
     }
     if (combiner.TryPushdownGenericExpression(get, expr) !=
         FilterPushdownResult::PUSHED_DOWN_FULLY) {
-      continue;
+      break;
     }
-    barrier_filters.erase(barrier_filters.begin() + i);
-    i--;
+    last = column;
   }
+  barrier_filters.erase(barrier_filters.begin(),
+                        barrier_filters.begin() + pushed);
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(

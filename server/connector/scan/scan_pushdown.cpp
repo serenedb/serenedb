@@ -18,14 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <iresearch/optimizer/column_lifetime_analyzer.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/expression_barrier.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/utils/down_cast.hpp>
 
 #include "connector/scan/scan_bind.hpp"
 #include "connector/scan/scan_function.hpp"
+#include "connector/scan/scan_plan.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -153,6 +157,13 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
   }
   const auto& column_ids = get.GetColumnIds();
   if (bindings[0].column_index >= column_ids.size()) {
+    return false;
+  }
+  if (duckdb::ExpressionBarrier::Contains(expr) &&
+      (!bind.search.row_filters.empty() ||
+       absl::c_any_of(get.table_filters, [&](const auto& filter) {
+         return !IsStoreServed(bind, column_ids[filter.GetIndex()]);
+       }))) {
     return false;
   }
   const auto col_idx = column_ids[bindings[0].column_index].GetPrimaryIndex();

@@ -209,6 +209,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
       // Expressions carrying a barrier are the exception: a projection does not
       // remove any rows, so pushing them through it does not change which rows
       // they are evaluated on - unless another filter stays behind, see above.
+      hold_back_barriers = true;
       remain_expressions.push_back(std::move(f.filter));
       continue;
     }
@@ -230,6 +231,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
     }
     if (result == FilterResult::UNSUPPORTED) {
       // Compute filter-dependent projection expressions once, below the filter.
+      hold_back_barriers = true;
       split_expressions.push_back(std::move(f.filter));
     } else if (result == FilterResult::UNSATISFIABLE) {
       // filter statically evaluates to false, strip tree

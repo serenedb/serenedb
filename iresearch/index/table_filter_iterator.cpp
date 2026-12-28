@@ -27,6 +27,7 @@
 #include <cstring>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/optimizer/expression_heuristics.hpp>
+#include <iresearch/planner/expression/expression_barrier.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <numeric>
 
@@ -256,7 +257,7 @@ void ColFilterChain::FinishBind() {
   }
   // Reordering must not evaluate a throwing expression on rows an earlier
   // filter would have excluded (duckdb's AdaptiveFilter applies the same
-  // guard); keep such chains in push order.
+  // guard); keep such chains in push order, barriers last.
   const bool can_reorder =
     _cols.size() > 1 && absl::c_none_of(_cols, [](const Col& c) {
       return c.expr->expr->CanThrow();
@@ -273,6 +274,11 @@ void ColFilterChain::FinishBind() {
     }
   } else {
     _adaptive.reset();
+    if (_cols.size() > 1) {
+      absl::c_stable_partition(_cols, [](const Col& c) {
+        return !duckdb::ExpressionBarrier::Contains(*c.expr->expr);
+      });
+    }
   }
   _dense = nullptr;
   if (_rows.empty() && _cols.size() == 1) {

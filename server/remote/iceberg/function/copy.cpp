@@ -246,8 +246,6 @@ BoundStatement Plan(Binder& binder, CopyStatement& statement) {
   }
   const auto& schema = metadata->GetLatestSchema();
   constexpr auto kReturns = CopyFunctionReturnType::CHANGED_ROWS;
-  binder.GetStatementProperties().return_type =
-    StatementReturnType::CHANGED_ROWS;
   return {
     .plan = sdb::remote::PlanIcebergFiles(
       context, binder.GenerateTableIndex(),

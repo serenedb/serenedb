@@ -235,6 +235,11 @@ inline bool IsExtended(char type) {
   }
 }
 
+bool ReturnsNoRows(const duckdb::StatementProperties& properties) {
+  return properties.bound_all_parameters &&
+         properties.return_type != duckdb::StatementReturnType::QUERY_RESULT;
+}
+
 bool ForgetsStatements(duckdb::StatementType type) {
   return type == duckdb::StatementType::DEALLOCATE_STATEMENT ||
          type == duckdb::StatementType::DISCARD_STATEMENT;
@@ -2003,8 +2008,7 @@ void PgWireSession::DescribePortal(Portal& portal) {
   const auto plan =
     ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values);
   auto& prepared = *plan;
-  const auto return_type = prepared.GetStatementProperties().return_type;
-  if (return_type != duckdb::StatementReturnType::QUERY_RESULT) {
+  if (ReturnsNoRows(prepared.GetStatementProperties())) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
     return;
   }
@@ -2194,17 +2198,18 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
   // Plan + drive exactly once per portal (planning was deferred from Bind so
   // max_rows can pick the path); a re-Execute resumes the retained pipeline.
   if (exec.state == PortalState::Unstarted) {
-    if (prepared.GetStatementProperties().return_type !=
-        duckdb::StatementReturnType::QUERY_RESULT) {
-      // DDL/DML/SET: materialize, write the command tag (affected-row count),
-      // done in this Execute -- these never page.
-      auto result = co_await DriveToResult(
-        prepared, portal.bind_info.param_values, exec.pending, nullptr);
-      WriteCommandTag(tag, *result);
+    // DDL/DML/SET: materialize, write the command tag (affected-row count),
+    // done in this Execute -- these never page.
+    const auto complete = [&](duckdb::QueryResult& result) {
+      WriteCommandTag(tag, result);
       exec.state = PortalState::Done;
       if (ForgetsStatements(type)) {
         ReleaseForgotten();
       }
+    };
+    if (ReturnsNoRows(prepared.GetStatementProperties())) {
+      complete(*co_await DriveToResult(prepared, portal.bind_info.param_values,
+                                       exec.pending, nullptr));
       co_return {};
     }
     auto wire = MakeWireContext(portal.bind_info.output_formats);
@@ -2212,8 +2217,12 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
     if (max_rows == 0) {
       // Full drain: rows flow executor -> _send via the wire collector; the
       // portal completes within this Execute.
-      co_await DriveToResult(prepared, portal.bind_info.param_values,
-                             exec.pending, wire);
+      const auto result = co_await DriveToResult(
+        prepared, portal.bind_info.param_values, exec.pending, wire);
+      if (!wire->engaged) {
+        complete(*result);
+        co_return {};
+      }
       exec.state = PortalState::Exhausted;
       WriteCommandComplete(this->_send, tag,
                            wire->rows.load(std::memory_order_relaxed));
@@ -2227,6 +2236,12 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
     exec.wire = std::move(wire);
     exec.pending = Submit(prepared, portal.bind_info.param_values, exec.wire);
     ThrowIfError(*exec.pending);
+    if (!exec.wire->engaged) {
+      ThrowIfDriveFailed(*exec.pending,
+                         co_await DriveQuery(*exec.pending, nullptr));
+      complete(*FinishDrive(exec.pending));
+      co_return {};
+    }
     exec.state = PortalState::Paging;
   } else if (exec.state == PortalState::Paging) {
     _connection_ctx->ReportQuery(portal.stmt->Text());

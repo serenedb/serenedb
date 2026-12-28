@@ -5028,6 +5028,7 @@ def unresolved_write(conn, tmp_path):
         _drop(conn, relation)
 
 
+@pytest.mark.parametrize("max_rows", [0, 1])
 @pytest.mark.parametrize("describe", ["S", "P", None])
 @pytest.mark.parametrize(
     "query, tag",
@@ -5069,7 +5070,7 @@ def unresolved_write(conn, tmp_path):
     ],
 )
 def test_a_write_that_needs_a_value_returns_no_rows(
-    conn, unresolved_write, tmp_path, query, tag, describe
+    conn, unresolved_write, tmp_path, query, tag, describe, max_rows
 ):
     conn.parse("uw", query.replace("{out}", str(tmp_path / "out")))
     if describe == "S":
@@ -5077,7 +5078,7 @@ def test_a_write_that_needs_a_value_returns_no_rows(
     conn.bind("uwp", "uw", params=[unresolved_write])
     if describe == "P":
         conn.describe("P", "uwp")
-    conn.execute("uwp")
+    conn.execute("uwp", max_rows)
     conn.sync()
     m = conn.drain_to_ready()
     assert not errors(m), errors(m)
@@ -5116,11 +5117,11 @@ def test_a_write_that_needs_a_value_returns_the_rows_asked_for(
     conn.execute("urp")
     conn.sync()
     m = conn.drain_to_ready()
-    assert types(m).count("T") == (describe is not None)
     if describe == "S" and query.startswith("COPY"):
         assert rows(m) == [] and sqlstates(m) == ["0A000"], errors(m)
         return
     assert not errors(m), errors(m)
+    assert types(m).count("T") == (describe is not None)
     assert len(rows(m)) == count if count else rows(m)
 
 

@@ -13,22 +13,17 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <optional>
-
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/partial_index_scan.hpp"
-#include "server/parser/info/create_table.hpp"
-#include "server/parser/statement/create.hpp"
-#include "server/parser/statement/delete.hpp"
-#include "server/parser/statement/insert.hpp"
-#include "server/parser/statement/merge_into.hpp"
-#include "server/parser/statement/update.hpp"
+#include "server/parser/query_node/query_outputs.hpp"
+#include "server/parser/statement/visit_query.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/client_types.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -226,37 +221,48 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
 
 namespace {
 
-std::optional<StatementReturnType> UnresolvedReturnType(
-  const SQLStatement& statement) {
-  const auto of_write = [](const auto& write) {
-    return write.node->returning_list.empty()
-             ? StatementReturnType::CHANGED_ROWS
-             : StatementReturnType::QUERY_RESULT;
-  };
+StatementReturnType UnresolvedReturnType(const SQLStatement& statement) {
   switch (statement.type) {
     using enum StatementType;
-    case INSERT_STATEMENT:
-      return of_write(downCast<InsertStatement>(statement));
-    case UPDATE_STATEMENT:
-      return of_write(downCast<UpdateStatement>(statement));
     case DELETE_STATEMENT:
-      return of_write(downCast<DeleteStatement>(statement));
+    case INSERT_STATEMENT:
     case MERGE_INTO_STATEMENT:
-      return of_write(downCast<MergeIntoStatement>(statement));
-    case CREATE_STATEMENT: {
-      const auto& info = *downCast<CreateStatement>(statement).info;
-      const bool fills = info.kind == sdb::catalog::Kind::Table &&
-                         downCast<CreateTableInfo>(info).query &&
-                         downCast<CreateTableInfo>(info).with_data;
-      return fills ? StatementReturnType::CHANGED_ROWS
-                   : StatementReturnType::NOTHING;
+    case UPDATE_STATEMENT: {
+      const QueryNode* write = nullptr;
+      VisitQuery(statement, [&](const auto& node) { write = node.get(); });
+      return OutputsOf(*write)->empty() ? StatementReturnType::CHANGED_ROWS
+                                        : StatementReturnType::QUERY_RESULT;
     }
+    case ALTER_STATEMENT:
+    case ATTACH_STATEMENT:
+    case CHECKPOINT_STATEMENT:
     case COPY_STATEMENT:
-      return std::nullopt;
+    case COPY_DATABASE_STATEMENT:
+    case CREATE_STATEMENT:
+    case DEALLOCATE_STATEMENT:
+    case DETACH_STATEMENT:
+    case DISCARD_STATEMENT:
+    case DROP_STATEMENT:
+    case EXECUTE_JOB_STATEMENT:
+    case EXPORT_STATEMENT:
+    case IMPORT_STATEMENT:
+    case PREPARE_STATEMENT:
+    case REINDEX_STATEMENT:
     case SET_STATEMENT:
+    case TRANSACTION_STATEMENT:
+    case TRUNCATE_STATEMENT:
+    case USE_STATEMENT:
+    case VACUUM_STATEMENT:
       return StatementReturnType::NOTHING;
-    default:
+    case CALL_STATEMENT:
+    case EXECUTE_STATEMENT:
+    case EXPLAIN_STATEMENT:
+    case LOGICAL_PLAN_STATEMENT:
+    case PRAGMA_STATEMENT:
+    case SELECT_STATEMENT:
       return StatementReturnType::QUERY_RESULT;
+    default:
+      SDB_UNREACHABLE();
   }
 }
 
@@ -290,8 +296,7 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
     names = {"unknown"};
     types = {LogicalTypeId::UNKNOWN};
     resolved = false;
-    auto& return_type = binder->GetStatementProperties().return_type;
-    return_type = unresolved.value_or(return_type);
+    binder->GetStatementProperties().return_type = unresolved;
   }
   CheckParameterGaps(*statement);
   if (plan) {

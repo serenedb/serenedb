@@ -26,5 +26,6 @@ enum class LogicalOperatorRepeatability : uint8_t {
 LogicalOperatorRepeatability ClassifyLogicalOperatorRepeatability(
   LogicalOperator& op);
 bool LogicalSubtreeIsRepeatable(LogicalOperator& op);
+bool HasExternalCTEReferences(const LogicalOperator& op);
 
 }  // namespace duckdb

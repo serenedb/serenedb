@@ -1,0 +1,135 @@
+# DISTINCT over values that lie in runs: whole chunks of one value, several runs in a chunk, NULLs, and pairs of columns.
+
+statement ok
+CREATE TABLE dr AS SELECT i::INT AS id, (i / 5000)::INT AS long_run, (i / 100)::INT AS run, (i / 3)::INT AS short_run, (i % 7)::INT AS few, CASE WHEN i / 5000 = 2 OR i % 10 < 3 THEN NULL ELSE (i / 5000)::INT END AS with_null, CASE WHEN i / 5000 <> 1 THEN (i / 5000)::SMALLINT END AS null_run, DATE '2024-01-01' + (i / 2500)::INT AS day FROM generate_series(0, 24999) r(i);
+
+
+query
+SELECT DISTINCT long_run FROM dr ORDER BY 1;
+----
+long_run
+0
+1
+2
+3
+4
+
+
+query
+SELECT count(*), min(run), max(run), sum(run) FROM (SELECT DISTINCT run FROM dr) q;
+----
+count	min	max	sum
+250	0	249	31125
+
+
+query
+SELECT count(*), min(short_run), max(short_run), sum(short_run) FROM (SELECT DISTINCT short_run FROM dr) q;
+----
+count	min	max	sum
+8334	0	8333	34723611
+
+
+query
+SELECT DISTINCT with_null FROM dr ORDER BY 1 NULLS FIRST;
+----
+with_null
+NULL
+0
+1
+3
+4
+
+
+query
+SELECT DISTINCT null_run FROM dr ORDER BY 1 NULLS FIRST;
+----
+null_run
+NULL
+0
+2
+3
+4
+
+
+query
+SELECT DISTINCT day::TEXT AS day FROM (SELECT DISTINCT day FROM dr) q ORDER BY 1;
+----
+day
+2024-01-01
+2024-01-02
+2024-01-03
+2024-01-04
+2024-01-05
+2024-01-06
+2024-01-07
+2024-01-08
+2024-01-09
+2024-01-10
+
+
+query
+SELECT DISTINCT long_run, null_run FROM dr ORDER BY 1, 2 NULLS FIRST;
+----
+long_run	null_run
+0	0
+1	NULL
+2	2
+3	3
+4	4
+
+
+query
+SELECT count(*), sum(long_run), sum(few) FROM (SELECT DISTINCT long_run, few FROM dr) q;
+----
+count	sum	sum
+35	70	105
+
+
+query
+SELECT count(*), sum(long_run), sum(run) FROM (SELECT DISTINCT long_run, run FROM dr WHERE few > 4) q;
+----
+count	sum	sum
+250	500	31125
+
+
+query
+SELECT count(DISTINCT long_run), count(DISTINCT run), count(DISTINCT with_null), count(DISTINCT day) FROM dr;
+----
+count	count	count	count
+5	250	4	10
+
+
+query
+SELECT long_run FROM dr WHERE id < 7000 UNION SELECT null_run FROM dr WHERE id >= 3000 ORDER BY 1 NULLS FIRST;
+----
+long_run
+NULL
+0
+1
+2
+3
+4
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT long_run FROM dr WHERE id > 30000) q;
+----
+count
+0
+
+
+query
+SELECT few, count(DISTINCT long_run) AS runs FROM dr WHERE id < 12000 GROUP BY few ORDER BY few;
+----
+few	runs
+0	3
+1	3
+2	3
+3	3
+4	3
+5	3
+6	3
+
+
+statement ok
+DROP TABLE dr;

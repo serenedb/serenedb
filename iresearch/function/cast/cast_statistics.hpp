@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/function/cast/default_casts.hpp"
 
 namespace duckdb {
@@ -22,6 +24,9 @@ struct CastStatistics {
     const BaseStatistics& stats, const LogicalType& source,
     const LogicalType& target);
   static std::unique_ptr<BaseStatistics> Propagate(CastStatisticsInput& input);
+  static std::unique_ptr<BaseStatistics> PropagateBounds(
+    const BaseStatistics& stats, const LogicalType& target,
+    absl::FunctionRef<bool(BaseStatistics&)> cast_bounds);
 };
 
 }  // namespace duckdb

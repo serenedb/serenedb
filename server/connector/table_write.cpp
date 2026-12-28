@@ -20,7 +20,9 @@
 
 #include "connector/table_write.hpp"
 
+#include <iresearch/execution/physical_plan_generator.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <utility>
@@ -38,10 +40,24 @@ struct TableWriteSourceState final : duckdb::GlobalSourceState {
 
 }  // namespace
 
-void WrittenRows::Add(duckdb::DataChunk& rows) {
+InsertOrder PlanInsertOrder(duckdb::ClientContext& context,
+                            duckdb::PhysicalOperator& source,
+                            const catalog::TableDefinition& table) {
+  using Planner = duckdb::PhysicalPlanGenerator;
+  if (!table.sort.empty() ||
+      !duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context) ||
+      !Planner::PreserveInsertionOrder(context, source)) {
+    return InsertOrder::Any;
+  }
+  return Planner::UseBatchIndex(context, source) ? InsertOrder::Batches
+                                                 : InsertOrder::OneThread;
+}
+
+void WrittenRows::Add(duckdb::DataChunk& rows, duckdb::optional_idx batch) {
   count += rows.size();
   if (returned) {
     returned->Append(rows);
+    batches.Add(batch, rows.size());
   }
 }
 
@@ -49,6 +65,7 @@ void WrittenRows::Take(WrittenRows& rows) {
   count += rows.count;
   if (rows.returned && rows.returned->Count() != 0) {
     returned->Combine(*rows.returned);
+    batches.Append(rows.batches);
   }
 }
 
@@ -90,11 +107,13 @@ void RemovedRows::Remove(duckdb::ClientContext& context,
 
 TableWrite::TableWrite(duckdb::PhysicalPlan& plan, catalog::Oid table,
                        std::vector<duckdb::LogicalType> types,
-                       duckdb::idx_t estimated_cardinality, bool return_chunk)
+                       duckdb::idx_t estimated_cardinality, bool return_chunk,
+                       InsertOrder order)
   : duckdb::PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
                              std::move(types), estimated_cardinality},
     _table{table},
-    _return_chunk{return_chunk} {}
+    _return_chunk{return_chunk},
+    _order{order} {}
 
 void TableWrite::Start(duckdb::ClientContext& context,
                        WrittenRows& rows) const {
@@ -104,11 +123,12 @@ void TableWrite::Start(duckdb::ClientContext& context,
 }
 
 std::unique_ptr<duckdb::GlobalSourceState> TableWrite::GetGlobalSourceState(
-  duckdb::ClientContext&) const {
+  duckdb::ClientContext& context) const {
   auto state = std::make_unique<TableWriteSourceState>();
   if (_return_chunk) {
-    irs::utils::downCast<TableWriteState>(*sink_state)
-      .written.returned->InitializeScan(state->scan);
+    auto& written = irs::utils::downCast<TableWriteState>(*sink_state).written;
+    SortByBatch(context, std::exchange(written.batches, {}), *written.returned);
+    written.returned->InitializeScan(state->scan);
   }
   return state;
 }

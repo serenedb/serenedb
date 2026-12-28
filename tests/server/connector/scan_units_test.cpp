@@ -60,11 +60,11 @@ class ScanUnitsTest : public ::testing::Test {
 
   template<typename KeysOf>
   bool Claim(uint32_t& unit, KeysOf&& keys_of) {
+    ScanUnits::OrderCursor cursor;
     ScanUnits::Range range;
     uint32_t run = 0;
     const bool claimed = _units.ClaimOrdered(
-      range, run, keys_of,
-      [](const duckdb::RowGroupOrderKey&) { return false; },
+      cursor, range, run, keys_of,
       [](const duckdb::RowGroupOrderKey&) { return false; });
     unit = range.next;
     return claimed;
@@ -108,7 +108,7 @@ TEST_F(ScanUnitsTest, ThreadsWaitWhileTheOnlySegmentIsOrdered) {
   }
 }
 
-TEST_F(ScanUnitsTest, ThreadsDontWaitForASegmentThatCantBeOrdered) {
+TEST_F(ScanUnitsTest, AnotherThreadOrdersASegmentAfterOneFailed) {
   absl::Notification ordering;
   std::atomic_uint32_t claimed = 0;
   std::vector<std::jthread> threads;
@@ -130,7 +130,7 @@ TEST_F(ScanUnitsTest, ThreadsDontWaitForASegmentThatCantBeOrdered) {
     });
   }
   threads.clear();
-  EXPECT_EQ(0, claimed);
+  EXPECT_EQ(kThreads - 1, claimed);
 }
 
 }  // namespace

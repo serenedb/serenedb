@@ -34,6 +34,7 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
@@ -41,7 +42,6 @@
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
-#include "iresearch/planner/subquery/computed_values.hpp"
 #include "iresearch/planner/subquery/equal_outer_values.hpp"
 #include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -187,27 +187,25 @@ static NullRejection ExpressionNullRejectsRHS(Expression& expr,
   if (!ExpressionReferencesChild(expr, rhs)) {
     return NullRejection::NONE;
   }
-  if (BoundComparisonExpression::IsComparison(expr)) {
-    return expr.PropagatesNullValues() ? NullRejection::COMPARISON
-                                       : NullRejection::NONE;
+  const bool is_comparison = BoundComparisonExpression::IsComparison(expr);
+  if (!is_comparison &&
+      expr.GetExpressionType() != ExpressionType::OPERATOR_IS_NOT_NULL) {
+    return NullRejection::NONE;
   }
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR &&
-      expr.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
-    auto rhs_output = rhs.GetColumnBindings();
-    column_binding_set_t rhs_bindings(rhs_output.begin(), rhs_output.end());
-    auto column_becomes_null = [&](const BoundColumnRefExpression& column) {
-      return column.Depth() == 0 &&
-             rhs_bindings.find(column.Binding()) != rhs_bindings.end();
-    };
-    bool null_propagating_child = false;
-    ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
-      null_propagating_child |=
-        ExpressionBecomesNull(child, column_becomes_null);
-    });
-    return null_propagating_child ? NullRejection::NULL_TEST
-                                  : NullRejection::NONE;
+  const auto rhs_output = rhs.GetColumnBindings();
+  const auto becomes_null = [&](const Expression& operand) {
+    return ExpressionBecomesNull(
+      operand, [&](const BoundColumnRefExpression& column) {
+        return column.Depth() == 0 &&
+               absl::c_linear_search(rhs_output, column.Binding());
+      });
+  };
+  if (is_comparison) {
+    return becomes_null(expr) ? NullRejection::COMPARISON : NullRejection::NONE;
   }
-  return NullRejection::NONE;
+  return ExpressionIterator::AnyChild(expr, becomes_null)
+           ? NullRejection::NULL_TEST
+           : NullRejection::NONE;
 }
 
 static NullRejection FilterNullRejectsRHS(LogicalFilter& filter,
@@ -892,22 +890,46 @@ static bool ContainsSubqueryJoin(
 
 static bool NestedJoinUsesAdditionalCorrelation(
   const LogicalOperator& op,
-  const std::vector<std::unique_ptr<Expression>>& correlated_columns) {
+  const std::vector<std::unique_ptr<Expression>>& correlated_columns,
+  conditions_t values) {
+  const auto is_correlated = [&](const Expression& column) {
+    return absl::c_any_of(correlated_columns, [&](const auto& correlated) {
+      return Expression::Equals(column, *correlated);
+    });
+  };
   if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(op);
-    for (auto& nested_column : join.domain_columns) {
-      bool found = false;
-      for (auto& column : correlated_columns) {
-        if (Expression::Equals(*nested_column, *column)) {
-          found = true;
-          break;
+    if (!absl::c_all_of(join.domain_columns, [&](const auto& column) {
+          return is_correlated(*column);
+        })) {
+      return true;
+    }
+    if (join.reads_unkeyed_columns) {
+      const auto outer = join.children[0]->GetColumnBindings();
+      const auto subquery = join.children[1]->GetColumnBindings();
+      for (const Expression& value : values) {
+        bool reads_subquery = false;
+        bool reads_other_column = false;
+        ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+          value, [&](const BoundColumnRefExpression& column) {
+            if (absl::c_linear_search(subquery, column.Binding())) {
+              reads_subquery = true;
+            } else if (!is_correlated(column) &&
+                       absl::c_linear_search(outer, column.Binding())) {
+              reads_other_column = true;
+            }
+          });
+        if (reads_subquery && reads_other_column) {
+          return true;
         }
-      }
-      if (!found) {
-        return true;
       }
     }
   }
+  LogicalOperatorVisitor::EnumerateExpressions(
+    op, [&](const std::unique_ptr<Expression>* expr) {
+      SubqueryValue::Visit(
+        **expr, [&](const Expression& value) { values.emplace_back(value); });
+    });
   for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
     if (IsSubqueryEvidenceSide(op, child_idx) ||
         IsUnrelatedNullableJoinSide(op, child_idx, correlated_columns)) {
@@ -916,7 +938,7 @@ static bool NestedJoinUsesAdditionalCorrelation(
     auto child_correlated_columns =
       TraceCorrelatedColumnsIntoChild(op, child_idx, correlated_columns);
     if (NestedJoinUsesAdditionalCorrelation(*op.children[child_idx],
-                                            child_correlated_columns)) {
+                                            child_correlated_columns, values)) {
       return true;
     }
   }
@@ -3211,14 +3233,10 @@ DependentJoinCTERewriter::MaterializeDomain(
   const auto dedup_cte_index = dependent_join->domain_index;
   const auto domain_columns = std::move(dependent_join->domain_columns);
   const bool reads_unkeyed_columns = dependent_join->reads_unkeyed_columns;
-  auto value = std::move(dependent_join->value);
   plan = LogicalDependentJoin::ToComparisonJoin(std::move(dependent_join));
 
   auto& join = downCast<LogicalComparisonJoin>(*plan);
-  if (value &&
-      value->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-    join.value_above = std::move(value);
-  }
+  join.computes_value_above = reads_unkeyed_columns;
   idx_t dedup_ref_count;
   if (eliminate_domains) {
     auto domain_elimination_timer =
@@ -3417,20 +3435,21 @@ static bool CanShareMarkDomain(const LogicalDependentJoin& upper,
 
 static bool ComparesSubquery(const LogicalFilter& filter,
                              const LogicalDependentJoin& join) {
-  const auto columns = join.children[1]->GetColumnBindings();
-  ComputedValues values;
-  values.Collect(join);
+  SubqueryValue::table_set_t subquery;
+  for (auto& column : join.children[1]->GetColumnBindings()) {
+    subquery.insert(column.table_index);
+  }
   return absl::c_any_of(
     filter.expressions, [&](const std::unique_ptr<Expression>& condition) {
       bool reads_subquery = false;
       ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
         *condition, [&](const BoundColumnRefExpression& column) {
           reads_subquery =
-            reads_subquery || absl::c_linear_search(columns, column.Binding());
+            reads_subquery || subquery.contains(column.Binding().table_index);
         });
-      return reads_subquery && values.CombinedWithTables(*condition, join) &&
-             (!join.reads_unkeyed_columns ||
-              !values.ReplaceIn(*condition)->CanThrow());
+      return reads_subquery &&
+             SubqueryValue::ReadsSeveralTables(*condition, subquery) &&
+             (!join.reads_unkeyed_columns || !condition->CanThrow());
     });
 }
 
@@ -3452,19 +3471,13 @@ DependentJoinCTERewriter::RewriteDependentJoins(
   if (plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(*plan);
     can_throw_above = ConditionsCross(throwing_conditions, join);
-    if (!throwing_conditions.empty()) {
-      ComputedValues values;
-      values.Collect(join);
-      conditions_stay_above =
-        can_throw_above ||
-        absl::c_any_of(throwing_conditions, [&](const Expression& condition) {
-          return values.ReplaceIn(condition)->CanThrow();
-        });
-    }
+    conditions_stay_above = !throwing_conditions.empty();
     share_mark_domain =
       eliminate_domains && CanShareMarkDomain(join, preserve_marker_indexes);
-    preserve_nested_evidence_side = NestedJoinUsesAdditionalCorrelation(
-      *join.children[0], join.domain_columns);
+    preserve_nested_evidence_side =
+      HasEvidenceSide(join.join_type) &&
+      NestedJoinUsesAdditionalCorrelation(*join.children[0],
+                                          join.domain_columns, {});
     has_non_subquery_selection = HasDomainSelection(
       *join.children[0], marker_indexes, true, join.domain_columns);
   }

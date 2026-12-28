@@ -12,6 +12,7 @@
 #include "iresearch/planner/expression_nullability.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
@@ -28,22 +29,42 @@
 
 namespace duckdb {
 
+static bool BecomesNull(const Expression& expr,
+                        absl::FunctionRef<bool(const Expression&)> is_null) {
+  if (is_null(expr)) {
+    return true;
+  }
+  if (expr.GetExpressionType() == ExpressionType::COMPARE_IN ||
+      expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN) {
+    // a NULL in the list doesn't matter if another item is equal
+    bool is_operand = true;
+    bool operand_is_null = false;
+    bool items_are_null = true;
+    ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
+      const bool child_is_null = BecomesNull(child, is_null);
+      if (is_operand) {
+        operand_is_null = child_is_null;
+      } else {
+        items_are_null = items_are_null && child_is_null;
+      }
+      is_operand = false;
+    });
+    return operand_is_null || items_are_null;
+  }
+  return expr.PropagatesNullValues() &&
+         ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
+           return BecomesNull(child, is_null);
+         });
+}
+
 bool ExpressionBecomesNull(
   const Expression& expr,
   const std::function<bool(const BoundColumnRefExpression&)>&
     column_becomes_null) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& column = downCast<BoundColumnRefExpression>(expr);
-    return column_becomes_null(column);
-  }
-  if (!expr.PropagatesNullValues()) {
-    return false;
-  }
-  bool child_becomes_null = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    child_becomes_null |= ExpressionBecomesNull(child, column_becomes_null);
+  return BecomesNull(expr, [&](const Expression& child) {
+    return child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+           column_becomes_null(downCast<BoundColumnRefExpression>(child));
   });
-  return child_becomes_null;
 }
 
 bool ExpressionCanThrow(
@@ -86,11 +107,12 @@ static bool GetColumnRefBinding(const Expression& expr,
 
 static bool IsNullWith(const Expression& expr, const Expression& operand,
                        bool through_expressions) {
-  return Expression::Equals(expr, operand) ||
-         (through_expressions && expr.PropagatesNullValues() &&
-          ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
-            return IsNullWith(child, operand, through_expressions);
-          }));
+  if (!through_expressions) {
+    return Expression::Equals(expr, operand);
+  }
+  return BecomesNull(expr, [&](const Expression& child) {
+    return Expression::Equals(child, operand);
+  });
 }
 
 static bool FilterRejectsNull(const Expression& filter, const Expression& expr,

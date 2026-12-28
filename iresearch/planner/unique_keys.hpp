@@ -34,7 +34,18 @@ class LogicalOperator;
 
 std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get);
 
-bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys);
+//! Whether no two rows have equal values in all keys. Without trace_sources
+//! only one table or subquery is looked at, not joins, windows, LIMIT or
+//! series.
+bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
+                   bool trace_sources = false);
+
+//! Whether rows with equal values in all keys have the same value in the column
+//! or expression
+bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
+                   const ColumnBinding column);
+bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
+                   const Expression& expr);
 
 bool MatchesAtMostOneRow(LogicalComparisonJoin& join);
 

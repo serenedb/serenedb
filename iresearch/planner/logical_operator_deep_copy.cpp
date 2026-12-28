@@ -17,6 +17,7 @@
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
+#include "iresearch/function/scalar/struct_functions.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator_repeatability.hpp"
@@ -37,34 +38,71 @@ enum class RowsOfCopy : uint8_t {
   MayDiffer,
 };
 
+//! Zeros of both signs are equal, so it doesn't matter which one is returned
+bool EqualValuesCanDiffer(const LogicalType& type) {
+  return !type.IsFloating() && TypeVisitor::EqualValuesCanDiffer(type);
+}
+
 bool IgnoresOrder(const BoundAggregateFunction& function,
                   const std::vector<std::unique_ptr<Expression>>& arguments) {
-  static constexpr std::array<std::string_view, 4> COUNTS = {
-    "count", "count_star", "count_if", "approx_count_distinct"};
-  static constexpr std::array<std::string_view, 13> EXACT = {
-    "avg",      "min",           "max",          "sum",    "sum_no_overflow",
-    "bool_and", "bool_or",       "bit_and",      "bit_or", "bit_xor",
-    "median",   "quantile_disc", "quantile_cont"};
+  static constexpr std::array<std::string_view, 6> COUNTS = {
+    "count",     "count_star", "count_if", "countif", "approx_count_distinct",
+    "regr_count"};
+  static constexpr std::array<std::string_view, 4> SUMS = {"avg", "mean", "sum",
+                                                           "sum_no_overflow"};
+  static constexpr std::array<std::string_view, 7> SELECTED_VALUES = {
+    "min",           "max",           "median", "quantile",
+    "quantile_disc", "quantile_cont", "mad"};
+  static constexpr std::array<std::string_view, 9> OTHERS = {
+    "bool_and", "every",     "bool_or",         "bit_and",      "bit_or",
+    "bit_xor",  "histogram", "histogram_exact", "bitstring_agg"};
   const auto& name = function.GetName().GetIdentifierName();
-  return absl::c_linear_search(COUNTS, name) ||
-         (absl::c_linear_search(EXACT, name) &&
-          absl::c_all_of(arguments,
-                         [](const std::unique_ptr<Expression>& argument) {
-                           return !TypeVisitor::EqualValuesCanDiffer(
-                             argument->GetReturnType());
-                         }));
+  const auto any_argument = [&](auto&& predicate) {
+    return absl::c_any_of(arguments,
+                          [&](const std::unique_ptr<Expression>& argument) {
+                            return predicate(argument->GetReturnType());
+                          });
+  };
+  if (absl::c_linear_search(COUNTS, name)) {
+    return true;
+  }
+  if (absl::c_linear_search(SUMS, name)) {
+    return !any_argument(
+      [](const LogicalType& type) { return type.IsFloating(); });
+  }
+  if (absl::c_linear_search(SELECTED_VALUES, name)) {
+    return !any_argument(EqualValuesCanDiffer);
+  }
+  return absl::c_linear_search(OTHERS, name) &&
+         !any_argument(TypeVisitor::EqualValuesCanDiffer);
 }
 
 using expressions_t = std::vector<std::reference_wrapper<const Expression>>;
 
-bool HasUniqueKey(LogicalOperator& input, const expressions_t& keys) {
-  std::vector<ColumnBinding> columns;
-  for (const Expression& key : keys) {
-    if (key.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-      columns.push_back(downCast<BoundColumnRefExpression>(key).Binding());
+//! Adds the columns that have equal values in rows with equal keys
+void AddColumns(const Expression& key, std::vector<ColumnBinding>& columns) {
+  if (key.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+    columns.push_back(downCast<BoundColumnRefExpression>(key).Binding());
+    return;
+  }
+  if (key.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return;
+  }
+  auto& function = downCast<BoundFunctionExpression>(key);
+  const auto& name = function.Function().GetName();
+  if (name == CreateSortKeyFun::Name || name == RowFun::Name) {
+    for (auto& child : function.GetChildren()) {
+      AddColumns(*child, columns);
     }
   }
-  return KeysAreUnique(input, std::move(columns));
+}
+
+std::vector<ColumnBinding> GetColumns(const expressions_t& keys) {
+  std::vector<ColumnBinding> columns;
+  for (const Expression& key : keys) {
+    AddColumns(key, columns);
+  }
+  return columns;
 }
 
 bool HasUniqueOrder(LogicalOperator& input, expressions_t keys,
@@ -72,7 +110,7 @@ bool HasUniqueOrder(LogicalOperator& input, expressions_t keys,
   for (auto& order : orders) {
     keys.emplace_back(*order.expression);
   }
-  return HasUniqueKey(input, keys);
+  return KeysAreUnique(input, GetColumns(keys), true);
 }
 
 expressions_t ToExpressions(
@@ -88,7 +126,7 @@ bool IsOrderedByArguments(const BoundAggregateExpression& aggregate) {
   return absl::c_all_of(
     aggregate.GetChildren(), [&](const std::unique_ptr<Expression>& argument) {
       return argument->IsFoldable() ||
-             (!TypeVisitor::EqualValuesCanDiffer(argument->GetReturnType()) &&
+             (!EqualValuesCanDiffer(argument->GetReturnType()) &&
               absl::c_any_of(aggregate.GetOrderBys()->orders,
                              [&](const BoundOrderByNode& order) {
                                return Expression::Equals(*order.expression,
@@ -102,24 +140,41 @@ bool DependsOnlyOnRows(const BoundAggregateExpression& aggregate,
   if (IgnoresOrder(aggregate.Function(), aggregate.GetChildren())) {
     return true;
   }
-  auto keys =
-    op.grouping_sets.size() > 1 ? expressions_t() : ToExpressions(op.groups);
-  if (aggregate.GetOrderBys()) {
-    return IsOrderedByArguments(aggregate) ||
-           HasUniqueOrder(*op.children[0], std::move(keys),
-                          aggregate.GetOrderBys()->orders);
-  }
   static constexpr std::array<std::string_view, 4> ROW_OF_KEY = {
     "arg_min", "arg_max", "min_by", "max_by"};
+  static constexpr std::array<std::string_view, 4> ANY_ROW = {
+    "first", "last", "any_value", "arbitrary"};
   const std::string_view name =
     aggregate.Function().GetName().GetIdentifierName();
-  if (absl::c_none_of(ROW_OF_KEY, [&](const std::string_view prefix) {
-        return name.starts_with(prefix);
-      })) {
+  auto keys =
+    op.grouping_sets.size() > 1 ? expressions_t() : ToExpressions(op.groups);
+  const auto& arguments = aggregate.GetChildren();
+  bool returns_first = absl::c_linear_search(ANY_ROW, name);
+  if (aggregate.GetOrderBys()) {
+    if (IsOrderedByArguments(aggregate)) {
+      return true;
+    }
+    for (auto& order : aggregate.GetOrderBys()->orders) {
+      keys.emplace_back(*order.expression);
+    }
+  } else if (absl::c_any_of(ROW_OF_KEY, [&](const std::string_view prefix) {
+               return name.starts_with(prefix);
+             })) {
+    keys.emplace_back(*arguments[1]);
+    returns_first = true;
+  } else if (aggregate.GetReturnType().IsFloating() && !returns_first) {
     return false;
   }
-  keys.emplace_back(*aggregate.GetChildren()[1]);
-  return HasUniqueKey(*op.children[0], keys);
+  // rows that are equal in the keys are interchangeable
+  const auto columns = GetColumns(keys);
+  auto& input = *op.children[0];
+  if (returns_first) {
+    return KeysDetermine(input, columns, *arguments[0]);
+  }
+  return absl::c_all_of(arguments,
+                        [&](const std::unique_ptr<Expression>& argument) {
+                          return KeysDetermine(input, columns, *argument);
+                        });
 }
 
 bool IsBoundedByRows(const WindowBoundary boundary) {
@@ -142,7 +197,8 @@ bool DependsOnlyOnRows(const BoundWindowExpression& window,
     return true;
   }
   if (type == ExpressionType::WINDOW_AGGREGATE &&
-      TypeVisitor::EqualValuesCanDiffer(window.GetReturnType())) {
+      TypeVisitor::EqualValuesCanDiffer(window.GetReturnType()) &&
+      !IgnoresOrder(*window.AggregateFunction(), window.GetChildren())) {
     return false;
   }
   const auto partitions = ToExpressions(window.Partitions());
@@ -208,15 +264,61 @@ optional_ptr<LogicalOperator> FindSubqueryInput(LogicalOperator& op) {
            : nullptr;
 }
 
-RowsOfCopy ClassifyCopy(LogicalOperator& op) {
+void CollectLists(const Expression& expr, column_binding_set_t& sorted,
+                  column_binding_set_t& others) {
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+    others.insert(downCast<BoundColumnRefExpression>(expr).Binding());
+    return;
+  }
+  bool sorts_argument =
+    expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+    downCast<BoundFunctionExpression>(expr).Function().GetName() == "list_sort";
+  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
+    if (sorts_argument &&
+        child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+      sorted.insert(downCast<BoundColumnRefExpression>(child).Binding());
+    } else {
+      CollectLists(child, sorted, others);
+    }
+    sorts_argument = false;
+  });
+}
+
+//! The columns of the input that a projection reads only to sort them
+column_binding_set_t FindSortedLists(const LogicalOperator& op) {
+  column_binding_set_t sorted;
+  if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
+    column_binding_set_t others;
+    for (auto& expression : op.expressions) {
+      CollectLists(*expression, sorted, others);
+    }
+    absl::erase_if(sorted, [&](const ColumnBinding column) {
+      return others.contains(column);
+    });
+  }
+  return sorted;
+}
+
+bool IsSortedList(const LogicalAggregate& op, idx_t index,
+                  const column_binding_set_t& sorted) {
+  auto& aggregate = downCast<BoundAggregateExpression>(*op.expressions[index]);
+  const auto& name = aggregate.Function().GetName().GetIdentifierName();
+  return (name == "list" || name == "array_agg") &&
+         sorted.contains({op.aggregate_index, ProjectionIndex(index)}) &&
+         !EqualValuesCanDiffer(aggregate.GetChildren()[0]->GetReturnType());
+}
+
+RowsOfCopy ClassifyCopy(LogicalOperator& op,
+                        const column_binding_set_t& sorted_lists = {}) {
   StackDepth::Check();
   if (auto input = FindSubqueryInput(op)) {
     return ClassifyCopy(*input) == RowsOfCopy::MayDiffer ? RowsOfCopy::MayDiffer
                                                          : RowsOfCopy::Same;
   }
   bool no_input = !op.children.empty();
+  const auto sorted_below = FindSortedLists(op);
   for (auto& child : op.children) {
-    const auto rows = ClassifyCopy(*child);
+    const auto rows = ClassifyCopy(*child, sorted_below);
     if (rows == RowsOfCopy::MayDiffer) {
       return rows;
     }
@@ -246,13 +348,13 @@ RowsOfCopy ClassifyCopy(LogicalOperator& op) {
                  ? RowsOfCopy::Same
                  : RowsOfCopy::None;
       }
-      if (!absl::c_all_of(aggregate.expressions,
-                          [&](const std::unique_ptr<Expression>& expression) {
-                            return DependsOnlyOnRows(
-                              downCast<BoundAggregateExpression>(*expression),
-                              aggregate);
-                          })) {
-        return RowsOfCopy::MayDiffer;
+      for (idx_t i = 0; i < aggregate.expressions.size(); i++) {
+        if (!IsSortedList(aggregate, i, sorted_lists) &&
+            !DependsOnlyOnRows(
+              downCast<BoundAggregateExpression>(*aggregate.expressions[i]),
+              aggregate)) {
+          return RowsOfCopy::MayDiffer;
+        }
       }
       break;
     }

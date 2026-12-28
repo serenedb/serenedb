@@ -321,10 +321,11 @@ void Optimizer::RunBuiltInOptimizers() {
     plan = filter_pushdown.Rewrite(std::move(plan));
   });
 
+  FilterStatisticsOptimizer filter_statistics(*this, compares_lookup);
   if (!CTEContainsDML(*plan)) {
-    FilterStatisticsOptimizer filter_statistics(*this, compares_lookup);
     filter_statistics.Optimize(plan);
   }
+  filter_statistics.UnwrapJoinConditions(*plan);
 
   // derive and push filters into materialized CTEs
   RunOptimizer(OptimizerType::CTE_FILTER_PUSHER, [&] {

@@ -13,6 +13,7 @@
 
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/function/lambda_functions.hpp"
+#include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_between_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -235,7 +236,8 @@ idx_t ExpressionHeuristics::ExpressionCost(
     return CastExpressionCost(expr);
   }
   static const irs::containers::FlatHashMap<std::string_view, idx_t>
-    function_costs = {{"+", 5},
+    function_costs = {{SubqueryValueFun::Name, 0},
+                      {"+", 5},
                       {"-", 5},
                       {"&", 5},
                       {"#", 5},

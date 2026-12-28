@@ -489,8 +489,8 @@
         "serialize_skip": true
       },
       {
-        "name": "value_above",
-        "type": "std::unique_ptr<Expression>",
+        "name": "computes_value_above",
+        "type": "bool",
         "serialize_skip": true
       }
     ],

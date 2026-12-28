@@ -17,7 +17,6 @@
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -82,16 +81,6 @@ bool Expression::IsParallelUnsafe() const {
     *this, [](const Expression& child) { return child.IsParallelUnsafe(); });
 }
 
-static bool IsNonNullConstant(const Expression& expr) {
-  if (BoundCastExpression::IsCast(expr)) {
-    auto& cast = downCast<BoundFunctionExpression>(expr);
-    return !BoundCastExpression::IsTryCast(cast) &&
-           IsNonNullConstant(BoundCastExpression::Child(cast));
-  }
-  return expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-         !downCast<BoundConstantExpression>(expr).GetValue().IsNull();
-}
-
 bool Expression::PropagatesNullValues() const {
   if (type == ExpressionType::OPERATOR_IS_NULL ||
       type == ExpressionType::OPERATOR_IS_NOT_NULL ||
@@ -100,17 +89,6 @@ bool Expression::PropagatesNullValues() const {
       type == ExpressionType::OPERATOR_COALESCE ||
       type == ExpressionType::CASE_EXPR) {
     return false;
-  }
-  if (type == ExpressionType::COMPARE_IN ||
-      type == ExpressionType::COMPARE_NOT_IN) {
-    bool propagates = true;
-    idx_t child_idx = 0;
-    ExpressionIterator::EnumerateChildren(*this, [&](const Expression& child) {
-      propagates =
-        propagates && (child_idx++ == 0 ? child.PropagatesNullValues()
-                                        : IsNonNullConstant(child));
-    });
-    return propagates;
   }
   return ExpressionIterator::AllChild(*this, [](const Expression& child) {
     return child.PropagatesNullValues();

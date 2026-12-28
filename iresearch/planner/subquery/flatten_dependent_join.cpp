@@ -37,6 +37,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/list.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
@@ -1800,32 +1801,77 @@ bool ReadsText(const Expression& expr) {
     });
 }
 
-static bool ReadsEveryInput(const Expression& expr, LogicalOperator& op) {
-  column_binding_set_t columns;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expr, [&](const BoundColumnRefExpression& column) {
-      columns.insert(column.Binding());
-    });
-  return op.children.size() > 1 &&
-         absl::c_all_of(op.children, [&](const auto& child) {
-           return absl::c_any_of(child->GetColumnBindings(),
-                                 [&](const ColumnBinding& binding) {
-                                   return columns.contains(binding);
-                                 });
-         });
-}
+namespace {
 
-static bool CanThrowBelow(const Expression& expr, LogicalOperator& op) {
-  return expr.CanThrow() &&
-         (!ReadsEveryInput(expr, op) ||
-          ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
-            return CanThrowBelow(child, op);
-          }));
-}
+class FailingConditions {
+ public:
+  explicit FailingConditions(LogicalOperator& op)
+    : joins_inputs(op.children.size() == 2) {
+    if (!joins_inputs) {
+      return;
+    }
+    for (auto& column : op.children[0]->GetColumnBindings()) {
+      left_columns.insert(column);
+    }
+    for (auto& column : op.children[1]->GetColumnBindings()) {
+      right_columns.insert(column);
+    }
+  }
+
+  //! Whether a part of the condition that can fail doesn't read every input
+  bool Cross(const Expression& condition) const {
+    return Visit(condition).crosses;
+  }
+
+ private:
+  struct Part {
+    bool reads_left = false;
+    bool reads_right = false;
+    bool can_throw = false;
+    bool crosses = false;
+  };
+
+  Part Visit(const Expression& expr) const {
+    Part part;
+    if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+      const auto& column = downCast<BoundColumnRefExpression>(expr).Binding();
+      part.reads_left = left_columns.contains(column);
+      part.reads_right = right_columns.contains(column);
+      return part;
+    }
+    ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
+      const auto read = Visit(child);
+      part.reads_left |= read.reads_left;
+      part.reads_right |= read.reads_right;
+      part.can_throw |= read.can_throw;
+      part.crosses |= read.crosses;
+    });
+    if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
+      part.can_throw |= downCast<BoundFunctionExpression>(expr).NodeCanThrow();
+    }
+    if (SubqueryValue::IsValue(expr)) {
+      part.can_throw = false;
+      part.crosses = false;
+    }
+    part.crosses |=
+      part.can_throw && !(joins_inputs && part.reads_left && part.reads_right);
+    return part;
+  }
+
+  const bool joins_inputs;
+  column_binding_set_t left_columns;
+  column_binding_set_t right_columns;
+};
+
+}  // namespace
 
 bool ConditionsCross(const conditions_t& conditions, LogicalOperator& op) {
+  if (conditions.empty()) {
+    return false;
+  }
+  const FailingConditions failing(op);
   return absl::c_any_of(conditions, [&](const Expression& condition) {
-    return CanThrowBelow(condition, op);
+    return failing.Cross(condition);
   });
 }
 
@@ -1835,10 +1881,11 @@ conditions_t ThrowingConditionsBelow(const conditions_t& above,
   if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
     return result;
   }
-  for (const Expression& condition : above) {
-    if (CanThrowBelow(condition, op)) {
-      result.emplace_back(condition);
-    }
+  if (!above.empty()) {
+    const FailingConditions failing(op);
+    absl::c_copy_if(
+      above, std::back_inserter(result),
+      [&](const Expression& condition) { return failing.Cross(condition); });
   }
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_FILTER:

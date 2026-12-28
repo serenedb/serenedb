@@ -13,6 +13,7 @@
 
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
@@ -202,6 +203,16 @@ optional_idx ColumnBindingResolver::FindBinding(ColumnBinding binding) {
     return optional_idx();
   }
   return entry->second;
+}
+
+std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
+  BoundFunctionExpression& expr, std::unique_ptr<Expression>*) {
+  if (verify_only || !SubqueryValue::IsValue(expr)) {
+    return nullptr;
+  }
+  auto value = SubqueryValue::Unwrap(expr);
+  VisitExpression(&value);
+  return value;
 }
 
 std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(

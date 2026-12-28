@@ -214,6 +214,26 @@ static bool ConvertTableInOutUnnest(ClientContext& context,
   return UnnestBelowProjection(context, *root, op);
 }
 
+using operator_path_t =
+  std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>>;
+
+//! Returns the operator below the projections and filters and collects the
+//! projections
+static std::reference_wrapper<std::unique_ptr<LogicalOperator>> FindUnnest(
+  std::unique_ptr<LogicalOperator>& op, operator_path_t& projections) {
+  std::reference_wrapper<std::unique_ptr<LogicalOperator>> current = op;
+  while (current.get()->children.size() == 1 &&
+         (current.get()->type == LogicalOperatorType::LOGICAL_PROJECTION ||
+          (current.get()->type == LogicalOperatorType::LOGICAL_FILTER &&
+           !current.get()->HasProjectionMap()))) {
+    if (current.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+      projections.push_back(current);
+    }
+    current = current.get()->children[0];
+  }
+  return current;
+}
+
 static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
                                   LogicalOperator& dedup_op,
                                   std::vector<ColumnBinding>& dedup_columns) {
@@ -390,21 +410,15 @@ void UnnestRewriter::RewriteCandidate(
   idx_t other_side = 1 - domain_side.GetIndex();
   auto domain_ref_bindings =
     join.children[domain_side.GetIndex()]->GetColumnBindings();
-  if (join.children[other_side]->type == LogicalOperatorType::LOGICAL_GET &&
-      !ConvertTableInOutUnnest(context, root, join.children[other_side])) {
-    return;
-  }
 
-  std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>>
-    path_to_unnest;
-  std::reference_wrapper<std::unique_ptr<LogicalOperator>> current_op =
-    join.children[other_side];
-  while (current_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    if (current_op.get()->children.size() != 1) {
+  operator_path_t path_to_unnest;
+  auto current_op = FindUnnest(join.children[other_side], path_to_unnest);
+  if (path_to_unnest.empty() &&
+      current_op.get()->type == LogicalOperatorType::LOGICAL_GET) {
+    if (!ConvertTableInOutUnnest(context, root, current_op.get())) {
       return;
     }
-    path_to_unnest.push_back(current_op);
-    current_op = current_op.get()->children[0];
+    current_op = FindUnnest(current_op.get(), path_to_unnest);
   }
   if (current_op.get()->type != LogicalOperatorType::LOGICAL_UNNEST) {
     return;
@@ -472,13 +486,13 @@ void UnnestRewriter::RewriteCandidate(
       updater.VisitExpression(&unnest_expr);
     }
     updater.replace_bindings.clear();
-    topmost_op.children[0] = std::move(current_op.get());
+    topmost_op.children[0] = std::move(join.children[other_side]);
     candidate = std::move(domain_cte.children[1]);
     domain_columns.clear();
     lhs_bindings.clear();
     return;
   }
-  topmost_op.children[0] = std::move(path_to_unnest.front().get());
+  topmost_op.children[0] = std::move(join.children[other_side]);
 
   candidate = std::move(domain_cte.children[1]);
   std::reference_wrapper<std::unique_ptr<LogicalOperator>>
@@ -502,14 +516,8 @@ void UnnestRewriter::UpdateRHSBindings(
   auto& topmost_op = *candidate;
   idx_t shift = lhs_bindings.size();
 
-  std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>>
-    path_to_unnest;
-  std::reference_wrapper<std::unique_ptr<LogicalOperator>> curr_op =
-    topmost_op.children[0];
-  while (curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    path_to_unnest.push_back(curr_op);
-    curr_op = curr_op.get()->children[0];
-  }
+  operator_path_t path_to_unnest;
+  FindUnnest(topmost_op.children[0], path_to_unnest);
 
   // The trailing columns are the domain columns. References to those slots
   // should point at the prepended LHS columns after the rewrite, not at shifted
@@ -577,9 +585,7 @@ void UnnestRewriter::UpdateRHSBindings(
   updater.replace_bindings.clear();
 
   // update all bindings coming from the LHS to RHS bindings
-  D_ASSERT(topmost_op.children[0]->type ==
-           LogicalOperatorType::LOGICAL_PROJECTION);
-  auto& top_proj = downCast<LogicalProjection>(*topmost_op.children[0]);
+  auto& top_proj = downCast<LogicalProjection>(*path_to_unnest.front().get());
   std::vector<ColumnBinding> source_lhs_bindings;
   source_lhs_bindings.reserve(lhs_bindings.size());
   for (idx_t i = 0; i < lhs_bindings.size(); i++) {
@@ -590,7 +596,7 @@ void UnnestRewriter::UpdateRHSBindings(
   // need to bind against their child; those are repaired below as each
   // projection gets the LHS columns prepended.
   ColumnBindingReplacer lhs_replacer;
-  lhs_replacer.stop_operator = topmost_op.children[0];
+  lhs_replacer.stop_operator = path_to_unnest.front().get();
   for (idx_t i = 0; i < lhs_bindings.size(); i++) {
     lhs_replacer.replacement_bindings.emplace_back(
       lhs_bindings[i].binding,
@@ -648,12 +654,8 @@ void UnnestRewriter::UpdateBoundUnnestBindings(
   std::unique_ptr<LogicalOperator>& candidate) {
   auto& topmost_op = *candidate;
 
-  // traverse LOGICAL_PROJECTION(s)
-  std::reference_wrapper<std::unique_ptr<LogicalOperator>> curr_op =
-    topmost_op.children[0];
-  while (curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    curr_op = curr_op.get()->children[0];
-  }
+  operator_path_t projections;
+  auto curr_op = FindUnnest(topmost_op.children[0], projections);
 
   // found the LOGICAL_UNNEST
   D_ASSERT(curr_op.get()->type == LogicalOperatorType::LOGICAL_UNNEST);

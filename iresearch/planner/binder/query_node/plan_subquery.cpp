@@ -41,6 +41,7 @@
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/joinside.hpp"
@@ -560,23 +561,12 @@ class OuterColumnCollector : public LogicalOperatorVisitor {
   bool is_complete = true;
 };
 
-bool IsNullWithoutRow(const Expression& expr) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    return downCast<BoundColumnRefExpression>(expr).Depth() == 0;
-  }
-  if (!expr.PropagatesNullValues()) {
-    return false;
-  }
-  bool is_null = false;
-  bool can_fail = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (IsNullWithoutRow(child)) {
-      is_null = true;
-    } else {
-      can_fail = can_fail || child.CanThrow();
-    }
-  });
-  return is_null && !can_fail;
+bool IsNullWithoutRow(ClientContext& context, const Expression& expr) {
+  const auto is_missing = [](const BoundColumnRefExpression& column) {
+    return column.Depth() == 0;
+  };
+  return ExpressionBecomesNull(expr, is_missing) &&
+         !ExpressionCanThrow(context, expr, is_missing);
 }
 
 bool CallsSearchFunction(const Expression& expr) {
@@ -591,7 +581,8 @@ struct PulledUpValue {
   std::unique_ptr<Expression> unguarded;
 };
 
-PulledUpValue PullUpValue(const BoundSubqueryExpression& expr,
+PulledUpValue PullUpValue(ClientContext& context,
+                          const BoundSubqueryExpression& expr,
                           LogicalOperator& plan,
                           CorrelatedColumns& correlated_columns) {
   if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION ||
@@ -631,7 +622,8 @@ PulledUpValue PullUpValue(const BoundSubqueryExpression& expr,
   auto value = std::move(plan.expressions[0]);
   plan.expressions.clear();
   const bool is_null_without_row =
-    PlanReturnsExactlyOneRow(*plan.children[0]) || IsNullWithoutRow(*value);
+    PlanReturnsExactlyOneRow(*plan.children[0]) ||
+    IsNullWithoutRow(context, *value);
   const auto table_index = downCast<LogicalProjection>(plan).table_index;
   const auto project = [&](std::unique_ptr<Expression> column) {
     plan.expressions.push_back(std::move(column));
@@ -677,9 +669,10 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
   std::unique_ptr<LogicalOperator> plan) {
   auto& correlated_columns = expr.GetBinder()->correlated_columns;
   const auto read_columns = correlated_columns.size();
-  auto [value, unguarded] = expr.GetSubqueryType() == SubqueryType::SCALAR
-                              ? PullUpValue(expr, *plan, correlated_columns)
-                              : PulledUpValue();
+  auto [value, unguarded] =
+    expr.GetSubqueryType() == SubqueryType::SCALAR
+      ? PullUpValue(binder.context, expr, *plan, correlated_columns)
+      : PulledUpValue();
   const bool reads_unkeyed_columns = correlated_columns.size() != read_columns;
   if (value &&
       plan->children[0]->type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
@@ -730,7 +723,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
       dependent_join->value = std::move(unguarded);
       dependent_join->AddChild(std::move(plan));
       root = std::move(dependent_join);
-      return std::move(value);
+      return reads_unkeyed_columns ? SubqueryValue::Wrap(std::move(value))
+                                   : std::move(value);
     }
     case SubqueryType::EXISTS: {
       // correlated EXISTS query

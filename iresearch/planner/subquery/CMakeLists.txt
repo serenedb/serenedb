@@ -1,7 +1,6 @@
 add_library_unity(
   duckdb_planner_subquery
   OBJECT
-  computed_values.cpp
   dependent_join_cte_rewriter.cpp
   equal_outer_values.cpp
   flatten_dependent_join.cpp

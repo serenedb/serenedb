@@ -2,11 +2,11 @@ import os
 import re
 
 from . import source
-from .common import (PG_OUTPUT_DIR, REPO_ROOT, camel, cpp_bool, cpp_char,
+from .common import (PG_CATALOG_DIR, REPO_ROOT, camel, cpp_bool, cpp_char,
                      cpp_str)
 
 KIND = os.path.join(REPO_ROOT, 'server', 'catalog', 'kind.hpp')
-PRIVILEGES = os.path.join(PG_OUTPUT_DIR, 'server', 'catalog', 'privileges.hpp')
+PRIVILEGES = os.path.join(PG_CATALOG_DIR, 'privileges.hpp')
 
 LEVELS = ('None', 'Instance', 'Database', 'Schema', 'Relation')
 
@@ -112,8 +112,8 @@ def generate(gen):
         '#include <string_view>',
         '#include <type_traits>',
         '',
-        '#include "catalog/kind.hpp"',
-        '#include "catalog/oid.hpp"',
+        '#include "server/catalog/kind.hpp"',
+        '#include "server/catalog/oid.hpp"',
         '',
         'namespace sdb::catalog {',
         '',

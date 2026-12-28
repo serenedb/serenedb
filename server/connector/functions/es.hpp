@@ -27,9 +27,6 @@ namespace sdb::connector {
 
 void RegisterEsFunctions(duckdb::BuiltinFunctions& loader);
 
-// The inverted index on an ES index's text properties is the relation
-// "<index>$text" ('$' cannot appear in a validated index name); _search
-// queries with match clauses run against it.
 inline constexpr std::string_view kEsTextIndexSuffix = "$text";
 
 }  // namespace sdb::connector

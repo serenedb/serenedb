@@ -95,6 +95,7 @@ struct CreateTableInfo final
   std::vector<ParsedSortKey> sort;
   std::vector<std::shared_ptr<const ParsedExpression>> partition;
   ParsedOptions options;
+  sdb::catalog::Tags tags;
   Identifier tablespace;
   std::shared_ptr<const QueryNode> query;
   bool with_data = true;

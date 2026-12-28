@@ -132,6 +132,27 @@ class HttpWriter final : public connector::EsWriter {
     });
   }
 
+  bool MapFields(const EsBulkInput& input) final {
+    try {
+      connector::EnsureEsMapping(*_ctx.Connection().context, input);
+    } catch (const std::exception& ex) {
+      switch (irs::pg::ToSqlError(duckdb::ErrorData{ex}).errcode) {
+        case ERRCODE_DUPLICATE_TABLE:
+        case ERRCODE_DUPLICATE_SCHEMA:
+        case ERRCODE_DUPLICATE_COLUMN:
+        case ERRCODE_T_R_SERIALIZATION_FAILURE:
+          break;
+        default:
+          throw;
+      }
+    }
+    _ctx.PreparedSlot(PreparedSlotId::EsBulk)
+      .EraseIf([&](std::string_view key) {
+        return key.substr(key.find(':') + 1) == input.group.front()->index;
+      });
+    return true;
+  }
+
   static Query Retry(auto run) {
     constexpr int kAttempts = 256;
     for (int attempt = 1;; ++attempt) {
@@ -490,14 +511,8 @@ class GetSourceHandler final : public HttpHandler {
   }
 };
 
-// match queries plan only against the inverted index relation; the index
-// snapshot also gives them ES refresh visibility. Filter-only queries scan
-// the table.
-std::string SearchRelation(std::string_view index, const SearchRequest& spec) {
-  return spec.uses_match
-           ? absl::StrCat("\"es\".", SqlIdentifier(absl::StrCat(
-                                       index, connector::kEsTextIndexSuffix)))
-           : absl::StrCat("\"es\".", SqlIdentifier(index));
+std::string SearchRelation(std::string_view index) {
+  return absl::StrCat("\"es\".", SqlIdentifier(index));
 }
 
 // A wildcard index pattern resolves against nothing here (no pattern
@@ -867,7 +882,7 @@ class SearchHandler final : public HttpHandler {
       co_return {};
     }
 
-    const auto relation = SearchRelation(index, spec);
+    const auto relation = SearchRelation(index);
     // Relevance order: real BM25 over the index scan (pushes TopK down);
     // explicit field sorts render null scores like ES.
     const bool relevance = spec.uses_match && spec.order_by.empty();
@@ -1071,7 +1086,7 @@ class SearchHandler final : public HttpHandler {
       co_return {};
     }
 
-    const auto relation = SearchRelation(index, spec);
+    const auto relation = SearchRelation(index);
     std::string count_sql = absl::StrCat("SELECT count(*) FROM ", relation);
     if (!spec.where.empty()) {
       absl::StrAppend(&count_sql, " WHERE ", spec.where);
@@ -1133,8 +1148,8 @@ class ScrollHandler final : public HttpHandler {
     }
     spec.include_source = state.include_source;
     auto result = co_await RunSql(
-      ctx, ScrollPageSql(SearchRelation(state.index, spec), spec, state),
-      writer, state.index);
+      ctx, ScrollPageSql(SearchRelation(state.index), spec, state), writer,
+      state.index);
     if (!result) {
       co_return {};
     }
@@ -1207,8 +1222,7 @@ class CountHandler final : public HttpHandler {
     if (!ParseCountBody(FlattenBody(request.body), fields, spec, writer)) {
       co_return {};
     }
-    auto sql =
-      absl::StrCat("SELECT count(*) FROM ", SearchRelation(index, spec));
+    auto sql = absl::StrCat("SELECT count(*) FROM ", SearchRelation(index));
     if (!spec.where.empty()) {
       absl::StrAppend(&sql, " WHERE ", spec.where);
     }
@@ -1246,8 +1260,8 @@ class ExplainHandler final : public HttpHandler {
       spec.uses_match
         ? "BM25(t.tableoid), ts_explain_json(ts_explain(t.tableoid))"
         : "TRUE",
-      " AS hit FROM ", SearchRelation(index, spec),
-      " AS t WHERE \"_id\" = ", key);
+      " AS hit FROM ", SearchRelation(index), " AS t WHERE (\"_id\" = ", key,
+      spec.uses_match ? ")::boost(0)" : ")");
     if (!spec.where.empty()) {
       absl::StrAppend(&sql, " AND (", spec.where, ")");
     }

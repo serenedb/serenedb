@@ -697,6 +697,8 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
               return false;
             }
             out.emplace(name, type);
+          } else if (key == "fields") {
+            out.emplace(absl::StrCat(name, ".keyword"), "keyword");
           }
         }
       }

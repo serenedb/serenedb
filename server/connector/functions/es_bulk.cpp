@@ -403,7 +403,8 @@ std::unique_ptr<duckdb::FunctionData> EsBulkSourceBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
-  auto data = BindEsWriteTarget(context, input, return_types, names);
+  auto data = BindEsWriteTarget(context, input, return_types, names,
+                                !input.ref.bind_info);
   if (input.ref.bind_info) {
     data->group =
       &irs::utils::downCast<EsGroupedSource>(*input.ref.bind_info).input;
@@ -561,12 +562,17 @@ void WriteGroupedRows(EsBulkState& state, EsBulkLocalState& local,
                       item.source, output, row, state.grouped->body);
         ++row;
       } catch (const irs::SqlException& error) {
-        if (error.error().errcode != ERRCODE_INVALID_TEXT_REPRESENTATION) {
+        if (error.error().errcode != ERRCODE_INVALID_TEXT_REPRESENTATION &&
+            error.error().errcode != ERRCODE_INVALID_COLUMN_DEFINITION) {
           throw;
         }
-        for (const auto& [name, column] : data.field_columns) {
-          duckdb::FlatVector::ValidityMutable(output.data[column])
+        for (const auto& [name, field] : data.field_columns) {
+          duckdb::FlatVector::ValidityMutable(output.data[field.column])
             .SetInvalid(row);
+          if (field.keyword) {
+            duckdb::FlatVector::ValidityMutable(output.data[*field.keyword])
+              .SetInvalid(row);
+          }
         }
         item.error = std::make_shared<duckdb::ErrorData>(error);
       }

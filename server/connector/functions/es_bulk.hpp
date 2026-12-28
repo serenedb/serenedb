@@ -90,6 +90,10 @@ struct EsGroupedSource final : duckdb::TableFunctionInfo {
   const EsBulkInput& input;
 };
 
+// Creates the index if it is missing and maps the fields that the documents
+// introduce. A document that can't be mapped gets its error.
+void EnsureEsMapping(duckdb::ClientContext& context, const EsBulkInput& input);
+
 std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out);
 
 bool EsBulkIsParallel(size_t body_size) noexcept;

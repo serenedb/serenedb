@@ -49,6 +49,8 @@ struct SortedAggregateStateOrder {
   idx_t column;
   OrderType order_type;
   OrderByNullType null_order;
+
+  bool operator==(const SortedAggregateStateOrder&) const = default;
 };
 
 template<typename Function>

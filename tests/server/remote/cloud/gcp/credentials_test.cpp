@@ -46,8 +46,8 @@ namespace {
 using http::test::Ok;
 using http::test::Reply;
 using http::test::Server;
-using ::tests::Directory;
-using ::tests::Environment;
+using tests::Directory;
+using tests::Environment;
 
 struct Key {
   Key() : key{EVP_RSA_gen(2048), &EVP_PKEY_free} {

@@ -902,7 +902,7 @@ bool IsKatakana(uint32_t c) {
 
 bool IsHangulSyllable(uint32_t c) { return c >= 0xAC00 && c <= 0xD7A3; }
 
-int32_t MatchCj(const uint16_t* trie_units, const std::vector<uint32_t>& text,
+int32_t MatchCj(const uint16_t* trie_units, std::span<const uint32_t> text,
                 size_t start, int32_t max_length, int32_t limit,
                 int32_t* cp_lengths, int32_t* values) {
   UCharsTrie trie(trie_units);

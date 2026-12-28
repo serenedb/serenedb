@@ -11,6 +11,8 @@
 
 #include "iresearch/iceberg/planning/pruning/iceberg_table_filter.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -74,10 +76,11 @@ enum class FilterPathMatch : uint8_t {
 };
 
 static FilterPathMatch GetFilterPathMatch(const Expression& expr,
-                                          const std::vector<idx_t>& path) {
+                                          std::span<const idx_t> path) {
   std::vector<idx_t> expr_path;
   if (TryGetFilterPath(expr, expr_path)) {
-    return expr_path == path ? FilterPathMatch::MATCH : FilterPathMatch::OTHER;
+    return absl::c_equal(expr_path, path) ? FilterPathMatch::MATCH
+                                          : FilterPathMatch::OTHER;
   }
   auto result = FilterPathMatch::NONE;
   ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
@@ -94,26 +97,20 @@ static FilterPathMatch GetFilterPathMatch(const Expression& expr,
   return result;
 }
 
-static bool MatchesFilterPath(const Expression& expr,
-                              const std::vector<idx_t>& path) {
-  std::vector<idx_t> expr_path;
-  return TryGetFilterPath(expr, expr_path) && expr_path == path;
-}
-
-static void ReplaceFilterPathExpressions(std::unique_ptr<Expression>& expr,
-                                         const std::vector<idx_t>& path) {
-  if (MatchesFilterPath(*expr, path)) {
+static void ReplaceFilterPathExpressions(std::unique_ptr<Expression>& expr) {
+  std::vector<idx_t> path;
+  if (TryGetFilterPath(*expr, path)) {
     expr = CreateReferenceExpression(expr->GetReturnType());
     return;
   }
   ExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<Expression>& child) {
-      ReplaceFilterPathExpressions(child, path);
+      ReplaceFilterPathExpressions(child);
     });
 }
 
 static std::unique_ptr<Expression> ExtractFilterExpressionForPath(
-  const Expression& expr, const std::vector<idx_t>& path) {
+  const Expression& expr, std::span<const idx_t> path) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
     auto& func = downCast<BoundFunctionExpression>(expr);
     if (func.Function().GetName() == OptionalFilterScalarFun::NAME &&
@@ -155,7 +152,7 @@ static std::unique_ptr<Expression> ExtractFilterExpressionForPath(
     return nullptr;
   }
   auto result = expr.Copy();
-  ReplaceFilterPathExpressions(result, path);
+  ReplaceFilterPathExpressions(result);
   return result;
 }
 

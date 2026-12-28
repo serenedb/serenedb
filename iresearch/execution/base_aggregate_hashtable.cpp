@@ -18,7 +18,7 @@ namespace duckdb {
 
 BaseAggregateHashTable::BaseAggregateHashTable(
   ClientContext& context, Allocator& allocator,
-  const std::vector<AggregateObject>& aggregates,
+  std::span<const AggregateObject> aggregates,
   std::vector<LogicalType> payload_types_p)
   : allocator(allocator),
     buffer_manager(BufferManager::GetBufferManager(context)),
@@ -28,7 +28,7 @@ BaseAggregateHashTable::BaseAggregateHashTable(
 }
 
 bool BaseAggregateHashTable::AllAggregatesClustered(
-  const std::vector<AggregateObject>& aggregates) {
+  std::span<const AggregateObject> aggregates) {
   if (aggregates.empty()) {
     return false;
   }
@@ -42,7 +42,7 @@ bool BaseAggregateHashTable::AllAggregatesClustered(
 }
 
 idx_t BaseAggregateHashTable::CountAggregatesClustered(
-  const std::vector<AggregateObject>& aggregates) {
+  std::span<const AggregateObject> aggregates) {
   idx_t count = 0;
   for (auto& aggregate : aggregates) {
     if (!aggregate.filter &&

@@ -718,7 +718,7 @@ struct JoinFilterPushdownInfo::FilterFinalizer {
   //! A zero bit budget disables runtime filters when the per-key share is too
   //! small.
   idx_t SetRuntimeFilterBudget(
-    const std::vector<JoinFilterPushdownCandidate>& candidates);
+    std::span<const JoinFilterPushdownCandidate> candidates);
   void FinalizeCandidate(const JoinFilterPushdownCandidate& candidate,
                          idx_t prefix_range_bit_budget);
 };
@@ -794,7 +794,7 @@ JoinFilterPushdownInfo::FilterFinalizer::PrepareCandidates() const {
 }
 
 idx_t JoinFilterPushdownInfo::FilterFinalizer::SetRuntimeFilterBudget(
-  const std::vector<JoinFilterPushdownCandidate>& candidates) {
+  std::span<const JoinFilterPushdownCandidate> candidates) {
   if (!ht || ht->HasSingleEqualityKey()) {
     return std::numeric_limits<idx_t>::max();
   }

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <ranges>
+#include <span>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/reference_map.hpp"
@@ -20,6 +21,7 @@
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_tokens.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
@@ -44,7 +46,8 @@ struct RecursiveCTEPlanningInfo {
 
 class PhysicalPlan {
  public:
-  explicit PhysicalPlan(Allocator& allocator) : arena(allocator) {};
+  explicit PhysicalPlan(std::shared_ptr<SessionMemory> memory_p)
+    : memory(std::move(memory_p)), arena(memory->allocator) {}
 
   ~PhysicalPlan() {
     // Call the destructor of each physical operator.
@@ -78,6 +81,7 @@ class PhysicalPlan {
   ArenaAllocator& ArenaRef() { return arena; }
 
  private:
+  const std::shared_ptr<SessionMemory> memory;
   //! The arena allocator storing the physical operator memory.
   ArenaAllocator arena;
   //! References to the physical operators.
@@ -146,7 +150,7 @@ class PhysicalPlanGenerator {
   //! expressions.
   static bool HasSingleValuePartitions(
     ClientContext& context,
-    const std::vector<std::unique_ptr<Expression>>& partitions,
+    std::span<const std::unique_ptr<Expression>> partitions,
     PhysicalOperator& child, std::vector<column_t>& partition_columns);
   //! Make a physical operator in the physical plan.
   template<typename T, typename... ARGS>
@@ -221,9 +225,8 @@ class PhysicalPlanGenerator {
                                                 PrunedJoinProjection info);
   PhysicalOperator& PlanDelimJoin(LogicalComparisonJoin& op);
   PhysicalOperator& ExtractAggregateExpressions(
-    PhysicalOperator& child,
-    std::vector<std::unique_ptr<Expression>>& expressions,
-    std::vector<std::unique_ptr<Expression>>& groups,
+    PhysicalOperator& child, std::span<std::unique_ptr<Expression>> expressions,
+    std::span<std::unique_ptr<Expression>> groups,
     optional_ptr<std::vector<GroupingSet>> grouping_sets);
 
  private:
@@ -240,7 +243,7 @@ class PhysicalPlanGenerator {
   bool UseBatchIndex(PhysicalOperator& plan);
   optional_ptr<PhysicalOperator> TryConsumeTopN(
     LogicalOperator& child, idx_t order_count,
-    const std::vector<ProjectionIndex>& projection_map,
+    std::span<const ProjectionIndex> projection_map,
     const BoundLimitNode& limit, const BoundLimitNode& offset);
   optional_ptr<PhysicalOperator> PlanAsOfLoopJoin(LogicalComparisonJoin& op,
                                                   PhysicalOperator& probe,

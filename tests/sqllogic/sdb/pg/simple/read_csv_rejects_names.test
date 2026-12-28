@@ -1,0 +1,87 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES ('1'), ('x')) t(i)) TO '${__TEST_DIR__}/rejects_names.csv' (HEADER false);
+
+
+connection other
+statement ok
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, rejects_table = 'other_errors');
+
+
+query
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+----
+i
+1
+
+
+statement error
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, rejects_table = 'other_errors');
+----
+db error: ERROR: Reject Scan Table name "reject_scans" is already in use. Either drop the used name(s), or give other name options in the CSV Reader function.
+
+
+statement error
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, rejects_scan = 'Reject_Scans');
+----
+db error: ERROR: rejects_scan option: Reject_Scans requires quotes to be used as an identifier
+
+
+statement ok
+COMMENT ON TABLE reject_errors IS 'faulty lines';
+
+
+statement ok
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+
+
+query
+SELECT (SELECT count(*) FROM reject_scans) AS scans, (SELECT count(*) FROM reject_errors) AS errors;
+----
+scans	errors
+2	2
+
+
+statement ok
+DROP TABLE reject_scans;
+
+
+statement ok
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+
+
+query
+SELECT (SELECT count(*) FROM reject_scans) AS scans, (SELECT count(*) FROM reject_errors) AS errors;
+----
+scans	errors
+1	3
+
+
+statement ok
+DROP TABLE reject_errors;
+
+
+statement ok
+CREATE TEMPORARY TABLE reject_errors (i INTEGER);
+
+
+statement error
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+----
+db error: ERROR: Reject Scan Table name "reject_scans" is already in use. Reject Error Table name "reject_errors" is already in use. Either drop the used name(s), or give other name options in the CSV Reader function.
+
+
+statement ok
+DROP TABLE reject_errors;
+
+
+statement ok
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+
+
+query
+SELECT (SELECT count(*) FROM reject_scans) AS scans, (SELECT count(*) FROM reject_errors) AS errors;
+----
+scans	errors
+2	1

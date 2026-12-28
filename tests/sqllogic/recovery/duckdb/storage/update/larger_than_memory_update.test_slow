@@ -11,7 +11,7 @@ SET GLOBAL threads=1
 
 # 10M bigints is ~75MB uncompressed
 statement ok
-SET memory_limit='8MB';
+SET GLOBAL memory_limit='8MB';
 
 query
 SELECT COUNT(*), SUM(i) FROM integers

@@ -24,6 +24,7 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <utility>
 
 #include "iresearch/common/enums/memory_tag.hpp"
@@ -72,6 +73,8 @@ class SharedBudget {
   idx_t Estimate() const noexcept { return _reserved.Get(false); }
   idx_t Limit() const noexcept { return _limit.load(); }
   [[nodiscard]] idx_t TrySetLimit(idx_t bytes) noexcept;
+  void SetLimit(idx_t bytes) noexcept { _limit.store(bytes); }
+  std::string Usage() const;
 
  private:
   idx_t Take(idx_t bytes, idx_t slot) noexcept;

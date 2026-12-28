@@ -125,7 +125,7 @@ void NormalizeInPlace(NormalizationForm form, TransformBuffer& buffer) {
   buffer.text.swap(buffer.scratch);
 }
 
-bool ContainsCapitalSigma(const std::vector<uint32_t>& text) {
+bool ContainsCapitalSigma(std::span<const uint32_t> text) {
   return absl::c_linear_search(text, CAPITAL_SIGMA);
 }
 

@@ -696,7 +696,7 @@ static std::unique_ptr<FunctionData> RegexExtractBind(
 // string/regex/group/options/name_list/replacement parameter names across many
 // overloads.
 static ScalarFunction MakeRegexFunction(
-  const std::vector<std::pair<Identifier, LogicalType>>& params,
+  std::span<const std::pair<Identifier, LogicalType>> params,
   LogicalType return_type, scalar_function_t function,
   bind_scalar_function_t bind, init_local_state_t init_state = nullptr) {
   ScalarFunction fun({}, std::move(return_type), std::move(function), bind,

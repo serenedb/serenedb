@@ -14,6 +14,7 @@
 #include <absl/base/thread_annotations.h>
 
 #include <queue>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/types/data_chunk.hpp"
@@ -62,7 +63,7 @@ class SimpleBufferedData : public BufferedData {
                                std::vector<BlockedSink>& to_unblock)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock);
   //! Invoke the collected restarts.
-  void InvokeUnblocks(const std::vector<BlockedSink>& to_unblock)
+  void InvokeUnblocks(std::span<const BlockedSink> to_unblock)
     ABSL_LOCKS_EXCLUDED(glock);
 
  private:

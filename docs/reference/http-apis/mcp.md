@@ -102,7 +102,7 @@ When the docs miss the name, the reply says `No documented object named:` and th
 
 ### `check_sql`
 
-`check_sql` plans one statement with `EXPLAIN` and never runs it, so a `DELETE` it checks deletes nothing. A statement that plans returns `Valid. The plan:` and the plan. A statement the server rejects returns `Invalid:` and the server's error with its hint:
+`check_sql` plans one statement with `EXPLAIN` and never runs it, so a `DELETE` it checks deletes nothing. A statement that plans returns `Valid. The plan:` and the plan. For a statement that `EXPLAIN` does not take, such as `GRANT` or `COMMENT ON`, it checks only the syntax and returns `Valid syntax.` A statement the server rejects returns `Invalid:` and the server's error with its hint:
 
 ```bash
 curl -s -u postgres: http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' \
@@ -132,8 +132,8 @@ The endpoint takes JSON-RPC 2.0 requests and answers each request with one JSON 
 
 | Request | Answer |
 | --- | --- |
-| A body that is not JSON | `400 Bad Request` with the JSON-RPC error `-32700`, or `-32600` when the body does not start with `{`, as `not json` does |
-| A batch of requests in a JSON array | `400 Bad Request` with the error `-32600` |
+| A body that is not JSON | `400 Bad Request` with the JSON-RPC error `-32700` |
+| A batch of requests in a JSON array, or another JSON value that is not an object | `400 Bad Request` with the error `-32600` |
 | An unknown method | The error `-32601` |
 | An unknown tool, or an argument of the wrong type | The error `-32602` |
 | A `GET`, which some clients send to open an event stream | `405 Method Not Allowed` with `Allow: POST`, as for `PUT`, `DELETE` and `HEAD` |

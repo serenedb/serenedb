@@ -91,6 +91,11 @@ struct BoundCastExpression {
   //! error
   static bool CastCanThrow(const LogicalType& source_type,
                            const LogicalType& target_type, bool try_cast);
+
+  //! Whether the expression can throw apart from its annotations
+  //! (BoundCastInfo::annotates_predicate), which only throw if no index claims
+  //! what they annotate
+  static bool CanThrowBesidesAnnotations(const Expression& expr);
 };
 
 }  // namespace duckdb

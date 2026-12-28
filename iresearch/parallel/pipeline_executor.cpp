@@ -134,6 +134,7 @@ void PipelineExecutor::Reset() {
     in_process_operators.pop();
   }
 
+  context.bound_keeper = nullptr;
   // Recreate local sink state (destroyed by PushFinalize)
   if (pipeline.sink) {
     if (!allow_reuse || !local_sink_state ||

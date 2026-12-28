@@ -11,7 +11,9 @@
 
 #include <absl/strings/ascii.h>
 
+#include <array>
 #include <magic_enum/magic_enum.hpp>
+#include <span>
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
@@ -99,7 +101,7 @@ DatePartSpecifier GetDateTypePartSpecifier(const std::string& specifier,
 
 template<int64_t MIN, int64_t MAX, typename T>
 std::unique_ptr<BaseStatistics> PropagateSimpleDatePartStatistics(
-  std::vector<BaseStatistics>& child_stats) {
+  std::span<BaseStatistics> child_stats) {
   // we can only propagate simple date part statistics if the child has stats
   auto& nstats = child_stats[0];
   if (!NumericStats::HasMinMax(nstats)) {
@@ -166,7 +168,7 @@ struct DatePart {
 
   template<typename T, typename OP, typename TR = int64_t>
   static std::unique_ptr<BaseStatistics> PropagateDatePartStatistics(
-    std::vector<BaseStatistics>& child_stats,
+    std::span<BaseStatistics> child_stats,
     const LogicalType& stats_type = LogicalType::BIGINT) {
     // we can only propagate complex date part stats if the child has stats
     auto& nstats = child_stats[0];
@@ -205,7 +207,7 @@ struct DatePart {
   template<int64_t MIN, int64_t MAX, typename T, typename OP,
            typename PARENT_OP>
   static std::unique_ptr<BaseStatistics> PropagatePartWithinParentStatistics(
-    std::vector<BaseStatistics>& child_stats) {
+    std::span<BaseStatistics> child_stats) {
     auto& nstats = child_stats[0];
     if (!NumericStats::HasMinMax(nstats)) {
       return nullptr;
@@ -865,7 +867,7 @@ struct DatePart {
       JD = 1 << 7,
     };
 
-    static part_mask_t GetMask(const part_codes_t& part_codes) {
+    static part_mask_t GetMask(std::span<const DatePartSpecifier> part_codes) {
       part_mask_t mask = 0;
       for (const auto& part_code : part_codes) {
         switch (part_code) {
@@ -918,7 +920,7 @@ struct DatePart {
     }
 
     template<typename P>
-    static inline P HasPartValue(std::vector<P> part_values,
+    static inline P HasPartValue(std::span<const P> part_values,
                                  DatePartSpecifier part) {
       auto idx = size_t(part);
       if (IsBigintDatepart(part)) {
@@ -928,13 +930,11 @@ struct DatePart {
       }
     }
 
-    using bigint_vec = std::vector<int64_t*>;
-    using double_vec = std::vector<double*>;
-
     template<typename TA>
-    static inline void Operation(bigint_vec& bigint_values,
-                                 double_vec& double_values, const TA& input,
-                                 const idx_t idx, const part_mask_t mask) {
+    static inline void Operation(std::span<int64_t* const> bigint_values,
+                                 std::span<double* const> double_values,
+                                 const TA& input, const idx_t idx,
+                                 const part_mask_t mask) {
       int64_t* bigint_data;
       // YMD calculations
       int32_t yyyy = 1970;
@@ -1985,10 +1985,10 @@ DatePart::PropagateZonedStatistics<DatePart::TimezoneMinuteOperator>(
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const dtime_t& input, const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const dtime_t& input, const idx_t idx,
+  const part_mask_t mask) {
   int64_t* part_data;
   if (mask & TIME) {
     const auto micros =
@@ -2039,11 +2039,10 @@ void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const dtime_ns_t& input,
-                                         const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const dtime_ns_t& input,
+  const idx_t idx, const part_mask_t mask) {
   int64_t* part_data;
   if (mask & TIME) {
     const auto micros =
@@ -2094,11 +2093,10 @@ void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const dtime_tz_t& input,
-                                         const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const dtime_tz_t& input,
+  const idx_t idx, const part_mask_t mask) {
   int64_t* part_data;
   if (mask & TIME) {
     const auto micros =
@@ -2152,11 +2150,10 @@ void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const timestamp_t& input,
-                                         const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const timestamp_t& input,
+  const idx_t idx, const part_mask_t mask) {
   D_ASSERT(input.IsFinite());
   date_t d;
   dtime_t t;
@@ -2185,11 +2182,10 @@ void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const interval_t& input,
-                                         const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const interval_t& input,
+  const idx_t idx, const part_mask_t mask) {
   int64_t* part_data;
   if (mask & YMD) {
     const auto mm = input.months % Interval::MONTHS_PER_YEAR;
@@ -2381,19 +2377,24 @@ static scalar_function_t DatePartUnaryCallback(LogicalTypeId type) {
     case LogicalType::INTERVAL:
       result = DatePart::UnaryFunction<interval_t, RESULT_TYPE, OP>;
       break;
-    case LogicalType::TIME:
-      result = DatePart::UnaryFunction<dtime_t, RESULT_TYPE, OP>;
-      break;
-    case LogicalType::TIME_NS:
-      result = DatePart::UnaryFunction<dtime_ns_t, RESULT_TYPE, OP>;
-      break;
-    case LogicalType::TIME_TZ:
-      result = DatePart::UnaryFunction<dtime_tz_t, RESULT_TYPE, OP>;
-      break;
     default:
       throw NotImplementedException("Unsupported temporal type for DATE_PART");
   }
   return result;
+}
+
+template<typename RESULT_TYPE, typename OP>
+static scalar_function_t TimePartUnaryCallback(LogicalTypeId type) {
+  switch (type) {
+    case LogicalType::TIME:
+      return DatePart::UnaryFunction<dtime_t, RESULT_TYPE, OP>;
+    case LogicalType::TIME_NS:
+      return DatePart::UnaryFunction<dtime_ns_t, RESULT_TYPE, OP>;
+    case LogicalType::TIME_TZ:
+      return DatePart::UnaryFunction<dtime_tz_t, RESULT_TYPE, OP>;
+    default:
+      return DatePartUnaryCallback<RESULT_TYPE, OP>(type);
+  }
 }
 
 static scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code,
@@ -2427,31 +2428,31 @@ static scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code,
     case DatePartSpecifier::YEARWEEK:
       return DatePartUnaryCallback<int64_t, DatePart::YearWeekOperator>(type);
     case DatePartSpecifier::MICROSECONDS:
-      return DatePartUnaryCallback<int64_t, DatePart::MicrosecondsOperator>(
+      return TimePartUnaryCallback<int64_t, DatePart::MicrosecondsOperator>(
         type);
     case DatePartSpecifier::MILLISECONDS:
-      return DatePartUnaryCallback<int64_t, DatePart::MillisecondsOperator>(
+      return TimePartUnaryCallback<int64_t, DatePart::MillisecondsOperator>(
         type);
     case DatePartSpecifier::SECOND:
-      return DatePartUnaryCallback<int64_t, DatePart::SecondsOperator>(type);
+      return TimePartUnaryCallback<int64_t, DatePart::SecondsOperator>(type);
     case DatePartSpecifier::MINUTE:
-      return DatePartUnaryCallback<int64_t, DatePart::MinutesOperator>(type);
+      return TimePartUnaryCallback<int64_t, DatePart::MinutesOperator>(type);
     case DatePartSpecifier::HOUR:
-      return DatePartUnaryCallback<int64_t, DatePart::HoursOperator>(type);
+      return TimePartUnaryCallback<int64_t, DatePart::HoursOperator>(type);
     case DatePartSpecifier::ERA:
       return DatePartUnaryCallback<int64_t, DatePart::EraOperator>(type);
     case DatePartSpecifier::TIMEZONE:
-      return DatePartUnaryCallback<int64_t, DatePart::TimezoneOperator>(type);
+      return TimePartUnaryCallback<int64_t, DatePart::TimezoneOperator>(type);
     case DatePartSpecifier::TIMEZONE_HOUR:
-      return DatePartUnaryCallback<int64_t, DatePart::TimezoneHourOperator>(
+      return TimePartUnaryCallback<int64_t, DatePart::TimezoneHourOperator>(
         type);
     case DatePartSpecifier::TIMEZONE_MINUTE:
-      return DatePartUnaryCallback<int64_t, DatePart::TimezoneMinuteOperator>(
+      return TimePartUnaryCallback<int64_t, DatePart::TimezoneMinuteOperator>(
         type);
     case DatePartSpecifier::JULIAN_DAY:
       return DatePartUnaryCallback<double, DatePart::JulianDayOperator>(type);
     case DatePartSpecifier::EPOCH:
-      return DatePartUnaryCallback<double, DatePart::EpochOperator>(type);
+      return TimePartUnaryCallback<double, DatePart::EpochOperator>(type);
     case DatePartSpecifier::INVALID:
       throw NotImplementedException(
         "Specifier type not implemented for DATEPART");
@@ -2479,6 +2480,14 @@ static function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
     case LogicalType::INTERVAL:
       // Interval part statistics are not supported.
       return nullptr;
+    default:
+      throw NotImplementedException("Unsupported temporal type for DATE_PART");
+  }
+}
+
+template<typename OP>
+static function_statistics_t TimePartUnaryStatistics(LogicalTypeId type) {
+  switch (type) {
     case LogicalType::TIME:
       return OP::template PropagateStatistics<dtime_t>;
     case LogicalType::TIME_NS:
@@ -2486,7 +2495,7 @@ static function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
     case LogicalType::TIME_TZ:
       return OP::template PropagateStatistics<dtime_tz_t>;
     default:
-      throw NotImplementedException("Unsupported temporal type for DATE_PART");
+      return DatePartUnaryStatistics<OP>(type);
   }
 }
 
@@ -2520,27 +2529,27 @@ static function_statistics_t DatePartUnaryStatistics(
     case DatePartSpecifier::YEARWEEK:
       return DatePartUnaryStatistics<DatePart::YearWeekOperator>(type);
     case DatePartSpecifier::MICROSECONDS:
-      return DatePartUnaryStatistics<DatePart::MicrosecondsOperator>(type);
+      return TimePartUnaryStatistics<DatePart::MicrosecondsOperator>(type);
     case DatePartSpecifier::MILLISECONDS:
-      return DatePartUnaryStatistics<DatePart::MillisecondsOperator>(type);
+      return TimePartUnaryStatistics<DatePart::MillisecondsOperator>(type);
     case DatePartSpecifier::SECOND:
-      return DatePartUnaryStatistics<DatePart::SecondsOperator>(type);
+      return TimePartUnaryStatistics<DatePart::SecondsOperator>(type);
     case DatePartSpecifier::MINUTE:
-      return DatePartUnaryStatistics<DatePart::MinutesOperator>(type);
+      return TimePartUnaryStatistics<DatePart::MinutesOperator>(type);
     case DatePartSpecifier::HOUR:
-      return DatePartUnaryStatistics<DatePart::HoursOperator>(type);
+      return TimePartUnaryStatistics<DatePart::HoursOperator>(type);
     case DatePartSpecifier::ERA:
       return DatePartUnaryStatistics<DatePart::EraOperator>(type);
     case DatePartSpecifier::TIMEZONE:
-      return DatePartUnaryStatistics<DatePart::TimezoneOperator>(type);
+      return TimePartUnaryStatistics<DatePart::TimezoneOperator>(type);
     case DatePartSpecifier::TIMEZONE_HOUR:
-      return DatePartUnaryStatistics<DatePart::TimezoneHourOperator>(type);
+      return TimePartUnaryStatistics<DatePart::TimezoneHourOperator>(type);
     case DatePartSpecifier::TIMEZONE_MINUTE:
-      return DatePartUnaryStatistics<DatePart::TimezoneMinuteOperator>(type);
+      return TimePartUnaryStatistics<DatePart::TimezoneMinuteOperator>(type);
     case DatePartSpecifier::JULIAN_DAY:
       return DatePartUnaryStatistics<DatePart::JulianDayOperator>(type);
     case DatePartSpecifier::EPOCH:
-      return DatePartUnaryStatistics<DatePart::EpochOperator>(type);
+      return TimePartUnaryStatistics<DatePart::EpochOperator>(type);
     case DatePartSpecifier::INVALID:
       throw NotImplementedException(
         "Specifier type not implemented for DATEPART");
@@ -2577,37 +2586,43 @@ std::unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput& input) {
   return nullptr;
 }
 
-template<init_local_state_t DATE_CACHE = nullptr>
+template<typename OP>
+std::unique_ptr<FunctionData> BindIntervalPart(BindScalarFunctionInput& input) {
+  if (input.GetArguments()[0]->GetReturnType().id() == LogicalTypeId::TIME) {
+    OP::template Operation<dtime_t, int64_t>(dtime_t{});
+  }
+  return nullptr;
+}
+
+template<typename OP, init_local_state_t DATE_CACHE = nullptr>
 ScalarFunctionSet GetGenericDatePartFunction(scalar_function_t date_func,
-                                             scalar_function_t ts_func,
-                                             scalar_function_t interval_func,
-                                             function_statistics_t date_stats,
-                                             function_statistics_t ts_stats) {
+                                             scalar_function_t ts_func) {
   ScalarFunctionSet operator_set;
   ScalarFunction date_fun({}, LogicalType::BIGINT, std::move(date_func),
-                          nullptr, date_stats, DATE_CACHE);
+                          nullptr, OP::template PropagateStatistics<date_t>,
+                          DATE_CACHE);
   date_fun.GetSignature().AddParameter("ts", LogicalType::DATE);
   operator_set.AddFunction(date_fun);
   ScalarFunction ts_fun({}, LogicalType::BIGINT, std::move(ts_func), nullptr,
-                        ts_stats, DATE_CACHE);
+                        OP::template PropagateStatistics<timestamp_t>,
+                        DATE_CACHE);
   ts_fun.GetSignature().AddParameter("ts", LogicalType::TIMESTAMP);
   operator_set.AddFunction(ts_fun);
-  ScalarFunction interval_fun({}, LogicalType::BIGINT,
-                              std::move(interval_func));
+  ScalarFunction interval_fun(
+    {}, LogicalType::BIGINT,
+    ScalarFunction::UnaryFunction<interval_t, int64_t, OP>,
+    BindIntervalPart<OP>);
   interval_fun.GetSignature().AddParameter("ts", LogicalType::INTERVAL);
+  interval_fun.SetFallible();
   operator_set.AddFunction(interval_fun);
-  operator_set.SetFallible();
   return operator_set;
 }
 
 template<typename OP>
 ScalarFunctionSet GetDatePartFunction() {
-  return GetGenericDatePartFunction(
+  return GetGenericDatePartFunction<OP>(
     DatePart::UnaryFunction<date_t, int64_t, OP>,
-    DatePart::UnaryFunction<timestamp_t, int64_t, OP>,
-    ScalarFunction::UnaryFunction<interval_t, int64_t, OP>,
-    OP::template PropagateStatistics<date_t>,
-    OP::template PropagateStatistics<timestamp_t>);
+    DatePart::UnaryFunction<timestamp_t, int64_t, OP>);
 }
 
 ScalarFunctionSet GetGenericTimePartFunction(
@@ -2702,9 +2717,8 @@ struct StructDatePart {
   struct BindData : public VariableReturnBindData {
     part_codes_t part_codes;
 
-    explicit BindData(const LogicalType& stype,
-                      const part_codes_t& part_codes_p)
-      : VariableReturnBindData(stype), part_codes(part_codes_p) {}
+    explicit BindData(const LogicalType& stype, part_codes_t part_codes_p)
+      : VariableReturnBindData(stype), part_codes(std::move(part_codes_p)) {}
 
     std::unique_ptr<FunctionData> Copy() const override {
       return std::make_unique<BindData>(stype, part_codes);
@@ -2714,7 +2728,7 @@ struct StructDatePart {
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {
     auto part_codes = BindDatePartStruct(input);
     return std::make_unique<BindData>(input.GetBoundFunction().GetReturnType(),
-                                      part_codes);
+                                      std::move(part_codes));
   }
 
   template<typename INPUT_TYPE>
@@ -2730,20 +2744,20 @@ struct StructDatePart {
     const Vector& input = args.data[args.ColumnCount() - 1];
 
     // Type counts
-    const auto BIGINT_COUNT = size_t(DatePartSpecifier::BEGIN_DOUBLE) -
-                              size_t(DatePartSpecifier::BEGIN_BIGINT);
-    const auto DOUBLE_COUNT = size_t(DatePartSpecifier::BEGIN_INVALID) -
-                              size_t(DatePartSpecifier::BEGIN_DOUBLE);
-    DatePart::StructOperator::bigint_vec bigint_values(BIGINT_COUNT, nullptr);
-    DatePart::StructOperator::double_vec double_values(DOUBLE_COUNT, nullptr);
+    constexpr auto kBigintCount = size_t(DatePartSpecifier::BEGIN_DOUBLE) -
+                                  size_t(DatePartSpecifier::BEGIN_BIGINT);
+    constexpr auto kDoubleCount = size_t(DatePartSpecifier::BEGIN_INVALID) -
+                                  size_t(DatePartSpecifier::BEGIN_DOUBLE);
+    std::array<int64_t*, kBigintCount> bigint_values{};
+    std::array<double*, kDoubleCount> double_values{};
     const auto part_mask = DatePart::StructOperator::GetMask(info.part_codes);
 
     auto& child_entries = StructVector::GetEntries(result);
 
     // The first computer of a part "owns" it
     // and other requesters just reference the owner
-    std::vector<size_t> owners(int(DatePartSpecifier::JULIAN_DAY) + 1,
-                               child_entries.size());
+    std::array<size_t, size_t(DatePartSpecifier::JULIAN_DAY) + 1> owners;
+    owners.fill(child_entries.size());
     for (size_t col = 0; col < child_entries.size(); ++col) {
       const auto part_index = size_t(info.part_codes[col]);
       if (owners[part_index] == child_entries.size()) {
@@ -2845,11 +2859,9 @@ struct StructDatePart {
 };
 template<typename OP>
 ScalarFunctionSet GetCachedDatepartFunction() {
-  return GetGenericDatePartFunction<InitDateCacheLocalState<OP>>(
-    DatePartCachedFunction<OP, date_t>, DatePartCachedFunction<OP, timestamp_t>,
-    ScalarFunction::UnaryFunction<interval_t, int64_t, OP>,
-    OP::template PropagateStatistics<date_t>,
-    OP::template PropagateStatistics<timestamp_t>);
+  return GetGenericDatePartFunction<OP, InitDateCacheLocalState<OP>>(
+    DatePartCachedFunction<OP, date_t>,
+    DatePartCachedFunction<OP, timestamp_t>);
 }
 
 void SetNonDecreasingExceptInterval(ScalarFunctionSet& functions) {
@@ -2968,9 +2980,7 @@ ScalarFunctionSet QuarterFun::GetFunctions() {
 }
 
 ScalarFunctionSet DayOfWeekFun::GetFunctions() {
-  auto set = GetDatePartFunction<DatePart::DayOfWeekOperator>();
-  set.SetFallible();
-  return set;
+  return GetDatePartFunction<DatePart::DayOfWeekOperator>();
 }
 
 ScalarFunctionSet ISODayOfWeekFun::GetFunctions() {

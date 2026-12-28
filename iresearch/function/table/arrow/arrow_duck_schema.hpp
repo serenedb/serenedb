@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 
 #include "iresearch/common/arrow/arrow.hpp"
 #include "iresearch/common/types.hpp"
@@ -59,7 +60,7 @@ class ArrowTypeExtensionData {
   static irs::containers::NodeHashMap<
     idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
   GetExtensionTypes(ClientContext& context,
-                    const std::vector<LogicalType>& duckdb_types);
+                    std::span<const LogicalType> duckdb_types);
   LogicalType GetDuckDBType() const;
 
  private:

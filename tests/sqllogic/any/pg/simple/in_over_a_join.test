@@ -1,0 +1,56 @@
+# IN, NOT IN and EXISTS over a join that finds many matches for a row. With DISTINCT the subquery has the same values.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE ioj_outer AS SELECT i AS id, CASE WHEN i % 13 <> 12 THEN i % 90 END AS k FROM generate_series(0, 999) g(i);
+
+
+statement ok
+CREATE TABLE ioj_left AS SELECT CASE WHEN i % 11 <> 10 THEN i % 70 END AS k, i % 50 AS j, i % 8 AS v FROM generate_series(0, 399) g(i);
+
+
+statement ok
+CREATE TABLE ioj_right AS SELECT CASE WHEN i % 7 <> 6 THEN i % 40 END AS j, i % 9 AS v FROM generate_series(0, 799) g(i);
+
+
+foreach condition r.j=l.j r.j=l.j/**/AND/**/r.v<l.v r.v<>l.v l.k<60/**/AND/**/r.j=l.j
+
+query
+SELECT (SELECT sum(id) FROM ioj_outer WHERE k IN (SELECT l.k FROM ioj_left l JOIN ioj_right r ON ${condition})) IS NOT DISTINCT FROM (SELECT sum(id) FROM ioj_outer WHERE k IN (SELECT DISTINCT l.k FROM ioj_left l JOIN ioj_right r ON ${condition})) AS found,
+  (SELECT count(*) FROM ioj_outer WHERE k NOT IN (SELECT l.k FROM ioj_left l JOIN ioj_right r ON ${condition})) = (SELECT count(*) FROM ioj_outer WHERE k NOT IN (SELECT DISTINCT l.k FROM ioj_left l JOIN ioj_right r ON ${condition})) AS none,
+  (SELECT sum(id) FROM ioj_outer WHERE k NOT IN (SELECT l.k FROM ioj_left l JOIN ioj_right r ON ${condition} WHERE l.k IS NOT NULL)) IS NOT DISTINCT FROM (SELECT sum(id) FROM ioj_outer WHERE k NOT IN (SELECT DISTINCT l.k FROM ioj_left l JOIN ioj_right r ON ${condition} WHERE l.k IS NOT NULL)) AS others,
+  (SELECT sum(id) FROM ioj_outer o WHERE EXISTS (SELECT 1 FROM ioj_left l JOIN ioj_right r ON ${condition} WHERE l.k = o.k)) IS NOT DISTINCT FROM (SELECT sum(id) FROM ioj_outer WHERE k IN (SELECT DISTINCT l.k FROM ioj_left l JOIN ioj_right r ON ${condition})) AS existing,
+  (SELECT sum(id) FROM ioj_outer o WHERE NOT EXISTS (SELECT 1 FROM ioj_left l JOIN ioj_right r ON ${condition} WHERE l.k = o.k)) IS NOT DISTINCT FROM (SELECT sum(id) FROM ioj_outer WHERE (k IN (SELECT DISTINCT l.k FROM ioj_left l JOIN ioj_right r ON ${condition})) IS NOT TRUE) AS missing;
+----
+found	none	others	existing	missing
+t	t	t	t	t
+
+
+query
+SELECT count(*) FILTER (WHERE a IS DISTINCT FROM b) AS different, count(*) FILTER (WHERE a IS NULL) > 0 AS has_null FROM (SELECT k IN (SELECT l.k FROM ioj_left l JOIN ioj_right r ON ${condition}) AS a, k IN (SELECT DISTINCT l.k FROM ioj_left l JOIN ioj_right r ON ${condition}) AS b FROM ioj_outer) q;
+----
+different	has_null
+0	t
+
+
+endloop
+
+
+query
+SELECT count(*) AS from_the_right FROM ioj_outer o WHERE k IN (SELECT r.j FROM ioj_left l JOIN ioj_right r ON r.j = l.j);
+----
+from_the_right
+416
+
+
+query
+SELECT count(*) AS beside_a_constant FROM ioj_outer o WHERE id % 2 IN (SELECT 1 FROM ioj_left l JOIN ioj_right r ON r.j = l.j);
+----
+beside_a_constant
+500
+
+
+statement ok
+DROP TABLE ioj_outer, ioj_left, ioj_right;

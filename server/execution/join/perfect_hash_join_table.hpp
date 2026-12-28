@@ -27,7 +27,6 @@
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
-#include "server/execution/join/chain_rule.hpp"
 
 namespace duckdb {
 
@@ -64,9 +63,7 @@ class PerfectHashJoinTable {
                           idx_t pointer_table_size) = 0;
   //! Returns whether duplicate keys produced a chain.
   virtual bool Insert(const Vector& rows, const TupleDataLayout& layout,
-                      idx_t pointer_offset,
-                      optional_ptr<const JoinChainRule> rule,
-                      bool parallel) = 0;
+                      idx_t pointer_offset, bool parallel) = 0;
   virtual void GetRowPointers(const Vector& keys,
                               optional_ptr<const SelectionVector> sel,
                               idx_t& count, Vector& pointers,

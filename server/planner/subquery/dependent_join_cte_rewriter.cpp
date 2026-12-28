@@ -2167,7 +2167,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
       if (comparison != ExpressionType::COMPARE_DISTINCT_FROM &&
           ((comparison != ExpressionType::COMPARE_NOTEQUAL &&
             !takes_range(comparison)) ||
-           (decides_mark &&
+           (join_type == JoinType::MARK &&
             !nullability.IsNotNull(*correlated_join.children[0],
                                    correlated_condition.GetLHS())))) {
         return false;

@@ -36,16 +36,16 @@ enum class PatternOp : uint8_t {
 
 struct PatternInstruction {
   PatternOp op = PatternOp::MATCH;
+  bool excluded = false;
+  //! ANCHOR: whether it holds past the partition's last row rather than at its
+  //! first
+  bool at_end = false;
   //! SYMBOL: the variable to test, and whether it sits inside a {- -}
   idx_t symbol = 0;
-  bool excluded = false;
   //! SPLIT: where to go first, then where to go if that fails. JUMP: where to
   //! go.
   idx_t target = 0;
   idx_t alternative = 0;
-  //! ANCHOR: whether it holds past the partition's last row rather than at its
-  //! first
-  bool at_end = false;
 };
 
 //! Decides whether a row can be a given symbol. What that takes is the
@@ -161,6 +161,8 @@ struct PatternMatcher {
   std::span<idx_t> classifiers;
   std::span<uint8_t> excluded_rows;
   PatternMemo memo;
+  //! Records matching this belong to the current partition or attempt
+  uint8_t epoch = 0;
   idx_t row_count;
   idx_t steps = 0;
   //! The states this match explored, and how many of them it may (0 = as many
@@ -171,8 +173,6 @@ struct PatternMatcher {
   //! walked
   AllocatedData explored;
   idx_t explored_size = 0;
-  //! Records matching this belong to the current partition or attempt
-  uint8_t epoch = 0;
   //! One mark per instruction, naming the scope the walk last visited it in. No
   //! row is matched within a scope, so every state it marks sits at the same
   //! row.

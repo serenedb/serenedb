@@ -1,0 +1,642 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY visc_en AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+# Columns added before the index was built and after it: the older data files do not have them.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_added (title TEXT, note TEXT, id INTEGER);
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_added VALUES ('red fox', 'note one', 1);
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_added ADD COLUMN extra TEXT;
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_added VALUES ('red owl', 'note two', 2, 'more');
+
+statement ok
+CREATE VIEW visc_added AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_added;
+
+statement ok
+CREATE INDEX visc_added_i ON visc_added USING inverted(title visc_en) WITH (compaction_interval=0);
+
+query
+SELECT * FROM visc_added_i WHERE title @@ 'red' ORDER BY id;
+----
+title	note	id	extra
+red fox	note one	1	NULL
+red owl	note two	2	more
+
+query
+SELECT id FROM visc_added_i WHERE title @@ 'red' AND extra IS NULL;
+----
+id
+1
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_added ADD COLUMN source TEXT;
+
+query
+SELECT * FROM visc_added_i WHERE title @@ 'red' ORDER BY id;
+----
+title	note	id	extra
+red fox	note one	1	NULL
+red owl	note two	2	more
+
+statement ok
+CREATE OR REPLACE VIEW visc_added AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_added;
+
+query
+SELECT title, extra FROM visc_added_i WHERE title @@ 'red' ORDER BY id;
+----
+title	extra
+red fox	NULL
+red owl	more
+
+statement error
+SELECT title, source FROM visc_added_i WHERE title @@ 'red' ORDER BY id;
+----
+db error: ERROR: index "visc_added_i" is out of date: it has no record of column "source" of its table
+HINT: Run REINDEX INDEX "visc_added_i".
+
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_added VALUES ('red cat', 'note three', 3, NULL, 'web');
+
+statement ok
+REINDEX INDEX visc_added_i;
+
+query
+SELECT * FROM visc_added_i WHERE title @@ 'red' ORDER BY id;
+----
+title	note	id	extra	source
+red fox	note one	1	NULL	NULL
+red owl	note two	2	more	NULL
+red cat	note three	3	NULL	web
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_added VALUES ('red hen', 'note four', 4, NULL, 'web');
+
+statement ok
+REINDEX INDEX visc_added_i;
+
+query
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'visc_added_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed
+delta	1	0	0
+
+# The same table under other column names.
+
+statement ok
+CREATE VIEW visc_aliased AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_added AS t(headline, remark);
+
+statement ok
+CREATE INDEX visc_aliased_i ON visc_aliased USING inverted(headline visc_en) WITH (compaction_interval=0);
+
+query
+SELECT * FROM visc_aliased_i WHERE headline @@ 'red' ORDER BY id;
+----
+headline	remark	id	extra	source
+red fox	note one	1	NULL	NULL
+red owl	note two	2	more	NULL
+red cat	note three	3	NULL	web
+red hen	note four	4	NULL	web
+
+query
+SELECT remark, source FROM visc_aliased_i WHERE headline @@ 'cat';
+----
+remark	source
+note three	web
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_added ADD COLUMN rank INTEGER;
+
+query
+SELECT * FROM visc_aliased_i WHERE headline @@ 'cat';
+----
+headline	remark	id	extra	source
+red cat	note three	3	NULL	web
+
+# Columns dropped before the index was built and after it: the older data files still have them.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_dropped (id INTEGER, secret TEXT, body TEXT, note TEXT, label TEXT);
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_dropped VALUES (1, 'hidden one', 'red fox', 'note one', 'a');
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_dropped DROP COLUMN secret;
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_dropped VALUES (2, 'red owl', 'note two', 'b');
+
+statement ok
+CREATE VIEW visc_dropped AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_dropped;
+
+statement ok
+CREATE INDEX visc_dropped_i ON visc_dropped USING inverted(id, body visc_en) WITH (compaction_interval=0);
+
+query
+SELECT * FROM visc_dropped_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	note	label
+1	red fox	note one	a
+2	red owl	note two	b
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_dropped DROP COLUMN note;
+
+query
+SELECT * FROM visc_dropped_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	note	label
+1	red fox	note one	a
+2	red owl	note two	b
+
+statement error
+SELECT * FROM visc_dropped ORDER BY id;
+----
+db error: ERROR: column "note" of relation "visc_dropped" does not exist
+
+
+statement error
+REINDEX INDEX visc_dropped_i;
+----
+db error: ERROR: column "note" of relation "visc_dropped" does not exist
+
+
+query
+SELECT * FROM visc_dropped_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	note	label
+1	red fox	note one	a
+2	red owl	note two	b
+
+statement ok
+CREATE VIEW visc_kept AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_dropped;
+
+statement ok
+CREATE INDEX visc_kept_i ON visc_kept USING inverted(id, body visc_en) WITH (compaction_interval=0);
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_dropped VALUES (3, 'red cat', 'c');
+
+statement ok
+REINDEX INDEX visc_kept_i;
+
+query
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'visc_kept_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed
+delta	1	0	0
+
+query
+SELECT * FROM visc_kept_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	label
+1	red fox	a
+2	red owl	b
+3	red cat	c
+
+# Columns renamed before the index was built and after it: the older data files have the old names.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_renamed (id INTEGER, title TEXT, body TEXT);
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_renamed VALUES (1, 'first', 'red fox');
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_renamed RENAME body TO words;
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_renamed VALUES (2, 'second', 'red owl');
+
+statement ok
+CREATE VIEW visc_renamed AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_renamed;
+
+statement ok
+CREATE INDEX visc_renamed_i ON visc_renamed USING inverted(id, words visc_en) WITH (compaction_interval=0);
+
+query
+SELECT * FROM visc_renamed_i WHERE words @@ 'red' ORDER BY id;
+----
+id	title	words
+1	first	red fox
+2	second	red owl
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_renamed RENAME title TO headline;
+
+query
+SELECT id, title FROM visc_renamed_i WHERE words @@ 'red' ORDER BY id;
+----
+id	title
+1	first
+2	second
+
+statement error
+SELECT * FROM visc_renamed ORDER BY id;
+----
+db error: ERROR: column "title" of relation "visc_renamed" does not exist
+
+
+statement error
+REINDEX INDEX visc_renamed_i;
+----
+db error: ERROR: column "title" of relation "visc_renamed" does not exist
+
+
+query
+SELECT * FROM visc_renamed_i WHERE words @@ 'red' ORDER BY id;
+----
+id	title	words
+1	first	red fox
+2	second	red owl
+
+statement ok
+CREATE VIEW visc_headlines AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_renamed;
+
+statement ok
+CREATE INDEX visc_headlines_i ON visc_headlines USING inverted(id, words visc_en) WITH (compaction_interval=0);
+
+query
+SELECT * FROM visc_headlines_i WHERE words @@ 'red' ORDER BY id;
+----
+id	headline	words
+1	first	red fox
+2	second	red owl
+
+# A view that names a column which was renamed later still finds and reads it.
+
+statement ok
+CREATE VIEW visc_listed AS SELECT id, headline AS name, words FROM srv_${__DATABASE__}.${__DATABASE__}.visc_renamed;
+
+statement ok
+CREATE INDEX visc_listed_i ON visc_listed USING inverted(words visc_en) WITH (compaction_interval=0);
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_renamed RENAME headline TO caption;
+
+query
+SELECT * FROM visc_listed_i WHERE words @@ 'red' ORDER BY id;
+----
+id	name	words
+1	first	red fox
+2	second	red owl
+
+# A column of a wider type: the older data files have the narrower one.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_widened (id INTEGER, body TEXT, amount INTEGER, ratio FLOAT);
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_widened VALUES (1, 'red fox', 5, 0.5);
+
+statement ok
+CREATE VIEW visc_widened AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_widened;
+
+statement ok
+CREATE INDEX visc_widened_i ON visc_widened USING inverted(body visc_en) WITH (compaction_interval=0);
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_widened ALTER amount TYPE BIGINT;
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_widened ALTER ratio TYPE DOUBLE;
+
+query
+SELECT * FROM visc_widened;
+----
+id	body	amount	ratio
+1	red fox	5	0.5
+
+query
+SELECT * FROM visc_widened_i WHERE body @@ 'red';
+----
+id	body	amount	ratio
+1	red fox	5	0.5
+
+statement ok
+CREATE VIEW visc_wide AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_widened;
+
+statement ok
+CREATE INDEX visc_wide_i ON visc_wide USING inverted(body visc_en) WITH (compaction_interval=0);
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_widened VALUES (2, 'red owl', 5000000000, 0.25);
+
+statement ok
+REINDEX INDEX visc_wide_i;
+
+query
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'visc_wide_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed
+delta	1	0	0
+
+query
+SELECT * FROM visc_wide_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body	amount	ratio
+1	red fox	5	0.5
+2	red owl	5000000000	0.25
+
+query
+SELECT id FROM visc_wide_i WHERE body @@ 'red' AND amount > 5;
+----
+id
+2
+
+statement ok
+CREATE INDEX visc_amounts_i ON visc_wide USING inverted(amount) WITH (compaction_interval=0);
+
+query
+SELECT id, amount, ratio FROM visc_amounts_i WHERE amount >= 5 ORDER BY id;
+----
+id	amount	ratio
+1	5	0.5
+2	5000000000	0.25
+
+# A column that was dropped and added again is another one: the older data files have no value for it.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_again (id INTEGER, body TEXT, mark TEXT);
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_again VALUES (1, 'red fox', 'old');
+
+statement ok
+CREATE VIEW visc_again AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_again;
+
+statement ok
+CREATE INDEX visc_again_i ON visc_again USING inverted(body visc_en) INCLUDE (mark) WITH (compaction_interval=0);
+
+statement ok
+CREATE INDEX visc_again_j ON visc_again USING inverted(body visc_en) WITH (compaction_interval=0);
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_again DROP COLUMN mark;
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_again ADD COLUMN mark TEXT;
+
+query
+SELECT * FROM visc_again;
+----
+id	body	mark
+1	red fox	NULL
+
+query
+SELECT * FROM visc_again_j WHERE body @@ 'red';
+----
+id	body	mark
+1	red fox	old
+
+statement ok
+REINDEX INDEX visc_again_i;
+
+statement ok
+REINDEX INDEX visc_again_j;
+
+query
+SELECT index_name, action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name IN ('visc_again_i', 'visc_again_j') ORDER BY index_name;
+----
+index_name	action
+visc_again_i	rebuild
+visc_again_j	rebuild
+
+query
+SELECT * FROM visc_again_i WHERE body @@ 'red';
+----
+id	body	mark
+1	red fox	NULL
+
+query
+SELECT * FROM visc_again_j WHERE body @@ 'red';
+----
+id	body	mark
+1	red fox	NULL
+
+# A field added to a struct.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_nested (id INTEGER, body TEXT, place STRUCT(city TEXT, floor INTEGER));
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_nested VALUES (1, 'red fox', {'city': 'Oslo', 'floor': 1});
+
+statement ok
+CREATE VIEW visc_nested AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_nested;
+
+statement ok
+CREATE INDEX visc_nested_i ON visc_nested USING inverted(body visc_en) WITH (compaction_interval=0);
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_nested ADD COLUMN place.zip TEXT;
+
+query
+SELECT * FROM visc_nested_i WHERE body @@ 'red';
+----
+id	body	place
+1	red fox	(Oslo,1)
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_nested VALUES (2, 'red owl', {'city': 'Rome', 'floor': 2, 'zip': '00100'});
+
+statement ok
+REINDEX INDEX visc_nested_i;
+
+query
+SELECT place FROM visc_nested_i WHERE body @@ 'red' ORDER BY id;
+----
+place
+(Oslo,1)
+(Rome,2)
+
+statement ok
+CREATE VIEW visc_places AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_nested;
+
+statement ok
+CREATE INDEX visc_places_i ON visc_places USING inverted(body visc_en) WITH (compaction_interval=0);
+
+query
+SELECT place FROM visc_places_i WHERE body @@ 'red' ORDER BY id;
+----
+place
+(Oslo,1,)
+(Rome,2,00100)
+
+# A column the table is partitioned by, and data files written before the partitioning changed.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_parted (id INTEGER, day DATE, body TEXT) PARTITIONED BY (day);
+
+statement count 3
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_parted VALUES
+  (1, DATE '2026-09-01', 'red fox'), (2, DATE '2026-09-02', 'red owl'), (3, NULL, 'red cat');
+
+statement ok
+CREATE VIEW visc_parted AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_parted;
+
+statement ok
+CREATE INDEX visc_parted_i ON visc_parted USING inverted(body visc_en) WITH (compaction_interval=0);
+
+query
+SELECT * FROM visc_parted_i WHERE body @@ 'red' ORDER BY id;
+----
+id	day	body
+1	2026-09-01	red fox
+2	2026-09-02	red owl
+3	NULL	red cat
+
+query
+SELECT id FROM visc_parted_i WHERE body @@ 'red' AND day = DATE '2026-09-02';
+----
+id
+2
+
+query
+SELECT id FROM visc_parted_i WHERE body @@ 'red' AND day IS NULL;
+----
+id
+3
+
+query
+SELECT day FROM visc_parted_i WHERE body @@ 'red' ORDER BY day;
+----
+day
+2026-09-01
+2026-09-02
+NULL
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_parted RESET PARTITIONED BY;
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_parted VALUES (4, DATE '2026-09-04', 'red cow');
+
+statement ok
+REINDEX INDEX visc_parted_i;
+
+query
+SELECT * FROM visc_parted_i WHERE body @@ 'red' ORDER BY id;
+----
+id	day	body
+1	2026-09-01	red fox
+2	2026-09-02	red owl
+3	NULL	red cat
+4	2026-09-04	red cow
+
+query
+SELECT id FROM visc_parted_i WHERE body @@ 'red' AND day > DATE '2026-09-01' ORDER BY id;
+----
+id
+2
+4
+
+# The column the table is partitioned by got a wider type. The values the index recorded have the old one, also after a REINDEX that finds no new file.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_grouped (id INTEGER, grp INTEGER, body TEXT) PARTITIONED BY (grp);
+
+statement count 2
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.visc_grouped VALUES (1, 5, 'red fox'), (2, NULL, 'red owl');
+
+statement ok
+CREATE VIEW visc_grouped AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.visc_grouped;
+
+statement ok
+CREATE INDEX visc_grouped_i ON visc_grouped USING inverted(body visc_en) WITH (compaction_interval=0);
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_grouped ALTER grp TYPE BIGINT;
+
+query
+SELECT id, grp, pg_typeof(grp) AS type FROM visc_grouped ORDER BY id;
+----
+id	grp	type
+1	5	integer
+2	NULL	integer
+
+query
+SELECT id, grp, pg_typeof(grp) AS type FROM visc_grouped_i WHERE body @@ 'red' ORDER BY id;
+----
+id	grp	type
+1	5	integer
+2	NULL	integer
+
+statement ok
+REINDEX INDEX visc_grouped_i;
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'visc_grouped_i';
+----
+action
+up_to_date
+
+query
+SELECT id, grp, pg_typeof(grp) AS type FROM visc_grouped_i WHERE body @@ 'red' ORDER BY id;
+----
+id	grp	type
+1	5	integer
+2	NULL	integer
+
+query
+SELECT grp FROM visc_grouped_i WHERE body @@ 'red' AND grp = 5;
+----
+grp
+5
+
+query
+SELECT id FROM visc_grouped_i WHERE body @@ 'red' AND grp IS NULL;
+----
+id
+2
+
+statement ok
+DROP VIEW visc_added, visc_aliased, visc_dropped, visc_kept, visc_renamed, visc_headlines, visc_listed, visc_widened, visc_wide, visc_again, visc_nested, visc_places, visc_parted, visc_grouped CASCADE;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_added;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_dropped;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_renamed;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_widened;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_again;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_nested;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_parted;
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.visc_grouped;
+
+statement ok
+DROP SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+DROP SERVER srv_${__DATABASE__};

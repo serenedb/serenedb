@@ -1,0 +1,54 @@
+control substitution on
+
+statement ok
+CREATE TABLE fkr_emp (id INT PRIMARY KEY, manager INT REFERENCES fkr_emp (id));
+
+
+statement ok
+ALTER TABLE fkr_emp RENAME COLUMN id TO emp_id;
+
+
+statement ok
+ALTER TABLE fkr_emp RENAME COLUMN manager TO boss;
+
+
+statement ok
+INSERT INTO fkr_emp VALUES (1, NULL), (2, 1);
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+COMMENT ON TABLE fkr_emp IS 'employees';
+
+
+connection after_restart
+query
+SELECT pg_get_constraintdef(oid) AS fk FROM pg_constraint WHERE conrelid = 'fkr_emp'::regclass AND contype = 'f';
+----
+fk
+FOREIGN KEY (boss) REFERENCES fkr_emp(emp_id)
+
+
+connection after_restart
+statement error
+INSERT INTO fkr_emp VALUES (3, 7);
+----
+db error: ERROR: insert or update on table "fkr_emp" violates foreign key constraint "fkr_emp_manager_fkey"
+DETAIL: Key (boss)=(7) is not present in table "fkr_emp".
+
+
+connection after_restart
+query
+SELECT emp_id, boss FROM fkr_emp ORDER BY emp_id;
+----
+emp_id	boss
+1	NULL
+2	1

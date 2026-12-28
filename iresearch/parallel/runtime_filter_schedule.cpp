@@ -82,8 +82,6 @@ static bool HasJoinSink(Pipeline& pipeline) {
     case PhysicalOperatorType::CROSS_PRODUCT:
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN:
-    case PhysicalOperatorType::LEFT_DELIM_JOIN:
-    case PhysicalOperatorType::RIGHT_DELIM_JOIN:
     case PhysicalOperatorType::POSITIONAL_JOIN:
     case PhysicalOperatorType::ASOF_JOIN:
     case PhysicalOperatorType::RECURSIVE_KEY_JOIN:
@@ -203,8 +201,9 @@ void AddRuntimeFilterDependencies(PipelineSchedule& schedule) {
     }
     const auto small_build_only =
       join_build_stages[stage_idx] ||
-      (scan.table_filters && (scan.table_filters->HasFilters() ||
-                              scan.table_filters->HasMultiColumnFilters()));
+      (scan.table_filters && !scan.filters_implied_by_join &&
+       (scan.table_filters->HasFilters() ||
+        scan.table_filters->HasMultiColumnFilters()));
     sources[*scan.dynamic_filters].push_back({stage_idx, small_build_only});
     for (auto& filters : scan.dynamic_filters->GetDisjunctionFilters()) {
       sources[filters.get()].push_back({stage_idx, false});

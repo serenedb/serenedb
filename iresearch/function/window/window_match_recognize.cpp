@@ -33,6 +33,7 @@
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -514,7 +515,7 @@ class RowConditions {
         FieldPlan{FieldSource::AGGREGATE, i};
     }
     for (auto& condition : config.conditions) {
-      irs::containers::NodeHashSet<idx_t> seen;
+      irs::containers::FlatHashSet<idx_t> seen;
       std::vector<idx_t> fields;
       ExpressionIterator::VisitExpression<BoundReferenceExpression>(
         *condition, [&](const BoundReferenceExpression& bound_ref) {

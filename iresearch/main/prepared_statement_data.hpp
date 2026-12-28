@@ -77,13 +77,13 @@ class PreparedStatementEntry {
 
   std::shared_ptr<PreparedStatementData> plan;
   timestamp_tz_t prepare_time;
-  bool from_sql = false;
   idx_t generic_plans = 0;
   idx_t custom_plans = 0;
+  bool from_sql = false;
 
  private:
-  std::shared_ptr<PreparedStatementEntry> custom_plan_of;
   bool unexecuted_replan = false;
+  std::shared_ptr<PreparedStatementEntry> custom_plan_of;
 };
 
 }  // namespace duckdb

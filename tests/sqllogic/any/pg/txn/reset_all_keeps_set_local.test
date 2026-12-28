@@ -67,3 +67,107 @@ SELECT current_setting('statement_timeout') AS timeout;
 ----
 timeout
 0
+
+# What counts is whether the session set it, not the value.
+statement ok
+SET rak.own = 'mine';
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL rak.own = '';
+
+statement ok
+RESET ALL;
+
+statement ok
+COMMIT;
+
+query
+SELECT current_setting('rak.own') AS own;
+----
+own
+(empty)
+
+statement ok
+CREATE SCHEMA rak_schema;
+
+statement ok
+SET search_path = rak_schema;
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL search_path TO DEFAULT;
+
+statement ok
+RESET ALL;
+
+statement ok
+COMMIT;
+
+query
+SHOW search_path;
+----
+search_path
+rak_schema
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL search_path = public;
+
+statement ok
+RESET ALL;
+
+statement ok
+COMMIT;
+
+query
+SHOW search_path;
+----
+search_path
+"$user", public
+
+# A rolled back RESET leaves the setting as the session set it.
+statement ok
+SET rak.own = 'mine';
+
+statement ok
+BEGIN;
+
+statement ok
+RESET rak.own;
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL rak.own TO DEFAULT;
+
+statement ok
+RESET ALL;
+
+statement ok
+COMMIT;
+
+query
+SELECT current_setting('rak.own') AS own;
+----
+own
+mine
+
+statement ok
+RESET ALL;
+
+query
+SELECT current_setting('rak.own') AS own;
+----
+own
+(empty)

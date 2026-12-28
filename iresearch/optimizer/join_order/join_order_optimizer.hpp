@@ -32,9 +32,6 @@ class JoinOrderOptimizer {
   bool AddMaterializedCTEStats(TableIndex index, RelationStats&& stats);
   void RemoveMaterializedCTEStats(TableIndex index);
   RelationStats GetMaterializedCTEStats(TableIndex index);
-  //! Adds/gets delim scan stats
-  void AddDelimScanStats(RelationStats& stats);
-  RelationStats GetDelimScanStats();
 
  private:
   struct CTEScopes {
@@ -57,11 +54,9 @@ class JoinOrderOptimizer {
   //! The set of filter infos created from the extracted filters
   std::vector<std::unique_ptr<FilterInfo>> filter_infos;
 
-  //! Stats of Delim Scans of the Delim Join that is currently being optimized
-  optional_ptr<RelationStats> delim_scan_stats;
-
  public:
   irs::containers::FlatHashSet<TableIndex>& recursive_cte_indexes;
+  bool counts_duplicates = false;
 };
 
 }  // namespace duckdb

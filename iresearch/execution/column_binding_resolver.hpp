@@ -35,6 +35,9 @@ class ColumnBindingResolver : public LogicalOperatorVisitor {
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr,
     std::unique_ptr<Expression>* expr_ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundFunctionExpression& expr,
+    std::unique_ptr<Expression>* expr_ptr) override;
 
   const std::vector<ColumnBinding>& Bindings() const { return bindings; }
   const std::vector<LogicalType>& Types() const { return types; }

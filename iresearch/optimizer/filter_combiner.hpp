@@ -79,8 +79,8 @@ class FilterCombiner {
   void GenerateEquivalentFilters(
     const Expression& filter,
     const std::function<void(std::unique_ptr<Expression> filter)>& callback);
-  TableFilterSet GenerateTableScanFilters(
-    const std::vector<ColumnIndex>& column_ids,
+  void GenerateTableScanFilters(
+    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
     std::vector<FilterPushdownResult>& pushdown_results);
 
   FilterPushdownResult TryPushdownGenericExpression(LogicalGet& get,

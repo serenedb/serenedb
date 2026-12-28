@@ -109,6 +109,7 @@ add_library(
     duckdb/buffer_manager_pins_tests.cpp
     duckdb/caching_file_system_wrapper_tests.cpp
     duckdb/gzip_file_system_tests.cpp
+    duckdb/bignum_tests.cpp
     duckdb/bitpacking_tests.cpp
     duckdb/buffer_pool_reservation_tests.cpp
     duckdb/byte_escaper_tests.cpp

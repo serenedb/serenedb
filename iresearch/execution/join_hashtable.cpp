@@ -242,6 +242,13 @@ void JoinHashTable::FinishInitWithLayout(
   const auto& offsets = layout_ptr->GetOffsets();
   tuple_size = offsets[condition_types.size() + build_types.size()];
   pointer_offset = offsets.back();
+  chain_rule.reset();
+  if ((join_type == JoinType::SEMI || join_type == JoinType::ANTI ||
+       join_type == JoinType::MARK) &&
+      !residual_predicate && non_equality_predicates.size() == 1) {
+    chain_rule = JoinChainRule::Create(non_equality_predicates[0], *layout_ptr,
+                                       non_equality_predicate_columns[0]);
+  }
 
   data_collection = std::make_unique<TupleDataCollection>(
     buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, nullptr, context);
@@ -1852,6 +1859,7 @@ bool JoinHashTable::TryInitializePerfectHashTable() {
 }
 
 void JoinHashTable::AllocatePointerTable(bool use_radix_layout) {
+  long_chains.Clear();
   if (perfect_hash_table) {
     hash_map.Reset();
     capacity = perfect_hash_table->EntryCount();
@@ -2641,6 +2649,21 @@ idx_t JoinHashTable::AdvancePointers(Vector& pointers, SelectionVector& out_sel,
   });
 }
 
+void JoinHashTable::FindDecidingRows(
+  const std::span<const data_ptr_t> reached,
+  const std::span<JoinChainRule::Rows> deciding) {
+  const auto offset = pointer_offset;
+  const auto links =
+    materialized_dictionary ? materialized_dictionary->Links() : nullptr;
+  irs::Resolve(links, [&]<bool DICTIONARY> {
+    long_chains.FindDeciding(reached, deciding, [&](const data_ptr_t row) {
+      return chain_rule->FindDeciding(row, [&](const data_ptr_t current) {
+        return NextInChain<DICTIONARY>(current, offset, links);
+      });
+    });
+  });
+}
+
 void ScanStructure::AdvancePointers(const SelectionVector& sel,
                                     idx_t sel_count) {
   count = ht.AdvancePointers(pointers, sel_vector, sel, sel_count);
@@ -2921,19 +2944,53 @@ void ScanStructure::ScanKeyMatches(DataChunk& keys, DataChunk& probe_data) {
   // indicating whether or not the tuple has a match Start with the scan
   // selection
 
-  while (this->count > 0) {
-    // resolve the equality_predicates for the current set of pointers
-    idx_t match_count = ResolvePredicates(
-      keys, probe_data, chain_match_sel_vector, &chain_no_match_sel_vector);
-    idx_t no_match_count = this->count - match_count;
-
-    // mark each of the matches as found
-    for (idx_t i = 0; i < match_count; i++) {
-      found_match[chain_match_sel_vector.get_index(i)] = true;
-    }
+  static constexpr idx_t MOST_STEPS = 256;
+  for (idx_t step = 1; this->count > 0; step++) {
+    const auto no_match_count = MarkMatches(keys, probe_data);
     // continue searching for the ones where we did not find a match yet
     AdvancePointers(chain_no_match_sel_vector, no_match_count);
+    if (step == MOST_STEPS && this->count > 0 && ht.chain_rule) {
+      MatchDecidingRows(keys, probe_data);
+    }
   }
+}
+
+idx_t ScanStructure::MarkMatches(DataChunk& keys, DataChunk& probe_data) {
+  // resolve the equality_predicates for the current set of pointers
+  const auto match_count = ResolvePredicates(
+    keys, probe_data, chain_match_sel_vector, &chain_no_match_sel_vector);
+
+  // mark each of the matches as found
+  for (idx_t i = 0; i < match_count; i++) {
+    found_match[chain_match_sel_vector.get_index(i)] = true;
+  }
+  return this->count - match_count;
+}
+
+void ScanStructure::MatchDecidingRows(DataChunk& keys, DataChunk& probe_data) {
+  const auto rows = FlatVector::GetDataMutable<data_ptr_t>(pointers);
+  std::vector<sel_t> probes(this->count);
+  std::vector<data_ptr_t> reached(this->count);
+  for (idx_t i = 0; i < this->count; i++) {
+    probes[i] = sel_vector.get_index(i);
+    reached[i] = rows[probes[i]];
+  }
+  std::vector<JoinChainRule::Rows> deciding(this->count);
+  ht.FindDecidingRows(reached, deciding);
+  for (const auto row :
+       {&JoinChainRule::Rows::first, &JoinChainRule::Rows::second}) {
+    this->count = 0;
+    for (idx_t i = 0; i < probes.size(); i++) {
+      if (deciding[i].*row && !found_match[probes[i]]) {
+        rows[probes[i]] = deciding[i].*row;
+        sel_vector.set_index(this->count++, probes[i]);
+      }
+    }
+    if (this->count != 0) {
+      MarkMatches(keys, probe_data);
+    }
+  }
+  this->count = 0;
 }
 
 template<bool MATCH>

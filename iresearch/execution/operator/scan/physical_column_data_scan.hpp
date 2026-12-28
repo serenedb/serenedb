@@ -49,7 +49,6 @@ class PhysicalColumnDataScan : public PhysicalOperator {
   std::vector<column_t> column_ids;
 
   TableIndex cte_index;
-  optional_idx delim_index;
 
  public:
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(

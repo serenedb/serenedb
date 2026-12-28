@@ -58,8 +58,6 @@ struct BignumIntermediate {
     const BignumIntermediate& rhs) const;
   //! Get the absolute value of a byte
   uint8_t GetAbsoluteByte(int64_t index) const;
-  //! If the most significant bit of the first byte is set.
-  bool IsMSBSet() const;
   //! Initializes our bignum to 0 and 1 byte
   void Initialize(ArenaAllocator& allocator);
   //! If necessary, we reallocate our intermediate to the next power of 2.

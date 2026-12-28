@@ -13,6 +13,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <cmath>
 #include <mutex>
 #include <ranges>
 
@@ -2469,15 +2470,14 @@ class MultiFileFunction : public TableFunction {
     }
 
     auto count_info = gstate.file_list.GetFileCount();
-    auto total_count = count_info.count;
+    const auto total_count = count_info.EstimateTotal();
     if (total_count == 0) {
       return count_info.type == FileExpansionType::ALL_FILES_EXPANDED ? 100.0
                                                                       : 0.0;
     }
     if (gstate.one_row_files) {
       absl::MutexLock guard(gstate.lock);
-      return 100.0 * static_cast<double>(gstate.files_done) /
-             static_cast<double>(total_count);
+      return 100.0 * static_cast<double>(gstate.files_done) / total_count;
     }
     absl::MutexLock parallel_lock(gstate.lock);
     double total_progress =
@@ -2520,7 +2520,7 @@ class MultiFileFunction : public TableFunction {
         gstate.completed_file_index++;
       }
     }
-    return total_progress / static_cast<double>(total_count);
+    return total_progress / total_count;
   }
 
   static std::unique_ptr<NodeStatistics> MultiFileCardinality(
@@ -2552,12 +2552,8 @@ class MultiFileFunction : public TableFunction {
       }
     }
     // get the file count - for >500 files we allow an estimate
-    auto count_info = data.file_list->GetFileCount(500);
-    idx_t estimated_file_count = count_info.count;
-    if (count_info.type != FileExpansionType::ALL_FILES_EXPANDED) {
-      // not all files have been expanded - it's probably twice as many files
-      estimated_file_count *= 2;
-    }
+    const auto estimated_file_count = static_cast<idx_t>(
+      std::llround(data.file_list->GetFileCount(500).EstimateTotal()));
     return data.interface->GetCardinality(context, data, estimated_file_count);
   }
 

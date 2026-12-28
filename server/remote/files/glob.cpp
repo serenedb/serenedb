@@ -163,6 +163,11 @@ bool ListingGlob::ExpandNextPath() const {
   return true;
 }
 
+double ListingGlob::ListedShare() const {
+  const auto total = _listed + _pending + (_token.empty() ? 0 : 1);
+  return total == 0 ? 0 : _listed / total;
+}
+
 uint64_t ListingGlob::Concurrency() const {
   auto client = context;
   const auto threads =
@@ -178,7 +183,7 @@ ListPage ListingGlob::List(std::string_view prefix, bool delimited,
   return page;
 }
 
-void ListingGlob::Append(ListPage& page) const {
+void ListingGlob::Append(ListPage& page, double weight) const {
   const auto start = _entries.size();
   for (auto& object : page.objects) {
     if (!object.key.empty() && object.key.back() == '/') {
@@ -186,12 +191,21 @@ void ListingGlob::Append(ListPage& page) const {
     }
     _entries.push_back({Describe(std::move(object.key), object), nullptr});
   }
+  const auto files_end = _entries.size();
   for (auto& prefix : page.prefixes) {
     const auto parts = SplitPath(prefix);
     if (MatchGlob(parts, _parts, true)) {
       _entries.push_back(
         {duckdb::OpenFileInfo{std::move(prefix)}, std::make_unique<Prefix>()});
     }
+  }
+  const auto prefixes = _entries.size() - files_end;
+  const bool has_files = files_end != start || prefixes == 0;
+  weight /= static_cast<double>(prefixes + (has_files ? 1 : 0));
+  _listed += has_files ? weight : 0;
+  _pending += weight * static_cast<double>(prefixes);
+  for (auto i = files_end; i != _entries.size(); ++i) {
+    _entries[i].weight = weight;
   }
   std::sort(_entries.begin() + static_cast<ptrdiff_t>(start), _entries.end(),
             [](const Entry& lhs, const Entry& rhs) {
@@ -270,13 +284,16 @@ void ListingGlob::ScanPrefix() const {
   auto entry = std::move(_entries.back());
   _entries.pop_back();
   --_prefetched;
+  const auto weight = entry.weight;
   auto page = std::move(entry.prefix->result->page);
-  if (!page.token.empty()) {
+  if (page.token.empty()) {
+    _pending -= weight;
+  } else {
     entry.prefix->token = std::move(page.token);
     entry.prefix->result.reset();
     _entries.push_back(std::move(entry));
   }
-  Append(page);
+  Append(page, weight);
 }
 
 bool ListingGlob::Dense(const ListPage& page) const {
@@ -309,7 +326,7 @@ void ListingGlob::ScanTop() const {
     }
   }
   _token = std::move(page.token);
-  Append(page);
+  Append(page, 1);
 }
 
 void ListingGlob::Emit(std::span<duckdb::OpenFileInfo> files) const {

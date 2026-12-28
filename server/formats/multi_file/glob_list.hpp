@@ -33,6 +33,7 @@ class GlobMultiFileList : public LazyMultiFileList {
 
  protected:
   bool ExpandNextPath() const override;
+  double ListedShare() const override;
 
  protected:
   //! The ClientContext for globbing

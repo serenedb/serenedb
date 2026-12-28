@@ -130,13 +130,15 @@ RECORD = re.compile(
 
 LOADER = "RemapExecutable"
 FEWEST_STARTS = 2
+SHARED = 0.02
 SERVER_MEMORY = 1 << 30
 HUGE_PAGE = 2 << 20
 PR_SET_PDEATHSIG = 1
 
 LENGTH = re.compile(r"(?<!L[a-z])(?<![\dST])[1-9]\d*")
-CPU_AT_THE_END = re.compile(
-    r"(?:Avx512|512|Wide|Vnni|Sve|Dotprod|I8mm|Base|Scalar|haswell|icelake)$")
+CPU = re.compile(
+    r"Avx512|512|Wide|Vnni|Sve|Dotprod|I8mm|Base|Scalar|haswell|icelake")
+CPU_AT_THE_END = re.compile(f"(?:{CPU.pattern})$")
 CPU_OR_WIDTH = re.compile(
     r"_(?:avx512|avx2?|amx|bf16|evex512|evex|v?pclmulqdq|vnni|rtm|sve|generic)"
     r"|(?<=MultipleStreamsI)\w+?(?=EE)|(?<=_on_first_use)\w+"
@@ -266,14 +268,14 @@ def plan_servers() -> dict[str, list[Test]]:
 
 
 def train_server(elf: Elf, directory: pathlib.Path, tests: list[Test]
-                 ) -> list[tuple[Calls, Calls]]:
+                 ) -> list[list[Calls]]:
     tests = [*tests, stop_merges]
     return [trace(elf, directory, tests, signal.SIGKILL),
             trace(elf, directory, tests), trace(elf, directory)]
 
 
 def train(elf: Elf, directory: pathlib.Path, servers: dict[str, list[Test]]
-          ) -> tuple[list[Calls], list[Calls]]:
+          ) -> list[list[Calls]]:
     for name in servers:
         (directory / name).mkdir(parents=True)
     try:
@@ -289,10 +291,8 @@ def train(elf: Elf, directory: pathlib.Path, servers: dict[str, list[Test]]
     jobs = [functools.partial(train_server, elf, directory / name, tests)
             for name, tests in servers.items()]
     at_once = servers_at_once()
-    starts, calls = zip(*(
-        run for at in range(0, len(jobs), at_once)
-        for runs in run_together(jobs[at:at + at_once]) for run in runs))
-    return starts, calls
+    return [run for at in range(0, len(jobs), at_once)
+            for runs in run_together(jobs[at:at + at_once]) for run in runs]
 
 
 def servers_at_once() -> int:
@@ -331,7 +331,7 @@ def run_together(jobs: Iterable[Callable[[], object]]) -> list:
 @functools.cache
 def family(name: str) -> str:
     done = ""
-    while length := LENGTH.search(name):
+    while CPU.search(name) and (length := LENGTH.search(name)):
         end = length.end() + int(length[0])
         word = name[length.end():end]
         if end <= len(name) and word.isidentifier():
@@ -366,8 +366,28 @@ def find_moved(first: Elf, second: Elf) -> dict[int, int | None]:
     return moved
 
 
+def order_calls(variants: dict[int, Calls], runs: list[list[Calls]]
+                ) -> tuple[Calls, Calls]:
+    def with_variants(calls: Iterable[int]) -> Iterable[int]:
+        return itertools.chain(*(variants.get(place, ()) for place in calls))
+
+    family = {function: min(same) for function, same in variants.items()}
+    tested = [tests for _, *tests, _ in runs if tests]
+    share = collections.Counter()
+    for tests in tested:
+        times = collections.Counter(itertools.chain(
+            *({*map(family.get, calls)} for calls in tests)))
+        for name, count in times.items():
+            share[name] += count / len(tests) / len(tested)
+    starts = itertools.chain(*(start for start, *_ in runs))
+    called = dict.fromkeys(itertools.chain(*itertools.chain(*runs)))
+    shared = (place for place in called if share[family.get(place)] >= SHARED)
+    ahead = dict.fromkeys(with_variants(itertools.chain(starts, shared)))
+    return list(ahead), list(dict.fromkeys([*ahead, *with_variants(called)]))
+
+
 def write_table(first: Elf, second: Elf, variants: dict[int, Calls],
-                order: Calls, starts: list[Calls]) -> None:
+                ahead: Calls, starts: list[Calls]) -> None:
     moved = find_moved(first, second)
     loader = {function for function, names in first.functions.items()
               if any(LOADER in name for name in names)}
@@ -383,7 +403,7 @@ def write_table(first: Elf, second: Elf, variants: dict[int, Calls],
         return [block for block, count in times.most_common()
                 if count >= FEWEST_STARTS]
 
-    code = [moved[function] for function in order
+    code = [moved[function] for function in ahead
             if moved[function] in second.text]
     begin = second.blocks(min(code)).start
     end = second.blocks(max(code)).stop
@@ -395,7 +415,7 @@ def write_table(first: Elf, second: Elf, variants: dict[int, Calls],
         file.seek(second.table.start)
         file.write(struct.pack(f"<{4 + len(listed)}H", begin, end,
                                len(common), len(listed), *listed))
-    print(f"a start reads {len(listed) * BLOCK >> 20} MB, the training used "
+    print(f"a start reads {len(listed) * BLOCK >> 20} MB, statements share "
           f"{(end - begin) * BLOCK >> 20} of {second.code_size >> 20} MB of "
           "code")
 
@@ -414,18 +434,17 @@ def link_twice(command: list[str], work: pathlib.Path,
     link(command)
     binary.replace(work / "first")
     first = Elf(work / "first")
-    starts, calls = train(first, work / "servers", servers)
+    runs = train(first, work / "servers", servers)
     variants = find_variants(first)
-    order = list(dict.fromkeys(
-        variant for places in (*starts, *calls) for place in places
-        for variant in variants.get(place, ())))
+    ahead, order = order_calls(variants, runs)
     (work / "order").write_text("\n".join(
         name for function in order for name in first.functions[function]))
     command[output] = str(work / "second")
     link([*command, f"-Wl,--dependency-file={work}/inputs",
           f"-Wl,--symbol-ordering-file={work}/order",
           "-Wl,--no-warn-symbol-ordering"])
-    write_table(first, Elf(work / "second"), variants, order, starts)
+    write_table(first, Elf(work / "second"), variants, ahead,
+                [start for start, *_ in runs])
     (work / "second").replace(binary)
 
 

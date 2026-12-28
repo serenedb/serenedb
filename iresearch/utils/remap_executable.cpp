@@ -37,7 +37,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <vector>
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
@@ -79,7 +78,6 @@ struct Mapping {
   uintptr_t begin = 0;
   uintptr_t end = 0;
   uint64_t offset = 0;
-  bool exec = false;
 };
 
 std::string ExecutablePath() {
@@ -88,25 +86,23 @@ std::string ExecutablePath() {
   return ec ? std::string{} : path.string();
 }
 
-std::vector<Mapping> ExecutableMappings() {
-  std::vector<Mapping> mappings;
+Mapping ExecutableText() {
+  Mapping text;
   dl_iterate_phdr(
     [](dl_phdr_info* info, size_t, void* to) {
-      for (const auto& header : std::span{info->dlpi_phdr, info->dlpi_phnum}) {
-        if (header.p_type == PT_LOAD) {
-          const auto at = info->dlpi_addr + header.p_vaddr;
-          const auto before = at % static_cast<uintptr_t>(getpagesize());
-          static_cast<std::vector<Mapping>*>(to)->push_back(
-            {.begin = at - before,
-             .end = at + header.p_filesz,
-             .offset = header.p_offset - before,
-             .exec = (header.p_flags & PF_X) != 0});
-        }
-      }
+      const std::span headers{info->dlpi_phdr, info->dlpi_phnum};
+      const auto& header = *absl::c_find_if(headers, [](const auto& load) {
+        return load.p_type == PT_LOAD && (load.p_flags & PF_X) != 0;
+      });
+      const auto at = info->dlpi_addr + header.p_vaddr;
+      const auto before = at % static_cast<uintptr_t>(getpagesize());
+      *static_cast<Mapping*>(to) = {.begin = at - before,
+                                    .end = at + header.p_filesz,
+                                    .offset = header.p_offset - before};
       return 1;
     },
-    &mappings);
-  return mappings;
+    &text);
+  return text;
 }
 
 uintptr_t BlockAddress(uint16_t number) {
@@ -122,14 +118,6 @@ Mapping UsedCode(const Mapping& text, const StartTable& table) {
   const auto end =
     duckdb::AlignValue<uintptr_t, kHugePage>(BlockAddress(table.code_end));
   return {.begin = std::max(begin, text.begin), .end = std::min(end, text.end)};
-}
-
-void AddBlocks(std::vector<Mapping>& blocks, const Mapping& mapping) {
-  for (auto at = mapping.begin; at < mapping.end;) {
-    const auto next = (at / kStartBlock + 1) * kStartBlock;
-    blocks.push_back({.begin = at, .end = std::min(next, mapping.end)});
-    at = next;
-  }
 }
 
 void ReadAhead(const Mapping& block) {
@@ -150,14 +138,19 @@ void Populate(const Mapping& block) {
   }
 }
 
-void Read(std::span<const Mapping> blocks, const std::stop_token& stop) {
-  constexpr size_t kAhead = 4;
-  size_t asked = 0;
-  for (size_t i = 0; i < blocks.size() && !stop.stop_requested(); ++i) {
-    for (; asked < std::min(blocks.size(), i + kAhead); ++asked) {
-      ReadAhead(blocks[asked]);
+void Read(const Mapping& code, const std::stop_token& stop) {
+  constexpr auto kAhead = 4 * kStartBlock;
+  const auto block = [&](uintptr_t at) {
+    return Mapping{.begin = std::max(at, code.begin),
+                   .end = std::min(at + kStartBlock, code.end)};
+  };
+  auto at = duckdb::AlignValueFloor<uintptr_t, kStartBlock>(code.begin);
+  for (auto asked = at; at < code.end && !stop.stop_requested();
+       at += kStartBlock) {
+    for (; asked < std::min(at + kAhead, code.end); asked += kStartBlock) {
+      ReadAhead(block(asked));
     }
-    Populate(blocks[i]);
+    Populate(block(at));
   }
 }
 
@@ -385,18 +378,10 @@ ExecutableRemap RemapExecutable(bool remap_text, const StartTable& table,
     const auto block = BlockAddress(table.blocks[i]);
     ReadAhead({.begin = block, .end = block + kStartBlock});
   }
-  const auto mappings = ExecutableMappings();
-  const auto& text = *absl::c_find_if(mappings, &Mapping::exec);
+  const auto text = ExecutableText();
   const auto code = UsedCode(text, table);
   if (table.count != 0 || remap_text) {
-    std::vector<Mapping> blocks;
-    AddBlocks(blocks, code);
-    for (const auto& mapping : mappings) {
-      if (mapping.begin < text.begin) {
-        AddBlocks(blocks, mapping);
-      }
-    }
-    Read(blocks, stop);
+    Read(code, stop);
   }
   ExecutableRemap remap{.stopped = "switched off"};
   if (remap_text) {

@@ -78,12 +78,13 @@ def test_a_cold_start_reads_the_listed_blocks_and_not_all_code(
     datadir = tmp_path / "data"
     args = ("--remap_executable=false",)
     first = (elf.code - elf.base) // BLOCK + 1
+    constants = range(elf.constants_size // BLOCK)
     code = range(first, first + elf.code_size // BLOCK - 1)
 
     def read() -> set[int]:
         cached = _cached(cold_binary)
         starts = {block: elf.offset(elf.base + block * BLOCK) // mmap.PAGESIZE
-                  for block in code}
+                  for block in (*constants, *code)}
         return {block for block, page in starts.items()
                 if any(cached[page:page + BLOCK // mmap.PAGESIZE])}
 
@@ -107,8 +108,12 @@ def test_a_cold_start_reads_the_listed_blocks_and_not_all_code(
     subprocess.run([cold_binary, "--version"], check=True, timeout=60,
                    stdout=subprocess.DEVNULL)
     assert not {used, server_only} & wait_for(every_command)
-    _run_until_ready(datadir, args=args)
-    wait_for(every_command, used, server_only)
+    server = _Server(datadir, args=(*args, "--log_level=debug"))
+    try:
+        _wait_logged(server, " MB of machine code moved into huge pages")
+    finally:
+        server.stop()
+    assert {*constants} - wait_for(every_command, used, server_only)
 
 
 def test_stacks_name_the_code_in_huge_pages(elf: Elf, tmp_path: Path) -> None:
@@ -152,7 +157,8 @@ def test_the_training_knows_starts_tests_and_restarts(
     monkeypatch.setattr(order_functions, "QUERIES",
                         {"tpch": ["SELECT 1"], "texts": []})
     monkeypatch.setattr(order_functions, "run_like_a_driver",
-                        lambda server: None)
+                        functools.partial(order_functions.run_sql,
+                                          sql="SELECT 1"))
     run_over_http = order_functions.run_over_http
 
     def note_answers(server: trace_functions.Server) -> None:
@@ -178,7 +184,7 @@ def test_the_training_knows_starts_tests_and_restarts(
                 "statement ok\nCOPY plain TO '~/t.csv' (FORMAT csv)\n\n"
                 f"statement error\nSELECT * FROM read_csv('{url}')\n\n"
                 "statement ok\nCREATE TABLE never AS SELECT '${UNKNOWN}'\n")
-        starts, calls = order_functions.train(
+        runs = order_functions.train(
             elf, work, order_functions.plan_servers())
         outside.setblocking(False)
         with pytest.raises(BlockingIOError):
@@ -190,10 +196,15 @@ def test_the_training_knows_starts_tests_and_restarts(
         return {name for places in runs for place in places
                 for name in elf.functions.get(place, ())}
 
+    starts = [start for start, *_ in runs]
+    tests = [calls for _, *tests, _ in runs for calls in tests]
     assert all("main" in names([start]) for start in starts)
+    assert all(end for *_, end in runs[2::3])
     assert all(set(start) - elf.functions.keys() for start in starts)
     for function in ("Csv", "StartSsl", "HttpSession"):
-        assert any(function in name for name in names(calls))
+        assert any(function in name for name in names(tests))
+    for calls in tests:
+        assert any("Planner" in name for name in names([calls]))
     again = names([*starts[1::3], *starts[2::3]]) - names(starts[::3])
     assert any("Deserialize" in name for name in again)
     rest = [*["200"] * 7, "404", *["200"] * 3]
@@ -231,8 +242,7 @@ def test_the_training_goes_on_without_tls(
         program.write_text(f"#!/bin/sh\n{openssl}\n")
         program.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
-    starts, _ = order_functions.train(elf, tmp_path, {"tpch": []})
-    assert len(starts) == 3
+    assert len(order_functions.train(elf, tmp_path, {"tpch": []})) == 3
     assert f"the training knows no TLS: {reason}" in re.sub(
         r"\[Errno \d+\] ", "", capfd.readouterr().err)
 
@@ -255,6 +265,19 @@ def test_a_kernel_brings_the_ones_for_other_processors() -> None:
             != order_functions.family(kernels + "6L2Sqr4EPKfPKS2_m"))
 
 
+def test_what_statements_share_follows_the_starts() -> None:
+    variants = {function: [function] for function in range(1, 8)}
+    variants[3] = [3, 30]
+    constant = 99
+    ahead, order = order_functions.order_calls(variants, [
+        [[constant, 1], [4, 2], *[[2]] * 99, [7]],
+        [[5, 1], [3], [6], []],
+        [[1], [7]],
+    ])
+    assert ahead == [1, 5, 2, 3, 30, 6]
+    assert order == [*ahead, 4, 7]
+
+
 def test_a_late_server_counts(elf: Elf, tmp_path: Path,
                               capfd: pytest.CaptureFixture) -> None:
     def sleep(server: trace_functions.Server) -> None:
@@ -263,7 +286,7 @@ def test_a_late_server_counts(elf: Elf, tmp_path: Path,
 
     [(start, calls)] = order_functions.run_together(
         [functools.partial(trace, elf, tmp_path, [sleep])])
-    assert 100 < len(start) < len(calls)
+    assert len(start) > 100 and len(calls) > 100
     assert "was stopped after 10 minutes" in capfd.readouterr().err
 
 
@@ -379,11 +402,11 @@ def test_a_program_is_linked_in_the_order_of_use(
              "sum_avx2", "_ZN1n4PackILj7EEEii", "archived"]
     caches = []
 
-    def train(elf: Elf, *_: object) -> tuple[list[list[int]], list[list[int]]]:
-        at = {name: place for place, names in elf.functions.items()
-              for name in names}
-        return [[at[name] for name in order[:4]]] * 3, [
-            [at[name] for name in (*order, "apart")]]
+    def train(elf: Elf, *_: object) -> list[list[list[int]]]:
+        *calls, rare = [
+            next(place for place, names in elf.functions.items()
+                 if name in names) for name in ("apart", *order)]
+        return [[calls[1:5], [rare], *[calls] * 99, []]] * 3
 
     def link_and_look(command: list[str]) -> None:
         subprocess.run(command, check=True)

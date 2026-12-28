@@ -242,8 +242,7 @@ class Server:
         self.elf = elf
         self.directory = directory
         self.running = True
-        self.start_calls: list[int] = []
-        self.calls: dict[int, None] = {}
+        self.calls: list[dict[int, None]] = [{}]
         self.mapped = b""
         self.reserved = [reserve_address() for _ in range(3)]
         self.addresses = dict(zip(
@@ -285,13 +284,20 @@ class Server:
             client.run("SELECT 1")
             client.run("SELECT * FROM missing")
             client.close()
-            self.start_calls = list(self.calls)
             for test in tests:
+                self._begin_test()
                 test(self)
+            self.calls.append({})
         except BaseException:
             self.kill()
             raise
         os.kill(self.pid, stop)
+
+    def _begin_test(self) -> None:
+        self.calls.append({})
+        for place in list(self.calls[-2]):
+            if place in self.elf.functions:
+                os.pwrite(self.memory, BREAKPOINT, place)
 
     def _first_client(self) -> Client:
         while True:
@@ -330,9 +336,9 @@ class Server:
         values[PROGRAM_COUNTER] = function
         libc.ptrace(PTRACE_SETREGSET, thread, NT_PRSTATUS,
                     ctypes.byref(registers))
-        if not self.start_calls:
+        if len(self.calls) == 1:
             self._note_constants()
-        self.calls[function] = None
+        self.calls[-1][function] = None
 
     def _note_constants(self) -> None:
         mapped = os.pread(self.pagemap,
@@ -340,14 +346,13 @@ class Server:
                           self.elf.base // PAGE * 8)[7::8]
         if mapped != self.mapped:
             self.mapped = mapped
-            self.calls.update(dict.fromkeys(
+            self.calls[0].update(dict.fromkeys(
                 self.elf.base + page * PAGE // BLOCK * BLOCK
                 for page, flags in enumerate(mapped) if flags >> 7))
 
 
 def trace(elf: Elf, directory: pathlib.Path, tests: Iterable[Test] = (),
-          stop: signal.Signals = signal.SIGTERM
-          ) -> tuple[list[int], list[int]]:
+          stop: signal.Signals = signal.SIGTERM) -> list[list[int]]:
     server = Server(elf, directory)
     signal.signal(signal.SIGALRM, server.kill)
     signal.alarm(TIME_LIMIT)
@@ -363,7 +368,7 @@ def trace(elf: Elf, directory: pathlib.Path, tests: Iterable[Test] = (),
               f"{TIME_LIMIT // 60} minutes; what it called until then counts",
               file=sys.stderr)
     error = use.exception()
-    if error and not (late and server.start_calls):
+    if error and not (late and len(server.calls) > 1):
         fail(f"the training run failed ({error}): "
              + (directory / "log").read_text()[-1000:])
-    return server.start_calls, list(server.calls)
+    return [list(calls) for calls in server.calls]

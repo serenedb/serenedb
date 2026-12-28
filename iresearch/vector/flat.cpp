@@ -12,6 +12,7 @@
 #include "iresearch/vector/flat.hpp"
 
 #include "iresearch/types/bignum.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/list.hpp"
@@ -200,55 +201,46 @@ void StandardVectorBuffer::ReserveInternal(idx_t new_size) {
   validity.Resize(new_size);
 }
 
-template<idx_t TYPE_SIZE>
-void FixedFlattenCopy(data_ptr_t target, const_data_ptr_t source,
-                      const SelectionVector& sel, idx_t count) {
-  for (idx_t i = 0; i < count; i++) {
-    auto src_idx = sel.get_index(i);
-    memcpy(target + i * TYPE_SIZE, source + src_idx * TYPE_SIZE, TYPE_SIZE);
-  }
-}
+namespace {
 
-void FlattenVectorBuffer(data_ptr_t target, const_data_ptr_t source,
-                         const SelectionVector& sel, idx_t count,
-                         idx_t type_size) {
-  switch (type_size) {
-    case 1:
-      FixedFlattenCopy<1>(target, source, sel, count);
-      break;
-    case 2:
-      FixedFlattenCopy<2>(target, source, sel, count);
-      break;
-    case 4:
-      FixedFlattenCopy<4>(target, source, sel, count);
-      break;
-    case 8:
-      FixedFlattenCopy<8>(target, source, sel, count);
-      break;
-    case 16:
-      FixedFlattenCopy<16>(target, source, sel, count);
-      break;
-    default:
-      // fallback: use non-fixed-width copy
-      for (idx_t i = 0; i < count; i++) {
-        auto src_idx = sel.get_index(i);
-        memcpy(target + i * type_size, source + src_idx * type_size, type_size);
-      }
-      break;
+struct CopySizeAxis : irs::Axis<idx_t{1}, idx_t{2}, idx_t{4}, idx_t{8},
+                                idx_t{12}, idx_t{16}, idx_t{0}> {
+  static constexpr idx_t Of(idx_t size) noexcept { return size; }
+  static constexpr bool Matches(idx_t size, idx_t key) noexcept {
+    return size == key || key == 0;
   }
+};
+
+void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
+                   const SelectionVector& sel, idx_t source_offset,
+                   idx_t target_offset, idx_t count, idx_t size) {
+  target += target_offset * size;
+  if (!sel.IsSet()) {
+    memcpy(target, source + source_offset * size, count * size);
+    return;
+  }
+  const auto* const rows = sel.data() + source_offset;
+  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize>() IRS_FORCE_INLINE {
+    const auto item = kSize ? kSize : size;
+    for (idx_t i = 0; i < count; i++) {
+      memcpy(target + i * item, source + rows[i] * item, item);
+    }
+  });
 }
 
 void RepeatValue(data_ptr_t target, const_data_ptr_t value, idx_t count,
-                 idx_t type_size) {
+                 idx_t size) {
   if (count == 0) {
     return;
   }
-  memcpy(target, value, type_size);
+  memcpy(target, value, size);
   for (idx_t filled = 1; filled < count; filled *= 2) {
-    memcpy(target + filled * type_size, target,
-           std::min(filled, count - filled) * type_size);
+    memcpy(target + filled * size, target,
+           std::min(filled, count - filled) * size);
   }
 }
+
+}  // namespace
 
 std::shared_ptr<VectorBuffer> StandardVectorBuffer::Flatten(
   const LogicalType& type) const {
@@ -259,30 +251,32 @@ std::shared_ptr<VectorBuffer> StandardVectorBuffer::Flatten(
   return FlattenSlice(type, *FlatVector::IncrementalSelectionVector(), Size());
 }
 
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenArrays(
+  const SelectionVector& sel, idx_t count, idx_t array_size) const {
+  const auto value_count = count * array_size;
+  auto new_data = allocated_data.GetAllocator().Allocate(
+    std::max<idx_t>(STANDARD_VECTOR_SIZE, value_count) * type_size);
+  if (vector_type == VectorType::CONSTANT_VECTOR) {
+    RepeatValue(new_data.get(), data_ptr, count, array_size * type_size);
+  } else {
+    CopyFixedSize(new_data.get(), data_ptr, sel, 0, 0, count,
+                  array_size * type_size);
+  }
+  return CreateBuffer(std::move(new_data), count_t(value_count));
+}
+
+void StandardVectorBuffer::CopyArrays(const_data_ptr_t source,
+                                      const SelectionVector& source_sel,
+                                      idx_t source_offset, idx_t target_offset,
+                                      idx_t copy_count, idx_t array_size) {
+  CopyFixedSize(data_ptr, source, source_sel, source_offset, target_offset,
+                copy_count, array_size * type_size);
+}
+
 std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(
   const LogicalType& type, const SelectionVector& sel, idx_t count) const {
-  // allocate the new buffer
-  auto allocated_count = std::max<idx_t>(STANDARD_VECTOR_SIZE, count);
-  auto target_byte_count = allocated_count * type_size;
-  auto new_data = allocated_data.GetAllocator().Allocate(target_byte_count);
-  if (vector_type == VectorType::CONSTANT_VECTOR) {
-    RepeatValue(new_data.get(), data_ptr, count, type_size);
-    auto result = CreateBuffer(std::move(new_data), count_t(count));
-    auto& result_validity = result->GetValidityMask();
-    result_validity.Resize(allocated_count);
-    if (!validity.RowIsValid(0)) {
-      result_validity.SetAllInvalid(count);
-    }
-    return result;
-  }
-  // copy data using sel
-  FlattenVectorBuffer(new_data.get(), data_ptr, sel, count, type_size);
-
-  auto result = CreateBuffer(std::move(new_data), count_t(count));
-  // copy validity using sel
-  auto& result_validity = result->GetValidityMask();
-  result_validity.Resize(allocated_count);
-  result_validity.CopySel(validity, sel, 0, 0, count);
+  auto result = FlattenArrays(sel, count, 1);
+  result->GetValidityMask().CopySel(validity, sel, 0, 0, count);
   return result;
 }
 
@@ -296,65 +290,9 @@ void StandardVectorBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
   format.validity = validity;
 }
 
-template<idx_t TYPE_SIZE>
-void FixedSizeCopy(data_ptr_t target_data, const_data_ptr_t source_data,
-                   const SelectionVector& sel, idx_t base_source_offset,
-                   idx_t base_target_offset, idx_t copy_count) {
-  auto target = target_data + base_target_offset * TYPE_SIZE;
-  const auto indexes = sel.data();
-  if (!indexes) {
-    memcpy(target, source_data + base_source_offset * TYPE_SIZE,
-           copy_count * TYPE_SIZE);
-    return;
-  }
-  for (idx_t i = 0; i < copy_count; i++) {
-    memcpy(target + i * TYPE_SIZE,
-           source_data + indexes[base_source_offset + i] * TYPE_SIZE,
-           TYPE_SIZE);
-  }
-}
-
-void CopyVectorBuffer(data_ptr_t target_data, const_data_ptr_t source_data,
-                      const SelectionVector& sel, idx_t base_source_offset,
-                      idx_t base_target_offset, idx_t copy_count,
-                      idx_t type_size) {
-  switch (type_size) {
-    case 1:
-      FixedSizeCopy<1>(target_data, source_data, sel, base_source_offset,
-                       base_target_offset, copy_count);
-      break;
-    case 2:
-      FixedSizeCopy<2>(target_data, source_data, sel, base_source_offset,
-                       base_target_offset, copy_count);
-      break;
-    case 4:
-      FixedSizeCopy<4>(target_data, source_data, sel, base_source_offset,
-                       base_target_offset, copy_count);
-      break;
-    case 8:
-      FixedSizeCopy<8>(target_data, source_data, sel, base_source_offset,
-                       base_target_offset, copy_count);
-      break;
-    case 16:
-      FixedSizeCopy<16>(target_data, source_data, sel, base_source_offset,
-                        base_target_offset, copy_count);
-      break;
-    default:
-      // fallback: use non-fixed-width copy
-      for (idx_t i = 0; i < copy_count; i++) {
-        auto source_idx = sel.get_index(base_source_offset + i);
-        auto target_offset = (base_target_offset + i) * type_size;
-        auto source_offset = source_idx * type_size;
-        memcpy(target_data + target_offset, source_data + source_offset,
-               type_size);
-      }
-      break;
-  }
-}
-
 void StandardVectorBuffer::CopyInternal(const Vector& source,
                                         const SelectionVector& source_sel,
-                                        idx_t source_count, idx_t source_offset,
+                                        idx_t source_offset,
                                         idx_t target_offset, idx_t copy_count) {
   // now copy over the data
   const_data_ptr_t source_data;
@@ -364,8 +302,8 @@ void StandardVectorBuffer::CopyInternal(const Vector& source,
     source_data = FlatVector::GetData(source);
   }
 
-  CopyVectorBuffer(data_ptr, source_data, source_sel, source_offset,
-                   target_offset, copy_count, type_size);
+  CopyArrays(source_data, source_sel, source_offset, target_offset, copy_count,
+             1);
 }
 
 void StandardVectorBuffer::SetValue(const LogicalType& type, idx_t index,

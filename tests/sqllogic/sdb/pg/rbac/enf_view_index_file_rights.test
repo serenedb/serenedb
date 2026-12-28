@@ -1,5 +1,6 @@
-# The index of a view over files is refreshed with the rights of the view's
-# owner, whoever runs REINDEX.
+# The index of a view over files is refreshed, and filled in a copy of the
+# database, with the rights of the view's owner, whoever runs REINDEX or
+# COPY FROM DATABASE.
 
 control substitution on
 
@@ -190,6 +191,100 @@ SELECT count(*) AS n FROM evif_s.evif_i;
 ----
 n
 2
+
+
+# COPY FROM DATABASE fills the index of the copied view with the owner's rights
+# too, with and without SCHEMA, and leaves nothing behind when that fails. Only
+# one view is left for it, so the error always names the same files.
+statement ok
+DROP VIEW evif_s.c CASCADE;
+
+
+statement ok
+CREATE DATABASE evif_copy_${__DATABASE__};
+
+
+statement error
+COPY FROM DATABASE ${__DATABASE__} TO evif_copy_${__DATABASE__};
+----
+db error: ERROR: permission denied to access "<slt:ignore>/evif_files/f*.parquet"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+statement error
+COPY FROM DATABASE ${__DATABASE__} TO evif_copy_${__DATABASE__} (SCHEMA);
+----
+db error: ERROR: permission denied to access "<slt:ignore>/evif_files/f*.parquet"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+query
+SELECT schema_name FROM sdb_schemas()
+WHERE database_name = 'evif_copy_${__DATABASE__}' AND NOT internal ORDER BY schema_name;
+----
+schema_name
+public
+
+
+# In a temporary database the copied view belongs to the role that copies it.
+statement ok
+ATTACH ':memory:' AS evif_mem_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE ${__DATABASE__} TO evif_mem_${__DATABASE__};
+
+
+query
+SELECT id, body FROM evif_mem_${__DATABASE__}.evif_s.evif_i ORDER BY id;
+----
+id	body
+1	FIRST FILE
+2	SECOND FILE
+
+
+statement ok
+DETACH evif_mem_${__DATABASE__};
+
+
+statement ok
+GRANT pg_read_server_files TO evif_owner;
+
+
+statement ok
+COPY FROM DATABASE ${__DATABASE__} TO evif_copy_${__DATABASE__} (SCHEMA);
+
+
+query
+SELECT id, body FROM evif_copy_${__DATABASE__}.evif_s.evif_i ORDER BY id;
+----
+id	body
+1	FIRST FILE
+2	SECOND FILE
+
+
+statement ok
+DROP DATABASE evif_copy_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE evif_copy_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE ${__DATABASE__} TO evif_copy_${__DATABASE__};
+
+
+query
+SELECT id, body FROM evif_copy_${__DATABASE__}.evif_s.evif_i ORDER BY id;
+----
+id	body
+1	FIRST FILE
+2	SECOND FILE
+
+
+statement ok
+DROP DATABASE evif_copy_${__DATABASE__};
 
 
 statement ok

@@ -192,7 +192,7 @@ void ForEachRun(const ColumnPatch& patch, uint64_t first, uint64_t last,
 void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
                  duckdb::Vector& out, duckdb::idx_t at, size_t length) {
   out.Copy(chunk.values, *duckdb::FlatVector::IncrementalSelectionVector(),
-           chunk.values.size(), index, at, length);
+           index, at, length);
 }
 
 struct DerivedRows {
@@ -248,8 +248,8 @@ void ApplyRange(const ColumnPatch& patch, const ScanColumn& column,
 
 void Own(duckdb::Vector& vector, duckdb::idx_t count) {
   duckdb::Vector owned{vector.GetType(), count};
-  owned.Copy(vector, *duckdb::FlatVector::IncrementalSelectionVector(), count,
-             0, 0, count);
+  owned.Copy(vector, *duckdb::FlatVector::IncrementalSelectionVector(), 0, 0,
+             count);
   duckdb::FlatVector::SetSize(owned, count);
   vector.Reference(owned);
 }

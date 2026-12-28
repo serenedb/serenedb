@@ -128,7 +128,8 @@ bool MarkRunStarts(Vector& vector, idx_t count, idx_t& most,
     most = std::min(most, count / 2);
   }
   return irs::Resolve<RunKeyAxis>(type, [&]<typename T> IRS_FORCE_INLINE {
-    return MarkRunStarts<T>(format, count, most, starts);
+    using Stored = std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>;
+    return MarkRunStarts<Stored>(format, count, most, starts);
   });
 }
 

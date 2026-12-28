@@ -86,7 +86,7 @@ static void MarkJoinNested(const Vector& left, const Vector& right,
     return;
   }
 
-  Vector left_reference(left.GetType());
+  Vector left_reference(left.GetType(), 1);
   for (idx_t i = 0; i < lcount; i++) {
     if (found_match[i]) {
       continue;

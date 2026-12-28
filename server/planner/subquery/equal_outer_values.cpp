@@ -22,16 +22,13 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
 #include <string_view>
 
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/column_binding.hpp"
-#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
-#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/subquery.hpp"
@@ -59,79 +56,38 @@ bool ComparesValues(const Expression& expr) {
   return name == "normalized_interval" || name == "variant_comparator";
 }
 
-bool IsNonZero(const Expression& expr) {
-  if (BoundCastExpression::IsCast(expr)) {
-    const auto& value =
-      BoundCastExpression::Child(downCast<BoundFunctionExpression>(expr));
-    return expr.GetReturnType().IsFloating() &&
-           !value.GetReturnType().IsFloating() && IsNonZero(value);
-  }
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& value = downCast<BoundConstantExpression>(expr).GetValue();
-  return !value.IsNull() && value.GetValue<double>() != 0;
+bool IsColumn(const Expression& expr, IsOuterColumn is_outer) {
+  return expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+         is_outer(downCast<BoundColumnRefExpression>(expr).Binding());
 }
 
-enum class Results : uint8_t {
-  Same,
-  Equal,
-  Different,
-};
-
-Results ResultsForEqualNumbers(const Expression& expr) {
-  const auto is_number = [](const Expression& value) {
-    return value.GetReturnType().IsNumeric();
-  };
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
-      !is_number(expr) || !ExpressionIterator::AllChild(expr, is_number)) {
-    return Results::Different;
-  }
-  const auto name =
-    downCast<BoundFunctionExpression>(expr).Function().GetPrimaryName();
-  const bool adds = name == "+" || name == "-";
-  if (!adds && name != "*" && !BoundCastExpression::IsCast(expr)) {
-    return Results::Different;
-  }
-  return !expr.GetReturnType().IsFloating() ||
-             (adds && ExpressionIterator::AnyChild(expr, IsNonZero))
-           ? Results::Same
-           : Results::Equal;
-}
-
-Results ResultsForEqualValues(const Expression& expr, IsOuterColumn is_outer) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    return is_outer(downCast<BoundColumnRefExpression>(expr).Binding())
-             ? Results::Equal
-             : Results::Same;
+bool TellsApart(const Expression& expr, IsOuterColumn is_outer) {
+  if (IsColumn(expr, is_outer)) {
+    return true;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
     const auto& plan = downCast<BoundSubqueryExpression>(expr).Subquery().plan;
     if (!plan || TellsApart(*plan, is_outer)) {
-      return Results::Different;
+      return true;
     }
   }
-  auto results = Results::Same;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    results = std::max(results, ResultsForEqualValues(child, is_outer));
+  const bool compares = ComparesValues(expr);
+  return ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
+    return !(compares && IsColumn(child, is_outer)) &&
+           TellsApart(child, is_outer);
   });
-  if (results != Results::Equal) {
-    return results;
-  }
-  return ComparesValues(expr) ? Results::Same : ResultsForEqualNumbers(expr);
 }
 
 bool TellsApart(const LogicalOperator& op, IsOuterColumn is_outer) {
-  const auto unnoticed =
+  const bool compares =
     op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-        op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN
-      ? Results::Equal
-      : Results::Same;
+    op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN;
   bool tells_apart = false;
   LogicalOperatorVisitor::EnumerateExpressions(
     op, [&](const std::unique_ptr<Expression>* expression) {
-      tells_apart = tells_apart ||
-                    ResultsForEqualValues(**expression, is_outer) > unnoticed;
+      tells_apart =
+        tells_apart || (!(compares && IsColumn(**expression, is_outer)) &&
+                        TellsApart(**expression, is_outer));
     });
   return tells_apart || absl::c_any_of(op.children, [&](const auto& child) {
            return child && TellsApart(*child, is_outer);
@@ -141,10 +97,11 @@ bool TellsApart(const LogicalOperator& op, IsOuterColumn is_outer) {
 }  // namespace
 
 bool HasSeveralRepresentations(const LogicalType& type) {
-  return TypeVisitor::Contains(type, [](const LogicalType& child) {
-    return child.id() == LogicalTypeId::INTERVAL ||
-           child.id() == LogicalTypeId::VARIANT;
-  });
+  return type.IsFloating() ||
+         TypeVisitor::Contains(type, [](const LogicalType& child) {
+           return child.id() == LogicalTypeId::INTERVAL ||
+                  child.id() == LogicalTypeId::VARIANT;
+         });
 }
 
 bool EqualColumnsCanDiffer(const LogicalType& type) {
@@ -156,8 +113,7 @@ bool EqualColumnsCanDiffer(const LogicalType& type) {
 bool TellsEqualValuesApart(IsOuterColumn is_outer, const LogicalOperator& plan,
                            optional_ptr<const Expression> condition) {
   return TellsApart(plan, is_outer) ||
-         (condition &&
-          ResultsForEqualValues(*condition, is_outer) != Results::Same);
+         (condition && TellsApart(*condition, is_outer));
 }
 
 }  // namespace duckdb

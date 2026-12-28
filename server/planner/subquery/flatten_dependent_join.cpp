@@ -994,7 +994,7 @@ void FlattenDependentJoins::KeyByRepresentation(LogicalDependentJoin& op,
                                                 UnnestingState& outer_state) {
   auto& columns = op.correlated_columns;
   const auto is_ambiguous = [](const CorrelatedColumnInfo& column) {
-    return HasSeveralRepresentations(column.type) || column.type.IsFloating();
+    return HasSeveralRepresentations(column.type);
   };
   if (!op.deduplicate || absl::c_none_of(columns, is_ambiguous)) {
     return;

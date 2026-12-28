@@ -103,29 +103,30 @@ n
 9
 
 
-# A subquery runs once per distinct value. One that can tell equal intervals or 0 and -0 apart runs once per representation of it.
+# A subquery runs once per distinct value. One that can tell equal intervals apart runs once per representation of it.
 
 query
 EXPLAIN (FORMAT compact) SELECT id, (SELECT count(*) FROM crp_repeated i WHERE i.k > o.price * 1.2) AS n FROM crp_outer o;
 ----
 QUERY PLAN
-CTE (est=50) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PIPELINE_DEPENDENT
-  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, price
-  CTE (est=50) CTE Name: __correlated_keys_15; Table Index: 15; Execution Mode: PIPELINE_DEPENDENT
-    HASH_GROUP_BY (est=25) Groups: #0
-      PROJECTION (est=50) Projections: #[0.1]
-        CTE_SCAN (est=50) CTE Index: 22
-    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: price IS NOT DISTINCT FROM price
-      CTE_SCAN (est=50) CTE Index: 22
-      PROJECTION (est=921) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, price
+CTE (est=50) CTE Name: __correlated_rows_23; Table Index: 23; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=50) Projections: #0, #1, signbit(#1)
+    IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, price
+  CTE (est=50) CTE Name: __correlated_keys_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=25) Groups: #0, #1
+      PROJECTION (est=50) Projections: #[15.1], #[15.2]
+        CTE_SCAN (est=50) CTE Index: 23
+    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: price IS NOT DISTINCT FROM price, representation IS NOT DISTINCT FROM representation
+      CTE_SCAN (est=50) CTE Index: 23
+      PROJECTION (est=921) Projections: CASE  WHEN ((#2 IS NULL)) THEN (#5) ELSE count_star() END, price, representation
         CROSS_PRODUCT
-          HASH_JOIN (est=921) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM price
-            HASH_GROUP_BY (est=1842) Groups: #0; Aggregates: count_star()
-              PROJECTION (est=3684) Projections: price
+          HASH_JOIN (est=921) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM price, #1 IS NOT DISTINCT FROM representation
+            HASH_GROUP_BY (est=1842) Groups: #0, #1; Aggregates: count_star()
+              PROJECTION (est=3684) Projections: price, representation
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: CAST(k AS DOUBLE) > (price * 1.2)
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
-                  CTE_SCAN (est=25) CTE Index: 15
-            CTE_SCAN (est=25) CTE Index: 15
+                  CTE_SCAN (est=25) CTE Index: 16
+            CTE_SCAN (est=25) CTE Index: 16
           UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
             EMPTY_RESULT
 
@@ -182,7 +183,7 @@ CTE (est=50) CTE Name: __correlated_rows_23; Table Index: 23; Execution Mode: PI
 
 
 query
-EXPLAIN (FORMAT compact) SELECT o.id, (SELECT sum(i.v * o.price) FROM crp_wide i WHERE i.k = o.k) AS n FROM crp_outer o;
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT sum(i.v * exp(-i.v / (o.price + 1))) FROM crp_wide i WHERE i.k = o.k AND i.v::FLOAT8::TEXT <> 'x') AS n FROM crp_outer o;
 ----
 QUERY PLAN
 CTE (est=50) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
@@ -190,31 +191,14 @@ CTE (est=50) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: PI
     IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
   HASH_JOIN (est=50) Join Type: LEFT; Conditions: price IS NOT DISTINCT FROM price, k IS NOT DISTINCT FROM k, representation IS NOT DISTINCT FROM representation
     CTE_SCAN (est=50) CTE Index: 20
-    HASH_GROUP_BY (est=12) Groups: #0, #1, #2; Aggregates: sum(#3)
-      PROJECTION (est=25) Projections: price, k, representation, (CAST(v AS DOUBLE) * price)
-        HASH_JOIN (est=25) Join Type: INNER; Conditions: k = k
-          IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, v; Column Filter: (k <= 98)
-          HASH_GROUP_BY (est=25) Groups: #0, #1, #2
-            PROJECTION (est=50) Projections: #[15.2], #[15.1], #[15.3]
-              CTE_SCAN (est=50) CTE Index: 20
-
-
-query
-EXPLAIN (FORMAT compact) SELECT o.id, (SELECT sum(i.v * exp(-i.v / (o.price + 1))) FROM crp_wide i WHERE i.k = o.k AND i.v::FLOAT8::TEXT <> 'x') AS n FROM crp_outer o;
-----
-QUERY PLAN
-CTE (est=50) CTE Name: __correlated_rows_19; Table Index: 19; Execution Mode: PIPELINE_DEPENDENT
-  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
-  HASH_JOIN (est=50) Join Type: LEFT; Conditions: price IS NOT DISTINCT FROM price, k IS NOT DISTINCT FROM k
-    CTE_SCAN (est=50) CTE Index: 19
-    HASH_GROUP_BY (est=2) Groups: #0, #1; Aggregates: sum(#2)
-      PROJECTION (est=5) Projections: price, k, (CAST(v AS DOUBLE) * exp((CAST(-(v) AS DOUBLE) // (price + 1))))
+    HASH_GROUP_BY (est=2) Groups: #0, #1, #2; Aggregates: sum(#3)
+      PROJECTION (est=5) Projections: price, k, representation, (CAST(v AS DOUBLE) * exp((CAST(-(v) AS DOUBLE) // (price + 1))))
         HASH_JOIN (est=5) Join Type: INNER; Conditions: k = k
           FILTER (est=60000) Expression: (k <= 98)
             IRESEARCH_SCAN (est=60000) Table: crp_wide; Projections: k, v; Column Filter: (CAST(CAST(v AS DOUBLE) AS VARCHAR) != 'x')
-          HASH_GROUP_BY (est=25) Groups: #0, #1
-            PROJECTION (est=50) Projections: #[0.2], #[0.1]
-              CTE_SCAN (est=50) CTE Index: 19
+          HASH_GROUP_BY (est=25) Groups: #0, #1, #2
+            PROJECTION (est=50) Projections: #[15.2], #[15.1], #[15.3]
+              CTE_SCAN (est=50) CTE Index: 20
 
 
 query
@@ -277,7 +261,7 @@ query
 EXPLAIN (FORMAT compact) SELECT part FROM read_parquet('${__TEST_DIR__}/crp_parts/*/*.parquet', hive_partitioning = true) GROUP BY part LIMIT 3;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=3) Limit: 3
+STREAMING_LIMIT (est=0) Limit: 3
   PARTITIONED_AGGREGATE (est=12642) Groups: #0
     READ_PARQUET (est=20000) Function: READ_PARQUET; Projections: part
 

@@ -40,6 +40,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/projection_index.hpp"
 #include "iresearch/common/table_column.hpp"
+#include "iresearch/common/table_index.hpp"
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/execution/physical_operator_states.hpp"
 #include "iresearch/function/function.hpp"

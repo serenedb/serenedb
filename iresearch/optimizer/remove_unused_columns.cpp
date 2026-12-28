@@ -579,9 +579,7 @@ void RemoveUnusedColumns::VisitSecureView(LogicalSecureView& view) {
   root.active_secure_views.pop_back();
   view.ResolveOperatorTypes();
 
-  irs::containers::FlatHashMap<ColumnBinding, absl::InlinedVector<idx_t, 1>,
-                               ColumnBindingHashFunction>
-    sources;
+  column_binding_map_t<absl::InlinedVector<idx_t, 1>> sources;
   sources.reserve(view.output_bindings.size());
   for (idx_t i = 0; i < view.output_bindings.size(); i++) {
     sources[view.output_bindings[i]].push_back(i);

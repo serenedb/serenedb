@@ -18,8 +18,8 @@
 #include <bit>
 #include <type_traits>
 
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/sorting/ordered_words.hpp"
+#include "iresearch/common/types/hash.hpp"
 #include "iresearch/execution/merge_sort_tree.hpp"
 #include "iresearch/function/window/window_aggregate_states.hpp"
 #include "iresearch/function/window/window_count_aggregator.hpp"

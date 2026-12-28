@@ -30,7 +30,7 @@ namespace duckdb {
 //! the arena of the caller, since threads can take turns in filling a map.
 template<typename VALUE_TYPE,
          typename STRING_MAP_TYPE =
-           irs::containers::FlatHashMap<string_t, VALUE_TYPE, StringHash>>
+           irs::containers::FlatHashMap<string_t, VALUE_TYPE>>
 class OwningStringMap {
  public:
   using size_type = typename STRING_MAP_TYPE::size_type;

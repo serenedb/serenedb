@@ -30,7 +30,6 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <vector>
 
 #include "tests_shared.hpp"
@@ -45,8 +44,7 @@ constexpr duckdb::idx_t kThreads = 2;
 }  // namespace
 
 TEST(PartitionedColumnData, EveryRowGoesIntoThePartitionOfItsHash) {
-  auto db = duckdb::DuckDB::CreateEmpty();
-  duckdb::Connection connection{*db};
+  duckdb::Connection connection;
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
                                                duckdb::LogicalType::HASH};
   duckdb::DataChunk chunk;

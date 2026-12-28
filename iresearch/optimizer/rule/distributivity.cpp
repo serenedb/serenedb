@@ -22,7 +22,6 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
 namespace {
 
 struct CommonTerm {
@@ -54,14 +53,6 @@ void ForEachTerm(const Expression& branch, F&& callback) {
 }
 
 }  // namespace
-
-DistributivityRule::DistributivityRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // we match on an OR expression within a LogicalFilter node
-  root = std::make_unique<ExpressionMatcher>();
-  root->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::CONJUNCTION_OR);
-}
 
 std::unique_ptr<Expression> DistributivityRule::ExtractExpression(
   BoundConjunctionExpression& conj, idx_t idx, const Expression& expr) {

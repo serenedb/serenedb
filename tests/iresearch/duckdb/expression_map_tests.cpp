@@ -145,7 +145,8 @@ TEST(ParsedExpressionMap, EqualExpressionsHaveOneHashAndOneNodeCount) {
      "ROWS BETWEEN 1 PRECEDING AND 2 FOLLOWING)",
      "SUM(A) OVER (PARTITION BY B, C ORDER BY D "
      "ROWS BETWEEN 1 PRECEDING AND 2 FOLLOWING)"},
-    {"list_transform(l, x -> x + 1)", "list_transform(L, lambda X: X + 1)"},
+    {"list_transform(l, lambda x: x + 1)",
+     "list_transform(L, lambda X: X + 1)"},
     {"(SELECT max(a) FROM t WHERE b = 1)",
      "(SELECT MAX(A) FROM T WHERE B = 1)"},
     {"a IN (SELECT b FROM t)", "A IN (SELECT B FROM T)"},

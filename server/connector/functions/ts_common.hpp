@@ -71,8 +71,7 @@ H AbslHashValue(H h, const ExprCacheKey& key) {
 }
 
 using ColumnCache =
-  irs::containers::NodeHashMap<duckdb::ColumnBinding, SearchColumnInfo,
-                               duckdb::ColumnBindingHashFunction>;
+  irs::containers::NodeHashMap<duckdb::ColumnBinding, SearchColumnInfo>;
 using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;
 
 struct FilterContext {

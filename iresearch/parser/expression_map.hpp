@@ -67,14 +67,14 @@ ExpressionKey(const ParsedExpression&, std::optional<hash_t> = std::nullopt)
 
 template<typename T>
 using expression_map_t =
-  irs::containers::NodeHashMap<ExpressionKey<Expression>, T>;
+  irs::containers::FlatHashMap<ExpressionKey<Expression>, T>;
 
 using expression_set_t =
   irs::containers::FlatHashSet<ExpressionKey<Expression>>;
 
 template<typename T>
 using parsed_expression_map_t =
-  irs::containers::NodeHashMap<ExpressionKey<ParsedExpression>, T>;
+  irs::containers::FlatHashMap<ExpressionKey<ParsedExpression>, T>;
 
 template<typename T, typename V>
 class SubexpressionMap {

@@ -47,6 +47,6 @@ WHERE day >= '2021-06-01';
 QUERY PLAN
 PROJECTION (est=0) Projections: #0, #2, #3
   FILTER (est=0) Expression: (day >= '2021-06-01'::DATE)
-    WINDOW (est=1) Projections: "max(room) OVER (PARTITION BY room, \\"year\\"(day))"
-      WINDOW (est=1) Projections: "count() OVER (PARTITION BY \\"year\\"(day))"
-        IRESEARCH_SCAN (est=1) Table: visits; Projections: day, room; Column Filter: "(\\"year\\"(day) >= 2021)"
+    WINDOW (est=1) Projections: max(room) OVER (PARTITION BY room, year(day))
+      WINDOW (est=1) Projections: count() OVER (PARTITION BY year(day))
+        IRESEARCH_SCAN (est=1) Table: visits; Projections: day, room; Column Filter: (year(day) >= 2021)

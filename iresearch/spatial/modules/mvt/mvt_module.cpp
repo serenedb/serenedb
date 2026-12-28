@@ -296,7 +296,7 @@ struct MVTLayer {
                    [&](double value) { val_writer.AddDouble(3, value); },
                    [&](int64_t value) { val_writer.AddInt64(4, value); },
                    [&](bool value) { val_writer.AddBool(7, value); }),
-                 tag);
+                 val);
     }
 
     // Extent = 5

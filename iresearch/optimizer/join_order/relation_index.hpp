@@ -19,4 +19,5 @@ namespace duckdb {
 struct RelationIndex : public TypedIndex<RelationIndex> {
   using TypedIndex::TypedIndex;
 };
+
 }  // namespace duckdb

@@ -205,7 +205,7 @@ std::unique_ptr<Expression> OrderBinder::Bind(
     // there is a matching entry in the projection list
     // just point to that entry
     if (auto recorder = binders[0].get().GetRecorder()) {
-      recorder->SameAs(*expr, entry->first.get());
+      recorder->SameAs(*expr, entry->first.Get());
     }
     bind_state.NoteItem(binders[0], entry->second);
     return CreateProjectionReference(*expr, entry->second);

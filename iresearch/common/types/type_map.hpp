@@ -20,7 +20,7 @@ namespace duckdb {
 template<typename T>
 using type_map_t = irs::containers::FlatHashMap<LogicalType, T>;
 
-using type_set_t = irs::containers::NodeHashSet<LogicalType>;
+using type_set_t = irs::containers::FlatHashSet<LogicalType>;
 
 template<typename T>
 using type_id_map_t = irs::containers::FlatHashMap<LogicalTypeId, T>;

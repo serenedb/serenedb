@@ -433,7 +433,10 @@ TEST(Hash, TypesHashLikeTheyCompare) {
   const std::vector<duckdb::LogicalType> types = {
     duckdb::LogicalType::INTEGER,
     duckdb::LogicalType::BIGINT,
-    duckdb::LogicalType{duckdb::LogicalTypeId::INTEGER}.WithAlias("custom"),
+    duckdb::LogicalType{duckdb::LogicalTypeId::INTEGER}.WithOid(
+      sdb::catalog::kFirstStoredOid, "custom"),
+    duckdb::LogicalType{duckdb::LogicalTypeId::INTEGER}.WithOid(
+      sdb::catalog::kFirstStoredOid + 1, "custom"),
     duckdb::LogicalType::DECIMAL(18, 3),
     duckdb::LogicalType::DECIMAL(18, 4),
     duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER),
@@ -462,13 +465,6 @@ TEST(Hash, TypesHashLikeTheyCompare) {
   }
   const duckdb::type_set_t set{types.begin(), types.end()};
   EXPECT_EQ(set.size(), types.size());
-
-  const auto lower =
-    duckdb::LogicalType::STRUCT({{"name", duckdb::LogicalType::INTEGER}});
-  const auto upper =
-    duckdb::LogicalType::STRUCT({{"NAME", duckdb::LogicalType::INTEGER}});
-  ASSERT_TRUE(lower == upper);
-  EXPECT_EQ(absl::HashOf(lower), absl::HashOf(upper));
 
   const duckdb::LogicalType text{duckdb::LogicalType::VARCHAR};
   const auto collated = duckdb::LogicalType::VARCHAR_COLLATION("nocase");

@@ -1,0 +1,102 @@
+# Functions and casts of structs whose argument names, NULLs and types a plan has to keep.
+statement ok
+CREATE TABLE fnv (c STRUCT(a INT, b INT), v INT);
+
+
+statement ok
+INSERT INTO fnv VALUES ({'a': 1, 'b': 2}, 5), ({'a': 3, 'b': 4}, NULL), (NULL, 1), ({'a': 7, 'b': 8}, 7);
+
+
+query
+SELECT (c).a AS a, (c).b AS b, v FROM fnv WHERE struct_update(c, a := v) = c;
+----
+a	b	v
+7	8	7
+
+
+query
+SELECT v FROM fnv WHERE struct_update(c, a := v, d := v) = {'a': 7, 'b': 8, 'd': 7};
+----
+v
+7
+
+
+statement ok
+CREATE TABLE fnv_variant AS SELECT i AS id, {'p': i, 'v': {'k': i * 10, 'n': {'x': i}}::VARIANT} AS s FROM range(3) t(i);
+
+
+query
+SELECT id, x.v.k::INT AS k, x.v.n.x::INT AS nested, x.p AS p, x.v.missing::TEXT AS missing
+FROM (SELECT id, s AS x FROM fnv_variant) t
+ORDER BY id;
+----
+id	k	nested	p	missing
+0	0	0	0	NULL
+1	10	1	1	NULL
+2	20	2	2	NULL
+
+
+query
+SELECT id FROM (SELECT id, s AS x FROM fnv_variant) t WHERE x.v.k::INT > 5 ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT list_extract([struct_pack(k := k, i := 1)], 5)::MAP(BIGINT, BIGINT) IS NULL AS missing FROM (VALUES ('a'), ('b')) t(k);
+----
+missing
+t
+t
+
+
+statement error
+SELECT struct_pack(k := 1, i := 1)::MAP(BIGINT, BIGINT);
+----
+db error: ERROR: Could not convert string 'k' to INT64
+
+
+query
+SELECT list_select(x, [1]) AS selected, list_where(x, [true]) AS filtered FROM (VALUES ([]::INT[])) t(x);
+----
+selected	filtered
+{NULL}	{NULL}
+
+
+statement ok
+CREATE TABLE fnv_lists (x INT[]);
+
+
+statement ok
+INSERT INTO fnv_lists VALUES ([]);
+
+
+statement ok
+UPDATE fnv_lists SET x = list_select(list_distinct(x), [1, 1]);
+
+
+query
+SELECT x FROM fnv_lists;
+----
+x
+{NULL,NULL}
+
+
+statement ok
+PREPARE fnv_p AS SELECT count(*) FROM (VALUES (0)) t(id) WHERE list_contains(list_select(list_transform($1::TEXT[], lambda x, i: {'a': i::INT, 'b': x}), [2, 1]), {'a': 1, 'b': 'x'});
+
+
+query
+EXECUTE fnv_p('{}');
+----
+count
+0
+
+
+query
+EXECUTE fnv_p('{x,y}');
+----
+count
+1

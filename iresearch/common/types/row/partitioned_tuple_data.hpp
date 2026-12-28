@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
@@ -88,11 +90,7 @@ class PartitionedTupleData {
   //! Unpins the data
   void Unpin();
   //! Get the partitions in this PartitionedTupleData
-  std::vector<std::unique_ptr<TupleDataCollection>>& GetPartitions();
-  const std::vector<std::unique_ptr<TupleDataCollection>>& GetPartitions()
-    const {
-    return partitions;
-  }
+  auto& GetPartitions(this auto& self) { return self.partitions; }
   //! Get the data of this PartitionedTupleData as a single unpartitioned
   //! TupleDataCollection
   std::unique_ptr<TupleDataCollection> GetUnpartitioned();
@@ -106,8 +104,8 @@ class PartitionedTupleData {
   //! Get the number of partitions of this PartitionedTupleData
   idx_t PartitionCount() const;
   //! Get the count and size of the largest partition
-  void GetSizesAndCounts(std::vector<idx_t>& partition_sizes,
-                         std::vector<idx_t>& partition_counts) const;
+  void GetSizesAndCounts(std::span<idx_t> partition_sizes,
+                         std::span<idx_t> partition_counts) const;
   idx_t GetRowCount(const PartitionedTupleDataAppendState& state,
                     const idx_t partition) const {
     return partitions[partition]->Count() +

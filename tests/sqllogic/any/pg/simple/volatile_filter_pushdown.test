@@ -31,7 +31,7 @@ EXPLAIN (FORMAT compact) SELECT g FROM (SELECT DISTINCT i % 10 AS g FROM generat
 ----
 QUERY PLAN
 FILTER (est=12) Expression: (random() < 0.5)
-  HASH_GROUP_BY (est=100) Groups: #0
+  HASH_GROUP_BY (est=63) Groups: #0
     PROJECTION (est=100) Projections: g
       GENERATE_SERIES (est=100) Function: GENERATE_SERIES
 
@@ -236,7 +236,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT a.g, b.j FROM (SE
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CROSS_PRODUCT
-    HASH_GROUP_BY (est=100) Groups: #0, #1
+    HASH_GROUP_BY (est=94) Groups: #0, #1
       PROJECTION (est=100) Projections: g, j
         PROJECTION (est=100) Projections: #0
           FILTER (est=100) Expression: (random() < 0.5)

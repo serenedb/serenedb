@@ -87,6 +87,16 @@ SELECT
 keyword	expression	several_units	from_text	clock_form
 02:00:00	12 days	2 days 04:00:00	21 days	36:30:00
 
+query
+SELECT
+    INTERVAL '1-2' AS years_and_months,
+    INTERVAL '1 day ago' AS ago,
+    INTERVAL 'P1Y2M3DT4H5M6S' AS iso_units,
+    INTERVAL 'P0001-02-03T04:05:06' AS iso_fields;
+----
+years_and_months	ago	iso_units	iso_fields
+1 year 2 mons	-1 days	1 year 2 mons 3 days 04:05:06	1 year 2 mons 3 days 04:05:06
+
 # DOCS_TEST_END
 
 query

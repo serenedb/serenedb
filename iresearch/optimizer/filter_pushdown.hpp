@@ -117,16 +117,16 @@ class FilterPushdown {
   //! Push down a LogicalSecureView op
   std::unique_ptr<LogicalOperator> PushdownSecureView(
     std::unique_ptr<LogicalOperator> op);
-  std::vector<std::unique_ptr<Expression>> ExtractFilters(auto&& predicate) {
+  template<typename F>
+  std::vector<std::unique_ptr<Expression>> ExtractFilters(F&& predicate) {
     std::vector<std::unique_ptr<Expression>> result;
-    for (idx_t i = 0; i < filters.size(); i++) {
-      if (!predicate(*filters[i])) {
-        continue;
+    std::erase_if(filters, [&](const std::unique_ptr<Filter>& filter) {
+      if (!predicate(std::as_const(*filter))) {
+        return false;
       }
-      result.push_back(std::move(filters[i]->filter));
-      filters.erase(filters.begin() + i);
-      i--;
-    }
+      result.push_back(std::move(filter->filter));
+      return true;
+    });
     return result;
   }
   // Pushdown an inner join

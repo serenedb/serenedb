@@ -647,8 +647,8 @@ ArrowIpcFooter ArrowIpcDecodeFooter(const_data_ptr_t data, idx_t size) {
   return result;
 }
 
-ArrowIpcFieldTree::ArrowIpcFieldTree(
-  const ArrowSchema& schema, const std::vector<int64_t>& dictionary_ids) {
+ArrowIpcFieldTree::ArrowIpcFieldTree(const ArrowSchema& schema,
+                                     std::span<const int64_t> dictionary_ids) {
   idx_t next_dictionary = 0;
   roots.push_back(DConstants::INVALID_INDEX);
   roots[0] = Add(schema, dictionary_ids, next_dictionary);
@@ -664,7 +664,7 @@ idx_t ArrowIpcFieldTree::DictionaryTree(int64_t id) const {
 }
 
 idx_t ArrowIpcFieldTree::Add(const ArrowSchema& schema,
-                             const std::vector<int64_t>& dictionary_ids,
+                             std::span<const int64_t> dictionary_ids,
                              idx_t& next_dictionary) {
   const auto index = fields.size();
   fields.emplace_back();
@@ -1537,7 +1537,7 @@ void ArrowIpcDecoder::ValidateField(idx_t field_index, const ArrowArray& array,
 }
 
 void ArrowIpcDecoder::Validate(const ArrowArray& batch,
-                               const std::vector<idx_t>& columns) const {
+                               std::span<const idx_t> columns) const {
   const auto& root = tree.Root();
   for (idx_t i = 0; i < static_cast<idx_t>(batch.n_children); i++) {
     const auto column = columns.empty() ? i : columns[i];
@@ -1582,7 +1582,7 @@ void ArrowIpcDecoder::DecodeDictionary(const ArrowIpcMessage& message,
 
 void ArrowIpcDecoder::DecodeBatch(const ArrowIpcMessage& message,
                                   const ArrowIpcBody& body,
-                                  const std::vector<idx_t>& columns,
+                                  std::span<const idx_t> columns,
                                   ArrowArray& out) {
   if (message.type != ArrowIpcMessageType::RECORD_BATCH) {
     throw InternalException("DecodeBatch takes a record batch");
@@ -1723,7 +1723,7 @@ int64_t ArrowIpcDecoder::CountedLength(const ArrowIpcMessage& message,
 }
 
 void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage& message,
-                                   const std::vector<idx_t>& columns,
+                                   std::span<const idx_t> columns,
                                    std::vector<ColumnStart>& starts) const {
   const auto& root = tree.Root();
   const auto count = *absl::c_max_element(columns) + 1;
@@ -1741,7 +1741,7 @@ void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage& message,
 }
 
 void ArrowIpcDecoder::ColumnRanges(
-  const ArrowIpcMessage& message, const std::vector<idx_t>& columns,
+  const ArrowIpcMessage& message, std::span<const idx_t> columns,
   std::vector<std::pair<idx_t, idx_t>>& ranges) const {
   if (columns.empty()) {
     return;
@@ -2047,7 +2047,7 @@ std::string ArrowIpcEncoder::EncodeSchema(const ArrowSchema& schema,
 
 std::string ArrowIpcEncoder::EncodeBatch(
   const ArrowIpcCollectedBatch& batch,
-  const std::vector<ArrowIpcBufferSpan>& spans, ArrowIpcCodec codec,
+  std::span<const ArrowIpcBufferSpan> spans, ArrowIpcCodec codec,
   int64_t body_length) {
   D_ASSERT(spans.size() == batch.buffers.size());
   FlatBufferBuilder builder;
@@ -2075,7 +2075,7 @@ std::string ArrowIpcEncoder::EncodeBatch(
 }
 
 std::string ArrowIpcEncoder::EncodeFooter(
-  const ArrowSchema& schema, const std::vector<ArrowIpcBlock>& record_batches,
+  const ArrowSchema& schema, std::span<const ArrowIpcBlock> record_batches,
   bool compressed_body) {
   FlatBufferBuilder builder;
   const auto schema_table = EncodeSchemaTable(builder, schema, compressed_body);

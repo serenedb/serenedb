@@ -390,6 +390,13 @@ std::shared_ptr<const irs::SegmentView> AllDeleted(
     std::make_shared<const irs::DocumentMask>(std::move(all).Finish()));
 }
 
+std::shared_ptr<const irs::SegmentView> WithEmptyMask(
+  const irs::SegmentView& segment) {
+  return std::make_shared<const MaskedView>(
+    segment, std::make_shared<const irs::DocumentMask>(
+               irs::DocumentMaskBuilder{}.Finish()));
+}
+
 PlannedMerge PlanMerge(const tests::IndexDir& out,
                        const irs::SegmentWriterOptions& options) {
   PlannedMerge planned{.id = irs::NextSegmentId(out.SegmentIds()),

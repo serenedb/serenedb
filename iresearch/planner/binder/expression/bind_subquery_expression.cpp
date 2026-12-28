@@ -71,8 +71,7 @@ static void ExtractSubqueryChildren(
   // split. Row-valued <> is not element-wise under SQL three-valued logic: e.g.
   // (1, 2) <> (1, NULL) yields NULL, not FALSE.
   if (comparison_type != ExpressionType::COMPARE_EQUAL &&
-      comparison_type != ExpressionType::COMPARE_DISTINCT_FROM &&
-      comparison_type != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+      !ComparisonAcceptsNulls(comparison_type)) {
     // Keep the struct intact for row-valued comparisons with non-element-wise
     // semantics.
     return;

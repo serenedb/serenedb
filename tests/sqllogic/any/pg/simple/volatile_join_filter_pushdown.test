@@ -26,7 +26,7 @@ v
 
 
 query
-SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p JOIN (SELECT y FROM vjf_build WHERE 1000000 / y = 1000) AS b ON p.x = b.y;
 ----
 n
 1
@@ -40,7 +40,7 @@ calls
 
 
 query
-SELECT count(*) AS n FROM (SELECT x FROM vjf_probe WHERE nextval('vjf_s') > 0) AS p JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+SELECT count(*) AS n FROM (SELECT x FROM vjf_probe WHERE nextval('vjf_s') > 0) AS p JOIN (SELECT y FROM vjf_build WHERE 1000000 / y = 1000) AS b ON p.x = b.y;
 ----
 n
 1
@@ -54,7 +54,7 @@ calls
 
 
 query
-SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p WHERE p.x IN (SELECT y FROM vjf_build WHERE y % 1000 = 0);
+SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p WHERE p.x IN (SELECT y FROM vjf_build WHERE 1000000 / y = 1000);
 ----
 n
 1
@@ -68,7 +68,7 @@ calls
 
 
 query
-SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p RIGHT JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p RIGHT JOIN (SELECT y FROM vjf_build WHERE 1000000 / y = 1000) AS b ON p.x = b.y;
 ----
 n
 1
@@ -171,7 +171,7 @@ SET profiling_renderer_settings = {'deterministic': true};
 
 skipif postgres
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p JOIN (SELECT y FROM vjf_build WHERE 1000000 / y = 1000) AS b ON p.x = b.y;
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
@@ -185,12 +185,12 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         TABLE_SCAN (est=1, rows=1, time=0.000000s) Table: vjf_build; Projections: y
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Column Filter:
-            Column {Field: y; Check: (y % 1000) = 0}
+            Column {Field: y; Check: (1000000 // y) = 1000}
 
 
 skipif postgres
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) AS n FROM (SELECT x, x + 1 AS s FROM vjf_probe) AS p JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) AS n FROM (SELECT x, x + 1 AS s FROM vjf_probe) AS p JOIN (SELECT y FROM vjf_build WHERE 1000000 / y = 1000) AS b ON p.x = b.y;
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
@@ -205,4 +205,4 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         TABLE_SCAN (est=1, rows=1, time=0.000000s) Table: vjf_build; Projections: y
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Column Filter:
-            Column {Field: y; Check: (y % 1000) = 0}
+            Column {Field: y; Check: (1000000 // y) = 1000}

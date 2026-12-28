@@ -23,13 +23,14 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   FILTER (est=1) Expression: (CAST(y AS BIGINT) < (nextval('vjo_s') + 100))
-    HASH_JOIN (est=2) Join Type: INNER; Conditions: x IS NOT DISTINCT FROM x
-      COLUMN_DATA_SCAN (est=3)
-      PROJECTION (est=2) Projections: y, x
-        CROSS_PRODUCT
-          GENERATE_SERIES (est=2) Function: GENERATE_SERIES
-          HASH_GROUP_BY (est=1) Groups: #0
-            COLUMN_DATA_SCAN (est=3)
+    PROJECTION (est=2) Projections: #1
+      HASH_JOIN (est=2) Join Type: INNER; Conditions: x IS NOT DISTINCT FROM x
+        COLUMN_DATA_SCAN (est=3)
+        PROJECTION (est=2) Projections: y, x
+          CROSS_PRODUCT
+            GENERATE_SERIES (est=2) Function: GENERATE_SERIES
+            HASH_GROUP_BY (est=1) Groups: #0
+              COLUMN_DATA_SCAN (est=3)
 
 
 query

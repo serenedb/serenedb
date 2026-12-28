@@ -18,6 +18,7 @@
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/ordering/text_words.hpp"
 
 namespace duckdb {
 namespace {
@@ -37,42 +38,19 @@ inline void TemplatedReverseMemCpy(const data_ptr_t& __restrict dest,
   }
 }
 
-inline void ReverseMemCpy(const data_ptr_t& __restrict dest,
-                          const const_data_ptr_t& __restrict src,
-                          const idx_t& length) {
-  for (idx_t i = 0; i < length; i++) {
-    dest[i] = src[length - 1 - i];
-  }
-}
-
-template<typename RESULT_TYPE>
-inline RESULT_TYPE StringCompressInternal(const string_t& input) {
-  RESULT_TYPE result;
-  const auto result_ptr = data_ptr_cast(&result);
-  if (sizeof(RESULT_TYPE) <= string_t::INLINE_LENGTH) {
-    TemplatedReverseMemCpy<sizeof(RESULT_TYPE)>(
-      result_ptr, const_data_ptr_cast(input.GetPrefix()));
-  } else if (input.IsInlined()) {
-    static constexpr auto REMAINDER =
-      sizeof(RESULT_TYPE) - string_t::INLINE_LENGTH;
-    TemplatedReverseMemCpy<string_t::INLINE_LENGTH>(
-      result_ptr + REMAINDER, const_data_ptr_cast(input.GetPrefix()));
-    memset(result_ptr, '\0', REMAINDER);
-  } else {
-    const auto size = std::min<idx_t>(sizeof(RESULT_TYPE), input.GetSize());
-    const auto remainder = sizeof(RESULT_TYPE) - size;
-    ReverseMemCpy(result_ptr + remainder, data_ptr_cast(input.GetPointer()),
-                  size);
-    memset(result_ptr, '\0', remainder);
-  }
-  result_ptr[0] = UnsafeNumericCast<data_t>(input.GetSize());
-  return absl::little_endian::ToHost(result);
-}
-
 template<typename RESULT_TYPE>
 inline RESULT_TYPE StringCompress(const string_t& input) {
   D_ASSERT(input.GetSize() < sizeof(RESULT_TYPE));
-  return StringCompressInternal<RESULT_TYPE>(input);
+  if constexpr (sizeof(RESULT_TYPE) > sizeof(uint64_t)) {
+    const auto words = irs::ordering::PackText<2>(input);
+    return RESULT_TYPE(words[0], words[1]);
+  } else {
+    static constexpr auto UNUSED_BITS =
+      8 * (sizeof(uint64_t) - sizeof(RESULT_TYPE));
+    return RESULT_TYPE(absl::big_endian::Load64(input.GetPrefix()) >>
+                         UNUSED_BITS |
+                       input.GetSize());
+  }
 }
 
 template<typename RESULT_TYPE>

@@ -76,7 +76,7 @@ static void ThrowJSONCopyTypeException(const JSONCopyToFormat format,
 
 static const Value& GetSingleJSONCopyValue(const JSONCopyToFormat format,
                                            const Identifier& option_name,
-                                           const std::vector<Value>& values) {
+                                           std::span<const Value> values) {
   if (values.size() != 1) {
     ThrowJSONCopyParameterException(format, option_name);
   }
@@ -88,7 +88,7 @@ static const Value& GetSingleJSONCopyValue(const JSONCopyToFormat format,
 
 static std::string GetSingleJSONCopyString(const JSONCopyToFormat format,
                                            const Identifier& option_name,
-                                           const std::vector<Value>& values) {
+                                           std::span<const Value> values) {
   auto& value = GetSingleJSONCopyValue(format, option_name, values);
   if (value.type().id() != LogicalTypeId::VARCHAR) {
     ThrowJSONCopyTypeException(format, option_name, value, "VARCHAR");
@@ -165,9 +165,8 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
   identifier_map_t<std::vector<Value>> csv_copy_options{
     {"file_extension",
      {is_geojsonl ? "geojsonl" : (is_geojson ? "geojson" : "json")}}};
-  for (const auto& kv : copy_info.options) {
-    auto& option_name = kv.first;
-    auto& option_values = kv.second;
+  for (const auto* option : CopyOptionsByName(copy_info.options)) {
+    auto& [option_name, option_values] = *option;
     if (option_name == "dateformat" || option_name == "date_format") {
       date_format = ParseDateFormatOption(
         LogicalTypeId::DATE,
@@ -237,7 +236,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
         ThrowJSONCopyNullException(format, option_name);
       }
       // We support these base options
-      csv_copy_options.insert(kv);
+      csv_copy_options.insert(*option);
     } else {
       throw BinderException(
         "Unknown option for COPY ... TO ... (FORMAT %s): %s.",
@@ -445,7 +444,7 @@ struct JSONCopyBindData final : public CopyRowsBindData {
 
 std::unique_ptr<FunctionData> JSONCopyBindInternal(
   ClientContext& context, CopyFunctionBindInput& input,
-  const std::vector<LogicalType>& sql_types, bool geojson) {
+  std::span<const LogicalType> sql_types, bool geojson) {
   if (sql_types.size() != 1 || sql_types[0].id() != LogicalTypeId::STRUCT) {
     throw InternalException(
       "COPY (FORMAT %s) expects one STRUCT payload column",

@@ -56,7 +56,7 @@ enum class MergeEnd : uint8_t {
 
 struct MergeInfo {
   uint64_t merge_id = 0;
-  duckdb::idx_t relation = 0;
+  uint64_t store = 0;
   MergeOrigin origin = MergeOrigin::Background;
   uint32_t threads = 0;
   duckdb::timestamp_tz_t started{0};
@@ -67,12 +67,11 @@ struct MergeInfo {
   uint64_t estimated_bytes = 0;
 };
 
-MergeInfo DescribeMerge(uint64_t merge_id, duckdb::idx_t relation,
-                        MergeOrigin origin,
+MergeInfo DescribeMerge(uint64_t merge_id, uint64_t store, MergeOrigin origin,
                         std::span<const irs::SegmentView> inputs);
 
 struct WaitingMerge {
-  duckdb::idx_t relation = 0;
+  uint64_t store = 0;
   duckdb::timestamp_tz_t since{0};
 };
 

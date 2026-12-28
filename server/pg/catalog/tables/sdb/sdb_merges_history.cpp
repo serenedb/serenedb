@@ -33,6 +33,7 @@
 #include "pg/catalog/tables/tables.hpp"
 #include "search/engine.hpp"
 #include "search/merge_registry.hpp"
+#include "search/store.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -79,8 +80,8 @@ constexpr SystemIndex kStoreIndexes[] = {
 using search::FinishedMerge;
 
 template<irs::MergeStep Step>
-constexpr auto StepMs(const FinishedMerge& row) {
-  return row.step_ms[static_cast<size_t>(Step)];
+constexpr auto StepMs(const RelationRow<FinishedMerge>& r) {
+  return r.row.step_ms[static_cast<size_t>(Step)];
 }
 
 class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
@@ -93,28 +94,28 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
     .indexes = kStoreIndexes,
   }};
 
-  static constexpr auto kFinished = Shape<kSql, const FinishedMerge>(
-    Col<"merge_id">([](const auto& row) { return row.info.merge_id; }),
-    Col<"relation_id">([](const auto& row) { return row.info.relation; }),
+  static constexpr auto kFinished = Shape<kSql,
+                                          const RelationRow<FinishedMerge>>(
+    Col<"merge_id">([](const auto& r) { return r.row.info.merge_id; }),
+    Col<"relation_id">([](const auto& r) { return r.relation; }),
     Col<"origin">(
-      [](const auto& row) { return magic_enum::enum_name(row.info.origin); }),
-    Col<"outcome">(
-      [](const auto& row) { return magic_enum::enum_name(row.end); }),
-    Col<"started">([](const auto& row) { return row.info.started; }),
-    Col<"finished">(&FinishedMerge::finished),
-    Col<"total_ms">(&FinishedMerge::total_ms),
-    Col<"threads">([](const auto& row) { return row.info.threads; }),
-    Col<"inputs">([](const auto& row) -> const std::vector<uint64_t>& {
-      return row.info.inputs;
+      [](const auto& r) { return magic_enum::enum_name(r.row.info.origin); }),
+    Col<"outcome">([](const auto& r) { return magic_enum::enum_name(r.row.end); }),
+    Col<"started">([](const auto& r) { return r.row.info.started; }),
+    Col<"finished">([](const auto& r) { return r.row.finished; }),
+    Col<"total_ms">([](const auto& r) { return r.row.total_ms; }),
+    Col<"threads">([](const auto& r) { return r.row.info.threads; }),
+    Col<"inputs">([](const auto& r) -> const std::vector<uint64_t>& {
+      return r.row.info.inputs;
     }),
-    Col<"input_docs">([](const auto& row) { return row.info.input_docs; }),
+    Col<"input_docs">([](const auto& r) { return r.row.info.input_docs; }),
     Col<"input_live_docs">(
-      [](const auto& row) { return row.info.input_live_docs; }),
-    Col<"input_bytes">([](const auto& row) { return row.info.input_bytes; }),
+      [](const auto& r) { return r.row.info.input_live_docs; }),
+    Col<"input_bytes">([](const auto& r) { return r.row.info.input_bytes; }),
     Col<"estimated_bytes">(
-      [](const auto& row) { return row.info.estimated_bytes; }),
-    Col<"output_docs">(&FinishedMerge::output_docs),
-    Col<"output_bytes">(&FinishedMerge::output_bytes),
+      [](const auto& r) { return r.row.info.estimated_bytes; }),
+    Col<"output_docs">([](const auto& r) { return r.row.output_docs; }),
+    Col<"output_bytes">([](const auto& r) { return r.row.output_bytes; }),
     Col<"prepare_ms">(&StepMs<irs::MergeStep::Prepare>),
     Col<"norms_ms">(&StepMs<irs::MergeStep::Norms>),
     Col<"columns_ms">(&StepMs<irs::MergeStep::Columns>),
@@ -122,23 +123,23 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
     Col<"ann_ms">(&StepMs<irs::MergeStep::Ann>),
     Col<"postings_ms">(&StepMs<irs::MergeStep::Postings>),
     Col<"commit_ms">(&StepMs<irs::MergeStep::Commit>),
-    Col<"peak_memory_bytes">(&FinishedMerge::peak_memory),
+    Col<"peak_memory_bytes">([](const auto& r) { return r.row.peak_memory; }),
     Col<"error">(
-      [](const auto& row) { return NonEmpty(std::string_view{row.error}); }));
+      [](const auto& r) { return NonEmpty(std::string_view{r.row.error}); }));
 
   template<typename D>
   void Row(const catalog::Object& object, const D&) {
     const auto relation = object.header.oid;
-    if (!Allows<"relation_id">(relation)) {
+    if (!object.running || !Allows<"relation_id">(relation)) {
       return;
     }
+    const auto store = object.RunningAs<search::Store>().Serial();
     if (!_history) {
-      _history =
-        SortedByRelation(search::GetSearchEngine().Registry().History());
+      _history = SortedByStore(search::GetSearchEngine().Registry().History());
     }
     for (const auto& row :
-         MergesOf(std::span<const FinishedMerge>{*_history}, relation)) {
-      Emit<kFinished>(row);
+         MergesOf(std::span<const FinishedMerge>{*_history}, store)) {
+      Emit<kFinished>({row, relation});
     }
   }
 

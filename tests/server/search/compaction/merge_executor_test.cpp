@@ -545,16 +545,16 @@ TEST_F(EngineMergeExecutorTest,
   search::MergeRegistry registry;
   std::optional<search::MergeRegistry::Entry> first;
   std::optional<search::MergeRegistry::Entry> second;
-  first.emplace(registry, search::MergeInfo{.merge_id = 1, .relation = 10},
+  first.emplace(registry, search::MergeInfo{.merge_id = 1, .store = 10},
                 *merge);
-  second.emplace(registry, search::MergeInfo{.merge_id = 2, .relation = 20},
+  second.emplace(registry, search::MergeInfo{.merge_id = 2, .store = 20},
                  *merge);
   ASSERT_EQ(size_t{2}, registry.Running().size());
   first.reset();
   const auto rows = registry.Running();
   ASSERT_EQ(size_t{1}, rows.size());
   EXPECT_EQ(uint64_t{2}, rows[0].info.merge_id);
-  EXPECT_EQ(duckdb::idx_t{20}, rows[0].info.relation);
+  EXPECT_EQ(uint64_t{20}, rows[0].info.store);
   second.reset();
   EXPECT_TRUE(registry.Running().empty());
   ASSERT_TRUE(finished.Await());

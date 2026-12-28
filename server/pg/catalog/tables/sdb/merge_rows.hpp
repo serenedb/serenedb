@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "catalog/kind.hpp"
+#include "catalog/oid.hpp"
 #include "search/merge_registry.hpp"
 
 namespace sdb::pg {
@@ -33,31 +34,34 @@ namespace sdb::pg {
 inline constexpr catalog::Kind kMergeStoreKinds[] = {catalog::Kind::Table,
                                                      catalog::Kind::Index};
 
-inline duckdb::idx_t RelationOf(duckdb::idx_t relation) { return relation; }
-inline duckdb::idx_t RelationOf(const search::RunningMergeRow& row) {
-  return row.info.relation;
-}
-inline duckdb::idx_t RelationOf(const search::FinishedMerge& row) {
-  return row.info.relation;
-}
-inline duckdb::idx_t RelationOf(const search::WaitingMerge& row) {
-  return row.relation;
-}
+template<typename Row>
+struct RelationRow {
+  const Row& row;
+  catalog::Oid relation = 0;
+};
 
-inline constexpr auto kByRelation = [](const auto& lhs, const auto& rhs) {
-  return RelationOf(lhs) < RelationOf(rhs);
+inline uint64_t StoreOf(uint64_t store) { return store; }
+inline uint64_t StoreOf(const search::RunningMergeRow& row) {
+  return row.info.store;
+}
+inline uint64_t StoreOf(const search::FinishedMerge& row) {
+  return row.info.store;
+}
+inline uint64_t StoreOf(const search::WaitingMerge& row) { return row.store; }
+
+inline constexpr auto kByStore = [](const auto& lhs, const auto& rhs) {
+  return StoreOf(lhs) < StoreOf(rhs);
 };
 
 template<typename Row>
-std::vector<Row> SortedByRelation(std::vector<Row> rows) {
-  absl::c_stable_sort(rows, kByRelation);
+std::vector<Row> SortedByStore(std::vector<Row> rows) {
+  absl::c_stable_sort(rows, kByStore);
   return rows;
 }
 
 template<typename Row>
-std::span<const Row> MergesOf(std::span<const Row> rows,
-                              duckdb::idx_t relation) {
-  const auto [first, last] = absl::c_equal_range(rows, relation, kByRelation);
+std::span<const Row> MergesOf(std::span<const Row> rows, uint64_t store) {
+  const auto [first, last] = absl::c_equal_range(rows, store, kByStore);
   return {first, last};
 }
 

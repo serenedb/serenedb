@@ -67,10 +67,9 @@
 namespace sdb::search {
 namespace {
 
-std::string NextMemoryRoot() {
+uint64_t NextStoreSerial() {
   static constinit std::atomic<uint64_t> gStores{0};
-  return absl::StrCat(duckdb::MemoryFileSystem::PREFIX,
-                      gStores.fetch_add(1, std::memory_order_relaxed));
+  return gStores.fetch_add(1, std::memory_order_relaxed);
 }
 
 std::shared_ptr<const StoreVersion> EmptyVersion(LayoutPtr layout) {
@@ -279,7 +278,8 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
     _on_disk{!path.empty()},
     _read_only{read_only},
     _remote{duckdb::RuntimeFileSystem::IsRemote(path)},
-    _memory{NextMemoryRoot()},
+    _serial{NextStoreSerial()},
+    _memory{absl::StrCat(duckdb::MemoryFileSystem::PREFIX, _serial)},
     _root{_on_disk ? std::move(path)
                    : duckdb::FileSystem::JoinPath(_memory, "segments")},
     _location{std::move(location)},
@@ -720,7 +720,7 @@ void Store::MergePiecesLocked(
     written = merger.FlushPiece(id);
   } else {
     written = RunMerge(
-      merger, DescribeMerge(id, _id, MergeOrigin::Pieces, views), nullptr);
+      merger, DescribeMerge(id, _serial, MergeOrigin::Pieces, views), nullptr);
     irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                           irs::SegmentFileNames(written.segment->Files()));
   }
@@ -805,7 +805,7 @@ bool Store::WriteOutLocked(const MergeContexts::Lease* lease) {
   irs::MergeWriter merger{_writes, MergeOptions(*layout, /*to_disk=*/true)};
   merger.Reset(views);
   auto written = RunMerge(
-    merger, DescribeMerge(id, _id, MergeOrigin::WriteOut, views), lease,
+    merger, DescribeMerge(id, _serial, MergeOrigin::WriteOut, views), lease,
     /*presorted=*/false);
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
     RemoveUnpinned(_root, *_released);
@@ -1023,7 +1023,8 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
       &self._workers);
     self._entry.emplace(
       GetSearchEngine().Registry(),
-      DescribeMerge(self._id, self._store->_id, self._origin, self._views),
+      DescribeMerge(self._id, self._store->_serial, self._origin,
+                    self._views),
       *running);
     self._running = std::move(running);
   } catch (const std::exception& e) {

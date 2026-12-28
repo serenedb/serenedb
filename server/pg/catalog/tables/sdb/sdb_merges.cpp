@@ -32,6 +32,7 @@
 #include "pg/catalog/tables/tables.hpp"
 #include "search/engine.hpp"
 #include "search/merge_registry.hpp"
+#include "search/store.hpp"
 #include "search/task.hpp"
 
 namespace sdb::pg {
@@ -83,56 +84,60 @@ class SdbMerges final : public SystemTableScan<kSdbMergesSql> {
     .indexes = kStoreIndexes,
   }};
 
-  static constexpr auto kRunning = Shape<kSql, const RunningMergeRow>(
-    Col<"merge_id">([](const auto& row) { return row.info.merge_id; }),
-    Col<"relation_id">([](const auto& row) { return row.info.relation; }),
-    Col<"origin">(
-      [](const auto& row) { return magic_enum::enum_name(row.info.origin); }),
-    Col<"state">([](const auto&) { return std::string_view{"running"}; }),
-    Col<"started">([](const auto& row) { return row.info.started; }),
-    Col<"elapsed_ms">(&RunningMergeRow::elapsed_ms),
-    Col<"threads">([](const auto& row) { return row.info.threads; }),
-    Col<"inputs">([](const auto& row) -> const std::vector<uint64_t>& {
-      return row.info.inputs;
-    }),
-    Col<"input_docs">([](const auto& row) { return row.info.input_docs; }),
-    Col<"input_live_docs">(
-      [](const auto& row) { return row.info.input_live_docs; }),
-    Col<"input_bytes">([](const auto& row) { return row.info.input_bytes; }),
-    Col<"estimated_bytes">(
-      [](const auto& row) { return row.info.estimated_bytes; }),
-    Col<"parts_done">([](const auto& row) { return row.status.parts_done; }),
-    Col<"parts_planned">(
-      [](const auto& row) { return row.status.parts_planned; }),
-    Col<"memory_bytes">([](const auto& row) { return row.status.memory; }),
-    Col<"peak_memory_bytes">(
-      [](const auto& row) { return row.status.peak_memory; }));
+  static constexpr auto kRunning =
+    Shape<kSql, const RelationRow<RunningMergeRow>>(
+      Col<"merge_id">([](const auto& r) { return r.row.info.merge_id; }),
+      Col<"relation_id">([](const auto& r) { return r.relation; }),
+      Col<"origin">([](const auto& r) {
+        return magic_enum::enum_name(r.row.info.origin);
+      }),
+      Col<"state">([](const auto&) { return std::string_view{"running"}; }),
+      Col<"started">([](const auto& r) { return r.row.info.started; }),
+      Col<"elapsed_ms">([](const auto& r) { return r.row.elapsed_ms; }),
+      Col<"threads">([](const auto& r) { return r.row.info.threads; }),
+      Col<"inputs">([](const auto& r) -> const std::vector<uint64_t>& {
+        return r.row.info.inputs;
+      }),
+      Col<"input_docs">([](const auto& r) { return r.row.info.input_docs; }),
+      Col<"input_live_docs">(
+        [](const auto& r) { return r.row.info.input_live_docs; }),
+      Col<"input_bytes">([](const auto& r) { return r.row.info.input_bytes; }),
+      Col<"estimated_bytes">(
+        [](const auto& r) { return r.row.info.estimated_bytes; }),
+      Col<"parts_done">([](const auto& r) { return r.row.status.parts_done; }),
+      Col<"parts_planned">(
+        [](const auto& r) { return r.row.status.parts_planned; }),
+      Col<"memory_bytes">([](const auto& r) { return r.row.status.memory; }),
+      Col<"peak_memory_bytes">(
+        [](const auto& r) { return r.row.status.peak_memory; }));
 
-  static constexpr auto kWaiting = Shape<kSql, const WaitingMerge>(
-    Col<"relation_id">(&WaitingMerge::relation), Col<"origin">([](const auto&) {
+  static constexpr auto kWaiting = Shape<kSql, const RelationRow<WaitingMerge>>(
+    Col<"relation_id">([](const auto& r) { return r.relation; }),
+    Col<"origin">([](const auto&) {
       return magic_enum::enum_name(search::MergeOrigin::Background);
     }),
     Col<"state">([](const auto&) { return std::string_view{"waiting"}; }),
-    Col<"waiting_since">(&WaitingMerge::since));
+    Col<"waiting_since">([](const auto& r) { return r.row.since; }));
 
   template<typename D>
   void Row(const catalog::Object& object, const D&) {
     const auto relation = object.header.oid;
-    if (!Allows<"relation_id">(relation)) {
+    if (!object.running || !Allows<"relation_id">(relation)) {
       return;
     }
+    const auto store = object.RunningAs<search::Store>().Serial();
     if (!_merges) {
       _merges.emplace(
-        SortedByRelation(search::GetSearchEngine().Registry().Running()),
-        SortedByRelation(search::WaitingMerges()));
+        SortedByStore(search::GetSearchEngine().Registry().Running()),
+        SortedByStore(search::WaitingMerges()));
     }
     for (const auto& row : MergesOf(
-           std::span<const RunningMergeRow>{_merges->running}, relation)) {
-      Emit<kRunning>(row);
+           std::span<const RunningMergeRow>{_merges->running}, store)) {
+      Emit<kRunning>({row, relation});
     }
     for (const auto& row :
-         MergesOf(std::span<const WaitingMerge>{_merges->waiting}, relation)) {
-      Emit<kWaiting>(row);
+         MergesOf(std::span<const WaitingMerge>{_merges->waiting}, store)) {
+      Emit<kWaiting>({row, relation});
     }
   }
 

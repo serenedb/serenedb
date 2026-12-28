@@ -39,12 +39,11 @@ size_t HistorySize() {
 
 }  // namespace
 
-MergeInfo DescribeMerge(uint64_t merge_id, duckdb::idx_t relation,
-                        MergeOrigin origin,
+MergeInfo DescribeMerge(uint64_t merge_id, uint64_t store, MergeOrigin origin,
                         std::span<const irs::SegmentView> inputs) {
   MergeInfo info{
     .merge_id = merge_id,
-    .relation = relation,
+    .store = store,
     .origin = origin,
     .started = Now(),
   };

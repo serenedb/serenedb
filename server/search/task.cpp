@@ -123,7 +123,7 @@ enum class TargetState : uint8_t {
 
 struct Target {
   std::weak_ptr<Store> store;
-  duckdb::idx_t relation = 0;
+  uint64_t serial = 0;
   size_t compaction_interval = 0;
   Clock::time_point compaction_at;
   Clock::time_point held_since = Clock::time_point::max();
@@ -329,7 +329,7 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   const auto& settings = store->GetTasksSettings();
   const auto now = Clock::now();
   target->store = store;
-  target->relation = store->GetId();
+  target->serial = store->Serial();
   target->compaction_interval = settings.compaction_interval_msec;
   target->compaction_at = now + ToDuration(target->compaction_interval);
   target->generation = store->CompactionGeneration();
@@ -354,7 +354,7 @@ std::vector<WaitingMerge> WaitingMerges() {
     const auto waited = std::chrono::duration_cast<std::chrono::microseconds>(
       now - target->held_since);
     waiting.push_back({
-      .relation = target->relation,
+      .store = target->serial,
       .since = duckdb::timestamp_tz_t{wall.value - waited.count()},
     });
   }

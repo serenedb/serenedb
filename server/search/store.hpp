@@ -98,6 +98,7 @@ class Store final : public catalog::Running,
   Store& operator=(const Store&) = delete;
 
   catalog::Oid GetId() const noexcept { return _id; }
+  uint64_t Serial() const noexcept { return _serial; }
   void Renumber(absl::FunctionRef<catalog::Oid(catalog::Oid)> number);
   const std::string& Root() const noexcept { return _root; }
   bool Remote() const noexcept { return _remote; }
@@ -366,6 +367,7 @@ class Store final : public catalog::Running,
   bool _remote;
   std::atomic<bool> _dropped{false};
   std::atomic<uint32_t> _reindex_state{0};
+  uint64_t _serial;
   std::string _memory;
   std::string _root;
   std::shared_ptr<const catalog::LocationUse> _location;

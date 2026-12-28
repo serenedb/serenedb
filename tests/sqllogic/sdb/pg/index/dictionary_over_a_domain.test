@@ -82,7 +82,7 @@ ALTER DOMAIN doad_word ADD CONSTRAINT doad_short CHECK (length(VALUE) < 5) NOT V
 
 
 statement error
-INSERT INTO doad_t VALUES (4, 'willow');
+SELECT ts_lexize('doad_upper', 'willow');
 ----
 db error: ERROR: value for domain doad_word violates check constraint "doad_short"
 

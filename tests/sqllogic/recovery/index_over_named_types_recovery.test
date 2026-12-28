@@ -242,6 +242,11 @@ SELECT * FROM pg_backup_stop();
 
 connection after_second_replay
 statement ok
+USE iont_copy;
+
+
+connection after_second_replay
+statement ok
 DROP DATABASE iont_source;
 
 
@@ -307,6 +312,29 @@ SELECT id, n::iont_attached.public.positive + 1 AS stored FROM iont_attached.pub
 ----
 id	stored
 1	2
+
+
+connection after_third_replay
+query
+SELECT id FROM iont_attached.public.i WHERE w @@ 'elm';
+----
+id
+2
+
+
+connection after_third_replay
+query
+SELECT id FROM iont_attached.public.t WHERE w @@ 'oak';
+----
+id
+1
+
+
+connection after_third_replay
+statement error
+SELECT id FROM iont_attached.public.i WHERE w @@ 'bad';
+----
+db error: ERROR: value for domain word violates check constraint "word_check"
 
 
 connection after_third_replay

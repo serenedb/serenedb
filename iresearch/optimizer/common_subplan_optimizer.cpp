@@ -27,7 +27,8 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/list.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -463,7 +464,7 @@ class PlanSignatureTableIndexMap {
           D_ASSERT(chunk_column_ids.empty());
           chunk_column_ids = get.GetColumnIds();
 
-          irs::containers::NodeHashSet<column_t> selected_columns;
+          irs::containers::FlatHashSet<column_t> selected_columns;
           for (auto column_id : chunk_column_ids) {
             if (!selected_columns.insert(column_id).second) {
               return false;
@@ -835,7 +836,7 @@ struct SubplanInfo {
 };
 
 using subplan_map_t =
-  irs::containers::NodeHashMap<std::reference_wrapper<PlanSignature>,
+  irs::containers::FlatHashMap<std::reference_wrapper<PlanSignature>,
                                SubplanInfo, PlanSignatureHash,
                                PlanSignatureEquality>;
 
@@ -1510,7 +1511,7 @@ class CommonSubplanFinder {
   //! Mapping from subplan signature to subplan information
   subplan_map_t subplans;
   //! Mapping from original table index to canonical table index
-  irs::containers::NodeHashMap<TableIndex, TableIndex> to_canonical_table_index;
+  irs::containers::FlatHashMap<TableIndex, TableIndex> to_canonical_table_index;
   //! Mapping from generated CTE bindings to the original bindings they replaced
   column_binding_map_t<ColumnBinding> generated_binding_map;
   //! Minimum CTE index created by this optimizer

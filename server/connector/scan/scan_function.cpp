@@ -379,6 +379,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
       *input.sample_options, state->view.version->LiveDocs());
     state->sample_seed = input.sample_options->seed;
   }
+  state->row_limit = input.row_limit;
   if (ss.score.text && ss.relation.kind == ScanKind::Table &&
       !state->ClaimedWhere()) {
     THROW_SQL_ERROR(

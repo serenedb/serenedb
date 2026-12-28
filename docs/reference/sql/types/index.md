@@ -255,7 +255,13 @@ These sequences fail:
 | A zero byte, such as `\000` | `Null character not permitted in escape string literal` |
 | Bytes that aren't valid UTF-8, such as `\xff` | `Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch` |
 
-Strings in the form `U&'...'` are not supported. Use `\u` and `\U` in an `E'...'` string.
+#### Unicode escapes: U&'...' {#unicode-escape-string-literals}
+
+With `U&` or `u&` before the quotes, a backslash starts the code point of a Unicode character, in exactly four hexadecimal digits, or in exactly six after a plus sign. `UESCAPE` after the string chooses another escape character. A doubled escape character stands for itself, and all other sequences, such as `\n`, are errors:
+
+<SqlLogicTest id="reference/sql/types/index/unicode_escapes" />
+
+There can't be a space between `U`, `&` and the quote: `u & '1'` is the operator `&` on a column `u`. The escape character is a single one, and not a hexadecimal digit, a plus sign, a quote or white space. A name can be written [in the same way](../identifiers-and-keywords.md).
 
 #### Dollar-quoted strings {#dollar-quoted-string-literals}
 

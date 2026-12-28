@@ -28,7 +28,9 @@ namespace duckdb {
 struct NumericTryCastToBit {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    return heap.AddBlob(Bit::NumericToBit(input));
+    string_t result = heap.EmptyString(sizeof(SRC) + 1);
+    Bit::NumericToBit(input, result);
+    return result;
   }
 };
 

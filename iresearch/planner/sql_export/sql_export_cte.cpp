@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -63,14 +64,6 @@ LogicalPlanSQLExportResult LogicalMaterializedCTE::ToSQL(
   auto info = std::make_unique<CommonTableExpressionInfo>();
   for (idx_t i = 0; i < producer.GetValue().relation.fields.size(); i++) {
     info->aliases.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
-  if (producer.GetValue().relation.query->type ==
-      QueryNodeType::RECURSIVE_CTE_NODE) {
-    for (auto& key :
-         downCast<RecursiveCTENode>(*producer.GetValue().relation.query)
-           .key_targets) {
-      info->key_targets.push_back(key->Copy());
-    }
   }
   info->query_node = std::move(producer.GetValue().relation.query);
   info->materialized = CTEMaterialize::CTE_MATERIALIZE_ALWAYS;
@@ -188,7 +181,7 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(
   };
   auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(cte);
   idx_t expression_ordinal = 0;
-  irs::containers::NodeHashSet<ProjectionIndex> key_columns;
+  irs::containers::FlatHashSet<ProjectionIndex> key_columns;
   for (auto& key : cte.key_targets) {
     auto exported = export_context.ExportExpression(
       cte, expressions, expression_ordinal++, key_context, path);
@@ -294,10 +287,6 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ToSQL(
   auto info = std::make_unique<CommonTableExpressionInfo>();
   info->aliases =
     downCast<RecursiveCTENode>(*recursive.GetValue().query).aliases;
-  for (auto& key :
-       downCast<RecursiveCTENode>(*recursive.GetValue().query).key_targets) {
-    info->key_targets.push_back(key->Copy());
-  }
   info->query_node = std::move(recursive.GetValue().query);
   info->materialized = CTEMaterialize::CTE_MATERIALIZE_NEVER;
   auto select =

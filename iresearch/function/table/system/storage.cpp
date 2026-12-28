@@ -42,8 +42,8 @@ namespace {
 
 struct StorageBindData final : TableFunctionData {
   sdb::catalog::Oid oid = 0;
-  std::shared_ptr<const sdb::catalog::InstanceDirectory> directory;
   bool details = false;
+  std::shared_ptr<const sdb::catalog::InstanceDirectory> directory;
 };
 
 struct ListedSegment {

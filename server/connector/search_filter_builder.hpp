@@ -55,14 +55,16 @@ struct SearchColumnInfo {
   // acceptor shapes and declines IS NULL claims.
   bool nullable = false;
   irs::DictLayout layout = irs::DictLayout::String;
+  bool column_stored = false;
   irs::field_id text = irs::field_limits::invalid();
   irs::field_id key_field = irs::field_limits::invalid();
   duckdb::LogicalType logical_type;
   search::ColumnTokenizer tokenizer;
   std::optional<uint32_t> levenshtein_max_terms;
-  bool column_stored = false;
   const FieldSetGetter* index_fields = nullptr;
 };
+
+bool TermsAreValues(const SearchColumnInfo& info);
 
 // Resolves a DuckDB bound column reference (by table_index + column_index,
 // the same information the filter combiner will pass through) to a
@@ -156,9 +158,9 @@ inline void AddTerm(BoolTarget parent, irs::field_id field, irs::DictRef dict,
   parent.Add(irs::TermClause{
     .field = field,
     .dict = dict,
+    .boost = boost,
     .scorer = scorer,
     .term = irs::bstring{term},
-    .boost = boost,
   });
 }
 

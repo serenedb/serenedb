@@ -31,6 +31,7 @@
 
 #include "iresearch/types/civil_days.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 

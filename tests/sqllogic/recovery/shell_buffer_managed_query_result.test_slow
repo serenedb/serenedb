@@ -12,7 +12,7 @@ run_query() {
     "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail -c ".mode duckbox" -c ".maxrows 4" -c "
         SET threads = 2;
         SET preserve_insertion_order = $1;
-        SET memory_limit = '100MB';
+        SET GLOBAL memory_limit = '100MB';
         SET temp_directory = '$2';
         CREATE TABLE range AS FROM range_st(100_000_000);" -c ".print ready" -c "SELECT * FROM range;"
 }

@@ -41,11 +41,12 @@ class GeometryTree {
     uint32_t runs;
   };
 
-  void Read(const GeometryRow& row) {
+  template<typename Shape = GeometryRow>
+  void Read(const Shape& shape) {
     _nodes.clear();
     _open.clear();
     _runs.clear();
-    row.Read(*this);
+    shape.Read(*this);
   }
 
   void Begin(duckdb::GeometryShape shape, uint32_t parts) {
@@ -132,6 +133,20 @@ void GeometryTree::ForEachMember(const Node& node, OnMember&& on_member) const {
   }
 }
 
+template<typename OnMember>
+void ForEachLeaf(const GeometryTree& tree, const GeometryTree::Node& node,
+                 OnMember&& on_member) {
+  if (node.Type() == duckdb::GeometryType::GEOMETRYCOLLECTION) {
+    tree.ForEachChild(node, [&](const GeometryTree::Node& child) {
+      ForEachLeaf(tree, child, on_member);
+    });
+  } else {
+    tree.ForEachMember(node, on_member);
+  }
+}
+
 void Write(const GeometryTree& tree, const Member& member, ShapeWriter& writer);
+
+void WriteByType(const GeometryTree& tree, ShapeWriter& writer);
 
 }  // namespace irs::geo

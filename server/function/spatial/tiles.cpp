@@ -28,37 +28,33 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
-#include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/tile.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/string.hpp"
-#include "iresearch/vector/struct.hpp"
 #include "server/formats/protobuf.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/function/spatial/binding.hpp"
+#include "server/function/spatial/features.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/function/types/geometric.hpp"
-#include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
 namespace {
 
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
-using irs::geo::GeometryRows;
 using irs::geo::PartOrder;
 using irs::geo::PlaneResult;
 using irs::geo::ShapeWriter;
@@ -202,19 +198,10 @@ struct TileLayer {
   Dictionary more_keys;
 };
 
-enum class PropertyKind : uint8_t {
-  Geometry,
-  Id,
-  Boolean,
-  Int8,
-  Int16,
-  Int32,
-  Int64,
-  Float,
-  Double,
-  Text,
-  Json,
-};
+constexpr bool HasKey(PropertyKind kind) noexcept {
+  return kind != PropertyKind::Geometry && kind != PropertyKind::Id &&
+         kind != PropertyKind::Json;
+}
 
 struct TileData final : FunctionData {
   std::unique_ptr<FunctionData> Copy() const final {
@@ -224,100 +211,20 @@ struct TileData final : FunctionData {
   bool Equals(const FunctionData& other_data) const final {
     const auto& other = downCast<TileData>(other_data);
     return name == other.name && extent == other.extent &&
-           kinds == other.kinds && keys == other.keys;
+           columns == other.columns;
   }
 
   std::string name = "default";
   int32_t extent = kExtent;
-  std::vector<PropertyKind> kinds;
-  std::vector<std::string> keys;
+  FeatureColumns columns;
+  std::vector<uint32_t> keys;
+  uint32_t key_count = 0;
 };
 
-std::optional<PropertyKind> KindOf(const LogicalType& type) {
-  if (type.IsJSONType()) {
-    return PropertyKind::Json;
-  }
-  switch (type.id()) {
-    case LogicalTypeId::BOOLEAN:
-      return PropertyKind::Boolean;
-    case LogicalTypeId::TINYINT:
-      return PropertyKind::Int8;
-    case LogicalTypeId::SMALLINT:
-      return PropertyKind::Int16;
-    case LogicalTypeId::INTEGER:
-      return PropertyKind::Int32;
-    case LogicalTypeId::BIGINT:
-      return PropertyKind::Int64;
-    case LogicalTypeId::FLOAT:
-      return PropertyKind::Float;
-    case LogicalTypeId::DOUBLE:
-      return PropertyKind::Double;
-    case LogicalTypeId::VARCHAR:
-      return PropertyKind::Text;
-    default:
-      return std::nullopt;
-  }
-}
-
-bool IsInteger(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-      return true;
-    default:
-      return false;
-  }
-}
-
-idx_t FindGeometry(const child_list_t<LogicalType>& fields,
-                   const LogicalType& row, const Value& name) {
-  if (name.IsNull()) {
-    for (idx_t at = 0; at != fields.size(); ++at) {
-      if (fields[at].second.id() == LogicalTypeId::GEOMETRY) {
-        return at;
-      }
-    }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("the rows of ST_AsMVT have no geometry column"));
-  }
-  const auto& written = StringValue::Get(name);
-  const auto match = FindField(row, written);
-  if (!match || fields[match.position].second.id() != LogicalTypeId::GEOMETRY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("the rows of ST_AsMVT have no geometry column \"",
-                            written, "\""));
-  }
-  return match.position;
-}
-
-std::optional<idx_t> FindId(const child_list_t<LogicalType>& fields,
-                            const LogicalType& row, const Value& name) {
-  if (name.IsNull()) {
-    return std::nullopt;
-  }
-  const auto& written = StringValue::Get(name);
-  const auto match = FindField(row, written);
-  if (!match || !IsInteger(fields[match.position].second)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-      ERR_MSG("the rows of ST_AsMVT have no integer column \"", written, "\""));
-  }
-  return match.position;
-}
-
 std::unique_ptr<FunctionData> BindTile(BindAggregateFunctionInput& input) {
-  auto& arguments = input.GetArguments();
-  const auto row = arguments[0]->GetReturnType();
-  if (row.id() != LogicalTypeId::STRUCT) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                    ERR_MSG("ST_AsMVT takes whole rows, not ", row.ToString()),
-                    ERR_HINT("Write ST_AsMVT(q) FROM (SELECT ...) AS q."));
-  }
   auto data = std::make_unique<TileData>();
   const auto constant = [&](idx_t at) {
-    return at < arguments.size() ? input.GetConstant(at) : Value{};
+    return at < input.GetArguments().size() ? input.GetConstant(at) : Value{};
   };
   if (const auto name = constant(1); !name.IsNull()) {
     data->name = StringValue::Get(name);
@@ -325,38 +232,10 @@ std::unique_ptr<FunctionData> BindTile(BindAggregateFunctionInput& input) {
   if (const auto extent = constant(2); !extent.IsNull()) {
     data->extent = RequireExtent(IntegerValue::Get(extent));
   }
-  auto fields = StructType::GetChildTypes(row);
-  const auto geometry = FindGeometry(fields, row, constant(3));
-  const auto id = FindId(fields, row, constant(4));
-  bool casts = false;
-  for (idx_t at = 0; at != fields.size(); ++at) {
-    auto& [name, type] = fields[at];
-    if (at == geometry) {
-      data->kinds.push_back(PropertyKind::Geometry);
-      continue;
-    }
-    auto kind = KindOf(type);
-    if (!kind) {
-      casts = true;
-      type = LogicalType::VARCHAR;
-      kind = PropertyKind::Text;
-    }
-    if (at == id) {
-      data->kinds.push_back(PropertyKind::Id);
-      type = LogicalType::BIGINT;
-      casts = true;
-      continue;
-    }
-    data->kinds.push_back(*kind);
-    if (kind != PropertyKind::Json) {
-      data->keys.push_back(name.GetIdentifierName());
-    }
-  }
-  if (casts) {
-    const auto type = LogicalType::STRUCT(std::move(fields));
-    arguments[0] = BoundCastExpression::AddCastToType(
-      input.GetClientContext(), std::move(arguments[0]), type);
-    input.GetBoundFunction().GetArguments()[0] = type;
+  data->columns = BindFeatures(input, "ST_AsMVT", constant(3), constant(4));
+  for (const auto kind : data->columns.kinds) {
+    data->keys.push_back(data->key_count);
+    data->key_count += HasKey(kind);
   }
   return data;
 }
@@ -467,75 +346,20 @@ class PropertyWriter {
   JSONTreeParser _parser{JSON_TYPE_READ_FLAGS};
 };
 
-struct PropertyColumn {
-  PropertyColumn(const Vector& vector, PropertyKind kind, uint32_t key)
-    : kind{kind}, key{key} {
-    vector.ToUnifiedFormat(format);
-  }
-
-  template<typename T>
-  const T& Get(idx_t at) const {
-    return UnifiedVectorFormat::GetData<T>(format)[at];
-  }
-
-  uint32_t Add(PropertyWriter& writer, TileLayer& layer, idx_t at) const {
-    switch (kind) {
-      case PropertyKind::Boolean:
-        return writer.Add(layer, Get<bool>(at));
-      case PropertyKind::Int8:
-        return writer.Add(layer, int64_t{Get<int8_t>(at)});
-      case PropertyKind::Int16:
-        return writer.Add(layer, int64_t{Get<int16_t>(at)});
-      case PropertyKind::Int32:
-        return writer.Add(layer, int64_t{Get<int32_t>(at)});
-      case PropertyKind::Int64:
-        return writer.Add(layer, Get<int64_t>(at));
-      case PropertyKind::Float:
-        return writer.Add(layer, Get<float>(at));
-      case PropertyKind::Double:
-        return writer.Add(layer, Get<double>(at));
-      default:
-        return writer.Add(layer, Get<string_t>(at).AsView());
-    }
-  }
-
-  UnifiedVectorFormat format;
-  PropertyKind kind;
-  uint32_t key;
-};
-
 void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
                  Vector& states_vector, idx_t count) {
   const auto& data = downCast<TileData>(*input.bind_data);
-  UnifiedVectorFormat rows;
-  inputs[0].ToUnifiedFormat(rows);
-  const auto& fields = StructVector::GetEntries(inputs[0]);
-  std::optional<GeometryRows> geometries;
-  std::optional<PropertyColumn> ids;
-  std::vector<PropertyColumn> properties;
-  properties.reserve(fields.size());
-  uint32_t key = 0;
-  for (idx_t at = 0; at != fields.size(); ++at) {
-    const auto kind = data.kinds[at];
-    if (kind == PropertyKind::Geometry) {
-      geometries.emplace(fields[at]);
-    } else if (kind == PropertyKind::Id) {
-      ids.emplace(fields[at], PropertyKind::Int64, 0);
-    } else {
-      properties.emplace_back(fields[at], kind, key);
-      key += kind != PropertyKind::Json;
-    }
-  }
+  const FeatureRows rows{inputs[0], data.columns};
   const auto states = states_vector.Values<TileState*>();
   PropertyWriter writer;
   TileCommands shape;
   for (idx_t row = 0; row != count; ++row) {
-    const auto at = rows.sel->get_index(row);
-    if (!rows.validity.RowIsValid(at) || !geometries->IsValid(at)) {
+    const auto at = rows.Find(row);
+    if (!at) {
       continue;
     }
     shape.Clear();
-    GeometryRow{*geometries, at}.Read(shape);
+    rows.Geometry(*at).Read(shape);
     if (shape.commands.empty()) {
       continue;
     }
@@ -545,25 +369,28 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
     }
     auto& layer = *state.layer;
     const auto first_tag = layer.tags.size();
-    for (const auto& property : properties) {
-      const auto place = property.format.sel->get_index(at);
-      if (!property.format.validity.RowIsValid(place)) {
-        continue;
-      }
-      if (property.kind == PropertyKind::Json) {
-        writer.AddObject(layer, property.Get<string_t>(place).AsView());
-        continue;
-      }
-      layer.tags.push_back({property.key, property.Add(writer, layer, place)});
+    for (const auto& property : rows.Properties()) {
+      property.Visit(*at, [&](const auto& value) {
+        if constexpr (std::is_same_v<decltype(value),
+                                     const std::string_view&>) {
+          if (property.Kind() == PropertyKind::Json) {
+            writer.AddObject(layer, value);
+            return;
+          }
+        }
+        layer.tags.push_back(
+          {data.keys[property.Field()], writer.Add(layer, value)});
+      });
     }
     std::optional<uint64_t> id;
-    if (ids) {
-      const auto place = ids->format.sel->get_index(at);
-      if (ids->format.validity.RowIsValid(place)) {
-        if (const auto value = ids->Get<int64_t>(place); value >= 0) {
-          id = static_cast<uint64_t>(value);
+    if (rows.Id()) {
+      rows.Id()->Visit(*at, [&](const auto& value) {
+        if constexpr (std::is_same_v<decltype(value), const int64_t&>) {
+          if (value >= 0) {
+            id = static_cast<uint64_t>(value);
+          }
         }
-      }
+      });
     }
     layer.commands.insert(layer.commands.end(), shape.commands.begin(),
                           shape.commands.end());
@@ -602,7 +429,6 @@ void WriteLayer(const TileLayer& layer, const TileData& data, Bytes& bytes) {
   Message tile{bytes};
   Message out{tile, std::to_underlying(TileField::Layers)};
   out.AddString(std::to_underlying(LayerField::Name), data.name);
-  const auto keys = static_cast<uint32_t>(data.keys.size());
   auto tag = layer.tags.begin();
   auto command = layer.commands.begin();
   for (const auto& each : layer.features) {
@@ -615,7 +441,7 @@ void WriteLayer(const TileLayer& layer, const TileData& data, Bytes& bytes) {
       for (const auto end = tag + each.tags; tag != end; ++tag) {
         tags.AddElement(tag->key < TileLayer::kMoreKeys
                           ? tag->key
-                          : keys + (tag->key - TileLayer::kMoreKeys));
+                          : data.key_count + (tag->key - TileLayer::kMoreKeys));
         tags.AddElement(tag->value);
       }
     }
@@ -626,8 +452,11 @@ void WriteLayer(const TileLayer& layer, const TileData& data, Bytes& bytes) {
                             end);
     command = end;
   }
-  for (const auto& key : data.keys) {
-    out.AddString(std::to_underlying(LayerField::Keys), key);
+  for (size_t at = 0; at != data.columns.kinds.size(); ++at) {
+    if (HasKey(data.columns.kinds[at])) {
+      out.AddString(std::to_underlying(LayerField::Keys),
+                    data.columns.names[at]);
+    }
   }
   for (uint32_t at = 0; at != layer.more_keys.size(); ++at) {
     out.AddString(std::to_underlying(LayerField::Keys), layer.more_keys[at]);

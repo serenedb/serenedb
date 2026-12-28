@@ -2442,5 +2442,94 @@
     "example": "ST_CoverageClean(geom) OVER ()",
     "categories": ["geometry"],
     "type": "window_function"
+  },
+  {
+    "name": "st_transform",
+    "parameters": "geom,from_proj,to_srid",
+    "description": "Transforms the coordinates of a geometry into another coordinate system, given by its SRID or as a PROJ string. Heights stay as they are",
+    "example": "ST_Transform('SRID=4326;POINT(13.4 52.5)'::GEOMETRY, 3857)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_asgml",
+    "parameters": "version,geom,maxdecimaldigits,options,nprefix,id",
+    "description": "Writes a shape as GML 2 or, with version 3, as GML 3. The options are added up: 1 names the coordinate system with a URN, 2 leaves out srsDimension, 4 writes LineString instead of Curve, 16 writes y before x and 32 writes only the bounding box",
+    "example": "ST_AsGML(3, 'POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_askml",
+    "parameters": "geom,maxdecimaldigits,nprefix",
+    "description": "Writes a shape as KML, in longitudes and latitudes of WGS 84",
+    "example": "ST_AsKML('SRID=4326;POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_asx3d",
+    "parameters": "geom,maxdecimaldigits,options",
+    "description": "Writes a geometry as an X3D node. Option 1 writes y before x, option 2 writes geographic coordinates",
+    "example": "ST_AsX3D('LINESTRING Z (1 2 3, 4 5 6)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_asmarc21",
+    "parameters": "geom,format",
+    "description": "Writes the bounding box of a geometry, or of every member of a collection, as a MARC21/XML record",
+    "example": "ST_AsMARC21('SRID=4326;POINT(-4.504289 54.253312)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_geomfromgml",
+    "aliases": ["st_gmltosql"],
+    "parameters": "geomgml,srid",
+    "description": "Reads a geometry from GML 2 or GML 3",
+    "example": "ST_GeomFromGML('<gml:Point><gml:pos>1 2</gml:pos></gml:Point>')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_geomfromkml",
+    "parameters": "geomkml",
+    "description": "Reads a geometry from KML",
+    "example": "ST_GeomFromKML('<Point><coordinates>1,2</coordinates></Point>')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_geomfrommarc21",
+    "parameters": "marcxml",
+    "description": "Reads the coordinates of a MARC21/XML record as points and rectangles",
+    "example": "ST_GeomFromMARC21(ST_AsMARC21('SRID=4326;POINT(1 2)'::GEOMETRY))",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_astwkb",
+    "parameters": "geom,prec,prec_z,prec_m,with_sizes,with_boxes",
+    "description": "Writes a geometry, or a list of geometries with their ids, as TWKB, a compact binary format with rounded coordinates",
+    "example": "ST_AsTWKB('LINESTRING(1 1, 5 5)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_geomfromtwkb",
+    "parameters": "twkb",
+    "description": "Reads a geometry from TWKB",
+    "example": "ST_GeomFromTWKB('\\x02000202020808')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_asgeobuf",
+    "parameters": "row,geom_name",
+    "description": "Writes rows with a geometry as a Geobuf document",
+    "example": "ST_AsGeobuf(q, 'geom')",
+    "categories": ["geometry"],
+    "type": "aggregate_function_set"
   }
 ]

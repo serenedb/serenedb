@@ -33,10 +33,11 @@ void ThrowNotJson(double value) {
                   ERR_MSG("GeoJSON has no number for the coordinate ", value));
 }
 
-void AppendCrs(uint32_t srid, CrsName name, std::string& out) {
-  absl::StrAppend(
-    &out, R"("crs":{"type":"name","properties":{"name":")",
-    name == CrsName::Urn ? "urn:ogc:def:crs:EPSG::" : "EPSG:", srid, R"("}})");
+void AppendCrs(uint32_t srid, duckdb::CoordinateReferenceSystem::NameForm form,
+               std::string& out) {
+  absl::StrAppend(&out, R"("crs":{"type":"name","properties":{"name":")",
+                  duckdb::CoordinateReferenceSystem::NameOf(srid, form),
+                  R"("}})");
 }
 
 bool AppendBox(const GeometryRow& row, int decimals, std::string& out) {

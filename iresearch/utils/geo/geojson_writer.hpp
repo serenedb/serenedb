@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 
+#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/shape_text.hpp"
 
@@ -34,12 +35,8 @@ inline constexpr std::array<std::string_view, 8> kGeoJsonNames{
   "",           "Point",           "LineString",   "Polygon",
   "MultiPoint", "MultiLineString", "MultiPolygon", "GeometryCollection"};
 
-enum class CrsName : uint8_t {
-  Short,
-  Urn,
-};
-
-void AppendCrs(uint32_t srid, CrsName name, std::string& out);
+void AppendCrs(uint32_t srid, duckdb::CoordinateReferenceSystem::NameForm form,
+               std::string& out);
 bool AppendBox(const GeometryRow& row, int decimals, std::string& out);
 
 [[noreturn]] void ThrowNotJson(double value);

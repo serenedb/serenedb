@@ -95,9 +95,13 @@ target_sources(
         spatial/distances.cpp
         spatial/dumps.cpp
         spatial/editors.cpp
+        spatial/features.cpp
+        spatial/geobuf.cpp
         spatial/grids.cpp
         spatial/lines.cpp
         spatial/linework.cpp
+        spatial/markup_readers.cpp
+        spatial/markup_writers.cpp
         spatial/measures.cpp
         spatial/overlays.cpp
         spatial/reducers.cpp
@@ -109,7 +113,9 @@ target_sources(
         spatial/texts.cpp
         spatial/tiles.cpp
         spatial/trajectories.cpp
+        spatial/transforms.cpp
         spatial/triangles.cpp
+        spatial/twkb.cpp
         spatial/types.cpp
         spatial/validity.cpp
         spatial/wkb.cpp
@@ -140,6 +146,7 @@ target_sources(
         types/time_zone.cpp
         types/vector.cpp
         types/xml.cpp
+        types/xml_reader.cpp
 )
 
 sdb_unity_sources(

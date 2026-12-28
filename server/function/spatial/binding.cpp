@@ -115,15 +115,21 @@ std::unique_ptr<FunctionData> BindSrid(BindScalarFunctionInput& input) {
   return nullptr;
 }
 
-std::unique_ptr<FunctionData> BindSridOfInput(BindScalarFunctionInput& input) {
+std::unique_ptr<FunctionData> BindSridOfInput(
+  BindScalarFunctionInput& input,
+  absl::FunctionRef<std::optional<uint32_t>(std::string_view)> srid_of) {
   const auto value = ConstantArgument(input, 0);
   if (!value.IsNull()) {
-    if (const auto srid = irs::geo::SridOf(StringValue::Get(value))) {
+    if (const auto srid = srid_of(StringValue::Get(value))) {
       auto& function = input.GetBoundFunction();
       function.SetReturnType(WithSrid(function.GetReturnType(), *srid));
     }
   }
   return nullptr;
+}
+
+std::unique_ptr<FunctionData> BindSridOfInput(BindScalarFunctionInput& input) {
+  return BindSridOfInput(input, irs::geo::SridOf);
 }
 
 void RequireLonLat(const string_t& input) {

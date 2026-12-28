@@ -91,9 +91,11 @@ class GrowingText {
     MoveTo(duckdb::NumberText::WriteRounded(value, decimals, At()));
   }
 
+  void Clear() noexcept { _size = 0; }
+
   duckdb::string_t Finish(duckdb::StringHeap& heap) {
     const auto text = heap.AddBlob({_bytes.data(), _size});
-    _size = 0;
+    Clear();
     return text;
   }
 

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -75,6 +77,10 @@ std::optional<int32_t> ConstantInteger(BindScalarFunctionInput& input,
 LogicalType GeometryOfSrid(int32_t srid);
 
 std::unique_ptr<FunctionData> BindSrid(BindScalarFunctionInput& input);
+
+std::unique_ptr<FunctionData> BindSridOfInput(
+  BindScalarFunctionInput& input,
+  absl::FunctionRef<std::optional<uint32_t>(std::string_view)> srid_of);
 
 std::unique_ptr<FunctionData> BindSridOfInput(BindScalarFunctionInput& input);
 

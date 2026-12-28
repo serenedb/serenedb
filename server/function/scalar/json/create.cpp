@@ -755,7 +755,8 @@ static JSONTexts EncodeGeoJSON(JSONEncodeContext& ctx, const Vector& value_v,
   std::string members;
   if (const auto srid = GeoType::GetSrid(value_v.GetType());
       srid != 0 && srid != CoordinateReferenceSystem::kWgs84) {
-    irs::geo::AppendCrs(srid, irs::geo::CrsName::Short, members);
+    irs::geo::AppendCrs(srid, CoordinateReferenceSystem::NameForm::Short,
+                        members);
     members.push_back(',');
   }
   const irs::geo::GeometryRows rows{value_v};

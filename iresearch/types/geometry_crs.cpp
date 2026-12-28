@@ -16,6 +16,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 
 #include <array>
 #include <limits>
@@ -346,7 +348,8 @@ static std::string TryExtractIDFromWKTNode(const WKTKeyword& keyword) {
 
 uint32_t SridOf(std::string_view identifier) {
   constexpr uint32_t kNad83 = 4269;
-  if (absl::EqualsIgnoreCase(identifier, "OGC:CRS84")) {
+  if (absl::EqualsIgnoreCase(identifier, "OGC:CRS84") ||
+      absl::EqualsIgnoreCase(identifier, "CRS:84")) {
     return CoordinateReferenceSystem::kWgs84;
   }
   if (absl::EqualsIgnoreCase(identifier, "OGC:CRS83")) {
@@ -527,6 +530,42 @@ bool CoordinateReferenceSystem::IsProjected() const {
     default:
       return IsProjected(srid);
   }
+}
+
+CoordinateReferenceSystem::Reference CoordinateReferenceSystem::ParseReference(
+  std::string_view name) {
+  constexpr std::array<std::string_view, 4> kDefinitions = {
+    "urn:ogc:def:crs:", "urn:x-ogc:def:crs:", "http://www.opengis.net/def/crs/",
+    "https://www.opengis.net/def/crs/"};
+  name = absl::StripAsciiWhitespace(name);
+  if (absl::ConsumePrefix(&name, "http://www.opengis.net/gml/srs/epsg.xml#")) {
+    return {.srid = SridOf(name)};
+  }
+  for (const auto prefix : kDefinitions) {
+    if (!absl::ConsumePrefix(&name, prefix)) {
+      continue;
+    }
+    const std::vector<std::string_view> parts =
+      absl::StrSplit(name, absl::ByAnyChar(":/"));
+    if (parts.size() != 3) {
+      return {};
+    }
+    const auto srid = SridOf(absl::StrCat(parts[0], ":", parts[2]));
+    return {.srid = srid,
+            .north_first =
+              absl::EqualsIgnoreCase(parts[0], "EPSG") && !IsProjected(srid)};
+  }
+  return {.srid = SridOf(name)};
+}
+
+std::string CoordinateReferenceSystem::NameOf(uint32_t srid, NameForm form) {
+  constexpr uint32_t kGoogleMercator = 900913;
+  constexpr uint32_t kFirstOfEsri = 1 << 15;
+  const auto authority =
+    srid >= kFirstOfEsri && srid != kGoogleMercator ? "ESRI" : "EPSG";
+  return form == NameForm::Urn
+           ? absl::StrCat("urn:ogc:def:crs:", authority, "::", srid)
+           : absl::StrCat(authority, ":", srid);
 }
 
 bool CoordinateReferenceSystem::IsProjected(uint32_t srid) {
@@ -829,7 +868,7 @@ void CoordinateReferenceSystem::ParseDefinition(
     result.type = CoordinateReferenceSystemType::SRID;
     result.definition = definition;
   }
-  result.srid = SridOf(result.GetIdentifier());
+  result.srid = ParseReference(result.GetIdentifier()).srid;
 }
 
 void CoordinateReferenceSystem::Serialize(Serializer& serializer) const {

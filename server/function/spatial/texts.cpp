@@ -37,6 +37,7 @@
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
+#include "server/function/spatial/degrees.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/types.hpp"
 
@@ -270,18 +271,8 @@ class DegreesFormat {
   void Write(double degrees, char positive, char negative,
              std::string& out) const {
     const size_t levels = _units[2].width ? 3 : (_units[1].width ? 2 : 1);
-    const auto decimals = _units[levels - 1].decimals;
-    const auto scale = std::pow(10.0, decimals);
-    const std::array<double, 3> per_degree{1, 60, 3600};
-    auto rest = std::rint(std::abs(degrees) * per_degree[levels - 1] * scale);
-    std::array<double, 3> values{};
-    for (auto level = levels; level-- > 1;) {
-      const auto whole = level == levels - 1 ? 60 * scale : 60;
-      values[level] = std::fmod(rest, whole);
-      rest = std::floor(rest / whole);
-    }
-    values[0] = rest;
-    values[levels - 1] /= scale;
+    const auto values =
+      SplitDegrees(degrees, levels, _units[levels - 1].decimals);
     const bool minus = degrees < 0;
     for (size_t at = 0; at != _format.size();) {
       const auto symbol = _format[at];

@@ -22,11 +22,8 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_split.h>
-#include <absl/strings/strip.h>
 
 #include <algorithm>
-#include <vector>
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -43,10 +40,11 @@
 namespace duckdb {
 namespace {
 
-using irs::geo::CrsName;
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using enum GeometryType;
+
+using CrsForm = CoordinateReferenceSystem::NameForm;
 
 GeometryType TypeNamed(std::string_view name) noexcept {
   const auto& names = irs::geo::kGeoJsonNames;
@@ -110,15 +108,7 @@ std::optional<uint32_t> GeoJSONReader::SridOf(const JSONNode& value) {
   if (!name) {
     return std::nullopt;
   }
-  auto text = name->GetString();
-  if (!absl::ConsumePrefix(&text, "urn:ogc:def:crs:")) {
-    return CoordinateReferenceSystem{text}.GetSrid();
-  }
-  const std::vector<std::string_view> parts = absl::StrSplit(text, ':');
-  return parts.size() == 3
-           ? CoordinateReferenceSystem{absl::StrCat(parts[0], ":", parts[2])}
-               .GetSrid()
-           : 0;
+  return CoordinateReferenceSystem::ParseReference(name->GetString()).srid;
 }
 
 bool GeoJSONReader::Fail(std::string_view message) {
@@ -274,17 +264,17 @@ enum GeoJSONOption : int32_t {
   kWithCrsUnlessLonLat = 8,
 };
 
-std::optional<CrsName> CrsNameOf(int32_t options, uint32_t srid) noexcept {
+std::optional<CrsForm> CrsFormOf(int32_t options, uint32_t srid) noexcept {
   if (srid == 0) {
     return std::nullopt;
   }
   if ((options & kWithUrnCrs) != 0) {
-    return CrsName::Urn;
+    return CrsForm::Urn;
   }
   const bool lon_lat = srid == CoordinateReferenceSystem::kWgs84;
   return (options & kWithShortCrs) != 0 ||
              ((options & kWithCrsUnlessLonLat) != 0 && !lon_lat)
-           ? std::optional{CrsName::Short}
+           ? std::optional{CrsForm::Short}
            : std::nullopt;
 }
 
@@ -298,7 +288,7 @@ void AsGeoJSON(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& row, int32_t decimals, int32_t options) {
       decimals = std::max(decimals, 0);
       members.clear();
-      if (const auto name = CrsNameOf(options, srid)) {
+      if (const auto name = CrsFormOf(options, srid)) {
         irs::geo::AppendCrs(srid, *name, members);
         members.push_back(',');
       }

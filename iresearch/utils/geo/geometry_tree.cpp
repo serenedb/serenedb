@@ -20,6 +20,10 @@
 
 #include "iresearch/utils/geo/geometry_tree.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <array>
+
 namespace irs::geo {
 
 bool GeometryTree::IsEmpty(const Node& node) const noexcept {
@@ -57,6 +61,40 @@ void Write(const GeometryTree& tree, const Member& member,
   writer.Begin(member.shape, 1);
   writer.Part(member.vertices);
   writer.End();
+}
+
+void WriteByType(const GeometryTree& tree, ShapeWriter& writer) {
+  using enum duckdb::GeometryType;
+  const auto& root = tree.Root();
+  const auto axes = root.shape.vertex;
+  std::array<uint32_t, 4> counts{};
+  ForEachLeaf(tree, root, [&](const Member& member) {
+    ++counts[static_cast<size_t>(member.shape.type)];
+  });
+  const auto kinds = 4 - absl::c_count(counts, 0);
+  if (kinds == 0) {
+    writer.Empty(root.shape);
+    return;
+  }
+  if (kinds > 1) {
+    writer.Begin({GEOMETRYCOLLECTION, axes}, static_cast<uint32_t>(kinds));
+  }
+  for (const auto type : {POINT, LINESTRING, POLYGON}) {
+    const auto count = counts[static_cast<size_t>(type)];
+    if (count > 1) {
+      constexpr uint8_t kToMulti = 3;
+      const auto multi = static_cast<duckdb::GeometryType>(
+        static_cast<uint8_t>(type) + kToMulti);
+      writer.Begin({multi, axes}, count);
+    }
+    if (count != 0) {
+      ForEachLeaf(tree, root, [&](const Member& member) {
+        if (member.shape.type == type) {
+          Write(tree, member, writer);
+        }
+      });
+    }
+  }
 }
 
 }  // namespace irs::geo

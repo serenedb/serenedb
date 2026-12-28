@@ -113,6 +113,11 @@ class Argument<GeometryRow> {
 };
 
 template<typename T>
+T ValueOr(const Argument<T>& argument, duckdb::idx_t row, T otherwise) {
+  return argument.IsValid(row) ? argument[row] : otherwise;
+}
+
+template<typename T>
 class ResultColumn {
  public:
   explicit ResultColumn(duckdb::Vector& result)

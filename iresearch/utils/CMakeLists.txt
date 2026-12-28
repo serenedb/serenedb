@@ -229,6 +229,7 @@ target_sources(
         geo/polygon_hull.cpp
         geo/polygon_triangles.cpp
         geo/polygonizer.cpp
+        geo/projection.cpp
         geo/reach.cpp
         geo/relate.cpp
         geo/ring_clipper.cpp

@@ -44,15 +44,10 @@ using irs::geo::Columns;
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::GeometryTree;
-using irs::geo::Member;
 using irs::geo::Point;
 using irs::geo::ShapeWriter;
 using irs::geo::Vertices;
 using enum GeometryType;
-
-constexpr GeometryType MultiOf(GeometryType type) noexcept {
-  return static_cast<GeometryType>(static_cast<uint8_t>(type) + 3);
-}
 
 string_t WriteCentroid(const GeometryRow& row,
                        const std::optional<Point>& point, ShapeWriter& writer) {
@@ -89,54 +84,15 @@ void Normalize(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& row) { return normalizer.Normalize(row, writer); });
 }
 
-template<typename OnMember>
-void ForEachLeaf(const GeometryTree& tree, const GeometryTree::Node& node,
-                 OnMember&& on_member) {
-  if (node.Type() == GEOMETRYCOLLECTION) {
-    tree.ForEachChild(node, [&](const GeometryTree::Node& child) {
-      ForEachLeaf(tree, child, on_member);
-    });
-  } else {
-    tree.ForEachMember(node, on_member);
-  }
-}
-
 void Homogenize(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   GeometryTree tree;
-  Evaluate<string_t, GeometryRow>(
-    ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
-      tree.Read(row);
-      const auto& root = tree.Root();
-      const auto vertex = root.shape.vertex;
-      std::array<uint32_t, 4> counts{};
-      ForEachLeaf(tree, root, [&](const Member& member) {
-        ++counts[static_cast<size_t>(member.shape.type)];
-      });
-      const auto kinds = 4 - absl::c_count(counts, 0);
-      if (kinds == 0) {
-        writer.Empty(root.shape);
-        return writer.Finish();
-      }
-      if (kinds > 1) {
-        writer.Begin({GEOMETRYCOLLECTION, vertex},
-                     static_cast<uint32_t>(kinds));
-      }
-      for (const auto type : {POINT, LINESTRING, POLYGON}) {
-        const auto count = counts[static_cast<size_t>(type)];
-        if (count > 1) {
-          writer.Begin({MultiOf(type), vertex}, count);
-        }
-        if (count != 0) {
-          ForEachLeaf(tree, root, [&](const Member& member) {
-            if (member.shape.type == type) {
-              Write(tree, member, writer);
-            }
-          });
-        }
-      }
-      return writer.Finish();
-    });
+  Evaluate<string_t, GeometryRow>(ArgumentsOf(args), args.size(), result,
+                                  [&](const GeometryRow& row) {
+                                    tree.Read(row);
+                                    WriteByType(tree, writer);
+                                    return writer.Finish();
+                                  });
 }
 
 class BoundaryWriter {

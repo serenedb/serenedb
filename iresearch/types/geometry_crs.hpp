@@ -80,6 +80,20 @@ class CoordinateReferenceSystem {
     double inverse_flattening;
   };
 
+  struct Reference {
+    uint32_t srid = 0;
+    bool north_first = false;
+  };
+
+  static Reference ParseReference(std::string_view name);
+
+  enum class NameForm : uint8_t {
+    Short,
+    Urn,
+  };
+
+  static std::string NameOf(uint32_t srid, NameForm form);
+
   uint32_t GetSrid() const { return srid; }
   Ellipsoid GetEllipsoid() const;
   bool IsProjected() const;

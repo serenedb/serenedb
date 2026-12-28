@@ -28,7 +28,7 @@
 #include <memory>
 #include <vector>
 
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 

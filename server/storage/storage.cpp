@@ -19,28 +19,28 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "storage/storage.hpp"
+#include "server/storage/storage.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/flags/flag.h>
 
 #include <exception>
 #include <filesystem>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/utils/log.hpp>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.hpp"
-#include "catalog/start.hpp"
-#include "catalog/transactions.hpp"
-#include "network/pg/hba.hpp"
-#include "network/pg/ident_map.hpp"
-#include "server/utils/lifecycle.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/lifecycle.hpp"
+#include "server/catalog/start.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/network/auth/hba.hpp"
+#include "server/network/auth/ident_map.hpp"
+#include "server/storage/backup/pg_control.hpp"
 
 ABSL_FLAG(std::string, server_directory, "serenedb-data",
           "Path to the server directory. A positional argument, if given, "

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/directory.hpp"
+#include "server/catalog/directory.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -30,20 +30,6 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -51,10 +37,24 @@
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.hpp"
-#include "catalog/record.hpp"
-#include "catalog/transactions.hpp"
-#include "server/utils/lifecycle.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/lifecycle.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/storage/backup/pg_control.hpp"
 
 namespace sdb::catalog {
 namespace {

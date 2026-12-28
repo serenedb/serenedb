@@ -22,13 +22,13 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/runtime/async_runtime.hpp>
 #include <optional>
 #include <string>
 
-#include "catalog/directory.hpp"
-#include "search/engine.hpp"
-#include "server/utils/lockfile.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/lockfile.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/storage/engine.hpp"
 
 namespace sdb {
 

@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/builtin.hpp"
+#include "server/catalog/builtin.hpp"
 
 #include <absl/base/no_destructor.h>
 
-#include <iresearch/pg/catalog/oids.hpp>
 #include <span>
 #include <utility>
 
-#include "catalog/names.hpp"
-#include "catalog/role_option.hpp"
-#include "pg/catalog/oids.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/rights/role_option.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/catalog/types/oids.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -42,7 +42,7 @@ struct PredefinedRole {
   std::span<const duckdb::idx_t> member_of;
 };
 
-#include "pg/catalog/generated/predefined_roles.gen.inc"
+#include "server/catalog/system/generated/predefined_roles.gen.inc"
 
 constexpr Oid ScopeOf(NameSet set, Oid schema) noexcept {
   switch (set) {

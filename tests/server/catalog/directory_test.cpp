@@ -29,18 +29,18 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
-#include <store/simulated_object_store.hpp>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
-#include "backup/pg_control.hpp"
-#include "catalog/directory.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/storage/backup/pg_control.hpp"
+#include "tests/iresearch/io/files/simulated_object_store.hpp"
 
 namespace sdb::catalog {
 namespace {

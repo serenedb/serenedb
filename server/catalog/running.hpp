@@ -22,14 +22,14 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <string>
 
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/record.hpp"
-#include "catalog/version.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/version.hpp"
 
 namespace sdb::catalog {
 

@@ -26,13 +26,13 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <iresearch/common/serializer/serialization_traits.hpp>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/serializer/serialization_traits.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/types/hugeint.hpp"
 
 #include <benchmark/benchmark.h>
 
@@ -32,7 +32,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/common/types/uhugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
 
 namespace {
 

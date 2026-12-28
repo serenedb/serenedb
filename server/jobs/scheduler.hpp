@@ -97,7 +97,7 @@ class JobState final : public catalog::Running,
   duckdb::ErrorData Run(Work work, duckdb::ClientContext* caller,
                         uint64_t timer) ABSL_LOCKS_EXCLUDED(_mutex);
   catalog::Login LoginOf(const Work& work) const;
-  void RunWork(const Work& work, duckdb::ClientContext* caller)
+  void RunWork(Work& work, duckdb::ClientContext* caller)
     ABSL_LOCKS_EXCLUDED(_mutex);
 
   const catalog::Oid _job;

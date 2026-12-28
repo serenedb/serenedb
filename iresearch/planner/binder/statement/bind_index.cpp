@@ -30,9 +30,11 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "catalog/names.hpp"
+#include "catalog/relation.hpp"
 #include "catalog/rights.hpp"
 #include "catalog/source.hpp"
 #include "catalog/statement/alter.hpp"
@@ -743,13 +745,27 @@ BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info) {
 }
 
 BoundStatement Binder::Bind(ReindexStatement& statement) {
-  const ObjectName name{statement.name};
-  const auto found = FindTarget(
-    *this, {
-             .type = statement.of_table ? ObjectType::Table : ObjectType::Index,
-             .name = name,
-             .use = AclMode::Maintain,
-           });
+  const auto found = [&] -> FoundTarget {
+    const auto& name = statement.name;
+    if (statement.reference) {
+      const auto index =
+        GetRelation(name, statement.reference,
+                    {
+                      .place = name.place.GetIdentifierName(),
+                      .schema = name.schema.GetIdentifierName(),
+                      .name = name.name.GetIdentifierName(),
+                    },
+                    {});
+      return {.object = std::get<sdb::catalog::LocalRelation>(index).object};
+    }
+    const ObjectName written{name};
+    return FindTarget(*this, {
+                               .type = statement.of_table ? ObjectType::Table
+                                                          : ObjectType::Index,
+                               .name = written,
+                               .use = AclMode::Maintain,
+                             });
+  }();
   if (found.server) {
     sdb::catalog::ThrowRemoteCannot(*found.server, "rebuild an index");
   }

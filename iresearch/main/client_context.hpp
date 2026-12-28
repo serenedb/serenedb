@@ -29,6 +29,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "catalog/login.hpp"
@@ -166,8 +167,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
    public:
     AccessScopeGuard(optional_ptr<ClientContext> context,
                      const AccessScope& scope)
-      : _context{context && (scope.during_execution ||
-                             !context->ActiveStatementProperties())
+      : _context{context && (scope.during_execution || !context->IsExecuting())
                    ? context
                    : nullptr},
         _previous{_context ? _context->access_scope : nullptr} {
@@ -188,6 +188,21 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
     optional_ptr<const AccessScope> _previous;
   };
 
+  class [[nodiscard]] PlanningGuard final {
+   public:
+    PlanningGuard(ClientContext& context, const StatementProperties& planned)
+      : _context{context},
+        _previous{std::exchange(context.planned_properties, &planned)} {}
+    ~PlanningGuard() { _context.planned_properties = _previous; }
+    PlanningGuard(const PlanningGuard&) = delete;
+    PlanningGuard& operator=(const PlanningGuard&) = delete;
+
+   private:
+    ClientContext& _context;
+    optional_ptr<const StatementProperties> _previous;
+  };
+
+  bool IsExecuting() const noexcept;
   optional_ptr<const StatementProperties> ActiveStatementProperties() const;
   void CheckFileAccess(const std::string& path, RoleCapability sufficient);
   sdb::catalog::SecretsOf SecretsFor(std::string_view path) const;

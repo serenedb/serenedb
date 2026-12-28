@@ -1897,7 +1897,10 @@ def test_a_bignum_is_received_as_a_numeric(binary):
 
 @pytest.mark.parametrize("fmt", ["%s", "%t", "%b"])
 def test_a_numeric_of_any_length_is_sent_to_a_bignum(fmt):
-    values = [Decimal(value) for value in (12, -1, 10**60 + 7, -(10**45), int("9" * 1000))]
+    values = [
+        Decimal(value)
+        for value in (12, -1, 10**60 + 7, -(10**45), int("9" * 1000), "1.2E+100", "-7E+40")
+    ]
     with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
         cur.execute("CREATE TEMP TABLE numerics (id INT, v BIGNUM)")
         for i, value in enumerate(values):

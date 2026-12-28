@@ -138,9 +138,8 @@ class RecursiveCTEState : public GlobalSinkState {
  protected:
   //! Logs the invocation; the mode destructors call it while their state is
   //! still alive
-  void LogMetrics(
-    std::span<const std::unique_ptr<RecursiveCTEPartialKeyIndex>>
-      partial_key_indexes);
+  void LogMetrics(std::span<const std::unique_ptr<RecursiveCTEPartialKeyIndex>>
+                    partial_key_indexes);
 
   const PhysicalRecursiveCTE& op;
   ClientContext& context;

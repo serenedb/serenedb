@@ -24,6 +24,7 @@
 
 #include <bit>
 #include <cstring>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/geo/s2/multi_point_region.hpp>
 #include <iresearch/utils/geo/s2/multi_polyline_region.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
@@ -94,6 +95,39 @@ TEST(WkbParser, LineString) {
   ASSERT_TRUE(ParseShapeWKB(b.View(), shape));
   EXPECT_EQ(ShapeContainer::Type::S2Polyline, shape.type());
   ASSERT_NE(shape.region(), nullptr);
+}
+
+int CountVertices(const WkbBuilder& line) {
+  ShapeContainer shape;
+  EXPECT_TRUE(ParseShapeWKB(line.View(), shape));
+  EXPECT_EQ(ShapeContainer::Type::S2Polyline, shape.type());
+  return irs::utils::downCast<S2Polyline>(*shape.region()).num_vertices();
+}
+
+TEST(WkbParser, LineString_LongEdges) {
+  const auto count_of_edge = [](double lng, double lat) {
+    WkbBuilder b;
+    b.Header(2).PutU32(2).PutXY(0.0, 0.0).PutXY(lng, lat);
+    return CountVertices(b);
+  };
+  EXPECT_EQ(2, count_of_edge(0.05, 0.0));
+  EXPECT_EQ(2, count_of_edge(0.0, 80.0));
+  EXPECT_LT(100, count_of_edge(10.0, 0.0));
+  EXPECT_GT(200, count_of_edge(10.0, 0.0));
+  EXPECT_EQ(2, count_of_edge(1e10, 5.0));
+  EXPECT_EQ(2, count_of_edge(1e300, 5.0));
+}
+
+TEST(WkbParser, LineString_LimitOfAddedPoints) {
+  constexpr uint32_t kCount = 2000;
+  WkbBuilder b;
+  b.Header(2).PutU32(kCount);
+  for (uint32_t i = 0; i < kCount; ++i) {
+    b.PutXY(i % 2 == 0 ? -170.0 : 170.0, i % 160 - 80.0);
+  }
+  const auto count = CountVertices(b);
+  EXPECT_LT(250'000, count);
+  EXPECT_GT(270'000, count);
 }
 
 TEST(WkbParser, Polygon_SingleRing) {

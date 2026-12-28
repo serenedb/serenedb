@@ -155,7 +155,7 @@ class WkbCursor {
   const char* _ptr;
   const char* _end;
   Source _source;
-  size_t _added_points_left = size_t{1} << 22;
+  size_t _added_points_left = size_t{1} << 18;
 };
 
 struct Position {

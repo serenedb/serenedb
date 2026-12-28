@@ -488,6 +488,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   GroupedAggregateHashTable(const GroupedAggregateHashTable&) = delete;
   //! Destroy the HT
   void Destroy();
+  void DestroyUncommitted(PartitionedTupleDataAppendState& append_state);
 
   //! Initializes the PartitionedTupleData
   void InitializePartitionedData();

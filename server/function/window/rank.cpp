@@ -165,8 +165,8 @@ struct WindowPeerExecutor : public WindowExecutor {
     return true;
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state) {
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state) {
     downCast<WindowPeerStreamingState>(state).Evaluate(result);
   }
 };

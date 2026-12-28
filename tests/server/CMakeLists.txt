@@ -89,6 +89,7 @@ add_library(
     function/aggregate/sql_value_map_test.cpp
     function/ai/ai_test.cpp
     function/scalar/date/strftime_format_test.cpp
+    function/scalar/string/utf8_boundary_test.cpp
     function/scalar/string/utf8_test.cpp
     function/scalar/variant/cast_test.cpp
     function/search/minhash_utils_test.cpp
@@ -128,14 +129,18 @@ add_library(
     optimizer/search/filter_printer_test.cpp
     optimizer/search/scorer_options_test.cpp
     parser/expression_map_test.cpp
+    parser/literal_conversion_test.cpp
     parser/literal_test.cpp
     parser/owner_role_test.cpp
+    parser/parse_expression_test.cpp
     parser/peg_grammar_test.cpp
     parser/query_completeness_test.cpp
     parser/quoted_name_test.cpp
     parser/statement_test.cpp
+    parser/value_roundtrip_test.cpp
     planner/filter/codec_filter_test.cpp
     planner/filter/optional_filter_test.cpp
+    planner/filter/selection_test.cpp
     planner/filter/text_filter_test.cpp
     remote/cloud/aws/credentials_test.cpp
     remote/cloud/aws/sigv4_test.cpp
@@ -147,6 +152,7 @@ add_library(
     remote/sql/writer_test.cpp
     remote/test_source.cpp
     replication/pgoutput_test.cpp
+    session/connection_context_test.cpp
     session/file_opener_test.cpp
     session/prepared_cache_test.cpp
     session/progress/registry_test.cpp
@@ -193,6 +199,7 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
         ${CMAKE_SOURCE_DIR}/third_party/linenoise/include
 )
+sdb_precompile_headers(serenedb-tests REUSE_FROM sereneserver)
 
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PUBLIC serene_docs_index)

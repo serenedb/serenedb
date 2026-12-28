@@ -43,7 +43,7 @@ namespace {
 
 using namespace irs::geo;
 using namespace irs;
-using namespace irs::tests;
+using namespace tests;
 
 inline constexpr irs::field_id kName = 1;
 inline constexpr irs::field_id kGeo = 2;
@@ -310,7 +310,7 @@ TEST(GeoDistanceFilterTest, boost) {
     *q.mutable_field_id() = kFieldFieldId;
     q.mutable_options()->store_field_id = kGeo;
 
-    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -328,7 +328,7 @@ TEST(GeoDistanceFilterTest, boost) {
     *q.mutable_field_id() = kFieldFieldId;
     q.mutable_options()->store_field_id = kGeo;
 
-    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -348,7 +348,7 @@ TEST(GeoDistanceFilterTest, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -371,14 +371,14 @@ TEST(GeoDistanceFilterTest, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
 }
 
 TEST(GeoDistanceFilterTest, query) {
-  auto docs = irs::tests::ParseGeoDocs(R"([
+  auto docs = tests::ParseGeoDocs(R"([
     { "name": "A", "geometry": { "type": "Point", "coordinates": [ 37.615895, 55.7039   ] } },
     { "name": "B", "geometry": { "type": "Point", "coordinates": [ 37.615315, 55.703915 ] } },
     { "name": "C", "geometry": { "type": "Point", "coordinates": [ 37.61509, 55.703537  ] } },
@@ -409,15 +409,15 @@ TEST(GeoDistanceFilterTest, query) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
-  ::tests::Reader reader;
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::Reader reader;
 
   // index data
   {
     GeoField geo_field;
     geo_field.field_name = "geometry";
     geo_field.id = kGeo;
-    StringField name_field;
+    KeywordField name_field;
     name_field.field_name = "name";
     name_field.id = kName;
     {
@@ -430,12 +430,10 @@ TEST(GeoDistanceFilterTest, query) {
           name_field.value = doc_entry.name;
 
           auto doc = (i++ % 2 ? segment0 : segment1).Insert();
-          ASSERT_TRUE(::tests::InsertField(doc, name_field));
-          ASSERT_TRUE(::tests::InsertField(doc, geo_field));
-          irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(),
-                                   name_field);
-          irs::tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(),
-                                   geo_field);
+          ASSERT_TRUE(tests::InsertField(doc, name_field));
+          ASSERT_TRUE(tests::InsertField(doc, geo_field));
+          tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), name_field);
+          tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(), geo_field);
         }
       }
       dir.Commit(segment1);
@@ -452,15 +450,15 @@ TEST(GeoDistanceFilterTest, query) {
                                  const std::vector<uint64_t>& costs) {
     std::set<std::string> actual_results;
 
-    auto optimized = ::tests::Optimized(std::move(q));
+    auto optimized = tests::Optimized(std::move(q));
 
-    std::optional<::tests::PreparedFilter> prepared{std::in_place, *optimized,
-                                                    reader};
+    std::optional<tests::PreparedFilter> prepared{std::in_place, *optimized,
+                                                  reader};
     auto expected_cost = costs.begin();
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       auto it = prepared->Execute(i);
       EXPECT_NE(nullptr, it);
       auto seek_it = prepared->Execute(i);
@@ -481,7 +479,7 @@ TEST(GeoDistanceFilterTest, query) {
         EXPECT_FALSE(values.IsNull(doc_id));
 
         actual_results.emplace(
-          irs::tests::ReadStoredStr<std::string>(values, doc_id));
+          tests::ReadStoredStr<std::string>(values, doc_id));
       }
       EXPECT_LE(matched, estimate);
       EXPECT_TRUE(irs::doc_limits::eof(it->Value()));
@@ -498,10 +496,9 @@ TEST(GeoDistanceFilterTest, query) {
           EXPECT_EQ(doc_id, seek_it->Seek(doc_id));
           do {
             if (!values.IsNull(seek_it->Value())) {
-              EXPECT_NE(
-                actual_results.end(),
-                actual_results.find(irs::tests::ReadStoredStr<std::string>(
-                  values, seek_it->Value())));
+              EXPECT_NE(actual_results.end(),
+                        actual_results.find(tests::ReadStoredStr<std::string>(
+                          values, seek_it->Value())));
             }
           } while (!irs::doc_limits::eof(seek_it->Next()));
           EXPECT_TRUE(irs::doc_limits::eof(seek_it->Value()));
@@ -647,14 +644,14 @@ TEST(GeoDistanceFilterTest, query) {
     irs::geo::ShapeContainer lhs, rhs;
     std::vector<S2LatLng> cache;
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
-      irs::tests::FromJson(docs[7].geometry).value(), lhs, cache,
+      tests::FromJson(docs[7].geometry).value(), lhs, cache,
       irs::geo::coding::Options::Invalid, nullptr));
     std::set<std::string> expected;
     for (const auto& doc_entry : docs) {
       ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
-        irs::tests::FromJson(doc_entry.geometry).value(), rhs, cache,
+        tests::FromJson(doc_entry.geometry).value(), rhs, cache,
         irs::geo::coding::Options::Invalid, nullptr));
-      const auto dist = irs::tests::DistanceFromCentroid(lhs, rhs.centroid());
+      const auto dist = tests::DistanceFromCentroid(lhs, rhs.centroid());
       if (dist < 100 || dist > 2000) {
         continue;
       }
@@ -680,14 +677,14 @@ TEST(GeoDistanceFilterTest, query) {
     irs::geo::ShapeContainer lhs, rhs;
     std::vector<S2LatLng> cache;
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
-      irs::tests::FromJson(docs[7].geometry).value(), lhs, cache,
+      tests::FromJson(docs[7].geometry).value(), lhs, cache,
       irs::geo::coding::Options::Invalid, nullptr));
     std::set<std::string> expected;
     for (const auto& doc_entry : docs) {
       ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
-        irs::tests::FromJson(doc_entry.geometry).value(), rhs, cache,
+        tests::FromJson(doc_entry.geometry).value(), rhs, cache,
         irs::geo::coding::Options::Invalid, nullptr));
-      const auto dist = irs::tests::DistanceFromCentroid(lhs, rhs.centroid());
+      const auto dist = tests::DistanceFromCentroid(lhs, rhs.centroid());
       if (dist >= 2000) {
         continue;
       }
@@ -799,14 +796,14 @@ TEST(GeoDistanceFilterTest, query) {
     irs::geo::ShapeContainer lhs, rhs;
     std::vector<S2LatLng> cache;
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
-      irs::tests::FromJson(docs[7].geometry).value(), lhs, cache,
+      tests::FromJson(docs[7].geometry).value(), lhs, cache,
       irs::geo::coding::Options::Invalid, nullptr));
     std::set<std::string> expected;
     for (const auto& doc_entry : docs) {
       ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
-        irs::tests::FromJson(doc_entry.geometry).value(), rhs, cache,
+        tests::FromJson(doc_entry.geometry).value(), rhs, cache,
         irs::geo::coding::Options::Invalid, nullptr));
-      const auto dist = irs::tests::DistanceFromCentroid(lhs, rhs.centroid());
+      const auto dist = tests::DistanceFromCentroid(lhs, rhs.centroid());
       if (dist <= 2000) {
         continue;
       }
@@ -862,7 +859,7 @@ TEST(GeoDistanceFilterTest, query) {
 }
 
 TEST(GeoDistanceFilterTest, checkScorer) {
-  auto docs = irs::tests::ParseGeoDocs(R"([
+  auto docs = tests::ParseGeoDocs(R"([
     { "name": "A", "geometry": { "type": "Point", "coordinates": [ 37.615895, 55.7039   ] } },
     { "name": "B", "geometry": { "type": "Point", "coordinates": [ 37.615315, 55.703915 ] } },
     { "name": "C", "geometry": { "type": "Point", "coordinates": [ 37.61509, 55.703537  ] } },
@@ -893,15 +890,15 @@ TEST(GeoDistanceFilterTest, checkScorer) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
-  ::tests::Reader reader;
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::Reader reader;
 
   // index data
   {
     GeoField geo_field;
     geo_field.field_name = "geometry";
     geo_field.id = kGeo;
-    StringField name_field;
+    KeywordField name_field;
     name_field.field_name = "name";
     name_field.id = kName;
     {
@@ -914,12 +911,10 @@ TEST(GeoDistanceFilterTest, checkScorer) {
           name_field.value = doc_entry.name;
 
           auto doc = (i++ % 2 ? segment0 : segment1).Insert();
-          ASSERT_TRUE(::tests::InsertField(doc, name_field));
-          ASSERT_TRUE(::tests::InsertField(doc, geo_field));
-          irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(),
-                                   name_field);
-          irs::tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(),
-                                   geo_field);
+          ASSERT_TRUE(tests::InsertField(doc, name_field));
+          ASSERT_TRUE(tests::InsertField(doc, geo_field));
+          tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), name_field);
+          tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(), geo_field);
         }
       }
       dir.Commit(segment1);
@@ -935,11 +930,11 @@ TEST(GeoDistanceFilterTest, checkScorer) {
   auto execute_query = [&](const irs::Filter& q, const irs::Scorer& ord) {
     std::map<std::string, irs::score_t> actual_results;
 
-    ::tests::PreparedFilter prepared{q, reader, &ord};
+    tests::PreparedFilter prepared{q, reader, &ord};
     for (size_t i = 0; [[maybe_unused]] auto& segment : reader) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       irs::ColumnArgsFetcher fetcher;
       irs::ColumnArgsFetcher seek_fetcher;
       auto it = prepared.ExecuteScored(i, fetcher);
@@ -972,7 +967,7 @@ TEST(GeoDistanceFilterTest, checkScorer) {
         EXPECT_EQ(score_value, seek_score_value);
 
         actual_results.emplace(
-          irs::tests::ReadStoredStr<std::string>(values, doc_id),
+          tests::ReadStoredStr<std::string>(values, doc_id),
           std::move(score_value));
       }
       EXPECT_TRUE(irs::doc_limits::eof(it->Value()));
@@ -989,10 +984,9 @@ TEST(GeoDistanceFilterTest, checkScorer) {
           EXPECT_EQ(doc_id, seek_it->Seek(doc_id));
           do {
             if (!values.IsNull(seek_it->Value())) {
-              EXPECT_NE(
-                actual_results.end(),
-                actual_results.find(irs::tests::ReadStoredStr<std::string>(
-                  values, seek_it->Value())));
+              EXPECT_NE(actual_results.end(),
+                        actual_results.find(tests::ReadStoredStr<std::string>(
+                          values, seek_it->Value())));
             }
           } while (!irs::doc_limits::eof(seek_it->Next()));
           EXPECT_TRUE(irs::doc_limits::eof(seek_it->Value()));

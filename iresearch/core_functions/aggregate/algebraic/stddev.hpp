@@ -63,19 +63,18 @@ struct STDDevBaseOperation {
   static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
                           AggregateUnaryInput& input, const ROWS& rows) {
     const auto& validity = input.input_mask;
-    if (rows.count < ClusteredAggr::RUNLENGTH_THRESHOLD) {
+    STATE run{};
+    double sum = 0;
+    if (rows.count >= ClusteredAggr::RUNLENGTH_THRESHOLD) {
+      rows.VisitValid(validity, 0, [&](idx_t row) {
+        sum += static_cast<double>(values[row]);
+        run.count++;
+      });
+    }
+    if (run.count < ClusteredAggr::RUNLENGTH_THRESHOLD) {
       rows.VisitValid(validity, 0, [&](idx_t row) {
         Operation<INPUT_TYPE, STATE, OP>(state, values[row], input);
       });
-      return;
-    }
-    STATE run{};
-    double sum = 0;
-    rows.VisitValid(validity, 0, [&](idx_t row) {
-      sum += static_cast<double>(values[row]);
-      run.count++;
-    });
-    if (run.count == 0) {
       return;
     }
     run.mean = sum / static_cast<double>(run.count);

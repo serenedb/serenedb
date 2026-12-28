@@ -12,6 +12,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <map>
+#include <span>
 #include <utility>
 
 #include "iresearch/common/atomic.hpp"
@@ -40,12 +41,12 @@ struct TestVectorTypesData : public GlobalTableFunctionState {
 };
 
 struct TestVectorInfo {
-  TestVectorInfo(const std::vector<LogicalType>& types,
+  TestVectorInfo(std::span<const LogicalType> types,
                  const std::map<LogicalTypeId, TestType>& test_type_map,
                  std::vector<std::unique_ptr<DataChunk>>& entries)
     : types(types), test_type_map(test_type_map), entries(entries) {}
 
-  const std::vector<LogicalType>& types;
+  std::span<const LogicalType> types;
   const std::map<LogicalTypeId, TestType>& test_type_map;
   std::vector<std::unique_ptr<DataChunk>>& entries;
 };

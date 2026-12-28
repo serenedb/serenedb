@@ -892,9 +892,8 @@ struct TruncDecimalNegativePrecisionOperator {
     auto width =
       DecimalType::GetWidth(func_expr.GetChildren()[0]->GetReturnType());
     if (info.target_scale <= -int32_t(width - source_scale)) {
-      // scale too big for width
-      result.SetVectorType(VectorType::CONSTANT_VECTOR);
-      result.SetValue(0, Value::INTEGER(0));
+      UnaryExecutor::Execute<T, T>(input.data[0], result,
+                                   [](T) { return T{0}; });
       return;
     }
     T divide_power_of_ten = UnsafeNumericCast<T>(
@@ -1194,9 +1193,8 @@ struct DecimalRoundNegativePrecisionOperator {
     auto source_scale =
       DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
     if (info.target_scale < -int32_t(info.source_width - source_scale)) {
-      // scale too big for width
-      result.SetVectorType(VectorType::CONSTANT_VECTOR);
-      result.SetValue(0, Value::INTEGER(0));
+      UnaryExecutor::Execute<T, T>(input.data[0], result,
+                                   [](T) { return T{0}; });
       return;
     }
     T divide_power_of_ten = UnsafeNumericCast<T>(

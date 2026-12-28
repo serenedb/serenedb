@@ -12,6 +12,8 @@ import pytest
 from serened import SLOWDOWN
 
 CONNECT_TIMEOUT = 30
+RESET_LIMIT = 5
+STATEMENT_TIMEOUT = min(0.5 * SLOWDOWN, RESET_LIMIT / 2)
 LOGGED_IN = b"".join(
     kind + struct.pack("!I", 4 + len(body)) + body
     for kind, body in ((b"R", bytes(4)), (b"K", bytes(8)), (b"Z", b"I")))
@@ -106,7 +108,7 @@ def test_a_statement_stops_waiting_for_a_server_that_never_answers(
           psycopg.connect(dsn, autocommit=True) as other):
         pid = conn.info.backend_pid
         if stop == "limit":
-            conn.execute(f"SET statement_timeout = {500 * SLOWDOWN:.0f}")
+            conn.execute(f"SET statement_timeout = '{STATEMENT_TIMEOUT:g}s'")
 
         def interrupt() -> None:
             silent.waited_for.wait(CONNECT_TIMEOUT)

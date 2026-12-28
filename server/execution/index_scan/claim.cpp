@@ -39,6 +39,7 @@
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
+#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"

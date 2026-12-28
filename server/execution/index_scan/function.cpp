@@ -42,6 +42,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/view.hpp"
+#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/filter/limit.hpp"
 #include "server/execution/index_scan/state.hpp"
@@ -939,7 +940,6 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.sampling_pushdown = true;
   func.multi_column_filter_pushdown = true;
   func.ordered_filter_pushdown = true;
-  func.counts_groups = true;
   func.order_preservation_type = duckdb::OrderPreservationType::NO_ORDER;
   return func;
 }

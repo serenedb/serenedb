@@ -15,13 +15,17 @@
 
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "server/execution/aggregate/distinct_aggregate_data.hpp"
-#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/aggregate/group_top_n_table.hpp"
 #include "server/execution/aggregate/grouped_aggregate_data.hpp"
 #include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 #include "server/execution/operator.hpp"
 #include "server/parser/group_by_node.hpp"
 
+namespace irs {
+
+struct CountedScan;
+
+}  // namespace irs
 namespace duckdb {
 
 class ClientContext;

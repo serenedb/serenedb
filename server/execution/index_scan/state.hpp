@@ -59,7 +59,6 @@
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
-#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/execution/index_scan/col_filter_verify.hpp"
 #include "server/execution/index_scan/function.hpp"
@@ -82,6 +81,13 @@
 #include "server/session/result/query_result_stream.hpp"
 #include "server/storage/full_scanner.hpp"
 
+namespace irs {
+
+class GroupCounts;
+class HashRunWriter;
+class WinnerReader;
+
+}  // namespace irs
 namespace sdb::connector {
 
 struct ScanBindData;

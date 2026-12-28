@@ -26,8 +26,10 @@
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/distinct_aggregate_data.hpp"
+#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/aggregate/group_top_n_table.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/index_scan/function.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/pipeline/finish_event.hpp"
@@ -581,7 +583,7 @@ void PhysicalHashAggregate::TryCountFirst() {
     return;
   }
   auto& scan = downCast<PhysicalTableScan>(input.get());
-  if (!scan.function.counts_groups) {
+  if (scan.function.function != &sdb::connector::IResearchScanFunction) {
     return;
   }
   if (!scan.projection_ids.empty()) {

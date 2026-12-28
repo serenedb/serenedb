@@ -23,6 +23,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/storage/full_scanner.hpp"
 

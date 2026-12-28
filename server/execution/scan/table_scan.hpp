@@ -13,7 +13,6 @@
 
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/optional_idx.hpp"
-#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/operator.hpp"
 #include "server/execution/operator_states.hpp"
 #include "server/execution/scan/execution_strategy.hpp"
@@ -22,6 +21,11 @@
 #include "server/planner/operator/extra_operator_info.hpp"
 #include "server/session/profiler/metric_type.hpp"
 
+namespace irs {
+
+struct CountedScan;
+
+}  // namespace irs
 namespace duckdb {
 
 //! Represents a scan of a base table

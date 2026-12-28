@@ -101,8 +101,8 @@ IRS_NO_INLINE bool MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
                                  idx_t most, validity_t starts[]) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto data = UnifiedVectorFormat::GetData<T>(format);
-  if (!format.sel->IsSet() &&
-      (std::is_integral_v<T> || format.validity.CannotHaveNull())) {
+  const bool nullable = format.validity.CanHaveNull();
+  if (!format.sel->IsSet() && (std::is_integral_v<T> || !nullable)) {
     MarkRunStarts(data, format.validity, count, starts);
     return true;
   }
@@ -112,7 +112,18 @@ IRS_NO_INLINE bool MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
   for (idx_t begin = 0; begin < count; begin += BITS) {
     const auto end = std::min(begin + BITS, count);
     validity_t bits = 0;
-    for (idx_t row = std::max<idx_t>(begin, 1); row < end; row++) {
+    auto row = std::max<idx_t>(begin, 1);
+    if (std::is_integral_v<T> && !nullable && end - begin == BITS) {
+      T keys[BITS + 1];
+      keys[0] = data[previous];
+      for (idx_t i = 0; i < BITS; i++) {
+        keys[i + 1] = data[format.sel->get_index(begin + i)];
+      }
+      bits = AdjacentDifferences(keys);
+      previous = format.sel->get_index(end - 1);
+      row = end;
+    }
+    for (; row < end; row++) {
       const auto current = format.sel->get_index(row);
       const auto current_valid = format.validity.RowIsValid(current);
       const auto differs =

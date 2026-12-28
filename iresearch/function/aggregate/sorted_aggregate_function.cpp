@@ -753,9 +753,8 @@ void FunctionBinder::BindSortedAggregate(
     const auto keys =
       ExportAggregateFunction::GetSortedStateOrders(expr.GetReturnType());
     const auto argument_count = children.size();
-    SDB_ENSURE(
-      argument_count <= fields.size() && keys.size() == orders.size(),
-      "the state of an ordered aggregate doesn't match its ORDER BY");
+    SDB_ENSURE(argument_count <= fields.size() && keys.size() == orders.size(),
+               "the state of an ordered aggregate doesn't match its ORDER BY");
     children.resize(fields.size());
     for (size_t i = 0; i < keys.size(); ++i) {
       if (keys[i].column >= argument_count) {

@@ -222,8 +222,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownOuterJoin(
   auto& join = downCast<LogicalComparisonJoin>(*op);
   D_ASSERT(join.join_type == JoinType::OUTER);
 
-  FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
-  FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
+  FilterPushdown left_pushdown(optimizer, options);
+  FilterPushdown right_pushdown(optimizer, options);
   auto has_applied_pushdown = PushDownFiltersOnCoalescedEqualJoinKeys(
     filters, join.conditions,
     [&](std::unique_ptr<Expression> filter) {

@@ -17,11 +17,14 @@
 
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
+
+struct BoundOrderByNode;
 
 //! LogicalProjection represents the projection list in a SELECT clause
 class LogicalProjection : public LogicalOperator {
@@ -56,6 +59,7 @@ class LogicalProjection : public LogicalOperator {
   const Expression& GetExpression(ColumnBinding binding) const;
   const Expression& GetExpression(ProjectionIndex proj_index) const;
   bool ReachesExpressionPushdown() const;
+  bool TryLiftAboveSort(std::vector<BoundOrderByNode>& orders) const;
 
   static optional_ptr<LogicalProjection> Writable(
     optional_ptr<LogicalOperator> op);
@@ -101,7 +105,7 @@ bool LogicalProjection::TryInline(optional_ptr<LogicalOperator> op,
   for (idx_t i = 0; i < inputs.size(); i++) {
     if (inputs[i] && IsComputed(*inputs[i]) &&
         (uses[i] > 1 || inputs[i]->IsVolatile() ||
-         (captures_errors && inputs[i]->CanThrow()))) {
+         (captures_errors && SubqueryValue::CanThrow(*inputs[i])))) {
       return false;
     }
   }

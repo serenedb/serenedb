@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/main/settings.hpp"
@@ -35,7 +36,6 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
@@ -182,7 +182,6 @@ static bool HasChunkSensitiveConsumer(ClientContext& context,
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
       if (order_required ||
           downCast<LogicalJoin>(op).join_type == JoinType::SINGLE) {
         return true;
@@ -206,9 +205,14 @@ static bool HasChunkSensitiveConsumer(ClientContext& context,
         order_required = false;
       }
       break;
-    case LogicalOperatorType::LOGICAL_DISTINCT:
-      order_required |= downCast<LogicalDistinct>(op).distinct_type ==
-                        DistinctType::DISTINCT_ON;
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+      for (auto& expression : op.expressions) {
+        auto& aggregate = downCast<BoundAggregateExpression>(*expression);
+        if (aggregate.Function().GetName() != FirstFun::Name) {
+          return true;
+        }
+        order_required = true;
+      }
       break;
     case LogicalOperatorType::LOGICAL_GET:
       if (!op.children.empty()) {

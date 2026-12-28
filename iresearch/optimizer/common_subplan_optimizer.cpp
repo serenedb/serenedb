@@ -43,7 +43,6 @@ static std::vector<ColumnBinding> GetExpandedColumnBindings(
     case LogicalOperatorType::LOGICAL_ORDER_BY:
     case LogicalOperatorType::LOGICAL_LIMIT:
     case LogicalOperatorType::LOGICAL_TOP_N:
-    case LogicalOperatorType::LOGICAL_DISTINCT:
       return GetExpandedColumnBindings(*op.children[0]);
     case LogicalOperatorType::LOGICAL_WINDOW:
     case LogicalOperatorType::LOGICAL_UNNEST: {
@@ -738,7 +737,6 @@ class PlanSignature {
       case LogicalOperatorType::LOGICAL_LIMIT:
       case LogicalOperatorType::LOGICAL_ORDER_BY:
       case LogicalOperatorType::LOGICAL_TOP_N:
-      case LogicalOperatorType::LOGICAL_DISTINCT:
       case LogicalOperatorType::LOGICAL_PIVOT:
       case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
       case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
@@ -773,11 +771,9 @@ class PlanSignature {
         // Unsupported:
         // - case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
         // - case LogicalOperatorType::LOGICAL_SAMPLE:
-        // - case LogicalOperatorType::LOGICAL_DELIM_GET:
         // - case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
         // - case LogicalOperatorType::LOGICAL_CTE_REF:
         // - case LogicalOperatorType::LOGICAL_JOIN:
-        // - case LogicalOperatorType::LOGICAL_DELIM_JOIN:
         // - case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
         // - case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
         // - case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
@@ -1075,7 +1071,7 @@ class CommonSubplanFinder {
         // different subsets of the same work, widen the materialized producer
         // just enough to make every referenced output available, then project
         // each reader back to its original schema below.
-        ClearProjectionMaps(*primary_subplan.op.get());
+        LogicalOperatorVisitor::ClearProjectionMaps(*primary_subplan.op.get());
         primary_subplan.op.get()->ResolveOperatorTypes();
       }
 
@@ -1248,7 +1244,7 @@ class CommonSubplanFinder {
       // Subplan replacement changes child output bindings under existing
       // positional projection maps. Invalidate them here; column lifetime runs
       // again later and rebuilds the maps.
-      ClearProjectionMaps(*op);
+      LogicalOperatorVisitor::ClearProjectionMaps(*op);
     }
   }
 
@@ -1410,33 +1406,9 @@ class CommonSubplanFinder {
     return true;
   }
 
-  static void ClearProjectionMaps(LogicalOperator& op) {
-    switch (op.type) {
-      case LogicalOperatorType::LOGICAL_ANY_JOIN:
-      case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-      case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-        auto& join = downCast<LogicalJoin>(op);
-        join.left_projection_map.clear();
-        join.right_projection_map.clear();
-        break;
-      }
-      case LogicalOperatorType::LOGICAL_FILTER:
-        downCast<LogicalFilter>(op).projection_map.clear();
-        break;
-      case LogicalOperatorType::LOGICAL_ORDER_BY:
-        downCast<LogicalOrder>(op).projection_map.clear();
-        break;
-      default:
-        break;
-    }
-    for (auto& child : op.children) {
-      ClearProjectionMaps(*child);
-    }
-  }
-
   bool ShouldMaterialize(const SubplanInfo& subplan_info) const {
     auto& subplan = subplan_info.subplans[0].op.get();
-    return CTEInlining::EndsInAggregateOrDistinct(*subplan) ||
+    return CTEInlining::EndsInAggregate(*subplan) ||
            IsSelectiveMultiTablePlan(subplan);
   }
 

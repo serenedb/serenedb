@@ -62,8 +62,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
     const bool only_compared = compares_sides && &child != &op->children[0];
     auto child_bindings = child->GetColumnBindings();
 
-    FilterPushdown child_pushdown(optimizer, convert_mark_joins,
-                                  projection_mode);
+    FilterPushdown child_pushdown(optimizer, options);
     for (auto& original_filter : filters) {
       if (only_compared && !setop.AgreesOnEqualRows(optimizer.context,
                                                     *original_filter->filter)) {

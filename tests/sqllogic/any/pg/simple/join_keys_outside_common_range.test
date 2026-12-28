@@ -1,0 +1,145 @@
+# Keys outside of the range that both sides of a join share match nothing, whatever type the join stores them in. The ranges cross the sizes
+# of the integer types.
+
+statement ok
+CREATE TABLE jko_outer AS SELECT i AS id, i % 400 AS small, i % 400 * 1800 - 1000 AS wide, CASE WHEN i % 10 > 0 THEN i % 400 END AS part FROM generate_series(0, 999) r(i);
+
+
+statement ok
+CREATE TABLE jko_inner AS SELECT i AS id, i % 250 AS small, i % 250 * 1800 - 1000 AS wide, CASE WHEN i % 10 > 0 THEN i % 250 END AS part FROM generate_series(0, 4999) r(i);
+
+
+query
+SELECT count(*), sum(id) FROM jko_outer o WHERE EXISTS (SELECT 1 FROM jko_inner i WHERE i.small = o.small);
+----
+count	sum
+700	342150
+
+
+query
+SELECT count(*), sum(id) FROM jko_outer o WHERE EXISTS (SELECT 1 FROM jko_inner i WHERE i.wide = o.wide);
+----
+count	sum
+700	342150
+
+
+query
+SELECT count(*), sum(id) FROM jko_outer o WHERE EXISTS (SELECT 1 FROM jko_inner i WHERE i.part = o.part);
+----
+count	sum
+630	308250
+
+
+query
+SELECT count(*), sum(id) FROM jko_outer o WHERE NOT EXISTS (SELECT 1 FROM jko_inner i WHERE i.small = o.small);
+----
+count	sum
+300	157350
+
+
+query
+SELECT count(*), sum(id) FROM jko_outer o WHERE NOT EXISTS (SELECT 1 FROM jko_inner i WHERE i.wide = o.wide);
+----
+count	sum
+300	157350
+
+
+query
+SELECT count(*), sum(id) FROM jko_outer WHERE small IN (SELECT small FROM jko_inner);
+----
+count	sum
+700	342150
+
+
+query
+SELECT count(*), sum(id) FROM jko_outer WHERE wide NOT IN (SELECT wide FROM jko_inner);
+----
+count	sum
+300	157350
+
+
+query
+SELECT count(*), sum(o.id) FROM jko_outer o JOIN jko_inner i ON i.small IS NOT DISTINCT FROM o.small;
+----
+count	sum
+14000	6843000
+
+
+query
+SELECT count(*), sum(o.id) FROM jko_outer o JOIN jko_inner i ON i.wide IS NOT DISTINCT FROM o.wide;
+----
+count	sum
+14000	6843000
+
+
+query
+SELECT count(*), sum(o.id) FROM jko_outer o JOIN jko_inner i ON i.part IS NOT DISTINCT FROM o.part;
+----
+count	sum
+62600	30915000
+
+
+query
+SELECT count(*), sum(o.id), count(i.id) FROM jko_outer o LEFT JOIN jko_inner i ON i.small IS NOT DISTINCT FROM o.small;
+----
+count	sum	count
+14300	7000350	14000
+
+
+query
+SELECT count(*), sum(o.id), count(i.id) FROM jko_outer o LEFT JOIN jko_inner i ON i.wide = o.wide AND i.id < 1000;
+----
+count	sum	count
+3100	1525950	2800
+
+
+query
+SELECT count(m), sum(m) FROM (SELECT (SELECT max(i.id) FROM jko_inner i WHERE i.small = o.small) AS m FROM jko_outer o) q;
+----
+count	sum
+700	3407150
+
+
+query
+SELECT count(m), sum(m) FROM (SELECT (SELECT i.id FROM jko_inner i WHERE i.wide = o.wide AND i.id < 250) AS m FROM jko_outer o) q;
+----
+count	sum
+700	82150
+
+
+query
+SELECT count(*), sum(l.id) FROM jko_outer o, LATERAL (SELECT i.id FROM jko_inner i WHERE i.wide = o.wide ORDER BY i.id DESC LIMIT 1) l;
+----
+count	sum
+700	3407150
+
+
+# The other way round the inner side has the keys that match nothing.
+
+query
+SELECT count(*), sum(id) FROM jko_inner i WHERE EXISTS (SELECT 1 FROM jko_outer o WHERE o.small = i.small AND o.id < 700);
+----
+count	sum
+5000	12497500
+
+
+query
+SELECT count(*), sum(id) FROM jko_inner i WHERE i.small < 200 AND EXISTS (SELECT 1 FROM jko_outer o WHERE o.wide = i.wide);
+----
+count	sum
+4000	9898000
+
+
+query
+SELECT count(*), sum(id) FROM jko_inner i WHERE NOT EXISTS (SELECT 1 FROM jko_outer o WHERE o.small = i.small + 100);
+----
+count	sum
+0	NULL
+
+
+statement ok
+DROP TABLE jko_outer;
+
+
+statement ok
+DROP TABLE jko_inner;

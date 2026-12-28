@@ -14,6 +14,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/cast/fidelity.hpp"
+#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/extension_type_info.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -369,11 +371,58 @@ void ParseStateParameters(const Value& parameters,
   }
 }
 
+// parses an ORDER BY spec (a list of {column, order} structs) - shared by the
+// re-bind path and to_aggregate_state
+void ParseOrderBys(const Value& order_value, idx_t column_count,
+                   std::vector<SortedAggregateStateOrder>& orders);
+
+enum class StateCast : uint8_t {
+  Refused,
+  MayOverflow,
+  Exact,
+};
+
 std::optional<uint8_t> NumberScale(const LogicalType& type) {
   if (type.id() == LogicalTypeId::DECIMAL) {
     return DecimalType::GetScale(type);
   }
-  return type.IsNumeric() ? std::optional<uint8_t>{0} : std::nullopt;
+  return type.IsNumeric() || type.id() == LogicalTypeId::BOOLEAN
+           ? std::optional<uint8_t>{0}
+           : std::nullopt;
+}
+
+StateCast CastOfValues(const LogicalType& from, const LogicalType& to) {
+  if (LogicalType::DefaultForceMaxLogicalType(from, to) == to) {
+    return StateCast::Exact;
+  }
+  switch (GetCastFidelity(from, to)) {
+    case CastFidelity::Value:
+      return StateCast::Exact;
+    case CastFidelity::ValueOrError:
+      return StateCast::MayOverflow;
+    default:
+      return StateCast::Refused;
+  }
+}
+
+StateCast CastOfComparedValues(const LogicalType& from, const LogicalType& to) {
+  const bool has_text = TypeVisitor::Contains(from, LogicalTypeId::VARCHAR) ||
+                        TypeVisitor::Contains(to, LogicalTypeId::VARCHAR);
+  return has_text && !from.EqualsIncludingCollation(to)
+           ? StateCast::Refused
+           : CastOfValues(from, to);
+}
+
+std::string PrimaryName(const std::string& aggregate) {
+  const auto* found = sdb::catalog::Builtins::Get().Find(
+    sdb::catalog::Kind::Aggregate, aggregate);
+  if (!found) {
+    return aggregate;
+  }
+  const auto& functions =
+    found->As<sdb::catalog::AggregateDefinition>().functions;
+  const auto primary_name = functions.GetFunctionByOffset(0).alias_of;
+  return primary_name.empty() ? aggregate : std::string{primary_name};
 }
 
 class StateSource {
@@ -381,57 +430,116 @@ class StateSource {
   explicit StateSource(const LogicalType& state)
     : _layout{state.WithoutName()} {
     const auto& properties = state.GetExtensionInfo()->properties;
-    _function = StringValue::Get(properties.at("function_name"));
-    std::map<idx_t, Value> constants;
-    ParseStateParameters(properties.at("parameters"), _arguments, constants);
+    _name = StringValue::Get(properties.at("function_name"));
+    _aggregate = PrimaryName(_name);
+    ParseStateParameters(properties.at("parameters"), _arguments, _constants);
+    const auto orders = properties.find("order_bys");
+    if (orders == properties.end()) {
+      return;
+    }
+    const auto& columns =
+      StructType::GetChildTypes(ListType::GetChildType(_layout));
+    ParseOrderBys(orders->second, columns.size(), _orders);
+    for (const auto& order : _orders) {
+      _keys.push_back(columns[order.column].second);
+    }
   }
 
-  bool ConvertsTo(const StateSource& target) const {
+  StateCast CastTo(const StateSource& target) const {
     if (IsCount() && target.IsCount()) {
-      return true;
+      return StateCast::Exact;
     }
-    const auto converts = [&](const LogicalType& from, const LogicalType& to) {
-      const auto scale = NumberScale(from);
-      return from.EqualsIncludingCollation(to) ||
-             (scale && scale == NumberScale(to)) ||
-             (Holds(from) && target.Holds(to));
-    };
-    const auto [from, to] =
-      absl::c_mismatch(_arguments, target._arguments, converts);
-    return _function == target._function &&
-           (from == _arguments.end() || to == target._arguments.end());
+    if (_aggregate != target._aggregate || _orders != target._orders ||
+        Separator() != target.Separator()) {
+      return StateCast::Refused;
+    }
+    auto cast = StateCast::Exact;
+    const auto argument_count =
+      std::min(_arguments.size(), target._arguments.size());
+    for (idx_t at = 0; at < argument_count; at++) {
+      if (!_constants.contains(at)) {
+        cast = std::min(cast, CastOfArgument(target, at));
+      }
+    }
+    for (idx_t at = 0; at < _keys.size(); at++) {
+      cast = std::min(cast, CastOfComparedValues(_keys[at], target._keys[at]));
+    }
+    return cast;
   }
 
   std::string ToString() const {
-    const auto print = [](std::string* out, const LogicalType& argument) {
-      absl::StrAppend(out,
-                      TypeExpression::FromLogicalType(argument)->ToString());
-    };
-    return absl::StrCat(_function, "(", absl::StrJoin(_arguments, ", ", print),
-                        ")");
+    std::vector<std::string> arguments;
+    for (idx_t at = 0; at < _arguments.size(); at++) {
+      const auto constant = _constants.find(at);
+      arguments.push_back(constant == _constants.end()
+                            ? TypeName(_arguments[at])
+                            : constant->second.ToSQLString());
+    }
+    std::vector<std::string> orders;
+    for (idx_t at = 0; at < _keys.size(); at++) {
+      const auto& [column, order_type, null_order] = _orders[at];
+      orders.push_back(absl::StrCat(
+        TypeName(_keys[at]), order_type == OrderType::DESCENDING ? " DESC" : "",
+        null_order == OrderByNullType::NULLS_FIRST ? " NULLS FIRST"
+                                                   : " NULLS LAST"));
+    }
+    return absl::StrCat(_name, "(", absl::StrJoin(arguments, ", "),
+                        orders.empty() ? "" : " ORDER BY ",
+                        absl::StrJoin(orders, ", "), ")");
   }
 
  private:
+  static constexpr std::string_view kCarryFirstArgument[] = {
+    "any_value", "arg_max",      "arg_max_null",       "arg_max_nulls_last",
+    "arg_min",   "arg_min_null", "arg_min_nulls_last", "first",
+    "last",      "list",         "string_agg",
+  };
+
+  static std::string TypeName(const LogicalType& type) {
+    return TypeExpression::FromLogicalType(type)->ToString();
+  }
+
   bool IsCount() const {
-    return _function == "count" || _function == "count_star";
+    return _aggregate == "count" || _aggregate == "count_star";
+  }
+
+  std::string_view Separator() const {
+    if (_aggregate != "string_agg") {
+      return {};
+    }
+    const auto separator = _constants.find(1);
+    return separator == _constants.end()
+             ? std::string_view{","}
+             : std::string_view{StringValue::Get(separator->second)};
   }
 
   bool Holds(const LogicalType& argument) const {
-    return argument.id() != LogicalTypeId::VARCHAR &&
-           TypeVisitor::Contains(_layout, [&](const LogicalType& part) {
-             return part == argument;
-           });
+    return TypeVisitor::Contains(
+      _layout, [&](const LogicalType& part) { return part == argument; });
+  }
+
+  StateCast CastOfArgument(const StateSource& target, idx_t at) const {
+    const auto& from = _arguments[at];
+    const auto& to = target._arguments[at];
+    const auto scale = NumberScale(from);
+    const bool same_unit = from == to || (scale && scale == NumberScale(to)) ||
+                           (Holds(from) && target.Holds(to));
+    if (!same_unit) {
+      return StateCast::Refused;
+    }
+    return at == 0 && absl::c_contains(kCarryFirstArgument, _aggregate)
+             ? CastOfValues(from, to)
+             : CastOfComparedValues(from, to);
   }
 
   LogicalType _layout;
-  std::string _function;
+  std::string _name;
+  std::string _aggregate;
   std::vector<LogicalType> _arguments;
+  std::map<idx_t, Value> _constants;
+  std::vector<SortedAggregateStateOrder> _orders;
+  std::vector<LogicalType> _keys;
 };
-
-// parses an ORDER BY spec (a list of {column, order} structs) - shared by the
-// re-bind path and to_aggregate_state
-void ParseOrderBys(const Value& order_value, idx_t column_count,
-                   std::vector<SortedAggregateStateOrder>& orders);
 
 std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   ClientContext& context, BoundSimpleFunction& function,
@@ -1016,25 +1124,40 @@ void ToAggregateStateFunction(DataChunk& input, ExpressionState& state,
   result.Reinterpret(input.data[0]);
 }
 
+bool AreStates(const LogicalType& left, const LogicalType& right) {
+  return left.IsAggregateState() && right.IsAggregateState();
+}
+
 BoundCastInfo BindStateCast(BindCastInput& input, const LogicalType& source,
                             const LogicalType& target) {
-  if (source.IsAggregateState() && target.IsAggregateState()) {
-    const StateSource from{source};
-    const StateSource to{target};
-    if (!from.ConvertsTo(to)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
-                      ERR_MSG("cannot cast the state of ", from.ToString(),
-                              " to the state of ", to.ToString()),
-                      CURSOR_POS(input.query_location.CursorPosition()));
-    }
+  if (!AreStates(source, target)) {
+    return nullptr;
   }
-  return nullptr;
+  const StateSource from{source};
+  const StateSource to{target};
+  if (from.CastTo(to) == StateCast::Refused) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("cannot cast the state of ", from.ToString(),
+                            " to the state of ", to.ToString()),
+                    CURSOR_POS(input.query_location.CursorPosition()));
+  }
+  return DefaultCasts::Reinterpreting(
+    input.GetCastFunction(source.WithoutName(), target.WithoutName()));
+}
+
+bool PickState(LogicalTypeResolver&, const LogicalType& left,
+               const LogicalType& right, LogicalType& result) {
+  const StateSource first{left};
+  const StateSource second{right};
+  result = first.CastTo(second) > second.CastTo(first) ? right : left;
+  return true;
 }
 
 }  // namespace
 
 void ExportAggregateFunction::RegisterCasts(CastFunctionSet& casts) {
   casts.RegisterBindCastFunction(BindStateCast);
+  casts.RegisterCombineTypesRule({AreStates, PickState});
 }
 
 std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(

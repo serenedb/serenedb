@@ -69,7 +69,8 @@ class IndexedFiles final : public duckdb::MultiFileList {
       return {GetFile(_hit)};
     }
     auto& fs = duckdb::FileSystem::GetFileSystem(context);
-    std::vector<duckdb::OpenFileInfo> files(std::min(max_files, _files.size()));
+    std::vector<duckdb::OpenFileInfo> files(
+      std::min<size_t>(max_files, _files.size()));
     irs::ParallelFor(irs::QueryWorkers(context), files.size(), [&](size_t i) {
       auto file = GetFile(i);
       if (i == _hit || Readable(fs, file)) {

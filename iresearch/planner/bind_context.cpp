@@ -294,7 +294,6 @@ bool Pads(const LogicalOperator& op, idx_t side) {
     case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
       return true;
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {

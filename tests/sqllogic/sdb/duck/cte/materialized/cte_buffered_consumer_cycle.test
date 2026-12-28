@@ -28,16 +28,22 @@ SELECT count(nullif((SELECT min(1) FROM t t2 WHERE t2.a >= u.a), 1)) AS c1, coun
 c1	c2
 0	2000
 
-# The hang path requires decorrelation to produce a CTE with a buffered consumer. Pin that topology so a
-# planner change cannot silently stop exercising it.
+# The hang path requires a CTE with a buffered consumer, fed by another CTE that the same join reads directly.
+# Pin that topology so a planner change cannot silently stop exercising it.
 statement ok
 SET explain_output_format = 'CLI'
 
 query
-EXPLAIN ANALYZE SELECT count(nullif((SELECT min(1) FROM t t2 WHERE t2.a >= u.a), 1)) AS c1, count(CASE WHEN NOT EXISTS ((SELECT 1, 1, 1, 1 FROM (SELECT 1 WHERE false) WHERE NOT EXISTS (SELECT t.b)) EXCEPT ALL (SELECT 1, 1, t.a, 1)) THEN 1 END) AS c2 FROM u, t;
+EXPLAIN ANALYZE WITH pairs AS MATERIALIZED (SELECT t.a, t.b FROM u, t), keys AS MATERIALIZED (SELECT a, b, count(*) AS n FROM pairs GROUP BY a, b) SELECT count(*), sum(k.n) FROM pairs p JOIN (SELECT a, b, n, row_number() OVER (PARTITION BY a, b) AS r FROM keys) k ON k.a = p.a AND k.b = p.b AND k.r = p.a - p.a + 1;
 ----
 explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*
+
+query
+WITH pairs AS MATERIALIZED (SELECT t.a, t.b FROM u, t), keys AS MATERIALIZED (SELECT a, b, count(*) AS n FROM pairs GROUP BY a, b) SELECT count(*), sum(k.n) FROM pairs p JOIN (SELECT a, b, n, row_number() OVER (PARTITION BY a, b) AS r FROM keys) k ON k.a = p.a AND k.b = p.b AND k.r = p.a - p.a + 1;
+----
+count	sum
+2000	2000000
 
 statement ok
 SET threads=1;
@@ -47,3 +53,9 @@ SELECT count(nullif((SELECT min(1) FROM t t2 WHERE t2.a >= u.a), 1)) AS c1, coun
 ----
 c1	c2
 0	2000
+
+query
+WITH pairs AS MATERIALIZED (SELECT t.a, t.b FROM u, t), keys AS MATERIALIZED (SELECT a, b, count(*) AS n FROM pairs GROUP BY a, b) SELECT count(*), sum(k.n) FROM pairs p JOIN (SELECT a, b, n, row_number() OVER (PARTITION BY a, b) AS r FROM keys) k ON k.a = p.a AND k.b = p.b AND k.r = p.a - p.a + 1;
+----
+count	sum
+2000	2000000

@@ -11,6 +11,8 @@
 
 #include "iresearch/parquet/column_writer.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <span>
@@ -29,6 +31,7 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
+#include "iresearch/common/types/validity_range.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/formats/field_ids.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
@@ -276,15 +279,18 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
   }
 
   // no parent: set definition levels only from this validity mask
-  state.definition_levels.insert(state.definition_levels.end(), count,
-                                 define_value);
-  if (validity.CanHaveNull()) {
-    const auto levels = std::span(state.definition_levels).last(count);
+  const auto offset = state.definition_levels.size();
+  state.definition_levels.resize(offset + count);
+  auto* const levels = state.definition_levels.data() + offset;
+  if (validity.CannotHaveNull()) {
+    std::fill_n(levels, count, define_value);
+  } else {
     idx_t null_count = 0;
-    for (idx_t i = 0; i < count; i++) {
-      const bool is_null = !validity.RowIsValid(i);
-      levels[i] = is_null ? null_value : define_value;
-      null_count += is_null;
+    for (const auto [row, rows, valid] : ValidityWords{validity, 0, count}) {
+      for (idx_t i = 0; i < rows; i++) {
+        levels[row + i] = (valid >> i) & 1 ? define_value : null_value;
+      }
+      null_count += rows - std::popcount(valid);
     }
     state.null_count += null_count;
   }

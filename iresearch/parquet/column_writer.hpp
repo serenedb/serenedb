@@ -27,6 +27,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "parquet_types.h"
 
 namespace duckdb_parquet {
@@ -56,7 +57,7 @@ class ColumnWriterState {
  public:
   virtual ~ColumnWriterState();
 
-  std::vector<uint16_t> definition_levels;
+  irs::ScratchVector<uint16_t> definition_levels;
   std::vector<uint16_t> repetition_levels;
   std::vector<uint8_t> is_empty;
   idx_t parent_null_count = 0;

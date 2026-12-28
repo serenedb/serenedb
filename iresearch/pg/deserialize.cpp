@@ -2715,7 +2715,6 @@ DeserializationFunction<Sink> GetDeserialization(
       return SelectDecoder<GeometryBin, GeometryText, Sink>(binary);
     case UNION:
     case VARIANT:
-    case BIGNUM:
     case TYPE:
     case POINTER:
     case INVALID:

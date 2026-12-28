@@ -1378,7 +1378,6 @@ bool RadixPartitionedHashTable::HasManyRareGroups(
   const double rows) const {
   static constexpr double LEAST_NEW_PART = 0.2;
   static constexpr double MOST_GROUPS_PER_ROW = 100;
-  static constexpr idx_t MANY_TABLES = 4;
   const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
   const auto& ht = *lstate.ht;
@@ -1395,9 +1394,7 @@ bool RadixPartitionedHashTable::HasManyRareGroups(
   const auto rare_part =
     std::min(1., irs::DrawsForDistinct(seen.distinct, values) / seen.draws);
   const auto groups = irs::ExpectedDistinct(values, rare_part * rows);
-  if (groups < static_cast<double>(MANY_TABLES *
-                                   GroupedAggregateHashTable::ResizeThreshold(
-                                     RadixHTConfig::PARTITIONED_CAPACITY))) {
+  if (groups < static_cast<double>(RadixHTConfig::PARTITIONED_CAPACITY)) {
     return false;
   }
   const auto bytes_of_groups =

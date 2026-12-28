@@ -11,7 +11,7 @@ SELECT h1 % 1000000000 AS rare,
        CASE WHEN h2 % 100 < 50 THEN h3 % 1000 ELSE h1 % 1000000000 END AS half_in_thousand,
        CASE WHEN h2 % 100 < 60 THEN h3 % 10 ELSE h1 % 1000000000 END AS most_in_ten,
        CASE WHEN h2 % 100 < 90 THEN h3 % 100 ELSE h1 % 1000000000 END AS most_in_hundred,
-       'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
+       'group ' || h1 % 60000 AS many, 'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
 FROM (SELECT i, hash(i) AS h1, hash(i + 10000000) AS h2, hash(i + 20000000) AS h3 FROM range(2000000) r(i)) q;
 
 statement ok
@@ -22,7 +22,7 @@ foreach threads 1 4
 statement ok
 SET threads = ${threads};
 
-foreach key rare repeated third_in_ten half_in_thousand rare,duration phrase
+foreach key rare repeated third_in_ten half_in_thousand many rare,duration phrase
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';

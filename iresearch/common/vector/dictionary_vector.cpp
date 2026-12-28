@@ -219,6 +219,9 @@ static const std::shared_ptr<TextHashes>& FindHashes(
 }
 
 static bool NeedsFewTexts(const DictionaryEntry& entry, const idx_t rows) {
+  if (4 * rows >= entry.data.size()) {
+    return false;
+  }
   const auto texts = entry.cached_texts.lock();
   return texts && 4 * rows * texts->VectorCount() < entry.data.size();
 }
@@ -253,14 +256,17 @@ void DictionaryVector::KeepHashes(const Vector& input) {
     return;
   }
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
+  const absl::MutexLock guard(entry.cached_hashes_lock);
+  if (FindHashes(entry)) {
+    return;
+  }
   const auto texts = entry.cached_texts.lock();
   if (!texts) {
     return;
   }
   auto& cache = GlobalObjectCache::Get();
   const auto count = entry.data.size();
-  const absl::MutexLock guard(entry.cached_hashes_lock);
-  if (!FindHashes(entry) && cache.HasRoom(count * sizeof(hash_t))) {
+  if (cache.HasRoom(count * sizeof(hash_t))) {
     entry.cached_hashes = std::make_shared<TextHashes>(count);
     cache.Put(texts->cache, texts->key, entry.cached_hashes);
   }

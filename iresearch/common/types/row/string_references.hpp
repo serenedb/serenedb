@@ -93,7 +93,7 @@ class StringReferences {
   optional_ptr<Pipeline> pipeline;
   idx_t row_width = 0;
   TextsSample seen;
-  const CachedTexts* current_block = nullptr;
+  std::weak_ptr<const CachedTexts> current_block;
   bool may_refer = false;
 };
 

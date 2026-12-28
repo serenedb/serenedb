@@ -1,0 +1,9 @@
+target_sources(
+    iresearch
+    PRIVATE
+        accessors.cpp
+        boxes.cpp
+        geometry_rows.cpp
+        shredding.cpp
+        statistics.cpp
+)

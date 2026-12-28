@@ -18,9 +18,26 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/geo/shredding.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
+
+Vector Unshred(const Vector& data, const LogicalType& type, idx_t count) {
+  Vector result(type, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
+  FlatVector::SetSize(result, count);
+  if (type.id() == LogicalTypeId::VARIANT) {
+    auto variant = Vector::Ref(data);
+    VariantUtils::UnshredVariantData(variant, result, count);
+    result.Flatten();
+  } else {
+    irs::geo::Unshred(irs::geo::ShreddedRows{data}, count, result, 0);
+  }
+  return result;
+}
+
+}  // namespace
 
 ShreddedVectorBuffer::ShreddedVectorBuffer(Vector& shredded_data_p,
                                            count_t count_p)
@@ -44,7 +61,8 @@ idx_t ShreddedVectorBuffer::GetAllocationSize() const {
 void ShreddedVectorBuffer::VerifyInternal(const LogicalType& type,
                                           const SelectionVector& sel,
                                           idx_t count) const {
-  D_ASSERT(type.id() == LogicalTypeId::VARIANT);
+  D_ASSERT(type.id() == LogicalTypeId::VARIANT ||
+           irs::geo::IsShredded(shredded_data->GetType()));
   D_ASSERT(vector_type == VectorType::SHREDDED_VECTOR);
   shredded_data->Verify(sel, count);
   D_ASSERT(shredded_data->size() == Size());
@@ -67,6 +85,10 @@ void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
 bool ShreddedVectorBuffer::TrySerialize(Serializer& serializer,
                                         const LogicalType& type,
                                         bool compressed_serialization) const {
+  if (type.id() != LogicalTypeId::VARIANT &&
+      type.id() != LogicalTypeId::GEOMETRY) {
+    return false;
+  }
   serializer.WriteProperty(90, "vector_type", VectorType::SHREDDED_VECTOR);
   serializer.WriteProperty(91, "shredded_type", shredded_data->GetType());
   serializer.WriteObject(92, "shredded_data", [&](Serializer& object) {
@@ -78,14 +100,19 @@ bool ShreddedVectorBuffer::TrySerialize(Serializer& serializer,
 
 std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
   Deserializer& deserializer, const LogicalType& type, idx_t count) {
-  if (type.id() != LogicalTypeId::VARIANT) {
-    throw SerializationException(
-      "Shredded vectors can only be deserialized as VARIANT vectors");
-  }
   auto shredded_type =
     deserializer.ReadProperty<LogicalType>(91, "shredded_type");
-  if (shredded_type.id() != LogicalTypeId::STRUCT ||
-      StructType::GetChildCount(shredded_type) != 2) {
+  if (type.id() == LogicalTypeId::GEOMETRY) {
+    if (!irs::geo::IsShredded(shredded_type)) {
+      throw SerializationException(
+        "Shredded GEOMETRY vector data must be a struct of shapes");
+    }
+  } else if (type.id() != LogicalTypeId::VARIANT) {
+    throw SerializationException(
+      "Shredded vectors can only be deserialized as VARIANT or GEOMETRY "
+      "vectors");
+  } else if (shredded_type.id() != LogicalTypeId::STRUCT ||
+             StructType::GetChildCount(shredded_type) != 2) {
     throw SerializationException(
       "Shredded vector data must be a struct with two children");
   }
@@ -95,15 +122,16 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
     shredded_data.Deserialize(obj, count);
   });
   FlatVector::SetSize(shredded_data, count);
+  if (type.id() == LogicalTypeId::GEOMETRY) {
+    irs::geo::Check(irs::geo::ShreddedRows{shredded_data}, count);
+  }
   return std::make_shared<ShreddedVectorBuffer>(shredded_data, count_t(count));
 }
 
 Value ShreddedVectorBuffer::GetValue(const LogicalType& type,
                                      idx_t index) const {
-  Vector input(*shredded_data, index, index + 1);
-  Vector result(LogicalType::VARIANT(), 1);
-  VariantUtils::UnshredVariantData(input, result, 1);
-  return result.GetValue(0);
+  const Vector input(*shredded_data, index, index + 1);
+  return Unshred(input, type, 1).GetValue(0);
 }
 
 std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::SliceInternal(
@@ -123,23 +151,22 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::SliceInternal(
 
 std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::FlattenSliceInternal(
   const LogicalType& type, const SelectionVector& sel, idx_t count) const {
-  Vector* source = shredded_data.get();
-  // if a selection vector is provided, slice the shredded data first
-  std::unique_ptr<Vector> sliced;
   if (sel.IsSet()) {
-    sliced = std::make_unique<Vector>(*shredded_data, sel, count);
-    source = sliced.get();
+    return Unshred(Vector(*shredded_data, sel, count), type, count)
+      .GetBufferRef();
   }
-  // unshred the (optionally sliced) vector
-  Vector unshredded_vector(LogicalType::VARIANT(),
-                           std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
-  FlatVector::SetSize(unshredded_vector, count);
-  VariantUtils::UnshredVariantData(*source, unshredded_vector, count);
-  // now flatten the unshredded vector
-  unshredded_vector.Flatten();
-  auto result = unshredded_vector.GetBufferRef();
-  result->SetVectorSize(count);
-  return result;
+  if (count != Size()) {
+    return Unshred(*shredded_data, type, count).GetBufferRef();
+  }
+  if (!unshredded) {
+    unshredded = Unshred(*shredded_data, type, count).GetBufferRef();
+  }
+  return unshredded;
+}
+
+const Vector& ShreddedVector::GetData(const Vector& vec) {
+  VerifyShreddedVector(vec);
+  return downCast<ShreddedVectorBuffer>(*vec.GetBufferRef()).GetChild();
 }
 
 const Vector& ShreddedVector::GetUnshreddedVector(const Vector& vec) {

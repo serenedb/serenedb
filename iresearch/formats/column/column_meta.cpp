@@ -91,6 +91,20 @@ void ReadBlockMetas(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
   d.Unset<const duckdb::LogicalType>();
 }
 
+void WritePart(duckdb::BinarySerializer& s, duckdb::field_id_t id,
+               const char* tag, const std::unique_ptr<ColumnMeta>& part) {
+  s.WriteOptionalObject(
+    id, tag, part != nullptr,
+    [&](duckdb::BinarySerializer& obj) { SerializeColumnMeta(obj, *part); });
+}
+
+void ReadPart(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
+              const char* tag, std::unique_ptr<ColumnMeta>& part) {
+  d.ReadOptionalObject(id, tag, [&](duckdb::BinaryDeserializer& obj) {
+    part = std::make_unique<ColumnMeta>(DeserializeColumnMeta(obj));
+  });
+}
+
 }  // namespace
 
 void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta) {
@@ -99,23 +113,15 @@ void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta) {
   WriteObjects(s, 2, "data", meta.data, SerializeColumnBlockMeta);
   WriteObjects(s, 3, "validity", meta.validity, SerializeColumnBlockMeta);
   WriteObjects(s, 4, "children", meta.children, SerializeColumnMeta);
-  WriteObjects(
-    s, 5, "row_groups", meta.row_groups,
-    [](duckdb::BinarySerializer& obj, const RowGroupMeta& rg) {
-      obj.WriteProperty(0, "row_count", rg.row_count);
-      obj.WriteOptionalObject(1, "unshredded", rg.unshredded != nullptr,
-                              [&](duckdb::BinarySerializer& unshredded) {
-                                SerializeColumnMeta(unshredded, *rg.unshredded);
-                              });
-      obj.WriteOptionalObject(2, "shredded", rg.shredded != nullptr,
-                              [&](duckdb::BinarySerializer& shredded) {
-                                SerializeColumnMeta(shredded, *rg.shredded);
-                              });
-      obj.WritePropertyWithDefault<uint8_t>(
-        3, "geometry", std::to_underlying(rg.shape.type), 0);
-      obj.WritePropertyWithDefault<uint8_t>(
-        4, "vertex", std::to_underlying(rg.shape.vertex), 0);
-      WriteObjects(obj, 5, "zones", rg.zones,
+  WriteObjects(s, 5, "row_groups", meta.row_groups,
+               [](duckdb::BinarySerializer& obj, const RowGroupMeta& rg) {
+                 obj.WriteProperty(0, "row_count", rg.row_count);
+                 WritePart(obj, 1, "unshredded", rg.unshredded);
+                 WritePart(obj, 2, "shredded", rg.shredded);
+                 WritePart(obj, 3, "kinds", rg.kinds);
+                 obj.WritePropertyWithDefault<uint8_t>(4, "kind", rg.kind, 0);
+                 WriteObjects(
+                   obj, 5, "zones", rg.zones,
                    [](duckdb::BinarySerializer& z, const RowGroupZone& zone) {
                      z.WriteProperty(0, "row_count", zone.row_count);
                      z.WriteObject(1, "statistics",
@@ -123,7 +129,7 @@ void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta) {
                                      zone.statistics.Serialize(statistics);
                                    });
                    });
-    });
+               });
   s.WritePropertyWithDefault(7, "distinct", meta.distinct);
   s.WritePropertyWithDefault<uint8_t>(8, "compression_level",
                                       meta.compression_level, 0);
@@ -147,19 +153,10 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
     5, "row_groups", meta.row_groups, [&](duckdb::BinaryDeserializer& obj) {
       RowGroupMeta rg;
       obj.ReadProperty(0, "row_count", rg.row_count);
-      obj.ReadOptionalObject(
-        1, "unshredded", [&](duckdb::BinaryDeserializer& in) {
-          rg.unshredded =
-            std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
-        });
-      obj.ReadOptionalObject(
-        2, "shredded", [&](duckdb::BinaryDeserializer& in) {
-          rg.shredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
-        });
-      rg.shape.type = duckdb::GeometryType{
-        obj.ReadPropertyWithExplicitDefault<uint8_t>(3, "geometry", 0)};
-      rg.shape.vertex = duckdb::VertexType{
-        obj.ReadPropertyWithExplicitDefault<uint8_t>(4, "vertex", 0)};
+      ReadPart(obj, 1, "unshredded", rg.unshredded);
+      ReadPart(obj, 2, "shredded", rg.shredded);
+      ReadPart(obj, 3, "kinds", rg.kinds);
+      rg.kind = obj.ReadPropertyWithExplicitDefault<uint8_t>(4, "kind", 0);
       obj.Set<const duckdb::LogicalType&>(meta.type);
       obj.ReadOptionalObjects(
         5, "zones", rg.zones, [](duckdb::BinaryDeserializer& z) {

@@ -22,7 +22,6 @@
 
 #include <cstdint>
 #include <iresearch/common/types.hpp>
-#include <iresearch/common/types/geometry_type.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <span>
 
@@ -31,7 +30,6 @@ namespace irs {
 struct WriteChunk {
   duckdb::Vector data;
   duckdb::idx_t count;
-  duckdb::GeometryShape shape;
 };
 
 struct WriteRows {

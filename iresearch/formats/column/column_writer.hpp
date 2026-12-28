@@ -152,8 +152,7 @@ class ColumnWriter final {
   ColumnWriter(const ColumnWriter&) = delete;
   ColumnWriter& operator=(const ColumnWriter&) = delete;
 
-  void Append(const duckdb::Vector& vec, duckdb::idx_t count,
-              duckdb::GeometryShape shape = {});
+  void Append(const duckdb::Vector& vec, duckdb::idx_t count);
 
   void Append(uint64_t start_row, const duckdb::Vector& vec,
               duckdb::idx_t count);
@@ -162,7 +161,7 @@ class ColumnWriter final {
   void PushInStaging(uint64_t row, Fill&& fill) {
     SDB_ASSERT(_ingest.empty());
     PadNullsTo(row);
-    auto& back = OpenChunk();
+    auto& back = OpenChunk(_staged_type);
     fill(back.data, back.count);
     ++back.count;
     if (back.count == duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
@@ -210,10 +209,10 @@ class ColumnWriter final {
 
  private:
   template<typename Fill>
-  void Stage(uint64_t count, Fill&& fill, duckdb::GeometryShape shape = {});
+  void Stage(const duckdb::LogicalType& type, uint64_t count, Fill&& fill);
   void AppendList(const duckdb::Vector& vec, duckdb::idx_t count);
   void AppendStruct(const duckdb::Vector& vec, duckdb::idx_t count);
-  WriteChunk& OpenChunk(duckdb::GeometryShape shape = {});
+  WriteChunk& OpenChunk(const duckdb::LogicalType& type);
   void CloseChunk(WriteChunk& chunk);
   bool IngestsList() const noexcept {
     return !_ingest.empty() &&
@@ -301,6 +300,7 @@ class ColumnWriter final {
   ColWriter* _owner;
   field_id _id;
   duckdb::LogicalType _type;
+  duckdb::LogicalType _staged_type;
   ColumnWriterOptions _options;
   duckdb::CompressionType _method = duckdb::CompressionType::COMPRESSION_AUTO;
   duckdb::CompressionType _global_method =

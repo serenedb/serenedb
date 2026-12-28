@@ -166,7 +166,6 @@ void VariantColumnReader::ScanRun(ScanState& s, size_t rg,
       duckdb::VectorOperations::Copy(scratch, result, run, 0, out_off);
     }
   }
-  rs.local_pos += run;
 }
 
 }  // namespace irs

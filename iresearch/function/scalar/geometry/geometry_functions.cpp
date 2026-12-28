@@ -16,8 +16,10 @@
 
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
+#include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/geo/accessors.hpp"
+#include "iresearch/geo/boxes.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
@@ -116,14 +118,7 @@ ScalarFunction StGeomfromwkbFun::GetFunction() {
 
 static void ToWKBFunction(DataChunk& input, ExpressionState& state,
                           Vector& result) {
-  UnaryExecutor::Execute<string_t, string_t>(input.data[0], result,
-                                             [&](const string_t& geom) {
-                                               // TODO: convert to internal
-                                               // representation
-                                               return geom;
-                                             });
-  // Add a heap reference to the input WKB to prevent it from being freed
-  StringVector::AddHeapReference(input.data[0], result);
+  Geometry::ToBinary(input.data[0], result);
 }
 
 ScalarFunction StAswkbFun::GetFunction() {
@@ -148,23 +143,7 @@ ScalarFunction StAstextFun::GetFunction() {
 
 static void IntersectsExtentFunction(DataChunk& input, ExpressionState& state,
                                      Vector& result) {
-  BinaryExecutor::Execute<string_t, string_t, bool>(
-    input.data[0], input.data[1], result,
-    [](const string_t& lhs_geom, const string_t& rhs_geom) {
-      auto lhs_extent = GeometryExtent::Empty();
-      auto rhs_extent = GeometryExtent::Empty();
-
-      const auto lhs_is_empty = Geometry::GetExtent(lhs_geom, lhs_extent) == 0;
-      const auto rhs_is_empty = Geometry::GetExtent(rhs_geom, rhs_extent) == 0;
-
-      if (lhs_is_empty || rhs_is_empty) {
-        // One of the geometries is empty
-        return false;
-      }
-
-      // Don't take Z and M into account for intersection test
-      return lhs_extent.IntersectsXY(rhs_extent);
-    });
+  irs::geo::BoxesIntersect(input.data[0], input.data[1], input.size(), result);
 }
 
 // Prune row groups for `geom1 && geom2` (a.k.a. ST_Intersects_Extent), which is
@@ -478,36 +457,8 @@ static auto VertexExtractFunction(DataChunk& input, ExpressionState& state,
   const auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto& bind_data =
     downCast<VertexExtractBindData>(*func_expr.BindInfo());
-
-  UnaryExecutor::Execute<string_t, double>(
-    input.data[0], result, [&](const string_t& geom_str) {
-      const auto data = const_data_ptr_cast(geom_str.GetData());
-      const auto size = geom_str.GetSize();
-      const WKBTypeCode type_code(
-        absl::little_endian::Load32(data + sizeof(uint8_t)));
-      const auto has_z = HasZ(type_code.GetVertexType());
-      const auto has_m = HasM(type_code.GetVertexType());
-
-      const auto index = bind_data.vertex_index;
-      if (type_code.GetType() != GeometryType::POINT ||
-          (index == 2 && !has_z) || (index == 3 && !has_m)) {
-        return std::optional<double>();
-      }
-
-      const auto coordinate = index == 3 && !has_z ? 2 : index;
-      const auto offset =
-        sizeof(uint8_t) + sizeof(uint32_t) + coordinate * sizeof(double);
-      if (size < offset + sizeof(double)) {
-        return std::optional<double>();
-      }
-
-      const auto value = absl::little_endian::Load<double>(data + offset);
-      if (std::isnan(value)) {
-        return std::optional<double>();
-      }
-
-      return std::optional<double>(value);
-    });
+  irs::geo::OrdinatesOrNull(input.data[0], bind_data.vertex_index, input.size(),
+                            result);
 }
 
 ScalarFunction VertexExtractFun::GetFunction() {

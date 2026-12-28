@@ -20,7 +20,8 @@
 
 #include "iresearch/formats/column/geometry_column_reader.hpp"
 
-#include <iresearch/common/types/geometry.hpp>
+#include <algorithm>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <memory>
 #include <utility>
 
@@ -30,6 +31,36 @@
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs {
+namespace {
+
+bool FetchValidity(ColumnReader::PointReader& reader, const ColumnReader& part,
+                   uint64_t row, duckdb::Vector& out, duckdb::idx_t at) {
+  auto& valid = duckdb::FlatVector::ValidityMutable(out);
+  valid.SetValid(at);
+  if (const auto* validity = part.Validity()) {
+    reader.FetchPart(*validity, row, 1, out, at);
+  }
+  return valid.RowIsValid(at);
+}
+
+bool FetchRow(ColumnReader::PointReader& reader, const ColumnReader& part,
+              uint64_t row, duckdb::Vector& out, duckdb::idx_t at) {
+  if (!FetchValidity(reader, part, row, out, at)) {
+    return false;
+  }
+  part.FetchValues(reader, row, 1, out, at);
+  return duckdb::FlatVector::Validity(out).RowIsValid(at);
+}
+
+void OwnString(duckdb::Vector& strings, duckdb::idx_t row) {
+  auto& value =
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(strings)[row];
+  if (!value.IsInlined()) {
+    value = duckdb::StringVector::CopyBlob(strings, value);
+  }
+}
+
+}  // namespace
 
 GeometryColumnReader::GeometryColumnReader(field_id id,
                                            duckdb::LogicalType type,
@@ -37,6 +68,7 @@ GeometryColumnReader::GeometryColumnReader(field_id id,
                                            uint64_t cache_id)
   : RowGroupColumnReader{id, std::move(type), nullptr, rgs.size()},
     _metas{rgs} {
+  _shredded_types.reserve(rgs.size());
   _zone_offsets.push_back(0);
   auto stats = duckdb::BaseStatistics::CreateEmpty(_type);
   for (const auto& rg : rgs) {
@@ -44,26 +76,37 @@ GeometryColumnReader::GeometryColumnReader(field_id id,
     RowGroup parts;
     if (rg.unshredded) {
       parts.unshredded = Make(*rg.unshredded, cache_id);
-      const auto& part = *parts.unshredded;
-      stats.Merge(part.MergedStatistics());
-      _frame_point_reads |= part.PointReadsDecodeFrames();
-      part.ForEachZone(0, rg.row_count, [&](const auto& zone) {
+      _frame_point_reads |= parts.unshredded->PointReadsDecodeFrames();
+    }
+    auto& shredded_type = _shredded_types.emplace_back();
+    if (!rg.shredded) {
+      stats.Merge(parts.unshredded->MergedStatistics());
+      parts.unshredded->ForEachZone(0, rg.row_count, [&](const auto& zone) {
         _zone_offsets.push_back(begin + zone.end);
         _zone_stats.push_back(zone.statistics);
       });
-    } else {
-      parts.shredded = Make(*rg.shredded, cache_id);
-      SDB_ASSERT(parts.shredded->Type() == duckdb::Geometry::GetVectorizedType(
-                                             rg.shape.type, rg.shape.vertex));
-      auto end = begin;
-      irs::containers::ReserveMore(_zone_offsets, rg.zones.size());
-      irs::containers::ReserveMore(_zone_stats, rg.zones.size());
-      for (const auto& zone : rg.zones) {
-        end += zone.row_count;
-        _zone_offsets.push_back(end);
-        _zone_stats.push_back(&zone.statistics);
-        stats.Merge(zone.statistics);
-      }
+      AddRowGroup(std::move(parts), rg.row_count);
+      continue;
+    }
+    parts.shredded = Make(*rg.shredded, cache_id);
+    shredded_type = geo::ShreddedType(_type, parts.shredded->Type());
+    if (!geo::IsShredded(shredded_type)) {
+      codecs::ThrowCorrupted("geometry", "shapes of unknown type");
+    }
+    if (rg.kinds) {
+      parts.kinds = Make(*rg.kinds, cache_id);
+    } else if (!geo::IsLayoutOf(geo::LayoutOf(parts.shredded->Type()),
+                                rg.kind)) {
+      codecs::ThrowCorrupted("geometry", "shapes of unknown kind");
+    }
+    auto end = begin;
+    irs::containers::ReserveMore(_zone_offsets, rg.zones.size());
+    irs::containers::ReserveMore(_zone_stats, rg.zones.size());
+    for (const auto& zone : rg.zones) {
+      end += zone.row_count;
+      _zone_offsets.push_back(end);
+      _zone_stats.push_back(&zone.statistics);
+      stats.Merge(zone.statistics);
     }
     AddRowGroup(std::move(parts), rg.row_count);
   }
@@ -83,51 +126,62 @@ ColumnReader::Zone GeometryColumnReader::ZoneAt(
   };
 }
 
-void GeometryColumnReader::ScanNumbers(ScanState& s, duckdb::Vector& result,
-                                       duckdb::idx_t count) const {
-  NewOutputVector(s);
-  auto& rgs = RowGroups(s);
-  const auto rg = RowGroupSpan(rgs.cursor);
-  SDB_ASSERT(NumbersOf(rgs.cursor, count));
-  SeekRowGroup(s, rg.block, rgs.cursor - rg.begin);
-  auto& rs = rgs.rgs[rg.block];
-  _rgs[rg.block].shredded->Scan(*rs.shredded, result, count);
-  rs.local_pos += count;
-  rgs.cursor += count;
+geo::ShreddedRows GeometryColumnReader::Rows(
+  size_t rg, duckdb::idx_t rows, const duckdb::Vector& shapes,
+  const duckdb::Vector* kinds, const duckdb::Vector* others) const {
+  const duckdb::count_t count{rows};
+  geo::ShreddedRows out{
+    duckdb::Vector::Ref(shapes),
+    kinds ? duckdb::Vector::Ref(*kinds)
+          : duckdb::Vector{duckdb::Value::UTINYINT(_metas[rg].kind), count},
+    others ? duckdb::Vector::Ref(*others)
+           : duckdb::Vector{duckdb::Value{_type}, count}};
+  if (kinds) {
+    geo::Check(out, rows);
+  }
+  return out;
 }
 
 void GeometryColumnReader::ReadRows(ScanState& s, size_t rg,
                                     duckdb::idx_t first, duckdb::idx_t span,
                                     duckdb::idx_t rows, duckdb::Vector& out,
-                                    duckdb::idx_t at, ReadPart read) const {
+                                    duckdb::idx_t at, bool whole,
+                                    ReadPart read) const {
   SeekRowGroup(s, rg, first);
   const auto& parts = _rgs[rg];
   auto& rs = RowGroups(s).rgs[rg];
-  if (parts.unshredded) {
+  if (!parts.shredded) {
     read(*parts.unshredded, *rs.unshredded, out, at);
-    rs.local_pos = parts.unshredded->GatherCursor(*rs.unshredded);
     return;
   }
-  auto& numbers = ResetScratch(rs.intermediate, parts.shredded->Type(), span);
-  read(*parts.shredded, *rs.shredded, numbers, 0);
-  rs.local_pos = parts.shredded->GatherCursor(*rs.shredded);
-  Rebuild(numbers, rg, rows, out, at);
-}
-
-void GeometryColumnReader::Rebuild(duckdb::Vector& numbers, size_t rg,
-                                   duckdb::idx_t rows, duckdb::Vector& out,
-                                   duckdb::idx_t at) const {
-  duckdb::FlatVector::SetSize(numbers, rows);
-  const auto shape = _metas[rg].shape;
-  duckdb::Geometry::FromVectorizedFormat(numbers, out, rows, shape.type,
-                                         shape.vertex, at);
+  const auto values = [&](const std::unique_ptr<ColumnReader>& part,
+                          const std::unique_ptr<ScanState>& state,
+                          std::unique_ptr<VectorScratch>& scratch) {
+    if (!part) {
+      return static_cast<duckdb::Vector*>(nullptr);
+    }
+    auto& vector = ResetScratch(scratch, part->Type(), span);
+    read(*part, *state, vector, 0);
+    duckdb::FlatVector::SetSize(vector, rows);
+    return &vector;
+  };
+  auto shredded =
+    Rows(rg, rows, *values(parts.shredded, rs.shredded, rs.intermediate),
+         values(parts.kinds, rs.kinds, rs.kind_rows),
+         values(parts.unshredded, rs.unshredded, rs.other_rows));
+  if (!whole) {
+    geo::Unshred(shredded, rows, out, at);
+    return;
+  }
+  auto data = std::move(shredded).Assemble(_shredded_types[rg], rows);
+  out.Shred(data, rows);
 }
 
 void GeometryColumnReader::ScanRun(ScanState& s, size_t rg,
                                    duckdb::idx_t local_start, duckdb::idx_t run,
                                    duckdb::Vector& result,
                                    duckdb::idx_t out_off, bool in_place) const {
-  ReadRows(s, rg, local_start, run, run, result, out_off,
+  ReadRows(s, rg, local_start, run, run, result, out_off, in_place,
            [&](const ColumnReader& part, ScanState& state, duckdb::Vector& out,
                duckdb::idx_t at) {
              if (in_place || &out != &result) {
@@ -147,8 +201,9 @@ duckdb::idx_t GeometryColumnReader::GatherFilter(
   SDB_ASSERT(anchor >= cur);
   const auto rg = RowGroupSpan(anchor);
   const auto& parts = _rgs[rg.block];
-  if (anchor + span > rg.end ||
-      (parts.shredded && null_check == NullCheckKind::None)) {
+  const bool needs_shapes =
+    parts.shredded && (null_check == NullCheckKind::None || parts.unshredded);
+  if (anchor + span > rg.end || needs_shapes) {
     Skip(s, anchor - cur);
     Scan(s, result, span);
     return codecs::FilterRows(sel, result, filter_state, span, sel_count);
@@ -158,9 +213,8 @@ duckdb::idx_t GeometryColumnReader::GatherFilter(
   auto& rs = rgs.rgs[rg.block];
   ReleaseBefore(rgs, anchor);
   rgs.cursor = anchor + span;
-  if (parts.unshredded) {
+  if (!parts.shredded) {
     SeekRowGroup(s, rg.block, local);
-    rs.local_pos = local + span;
     return parts.unshredded->GatherFilter(*rs.unshredded, local, span, sel,
                                           sel_count, filter, filter_state,
                                           null_check, result);
@@ -177,23 +231,55 @@ duckdb::idx_t GeometryColumnReader::GatherFilter(
   return column_internal::FilterNulls(mask, null_check, span, sel, sel_count);
 }
 
+void GeometryColumnReader::FetchShapes(PointReader& reader,
+                                       const BlockWindow& rg,
+                                       std::span<const doc_id_t> docs,
+                                       duckdb::Vector& out,
+                                       duckdb::idx_t at) const {
+  const auto& parts = _rgs[rg.block];
+  auto& shapes = reader.Values(*parts.shredded);
+  auto* kinds = parts.kinds ? &reader.Values(*parts.kinds) : nullptr;
+  auto* others = parts.unshredded ? &reader.Values(*parts.unshredded) : nullptr;
+  for (size_t i = 0; i != docs.size(); ++i) {
+    const auto row = static_cast<uint32_t>(docs[i]) - rg.begin;
+    const bool shape = FetchRow(reader, *parts.shredded, row, shapes, i);
+    if (shape && kinds) {
+      FetchRow(reader, *parts.kinds, row, *kinds, i);
+    }
+    if (!others) {
+      continue;
+    }
+    if (shape) {
+      duckdb::FlatVector::ValidityMutable(*others).SetInvalid(i);
+    } else if (FetchRow(reader, *parts.unshredded, row, *others, i)) {
+      OwnString(*others, i);
+    }
+  }
+  for (auto* part : {&shapes, kinds, others}) {
+    if (part) {
+      duckdb::FlatVector::SetSize(*part, docs.size());
+    }
+  }
+  geo::Unshred(Rows(rg.block, docs.size(), shapes, kinds, others), docs.size(),
+               out, at);
+}
+
 bool GeometryColumnReader::FetchPoint(PointReader& reader, uint64_t row,
                                       duckdb::Vector& out,
                                       duckdb::idx_t out_offset) const {
-  if (!ValidAt(reader, row, out, out_offset)) {
+  auto& valid = duckdb::FlatVector::ValidityMutable(out);
+  if (row >= _row_count) {
+    valid.SetInvalid(out_offset);
     return false;
   }
   const auto rg = RowGroupSpan(row);
-  const auto local = row - rg.begin;
   const auto& parts = _rgs[rg.block];
-  if (parts.unshredded) {
-    reader.FetchPart(*parts.unshredded, local, 1, out, out_offset);
-    return duckdb::FlatVector::Validity(out).RowIsValid(out_offset);
+  if (!parts.shredded) {
+    return FetchRow(reader, *parts.unshredded, row - rg.begin, out, out_offset);
   }
-  auto& shapes = reader.Shapes(*parts.shredded);
-  parts.shredded->FetchValues(reader, local, 1, shapes, 0);
-  Rebuild(shapes, rg.block, 1, out, out_offset);
-  return true;
+  const auto doc = static_cast<doc_id_t>(row);
+  FetchShapes(reader, rg, {&doc, 1}, out, out_offset);
+  return valid.RowIsValid(out_offset);
 }
 
 void GeometryColumnReader::FetchPoints(PointReader& reader,
@@ -211,18 +297,10 @@ void GeometryColumnReader::FetchPoints(PointReader& reader,
         [&](doc_id_t doc) { return static_cast<uint32_t>(doc) >= rg.end; }) -
       docs.begin());
     const auto rows = docs.first(count);
-    if (row >= _row_count || _rgs[rg.block].unshredded) {
+    if (row >= _row_count || !_rgs[rg.block].shredded) {
       ColumnReader::FetchPoints(reader, rows, out, at);
     } else {
-      const auto& part = *_rgs[rg.block].shredded;
-      auto& shapes = reader.Shapes(part);
-      for (size_t i = 0; i != count; ++i) {
-        const auto local = static_cast<uint32_t>(rows[i]) - rg.begin;
-        if (FetchValidity(reader, part, local, shapes, i)) {
-          part.FetchValues(reader, local, 1, shapes, i);
-        }
-      }
-      Rebuild(shapes, rg.block, count, out, at);
+      FetchShapes(reader, rg, rows, out, at);
     }
     docs = docs.subspan(count);
     at += count;
@@ -231,35 +309,27 @@ void GeometryColumnReader::FetchPoints(PointReader& reader,
 
 bool GeometryColumnReader::ValidPoint(PointReader& reader, uint64_t row,
                                       duckdb::Vector& scratch) const {
-  return row < _row_count && _rgs[RowGroupSpan(row).block].unshredded
-           ? FetchPoint(reader, row, scratch, 0)
-           : ValidAt(reader, row, scratch, 0);
-}
-
-bool GeometryColumnReader::ValidAt(PointReader& reader, uint64_t row,
-                                   duckdb::Vector& out,
-                                   duckdb::idx_t at) const {
   if (row >= _row_count) {
-    duckdb::FlatVector::ValidityMutable(out).SetInvalid(at);
     return false;
   }
   const auto rg = RowGroupSpan(row);
   const auto& parts = _rgs[rg.block];
-  return FetchValidity(reader,
-                       parts.unshredded ? *parts.unshredded : *parts.shredded,
-                       row - rg.begin, out, at);
+  if (parts.shredded &&
+      FetchValidity(reader, *parts.shredded, row - rg.begin, scratch, 0)) {
+    return true;
+  }
+  return parts.unshredded &&
+         FetchRow(reader, *parts.unshredded, row - rg.begin, scratch, 0);
 }
 
-bool GeometryColumnReader::FetchValidity(PointReader& reader,
-                                         const ColumnReader& part, uint64_t row,
-                                         duckdb::Vector& out,
-                                         duckdb::idx_t at) {
-  auto& valid = duckdb::FlatVector::ValidityMutable(out);
-  valid.SetValid(at);
-  if (const auto* validity = part.Validity()) {
-    reader.FetchPart(*validity, row, 1, out, at);
-  }
-  return valid.RowIsValid(at);
+void GeometryColumnReader::MoveCursor(ScanState& s, size_t rg) const {
+  auto& rgs = RowGroups(s);
+  uint64_t cursor = 0;
+  ForEachPart(_rgs[rg], rgs.rgs[rg],
+              [&](const ColumnReader& part, const auto& state) {
+                cursor = std::max(cursor, part.GatherCursor(*state));
+              });
+  rgs.cursor = _rg_offsets[rg] + cursor;
 }
 
 void GeometryColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
@@ -276,13 +346,12 @@ void GeometryColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
     return;
   }
   const auto first = anchor - rg.begin;
-  ReadRows(s, rg.block, first, hits, hits, out, at,
+  ReadRows(s, rg.block, first, hits, hits, out, at, /*whole=*/false,
            [&](const ColumnReader& part, ScanState& state,
                duckdb::Vector& values, duckdb::idx_t offset) {
              part.GatherScatter(state, first, sel, hits, values, offset);
            });
-  auto& rgs = RowGroups(s);
-  rgs.cursor = rg.begin + rgs.rgs[rg.block].local_pos;
+  MoveCursor(s, rg.block);
 }
 
 void GeometryColumnReader::GatherDense(ScanState& s, uint64_t anchor,
@@ -296,13 +365,12 @@ void GeometryColumnReader::GatherDense(ScanState& s, uint64_t anchor,
     return;
   }
   const auto first = anchor - rg.begin;
-  ReadRows(s, rg.block, first, span, hits, out, 0,
+  ReadRows(s, rg.block, first, span, hits, out, 0, /*whole=*/true,
            [&](const ColumnReader& part, ScanState& state,
                duckdb::Vector& values, duckdb::idx_t) {
              part.GatherDense(state, first, sel, hits, span, values);
            });
-  auto& rgs = RowGroups(s);
-  rgs.cursor = rg.begin + rgs.rgs[rg.block].local_pos;
+  MoveCursor(s, rg.block);
 }
 
 }  // namespace irs

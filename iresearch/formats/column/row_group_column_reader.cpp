@@ -42,6 +42,9 @@ void RowGroupColumnReader::AddRowGroup(RowGroup rg, uint64_t rows) {
   if (rg.shredded) {
     _row_group_columns.emplace_back(*rg.shredded, 2, _row_count);
   }
+  if (rg.kinds) {
+    _row_group_columns.emplace_back(*rg.kinds, 3, _row_count);
+  }
   _rgs.push_back(std::move(rg));
   _row_count += rows;
   _rg_offsets.push_back(_row_count);
@@ -67,8 +70,9 @@ uint64_t RowGroupColumnReader::CollectBlocks(
     first, count,
     [&](size_t rg, duckdb::idx_t local, duckdb::idx_t run, duckdb::idx_t) {
       auto local_end = std::numeric_limits<uint64_t>::max();
+      const auto& parts = _rgs[rg];
       for (const auto* part :
-           {_rgs[rg].unshredded.get(), _rgs[rg].shredded.get()}) {
+           {parts.unshredded.get(), parts.shredded.get(), parts.kinds.get()}) {
         if (part) {
           local_end = std::min(
             local_end, part->CollectBlocks(local, local + run - 1, out));
@@ -91,14 +95,12 @@ void RowGroupColumnReader::NewOutputVector(ScanState& s) const {
   if (rgs.released == _rgs.size()) {
     return;
   }
-  const auto& parts = _rgs[rgs.released];
-  auto& open = rgs.rgs[rgs.released];
-  if (open.unshredded) {
-    ResetOutput(*parts.unshredded, *open.unshredded);
-  }
-  if (open.shredded) {
-    ResetOutput(*parts.shredded, *open.shredded);
-  }
+  ForEachPart(_rgs[rgs.released], rgs.rgs[rgs.released],
+              [](const ColumnReader& part, const auto& state) {
+                if (state) {
+                  ResetOutput(part, *state);
+                }
+              });
 }
 
 void RowGroupColumnReader::ReleaseBefore(RowGroupScanState& rgs,
@@ -108,7 +110,10 @@ void RowGroupColumnReader::ReleaseBefore(RowGroupScanState& rgs,
     auto& passed = rgs.rgs[rgs.released];
     passed.unshredded.reset();
     passed.shredded.reset();
+    passed.kinds.reset();
     passed.intermediate.reset();
+    passed.kind_rows.reset();
+    passed.other_rows.reset();
     passed.nulls.reset();
   }
 }
@@ -118,26 +123,15 @@ void RowGroupColumnReader::SeekRowGroup(ScanState& s, size_t rg,
   const auto& parts = _rgs[rg];
   auto& rs = RowGroups(s).rgs[rg];
   if (!rs.unshredded && !rs.shredded) {
-    if (parts.unshredded) {
-      rs.unshredded =
-        std::make_unique<ScanState>(parts.unshredded->InitScan(s.ctx));
-    }
-    if (parts.shredded) {
-      rs.shredded =
-        std::make_unique<ScanState>(parts.shredded->InitScan(s.ctx));
-    }
-    rs.local_pos = 0;
+    ForEachPart(parts, rs, [&](const ColumnReader& part, auto& state) {
+      state = std::make_unique<ScanState>(part.InitScan(s.ctx));
+    });
   }
-  if (target_local > rs.local_pos) {
-    const auto skip = static_cast<duckdb::idx_t>(target_local - rs.local_pos);
-    if (parts.unshredded) {
-      parts.unshredded->Skip(*rs.unshredded, skip);
+  ForEachPart(parts, rs, [&](const ColumnReader& part, const auto& state) {
+    if (const auto at = part.GatherCursor(*state); at < target_local) {
+      part.Skip(*state, target_local - at);
     }
-    if (parts.shredded) {
-      parts.shredded->Skip(*rs.shredded, skip);
-    }
-    rs.local_pos = target_local;
-  }
+  });
 }
 
 duckdb::idx_t RowGroupColumnReader::Scan(ScanState& s, duckdb::Vector& result,

@@ -24,6 +24,7 @@
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/geometry_functions.hpp"
+#include "iresearch/geo/accessors.hpp"
 #include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -5320,14 +5321,7 @@ struct ST_NPoints {
   //------------------------------------------------------------------------------------------------------------------
   static void ExecuteGeometry(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-    auto& lstate = GeometryLocalState::ResetAndGet(state);
-
-    UnaryExecutor::Execute<string_t, uint32_t>(
-      args.data[0], result, args.size(), [&](const string_t& blob) {
-        sgl::geometry geom;
-        lstate.Deserialize(blob, geom);
-        return sgl::ops::get_total_vertex_count(geom);
-      });
+    irs::geo::VertexCounts(args.data[0], args.size(), result);
   }
 
   //------------------------------------------------------------------------------------------------------------------
@@ -5351,7 +5345,6 @@ struct ST_NPoints {
             variant.AddParameter("geom", LogicalType::GEOMETRY());
             variant.SetReturnType(LogicalType::UINTEGER);
 
-            variant.SetInit(GeometryLocalState::Init);
             variant.SetFunction(ExecuteGeometry);
           });
 
@@ -6157,54 +6150,9 @@ void ReferenceField(DataChunk& args, ExpressionState&, Vector& result) {
 
 template<typename OP>
 struct PointAccessFunctionBase {
-  static size_t GetOrdinateOffset(const sgl::geometry& geom) {
-    switch (OP::ORDINATE) {
-      case VertexOrdinate::X:
-        return 0;
-      case VertexOrdinate::Y:
-        return 1;
-      case VertexOrdinate::Z:
-        return 2;
-      case VertexOrdinate::M:
-        return geom.has_z() ? 3 : 2;
-      default:
-        return 0;
-    }
-  }
-
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
-    auto& lstate = GeometryLocalState::ResetAndGet(state);
-
-    UnaryExecutor::Execute<string_t, double>(
-      args.data[0], result, args.size(),
-      [&](const string_t& blob) -> std::optional<double> {
-        sgl::geometry geom;
-        lstate.Deserialize(blob, geom);
-
-        if (geom.get_type() != sgl::geometry_type::POINT) {
-          throw InvalidInputException("%s only supports POINT geometries",
-                                      OP::NAME);
-        }
-
-        if (geom.is_empty()) {
-          return std::nullopt;
-        }
-
-        if (OP::ORDINATE == VertexOrdinate::Z && !geom.has_z()) {
-          return std::nullopt;
-        }
-
-        if (OP::ORDINATE == VertexOrdinate::M && !geom.has_m()) {
-          return std::nullopt;
-        }
-
-        const auto vertex_data = geom.get_vertex_array();
-        const auto offset = GetOrdinateOffset(geom);
-
-        double res = 0.0;
-        memcpy(&res, vertex_data + offset * sizeof(double), sizeof(double));
-        return res;
-      });
+    irs::geo::OrdinatesOfPoints(args.data[0], static_cast<size_t>(OP::ORDINATE),
+                                args.size(), result, OP::NAME);
   }
 
   static void Register(BuiltinFunctions& loader) {
@@ -6214,7 +6162,6 @@ struct PointAccessFunctionBase {
           variant.AddParameter("geom", LogicalType::GEOMETRY());
           variant.SetReturnType(LogicalType::DOUBLE);
 
-          variant.SetInit(GeometryLocalState::Init);
           variant.SetFunction(Execute);
           variant.CanThrowErrors();
 

@@ -148,8 +148,8 @@ std::span<uint64_t> ColumnReader::PointReader::FetchNumbers(
   return {duckdb::FlatVector::GetDataMutable<uint64_t>(numbers), count};
 }
 
-duckdb::Vector& ColumnReader::PointReader::Shapes(const ColumnReader& part) {
-  return ResetScratch(PartOf(part).shapes, part.Type());
+duckdb::Vector& ColumnReader::PointReader::Values(const ColumnReader& part) {
+  return ResetScratch(PartOf(part).values, part.Type());
 }
 
 bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,

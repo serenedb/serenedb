@@ -50,6 +50,7 @@ class ShreddedVectorBuffer : public VectorBuffer {
 
  private:
   std::unique_ptr<Vector> shredded_data;
+  mutable std::shared_ptr<VectorBuffer> unshredded;
 };
 
 struct ShreddedVector {
@@ -64,6 +65,7 @@ struct ShreddedVector {
     }
 #endif
   }
+  static const Vector& GetData(const Vector& vec);
   //! Get the underlying vector holding the unshredded data
   static const Vector& GetUnshreddedVector(const Vector& vec);
   //! Get the underlying vector holding the shredded data

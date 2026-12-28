@@ -1073,15 +1073,15 @@ duckdb::Value GeometryValue(std::string wkt) {
 }
 
 struct GeometryRowGroups {
-  size_t binary = 0;
   size_t shredded = 0;
+  size_t mixed = 0;
 };
 
 GeometryRowGroups RowGroupsOf(const irs::ColumnReader& col) {
   GeometryRowGroups out;
   col.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
-    out.binary += sub.index == 1;
     out.shredded += sub.index == 2;
+    out.mixed += sub.index == 3;
   });
   return out;
 }
@@ -1153,8 +1153,8 @@ TEST_F(ColumnSplitTest, GeometryColumnsKeepTheRowGroupsOfEveryPart) {
           &merged->Column(kPlace)->StructField(1),
           merged->Column(kPair)->Child()}) {
       const auto row_groups = RowGroupsOf(*col);
-      EXPECT_EQ(min_rows == 0, row_groups.binary > 1);
-      EXPECT_EQ(min_rows == 0, row_groups.shredded > 1);
+      EXPECT_EQ(min_rows == 0, row_groups.mixed > 1);
+      EXPECT_EQ(min_rows == 0, row_groups.shredded > row_groups.mixed);
     }
   }
 }
@@ -1250,7 +1250,7 @@ TEST_F(ColumnSplitTest, GeometryMergesKeepShapesOfEveryType) {
       const auto row_groups = RowGroupsOf(*merged->Column(id));
       EXPECT_LT(0, row_groups.shredded);
       if (threads == 1) {
-        EXPECT_EQ(id == kChanging, row_groups.binary > 1);
+        EXPECT_EQ(id == kChanging, row_groups.mixed > 1);
       }
       ExpectBoxesMatchShapes(*merged, id);
       ExpectGathersMatchScans(*merged, id);
@@ -1816,7 +1816,7 @@ TEST_F(ColumnCopyTest, FinishedGeometryRowGroupsAreCopied) {
       ExpectBoxesMatchShapes(*merged, id);
       ExpectGathersMatchScans(*merged, id);
     }
-    EXPECT_LT(1, RowGroupsOf(*merged->Column(kChanging)).binary);
+    EXPECT_LT(1, RowGroupsOf(*merged->Column(kChanging)).mixed);
   }
 }
 

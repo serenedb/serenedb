@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 
 namespace duckdb {
 
@@ -33,14 +34,42 @@ enum class VertexType : uint8_t {
   XYZM = 3,
 };
 
+constexpr bool HasZ(VertexType type) {
+  return type == VertexType::XYZ || type == VertexType::XYZM;
+}
+
+constexpr bool HasM(VertexType type) {
+  return type == VertexType::XYM || type == VertexType::XYZM;
+}
+
+constexpr uint32_t GetDimensions(VertexType type) {
+  return 2 + HasZ(type) + HasM(type);
+}
+
 struct GeometryShape {
   GeometryType type = GeometryType::INVALID;
   VertexType vertex = VertexType::XY;
 
-  explicit operator bool() const noexcept {
-    return type != GeometryType::INVALID;
+  static constexpr GeometryShape Of(uint8_t code) noexcept {
+    return {
+      .type = GeometryType{static_cast<uint8_t>(code & 7)},
+      .vertex = VertexType{static_cast<uint8_t>(code >> 3)},
+    };
   }
+
+  constexpr uint8_t Code() const noexcept {
+    return static_cast<uint8_t>(std::to_underlying(type) |
+                                std::to_underlying(vertex) << 3);
+  }
+
   bool operator==(const GeometryShape&) const = default;
+};
+
+struct GeometryLayout {
+  uint8_t lists = 0;
+  VertexType vertex = VertexType::XY;
+
+  bool operator==(const GeometryLayout&) const = default;
 };
 
 }  // namespace duckdb

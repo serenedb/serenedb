@@ -38,6 +38,7 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/geo/shredding.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -449,6 +450,16 @@ void Vector::ToUnifiedFormat(UnifiedVectorFormat& format) const {
   Buffer().ToUnifiedFormat(format);
 }
 
+void Vector::ValidityToUnifiedFormat(UnifiedVectorFormat& format) const {
+  if (GetVectorType() == VectorType::SHREDDED_VECTOR &&
+      type.id() != LogicalTypeId::VARIANT) {
+    irs::geo::ShreddedRows{ShreddedVector::GetData(*this)}.Validity(size(),
+                                                                    format);
+    return;
+  }
+  ToUnifiedFormat(format);
+}
+
 void Vector::RecursiveToUnifiedFormat(const Vector& input,
                                       RecursiveUnifiedVectorFormat& data) {
   input.ToUnifiedFormat(data.unified);
@@ -477,9 +488,10 @@ void Vector::Sequence(int64_t start, int64_t increment, idx_t count) {
 }
 
 void Vector::Shred(Vector& shredded_data, idx_t capacity) {
-  if (GetType().id() != LogicalTypeId::VARIANT) {
+  if (GetType().id() != LogicalTypeId::VARIANT &&
+      GetType().id() != LogicalTypeId::GEOMETRY) {
     throw InternalException(
-      "Vector::Shred can only be used on variant vectors");
+      "Vector::Shred can only be used on variant and geometry vectors");
   }
   auto& shredded_type = shredded_data.GetType();
   if (shredded_type.id() != LogicalTypeId::STRUCT ||

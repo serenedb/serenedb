@@ -87,18 +87,6 @@ struct VertexXYZM {
   }
 };
 
-constexpr bool HasZ(VertexType type) {
-  return type == VertexType::XYZ || type == VertexType::XYZM;
-}
-
-constexpr bool HasM(VertexType type) {
-  return type == VertexType::XYM || type == VertexType::XYZM;
-}
-
-constexpr uint32_t GetDimensions(VertexType type) {
-  return 2 + HasZ(type) + HasM(type);
-}
-
 enum class NanOrdinate : uint8_t {
   UNKNOWN,
   MISSING,
@@ -465,15 +453,6 @@ class Geometry {
   static uint32_t GetExtent(const string_t& wkb, GeometryExtent& extent,
                             bool& has_any_empty,
                             NanOrdinate nan_ordinate = NanOrdinate::UNKNOWN);
-
-  static bool TryToVectorizedFormat(const Vector& source, Vector& target,
-                                    idx_t count, GeometryType geom_type,
-                                    VertexType vert_type);
-  static void FromVectorizedFormat(const Vector& source, Vector& target,
-                                   idx_t count, GeometryType geom_type,
-                                   VertexType vert_type, idx_t result_offset);
-  static LogicalType GetVectorizedType(GeometryType geom_type,
-                                       VertexType vert_type);
 };
 
 }  // namespace duckdb

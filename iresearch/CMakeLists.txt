@@ -78,6 +78,7 @@ add_dependencies(duckdb_deps sdb_codegen)
 
 add_subdirectory(analysis)
 add_subdirectory(formats)
+add_subdirectory(geo)
 add_subdirectory(index)
 add_subdirectory(search)
 add_subdirectory(store)

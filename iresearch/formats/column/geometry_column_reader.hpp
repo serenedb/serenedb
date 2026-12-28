@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/row_group_column_reader.hpp"
+#include "iresearch/geo/shredding.hpp"
 
 namespace irs {
 
@@ -45,15 +46,6 @@ class GeometryColumnReader final : public RowGroupColumnReader {
   const ColumnReader& Blobs(size_t rg) const noexcept {
     return *_rgs[rg].unshredded;
   }
-
-  const RowGroupMeta* NumbersOf(uint64_t row, uint64_t count) const noexcept {
-    const auto rg = RowGroupSpan(row);
-    const auto& meta = _metas[rg.block];
-    return meta.shredded && row + count <= rg.end ? &meta : nullptr;
-  }
-
-  void ScanNumbers(ScanState& s, duckdb::Vector& result,
-                   duckdb::idx_t count) const;
 
   duckdb::idx_t GatherFilter(ScanState& s, uint64_t anchor, duckdb::idx_t span,
                              duckdb::SelectionVector& sel,
@@ -81,28 +73,30 @@ class GeometryColumnReader final : public RowGroupColumnReader {
                    duckdb::idx_t span, duckdb::Vector& out) const final;
 
  private:
-  bool ValidAt(PointReader& reader, uint64_t row, duckdb::Vector& out,
-               duckdb::idx_t at) const;
-
-  static bool FetchValidity(PointReader& reader, const ColumnReader& part,
-                            uint64_t row, duckdb::Vector& out,
-                            duckdb::idx_t at);
-
-  void Rebuild(duckdb::Vector& numbers, size_t rg, duckdb::idx_t rows,
-               duckdb::Vector& out, duckdb::idx_t at) const;
-
   using ReadPart = absl::FunctionRef<void(const ColumnReader&, ScanState&,
                                           duckdb::Vector&, duckdb::idx_t)>;
 
+  geo::ShreddedRows Rows(size_t rg, duckdb::idx_t rows,
+                         const duckdb::Vector& shapes,
+                         const duckdb::Vector* kinds,
+                         const duckdb::Vector* others) const;
+
   void ReadRows(ScanState& s, size_t rg, duckdb::idx_t first,
                 duckdb::idx_t span, duckdb::idx_t rows, duckdb::Vector& out,
-                duckdb::idx_t at, ReadPart read) const;
+                duckdb::idx_t at, bool whole, ReadPart read) const;
 
   void ScanRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
                duckdb::idx_t run, duckdb::Vector& result, duckdb::idx_t out_off,
                bool in_place) const final;
 
+  void FetchShapes(PointReader& reader, const BlockWindow& rg,
+                   std::span<const doc_id_t> docs, duckdb::Vector& out,
+                   duckdb::idx_t at) const;
+
+  void MoveCursor(ScanState& s, size_t rg) const;
+
   std::span<const RowGroupMeta> _metas;
+  std::vector<duckdb::LogicalType> _shredded_types;
   std::vector<uint64_t> _zone_offsets;
   std::vector<const duckdb::BaseStatistics*> _zone_stats;
 };

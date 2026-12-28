@@ -130,6 +130,8 @@ class Vector {
   //! canonical format "for free" ToUnifiedFormat was originally called Orrify,
   //! as a tribute to Orri Erling who came up with it
   void ToUnifiedFormat(UnifiedVectorFormat& data) const;
+  //! Only the validity and the selection of the format may be read
+  void ValidityToUnifiedFormat(UnifiedVectorFormat& data) const;
 
   //! Recursively calls UnifiedVectorFormat on a vector and its child vectors
   //! (for nested types)

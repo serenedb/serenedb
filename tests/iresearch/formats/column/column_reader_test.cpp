@@ -7428,8 +7428,14 @@ std::vector<GeometryPart> GeometryParts(const irs::ColumnReader& col) {
   return parts;
 }
 
-// Row groups of 128: mixed types, points with NULLs, mixed types, points with
-// EMPTY ones, two of LINESTRING Z and a tail of MULTIPOLYGON ZM.
+duckdb::LogicalType ShapeType(
+  uint8_t lists, duckdb::VertexType vertex = duckdb::VertexType::XY) {
+  return irs::geo::ShapeType({.lists = lists, .vertex = vertex});
+}
+
+// Row groups of 128: points and lines, points with NULLs, a few shapes repeated
+// in WKB, points with EMPTY ones and collections, two of LINESTRING Z and a
+// tail of MULTIPOLYGON ZM.
 constexpr std::string_view kGeometryRowGroups = R"(
 SELECT CASE
   WHEN i < 128 THEN (CASE WHEN i % 2 = 0 THEN printf('POINT (%d 1)', i)
@@ -7437,8 +7443,10 @@ SELECT CASE
   WHEN i < 256 THEN CASE WHEN i % 7 = 0 THEN NULL
                          ELSE printf('POINT (%d %d)', i, -i)::GEOMETRY END
   WHEN i < 384 THEN (CASE WHEN i % 3 = 0 THEN 'POLYGON ((0 0, 1 0, 1 1, 0 0))'
-                          ELSE printf('POINT (%d 2)', i) END)::GEOMETRY
+                          ELSE printf('POINT (%d 2)', i % 16) END)::GEOMETRY
   WHEN i < 512 THEN (CASE WHEN i % 5 = 0 THEN 'POINT EMPTY'
+                          WHEN i % 7 = 0 THEN
+                            printf('GEOMETRYCOLLECTION (POINT (%d 1))', i)
                           ELSE printf('POINT (%d 3)', i) END)::GEOMETRY
   WHEN i < 768 THEN
     printf('LINESTRING Z (0 0 %d, 1 1 %d, 2 2 %d)', i, i, i)::GEOMETRY
@@ -7448,7 +7456,7 @@ END FROM range(800) t(i))";
 
 constexpr irs::field_id kGeometryId = 40;
 
-TEST_F(ColumnReaderTest, GeometryRowGroupsShredOnlyWhenTheyQualify) {
+TEST_F(ColumnReaderTest, GeometryRowGroupsShredInTheirWidestLayout) {
   SetGeometryShreddingSize(0);
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
@@ -7460,20 +7468,19 @@ TEST_F(ColumnReaderTest, GeometryRowGroupsShredOnlyWhenTheyQualify) {
   const auto* col = r.Column(kGeometryId);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 800u);
-  using duckdb::Geometry;
   using duckdb::GeometryType;
   using duckdb::VertexType;
   const auto wkb = duckdb::LogicalType::GEOMETRY();
-  const auto lines =
-    Geometry::GetVectorizedType(GeometryType::LINESTRING, VertexType::XYZ);
   const std::vector<GeometryPart> parts{
-    {1, 0, wkb},
-    {2, 128, Geometry::GetVectorizedType(GeometryType::POINT, VertexType::XY)},
+    {2, 0, ShapeType(1)},
+    {3, 0, duckdb::LogicalType::UTINYINT},
+    {2, 128, ShapeType(0)},
     {1, 256, wkb},
-    {2, 512, lines},
-    {2, 640, lines},
-    {2, 768,
-     Geometry::GetVectorizedType(GeometryType::MULTIPOLYGON, VertexType::XYZM)},
+    {1, 384, wkb},
+    {2, 384, ShapeType(0)},
+    {2, 512, ShapeType(1, VertexType::XYZ)},
+    {2, 640, ShapeType(1, VertexType::XYZ)},
+    {2, 768, ShapeType(3, VertexType::XYZM)},
   };
   EXPECT_EQ(GeometryParts(*col), parts);
 
@@ -7511,11 +7518,12 @@ TEST_F(ColumnReaderTest, GeometryRowGroupsBelowTheThresholdStayBinary) {
   WriteViaSql(dir, "plain", kGeometryId, duckdb::LogicalType::GEOMETRY(),
               points, /*rg_size=*/128, plain);
 
-  const auto xy = duckdb::Geometry::GetVectorizedType(
-    duckdb::GeometryType::POINT, duckdb::VertexType::XY);
   irs::SegmentReader partial = irs::tests::OpenColReader(dir, "partial");
   const std::vector<GeometryPart> parts{
-    {2, 0, xy}, {2, 128, xy}, {1, 256, duckdb::LogicalType::GEOMETRY()}};
+    {2, 0, ShapeType(0)},
+    {2, 128, ShapeType(0)},
+    {1, 256, duckdb::LogicalType::GEOMETRY()},
+  };
   EXPECT_EQ(GeometryParts(*partial.Column(kGeometryId)), parts);
   irs::SegmentReader unsplit = irs::tests::OpenColReader(dir, "plain");
   EXPECT_TRUE(GeometryParts(*unsplit.Column(kGeometryId)).empty());
@@ -7653,10 +7661,10 @@ TEST_F(ColumnReaderTest, GeometryZonesSplitShreddedRowGroups) {
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
   const auto& col = *r.Column(kGeometryId);
   const std::vector<GeometryPart> parts{
-    {2, 0,
-     duckdb::Geometry::GetVectorizedType(duckdb::GeometryType::POINT,
-                                         duckdb::VertexType::XY)},
-    {1, 10240, duckdb::LogicalType::GEOMETRY()}};
+    {2, 0, ShapeType(0)},
+    {2, 10240, ShapeType(1)},
+    {3, 10240, duckdb::LogicalType::UTINYINT},
+  };
   EXPECT_EQ(GeometryParts(col), parts);
 
   const auto first = col.ZoneAt(100, {});
@@ -7675,10 +7683,13 @@ TEST_F(ColumnReaderTest, GeometryZonesSplitShreddedRowGroups) {
   EXPECT_EQ(second_extent.x_min, 8192.0);
   EXPECT_EQ(second_extent.x_max, 10239.0);
   EXPECT_EQ(col.ZoneAt(8192, second).statistics, second.statistics);
-  const auto binary = col.ZoneAt(15000, {});
-  EXPECT_LE(binary.begin, 15000u);
-  EXPECT_GT(binary.end, 15000u);
-  EXPECT_GE(binary.begin, 10240u);
+  const auto mixed = col.ZoneAt(15000, {});
+  EXPECT_EQ(mixed.begin, 10240u);
+  EXPECT_EQ(mixed.end, 18432u);
+  const auto& mixed_extent =
+    duckdb::GeometryStats::GetExtent(*mixed.statistics);
+  EXPECT_EQ(mixed_extent.x_min, 0.0);
+  EXPECT_EQ(mixed_extent.x_max, 18431.0);
 
   const auto actual = ScanValues(col, r.Ctx());
   ASSERT_EQ(actual.size(), expected.size());
@@ -7773,9 +7784,7 @@ TEST_F(ColumnReaderTest, GeometryMergeShredsDecodedRowsBeforeCopyingBlocks) {
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 4100u);
   const std::vector<GeometryPart> parts{
-    {2, 0,
-     duckdb::Geometry::GetVectorizedType(duckdb::GeometryType::POINT,
-                                         duckdb::VertexType::XY)},
+    {2, 0, ShapeType(0)},
     {1, 100, duckdb::LogicalType::GEOMETRY()},
   };
   EXPECT_EQ(GeometryParts(*col), parts);
@@ -7972,7 +7981,54 @@ TEST_F(ColumnReaderTest, GeometryRowGroupsOfRepeatedShapesStayBinary) {
   }
 }
 
-TEST_F(ColumnReaderTest, GeometryMergesOfNumbersKeepRepeatedShapesBinary) {
+TEST_F(ColumnReaderTest, GeometryMergesOfLayoutsShareTheWidestOne) {
+  SetGeometryShreddingSize(0);
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  const std::array kSources = {
+    "printf('POINT (%d 1)', i)",
+    "printf('POLYGON ((0 0, %d 0, 1 1, 0 0))', i)",
+    "CASE WHEN i % 2 = 0 THEN printf('LINESTRING Z (0 0 1, %d 1 2)', i) END",
+    "CASE WHEN i % 2 = 0 THEN printf('GEOMETRYCOLLECTION (POINT (%d 1))', i) "
+    "ELSE printf('MULTIPOLYGON (((0 0, %d 0, 2 2, 0 0)))', i) END",
+  };
+  irs::ColWriter w{dir.Tracker("dst")};
+  auto& cw = w.OpenColumn(kGeometryId, duckdb::LogicalType::GEOMETRY(), {});
+  uint64_t at = 0;
+  for (size_t i = 0; i != kSources.size(); ++i) {
+    const auto name = absl::StrCat("src", i);
+    WriteViaSql(dir, name, kGeometryId, duckdb::LogicalType::GEOMETRY(),
+                absl::StrCat("SELECT (", kSources[i],
+                             ")::GEOMETRY FROM range(100) t(i) ORDER BY i"),
+                /*rg_size=*/128, expected);
+    irs::SegmentReader src = irs::tests::OpenColReader(dir, name);
+    const auto& col = *src.Column(kGeometryId);
+    ASSERT_NE(col.ShreddedGeometry(), nullptr) << name;
+    auto state = col.InitScan(src.Ctx());
+    duckdb::Vector rows{col.Type(), STANDARD_VECTOR_SIZE};
+    col.Scan(state, rows, 100);
+    EXPECT_EQ(rows.GetVectorType(), duckdb::VectorType::SHREDDED_VECTOR);
+    cw.Append(at, rows, 100);
+    at += 100;
+  }
+  w.Commit(0);
+  dir.Seal("dst", *w.TakeReader());
+  irs::SegmentReader dst = irs::tests::OpenColReader(dir, "dst");
+  const auto& col = *dst.Column(kGeometryId);
+  const std::vector<GeometryPart> parts{
+    {1, 0, duckdb::LogicalType::GEOMETRY()},
+    {2, 0, ShapeType(3, duckdb::VertexType::XYZ)},
+    {3, 0, duckdb::LogicalType::UTINYINT},
+  };
+  EXPECT_EQ(GeometryParts(col), parts);
+  const auto actual = ScanValues(col, dst.Ctx());
+  ASSERT_EQ(actual.size(), expected.size());
+  for (size_t i = 0; i != actual.size(); ++i) {
+    ExpectSameGeometry(expected[i], actual[i], i);
+  }
+}
+
+TEST_F(ColumnReaderTest, GeometryMergesOfShapesKeepRepeatedOnesBinary) {
   SetGeometryShreddingSize(0);
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
@@ -7981,9 +8037,8 @@ TEST_F(ColumnReaderTest, GeometryMergesOfNumbersKeepRepeatedShapesBinary) {
               "FROM range(100) t(i)",
               /*rg_size=*/128, expected);
   irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
-  const auto* lines = src.Column(kGeometryId)->ShreddedGeometry();
-  ASSERT_NE(lines, nullptr);
-  const auto shape = lines->Metas().front().shape;
+  const auto& lines = *src.Column(kGeometryId);
+  ASSERT_NE(lines.ShreddedGeometry(), nullptr);
   for (const size_t copies : {1, 2}) {
     SCOPED_TRACE(copies);
     const auto name = absl::StrCat("copies", copies);
@@ -7991,11 +8046,11 @@ TEST_F(ColumnReaderTest, GeometryMergesOfNumbersKeepRepeatedShapesBinary) {
       irs::ColWriter w{dir.Tracker(name)};
       auto& cw = w.OpenColumn(kGeometryId, duckdb::LogicalType::GEOMETRY(), {});
       for (size_t i = 0; i != copies; ++i) {
-        auto state = lines->InitScan(src.Ctx());
-        duckdb::Vector numbers{lines->Metas().front().shredded->type,
-                               STANDARD_VECTOR_SIZE};
-        lines->ScanNumbers(state, numbers, 100);
-        cw.Append(numbers, 100, shape);
+        auto state = lines.InitScan(src.Ctx());
+        duckdb::Vector rows{lines.Type(), STANDARD_VECTOR_SIZE};
+        lines.Scan(state, rows, 100);
+        ASSERT_EQ(rows.GetVectorType(), duckdb::VectorType::SHREDDED_VECTOR);
+        cw.Append(rows, 100);
       }
       w.Commit(0);
       dir.Seal(name, *w.TakeReader());
@@ -8477,6 +8532,7 @@ TEST_F(ColumnReaderTest, GeometryReadsReleasePassedRowGroups) {
       return rg.shredded != nullptr;
     });
   };
+  duckdb::Vector scanned{col.Type(), STANDARD_VECTOR_SIZE};
   duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
   auto scan = col.InitScan(r.Ctx());
   auto gather = col.InitScan(r.Ctx());
@@ -8484,7 +8540,7 @@ TEST_F(ColumnReaderTest, GeometryReadsReleasePassedRowGroups) {
   sel.set_index(0, 7);
   irs::ColumnReader::PointReader reader{r, col};
   for (uint64_t first = 0; first != 4096; first += 128) {
-    col.Scan(scan, out, 128);
+    col.Scan(scan, scanned, 128);
     EXPECT_EQ(open(scan), 1);
     col.GatherScatter(gather, first, sel, 1, out, 0);
     EXPECT_LE(open(gather), 2);

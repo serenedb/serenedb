@@ -127,10 +127,11 @@ struct RowGroupZone {
 
 struct RowGroupMeta {
   uint64_t row_count = 0;
-  duckdb::GeometryShape shape;
   std::unique_ptr<ColumnMeta> unshredded;
   std::unique_ptr<ColumnMeta> shredded;
+  std::unique_ptr<ColumnMeta> kinds;
   std::vector<RowGroupZone> zones;
+  uint8_t kind = 0;
 };
 
 struct ColumnMeta {
@@ -395,7 +396,7 @@ class ColumnReader {
     std::span<uint64_t> FetchNumbers(const ColumnReader& part, uint64_t first,
                                      uint64_t count);
 
-    duckdb::Vector& Shapes(const ColumnReader& part);
+    duckdb::Vector& Values(const ColumnReader& part);
 
    protected:
     struct OpenBlock {
@@ -419,7 +420,7 @@ class ColumnReader {
 
       Blocks blocks;
       std::unique_ptr<VectorScratch> numbers;
-      std::unique_ptr<VectorScratch> shapes;
+      std::unique_ptr<VectorScratch> values;
     };
 
     Part& PartOf(const ColumnReader& column);

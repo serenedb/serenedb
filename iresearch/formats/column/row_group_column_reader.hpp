@@ -31,8 +31,10 @@ namespace irs {
 struct RowGroupScan {
   std::unique_ptr<ColumnReader::ScanState> unshredded;
   std::unique_ptr<ColumnReader::ScanState> shredded;
+  std::unique_ptr<ColumnReader::ScanState> kinds;
   std::unique_ptr<ColumnReader::VectorScratch> intermediate;
-  uint64_t local_pos = 0;
+  std::unique_ptr<ColumnReader::VectorScratch> kind_rows;
+  std::unique_ptr<ColumnReader::VectorScratch> other_rows;
   std::unique_ptr<ColumnReader::ScanState> nulls;
   std::unique_ptr<ColumnReader::ScanState> leaf;
   const ColumnReader* leaf_reader = nullptr;
@@ -90,7 +92,21 @@ class RowGroupColumnReader : public ColumnReader {
   struct RowGroup {
     std::unique_ptr<ColumnReader> unshredded;
     std::unique_ptr<ColumnReader> shredded;
+    std::unique_ptr<ColumnReader> kinds;
   };
+
+  template<typename Fn>
+  static void ForEachPart(const RowGroup& rg, RowGroupScan& scan, Fn&& fn) {
+    const auto visit = [&](const std::unique_ptr<ColumnReader>& part,
+                           std::unique_ptr<ScanState>& state) {
+      if (part) {
+        fn(*part, state);
+      }
+    };
+    visit(rg.unshredded, scan.unshredded);
+    visit(rg.shredded, scan.shredded);
+    visit(rg.kinds, scan.kinds);
+  }
 
   RowGroupColumnReader(field_id id, duckdb::LogicalType type,
                        std::unique_ptr<ColumnReader> validity,

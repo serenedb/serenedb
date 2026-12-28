@@ -20,12 +20,13 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/common/types/geometry.hpp>
-#include <iresearch/common/types/string_heap.hpp>
-#include <iresearch/utils/geo/shape_container.hpp>
-#include <iresearch/utils/geo/wkb.hpp>
 #include <string>
 #include <string_view>
+
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/utils/geo/wkb.hpp"
 
 namespace {
 

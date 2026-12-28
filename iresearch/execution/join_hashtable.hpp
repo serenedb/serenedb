@@ -31,6 +31,7 @@
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/ht_entry.hpp"
+#include "iresearch/execution/join_chain_rule.hpp"
 #include "iresearch/execution/perfect_hash_join_table.hpp"
 #include "iresearch/parallel/sharded_counter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
@@ -332,6 +333,8 @@ class JoinHashTable {
     //! Scan the hashtable for matches of the specified keys, setting the
     //! found_match[] array to true or false for every tuple
     void ScanKeyMatches(DataChunk& keys, DataChunk& probe_data);
+    idx_t MarkMatches(DataChunk& keys, DataChunk& probe_data);
+    void MatchDecidingRows(DataChunk& keys, DataChunk& probe_data);
     template<bool MATCH>
     void NextSemiOrAntiJoin(DataChunk& keys, DataChunk& left,
                             DataChunk& result);
@@ -617,6 +620,8 @@ class JoinHashTable {
   //! Whether or not to perform deduplication based on join_keys when building
   //! ht
   bool insert_duplicate_keys = true;
+  std::optional<JoinChainRule> chain_rule;
+  LongJoinChains long_chains;
   //! Bitmask for getting relevant bits from the hashes to determine the
   //! position
   uint64_t bitmask = DConstants::INVALID_INDEX;
@@ -639,8 +644,8 @@ class JoinHashTable {
 
   struct {
     absl::Mutex mj_lock;
-    //! The types of the duplicate eliminated columns, only used in correlated
-    //! MARK JOIN for flattening ANY()/ALL() expressions
+    //! The types of the correlated key columns, only used in the MARK JOIN of a
+    //! correlated ANY()/ALL()
     std::vector<LogicalType> correlated_types;
     std::unique_ptr<CorrelatedKeys> correlated_keys;
     //! Whether an RHS condition can produce UNKNOWN during equality comparison
@@ -670,6 +675,8 @@ class JoinHashTable {
   //! positions.
   idx_t AdvancePointers(Vector& pointers, SelectionVector& out_sel,
                         const SelectionVector& sel, idx_t count) const;
+  void FindDecidingRows(std::span<const data_ptr_t> reached,
+                        std::span<JoinChainRule::Rows> deciding);
   //! Mark selected build rows after all join predicates have matched.
   void MarkMatchedRows(Vector& pointers, const SelectionVector& sel,
                        idx_t count) const;

@@ -11,6 +11,10 @@
 
 #include "iresearch/execution/perfect_aggregate_hashtable.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <functional>
+
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
@@ -58,6 +62,18 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
 
   group_is_set = std::make_unique_for_overwrite<bool[]>(total_groups);
   memset(group_is_set.get(), 0, total_groups * sizeof(bool));
+}
+
+void PerfectAggregateHashTable::ThrowOutOfRange(
+  std::span<const uintptr_t> groups) const {
+  const auto group = *absl::c_find_if(
+    groups, [&](uintptr_t group) { return group >= total_groups; });
+  throw InvalidInputException(
+    "Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. "
+    "This likely means that the statistics in your data source are corrupt.\n"
+    "* PRAGMA disable_optimizer to disable optimizations that rely on correct "
+    "statistics",
+    group, total_groups);
 }
 
 void PerfectAggregateHashTable::InitializeNewStates(idx_t new_count) {
@@ -180,6 +196,11 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
     ComputeGroupLocation(groups.data[i], group_minima[i], address_data,
                          current_shift);
   }
+  const std::span ids{address_data, count};
+  const auto used_bits = absl::c_accumulate(ids, uintptr_t{0}, std::bit_or{});
+  if (used_bits >> total_required_bits != 0) {
+    ThrowOutOfRange(ids);
+  }
 
   if (AddChunkClustered(address_data, payload)) {
     return;
@@ -189,18 +210,7 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
   // aggregates.
   idx_t new_count = 0;
   for (idx_t i = 0; i < count; i++) {
-    const auto group = address_data[i];
-    if (group >= total_groups) {
-      throw InvalidInputException(
-        "Perfect hash aggregate: aggregate group %llu exceeded total groups "
-        "%llu. This "
-        "likely means that the statistics in your data source are corrupt.\n* "
-        "PRAGMA "
-        "disable_optimizer to disable optimizations that rely on correct "
-        "statistics",
-        group, total_groups);
-    }
-    address_data[i] = uintptr_t(SetGroup(group, new_count));
+    address_data[i] = uintptr_t(SetGroup(address_data[i], new_count));
   }
   InitializeNewStates(new_count);
 

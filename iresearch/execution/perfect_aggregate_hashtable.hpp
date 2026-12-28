@@ -97,6 +97,7 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   //! Try adding a chunk using the clustered aggregation path. Returns false if
   //! not applicable.
   bool AddChunkClustered(uintptr_t* address_data, DataChunk& payload);
+  [[noreturn]] void ThrowOutOfRange(std::span<const uintptr_t> groups) const;
   data_ptr_t SetGroup(idx_t group, idx_t& new_count) {
     if (!group_is_set[group]) {
       group_is_set[group] = true;

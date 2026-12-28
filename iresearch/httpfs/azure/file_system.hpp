@@ -23,6 +23,7 @@
 #include <iresearch/httpfs/azure/store.hpp>
 #include <iresearch/httpfs/file_system.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
+#include <span>
 
 namespace irs::httpfs::azure {
 
@@ -41,7 +42,7 @@ class AzureFileSystem final : public RemoteFileSystem {
                   duckdb::optional_ptr<duckdb::FileOpener> opener) final;
   bool TryRemoveFile(const std::string& path,
                      duckdb::optional_ptr<duckdb::FileOpener> opener) final;
-  void RemoveFiles(const std::vector<std::string>& paths,
+  void RemoveFiles(std::span<const std::string> paths,
                    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
   void CreateDirectory(const std::string& directory,
                        duckdb::optional_ptr<duckdb::FileOpener> opener) final;

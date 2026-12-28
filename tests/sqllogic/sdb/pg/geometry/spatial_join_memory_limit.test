@@ -1,0 +1,38 @@
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE boxes AS
+SELECT i, ST_MakeEnvelope(i, 0, i + 0.5, 1) AS geom, repeat('x', 1000) || i AS pad FROM range(50000) r(i);
+
+
+query
+SELECT count(*) AS n, sum(length(a.pad) + length(b.pad)) AS len
+FROM boxes a JOIN boxes b ON ST_Intersects(a.geom, b.geom);
+----
+n	len
+50000	100477780
+
+
+statement ok
+SET memory_limit = '32MiB';
+
+
+statement error
+SELECT count(*) AS n, sum(length(a.pad) + length(b.pad)) AS len
+FROM boxes a JOIN boxes b ON ST_Intersects(a.geom, b.geom);
+----
+db error: ERROR: <slt:ignore>/32.0 MiB used by this session)<slt:ignore>
+
+
+statement ok
+RESET memory_limit;
+
+
+query
+SELECT count(*) AS n, sum(length(a.pad) + length(b.pad)) AS len
+FROM boxes a JOIN boxes b ON ST_Intersects(a.geom, b.geom);
+----
+n	len
+50000	100477780

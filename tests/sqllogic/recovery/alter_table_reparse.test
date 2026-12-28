@@ -1,0 +1,90 @@
+# verify_statement_reparse writes every statement back to SQL and runs what it
+# parses from that text: the paths of nested columns keep their quotes.
+
+statement ok
+CREATE TABLE atr_kostya (id BIGINT PRIMARY KEY, "Select" INTEGER, note TEXT, s STRUCT("Mixed Case" INTEGER, "with.dot" STRUCT(a INTEGER, "order" TEXT)));
+
+
+statement ok
+INSERT INTO atr_kostya VALUES (1, 10, 'first', {'Mixed Case': 1, 'with.dot': {'a': 2, 'order': 'x'}});
+
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+
+statement ok
+ALTER TABLE atr_kostya ADD COLUMN s."with.dot"."b c" INTEGER DEFAULT 7;
+
+
+statement ok
+ALTER TABLE atr_kostya RENAME COLUMN s."Mixed Case" TO "Another ""Case""";
+
+
+statement ok
+ALTER TABLE atr_kostya DROP COLUMN s."with.dot".a;
+
+
+statement ok
+ALTER TABLE atr_kostya DROP COLUMN IF EXISTS s."with.dot".missing;
+
+
+statement ok
+ALTER TABLE atr_kostya ADD COLUMN IF NOT EXISTS extra TEXT DEFAULT 'it''s', ALTER COLUMN note SET NOT NULL, ALTER COLUMN "Select" SET DEFAULT 5;
+
+
+statement error
+INSERT INTO atr_kostya (id) VALUES (2);
+----
+db error: ERROR: null value in column "note" of relation "atr_kostya" violates not-null constraint
+DETAIL: Failing row contains (2, 5, null, null, it's).
+
+
+statement ok
+ALTER TABLE atr_kostya ALTER COLUMN "Select" TYPE BIGINT USING "Select" * 2;
+
+
+statement ok
+ALTER TABLE atr_kostya ALTER COLUMN note DROP NOT NULL, ALTER COLUMN extra DROP DEFAULT;
+
+
+statement ok
+ALTER TABLE atr_kostya RENAME COLUMN note TO "from";
+
+
+statement ok
+INSERT INTO atr_kostya (id) VALUES (2);
+
+
+statement ok
+SET sdb_faults = '-verify_statement_reparse';
+
+
+query
+SELECT column_name, column_type FROM (DESCRIBE atr_kostya);
+----
+column_name	column_type
+id	BIGINT
+Select	BIGINT
+from	VARCHAR
+s	STRUCT("Another ""Case""" INTEGER, "with.dot" STRUCT("order" VARCHAR, "b c" INTEGER))
+extra	VARCHAR
+
+
+query
+SELECT id, "Select", "from", s, extra FROM atr_kostya ORDER BY id;
+----
+id	Select	from	s	extra
+1	20	first	(1,"(x,7)")	it's
+2	5	NULL	NULL	NULL
+
+
+query
+SELECT s."Another ""Case""", s."with.dot"."order", s."with.dot"."b c" FROM atr_kostya WHERE id = 1;
+----
+Another "Case"	order	b c
+1	x	7
+
+
+statement ok
+DROP TABLE atr_kostya;

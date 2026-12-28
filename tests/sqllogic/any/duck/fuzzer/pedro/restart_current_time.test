@@ -6,7 +6,10 @@ onlyif duckdb
 statement error Table does not contain column "CURRENT_TIME"
 CREATE TABLE t0 (c1 INT, CHECK (CURRENT_TIME >= TIME '00:00:00'));
 
-# DUCKDB_ERROR: Table does not contain column "CURRENT_TIME"
 skipif duckdb
-statement error
+statement ok
 CREATE TABLE t0 (c1 INT, CHECK (CURRENT_TIME >= TIME '00:00:00'));
+
+skipif duckdb
+statement ok
+INSERT INTO t0 VALUES (1);

@@ -1,0 +1,141 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgflt_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgflt_${__DATABASE__}.s${__DATABASE__}_flt;
+
+
+statement ok
+CALL postgres_execute('pgflt_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_flt.t (id int, f8 float8, f4 real, d date, ts timestamptz, iv interval, u uuid, m macaddr, m8 macaddr8, mo money, l pg_lsn, t tid, x xid, o oid, c "char", nm name, bp char(5), j json, jb jsonb, xm xml, r refcursor, p jsonpath)');
+
+
+statement ok
+CALL postgres_execute('pgflt_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_flt.t VALUES (1, 0.1::float8 + 0.2, 0.1, ''0044-03-15 BC'', ''2024-02-29 12:34:56.789+00'', ''1 mon 2 days'', ''a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'', ''08:00:2b:01:02:03'', ''08:00:2b:01:02:03:04:05'', ''12.34'', ''16/B374D848'', ''(7,3)'', ''4294967295'', 4294967295, ''a'', ''relname'', ''ab'', ''{"a": 1}'', ''{"b": 1}'', ''<a>1</a>'', ''cursor_1'', ''$.a'')');
+
+
+statement ok
+CALL postgres_execute('pgflt_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_flt.t (id, f8, f4, j) VALUES (2, ''NaN'', ''-Infinity'', ''{"a": 2}''), (3, ''-0'', 0, ''{"a": 1}'')');
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE m = '08:00:2b:01:02:03'::macaddr;
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE m IN ('08:00:2b:01:02:03'::macaddr, '08:00:2b:01:02:04'::macaddr);
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE m > '08:00:2b:01:02:02'::macaddr AND m8 = '08:00:2b:01:02:03:04:05'::macaddr8;
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE mo = '12.34'::money;
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE l = '16/B374D848'::pg_lsn AND l > '0/0'::pg_lsn;
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE t = '(7,3)'::tid AND x = '4294967295'::xid AND o = 4294967295;
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE f8 = 0.1::float8 + 0.2::float8 AND f4 = 0.1::real AND d = '0044-03-15 BC'::date;
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE ts = '2024-02-29 13:34:56.789+01'::timestamptz AND iv = '1 mon 2 days'::interval AND u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid;
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE f8 = 'NaN'::float8 AND f4 = '-Infinity'::real;
+----
+id
+2
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE f8 = 0::float8;
+----
+id
+3
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE c = 'a'::"char" AND nm = 'relname' AND bp = 'ab';
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE j = '{"a": 1}'::json ORDER BY id;
+----
+id
+1
+3
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE j = '{"a": 2}'::json LIMIT 1;
+----
+id
+2
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE jb = '{"b": 1}'::jsonb;
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE xm::text = '<a>1</a>' AND r = 'cursor_1' AND p = '$."a"';
+----
+id
+1
+
+
+query
+SELECT id FROM pgflt_${__DATABASE__}.s${__DATABASE__}_flt.t WHERE j IS NOT NULL AND p IS NULL ORDER BY id;
+----
+id
+2
+3
+
+
+statement ok
+DROP SCHEMA pgflt_${__DATABASE__}.s${__DATABASE__}_flt CASCADE;
+
+statement ok
+DETACH pgflt_${__DATABASE__};

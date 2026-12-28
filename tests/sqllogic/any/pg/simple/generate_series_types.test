@@ -34,3 +34,6 @@ SELECT pg_typeof(generate_series(1, 2))::text AS t;
 t
 integer
 integer
+
+statement error (is not unique|Could not choose a best candidate function)
+SELECT * FROM generate_series('1', '3');

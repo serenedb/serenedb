@@ -841,7 +841,7 @@ bool FileSystem::TryRemoveFile(const std::string& filename,
   return false;
 }
 
-void FileSystem::RemoveFiles(const std::vector<std::string>& filenames,
+void FileSystem::RemoveFiles(std::span<const std::string> filenames,
                              optional_ptr<FileOpener> opener) {
   ErrorData first;
   for (const auto& filename : filenames) {
@@ -874,7 +874,7 @@ void FileSystem::HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes) {}
 void FileSystem::SyncDirectory(const std::string& directory,
                                optional_ptr<FileOpener> opener) {}
 
-void FileSystem::SyncFiles(const std::vector<std::string>& paths,
+void FileSystem::SyncFiles(std::span<const std::string> paths,
                            optional_ptr<FileOpener> opener) {}
 
 std::shared_ptr<InputFile> FileSystem::OpenBlockFile(
@@ -913,7 +913,7 @@ std::unique_ptr<FileWriter> FileSystem::OpenFileWriter(
     opener));
 }
 
-void FileSystem::Compact(const std::vector<std::string>& paths) {}
+void FileSystem::Compact(std::span<const std::string> paths) {}
 
 void FileSystem::AbortFileWrite(FileHandle& handle) { handle.Close(); }
 

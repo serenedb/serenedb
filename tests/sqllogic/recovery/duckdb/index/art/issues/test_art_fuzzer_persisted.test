@@ -13,7 +13,7 @@ statement ok
 CREATE INDEX i1 ON t1 (c1);
 
 statement ok
-SET MEMORY_LIMIT='4MB';
+SET GLOBAL MEMORY_LIMIT='4MB';
 
 statement ok
 CHECKPOINT;

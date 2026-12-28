@@ -327,7 +327,7 @@ class MatchRecognizeLocalState : public WindowExecutorLocalState {
   //! They are referenced rather than copied, so this is the same chunk pointed
   //! at a new sink chunk each time.
   DataChunk& ConditionColumns(DataChunk& sink_chunk,
-                              const std::vector<column_t>& child_idx) {
+                              std::span<const column_t> child_idx) {
     if (columns.ColumnCount() != child_idx.size()) {
       std::vector<LogicalType> column_types;
       for (auto column_idx : child_idx) {
@@ -381,7 +381,7 @@ void WindowMatchRecognizeExecutor::Sink(ExecutionContext& context,
   }
 }
 
-static bool Contains(const std::vector<idx_t>& symbols, idx_t symbol) {
+static bool Contains(std::span<const idx_t> symbols, idx_t symbol) {
   return absl::c_linear_search(symbols, symbol);
 }
 
@@ -389,8 +389,8 @@ static bool Contains(const std::vector<idx_t>& symbols, idx_t symbol) {
 //! union variable's rows are those of any of its members, so the target is a
 //! set of symbols.
 static idx_t SkipTo(const MatchRecognizeFunctionData& config,
-                    const std::vector<idx_t>& skip_symbols, idx_t match_start,
-                    idx_t match_end, const std::vector<idx_t>& classifiers) {
+                    std::span<const idx_t> skip_symbols, idx_t match_start,
+                    idx_t match_end, std::span<const idx_t> classifiers) {
   auto resume = match_end + 1;
   switch (config.after_match) {
     case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW:
@@ -742,8 +742,7 @@ class RowConditions {
     row_chunk.Initialize(context.client, types, 1);
     // one expression is evaluated at a time here, so the result holds a single
     // column
-    row_result.Initialize(context.client,
-                          std::vector<LogicalType>{LogicalType::BOOLEAN}, 1);
+    row_result.Initialize(context.client, {LogicalType::BOOLEAN}, 1);
     // a field read off the collection is pointed at rather than copied, so the
     // only field that can grow is one an aggregate writes into
     for (auto& aggregate : config.aggregates) {

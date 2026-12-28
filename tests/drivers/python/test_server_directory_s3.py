@@ -788,16 +788,21 @@ def test_a_local_server_with_missing_files_starts_with_the_other_rows(
             conn.execute("CREATE TABLE whole AS SELECT i FROM range(10) r(i)")
             conn.execute("VACUUM (FLUSH_TABLE) whole")
             conn.execute("CREATE TABLE t (a INT) WITH (compaction_interval = 0)")
-            _insert(conn, 0)
-            _insert(conn, 1000)
+            for first in (0, 1000, 2000):
+                _insert(conn, first)
     finally:
         assert server.stop() == 0, server.output()
-    max((tmp_path / "server" / "segments").iterdir()).unlink()
+    renamed, deleted = sorted(
+        (tmp_path / "server" / "segments").glob("*.seg"))[-2:]
+    renamed.rename(renamed.with_suffix(".old"))
+    deleted.unlink()
 
     rescued = _Server(url, tmp_path / "a", dict(os.environ),
                       "--abandon_missing_files")
     try:
         assert rescued.wait_ready(), rescued.output()
+        assert "misses files of 2 of its 3 segments, with 2000 rows; the " \
+            f"first missing file is '{renamed}'" in rescued.output()
         assert _rows(rescued) == (1000, 499500)
         with rescued.connect() as conn:
             assert conn.execute("SELECT count(i) FROM whole").fetchone()[0] == 10

@@ -21,16 +21,15 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
 #include <span>
 
-#include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs {
 
@@ -46,7 +45,6 @@ struct DictionaryBlock : SegmentScanState {
                          const duckdb::SelectionVector* rows,
                          duckdb::idx_t row_count, uint32_t* counts) = 0;
   virtual duckdb::idx_t FilterEntries(
-    const duckdb::TableFilter& filter,
     duckdb::TableFilterState& filter_state) = 0;
   virtual duckdb::idx_t DropRejected(std::span<uint32_t> counts) const = 0;
   virtual void ReadEntries(const duckdb::SelectionVector& entries,

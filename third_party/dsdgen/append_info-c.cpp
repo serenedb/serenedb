@@ -3,10 +3,10 @@
 #include "append_info.h"
 #include "config.h"
 #include "dsdgen_helpers.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/io/buffer/block_size.hpp"
 #include "porting.h"
 
 #include <memory>

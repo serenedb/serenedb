@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -29,8 +28,9 @@
 #include <string_view>
 #include <vector>
 
-#include "network/pg/hba.hpp"
-#include "network/proxy_protocol.hpp"
+#include "server/network/auth/hba.hpp"
+#include "server/network/io/asio_ns.hpp"
+#include "server/network/proxy_protocol.hpp"
 
 namespace sdb::network {
 

@@ -26,13 +26,13 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/string_type.hpp>
 #include <string_view>
 #include <utility>
 
 #include "iresearch/formats/column/list_ingest.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 

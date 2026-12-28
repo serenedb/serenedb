@@ -24,10 +24,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -37,25 +33,29 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/text/dictionary_scan.hpp"
 #include "iresearch/formats/column/codecs/text/fsst.hpp"
+#include "iresearch/formats/column/codecs/text/function.hpp"
 #include "iresearch/formats/column/codecs/text/plain_scan.hpp"
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
-#include "iresearch/formats/column/codecs/text/text_function.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/fsst12.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/compression/fsst12.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/writer.hpp"
 
 namespace irs::codecs::text::fsst {
 namespace {
@@ -695,7 +695,7 @@ struct Scan {
   }
 
   template<typename Frames>
-  FoundEntry Find(Frames& s, std::string_view key, uint32_t first,
+  EntryRange Find(Frames& s, std::string_view key, uint32_t first,
                   uint32_t end) {
     SDB_ASSERT(first < end);
     const auto first_frame = s.FrameOf(first);
@@ -718,13 +718,13 @@ struct Scan {
   }
 
   template<typename Frames>
-  FoundEntry FindInGroup(Frames& s, uint32_t f, uint32_t g,
+  EntryRange FindInGroup(Frames& s, uint32_t f, uint32_t g,
                          std::string_view key) {
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
     const auto head = Head(s, f, g);
     if (head >= key) {
-      return {.lower = first, .equal = head == key};
+      return {first, first + (head == key)};
     }
     uint64_t shared = absl::FindLongestCommonPrefix(head, key).size();
     auto offset = groups.Offset(s.length_reader, s.frames[f], f, g) +
@@ -736,7 +736,7 @@ struct Scan {
         ThrowCorrupted("text", "front coding is inconsistent");
       }
       if (lcp < shared) {
-        return {.lower = e};
+        return {e, e};
       }
       if (lcp == shared) {
         const auto size =
@@ -744,13 +744,13 @@ struct Scan {
         const std::string_view suffix{probe.data(), size};
         const auto rest = key.substr(shared);
         if (suffix >= rest) {
-          return {.lower = e, .equal = suffix == rest};
+          return {e, e + (suffix == rest)};
         }
         shared += absl::FindLongestCommonPrefix(suffix, rest).size();
       }
       offset += enc;
     }
-    return {.lower = end};
+    return {end, end};
   }
 
   uint64_t HeapBytes() const noexcept { return group_heap_bytes; }

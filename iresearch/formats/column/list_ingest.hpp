@@ -25,7 +25,6 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -155,8 +154,6 @@ class ListIngest {
 
   void Add(const duckdb::Vector& vec, duckdb::idx_t off, duckdb::idx_t count);
 
-  void CheckDistinct();
-
   ListParts Take();
 
   uint64_t Bytes() const noexcept;
@@ -164,8 +161,8 @@ class ListIngest {
  private:
   static constexpr uint32_t kNoRep = std::numeric_limits<uint32_t>::max();
   static constexpr uint64_t kNoCode = std::numeric_limits<uint64_t>::max();
-  static constexpr uint64_t kProbeEvery = 8;
-  static constexpr duckdb::idx_t kProbeRows = 512;
+  static constexpr uint64_t kProbeEvery = 8 * STANDARD_VECTOR_SIZE;
+  static constexpr size_t kProbeLists = 512;
 
   struct Fresh {
     uint32_t rep;
@@ -226,7 +223,8 @@ class ListIngest {
   uint64_t _elem_base = 0;
   uint64_t _window_rows = 0;
   uint64_t _window_lists = 0;
-  uint64_t _off_chunks = 0;
+  uint64_t _off_rows = 0;
+  std::vector<uint64_t> _probe;
   std::vector<uint64_t> _codes;
   std::vector<uint64_t> _ends;
   std::vector<WriteChunk> _elems;

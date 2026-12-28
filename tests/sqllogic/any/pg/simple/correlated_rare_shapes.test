@@ -1,0 +1,179 @@
+# Shapes of correlated subqueries, copied CTEs and recursions that no other test plans.
+
+statement ok
+CREATE TABLE crs_o(id INT, k INT, x INT, iv INTERVAL);
+
+
+statement ok
+INSERT INTO crs_o SELECT i, i % 50, i % 9, CASE WHEN i % 2 = 0 THEN INTERVAL '1 month' ELSE INTERVAL '30 days' END FROM generate_series(1, 400) g(i);
+
+
+statement ok
+CREATE TABLE crs_i(id INT, k INT, v INT, s TEXT);
+
+
+statement ok
+INSERT INTO crs_i SELECT n, n % 80, n % 13, 'v' || n % 7 FROM generate_series(1, 4000) g(n);
+
+
+# A condition on the outer row alone, below an aggregate, for chosen outer rows.
+
+query
+SELECT count(m), sum(m) FROM (SELECT (SELECT max(i.v) FROM crs_i i WHERE i.k = o.k AND o.x > 5) AS m FROM crs_o o WHERE o.id < 100) q;
+----
+count	sum
+33	396
+
+
+query
+SELECT count(*), sum(o.id) FROM crs_o o WHERE o.id < 100 AND EXISTS (SELECT 1 FROM crs_i i WHERE i.k = o.k AND i.id = o.x AND o.x > 5);
+----
+count	sum
+3	21
+
+
+query
+SELECT count(*), sum(o.id) FROM crs_o o WHERE o.id < 100 AND NOT EXISTS (SELECT 1 FROM crs_i i WHERE i.k = o.k AND i.v = o.x AND o.x > 5);
+----
+count	sum
+66	3234
+
+
+# A nested subquery tells equal intervals apart.
+
+query
+SELECT o.id, (SELECT max((SELECT extract(day FROM o.iv)) + i.v) FROM crs_i i WHERE i.k = 3) AS m FROM crs_o o WHERE o.id < 5 ORDER BY o.id;
+----
+id	m
+1	42
+2	12
+3	42
+4	12
+
+
+query
+SELECT o.id, (SELECT count(*) FROM crs_i i WHERE i.k = 3 AND i.v < (SELECT extract(day FROM o.iv))) AS n FROM crs_o o WHERE o.id < 5 ORDER BY o.id;
+----
+id	n
+1	50
+2	0
+3	50
+4	0
+
+
+# A lateral join with the outer rows on either side.
+
+query
+SELECT count(*), sum(l.v) FROM crs_o o, LATERAL (SELECT i.v FROM crs_i i WHERE i.k = o.k AND i.v > o.x) l WHERE o.id < 100;
+----
+count	sum
+3048	24655
+
+
+query
+SELECT count(*), sum(l.v + o.x) FROM crs_o o JOIN LATERAL (SELECT j.v FROM (SELECT * FROM crs_i i WHERE i.v < 5) j JOIN crs_i b ON b.id = j.id WHERE j.k = o.k) l ON l.v <> o.x;
+----
+count	sum
+6811	42454
+
+
+# Outer rows that are chosen by another subquery, a join or an anti join.
+
+query
+SELECT count(*), sum(m) FROM (SELECT (SELECT sum(i.v) FROM crs_i i WHERE i.k = o.k) AS m FROM crs_o o WHERE NOT EXISTS (SELECT 1 FROM crs_i b WHERE b.id = o.id AND b.v < 6)) q;
+----
+count	sum
+215	64519
+
+
+query
+SELECT count(*), sum(m) FROM (SELECT (SELECT sum(i.v) FROM crs_i i WHERE i.k = o.k) AS m FROM crs_o o LEFT JOIN crs_i b ON b.id = o.id AND b.v = 3 WHERE b.id IS NULL) q;
+----
+count	sum
+369	110799
+
+
+query
+SELECT count(*), sum(m) FROM (SELECT (SELECT sum(i.v) FROM crs_i i WHERE i.k = o.k AND i.v <> o.x) AS m FROM crs_o o WHERE o.k IS NOT NULL) q;
+----
+count	sum
+400	114013
+
+
+# Copies of a CTE without rows.
+
+query
+WITH c AS NOT MATERIALIZED (SELECT count(*) AS n, max(id) AS m FROM crs_i i WHERE false) SELECT * FROM c a, c b;
+----
+n	m	n	m
+0	NULL	0	NULL
+
+
+query
+WITH c AS NOT MATERIALIZED (SELECT k, count(*) AS n FROM crs_i i WHERE false GROUP BY ROLLUP (k)) SELECT (SELECT count(*) FROM c), (SELECT max(n) FROM c b);
+----
+count	max
+1	0
+
+
+query
+WITH c AS (SELECT k, count(*) AS n FROM crs_i i WHERE k > 100 GROUP BY k) SELECT (SELECT count(*) FROM c), (SELECT count(*) FROM c b WHERE b.n > 1);
+----
+count	count
+0	0
+
+
+# DISTINCT ON a join, with one number as the order.
+
+query
+SELECT count(*), sum(v), sum(id) FROM (SELECT DISTINCT ON (o.k) o.k, i.v, i.id FROM crs_o o JOIN crs_i i ON i.id = o.id * 3 ORDER BY o.k, i.id) q;
+----
+count	sum	sum
+50	302	3825
+
+
+query
+SELECT count(*), sum(v) FROM (SELECT DISTINCT ON (k) k, v FROM crs_i i ORDER BY k, id DESC) q;
+----
+count	sum
+80	485
+
+
+# A recursion whose reader stops early.
+
+query
+SELECT count(*) FROM (WITH RECURSIVE t(n) AS (SELECT 1 UNION SELECT n + 1 FROM t WHERE n < 100000) SELECT n FROM t LIMIT 7) q;
+----
+count
+7
+
+
+query
+SELECT EXISTS (WITH RECURSIVE t(n, m) AS (SELECT g, g FROM generate_series(1, 5000) s(g) UNION SELECT n + 5000, m FROM t WHERE n < 50000) SELECT 1 FROM t WHERE n = 7);
+----
+exists
+t
+
+
+# Aggregates over a subquery's groups in a set operation.
+
+query
+SELECT count(*), sum(n) FROM (SELECT o.id, (SELECT count(*) FROM (SELECT i.v FROM crs_i i WHERE i.k = o.k UNION SELECT o.x) u) AS n FROM crs_o o) q;
+----
+count	sum
+400	5200
+
+
+query
+SELECT count(*), sum(n) FROM (SELECT o.id, (SELECT sum(c) FROM (SELECT i.s, count(*) AS c FROM crs_i i WHERE i.k = o.k GROUP BY GROUPING SETS ((i.s), ())) u) AS n FROM crs_o o) q;
+----
+count	sum
+400	40000
+
+
+statement ok
+DROP TABLE crs_o;
+
+
+statement ok
+DROP TABLE crs_i;

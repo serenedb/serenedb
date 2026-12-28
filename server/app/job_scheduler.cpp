@@ -236,6 +236,7 @@ void VerifySchedule(const catalog::JobSchedule& schedule) {
 
 struct JobState::Work {
   std::shared_ptr<const catalog::JobDefinition> definition;
+  catalog::VersionPtr stored;
   std::optional<duckdb::QualifiedName> index;
   JobRunRecord run;
   catalog::Oid owner = 0;
@@ -367,6 +368,9 @@ void JobState::Fire(uint64_t timer) {
       return;
     }
     work = WorkOf(*version, *job);
+    work.stored = catalog::IsSession(_job)
+                    ? catalog::Transactions::Get().Published()
+                    : version;
     ++_status.running;
     JobScheduler::Instance()->RunStarted();
     if (concurrent) {
@@ -382,6 +386,7 @@ void JobState::Execute(duckdb::ClientContext& caller,
                        const catalog::Object& job) {
   auto work =
     WorkOf(ConnectionContext::Get(caller).View().VersionOf(_job), job);
+  work.stored = catalog::Transactions::Get().Published();
   {
     absl::MutexLock lock{_mutex};
     if (_status.running > 0 && !work.definition->schedule.concurrent) {
@@ -400,6 +405,7 @@ void JobState::Execute(duckdb::ClientContext& caller,
 
 duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
                                 uint64_t timer) {
+  SDB_PARK_ONCE_ON_FAILURE("pause_job_started");
   auto& run = work.run;
   run.manual = static_cast<bool>(caller);
   run.start = duckdb::Timestamp::GetCurrentTimestamp();
@@ -435,7 +441,7 @@ duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
 
 catalog::Login JobState::LoginOf(const Work& work) const {
   const auto& definition = *work.definition;
-  const auto stored = catalog::Transactions::Get().Published();
+  const auto& stored = work.stored;
   if (!stored->Roles().Find(work.owner)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                     ERR_MSG("role with OID ", work.owner, " does not exist"));
@@ -470,7 +476,7 @@ catalog::Login JobState::LoginOf(const Work& work) const {
   return login;
 }
 
-void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
+void JobState::RunWork(Work& work, duckdb::ClientContext* caller) {
   uint32_t depth = 1;
   if (caller) {
     depth += ConnectionContext::Get(*caller).job_depth;
@@ -486,6 +492,7 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
   }
   const auto& definition = *work.definition;
   auto login = LoginOf(work);
+  work.stored.reset();
   const auto run = std::make_shared<network::CancelToken>();
   {
     absl::MutexLock lock{_mutex};
@@ -532,10 +539,10 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
   duckdb::QueryParameters parameters;
   parameters.caller_drives = true;
   if (work.index) {
-    context
-      .Query(std::make_unique<duckdb::ReindexStatement>(*work.index, false),
-             parameters)
-      ->ThrowIfError();
+    auto reindex =
+      std::make_unique<duckdb::ReindexStatement>(*work.index, false);
+    reindex->reference.oid = std::get<catalog::Oid>(definition.work);
+    context.Query(std::move(reindex), parameters)->ThrowIfError();
     return;
   }
   context.SetSetting(duckdb::IntegerDivisionSetting::Name,

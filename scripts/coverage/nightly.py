@@ -348,8 +348,8 @@ def main():
     p.set_defaults(fn=cmd_render)
     p = sub.add_parser("show", help="the uncovered lines of a component, subdirectory or path, from the "
                                     "latest nightly of main")
-    p.add_argument("what", help="a component (iresearch/common), its subdirectory (iresearch/common/types) "
-                                "or a path prefix (iresearch/execution/operator/join)")
+    p.add_argument("what", help="a component (iresearch/formats), its subdirectory (iresearch/formats/column) "
+                                "or a path prefix (server/execution/join)")
     p.add_argument("--run", help="a nightly run id; the latest one by default")
     p.add_argument("--repo", default="serenedb/serenedb")
     p.add_argument("--limit", type=int, default=40, help="list at most this many files")

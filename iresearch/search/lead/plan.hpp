@@ -25,14 +25,14 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/conjunction.hpp"
-#include "iresearch/search/detail/window_set.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
+#include "iresearch/search/boolean/conjunction.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/lead/make.hpp"
 #include "iresearch/search/lead/single_posting_docs.hpp"
+#include "iresearch/search/plan/collect.hpp"
 
 namespace irs::lead {
 

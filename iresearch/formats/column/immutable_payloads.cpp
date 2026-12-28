@@ -20,10 +20,11 @@
 
 #include "iresearch/formats/column/immutable_payloads.hpp"
 
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
 #include <memory>
+
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
 
 namespace irs {
 

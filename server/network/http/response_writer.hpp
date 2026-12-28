@@ -29,9 +29,9 @@
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "network/http/common.hpp"
-#include "network/http/compression.hpp"
-#include "server/utils/message_buffer.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/compression.hpp"
 
 namespace sdb::network::http {
 

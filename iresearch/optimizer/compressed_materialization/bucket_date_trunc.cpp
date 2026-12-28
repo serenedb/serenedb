@@ -607,6 +607,8 @@ void CompressedMaterialization::BucketDateTruncGroups(
     auto bucket_stats = NumericStats::CreateUnknown(LogicalType::BIGINT);
     if (group.stats) {
       bucket_stats.CopyBase(*group.stats);
+    } else {
+      bucket_stats.Set(StatsInfo::CAN_HAVE_NULL_AND_VALID_VALUES);
     }
     NumericStats::SetMin(bucket_stats, Value::BIGINT(group.min));
     NumericStats::SetMax(bucket_stats, Value::BIGINT(group.max));

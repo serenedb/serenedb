@@ -22,14 +22,17 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <atomic>
 #include <optional>
 #include <span>
 
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/type_util.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
 
 namespace duckdb {
@@ -68,6 +71,34 @@ class JoinChainRule {
     }
   }
 
+  bool KeepsOneRow() const {
+    return keep == Keep::GREATEST || keep == Keep::SMALLEST;
+  }
+
+  template<typename ENTRY>
+  struct Target {
+    std::atomic<ENTRY>& entry;
+    ENTRY inserted;
+    data_ptr_t row;
+  };
+
+  //! Every entry keeps the row that decides all comparisons with its chain
+  template<bool PARALLEL>
+  void InsertDecidingRows(const idx_t count, const idx_t pointer_offset,
+                          const auto& target_of, const auto& row_of) const {
+    D_ASSERT(KeepsOneRow());
+    VisitPhysicalType<true>(type, [&]<typename T>() {
+      irs::Resolve(keep == Keep::GREATEST, [&]<bool GREATEST> {
+        irs::Resolve(can_have_null, [&]<bool HAS_NULL> {
+          for (idx_t i = 0; i < count; i++) {
+            InsertDecidingRow<PARALLEL, T, GREATEST, HAS_NULL>(
+              target_of(i), pointer_offset, row_of);
+          }
+        });
+      });
+    });
+  }
+
   template<typename NEXT>
   Rows FindDeciding(const data_ptr_t row, NEXT&& next) const {
     return VisitPhysicalType<true>(
@@ -95,6 +126,45 @@ class JoinChainRule {
                                .RowIsValidUnsafe(column);
   }
 
+  template<bool PARALLEL, typename T, bool GREATEST, bool HAS_NULL,
+           typename ENTRY>
+  IRS_FORCE_INLINE void InsertDecidingRow(const Target<ENTRY> target,
+                                          const idx_t pointer_offset,
+                                          const auto& row_of) const {
+    const auto decides = [&](const ENTRY head) IRS_FORCE_INLINE {
+      const data_ptr_t kept = row_of(head);
+      return !kept | IsAhead<T, GREATEST, HAS_NULL>(target.row,
+                                                    kept ? kept : target.row);
+    };
+    Store<uint64_t>(0, target.row + pointer_offset);
+    if constexpr (PARALLEL) {
+      auto head = target.entry.load(std::memory_order_acquire);
+      while (decides(head) &&
+             !target.entry.compare_exchange_weak(head, target.inserted,
+                                                 std::memory_order_acq_rel,
+                                                 std::memory_order_acquire)) {
+      }
+    } else {
+      const auto head = target.entry.load(std::memory_order_relaxed);
+      target.entry.store(decides(head) ? target.inserted : head,
+                         std::memory_order_relaxed);
+    }
+  }
+
+  template<typename T, bool GREATEST, bool HAS_NULL>
+  IRS_FORCE_INLINE bool IsAhead(const data_ptr_t row,
+                                const data_ptr_t other) const {
+    if constexpr (HAS_NULL) {
+      if (!IsValid(row) || !IsValid(other)) {
+        return IsValid(row);
+      }
+    }
+    const auto value = Load<T>(row + value_offset);
+    const auto other_value = Load<T>(other + value_offset);
+    return GREATEST ? GreaterThan::Operation<T>(value, other_value)
+                    : GreaterThan::Operation<T>(other_value, value);
+  }
+
   template<typename T, typename NEXT>
   Rows FindDeciding(data_ptr_t row, NEXT& next) const {
     Rows rows;
@@ -112,23 +182,10 @@ class JoinChainRule {
         is_kept_valid = is_valid;
         continue;
       }
-      switch (keep) {
-        case Keep::GREATEST:
-        case Keep::SMALLEST:
-          if (keep == Keep::GREATEST ? GreaterThan::Operation<T>(value, kept)
-                                     : GreaterThan::Operation<T>(kept, value)) {
-            rows.first = row;
-            kept = value;
-          }
-          break;
-        case Keep::TWO_DIFFERENT:
-        case Keep::TWO_DISTINCT:
-          if (is_valid != is_kept_valid ||
-              (is_valid && !Equals::Operation<T>(value, kept))) {
-            rows.second = row;
-            return rows;
-          }
-          break;
+      if (is_valid != is_kept_valid ||
+          (is_valid && !Equals::Operation<T>(value, kept))) {
+        rows.second = row;
+        return rows;
       }
     }
     return rows;

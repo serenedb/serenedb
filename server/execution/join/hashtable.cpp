@@ -1396,12 +1396,24 @@ static inline void InsertMatchesAndIncrementMisses(
   const data_ptr_t lhs_row_locations[], idx_t ht_offsets[],
   const hash_t hash_salts[], const idx_t capacity_mask,
   const idx_t key_match_count, const idx_t key_no_match_count) {
-  if (key_match_count != 0) {
+  const bool keeps_one_row = ht.chain_rule && ht.chain_rule->KeepsOneRow();
+  if (key_match_count != 0 && !keeps_one_row) {
     ht.chains_longer_than_one.store(true, std::memory_order_relaxed);
   }
 
   // Insert the rows that match
-  if (ht.insert_duplicate_keys) {
+  if (keeps_one_row) {
+    ht.chain_rule->InsertDecidingRows<PARALLEL>(
+      key_match_count, ht.pointer_offset,
+      [&](const idx_t i) IRS_FORCE_INLINE {
+        const auto index =
+          state.keys_to_compare_sel.get_index(state.key_match_sel.get_index(i));
+        const auto row = lhs_row_locations[index];
+        return JoinChainRule::Target<ht_entry_t>{
+          entries.get()[ht_offsets[index]], {hash_salts[index], row}, row};
+      },
+      [](const ht_entry_t entry) { return entry.GetPointerOrNull(); });
+  } else if (ht.insert_duplicate_keys) {
     const auto pointer_offset = ht.pointer_offset;
     for (idx_t i = 0; i < key_match_count; i++) {
       const auto need_compare_idx = state.key_match_sel.get_index(i);
@@ -1985,7 +1997,9 @@ void JoinHashTable::Finalize(
     do {
       auto& chunk_state = iterator.GetChunkState();
       has_chains |= perfect_hash_table->Insert(
-        chunk_state.row_locations, *layout_ptr, pointer_offset, parallel);
+        chunk_state.row_locations, *layout_ptr, pointer_offset,
+        chain_rule && chain_rule->KeepsOneRow() ? &*chain_rule : nullptr,
+        parallel);
       if (prefix_range_states) {
         InsertPrefixRangeChunk(chunk_state, iterator.GetCurrentChunkCount(),
                                *prefix_range_states, *key_filter_scratch,

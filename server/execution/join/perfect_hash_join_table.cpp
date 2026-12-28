@@ -183,9 +183,14 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
   }
 
   bool Insert(const Vector& rows, const TupleDataLayout& layout,
-              idx_t pointer_offset, bool parallel) final {
-    return irs::Resolve(IsBitmap(), [&]<bool BITMAP> IRS_FORCE_INLINE {
-      return irs::Resolve(parallel, [&]<bool PARALLEL> {
+              idx_t pointer_offset, optional_ptr<const JoinChainRule> rule,
+              bool parallel) final {
+    return irs::Resolve(parallel, [&]<bool PARALLEL> {
+      if (rule) {
+        InsertDecidingRows<PARALLEL>(rows, layout, pointer_offset, *rule);
+        return false;
+      }
+      return irs::Resolve(IsBitmap(), [&]<bool BITMAP> IRS_FORCE_INLINE {
         return InsertRows<BITMAP, PARALLEL>(rows, layout, pointer_offset);
       });
     });
@@ -299,14 +304,10 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
  private:
   using Slots = std::array<uint32_t, STANDARD_VECTOR_SIZE>;
 
-  template<bool BITMAP, bool PARALLEL>
-  bool InsertRows(const Vector& rows, const TupleDataLayout& layout,
-                  const idx_t pointer_offset) {
+  void VisitSlots(const Vector& rows, const TupleDataLayout& layout,
+                  auto&& visit) const {
     const auto key_offset = layout.GetOffsets()[0];
     const auto column_count = layout.ColumnCount();
-    const auto directory = GetEntries().data();
-    const auto atomic_directory = GetAtomicEntries().data();
-    bool has_chains = false;
     for (auto entry : rows.Values<data_ptr_t>()) {
       const auto row = entry.GetValue();
       const auto valid =
@@ -317,6 +318,42 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
       const auto slot =
         valid ? GetIndex(Load<T>(row + key_offset)) : domain_size;
       D_ASSERT(slot <= domain_size);
+      visit(row, slot);
+    }
+  }
+
+  template<bool PARALLEL>
+  void InsertDecidingRows(const Vector& rows, const TupleDataLayout& layout,
+                          const idx_t pointer_offset,
+                          const JoinChainRule& rule) {
+    using Target = JoinChainRule::Target<uint64_t>;
+    const auto directory = GetAtomicEntries().data();
+    std::array<data_ptr_t, STANDARD_VECTOR_SIZE> inserted;
+    Slots slots;
+    idx_t count = 0;
+    VisitSlots(rows, layout, [&](const data_ptr_t row, const auto slot) {
+      const auto kept =
+        cast_uint64_to_pointer(directory[slot].load(std::memory_order_relaxed));
+      __builtin_prefetch(kept ? kept : row);
+      inserted[count] = row;
+      slots[count++] = UnsafeNumericCast<uint32_t>(slot);
+    });
+    rule.InsertDecidingRows<PARALLEL>(
+      count, pointer_offset,
+      [&](const idx_t i) IRS_FORCE_INLINE {
+        const auto row = inserted[i];
+        return Target{directory[slots[i]], cast_pointer_to_uint64(row), row};
+      },
+      [](const uint64_t entry) { return cast_uint64_to_pointer(entry); });
+  }
+
+  template<bool BITMAP, bool PARALLEL>
+  bool InsertRows(const Vector& rows, const TupleDataLayout& layout,
+                  const idx_t pointer_offset) {
+    const auto directory = GetEntries().data();
+    const auto atomic_directory = GetAtomicEntries().data();
+    bool has_chains = false;
+    VisitSlots(rows, layout, [&](const data_ptr_t row, const auto slot) {
       if constexpr (BITMAP) {
         const auto mask = uint64_t{1} << (slot % 64);
         if constexpr (PARALLEL) {
@@ -333,7 +370,7 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
         Store<uint64_t>(previous, row + pointer_offset);
         has_chains |= previous != 0;
       }
-    }
+    });
     return has_chains;
   }
 

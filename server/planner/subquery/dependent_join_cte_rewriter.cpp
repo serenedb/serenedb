@@ -2080,10 +2080,13 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   }
   const bool decides_mark =
     join_type == JoinType::MARK || FiltersByMark(correlated_join);
-  const bool selects_rows =
-    join_type == JoinType::SEMI || join_type == JoinType::ANTI;
+  const bool one_row_decides =
+    (join_type == JoinType::SEMI || join_type == JoinType::ANTI) &&
+    absl::c_count_if(join_conditions, [](const JoinCondition& condition) {
+      return !condition.IsEquality();
+    }) == 1;
   const auto takes_range = [&](const ExpressionType comparison) {
-    return selects_rows &&
+    return one_row_decides &&
            (comparison == ExpressionType::COMPARE_LESSTHAN ||
             comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO ||
             comparison == ExpressionType::COMPARE_GREATERTHAN ||

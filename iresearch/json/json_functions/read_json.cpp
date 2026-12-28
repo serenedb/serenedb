@@ -48,6 +48,7 @@ struct AutoDetectState {
   std::atomic<idx_t> tuples_scanned;
   std::atomic<idx_t> bytes_scanned;
   std::atomic<idx_t> total_file_size;
+  std::atomic<bool> saw_every_record = true;
 };
 
 class JSONSchemaTask : public BaseExecutorTask {
@@ -120,6 +121,9 @@ class JSONSchemaTask : public BaseExecutorTask {
       node.RefineCandidateTypes(values, next, string_vector, allocator,
                                 auto_detect_state.date_format_map,
                                 user_specified_timestamp_format);
+    }
+    if (remaining == 0) {
+      auto_detect_state.saw_every_record = false;
     }
     auto_detect_state.total_file_size += file_size;
     auto_detect_state.bytes_scanned += total_read_size;
@@ -279,6 +283,8 @@ std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(
     executor.ScheduleTask(std::move(task));
   }
   executor.WorkOnTasks();
+  json_data.saw_every_record =
+    auto_detect_state.saw_every_record && file_count == files.size();
 
   // Merge task nodes into one
   for (auto& task_node : task_nodes) {
@@ -304,13 +310,15 @@ std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(
 
 void JSONScan::StructureToColumns(
   ClientContext& context, JSONReaderOptions& options,
-  const JSONStructureNode& node,
+  const JSONStructureNode& node, bool saw_every_record,
   std::vector<JSONFeatureColumn>& feature_columns,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   // Convert structure to logical type
-  auto type = JSONStructure::StructureToType(context, node, options.max_depth,
-                                             options.field_appearance_threshold,
-                                             options.map_inference_threshold);
+  auto type = JSONStructure::StructureToType(
+    context, node, options.max_depth, options.field_appearance_threshold,
+    options.map_inference_threshold, 0,
+    saw_every_record ? LogicalType{LogicalTypeId::SQLNULL}
+                     : LogicalType::JSON());
 
   // Auto-detect record type
   if (options.record_type == JSONRecordType::AUTO_DETECT) {
@@ -373,6 +381,7 @@ void JSONScan::AutoDetect(
     json_data.options.record_type == JSONRecordType::AUTO_DETECT;
   auto node = DetectStructure(context, json_data, files, sampled_sources);
   StructureToColumns(context, json_data.options, *node,
+                     json_data.saw_every_record && !json_data.has_unseen_files,
                      json_data.feature_columns, return_types, names);
   if (json_data.keep_structure) {
     // keep the structure around so it can be combined with the structures of

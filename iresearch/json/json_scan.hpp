@@ -74,6 +74,10 @@ struct JSONScanData : public TableFunctionData {
   bool keep_structure = false;
   //! Whether "record_type" was auto-detected rather than specified by the user
   bool record_type_auto_detected = false;
+  //! Whether the scan reads files whose structure is not detected here
+  bool has_unseen_files = false;
+  //! Whether the structure describes every record of the files it comes from
+  bool saw_every_record = false;
   //! The detected structure - only set when "keep_structure" is set and the
   //! schema was auto-detected
   std::unique_ptr<JSONStructureNode> structure;
@@ -125,10 +129,12 @@ struct JSONScan {
     ClientContext& context, JSONScanData& json_data,
     std::span<const OpenFileInfo> files,
     std::vector<std::shared_ptr<JsonSource>>& sampled_sources);
-  //! Derive the columns that are read from a detected JSON structure
+  //! Derive the columns that are read from a detected JSON structure. A key
+  //! that only had nulls can still get a value when the scan reads other
+  //! records than those the structure describes
   static void StructureToColumns(
     ClientContext& context, JSONReaderOptions& options,
-    const JSONStructureNode& node,
+    const JSONStructureNode& node, bool saw_every_record,
     std::vector<JSONFeatureColumn>& feature_columns,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names);
 

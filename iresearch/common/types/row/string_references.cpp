@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 #include "iresearch/common/types/data_chunk.hpp"
@@ -47,8 +48,6 @@ static bool KeepsRows(const PhysicalOperator& sink) {
   switch (sink.type) {
     case PhysicalOperatorType::HASH_GROUP_BY:
     case PhysicalOperatorType::HASH_JOIN:
-    case PhysicalOperatorType::LEFT_DELIM_JOIN:
-    case PhysicalOperatorType::RIGHT_DELIM_JOIN:
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN:
     case PhysicalOperatorType::ASOF_JOIN:
@@ -64,10 +63,16 @@ static bool KeepsRows(const PhysicalOperator& sink) {
   }
 }
 
-static idx_t RowsOfSource(Pipeline& pipeline) {
+static double RowsOfSource(Pipeline& pipeline) {
+  static constexpr auto kUnknown = std::numeric_limits<double>::infinity();
   const auto source = pipeline.GetSource();
-  if (!source || source->type != PhysicalOperatorType::TABLE_SCAN) {
-    return 0;
+  if (!source) {
+    return kUnknown;
+  }
+  if (source->type != PhysicalOperatorType::TABLE_SCAN) {
+    return source->estimated_cardinality == 0
+             ? kUnknown
+             : double(source->estimated_cardinality);
   }
   const auto& scan = downCast<PhysicalTableScan>(*source);
   const auto cardinality = scan.function.cardinality;
@@ -75,8 +80,8 @@ static idx_t RowsOfSource(Pipeline& pipeline) {
     cardinality ? cardinality(pipeline.GetClientContext(), scan.bind_data.get())
                 : nullptr;
   return statistics && statistics->has_max_cardinality
-           ? statistics->max_cardinality
-           : 0;
+           ? double(statistics->max_cardinality)
+           : kUnknown;
 }
 
 void StringReferenceLimits::Find(Pipeline& pipeline) {
@@ -87,11 +92,11 @@ void StringReferenceLimits::Find(Pipeline& pipeline) {
       competitors.insert(*sink);
     }
     if (sink == pipeline.GetSink()) {
-      table_rows += RowsOfSource(*other);
+      input_rows += RowsOfSource(*other);
     }
   }
-  if (table_rows == 0) {
-    table_rows = RowsOfSource(pipeline);
+  if (input_rows == 0) {
+    input_rows = RowsOfSource(pipeline);
   }
   memory =
     memory_state.GetFairShare(pipeline.GetClientContext(), competitors.size());
@@ -104,7 +109,7 @@ bool StringReferenceLimits::AllRowsFit(Pipeline& pipeline,
   const auto size = sample.added_rows * (row_width + lookup_size_per_row) +
                     std::clamp(sample.dictionaries_size, sample.texts_size,
                                kMaxHeldPerReferred * sample.texts_size);
-  return double(table_rows) / double(sample.scanned_rows) * double(size) <=
+  return input_rows / double(sample.scanned_rows) * double(size) <=
          double(memory);
 }
 

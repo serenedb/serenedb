@@ -1,0 +1,63 @@
+# USING KEY with values of every width, NULL values, and strings that change from step to step.
+
+statement ok
+CREATE TABLE ukv AS SELECT i AS k, (i % 5)::TINYINT AS t, (i % 300)::SMALLINT AS s, i % 2 = 0 AS b, (i / 4.0)::FLOAT4 AS f,
+  CASE WHEN i % 3 = 0 THEN NULL ELSE 'a text that does not fit inline ' || i END AS x, (i * 7)::HUGEINT AS h FROM range(3000) r(i);
+
+
+query
+WITH RECURSIVE r(k, t, s, b, f, x, h, i) USING KEY (k) AS (
+  SELECT k, t, s, b, f, x, h, 0 FROM ukv
+  UNION ALL
+  SELECT r.k, (c.t + 1)::TINYINT, (c.s + 1)::SMALLINT, NOT c.b, c.f + 1, CASE WHEN c.x IS NULL THEN 'now a value, number ' || c.k WHEN c.i % 2 = 1 THEN NULL ELSE c.x || '!' END, c.h * 2, r.i + 1
+  FROM r JOIN recurring.r c ON c.k = r.k WHERE r.i < 5)
+SELECT count(*) AS n, sum(t) AS t, sum(s) AS s, count(*) FILTER (WHERE b) AS b, sum(f)::BIGINT AS f, count(x) AS x, sum(length(x)) AS lengths, sum(h) AS h, max(i) AS i FROM r;
+----
+n	t	s	b	f	x	lengths	h	i
+3000	21000	463500	1500	1139625	3000	70890	1007664000	5
+
+
+query
+WITH RECURSIVE r(k, t, s, b, x, i) USING KEY (k, min(t), max(s), bool_and(b), max(x), last(i)) AS (
+  SELECT k % 100, t, s, b, x, 0 FROM ukv
+  UNION ALL
+  SELECT (r.k + 1) % 100, (c.t - 1)::TINYINT, (c.s + 1)::SMALLINT, c.b, c.x, r.i + 1 FROM r JOIN recurring.r c ON c.k = r.k WHERE r.i < 5)
+SELECT count(*) AS n, sum(t) AS t, sum(s) AS s, count(*) FILTER (WHERE b) AS b, count(x) AS x, max(x) AS greatest, max(i) AS i FROM r;
+----
+n	t	s	b	x	greatest	i
+100	-380	25450	0	100	a text that does not fit inline 998	5
+
+
+# Aggregates that keep more than one table, or the greatest rows only, run again in every step.
+
+query
+WITH RECURSIVE r(i, k, n) AS (
+  SELECT 0, k, 0::BIGINT FROM ukv
+  UNION ALL
+  SELECT max(i) + 1, k % 50, count(DISTINCT n + k) FROM r WHERE i < 4 GROUP BY k % 50)
+SELECT i, count(*) AS n, sum(k) AS k, sum(n) AS total FROM r GROUP BY i ORDER BY i;
+----
+i	n	k	total
+0	3000	4498500	0
+1	50	1225	3000
+2	50	1225	50
+3	50	1225	50
+4	50	1225	50
+
+
+query
+WITH RECURSIVE r(i, k, v) AS (
+  SELECT 0, k % 20, k FROM ukv
+  UNION ALL
+  SELECT i + 1, k, v FROM (SELECT i, k, v, row_number() OVER (PARTITION BY k ORDER BY v DESC) AS n FROM r WHERE i < 3) q WHERE n <= 4 - i)
+SELECT i, count(*) AS n, sum(v) AS v FROM r GROUP BY i ORDER BY i;
+----
+i	n	v
+0	3000	4498500
+1	80	236760
+2	60	178170
+3	40	119180
+
+
+statement ok
+DROP TABLE ukv;

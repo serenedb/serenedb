@@ -32,12 +32,18 @@ bool ExpressionBecomesNull(
   const std::function<bool(const BoundColumnRefExpression&)>&
     column_becomes_null);
 
+bool ExpressionCanThrow(
+  ClientContext& context, const Expression& expr,
+  const std::function<bool(const BoundColumnRefExpression&)>&
+    column_becomes_null);
+
 //! Conservatively proves that an expression cannot be NULL at a logical
 //! operator's output.
 class NotNullExpressionAnalyzer {
  public:
   explicit NotNullExpressionAnalyzer(
-    ClientContext& context, optional_ptr<LogicalOperator> plan_root = nullptr);
+    ClientContext& context, optional_ptr<LogicalOperator> plan_root = nullptr,
+    bool through_expressions = true);
 
   bool IsNotNull(LogicalOperator& op, const Expression& expr);
 
@@ -49,6 +55,7 @@ class NotNullExpressionAnalyzer {
  private:
   ClientContext& context;
   optional_ptr<LogicalOperator> plan_root;
+  const bool through_expressions;
 };
 
 }  // namespace duckdb

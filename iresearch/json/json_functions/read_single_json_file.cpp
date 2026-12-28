@@ -150,8 +150,8 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
   // this file with that of other files when this function is wrapped into a
   // multi-file function. This is only needed when the columns are not known
   result->keep_structure = options.name_list.empty();
-  result->has_unseen_files = file_input.multi_file_scan &&
-                             !file_input.multi_file_options->union_by_name;
+  result->has_unseen_files =
+    file_input.multi_file_scan && !file_input.multi_file_options->union_by_name;
 
   SimpleMultiFileList file_list(std::vector<OpenFileInfo>{result->file});
   std::vector<std::shared_ptr<JsonSource>> sampled_sources;
@@ -310,9 +310,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     return std::move(result);
   }
   JSONStructureNode merged;
-  bool saw_every_record =
-    input.union_by_name ||
-    input.bind_data.size() < first.options.maximum_sample_files;
+  bool saw_every_record = input.has_every_file;
   optional_ptr<const ReadSingleJSONFileData> first_file;
   for (auto& bind_data : input.bind_data) {
     auto& json_data = downCast<ReadSingleJSONFileData>(bind_data.get());

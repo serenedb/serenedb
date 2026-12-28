@@ -87,8 +87,16 @@ query
 SELECT id, v, typeof(v) AS type FROM read_json(['${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_1.json'], maximum_sample_files = 2) ORDER BY id;
 ----
 id	v	type
-1	NULL	"NULL"
-1	NULL	"NULL"
+1	NULL	JSON
+1	NULL	JSON
+
+query
+SELECT id, v, typeof(v) AS type FROM read_json(['${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_2.json'], maximum_sample_files = 2) ORDER BY id;
+----
+id	v	type
+1	NULL	JSON
+1	NULL	JSON
+2	5	JSON
 
 query
 SELECT id, v, typeof(v) AS type FROM read_json('${__TEST_DIR__}/part_1.json');

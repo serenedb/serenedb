@@ -32,8 +32,10 @@
 #include "catalog/print.hpp"
 #include "catalog/rights.hpp"
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/default_types.hpp"
+#include "iresearch/function/type_constructor.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/pg/types/mapping.hpp"
@@ -434,6 +436,18 @@ LogicalType WithoutModifiers(const LogicalType& type) {
     default:
       return type;
   }
+}
+
+LogicalType CurrentType(Binder& binder, const LogicalType& type) {
+  return TypeVisitor::Replace(
+    type, [&](const LogicalType& part) -> std::optional<LogicalType> {
+      if (catalog::IsBuiltin(part.Oid())) {
+        return std::nullopt;
+      }
+      const auto found =
+        binder.GetType(Identifier{part.Name()}, {.oid = part.Oid()}, {});
+      return TypeOf(*found.object);
+    });
 }
 
 bool IsVoid(const LogicalType& type) noexcept {

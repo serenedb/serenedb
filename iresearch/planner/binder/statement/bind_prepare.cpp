@@ -42,11 +42,10 @@ BoundStatement Binder::Bind(PrepareStatement& statement) {
     }
   }
   Planner planner{context};
-  planner.parameter_type_hints = statement.parameter_type_hints;
+  planner.parameter_type_hints = std::move(statement.parameter_type_hints);
   statement.statement->query = statement.query;
   auto prepared =
     planner.PrepareSQLStatement(std::move(statement.statement), true);
-  prepared->parameter_type_hints = std::move(statement.parameter_type_hints);
   TakeTables(*planner.binder);
   if (planner.properties.always_require_rebind) {
     planner.plan.reset();

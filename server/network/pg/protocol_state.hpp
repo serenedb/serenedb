@@ -60,7 +60,7 @@ inline bool SameColumnType(const duckdb::LogicalType& lhs,
     return SameColumnType(duckdb::ListType::GetChildType(lhs),
                           duckdb::ListType::GetChildType(rhs));
   }
-  return lhs == rhs;
+  return duckdb::IsSameForClient(lhs, rhs);
 }
 
 class ProtocolStatement final

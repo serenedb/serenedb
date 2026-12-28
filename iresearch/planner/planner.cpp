@@ -32,6 +32,7 @@
 #include "iresearch/planner/operator/logical_explain.hpp"
 #include "iresearch/planner/operator/logical_trigger.hpp"
 #include "iresearch/planner/planner_pass.hpp"
+#include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -218,6 +219,9 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
 }
 
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
+  for (auto& [name, type] : parameter_type_hints) {
+    type = CurrentType(*binder, type);
+  }
   BoundParameterMap parameters{parameter_data, &parameter_type_hints};
   binder->SetParameters(parameters);
   bool resolved = true;
@@ -275,6 +279,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   prepared->names = names;
   prepared->types = types;
   prepared->value_map = std::move(value_map);
+  prepared->parameter_type_hints = std::move(parameter_type_hints);
   prepared->properties = properties;
   return prepared;
 }

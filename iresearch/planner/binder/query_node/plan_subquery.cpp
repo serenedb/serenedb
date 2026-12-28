@@ -61,7 +61,6 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
 namespace {
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;

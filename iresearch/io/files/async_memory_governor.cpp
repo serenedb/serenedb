@@ -47,10 +47,6 @@ ManagedAsyncMemoryGovernor::ManagedAsyncMemoryGovernor(
 
 ManagedAsyncMemoryGovernor::~ManagedAsyncMemoryGovernor() = default;
 
-bool ManagedAsyncMemoryGovernor::IsActive() const {
-  return memory_state != nullptr;
-}
-
 void ManagedAsyncMemoryGovernor::UpdateReservation(
   idx_t current_pending_bytes) {
   if (!memory_state || current_pending_bytes == 0) {
@@ -66,9 +62,8 @@ void ManagedAsyncMemoryGovernor::UpdateReservation(
       // growth checks.
       next_request = memory_request_bytes;
     } else if (memory_request_bytes == 0) {
-      // Grow coarsely and only release on Release().
-      // Repeatedly shrinking here would touch shared TMM state on the
-      // registration hot path.
+      // Grow coarsely and never shrink: that would touch shared TMM state on
+      // the registration hot path.
       next_request = min_pending_bytes;
     } else if (memory_request_bytes >= max_pending_bytes) {
       return;
@@ -110,14 +105,6 @@ idx_t ManagedAsyncMemoryGovernor::BackpressureBudget() const {
     return 0;
   }
   return reservation;
-}
-
-void ManagedAsyncMemoryGovernor::Release() {
-  if (!memory_state || memory_request_bytes == 0) {
-    return;
-  }
-  memory_state->SetZero();
-  memory_request_bytes = 0;
 }
 
 }  // namespace duckdb

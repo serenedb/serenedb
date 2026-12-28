@@ -52,18 +52,11 @@ class ManagedAsyncMemoryGovernor {
   ManagedAsyncMemoryGovernor& operator=(const ManagedAsyncMemoryGovernor&) =
     delete;
 
-  //! Whether a TemporaryMemoryState reservation is tracking this queue's
-  //! backlog.
-  bool IsActive() const;
-  //! Grow the reservation coarsely until it covers current_pending_bytes;
-  //! released only on Release().
+  //! Grow the reservation coarsely until it covers current_pending_bytes.
   void UpdateReservation(idx_t current_pending_bytes);
   //! Current async backlog budget after applying the fixed cap, or 0 when
   //! memory is too tight to retain a backlog.
   idx_t BackpressureBudget() const;
-  //! Release the reservation; further UpdateReservation calls may grow it
-  //! again.
-  void Release();
 
  private:
   ClientContext& client_context;
@@ -71,7 +64,7 @@ class ManagedAsyncMemoryGovernor {
   //! when draining synchronously.
   std::unique_ptr<TemporaryMemoryState> memory_state;
   //! Last remaining-size request sent to TemporaryMemoryManager. Grows
-  //! monotonically until Release().
+  //! monotonically.
   idx_t memory_request_bytes = 0;
   //! Minimum TemporaryMemoryManager reservation while work is outstanding.
   idx_t min_pending_bytes = 0;

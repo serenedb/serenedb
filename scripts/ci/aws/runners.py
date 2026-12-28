@@ -18,7 +18,6 @@ API = "https://api.github.com"
 TAG = "ci-vm"
 QUOTA_ERRORS = {"MaxSpotInstanceCountExceeded", "VcpuLimitExceeded"}
 JOB_LABELS = {"build", "test", "test-s3"}
-HANDOVER = 20
 PAUSE = 15
 LONGEST_PASS = 40
 NEWS = 120
@@ -74,13 +73,9 @@ def serve(config, cloud, now, everywhere=False):
     if dead:
         cloud.terminate(sorted(dead))
     vms = [vm for vm in vms if vm["id"] not in dead]
-
-    def idle(names):
-        found = [runners[name] for name in names if name in runners]
-        return [box for box in found if box["online"] and not box["busy"]]
-
     coming = collections.Counter(vm["kind"] for vm in vms if not runners.get(vm["runner"], {"busy": True})["busy"])
-    first, spare = idle(boxes["before_spot"]), idle(boxes["after_spot"])
+    ours = [runners[name] for name in boxes["names"] if name in runners]
+    spare = [box for box in ours if box["online"] and not box["busy"]]
     lent, need, left = set(), collections.defaultdict(list), 0
 
     def lend(job):
@@ -93,11 +88,7 @@ def serve(config, cloud, now, everywhere=False):
 
     for job in jobs:
         kind = kind_of(config, job["labels"])
-        box = next((box for box in first if job["labels"] <= box["labels"]), None)
-        if box and now - job["since"] < HANDOVER:
-            first.remove(box)
-            left += 1
-        elif kind and coming[kind]:
+        if kind and coming[kind]:
             coming[kind] -= 1
         elif kind:
             need[kind].append(job)
@@ -122,13 +113,10 @@ def serve(config, cloud, now, everywhere=False):
         on_demand -= count
         left += len(waiting) - count
 
-    for name in [*boxes["before_spot"], *boxes["after_spot"]]:
-        if name in runners:
-            box = runners[name]
-            wanted = name in boxes["before_spot"] or name in lent
-            labels = box["custom"] - JOB_LABELS | (boxes["labels"] if wanted else frozenset())
-            if labels != box["custom"]:
-                cloud.label(box, labels)
+    for box in ours:
+        labels = box["custom"] - JOB_LABELS | (boxes["labels"] if box["name"] in lent else frozenset())
+        if labels != box["custom"]:
+            cloud.label(box, labels)
     cloud.forget([r for r in runners.values() if r["name"].startswith("aws-") and not r["online"] and not r["busy"]],
                  {vm["runner"] for vm in vms}, now)
     cloud.settled = not lent
@@ -376,7 +364,7 @@ def webhook(config, event, secret, wake):
     if headers.get("x-github-event") == "workflow_job":
         note = json.loads(body)
         job = note["workflow_job"]
-        freed = note["action"] == "completed" and job.get("runner_name") in config["boxes"]["after_spot"]
+        freed = note["action"] == "completed" and job.get("runner_name") in config["boxes"]["names"]
         waits = note["action"] == "queued" and served(config, frozenset(label.lower() for label in job["labels"]))
         if freed or waits:
             told = {"id": job["id"], "labels": job["labels"], "created_at": job["created_at"],

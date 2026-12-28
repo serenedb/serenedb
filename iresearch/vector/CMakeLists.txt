@@ -1,0 +1,44 @@
+target_sources(
+    iresearch
+    PRIVATE
+        executor/scalar.cpp
+        operations/blend.cpp
+        operations/boolean.cpp
+        operations/comparison.cpp
+        operations/copy.cpp
+        operations/generators.cpp
+        operations/hash.cpp
+        operations/is_distinct_from.cpp
+        operations/match.cpp
+        operations/null.cpp
+        operations/numeric_inplace.cpp
+        operations/storage.cpp
+        row_mask.cpp
+)
+
+sdb_unity_sources(
+    iresearch
+    vector
+    array.cpp
+    buffer.cpp
+    cache.cpp
+    constant.cpp
+    constant_selections.cpp
+    data_chunk.cpp
+    dictionary.cpp
+    flat.cpp
+    immutable_strings.cpp
+    list.cpp
+    map.cpp
+    operations/create_sort_key.cpp
+    selection.cpp
+    sequence.cpp
+    shredded.cpp
+    string.cpp
+    struct.cpp
+    unified_format.cpp
+    union.cpp
+    validity_mask.cpp
+    variant.cpp
+    vector.cpp
+)

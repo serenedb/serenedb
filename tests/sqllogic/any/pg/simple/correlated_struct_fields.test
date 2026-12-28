@@ -1,0 +1,254 @@
+# Subqueries that read single fields of the outer query's composite column.
+
+statement ok
+CREATE TYPE csf AS (a INT, b TEXT, c INT);
+
+
+statement ok
+CREATE TABLE cso(id INT, s csf);
+
+
+statement ok
+INSERT INTO cso VALUES (1, ROW(1, 'x', 10)), (2, ROW(1, 'y', 20)), (3, ROW(2, 'x', 30)), (4, ROW(NULL, 'z', 1)), (5, NULL), (6, ROW(9, NULL, NULL));
+
+
+statement ok
+CREATE TABLE csi(id INT, k INT, v INT, t TEXT);
+
+
+statement ok
+INSERT INTO csi VALUES (1, 1, 5, 'x'), (2, 1, 15, 'y'), (3, 2, 25, 'x'), (4, NULL, 35, 'z'), (5, 3, 45, NULL), (6, 1, 8, 'x');
+
+
+query
+SELECT id, (SELECT max(i.v) FROM csi i WHERE i.k = (o.s).a) AS m, (SELECT count(*) FROM csi i WHERE i.k = (o.s).a AND i.v < (o.s).c) AS n FROM cso o ORDER BY id;
+----
+id	m	n
+1	15	2
+2	15	3
+3	25	1
+4	NULL	0
+5	NULL	0
+6	NULL	0
+
+
+# The field with IS NOT DISTINCT FROM finds the NULL key, for a NULL field and for a NULL value of the column.
+
+query
+SELECT id, (SELECT max(i.v) FROM csi i WHERE i.k IS NOT DISTINCT FROM (o.s).a) AS m FROM cso o ORDER BY id;
+----
+id	m
+1	15
+2	15
+3	25
+4	35
+5	35
+6	NULL
+
+
+query
+SELECT id, EXISTS (SELECT 1 FROM csi i WHERE i.k = (o.s).a AND i.v < (o.s).c) AS lt, NOT EXISTS (SELECT 1 FROM csi i WHERE i.k = (o.s).a AND i.v <> (o.s).c) AS ne FROM cso o ORDER BY id;
+----
+id	lt	ne
+1	t	f
+2	t	f
+3	t	f
+4	f	t
+5	f	t
+6	f	t
+
+
+query
+SELECT id, (SELECT i.v FROM csi i WHERE i.k = (o.s).a AND i.t = (o.s).b ORDER BY i.v DESC LIMIT 1) AS v FROM cso o ORDER BY id;
+----
+id	v
+1	8
+2	15
+3	25
+4	NULL
+5	NULL
+6	NULL
+
+
+# A field in the value, a field in the condition, and the whole column next to a field.
+
+query
+SELECT id, (SELECT max(i.v) + (o.s).c FROM csi i WHERE i.k = (o.s).a) AS m, (SELECT count(*) FROM csi i WHERE i.k = (o.s).a OR (o.s) IS NULL) AS n FROM cso o ORDER BY id;
+----
+id	m	n
+1	25	3
+2	35	3
+3	55	1
+4	NULL	0
+5	NULL	6
+6	NULL	0
+
+
+query
+SELECT o.id, l.v FROM cso o, LATERAL (SELECT i.v FROM csi i WHERE i.k = (o.s).a) l ORDER BY o.id, l.v;
+----
+id	v
+1	5
+1	8
+1	15
+2	5
+2	8
+2	15
+3	25
+
+
+query
+SELECT o.id, l.v FROM cso o LEFT JOIN LATERAL (SELECT i.v FROM csi i WHERE i.k = (o.s).a AND i.t = (o.s).b) l ON l.v > 5 ORDER BY o.id, l.v;
+----
+id	v
+1	8
+2	15
+3	25
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT id FROM cso o WHERE (o.s).a IN (SELECT i.k FROM csi i WHERE i.v < (o.s).c) ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT id, (o.s).a IN (SELECT i.k FROM csi i WHERE i.t = (o.s).b) AS found FROM cso o ORDER BY id;
+----
+id	found
+1	t
+2	t
+3	t
+4	NULL
+5	f
+6	f
+
+
+# Two levels down, and through a CTE inside the subquery.
+
+query
+SELECT id, (SELECT count(*) FROM csi i WHERE i.k = (o.s).a AND EXISTS (SELECT 1 FROM csi j WHERE j.k = i.k AND j.v < (o.s).c)) AS n FROM cso o ORDER BY id;
+----
+id	n
+1	3
+2	3
+3	1
+4	0
+5	0
+6	0
+
+
+query
+SELECT id, (WITH m AS MATERIALIZED (SELECT i.v FROM csi i WHERE i.k = (o.s).a) SELECT count(*) FROM m x JOIN m y ON x.v < y.v AND y.v < (o.s).c) AS n FROM cso o ORDER BY id;
+----
+id	n
+1	1
+2	3
+3	0
+4	0
+5	0
+6	0
+
+
+query
+SELECT id, (SELECT sum(q.v) FROM (SELECT i.v FROM csi i WHERE i.k = (o.s).a UNION ALL SELECT (o.s).c) AS q(v)) AS v FROM cso o ORDER BY id;
+----
+id	v
+1	38
+2	48
+3	55
+4	1
+5	NULL
+6	NULL
+
+
+# The same rows under a key that repeats, so that several outer rows share one result.
+
+query
+SELECT (o.s).b AS b, sum((SELECT count(*) FROM csi i WHERE i.k = (o.s).a)) AS n FROM cso o, generate_series(1, 3) AS g(x) GROUP BY (o.s).b ORDER BY b NULLS LAST;
+----
+b	n
+x	12
+y	9
+z	0
+NULL	0
+
+
+# The subquery also reads a column of a query further out, in an ON clause and in a LATERAL.
+
+query
+SELECT i.id, o.id AS outer_id FROM csi i LEFT JOIN cso o ON EXISTS (SELECT 1 WHERE (o.s).a = i.k AND (o.s).c > i.v) ORDER BY i.id, o.id;
+----
+id	outer_id
+1	1
+1	2
+2	2
+3	3
+4	NULL
+5	NULL
+6	1
+6	2
+
+
+query
+SELECT i.id, q.id AS outer_id, q.n FROM csi i LEFT JOIN LATERAL (SELECT o.id, (SELECT count(*) FROM csi j WHERE j.k = (o.s).a AND j.v <= i.v AND (o.s).c > i.v) AS n FROM cso o WHERE o.id < 4) q ON q.n > 0 ORDER BY i.id, q.id;
+----
+id	outer_id	n
+1	1	1
+1	2	1
+2	2	3
+3	3	1
+4	NULL	NULL
+5	NULL	NULL
+6	1	2
+6	2	2
+
+
+# The whole value as a key next to one of its fields, with NULL among the values.
+
+statement ok
+CREATE TABLE csw(id INT, n INT, s csf);
+
+
+statement ok
+INSERT INTO csw SELECT i, i % 5, CASE WHEN i % 9 = 0 THEN NULL ELSE ROW(CASE WHEN i % 6 = 0 THEN NULL ELSE i % 8 END, 's' || (i % 5), i)::csf END FROM generate_series(0, 89) AS r(i);
+
+
+query
+SELECT o.id, (SELECT sum(i.id) FROM csw i WHERE i.n = o.n AND i.id = (o.s).a AND i.s = o.s) AS total FROM csw o WHERE o.id < 12 ORDER BY o.id;
+----
+id	total
+0	NULL
+1	1
+2	2
+3	3
+4	4
+5	5
+6	NULL
+7	7
+8	NULL
+9	NULL
+10	NULL
+11	NULL
+
+
+statement ok
+DROP TABLE csw;
+
+
+statement ok
+DROP TABLE cso;
+
+
+statement ok
+DROP TABLE csi;
+
+
+statement ok
+DROP TYPE csf;

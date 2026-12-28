@@ -1,0 +1,210 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <type_traits>
+
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/vector/executor/scalar.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+
+namespace duckdb {
+
+struct BinaryStandardOperatorWrapper {
+  template<typename FUNC, typename OP, typename LEFT_TYPE, typename RIGHT_TYPE,
+           typename RESULT_TYPE>
+  static inline RESULT_TYPE Operation(FUNC& fun, const LEFT_TYPE& left,
+                                      const RIGHT_TYPE& right,
+                                      ValidityMask& mask, idx_t idx) {
+    return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left,
+                                                                      right);
+  }
+
+  static constexpr bool AddsNulls() { return false; }
+};
+
+struct BinarySingleArgumentOperatorWrapper {
+  template<typename FUNC, typename OP, typename LEFT_TYPE, typename RIGHT_TYPE,
+           typename RESULT_TYPE>
+  static inline RESULT_TYPE Operation(FUNC& fun, const LEFT_TYPE& left,
+                                      const RIGHT_TYPE& right,
+                                      ValidityMask& mask, idx_t idx) {
+    return OP::template Operation<LEFT_TYPE>(left, right);
+  }
+
+  static constexpr bool AddsNulls() { return false; }
+};
+
+template<bool ADDS_NULLS>
+struct BinaryLambdaWrapper {
+  template<typename FUNC, typename OP, typename LEFT_TYPE, typename RIGHT_TYPE,
+           typename RESULT_TYPE>
+  static inline RESULT_TYPE Operation(FUNC& fun, const LEFT_TYPE& left,
+                                      const RIGHT_TYPE& right,
+                                      ValidityMask& mask, idx_t idx) {
+    if constexpr (ADDS_NULLS) {
+      auto result = fun(left, right);
+      if (!result.has_value()) {
+        mask.SetInvalid(idx);
+        return RESULT_TYPE();
+      }
+      return result.value();
+    } else {
+      return fun(left, right);
+    }
+  }
+
+  static constexpr bool AddsNulls() { return ADDS_NULLS; }
+};
+
+template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
+         typename OPWRAPPER, typename OP, typename FUNC, bool CAN_ADD_NULLS>
+struct BinaryScalarAdapter {
+  static constexpr bool ADDS_NULLS = CAN_ADD_NULLS;
+
+  explicit BinaryScalarAdapter(FUNC& fun_p) : fun(fun_p) {}
+
+  inline RESULT_TYPE Operation(ValidityMask& mask, idx_t idx,
+                               const LEFT_TYPE& left, const RIGHT_TYPE& right) {
+    return OPWRAPPER::template Operation<FUNC, OP, LEFT_TYPE, RIGHT_TYPE,
+                                         RESULT_TYPE>(fun, left, right, mask,
+                                                      idx);
+  }
+
+  FUNC& fun;
+};
+
+struct BinaryExecutor {
+ private:
+  struct ExecutePolicy {
+    static constexpr bool SPECIALIZE_FLAT = true;
+    static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = true;
+    static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = true;
+    static constexpr bool PRESERVE_RESULT_VALIDITY = false;
+  };
+
+  template<bool ADDS_NULLS, typename LEFT_TYPE, typename RIGHT_TYPE,
+           typename RESULT_TYPE, typename OPWRAPPER, typename OP, typename FUNC>
+  static void ExecuteSwitchInternal(const Vector& left, const Vector& right,
+                                    Vector& result, idx_t count, FUNC& fun) {
+    std::array<ScalarExecutor::VectorRef, 2> inputs = {{left, right}};
+    BinaryScalarAdapter<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, OPWRAPPER, OP, FUNC,
+                        ADDS_NULLS>
+      adapter(fun);
+    ScalarExecutor::Execute<ExecutePolicy, RESULT_TYPE, decltype(adapter),
+                            LEFT_TYPE, RIGHT_TYPE>(inputs, result, count,
+                                                   adapter);
+  }
+
+  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
+           typename OPWRAPPER, typename OP, typename FUNC>
+  static void ExecuteSwitch(const Vector& left, const Vector& right,
+                            Vector& result, idx_t count, FUNC& fun) {
+    if (OPWRAPPER::AddsNulls()) {
+      ExecuteSwitchInternal<true, LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, OPWRAPPER,
+                            OP>(left, right, result, count, fun);
+    } else {
+      ExecuteSwitchInternal<false, LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE,
+                            OPWRAPPER, OP>(left, right, result, count, fun);
+    }
+  }
+
+  static idx_t CheckExecuteCount(const Vector& left, const Vector& right) {
+    if (left.size() != right.size()) {
+      throw InternalException(
+        "Mismatch in input vector sizes for BinaryExecutor - left has %d rows "
+        "but right has %d",
+        left.size(), right.size());
+    }
+    return left.size();
+  }
+
+ public:
+  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
+           typename FUNC = std::function<RESULT_TYPE(LEFT_TYPE, RIGHT_TYPE)>>
+  static void Execute(const Vector& left, const Vector& right, Vector& result,
+                      idx_t count, FUNC fun) {
+    constexpr bool adds_nulls =
+      std::is_same<std::invoke_result_t<FUNC&, LEFT_TYPE, RIGHT_TYPE>,
+                   std::optional<RESULT_TYPE>>::value;
+    ExecuteSwitch<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE,
+                  BinaryLambdaWrapper<adds_nulls>, bool>(left, right, result,
+                                                         count, fun);
+  }
+
+  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
+           typename OP,
+           typename OPWRAPPER = BinarySingleArgumentOperatorWrapper>
+  static void Execute(const Vector& left, const Vector& right, Vector& result,
+                      idx_t count) {
+    bool dummy = false;
+    ExecuteSwitch<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, OPWRAPPER, OP>(
+      left, right, result, count, dummy);
+  }
+
+  //! Execute OP through OPWRAPPER, passing "fun" to the wrapper as extra
+  //! context
+  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
+           typename OP, typename OPWRAPPER, typename FUNC>
+  static void ExecuteWithWrapper(const Vector& left, const Vector& right,
+                                 Vector& result, idx_t count, FUNC fun) {
+    ExecuteSwitch<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, OPWRAPPER, OP, FUNC>(
+      left, right, result, count, fun);
+  }
+
+  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
+           typename OP>
+  static void ExecuteStandard(const Vector& left, const Vector& right,
+                              Vector& result, idx_t count) {
+    bool dummy = false;
+    ExecuteSwitch<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE,
+                  BinaryStandardOperatorWrapper, OP>(left, right, result, count,
+                                                     dummy);
+  }
+
+  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
+           typename FUNC = std::function<RESULT_TYPE(LEFT_TYPE, RIGHT_TYPE)>>
+  static void Execute(const Vector& left, const Vector& right, Vector& result,
+                      FUNC fun) {
+    Execute<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, FUNC>(
+      left, right, result, CheckExecuteCount(left, right), fun);
+  }
+
+  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
+           typename OP,
+           typename OPWRAPPER = BinarySingleArgumentOperatorWrapper>
+  static void Execute(const Vector& left, const Vector& right, Vector& result) {
+    Execute<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, OP, OPWRAPPER>(
+      left, right, result, CheckExecuteCount(left, right));
+  }
+
+  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
+           typename OP>
+  static void ExecuteStandard(const Vector& left, const Vector& right,
+                              Vector& result) {
+    ExecuteStandard<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, OP>(
+      left, right, result, CheckExecuteCount(left, right));
+  }
+
+  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename OP>
+  static RowMask Match(const Vector& left, const Vector& right, idx_t count) {
+    const std::array<ScalarExecutor::VectorRef, 2> inputs = {{left, right}};
+    return ScalarExecutor::Match<LEFT_TYPE, RIGHT_TYPE>(
+      inputs, count,
+      [](const LEFT_TYPE& left, const RIGHT_TYPE& right)
+        IRS_FORCE_INLINE { return CompareInLoop<OP>(left, right); });
+  }
+};
+
+}  // namespace duckdb

@@ -22,9 +22,12 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
+#include <vector>
+
 #include "iresearch/parallel/interrupt_listeners.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 
@@ -78,8 +81,7 @@ class SchedulerAccount : public std::enable_shared_from_this<SchedulerAccount> {
 
 struct ProducerToken {
  public:
-  ProducerToken(TaskScheduler& scheduler,
-                std::shared_ptr<SchedulerAccount> account);
+  explicit ProducerToken(std::shared_ptr<SchedulerAccount> account);
   ~ProducerToken();
 
  public:
@@ -91,7 +93,6 @@ struct ProducerToken {
   friend class TaskSchedulerQueue;
   friend class TaskScheduler;
 
-  TaskScheduler& scheduler;
   std::shared_ptr<SchedulerAccount> account;
   std::unique_ptr<SchedulerProducerTasks> tasks;
 };

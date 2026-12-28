@@ -208,6 +208,7 @@ class ParquetArrayIterator {
  private:
   std::reference_wrapper<const ParquetVariantIterator> state;
   bool shredded;
+  uint32_t field_offset_size = 0;
   idx_t length;
 
   //! SHREDDED: the element (group) sub-view + the list offset of the elements
@@ -220,7 +221,6 @@ class ParquetArrayIterator {
   //! BINARY: one past the end of the 'value' blob (for bounds-checking the
   //! binary reads)
   const_data_ptr_t binary_end = nullptr;
-  uint32_t field_offset_size = 0;
 };
 
 //! Iterates a shredded Parquet VARIANT column (metadata + group), handing out

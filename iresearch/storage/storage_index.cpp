@@ -15,21 +15,21 @@ namespace duckdb {
 
 StorageIndex::StorageIndex()
   : has_index(true),
-    index(COLUMN_IDENTIFIER_ROW_ID),
-    index_type(StorageIndexType::FULL_READ) {}
+    index_type(StorageIndexType::FULL_READ),
+    index(COLUMN_IDENTIFIER_ROW_ID) {}
 StorageIndex::StorageIndex(idx_t index)
-  : has_index(true), index(index), index_type(StorageIndexType::FULL_READ) {}
+  : has_index(true), index_type(StorageIndexType::FULL_READ), index(index) {}
 StorageIndex::StorageIndex(idx_t index,
                            std::vector<StorageIndex> child_indexes_p)
   : has_index(true),
-    index(index),
     index_type(StorageIndexType::FULL_READ),
+    index(index),
     child_indexes(std::move(child_indexes_p)) {}
 StorageIndex::StorageIndex(const std::string& field,
                            std::vector<StorageIndex> child_indexes_p)
   : has_index(false),
-    field(field),
     index_type(StorageIndexType::FULL_READ),
+    field(field),
     child_indexes(std::move(child_indexes_p)) {}
 
 StorageIndex StorageIndex::FromColumnIndex(const ColumnIndex& column_id) {

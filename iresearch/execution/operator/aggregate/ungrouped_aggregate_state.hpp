@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
@@ -25,7 +27,7 @@ struct LocalUngroupedAggregateState;
 struct UngroupedAggregateState {
   UngroupedAggregateState() = default;
   explicit UngroupedAggregateState(
-    const std::vector<std::unique_ptr<Expression>>& aggregate_expressions);
+    std::span<const std::unique_ptr<Expression>> aggregate_expressions);
   UngroupedAggregateState(const UngroupedAggregateState& global_state);
   ~UngroupedAggregateState();
 
@@ -52,7 +54,7 @@ struct GlobalUngroupedAggregateState {
  public:
   GlobalUngroupedAggregateState(
     Allocator& client_allocator,
-    const std::vector<std::unique_ptr<Expression>>& aggregates)
+    std::span<const std::unique_ptr<Expression>> aggregates)
     : client_allocator(client_allocator),
       allocator(client_allocator),
       state(aggregates) {}
@@ -108,7 +110,7 @@ struct UngroupedAggregateExecuteState {
   UngroupedAggregateExecuteState(
     ClientContext& context,
     const std::vector<std::unique_ptr<Expression>>& aggregates,
-    const std::vector<LogicalType>& child_types);
+    std::span<const LogicalType> child_types);
 
   //! The set of aggregates
   const std::vector<std::unique_ptr<Expression>>& aggregates;

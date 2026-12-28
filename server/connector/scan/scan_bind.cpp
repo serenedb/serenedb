@@ -43,6 +43,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
@@ -126,8 +127,9 @@ std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
   }
 }
 
-std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
-                                      const FieldSet& unique) {
+std::optional<uint64_t> UniqueMatches(
+  const irs::Filter& filter, const FieldSet& unique,
+  uint64_t limit = std::numeric_limits<uint64_t>::max()) {
   if (filter.type() == irs::Type<irs::ByTerm>::id()) {
     if (unique.contains(irs::utils::downCast<irs::ByTerm>(filter).field_id())) {
       return 1;
@@ -148,14 +150,16 @@ std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
     }
   }
   for (const auto& child : node.Filters(irs::Occur::Must)) {
-    if (const auto rows = UniqueMatches(*child, unique)) {
+    if (const auto rows = UniqueMatches(*child, unique, limit)) {
       tighten(*rows);
     }
   }
   if (bound || node.Size(irs::Occur::Must) != 0 ||
-      node.Size(irs::Occur::Should) == 0 || node.MinShouldMatch() == 0) {
+      node.Size(irs::Occur::Should) == 0 ||
+      node.Size(irs::Occur::Should) > limit) {
     return bound;
   }
+  SDB_ASSERT(node.MinShouldMatch() != 0);
   uint64_t rows = 0;
   for (const auto& term : node.Terms(irs::Occur::Should)) {
     if (!unique.contains(term.field)) {
@@ -164,7 +168,7 @@ std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
     ++rows;
   }
   for (const auto& child : node.Filters(irs::Occur::Should)) {
-    const auto child_rows = UniqueMatches(*child, unique);
+    const auto child_rows = UniqueMatches(*child, unique, limit);
     if (!child_rows) {
       return std::nullopt;
     }
@@ -227,7 +231,7 @@ bool PinsKeyValue(const ScanBindData& bind, KeyKinds kinds) {
     return false;
   }
   const auto bound =
-    UniqueMatches(*bind.search.filter, KeyTermFields(bind, kinds));
+    UniqueMatches(*bind.search.filter, KeyTermFields(bind, kinds), 1);
   return bound && *bound <= 1;
 }
 

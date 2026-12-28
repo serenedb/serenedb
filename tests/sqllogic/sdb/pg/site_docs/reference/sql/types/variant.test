@@ -57,6 +57,47 @@ SELECT variant_extract(data, 'name') AS name FROM events WHERE id = 4;
 name
 "Alice"
 
+# DOCS_TEST: sort_numbers
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE measurements (id INTEGER, reading VARIANT);
+
+statement ok
+INSERT INTO measurements VALUES
+    (1, 20::VARIANT),
+    (2, '20'::VARIANT),
+    (3, 20.0::DOUBLE::VARIANT),
+    (4, 3.5::VARIANT),
+    (5, 100::VARIANT);
+
+query
+SELECT id, reading, variant_typeof(reading) AS vtype
+FROM measurements
+ORDER BY reading, id;
+----
+id	reading	vtype
+4	3.5	DECIMAL(2, 1)
+1	20	INT32
+3	20.0	DOUBLE
+5	100	INT32
+2	"20"	VARCHAR
+
+# DOCS_TEST: compare_number
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, reading
+FROM measurements
+WHERE reading = 20
+ORDER BY id;
+----
+id	reading
+1	20
+3	20.0
+
 # DOCS_TEST: example_005
 
 # DOCS_TEST_RAW

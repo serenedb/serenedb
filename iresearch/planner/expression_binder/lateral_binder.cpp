@@ -19,6 +19,7 @@
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_cte.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -185,7 +186,7 @@ static void AddCorrelation(CorrelatedColumns& columns,
 class LateralScopeInserter : public LogicalOperatorVisitor {
  public:
   explicit LateralScopeInserter(
-    const irs::containers::NodeHashSet<TableIndex>& lateral_bindings)
+    const irs::containers::FlatHashSet<TableIndex>& lateral_bindings)
     : lateral_bindings(lateral_bindings) {}
 
   CorrelatedColumns Insert(LogicalOperator& op) {
@@ -271,15 +272,15 @@ class LateralScopeInserter : public LogicalOperatorVisitor {
     }
   }
 
-  const irs::containers::NodeHashSet<TableIndex>& lateral_bindings;
-  irs::containers::NodeHashSet<TableIndex> local_bindings;
+  const irs::containers::FlatHashSet<TableIndex>& lateral_bindings;
+  irs::containers::FlatHashSet<TableIndex> local_bindings;
   CorrelatedColumns correlated_columns;
   idx_t scope_depth = 0;
 };
 
 CorrelatedColumns LateralBinder::InsertLateralScope(
   LogicalOperator& op,
-  const irs::containers::NodeHashSet<TableIndex>& lateral_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& lateral_bindings) {
   LateralScopeInserter inserter(lateral_bindings);
   return inserter.Insert(op);
 }

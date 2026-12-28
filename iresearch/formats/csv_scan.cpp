@@ -247,7 +247,7 @@ void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
 }
 
 void LeanRawPredicates(const LeanSource& source, idx_t count,
-                       const std::vector<RawPredicate>& predicates,
+                       std::span<const RawPredicate> predicates,
                        const RawContains* contains,
                        std::vector<bool>& selected) {
   D_ASSERT(count <= STANDARD_VECTOR_SIZE);
@@ -787,7 +787,7 @@ CsvScan::~CsvScan() {
 void CsvScan::Prepare() {
   prepared = true;
   scratch_chunk.Initialize(Allocator::Get(global.context),
-                           std::vector<LogicalType>{LogicalType::VARCHAR});
+                           {LogicalType::VARCHAR});
   fused_casts = global.protocol && global.lean_batches;
   decoders.resize(global.columns.size());
   parse_slots.resize(global.columns.size());
@@ -1187,7 +1187,10 @@ bool CsvScan::DecodeValue(const CsvScanColumn& column, const CsvField& field,
     if (column.force_not_null) {
       if (parse_id != LogicalTypeId::VARCHAR) {
         error = {
-          CSVErrorType::CAST_ERROR, column.file_column, base + field.start, {}};
+          .type = CSVErrorType::CAST_ERROR,
+          .column = column.file_column,
+          .position = base + field.start,
+        };
         return false;
       }
       FlatVector::GetDataMutable<string_t>(vector)[row] = string_t();
@@ -1200,10 +1203,15 @@ bool CsvScan::DecodeValue(const CsvScanColumn& column, const CsvField& field,
   string_t unescaped;
   if (field.flags & CSV_FIELD_ESCAPED) {
     if (parse_id != LogicalTypeId::VARCHAR) {
-      error = {CSVErrorType::CAST_ERROR, column.file_column, base + field.start,
-               global.ignore_errors
-                 ? std::string()
-                 : CastMessage(value, size, magic_enum::enum_name(parse_id))};
+      error = {
+        .type = CSVErrorType::CAST_ERROR,
+        .column = column.file_column,
+        .position = base + field.start,
+        .message =
+          global.ignore_errors
+            ? std::string()
+            : CastMessage(value, size, magic_enum::enum_name(parse_id)),
+      };
       return false;
     }
     unescaped = CsvRemoveEscape(value, size, grammar.escape, grammar.quote,
@@ -1238,7 +1246,11 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
     static_cast<idx_t>(raw.data() - bytes->data) + bytes->offset;
   if (position + raw.size() > valid_to &&
       !simdutf::validate_utf8_text(raw.data(), raw.size())) {
-    error = {CSVErrorType::INVALID_ENCODING, column.file_column, position, {}};
+    error = {
+      .type = CSVErrorType::INVALID_ENCODING,
+      .column = column.file_column,
+      .position = position,
+    };
     return false;
   }
   const bool strings = column.parse_type.id() == LogicalTypeId::VARCHAR;
@@ -1260,8 +1272,12 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
       value);
   } catch (const Exception& ex) {
     const ErrorData data(ex);
-    error = {CSVErrorType::INVALID_STATE, column.file_column, position,
-             data.RawMessage()};
+    error = {
+      .type = CSVErrorType::INVALID_STATE,
+      .column = column.file_column,
+      .position = position,
+      .message = data.RawMessage(),
+    };
     error.sqlstate = data.ExtraInfo().at("sqlstate");
     error.value = CopyPrintout(raw);
     error.has_value = true;
@@ -1276,8 +1292,12 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
     const auto column_idx = static_cast<idx_t>(&column - global.columns.data());
     FlatVector::SetNull(vector, target, true);
     if (!copy_defaults[column_idx]) {
-      error = {CSVErrorType::INVALID_STATE, column.file_column, position,
-               "unexpected default marker in COPY data"};
+      error = {
+        .type = CSVErrorType::INVALID_STATE,
+        .column = column.file_column,
+        .position = position,
+        .message = "unexpected default marker in COPY data",
+      };
       error.sqlstate = "22P04";
       error.detail =
         absl::StrCat("Column \"", global.copy->names[column.file_column],
@@ -1336,7 +1356,10 @@ bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
       case Utf8Checked::INVALID:
         out = string_t();
         error = {
-          CSVErrorType::INVALID_ENCODING, column.file_column, position, {}};
+          .type = CSVErrorType::INVALID_ENCODING,
+          .column = column.file_column,
+          .position = position,
+        };
         if (owned) {
           error.value.assign(value, size);
         }
@@ -1344,10 +1367,14 @@ bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
     }
   }
   if (!success) {
-    error = {CSVErrorType::CAST_ERROR, column.file_column, position,
-             global.ignore_errors
-               ? std::string()
-               : CastMessage(value, size, magic_enum::enum_name(parse_id))};
+    error = {
+      .type = CSVErrorType::CAST_ERROR,
+      .column = column.file_column,
+      .position = position,
+      .message = global.ignore_errors
+                   ? std::string()
+                   : CastMessage(value, size, magic_enum::enum_name(parse_id)),
+    };
     return false;
   }
   return true;
@@ -1617,8 +1644,12 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count,
     const idx_t row = SourceRow(i);
     if (global.protocol) {
       const auto value = FlatVector::GetData<string_t>(parse)[i];
-      CsvRowError row_error{CSVErrorType::CAST_ERROR, column.file_column, 0,
-                            decode_error.RawMessage()};
+      CsvRowError row_error{
+        .type = CSVErrorType::CAST_ERROR,
+        .column = column.file_column,
+        .position = 0,
+        .message = decode_error.RawMessage(),
+      };
       auto& extra_info = decode_error.ExtraInfo();
       const auto extra = [&](const char* key) {
         const auto entry = extra_info.find(key);
@@ -2043,8 +2074,12 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t& tail) {
 void CsvScan::ReportCopyTail(idx_t row) {
   copy_tail_reported = true;
   reader.ResetLines();
-  CsvRowError error{CSVErrorType::INVALID_STATE, 0, 0,
-                    "end-of-copy marker is followed by data"};
+  CsvRowError error{
+    .type = CSVErrorType::INVALID_STATE,
+    .column = 0,
+    .position = 0,
+    .message = "end-of-copy marker is followed by data",
+  };
   error.sqlstate = "22P04";
   auto csv_error = CopyRowError(LeanRow(row), error);
   Report(row, csv_error, false);
@@ -2154,6 +2189,7 @@ void CsvScan::LeanReport(idx_t first, idx_t count) {
 
 CSVErrorType CsvScan::EventType(const RowEvent& event) const {
   const idx_t position = cursor.anchor + event.position;
+  D_ASSERT(position >= bytes->offset);
   const auto at = [&](idx_t offset) {
     return bytes->data[offset - bytes->offset];
   };
@@ -2170,7 +2206,11 @@ CSVErrorType CsvScan::EventType(const RowEvent& event) const {
 CsvRowError CsvScan::EventError(const RowEvent& event) const {
   const idx_t position = cursor.anchor + event.position;
   if (!event.line_end) {
-    CsvRowError error{EventType(event), event.column, position, {}};
+    CsvRowError error{
+      .type = EventType(event),
+      .column = event.column,
+      .position = position,
+    };
     error.from_lexer = true;
     return error;
   }
@@ -2178,9 +2218,13 @@ CsvRowError CsvScan::EventError(const RowEvent& event) const {
     global.copy && global.copy->options.format == CopyFormat::TEXT;
   const bool carriage = event.line_end == '\r';
   CsvRowError error{
-    CSVErrorType::INVALID_STATE, event.column, position,
-    absl::StrCat(text ? "literal " : "unquoted ",
-                 carriage ? "carriage return" : "newline", " found in data")};
+    .type = CSVErrorType::INVALID_STATE,
+    .column = event.column,
+    .position = position,
+    .message =
+      absl::StrCat(text ? "literal " : "unquoted ",
+                   carriage ? "carriage return" : "newline", " found in data"),
+  };
   error.from_lexer = true;
   error.sqlstate = "22P04";
   if (text) {
@@ -2196,7 +2240,7 @@ CsvRowError CsvScan::EventError(const RowEvent& event) const {
 void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly* anomaly,
                             std::vector<RowEvent>::const_iterator& event,
                             bool unfinished, bool long_row,
-                            std::vector<CsvRowError>& values,
+                            std::span<CsvRowError> values,
                             std::vector<CsvRowError>& errors) {
   const idx_t columns = global.num_columns;
   const auto events_end = fields.events.cend();
@@ -2233,10 +2277,11 @@ void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly* anomaly,
       const uint32_t end_bits = fields.extras[anomaly->extras + extra];
       const idx_t end = end_bits & ROW_FIELD_MASK;
       if (extra > 0 || !LeanNullExtra(begin, end, end_bits)) {
-        errors.push_back({CSVErrorType::TOO_MANY_COLUMNS,
-                          columns + extra,
-                          cursor.anchor + begin,
-                          {}});
+        errors.push_back({
+          .type = CSVErrorType::TOO_MANY_COLUMNS,
+          .column = columns + extra,
+          .position = cursor.anchor + begin,
+        });
       }
       begin = end + grammar.delimiter_size;
     }
@@ -2246,14 +2291,20 @@ void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly* anomaly,
     return;
   }
   if (long_row) {
-    errors.push_back(
-      {CSVErrorType::MAXIMUM_LINE_SIZE, 1, LeanRow(row).last_position, {}});
+    errors.push_back({
+      .type = CSVErrorType::MAXIMUM_LINE_SIZE,
+      .column = 1,
+      .position = LeanRow(row).last_position,
+    });
   }
   if (anomaly && anomaly->fields < columns && !options.null_padding) {
     const idx_t last_position = LeanRow(row).last_position;
     for (idx_t column = anomaly->fields; column < columns; column++) {
-      errors.push_back(
-        {CSVErrorType::TOO_FEW_COLUMNS, column - 1, last_position, {}});
+      errors.push_back({
+        .type = CSVErrorType::TOO_FEW_COLUMNS,
+        .column = column - 1,
+        .position = last_position,
+      });
     }
   }
 }

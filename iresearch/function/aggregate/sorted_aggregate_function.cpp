@@ -412,25 +412,6 @@ struct SortedAggregateFunction {
     ListUpdateFunction(&packed, aggr_input_data, 1, states, count);
   }
 
-  static void Window(AggregateInputData& aggr_input_data,
-                     const WindowPartitionInput& partition,
-                     const_data_ptr_t g_state, data_ptr_t l_state,
-                     const SubFrames& subframes, Vector& result, idx_t rid) {
-    throw InternalException(
-      "Sorted aggregates should not be generated for window clauses");
-  }
-
-  static void WindowBatch(AggregateInputData& aggr_input_data,
-                          const WindowPartitionInput& partition,
-                          const_data_ptr_t g_state, data_ptr_t l_state,
-                          const SubFrames* subframes_per_row, idx_t count,
-                          Vector& result, idx_t row_idx) {
-    for (idx_t rid = 0; rid < count; ++rid) {
-      Window(aggr_input_data, partition, g_state, l_state,
-             subframes_per_row[rid], result, rid);
-    }
-  }
-
   static void Update(SortedAggregateFinalizeState& finalize_state,
                      AggregateInputData& inner_input,
                      std::span<const LinkedList* const> groups,
@@ -699,8 +680,7 @@ AggregateFunction CreateSortedAggregateWrapper(
     AggregateFunction::StateInitialize<SortedAggregateState, ListFunction>,
     SortedAggregateFunction::ScatterUpdate,
     ListCombineFunction<SortedAggregateFunction>,
-    SortedAggregateFunction::Finalize, null_handling, nullptr, nullptr, nullptr,
-    nullptr, SortedAggregateFunction::WindowBatch);
+    SortedAggregateFunction::Finalize, null_handling);
   ordered_aggregate.SetInitLocalStateFinalizeCallback(
     SortedAggregateFinalizeState::Init);
   ordered_aggregate.SetStructStateExport(SortedAggregateGetStateType);
@@ -760,7 +740,7 @@ ResolvedFunction<AggregateFunction> FunctionBinder::BindSortedAggregateState(
 
 void FunctionBinder::BindSortedAggregate(
   ClientContext& context, BoundAggregateExpression& expr,
-  const std::vector<std::unique_ptr<Expression>>& groups,
+  std::span<const std::unique_ptr<Expression>> groups,
   optional_ptr<std::vector<GroupingSet>> grouping_sets) {
   if (!expr.GetOrderBys() || expr.GetOrderBys()->orders.empty() ||
       expr.GetChildren().empty()) {
@@ -893,9 +873,7 @@ void FunctionBinder::BindSortedAggregate(ClientContext& context,
     AggregateFunction::StateInitialize<SortedAggregateState, ListFunction>,
     SortedAggregateFunction::ScatterUpdate,
     ListCombineFunction<SortedAggregateFunction>,
-    SortedAggregateFunction::Finalize, aggregate.GetNullHandling(), nullptr,
-    nullptr, nullptr, nullptr, SortedAggregateFunction::WindowBatch);
-  ordered_aggregate.SetWindowCallback(SortedAggregateFunction::Window);
+    SortedAggregateFunction::Finalize, aggregate.GetNullHandling());
   ordered_aggregate.SetInitLocalStateFinalizeCallback(
     SortedAggregateFinalizeState::Init);
 

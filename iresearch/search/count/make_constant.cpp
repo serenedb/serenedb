@@ -197,8 +197,8 @@ class TermCount : public Root {
   detail::PostingClause _posting;
   std::unique_ptr<RankSource> _ranks;
   doc_id_t _rank_doc = doc_limits::kInvalid;
-  uint64_t _rank = 0;
   doc_id_t _pending_begin = doc_limits::kInvalid;
+  uint64_t _rank = 0;
   doc_id_t _pending_end = doc_limits::kInvalid;
   bool _partial;
 };

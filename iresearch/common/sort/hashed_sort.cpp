@@ -232,7 +232,7 @@ class HashedSortGlobalSinkState : public GlobalSinkState {
                    optional_ptr<PartitionKeyTracker> local_tracker,
                    std::vector<HashedSortBatchEnd>& batch_ends, idx_t new_bits);
   void AddBatches(idx_t group_idx, idx_t rows,
-                  const std::vector<HashedSortBatchEnd>& batch_ends,
+                  std::span<const HashedSortBatchEnd> batch_ends,
                   idx_t last_batch);
 
   std::atomic<idx_t> radix_bits{0};
@@ -372,7 +372,7 @@ void HashedSortGlobalSinkState::SyncPartitioning(
 
 void HashedSortGlobalSinkState::AddBatches(
   const idx_t group_idx, const idx_t rows,
-  const std::vector<HashedSortBatchEnd>& batch_ends, const idx_t last_batch) {
+  std::span<const HashedSortBatchEnd> batch_ends, const idx_t last_batch) {
   auto& batches = hash_groups[group_idx]->batches;
   irs::containers::ReserveMore(batches, batch_ends.size() + 1);
   const auto base = batches.empty() ? 0 : batches.back().end;
@@ -781,9 +781,9 @@ HashedSortGlobalSourceState::HashedSortGlobalSourceState(
 // HashedSort
 //===--------------------------------------------------------------------===//
 HashedSort::Orders HashedSort::GenerateOrderings(
-  const std::vector<std::unique_ptr<Expression>>& partition_bys,
-  const Orders& order_bys,
-  const std::vector<std::unique_ptr<BaseStatistics>>& partition_stats) {
+  std::span<const std::unique_ptr<Expression>> partition_bys,
+  std::span<const BoundOrderByNode> order_bys,
+  std::span<const std::unique_ptr<BaseStatistics>> partition_stats) {
   // we sort by both 1) partition by expression list and 2) order by expressions
   Orders orders;
   const auto partition_cols = partition_bys.size();
@@ -807,9 +807,9 @@ HashedSort::Orders HashedSort::GenerateOrderings(
 
 HashedSort::HashedSort(
   ClientContext& client,
-  const std::vector<std::unique_ptr<Expression>>& partition_bys,
-  const std::vector<BoundOrderByNode>& order_bys, const Types& input_types,
-  const std::vector<std::unique_ptr<BaseStatistics>>& partition_stats,
+  std::span<const std::unique_ptr<Expression>> partition_bys,
+  std::span<const BoundOrderByNode> order_bys, const Types& input_types,
+  std::span<const std::unique_ptr<BaseStatistics>> partition_stats,
   idx_t estimated_cardinality, bool group_partitions)
   : SortStrategy(input_types),
     estimated_cardinality(estimated_cardinality),

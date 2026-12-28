@@ -113,7 +113,7 @@ struct Settings {
   static void ResetAll(ClientContext& context, SetScope scope, bool discard);
   static void KeepAsDefault(ClientContext& context, std::string_view name);
   static void Restore(ClientContext& context, std::string_view name,
-                      const Value& previous);
+                      const OwnSetting& previous);
 
   static Value FormatDisplayValue(ClientContext& context, const Value& value);
   static std::optional<std::string> ShownText(ClientContext& context,
@@ -125,7 +125,7 @@ struct Settings {
   static std::string CurrentText(ClientContext& context,
                                  const sdb::catalog::RunScope* scope,
                                  std::string_view name);
-  static Identifier PathName(const std::vector<Identifier>& path);
+  static Identifier PathName(std::span<const Identifier> path);
   static bool IsValidCustomName(std::string_view name);
   static bool IsCustomName(std::string_view name);
 

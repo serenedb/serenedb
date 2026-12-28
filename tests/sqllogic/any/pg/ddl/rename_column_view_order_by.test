@@ -1,0 +1,75 @@
+statement ok
+CREATE TABLE rcvo_t (x INT, a INT, b INT);
+
+
+statement ok
+INSERT INTO rcvo_t VALUES (1, 20, 5), (2, 10, 7), (1, 30, 6);
+
+
+statement ok
+CREATE VIEW rcvo_output AS SELECT x AS a FROM rcvo_t ORDER BY a LIMIT 1;
+
+
+statement ok
+CREATE VIEW rcvo_column AS SELECT x AS c FROM rcvo_t ORDER BY a LIMIT 1;
+
+
+statement ok
+CREATE VIEW rcvo_expression AS SELECT x AS a FROM rcvo_t ORDER BY a + 0, a LIMIT 1;
+
+
+statement ok
+CREATE VIEW rcvo_distinct AS SELECT DISTINCT ON (a) x AS a, b FROM rcvo_t ORDER BY a, b DESC;
+
+
+statement ok
+ALTER TABLE rcvo_t RENAME COLUMN a TO c;
+
+
+query
+SELECT a FROM rcvo_output;
+----
+a
+1
+
+
+query
+SELECT c FROM rcvo_column;
+----
+c
+2
+
+
+query
+SELECT a FROM rcvo_expression;
+----
+a
+2
+
+
+query
+SELECT a, b FROM rcvo_distinct ORDER BY a;
+----
+a	b
+1	6
+2	7
+
+
+statement ok
+DROP VIEW rcvo_distinct;
+
+
+statement ok
+DROP VIEW rcvo_expression;
+
+
+statement ok
+DROP VIEW rcvo_column;
+
+
+statement ok
+DROP VIEW rcvo_output;
+
+
+statement ok
+DROP TABLE rcvo_t;

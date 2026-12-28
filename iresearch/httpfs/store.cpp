@@ -32,6 +32,7 @@
 #include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/function/scalar/strftime_format.hpp>
+#include <iresearch/utils/assert.hpp>
 
 namespace irs::httpfs {
 namespace {
@@ -171,9 +172,15 @@ void Store::Throw(const Call& call, const Failure& failure) const {
 }
 
 bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {
+  static const auto kFormat = [] {
+    duckdb::StrpTimeFormat format;
+    const auto error =
+      duckdb::StrTimeFormat::ParseFormatSpecifier("%a, %d %h %Y %T %Z", format);
+    SDB_ASSERT(error.empty());
+    return format;
+  }();
   duckdb::StrpTimeFormat::ParseResult parsed;
-  return duckdb::StrpTimeFormat::TryParse("%a, %d %h %Y %T %Z",
-                                          std::string{text}, parsed) &&
+  return kFormat.Parse(text.data(), text.size(), parsed) &&
          parsed.TryToTimestamp(result);
 }
 
@@ -215,6 +222,11 @@ std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,
   if (uncacheable || invalid) {
     return never;
   }
+  std::optional<int64_t> lifetime = shared_max_age ? shared_max_age : max_age;
+  const auto expires = headers.Find("Expires");
+  if (!lifetime && !expires) {
+    return std::nullopt;
+  }
   std::optional<duckdb::timestamp_t> date;
   if (auto value = headers.Find("Date")) {
     duckdb::timestamp_t parsed;
@@ -222,18 +234,13 @@ std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,
       date = parsed;
     }
   }
-  std::optional<int64_t> lifetime = shared_max_age ? shared_max_age : max_age;
-  const auto expires = headers.Find("Expires");
-  if (!lifetime && expires) {
+  if (!lifetime) {
     duckdb::timestamp_t until;
     if (!ParseHttpDate(*expires, until)) {
       return never;
     }
     const auto reference = date ? *date : received;
     lifetime = (until.value - reference.value) / kMicrosPerSecond;
-  }
-  if (!lifetime) {
-    return std::nullopt;
   }
   int64_t age = 0;
   if (auto value = headers.Find("Age"); !value || !ParseSeconds(*value, age)) {
@@ -286,13 +293,6 @@ void ReadMeta(const http::Head& head, ObjectMeta& meta) {
 bool HeadSink::OnHead(const http::Head& head) {
   ReadMeta(head, meta);
   return true;
-}
-
-std::string_view StripQuotes(std::string_view etag) noexcept {
-  if (etag.size() >= 2 && etag.front() == '"' && etag.back() == '"') {
-    return etag.substr(1, etag.size() - 2);
-  }
-  return etag;
 }
 
 }  // namespace irs::httpfs

@@ -46,6 +46,7 @@
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -148,7 +149,7 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
 
 namespace {
 
-static irs::containers::NodeHashSet<VariantLogicalType> GetVariantType(
+static irs::containers::FlatHashSet<VariantLogicalType> GetVariantType(
   const LogicalType& type) {
   if (type.id() == LogicalTypeId::ANY) {
     return {};
@@ -205,13 +206,13 @@ struct ParquetVariantShreddingState : public VariantShreddingState {
       variant_types(GetVariantType(type)) {}
 
  public:
-  const irs::containers::NodeHashSet<VariantLogicalType>& GetVariantTypes()
+  const irs::containers::FlatHashSet<VariantLogicalType>& GetVariantTypes()
     override {
     return variant_types;
   }
 
  private:
-  irs::containers::NodeHashSet<VariantLogicalType> variant_types;
+  irs::containers::FlatHashSet<VariantLogicalType> variant_types;
 };
 
 struct ParquetVariantShredding : public VariantShredding {
@@ -503,7 +504,7 @@ void CopyUUIDData(const UnifiedVariantVectorData& variant,
 static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
                                     idx_t row, uint32_t values_index,
                                     data_ptr_t& value_data,
-                                    const std::vector<uint32_t>& offsets,
+                                    std::span<const uint32_t> offsets,
                                     idx_t& offset_index) {
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
   if (variant.RowIsValid(row)) {
@@ -689,7 +690,7 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
 
 static void WriteValueData(
   const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
-  data_ptr_t& value_data, const std::vector<uint32_t>& offsets,
+  data_ptr_t& value_data, std::span<const uint32_t> offsets,
   idx_t& offset_index,
   optional_ptr<ParquetVariantShreddingState> shredding_state) {
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;

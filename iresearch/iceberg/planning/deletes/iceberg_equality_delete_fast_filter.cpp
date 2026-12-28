@@ -18,6 +18,7 @@
 
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
@@ -61,9 +62,9 @@ static bool TypeIsSupported(const LogicalType& type) {
 }
 
 static bool AddDeleteFile(GroupedAggregateHashTable& hash_table,
-                          const std::vector<LogicalType>& types,
+                          std::span<const LogicalType> types,
                           const IcebergEqualityDeleteFile& delete_file,
-                          const std::vector<idx_t>& source_indices) {
+                          std::span<const idx_t> source_indices) {
   auto count = delete_file.equality_values.size();
   std::vector<Vector> cast_columns;
   cast_columns.reserve(types.size());
@@ -105,10 +106,10 @@ static bool AddDeleteFile(GroupedAggregateHashTable& hash_table,
 
 IcebergEqualityDeleteFastFilter::BuildResult
 IcebergEqualityDeleteFastFilterCache::GetOrCreate(
-  const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>&
+  std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
     delete_files,
-  const irs::containers::NodeHashMap<int32_t, idx_t>& field_indexes,
-  const std::vector<LogicalType>& target_types,
+  const irs::containers::FlatHashMap<int32_t, idx_t>& field_indexes,
+  std::span<const LogicalType> target_types,
   const std::set<int32_t>& local_field_ids, ClientContext& context,
   Allocator& allocator) {
   IcebergEqualityDeleteFastFilter::BuildResult result;

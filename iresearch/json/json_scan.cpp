@@ -402,7 +402,7 @@ void JSONScan::BindSchema(
 }
 
 void JSONScan::FinalizeBind(JSONScanData& json_data,
-                            std::vector<Identifier>& names) {
+                            std::span<Identifier> names) {
   auto& options = json_data.options;
   auto& transform_options = json_data.transform_options;
   transform_options.strict_cast = !options.ignore_errors;
@@ -422,7 +422,7 @@ void JSONScan::FinalizeBind(JSONScanData& json_data,
   DeduplicateColumnNames(names);
 }
 
-void JSONScan::DeduplicateColumnNames(std::vector<Identifier>& names) {
+void JSONScan::DeduplicateColumnNames(std::span<Identifier> names) {
   QueryResult::DeduplicateColumns(names, nullptr, "_");
 }
 

@@ -36,10 +36,9 @@ FROM mixt_idx
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: cnt, mn, mx, lst
-  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), min(#0), max(#0), list(#0) FILTER (WHERE #1) Filter: #1
-    PROJECTION (est=2) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-      HASH_GROUP_BY (est=2) Groups: #0
-        IRESEARCH_SCAN (est=4) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), min(#0), max(#0), list(#0)
+    HASH_GROUP_BY (est=2) Groups: #0
+      IRESEARCH_SCAN (est=4) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query IT
 SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn FROM mixt_idx
@@ -68,10 +67,9 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS c, list_sort(ts_dict_agg(cat)) AS te
 QUERY PLAN
 PROJECTION (est=1) Projections: c, terms
   CROSS_PRODUCT
-    UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-      PROJECTION (est=2) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-        HASH_GROUP_BY (est=2) Groups: #0
-          IRESEARCH_SCAN (est=4) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+    UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+      HASH_GROUP_BY (est=2) Groups: #0
+        IRESEARCH_SCAN (est=4) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
     FILTER (est=0) Expression: (count_star() > 1)
       COLUMN_DATA_SCAN (est=1)
 
@@ -214,6 +212,14 @@ SELECT ts_dict_min(cat) AS mn, sum(id) AS s FROM mixt_idx
 ----
 mn	s
 amber	15
+
+# Every empty grouping set has a row of its own.
+query TI
+SELECT list_sort(ts_dict_agg(cat)) AS a, count(*) AS c FROM mixt_idx GROUP BY GROUPING SETS ((), ())
+----
+a	c
+{amber,blue,green,red}	5
+{amber,blue,green,red}	5
 
 # The WHERE applies to both sides: term filter on the dict scan, document
 # filter on the count.

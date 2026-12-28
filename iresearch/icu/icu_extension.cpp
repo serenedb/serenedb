@@ -247,98 +247,10 @@ static ScalarFunction GetCollateFunction(const std::string& collation,
   return result;
 }
 
-std::unique_ptr<TimeZone> GetKnownTimeZone(std::string_view tz_str) {
-  return TimeZone::TryCreate(tz_str);
-}
-
-std::unique_ptr<TimeZone> GetNormalizedTimeZone(std::string_view tz_str,
-                                                std::string* resolved) {
-  auto tz = GetKnownTimeZone(tz_str);
-  if (tz) {
-    return tz;
-  }
-
-  if (!tz_str.empty() && (tz_str[0] == '+' || tz_str[0] == '-')) {
-    auto mapped =
-      absl::StrCat(tz_str[0] == '+' ? "GMT-" : "GMT+", tz_str.substr(1));
-    tz = GetKnownTimeZone(mapped);
-    if (tz) {
-      if (resolved) {
-        *resolved = std::move(mapped);
-      }
-      return tz;
-    }
-  }
-
-  // Map UTC±NN00 to Etc/UTC±N
-  do {
-    if (tz_str.size() <= 4) {
-      break;
-    }
-    if (tz_str.compare(0, 3, "UTC")) {
-      break;
-    }
-
-    idx_t pos = 3;
-    const auto utc = tz_str[pos++];
-    // Invert the sign (UTC and Etc use opposite sign conventions)
-    // https://en.wikipedia.org/wiki/Tz_database#Area
-    auto sign = utc;
-    if (utc == '+') {
-      sign = '-';
-    } else if (utc == '-') {
-      sign = '+';
-    } else {
-      break;
-    }
-
-    auto remainder = tz_str.substr(pos);
-    if (!absl::c_all_of(remainder, [](char ch) {
-          return ch == ':' || absl::ascii_isdigit(ch);
-        })) {
-      break;
-    }
-
-    // Step 1: Strip leading zeros
-    remainder.remove_prefix(
-      std::min(remainder.find_first_not_of('0'), remainder.size()));
-
-    // Step 2: Parse hours based on whether colon is present
-    std::string_view hours_str;
-    auto colon_idx = remainder.find(':');
-    if (colon_idx != std::string_view::npos) {
-      // Has colon: split by colon, part before colon is hours
-      hours_str = remainder.substr(0, colon_idx);
-    } else if (remainder.size() <= 2) {
-      // 1-2 digits: entire string is hours
-      hours_str = remainder;
-    } else {
-      // No colon, 3+ digits: HHMM format, last 2 are minutes, rest are hours
-      hours_str = remainder.substr(0, remainder.size() - 2);
-    }
-
-    // Build the mapped timezone string
-    auto mapped = absl::StrCat(
-      "Etc/GMT", hours_str.empty() ? "+0" : std::string_view(&sign, 1),
-      hours_str);
-    // Final sanity check
-    tz = GetKnownTimeZone(mapped);
-    if (tz) {
-      if (resolved) {
-        *resolved = std::move(mapped);
-      }
-      return tz;
-    }
-  } while (false);
-
-  return nullptr;
-}
-
 std::unique_ptr<TimeZone> GetTimeZoneInternal(
   std::string_view tz_str, std::string* resolved,
   std::vector<std::string>* candidates) {
-  auto tz = GetNormalizedTimeZone(tz_str, resolved);
-  if (tz) {
+  if (auto tz = TimeZone::TryCreate(tz_str)) {
     return tz;
   }
 
@@ -395,14 +307,7 @@ static std::unique_ptr<TimeZone> TryGetAbbreviationTimeZone(
   if (!abbreviation->zone.empty()) {
     return TimeZone::TryCreate(abbreviation->zone);
   }
-  const auto magnitude = abbreviation->utc_offset < 0
-                           ? -abbreviation->utc_offset
-                           : abbreviation->utc_offset;
-  return TimeZone::TryCreate(
-    absl::StrCat("GMT", abbreviation->utc_offset < 0 ? "-" : "+",
-                 absl::Dec(magnitude / 3600, absl::kZeroPad2), ":",
-                 absl::Dec(magnitude / 60 % 60, absl::kZeroPad2), ":",
-                 absl::Dec(magnitude % 60, absl::kZeroPad2)));
+  return TimeZone::TryCreate(TimeZone::FixedOffsetId(abbreviation->utc_offset));
 }
 
 std::unique_ptr<TimeZone> ICUHelpers::TryGetInputTimeZone(

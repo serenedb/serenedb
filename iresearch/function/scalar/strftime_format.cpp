@@ -12,6 +12,7 @@
 #include "iresearch/function/scalar/strftime_format.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cctype>
@@ -1447,6 +1448,12 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
             return false;
           }
           result.tz.assign(tz_begin, tz_end);
+          if (result.tz.find_first_of("+-") == 3 &&
+              (absl::StartsWithIgnoreCase(result.tz, "GMT") ||
+               absl::StartsWithIgnoreCase(result.tz, "UTC"))) {
+            // GMT+0300, as JavaScript prints it, is east of Greenwich
+            result.tz[3] = result.tz[3] == '+' ? '-' : '+';
+          }
           break;
         }
         default:

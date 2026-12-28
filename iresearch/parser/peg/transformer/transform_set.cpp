@@ -19,7 +19,7 @@
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/time.hpp"
+#include "iresearch/icu/datetime/timezone.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -370,10 +370,8 @@ static std::unique_ptr<ParsedExpression> TimeZoneFromInterval(
       "invalid interval value for time zone: UTC timezone offset is out of "
       "range");
   }
-  return ConstantExpression::String(absl::StrCat(
-    "GMT",
-    Time::ToUTCOffset(static_cast<int>(minutes / Interval::MINS_PER_HOUR),
-                      static_cast<int>(minutes % Interval::MINS_PER_HOUR))));
+  return ConstantExpression::String(datetime::TimeZone::FixedOffsetId(
+    static_cast<int32_t>(minutes * Interval::SECS_PER_MINUTE)));
 }
 
 // ZoneIntervalWithInterval <- 'INTERVAL' StringLiteral ZoneIntervalField?

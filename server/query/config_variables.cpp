@@ -64,6 +64,7 @@
 #include "catalog/secret.hpp"
 #include "catalog/session.hpp"
 #include "catalog/transactions.hpp"
+#include "iresearch/icu/datetime/timezone.hpp"
 #include "iresearch/icu/icu_helpers.hpp"
 #include "iresearch/utils/log.hpp"
 #include "network/pg/hba.hpp"
@@ -529,10 +530,8 @@ void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
         ERR_DETAIL("UTC timezone offset is out of range."));
     }
     const auto minutes = std::lround(exact);
-    zone = absl::StrCat(
-      "GMT", duckdb::Time::ToUTCOffset(
-               static_cast<int>(minutes / duckdb::Interval::MINS_PER_HOUR),
-               static_cast<int>(minutes % duckdb::Interval::MINS_PER_HOUR)));
+    zone = duckdb::datetime::TimeZone::FixedOffsetId(
+      static_cast<int32_t>(minutes * duckdb::Interval::SECS_PER_MINUTE));
   } else {
     zone = raw;
   }

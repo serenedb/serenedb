@@ -690,7 +690,10 @@ struct ICUStrftime : public ICUDateFunc {
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<BindData>(*func_expr.BindInfo());
     CalendarPtr calendar(info.calendar->Copy());
-    const auto tz_name = info.tz_setting.c_str();
+    const auto offset = TimeZone::FixedOffset(info.tz_setting);
+    const auto zone = offset ? absl::StrCat("GMT", Time::UTCOffsetText(*offset))
+                             : info.tz_setting;
+    const auto tz_name = zone.c_str();
 
     if (fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       // Common case of constant part.

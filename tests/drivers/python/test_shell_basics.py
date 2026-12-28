@@ -1045,6 +1045,59 @@ def test_dot_command_with_the_wrong_argument_count(shell):
     result.check_stderr("Usage: '.bail on|off'")
     assert '42' in result.stdout
 
+@pytest.mark.parametrize("command, usage", [
+    (".multiline on", ".multiline "),
+    (".read_line_version editline", ".read_line_version linenoise|fallback"),
+    (".display_colors italic", ".display_colors [bold|underline]"),
+    (".progress_bar", ".progress_bar OPTIONS"),
+    (".progress_bar --clear all", ".progress_bar OPTIONS"),
+    (".progress_bar --add", ".progress_bar OPTIONS"),
+    (".progress_bar --remove", ".progress_bar OPTIONS"),
+])
+def test_dot_command_with_wrong_arguments_prints_its_usage(shell, command, usage):
+    result = ShellTest(shell).statement(command).run()
+    assert result.status_code == 1
+    result.check_stderr(f"Usage: '{usage}'")
+
+@pytest.mark.parametrize("command", [
+    ".binary on",
+    ".binary off",
+    ".multiline",
+    ".singleline",
+    ".render_errors off",
+    ".render_completion off",
+    ".read_line_version linenoise",
+    ".read_line_version fallback",
+    ".progress_bar --clear",
+    ".progress_bar --add done",
+])
+def test_terminal_settings_are_accepted_in_a_script(shell, command):
+    result = ShellTest(shell).statement(command).statement("SELECT 42 AS a").run()
+    result.check_stderr(None)
+    result.check_stdout("42")
+
+def test_progress_bar_with_an_unknown_component(shell):
+    result = ShellTest(shell).statement('.progress_bar --add "{nosuch}"').run()
+    result.check_stderr("Unknown bracket type nosuch")
+
+def test_display_colors_lists_every_color_once(shell):
+    result = ShellTest(shell).statement(".display_colors").run()
+    result.check_stderr(None)
+    names = result.stdout.split()
+    assert len(names) == len(set(names)) == 256
+    assert names[0] == "darkred1"
+    assert names[-1] == "cornsilk1"
+
+@pytest.mark.parametrize("arguments, codes", [
+    ("", ""),
+    ("bold", "\x1b[1m"),
+    ("underline", "\x1b[4m"),
+    ("bold underline", "\x1b[1m\x1b[4m"),
+])
+def test_display_colors_uses_the_colors(shell, arguments, codes):
+    result = ShellTest(shell).env_var("NO_COLOR", "").statement(f".display_colors {arguments}").run()
+    result.check_stdout(f"{codes}\x1b[31mred\x1b[00m ")
+
 @pytest.mark.skip(reason='expects a DuckDB checkout as the working directory')
 def test_system_pwd_command(shell):
     test = (
@@ -1318,6 +1371,13 @@ def test_columnar_mode_truncate(shell):
     result.check_stdout('Row 98')
     result.check_stdout('198')
 
+def test_rows_undoes_columns(shell):
+    query = "SELECT 1 AS a, 2 AS b"
+    rows = ShellTest(shell).statement(query).run().stdout
+    result = ShellTest(shell).statement(".columns").statement(query).statement(".rows").statement(query).run()
+    result.check_stdout("│ Column │")
+    assert result.stdout.endswith(rows), result.stdout
+
 def test_empty_result(shell):
     test = (
         ShellTest(shell)
@@ -1421,12 +1481,16 @@ def test_help_prints_to_stdout(shell):
     result = test.run()
     result.check_stdout("OPTIONS")
 
-@pytest.mark.skip(reason="the version text is SereneDB's own")
 def test_about(shell):
     test = ShellTest(shell).statement(".about")
 
     result = test.run()
-    result.check_stdout("DuckDB is an in-process analytical database management system designed for fast ")
+    result.check_stdout("SereneDB is a real-time search and analytics database with Postgres wire protocol support.")
+
+def test_version_command(shell):
+    result = ShellTest(shell).statement(".version").run()
+    assert result.stdout.startswith("SereneDB ")
+    result.check_stdout("\nclang-")
 
 @pytest.mark.parametrize("command", [
     ".maxrows 18446744073709551620",

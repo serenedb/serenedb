@@ -50,7 +50,7 @@ bool WindowRangeCast::Capture(const Expression& expression,
 }
 
 optional_ptr<const Expression> WindowRangeCast::Match(
-  const Expression& expression, const std::vector<WindowRangeCast>& casts) {
+  const Expression& expression, std::span<const WindowRangeCast> casts) {
   optional_ptr<const Expression> current = expression;
   for (auto& origin : casts) {
     if (!BoundCastExpression::IsCast(*current)) {

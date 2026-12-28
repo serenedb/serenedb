@@ -1,5 +1,5 @@
 find_package(FLEX)
-find_package(BISON)
+find_package(BISON 3.8)
 if(FLEX_FOUND AND BISON_FOUND)
     set(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY ON)
     add_custom_command(

@@ -135,9 +135,6 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
 
 bool KeepFew(ColScanLocalState& l, const ColRows& rows, size_t most) {
   auto& c = l.counter;
-  if (c.accepted != 0) {
-    most = irs::codecs::kSparseRows - 1;
-  }
   const auto* selection = l.scanner->Selection();
   if (c.block || !selection || l.scanner->FiltersOutput() ||
       rows.kept >= irs::codecs::kSparseRows ||

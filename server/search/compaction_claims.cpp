@@ -44,7 +44,7 @@ void KeepOneMerge(irs::Compaction& candidates) {
   };
   if (absl::c_none_of(candidates, fits_another)) {
     std::erase_if(candidates, [](const irs::SegmentView* candidate) {
-      return !candidate->HasDeletes() && candidate->PatchedDocs() == 0;
+      return !candidate->HasChanges();
     });
     candidates.resize(std::min<size_t>(candidates.size(), 1));
     return;

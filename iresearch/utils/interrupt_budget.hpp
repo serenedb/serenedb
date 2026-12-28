@@ -22,8 +22,8 @@
 
 #include <cstddef>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 

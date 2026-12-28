@@ -20,16 +20,16 @@
 
 #pragma once
 
-#include <iresearch/utils/assert.hpp>
 #include <memory>
 
-#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/formats/segment_file.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

@@ -24,11 +24,11 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/sort/key_columns.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs {
 

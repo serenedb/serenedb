@@ -41,7 +41,7 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/filter_memory.hpp"
+#include "iresearch/index/segment/filter_memory.hpp"
 #include "iresearch/index/segment/meta.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/files/file_system.hpp"

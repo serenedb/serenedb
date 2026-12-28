@@ -537,7 +537,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     bool optional = false;
     bool row_gather = false;
     irs::NullCheckKind null_check = irs::NullCheckKind::None;
-    uint64_t lasting_hash = 0;
+    std::unique_ptr<const irs::LastingFilter> lasting;
     duckdb::LogicalType type;
     std::unique_ptr<duckdb::TableFilter> not_null;
     std::vector<std::string_view> extract_path;

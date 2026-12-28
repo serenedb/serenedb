@@ -33,14 +33,26 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/selection.hpp"
-#include "server/planner/expression/expression.hpp"
 
 namespace irs {
 
+class LastingFilter {
+ public:
+  virtual ~LastingFilter() = default;
+
+  virtual bool Equals(const LastingFilter& other) const = 0;
+  virtual std::unique_ptr<const LastingFilter> Copy() const = 0;
+  virtual uint64_t Bytes() const = 0;
+
+  const uint64_t hash;
+
+ protected:
+  explicit LastingFilter(uint64_t hash) noexcept : hash{hash} {}
+};
+
 struct RowFilter {
-  field_id field = 0;
-  uint64_t hash = 0;
-  const duckdb::Expression* expr = nullptr;
+  field_id field;
+  const LastingFilter* filter;
   std::span<const std::string_view> path;
 };
 
@@ -60,8 +72,7 @@ class FilterMemory {
  private:
   struct Filter {
     field_id field;
-    uint64_t hash;
-    std::unique_ptr<duckdb::Expression> expr;
+    std::unique_ptr<const LastingFilter> filter;
     std::vector<std::string> path;
   };
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/filter_memory.hpp"
+#include "iresearch/index/segment/filter_memory.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
@@ -31,44 +31,11 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
-#include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/function.hpp"
-#include "server/planner/expression/iterator.hpp"
 
 namespace irs {
 namespace {
 
 constexpr auto kPieceRows = FilterMemory::kPieceRows;
-
-uint64_t BytesOf(const duckdb::Value& value) {
-  uint64_t bytes = sizeof(value);
-  if (value.IsNull()) {
-    return bytes;
-  }
-  const auto type = value.type().InternalType();
-  if (type == duckdb::PhysicalType::VARCHAR) {
-    bytes += duckdb::StringValue::Get(value).size();
-  } else if (value.type().IsNested()) {
-    for (const auto& child : type == duckdb::PhysicalType::STRUCT
-                               ? duckdb::StructValue::GetChildren(value)
-                               : duckdb::ListOrArrayChildren(value)) {
-      bytes += BytesOf(child);
-    }
-  }
-  return bytes;
-}
-
-uint64_t BytesOf(const duckdb::Expression& expr) {
-  uint64_t bytes = sizeof(duckdb::BoundFunctionExpression);
-  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-    bytes += BytesOf(
-      utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue());
-  }
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) { bytes += BytesOf(child); });
-  return bytes;
-}
 
 template<typename Visit>
 void VisitWords(uint64_t first, uint64_t last, Visit visit) {
@@ -85,18 +52,19 @@ bool FilterMemory::CameBefore(std::span<const RowFilter> filters) noexcept {
   static std::array<std::atomic<uint64_t>, 4096> last;
   uint64_t hash = 0;
   for (const auto& filter : filters) {
-    hash += absl::HashOf(filter.field, filter.hash);
+    hash += absl::HashOf(filter.field, filter.filter->hash);
   }
   return last[hash % last.size()].exchange(hash, std::memory_order_relaxed) ==
          hash;
 }
 
 bool FilterMemory::Entry::FollowsFrom(std::span<const RowFilter> others) const {
-  return absl::c_all_of(filters, [&](const Filter& filter) {
+  return absl::c_all_of(filters, [&](const Filter& known) {
     return absl::c_any_of(others, [&](const RowFilter& other) {
-      return filter.hash == other.hash && filter.field == other.field &&
-             absl::c_equal(filter.path, other.path) &&
-             filter.expr->Equals(*other.expr);
+      return known.filter->hash == other.filter->hash &&
+             known.field == other.field &&
+             absl::c_equal(known.path, other.path) &&
+             known.filter->Equals(*other.filter);
     });
   });
 }
@@ -138,18 +106,17 @@ bool FilterMemory::Remember(std::span<const RowFilter> filters, uint64_t rows,
   const auto words = math::DivCeil64(rows, 64 * kPieceRows);
   Entry entry{.bytes = sizeof(Entry) + words * sizeof(uint64_t)};
   for (const auto& filter : filters) {
-    entry.bytes += BytesOf(*filter.expr);
+    entry.bytes += filter.filter->Bytes();
   }
   const auto limit = rows / 8;
   if (entry.bytes > limit) {
     return true;
   }
   entry.filters.reserve(filters.size());
-  for (const auto& [field, hash, expr, path] : filters) {
+  for (const auto& [field, filter, path] : filters) {
     entry.filters.push_back({
       .field = field,
-      .hash = hash,
-      .expr = expr->Copy(),
+      .filter = filter->Copy(),
       .path = {path.begin(), path.end()},
     });
   }

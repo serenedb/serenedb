@@ -32,8 +32,8 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_extract.hpp"
-#include "iresearch/index/filter_memory.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment/filter_memory.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
@@ -99,7 +99,7 @@ struct ColFilterSpec {
   std::span<const duckdb::LogicalType> row_types;
   std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
-  uint64_t lasting_hash = 0;
+  const LastingFilter* lasting = nullptr;
 };
 
 std::vector<RowFilter> LastingFilters(std::span<const ColFilterSpec> specs);
@@ -171,7 +171,7 @@ class ColFilterChain {
     // A row-gather column may end before the segment does: a row past its
     // end holds no value and fails the filter.
     bool row_gather = false;
-    bool lasting = false;
+    const LastingFilter* lasting = nullptr;
     bool slow = false;
     duckdb::FilterPropagateResult verdict =
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;

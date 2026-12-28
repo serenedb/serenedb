@@ -658,8 +658,7 @@ struct DictionaryScan final : SegmentScanState, duckdb::TextLookup {
 
   void Filter(const ColumnScanState& state, duckdb::Vector& result,
               idx_t vector_count, duckdb::SelectionVector& sel,
-              idx_t& sel_count,
-              duckdb::TableFilterState& filter_state) {
+              idx_t& sel_count, duckdb::TableFilterState& filter_state) {
     SDB_ASSERT(!entries.streams);
     const auto dict_count = entries.header.entry_count;
     const auto row_count = entries.header.row_count;

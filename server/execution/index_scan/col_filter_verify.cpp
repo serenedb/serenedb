@@ -134,7 +134,7 @@ void ClassifySegmentColFilters(
     }
     const auto* column = seg.Column(spec.field);
     if (column != nullptr && !column->Patched()) {
-      spec.lasting_hash = cf.lasting_hash;
+      spec.lasting = cf.lasting.get();
     }
     if (spec.row_gather) {
       if (column == nullptr) {

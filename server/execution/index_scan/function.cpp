@@ -110,11 +110,11 @@ bool RecordsEmptyRows(const ScanGlobalState& g,
   std::vector<irs::RowFilter> filters;
   bool fast = true;
   for (const auto& cf : g.col_filters) {
-    if (cf.lasting_hash != 0) {
-      filters.push_back({.field = cf.field, .hash = cf.lasting_hash});
+    if (cf.lasting) {
+      filters.push_back({.field = cf.field, .filter = cf.lasting.get()});
       fast = fast && irs::utils::downCast<duckdb::ExpressionFilterState>(
                        states.State(*g.client_context, *cf.filter))
-                       .fast_executor;
+                       .HasFastExecutor();
     }
   }
   return !filters.empty() && (irs::FilterMemory::CameBefore(filters) || !fast);

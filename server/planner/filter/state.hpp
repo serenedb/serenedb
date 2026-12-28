@@ -52,6 +52,7 @@ struct ExpressionFilterState final : TableFilterState {
   ExpressionFilterState(ClientContext& context, const Expression& expression);
   ~ExpressionFilterState() final;
 
+  bool HasFastExecutor() const { return static_cast<bool>(fast_executor); }
   ExpressionExecutor& Evaluator();
 
   ClientContext& context;

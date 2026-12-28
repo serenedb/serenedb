@@ -212,11 +212,65 @@ bool HoldsRuntimeFilter(const duckdb::Expression& expr) {
          duckdb::ExpressionIterator::AnyChild(expr, HoldsRuntimeFilter);
 }
 
-uint64_t LastingHash(const duckdb::Expression& expr) {
-  const bool lasts = expr.IsConsistent() && !expr.CanThrow() &&
-                     !expr.HasParameter() && !HoldsRuntimeFilter(expr) &&
-                     ComputedFromRowAlone(expr);
-  return lasts ? expr.Hash() | 1 : 0;
+uint64_t BytesOf(const duckdb::Value& value) {
+  uint64_t bytes = sizeof(value);
+  if (value.IsNull()) {
+    return bytes;
+  }
+  const auto type = value.type().InternalType();
+  if (type == duckdb::PhysicalType::VARCHAR) {
+    bytes += duckdb::StringValue::Get(value).size();
+  } else if (value.type().IsNested()) {
+    for (const auto& child : type == duckdb::PhysicalType::STRUCT
+                               ? duckdb::StructValue::GetChildren(value)
+                               : duckdb::ListOrArrayChildren(value)) {
+      bytes += BytesOf(child);
+    }
+  }
+  return bytes;
+}
+
+uint64_t BytesOf(const duckdb::Expression& expr) {
+  uint64_t bytes = sizeof(duckdb::BoundFunctionExpression);
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
+    bytes += BytesOf(
+      irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue());
+  }
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr, [&](const duckdb::Expression& child) { bytes += BytesOf(child); });
+  return bytes;
+}
+
+class LastingExpression final : public irs::LastingFilter {
+ public:
+  explicit LastingExpression(const duckdb::Expression& expr)
+    : LastingFilter{expr.Hash()}, _expr{&expr} {}
+
+  bool Equals(const irs::LastingFilter& other) const final {
+    return _expr->Equals(*irs::utils::downCast<LastingExpression>(other)._expr);
+  }
+
+  std::unique_ptr<const irs::LastingFilter> Copy() const final {
+    auto owned = _expr->Copy();
+    auto copy = std::make_unique<LastingExpression>(*owned);
+    copy->_owned = std::move(owned);
+    return copy;
+  }
+
+  uint64_t Bytes() const final { return BytesOf(*_expr); }
+
+ private:
+  const duckdb::Expression* _expr;
+  std::unique_ptr<duckdb::Expression> _owned;
+};
+
+std::unique_ptr<const irs::LastingFilter> ToLastingFilter(
+  const duckdb::Expression& expr) {
+  if (!expr.IsConsistent() || expr.CanThrow() || expr.HasParameter() ||
+      HoldsRuntimeFilter(expr) || !ComputedFromRowAlone(expr)) {
+    return nullptr;
+  }
+  return std::make_unique<LastingExpression>(expr);
 }
 
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
@@ -282,7 +336,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
         cf.filter = per_row.get();
       }
       cf.null_check = DetectNullCheck(expr);
-      cf.lasting_hash = LastingHash(expr);
+      cf.lasting = ToLastingFilter(expr);
       cf.type = bind_data.columns.types[bind_index];
       if (proj_idx < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj_idx];

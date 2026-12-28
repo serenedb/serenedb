@@ -82,12 +82,10 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
 std::vector<RowFilter> LastingFilters(std::span<const ColFilterSpec> specs) {
   std::vector<RowFilter> filters;
   for (const auto& spec : specs) {
-    if (spec.lasting_hash != 0) {
+    if (spec.lasting) {
       filters.push_back({
         .field = spec.field,
-        .hash = spec.lasting_hash,
-        .expr =
-          utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr.get(),
+        .filter = spec.lasting,
         .path = spec.extract_path,
       });
     }
@@ -231,9 +229,9 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .list_like = list_like,
       .nested = nested,
       .row_gather = spec.row_gather,
-      .lasting = spec.lasting_hash != 0,
-      .slow =
-        !utils::downCast<duckdb::ExpressionFilterState>(state).fast_executor,
+      .lasting = spec.lasting,
+      .slow = !utils::downCast<duckdb::ExpressionFilterState>(state)
+                 .HasFastExecutor(),
       .state = &state,
       .scan = reader->InitScan(ctx),
       .extract_path = spec.extract_path,

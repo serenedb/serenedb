@@ -9,7 +9,6 @@ target_sources(
         field_meta.cpp
         file_names.cpp
         files.cpp
-        filter_memory.cpp
         flush_order.cpp
         inverter/columnar_flush.cpp
         inverter/fields_inverter.cpp
@@ -26,6 +25,7 @@ target_sources(
         merge/work.cpp
         merge/writer.cpp
         norm.cpp
+        segment/filter_memory.cpp
         segment/list.cpp
         segment/meta.cpp
         segment/patches.cpp

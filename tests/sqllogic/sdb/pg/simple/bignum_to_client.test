@@ -1,3 +1,5 @@
+control substitution on
+
 # A client receives a BIGNUM as a numeric, alone and inside of arrays, records and maps.
 query
 SELECT 0::BIGNUM AS zero, (-1)::BIGNUM AS minus_one, 9999::BIGNUM AS one_group, 10000::BIGNUM AS two_groups, 340282366920938463463374607431768211456 AS literal, NULL::BIGNUM AS nothing;
@@ -48,4 +50,27 @@ max	min	n
 
 
 statement ok
+COPY btc TO '${__TEST_DIR__}/btc.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE btc_back (id INT, b BIGNUM);
+
+
+statement ok
+COPY btc_back FROM '${__TEST_DIR__}/btc.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) AS rows, count(r.b) AS numbers, count(*) FILTER (WHERE r.b IS DISTINCT FROM btc.b) AS different FROM btc JOIN btc_back r USING (id);
+----
+rows	numbers	different
+3000	2572	0
+
+
+statement ok
 DROP TABLE btc;
+
+
+statement ok
+DROP TABLE btc_back;

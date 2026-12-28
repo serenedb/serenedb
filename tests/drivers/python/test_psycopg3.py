@@ -1895,6 +1895,34 @@ def test_a_bignum_is_received_as_a_numeric(binary):
             assert cur.fetchone() == (Decimal("9" * 131069),)
 
 
+@pytest.mark.parametrize("fmt", ["%s", "%t", "%b"])
+def test_a_numeric_of_any_length_is_sent_to_a_bignum(fmt):
+    values = [Decimal(value) for value in (12, -1, 10**60 + 7, -(10**45), int("9" * 1000))]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE numerics (id INT, v BIGNUM)")
+        for i, value in enumerate(values):
+            cur.execute(f"INSERT INTO numerics VALUES ({i}, {fmt})", [value])
+            cur.execute(f"SELECT id, v FROM numerics WHERE v = {fmt}", [value])
+            assert cur.fetchall() == [(i, value)]
+        cur.execute(f"SELECT count(*) FROM numerics WHERE v = ANY({fmt}::BIGNUM[])", [values])
+        assert cur.fetchone() == (len(values),)
+
+
+def test_a_bignum_is_copied_in_binary():
+    rows = [(1, Decimal(10**60 + 7)), (2, None), (3, Decimal(-5)), (4, Decimal(0))]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE copied (id INT, v BIGNUM)")
+        with cur.copy("COPY copied FROM STDIN (FORMAT binary)") as copy:
+            copy.set_types(["int4", "numeric"])
+            for row in rows:
+                copy.write_row(row)
+        cur.execute("SELECT id, v FROM copied ORDER BY id")
+        assert cur.fetchall() == rows
+        with cur.copy("COPY (SELECT * FROM copied ORDER BY id) TO STDOUT (FORMAT binary)") as copy:
+            copy.set_types(["int4", "numeric"])
+            assert list(copy.rows()) == rows
+
+
 @pytest.mark.parametrize("fmt", ["%s", "%b"])
 def test_decimal_parameter_keeps_its_digits(fmt):
     values = [

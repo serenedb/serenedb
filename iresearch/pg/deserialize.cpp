@@ -699,8 +699,8 @@ PgDecimalRead PgDecimalMagnitude(const DeserializeContext& context,
   return PgDecimalRead::Value;
 }
 
-[[noreturn]] void ThrowIntegerCastError(const PgNumeric& value,
-                                        duckdb::PhysicalType type) {
+template<typename Type>
+[[noreturn]] void ThrowIntegerCastError(const PgNumeric& value, Type type) {
   THROW_SQL_ERROR(ERR_CODE(IsFinite(value) ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
                                            : ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Failed to cast decimal value ", PgNumericText(value),
@@ -1440,6 +1440,21 @@ DeserializationFunction<Sink> RegTextDecoder(RegKind kind) {
     return DecoderFor<RegText<K>, Sink>();
   });
 }
+
+struct BignumBin {
+  template<typename Sink>
+  static bool Decode(DeserializeContext& context, std::string_view data,
+                     Sink& sink) {
+    PgNumeric numeric;
+    if (!ReadPgNumeric(data, numeric)) {
+      return false;
+    }
+    if (!IsFinite(numeric)) {
+      ThrowIntegerCastError(numeric, duckdb::LogicalTypeId::BIGNUM);
+    }
+    return DefaultText::Decode(context, PgNumericText(numeric), sink);
+  }
+};
 
 struct DefaultBin {
   template<typename Sink>
@@ -2587,6 +2602,8 @@ DeserializationFunction<Sink> GetDeserialization(
     case UHUGEINT:
       return SelectDecoder<UhugeintBin, PgText<duckdb::uhugeint_t>, Sink>(
         binary);
+    case BIGNUM:
+      return SelectDecoder<BignumBin, DefaultText, Sink>(binary);
     case DECIMAL: {
       if (IsMoney(type)) {
         return SelectDecoder<LoadBin<duckdb::hugeint_t, int64_t>, MoneyText,
@@ -2893,6 +2910,9 @@ duckdb::LogicalType ShapeType(const NumericShape& shape,
                               const duckdb::LogicalType& expected) {
   constexpr int32_t kMaxWidth = duckdb::Decimal::MAX_WIDTH_DECIMAL;
   const bool decimal = expected.id() == duckdb::LogicalTypeId::DECIMAL;
+  if (shape.decimal && shape.integral > kMaxWidth && shape.scale == 0) {
+    return duckdb::LogicalType::BIGNUM;
+  }
   if (!shape.decimal || shape.integral > kMaxWidth) {
     return decimal ? expected : duckdb::LogicalType::DECIMAL(kMaxWidth, 0);
   }

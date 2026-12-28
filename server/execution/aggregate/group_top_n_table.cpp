@@ -1281,8 +1281,8 @@ SinkResultType GroupTopNLocalSinkState::SinkPartitioned(
   InterruptState interrupt_state;
   OperatorSinkInput input{*gstate.partitioned->sink,
                           Partitioned(context, gstate), interrupt_state};
-  return gstate.partitioned->table.SinkGroups(context, group_rows, input,
-                                              payload, filter);
+  return gstate.partitioned->table.SinkGroups(context, group_rows, nullptr,
+                                              input, payload, filter);
 }
 
 void GroupTopNLocalSinkState::SinkOwn(ExecutionContext& context,

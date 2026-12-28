@@ -76,6 +76,9 @@ const TupleDataLayout& GroupingSetTable::GetLayout() const {
 
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
   auto types = group_types;
+  if (op.hashed_groups != 0) {
+    types.push_back(LogicalType::HASH);
+  }
   types.insert(types.end(), op.aggregate_return_types.begin(),
                op.aggregate_return_types.end());
   return types;
@@ -120,9 +123,13 @@ void GroupingSetTable::PopulateOutput(DataChunk& scan_chunk,
     ConstantVector::SetNull(chunk.data[null_group], count_t(scan_chunk.size()));
   }
   D_ASSERT(grouping_set.size() + null_groups.size() == op.GroupCount());
+  if (op.hashed_groups != 0) {
+    chunk.data.back().Reference(scan_chunk.data[group_types.size()]);
+  }
+  const auto first_aggregate = scan_chunk.ColumnCount() - op.aggregates.size();
   for (idx_t col_idx = 0; col_idx < op.aggregates.size(); col_idx++) {
     chunk.data[op.GroupCount() + col_idx].Reference(
-      scan_chunk.data[group_types.size() + col_idx]);
+      scan_chunk.data[first_aggregate + col_idx]);
   }
   D_ASSERT(op.grouping_functions.size() == grouping_values.size());
   for (idx_t i = 0; i < op.grouping_functions.size(); i++) {

@@ -1354,6 +1354,14 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups,
   for (idx_t i = 0; i < groups.ColumnCount(); i++) {
     D_ASSERT(groups.data[i].GetType() == layout_ptr->GetTypes()[i]);
   }
+  Vector computed_hashes(LogicalType::HASH, groups.size());
+  groups.Hash(computed_hashes);
+  computed_hashes.Flatten();
+  group_hashes.Flatten();
+  for (idx_t i = 0; i < groups.size(); i++) {
+    D_ASSERT(FlatVector::GetData<hash_t>(computed_hashes)[i] ==
+             FlatVector::GetData<hash_t>(group_hashes)[i]);
+  }
 #endif
 
   const auto new_group_count =

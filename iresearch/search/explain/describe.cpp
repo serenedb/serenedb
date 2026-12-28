@@ -20,8 +20,8 @@
 
 #include <utility>
 
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/multiterm_collector.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/terms/multiterm_collector.hpp"
 
 namespace irs {
 namespace {

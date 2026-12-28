@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/publisher_session.hpp"
+#include "server/replication/publisher_session.hpp"
 
-#include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
-#include "catalog/definition.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "server/catalog/definition.hpp"
 
 namespace sdb::replication {
 

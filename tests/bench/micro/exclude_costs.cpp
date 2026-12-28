@@ -24,14 +24,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/bitset_build.hpp>
-#include <iresearch/search/detail/exclude_block.hpp>
-#include <iresearch/search/detail/exclusion_of.hpp>
-#include <iresearch/utils/string.hpp>
 #include <map>
 #include <memory>
 #include <span>
@@ -40,8 +32,16 @@
 #include <utility>
 #include <vector>
 
-#include "index_dir.hpp"
-#include "insert_field.hpp"
+#include "iresearch/analysis/tokenizers/delimited.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
 
 namespace {
 

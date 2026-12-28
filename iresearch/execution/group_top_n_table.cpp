@@ -349,7 +349,7 @@ void GroupTopNRun::EstimateGroups(const double growth) {
   expected_groups = LossyNumericCast<idx_t>(
     std::min(most_groups, irs::ExpectedDistinct(groups, expected_draws)));
   const auto keeps_nearly_all =
-    seen.distinct >= LEAST_PART_SEEN * most_groups &&
+    looks.Compares() && seen.distinct >= LEAST_PART_SEEN * most_groups &&
     groups <= LEAST_GROUPS_PER_KEPT * most_groups;
   bounded.KeepAllGroups(*table, !seeks_bound || keeps_nearly_all);
 }

@@ -689,6 +689,7 @@ class BoundedGroups {
   bool _may_start_alone;
   const size_t _most_uncounted;
   size_t _offered = 0;
+  size_t _passed_rows = 0;
   const size_t _batch_rows;
   const size_t _counted_rows;
   duckdb::DataChunk _gathered;

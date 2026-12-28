@@ -1342,6 +1342,7 @@ size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
   const size_t created = groups.AddTo(table, filter);
   const bool is_counted = std::exchange(_is_counted, false);
   _finds_new_groups = 2 * created >= groups.CountOfRuns();
+  _passed_rows += rows_in_bound;
   if (created == 0 || _keeps_all) {
     return created;
   }
@@ -1450,6 +1451,7 @@ void BoundedGroups::StartOwn(duckdb::GroupedAggregateHashTable& table) {
 void BoundedGroups::AddToOwn(duckdb::GroupedAggregateHashTable& table) {
   const size_t rows = table.NewRows().size();
   const size_t offered = std::exchange(_offered, 0);
+  _passed_rows = 0;
   _own->Expect(rows);
   _own->CountDropped(offered - std::min(offered, rows));
   VisitKeys(table, [&](const duckdb::Vector& rows) {
@@ -1490,8 +1492,8 @@ bool BoundedGroups::HasEnoughNewGroups(
     return !_own && _bound.sample->HasAll() && rows >= _batch_rows;
   }
   const bool drops_rows = 4 * rows <= 3 * _offered;
-  return rows >=
-         (drops_rows ? _batch_rows : std::max(_batch_rows, kLeastWithoutDrops));
+  return rows >= _batch_rows &&
+         (drops_rows || _passed_rows >= kLeastWithoutDrops);
 }
 
 void BoundedGroups::Tighten(duckdb::GroupedAggregateHashTable& table) {
@@ -1518,6 +1520,7 @@ void BoundedGroups::KeepAllGroups(duckdb::GroupedAggregateHashTable& table,
   _knows_first_key = false;
   _knows_last_key = false;
   _offered = 0;
+  _passed_rows = 0;
   if (keeps_all || _counting == Counting::Alone) {
     table.ForgetNewRows();
     return;
@@ -1547,6 +1550,7 @@ void BoundedGroups::ReadNewGroups(duckdb::GroupedAggregateHashTable& table) {
     AddToOwn(table);
   }
   _offered = 0;
+  _passed_rows = 0;
   table.ForgetNewRows();
 }
 
@@ -1557,6 +1561,7 @@ bool BoundedGroups::StartsOver(duckdb::GroupedAggregateHashTable& table,
   }
   _own.reset();
   _offered = 0;
+  _passed_rows = 0;
   table.RenewRows();
   return true;
 }

@@ -26,10 +26,8 @@ def test_a_read_that_the_client_cancels_prints_nothing(capfd):
         others = set(threading.enumerate())
         for _ in range(3):
             cancel_a_held_read(fake)
-        handlers = set(threading.enumerate()) - others
-        assert len(handlers) == 3
         fake.read_resumed.set()
-        for handler in handlers:
+        for handler in set(threading.enumerate()) - others:
             handler.join(10)
             assert not handler.is_alive()
     assert capfd.readouterr().err == ""

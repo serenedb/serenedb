@@ -18,9 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <barrier>
+#include <cstddef>
+#include <memory>
 #include <string_view>
+#include <thread>
+#include <vector>
 
 #include "iresearch/search/terms/pattern_cache.hpp"
 
@@ -72,25 +78,81 @@ TEST_F(PatternCacheTest, kind_is_part_of_the_key) {
   EXPECT_TRUE(wildcard->Matches(B("a.c")));
 }
 
-TEST_F(PatternCacheTest, zero_capacity_disables) {
+TEST_F(PatternCacheTest, zero_capacity_keeps_only_what_is_used) {
   Cache().SetCapacity(0);
-  const auto first = Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl);
-  const auto second = Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl);
+  auto first = Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl);
   ASSERT_NE(nullptr, first);
-  ASSERT_NE(nullptr, second);
-  EXPECT_NE(first, second);
+  EXPECT_EQ(first, Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl));
+  EXPECT_NE(first, Cache().Get(B("a.*b"), irs::PatternKind::RegexpPosixEre));
   EXPECT_EQ(0, Cache().Size());
   EXPECT_EQ(0, Cache().Bytes());
+  const std::weak_ptr released = first;
+  first.reset();
+  EXPECT_TRUE(released.expired());
+  const auto second = Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl);
+  ASSERT_NE(nullptr, second);
+  EXPECT_TRUE(second->Matches(B("axb")));
+  EXPECT_FALSE(second->Matches(B("ax")));
+}
+
+TEST_F(PatternCacheTest, used_patterns_are_found_among_many_released_ones) {
+  Cache().SetCapacity(0);
+  std::vector<std::shared_ptr<const irs::RegexpAcceptor>> used;
+  for (size_t i = 0; i != 1000; ++i) {
+    auto acceptor =
+      Cache().Get(B(absl::StrCat("a.*", i)), irs::PatternKind::RegexpPerl);
+    ASSERT_NE(nullptr, acceptor);
+    if (i % 10 == 0) {
+      used.push_back(std::move(acceptor));
+    }
+  }
+  for (size_t i = 0; i != used.size(); ++i) {
+    EXPECT_EQ(used[i], Cache().Get(B(absl::StrCat("a.*", 10 * i)),
+                                   irs::PatternKind::RegexpPerl));
+  }
+}
+
+TEST_F(PatternCacheTest, threads_that_compile_a_pattern_at_once_share_it) {
+  for (const size_t capacity : {size_t{0}, size_t{1} << 20}) {
+    SCOPED_TRACE(testing::Message("capacity ") << capacity);
+    Cache().Clear();
+    Cache().SetCapacity(capacity);
+    std::vector<std::shared_ptr<const irs::RegexpAcceptor>> found(8);
+    std::barrier start{static_cast<std::ptrdiff_t>(found.size())};
+    std::vector<std::jthread> threads;
+    for (auto& acceptor : found) {
+      threads.emplace_back([&] {
+        start.arrive_and_wait();
+        acceptor =
+          Cache().Get(B("(ab?|cd?){1000}"), irs::PatternKind::RegexpPerl);
+      });
+    }
+    threads.clear();
+    ASSERT_NE(nullptr, found.front());
+    for (const auto& acceptor : found) {
+      EXPECT_EQ(found.front(), acceptor);
+    }
+  }
+}
+
+TEST_F(PatternCacheTest, a_used_pattern_is_found_after_it_was_evicted) {
+  const auto used = Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl);
+  EXPECT_EQ(1, Cache().Size());
+  Cache().SetCapacity(0);
+  EXPECT_EQ(0, Cache().Size());
+  EXPECT_EQ(0, Cache().Bytes());
+  EXPECT_EQ(used, Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl));
 }
 
 TEST_F(PatternCacheTest, evicts_least_recently_used) {
-  const auto a = Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl);
-  const auto b = Cache().Get(B("b.*"), irs::PatternKind::RegexpPerl);
-  EXPECT_EQ(a, Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl));
+  const std::weak_ptr a = Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl);
+  const std::weak_ptr b = Cache().Get(B("b.*"), irs::PatternKind::RegexpPerl);
+  EXPECT_FALSE(b.expired());
+  EXPECT_EQ(a.lock(), Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl));
   Cache().SetCapacity(Cache().Bytes() - 1);
   EXPECT_EQ(1, Cache().Size());
-  EXPECT_EQ(a, Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl));
-  EXPECT_NE(b, Cache().Get(B("b.*"), irs::PatternKind::RegexpPerl));
+  EXPECT_FALSE(a.expired());
+  EXPECT_TRUE(b.expired());
 }
 
 TEST_F(PatternCacheTest, evicted_entry_stays_alive_for_its_users) {

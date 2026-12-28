@@ -60,6 +60,16 @@ INFERENCE_CPUS = min(8, os.cpu_count() or 8)
 MAX_CPU_SHARES = 262144
 
 
+def _download(fetch, attempts=4):
+    for attempt in range(attempts):
+        try:
+            return fetch()
+        except subprocess.CalledProcessError:
+            if attempt == attempts - 1:
+                raise
+        time.sleep(2 ** attempt)
+
+
 def check_out(root, submodule, directory=None):
     partial = directory and not os.environ.get("CI")
     lock = Path(tempfile.gettempdir()) / f"sdb-checkout-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}.lock"
@@ -67,14 +77,8 @@ def check_out(root, submodule, directory=None):
     def git(*args, cwd=root, **kwargs):
         return subprocess.run(["git", "-C", str(cwd), *args], **{"check": True, **kwargs})
 
-    def download(*args, cwd=root, attempts=4):
-        for attempt in range(attempts):
-            try:
-                return git(*args, cwd=cwd)
-            except subprocess.CalledProcessError:
-                if attempt == attempts - 1:
-                    raise
-            time.sleep(2 ** attempt)
+    def download(*args, cwd=root):
+        return _download(lambda: git(*args, cwd=cwd))
 
     with open(lock, "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
@@ -157,17 +161,22 @@ def _inference_args(threads_variable):
     return ["--cpu-shares", str(MAX_CPU_SHARES), "-e", f"{threads_variable}={INFERENCE_CPUS}"]
 
 
+class DockerError(subprocess.CalledProcessError):
+    def __str__(self):
+        return f"{super().__str__()} {' '.join(self.stderr.decode(errors='replace').split())[-1000:]}"
+
+
 def _docker(*args, check=True, capture=False, input_bytes=None, timeout=600):
-    return subprocess.run(
-        ["docker", *args], check=check, input=input_bytes, timeout=timeout,
-        stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-        stderr=subprocess.PIPE if capture else subprocess.DEVNULL,
-    )
+    done = subprocess.run(["docker", *args], input=input_bytes, timeout=timeout,
+                          stdout=subprocess.PIPE if capture else subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if check and done.returncode != 0:
+        raise DockerError(done.returncode, done.args, done.stdout, done.stderr)
+    return done
 
 
 def _fetch(image):
     if _docker("image", "inspect", image, check=False).returncode != 0:
-        _docker("pull", image, timeout=DOWNLOAD_SECONDS)
+        _download(lambda: _docker("pull", image, timeout=DOWNLOAD_SECONDS))
 
 
 def wait_for(what, predicate, timeout, interval=1.0):

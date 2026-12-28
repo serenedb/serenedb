@@ -344,8 +344,15 @@ StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
     case Counted::Block:
       AddNulls(top, std::exchange(c.counts[0], 0));
       c.keeps_blocks |= top.frequent->AddBlock(
-        l.worker, l.unit.seg, c.window.block, c.rows_seen,
-        c.accepted != 0 ? c.accepted : c.counts.size(), c.counts, c.entries);
+        l.worker,
+        {
+          .seg = l.unit.seg,
+          .block = static_cast<uint32_t>(c.window.block),
+          .rows_seen = c.rows_seen,
+          .texts = c.accepted != 0 ? c.accepted : c.counts.size(),
+          .text_size = c.block->TextBytes() / c.block->EntryCount(),
+        },
+        c.counts, c.entries);
       if (!top.frequent->GivesUp()) {
         AddEntries(g, l, c.counts, scratch);
       }

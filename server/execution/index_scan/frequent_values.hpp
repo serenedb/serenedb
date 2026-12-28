@@ -81,12 +81,21 @@ struct CountedValue {
   std::atomic_uint64_t count;
 };
 
+struct CountedList {
+  uint32_t seg;
+  uint32_t block;
+  uint64_t rows_seen;
+  uint64_t texts;
+  uint64_t text_size;
+};
+
 struct CountedBlock {
   static constexpr uint32_t kMost = std::numeric_limits<uint8_t>::max();
 
   uint32_t seg = 0;
   uint32_t block = 0;
   std::span<uint8_t> counts;
+  uint64_t text_size = 0;
   double weight = 0;
   uint32_t values = 0;
   uint32_t least_added = kMost;
@@ -117,8 +126,7 @@ class FrequentValues {
 
   uint64_t Add(uint32_t worker, const duckdb::Vector& values,
                const duckdb::Vector& counts);
-  bool AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
-                uint64_t rows_seen, uint64_t texts,
+  bool AddBlock(uint32_t worker, const CountedList& list,
                 std::span<const uint32_t> counts, EntryList& chosen);
   bool SetThresholds();
   void ListFrequent(CountedBlock& block, EntryList& entries) const;
@@ -134,6 +142,7 @@ class FrequentValues {
   static constexpr uint64_t kRowsPerChoice = 48;
   static constexpr uint64_t kRowsPerAdded = 64;
   static constexpr uint32_t kFewValues = 64;
+  static constexpr uint64_t kMemoryShares = 4;
 
   enum class Way : uint8_t {
     Open,
@@ -146,6 +155,7 @@ class FrequentValues {
     explicit Worker(duckdb::Allocator& allocator) : arena{allocator} {}
 
     duckdb::ArenaAllocator arena;
+    uint64_t bytes = 0;
     uint64_t rows = 0;
     std::vector<CountedBlock> blocks;
     std::vector<CountedValue*> values;
@@ -165,8 +175,11 @@ class FrequentValues {
   }
   std::atomic<CountedValue*>& Slot(Worker& worker, duckdb::hash_t hash);
   void Add(Worker& worker, duckdb::string_t value, uint64_t count);
-  void CheckRoom(const Worker& worker, uint64_t added) noexcept;
-  Way FindWay(uint64_t rows, uint64_t rows_seen, uint64_t texts) noexcept;
+  void CheckRoom(Worker& worker, uint64_t added);
+  bool HasRoom(uint64_t bytes);
+  bool HasRoomFor(double values, double text_size, uint64_t counts);
+  void ReserveFor(uint64_t bytes);
+  Way FindWay(uint64_t rows, const CountedList& list);
   uint32_t LeastChosen(std::span<const uint8_t> counts, uint32_t values) const;
   double ShareAdded(double left_out_per_weight) const;
   uint64_t LeastToWin() const;
@@ -180,8 +193,8 @@ class FrequentValues {
   const uint64_t _blocks_to_count;
   const uint64_t _rows_to_count;
   const uint64_t _plain;
+  duckdb::ClientContext& _context;
   const std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
-  const uint64_t _room;
   duckdb::Allocator& _allocator;
   std::vector<std::unique_ptr<Worker>> _workers;
   std::unique_ptr<std::atomic<Page*>[]> _pages;
@@ -191,6 +204,7 @@ class FrequentValues {
   uint64_t _least = 0;
   uint64_t _least_listed = 2;
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _values{0};
+  std::atomic_uint64_t _bytes{0};
   std::atomic_uint64_t _unsearched{0};
   std::atomic<Way> _way{Way::Open};
 };

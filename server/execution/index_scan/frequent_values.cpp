@@ -57,8 +57,8 @@ FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
     _blocks_to_count{blocks},
     _rows_to_count{counted},
     _plain{plain},
+    _context{context},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)},
-    _room{_memory->GetReservation() / workers},
     _allocator{duckdb::BufferAllocator::Get(context)},
     _workers(workers) {
   Reserve(blocks * std::max<uint64_t>(2 * limit, kFewValues) / kMostPerSlot);
@@ -141,13 +141,40 @@ void FrequentValues::Add(Worker& worker, duckdb::string_t value,
   }
 }
 
-void FrequentValues::CheckRoom(const Worker& worker, uint64_t added) noexcept {
+void FrequentValues::CheckRoom(Worker& worker, uint64_t added) {
   const auto values =
     _values.fetch_add(added, std::memory_order_relaxed) + added;
-  if (values > kMostPerSlot << (64 - _shift) ||
-      worker.arena.AllocationSize() > _room) {
+  const auto own = worker.arena.AllocationSize();
+  const auto grown = own - std::exchange(worker.bytes, own);
+  const auto bytes = _bytes.fetch_add(grown, std::memory_order_relaxed) + grown;
+  if (values > kMostPerSlot << (64 - _shift) || !HasRoom(bytes)) {
     _way.store(Way::PassOn, std::memory_order_relaxed);
+    ReserveFor(bytes);
   }
+}
+
+bool FrequentValues::HasRoom(uint64_t bytes) {
+  if (bytes <= _memory->GetReservation()) {
+    return true;
+  }
+  const bool is_granted =
+    _memory->RaiseReservation(_context, kMemoryShares * bytes);
+  if (is_granted) {
+    ReserveFor(bytes);
+  }
+  return is_granted;
+}
+
+bool FrequentValues::HasRoomFor(double values, double text_size,
+                                uint64_t counts) {
+  const double added = values * (sizeof(CountedValue) + text_size);
+  return HasRoom(_bytes.load(std::memory_order_relaxed) +
+                 2 * (static_cast<uint64_t>(added) + counts));
+}
+
+void FrequentValues::ReserveFor(uint64_t bytes) {
+  _memory->SetRemainingSizeAndUpdateReservation(_context,
+                                                std::max<uint64_t>(bytes, 1));
 }
 
 uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
@@ -169,16 +196,16 @@ uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
   return nulls;
 }
 
-FrequentValues::Way FrequentValues::FindWay(uint64_t rows, uint64_t rows_seen,
-                                            uint64_t texts) noexcept {
+FrequentValues::Way FrequentValues::FindWay(uint64_t rows,
+                                            const CountedList& list) {
   auto way = _way.load(std::memory_order_relaxed);
   if (way != Way::Open) {
     return way;
   }
   auto found = Way::Choose;
-  if (rows < texts) {
+  if (rows < list.texts) {
     const auto usual_rows =
-      rows * _rows_to_count / (_blocks_to_count * rows_seen);
+      rows * _rows_to_count / (_blocks_to_count * list.rows_seen);
     const bool can_choose = _limit == 0 ? _minimum > _blocks_to_count
                                         : usual_rows >= kRowsPerChoice * _limit;
     if (usual_rows <= kFewValues) {
@@ -187,13 +214,18 @@ FrequentValues::Way FrequentValues::FindWay(uint64_t rows, uint64_t rows_seen,
       found = Way::PassOn;
     }
   }
+  if (found == Way::Choose &&
+      !HasRoomFor(_blocks_to_count * std::max<uint64_t>(2 * _limit, kFewValues),
+                  list.text_size, _blocks_to_count * list.texts)) {
+    found = Way::PassOn;
+    ReserveFor(_bytes.load(std::memory_order_relaxed));
+  }
   const bool is_first =
     _way.compare_exchange_strong(way, found, std::memory_order_relaxed);
   return is_first ? found : way;
 }
 
-bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
-                              uint64_t rows_seen, uint64_t texts,
+bool FrequentValues::AddBlock(uint32_t worker, const CountedList& list,
                               std::span<const uint32_t> counts,
                               EntryList& chosen) {
   SDB_ASSERT(counts.size() % kCountsAlignment == 0);
@@ -208,8 +240,8 @@ bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
     packed[entry] = std::min(counts[entry], CountedBlock::kMost);
   }
   own.rows += rows;
-  const auto way = FindWay(rows, rows_seen, texts);
-  const bool adds_all = way == Way::AddFew && rows < texts;
+  const auto way = FindWay(rows, list);
+  const bool adds_all = way == Way::AddFew && rows < list.texts;
   if (values <= kFewValues || adds_all || way == Way::PassOn) {
     ListEntries<uint8_t>(packed, chosen, 1);
     arena.ShrinkHead(counts.size());
@@ -218,9 +250,10 @@ bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
   const auto least = LeastChosen(packed, values);
   ListEntries<uint8_t>(packed, chosen, least);
   own.blocks.push_back({
-    .seg = seg,
-    .block = block,
+    .seg = list.seg,
+    .block = list.block,
     .counts = packed,
+    .text_size = list.text_size,
     .weight = std::sqrt(rows),
     .values = values,
     .least_added = least,
@@ -308,9 +341,11 @@ bool FrequentValues::SetThresholds() {
   });
   double weight = 0;
   double values = 0;
+  double text_bytes = 0;
   for (const auto& block : _blocks) {
     weight += block.weight;
     values += block.values;
+    text_bytes += static_cast<double>(block.values) * block.text_size;
   }
   const uint64_t least = GivesUp() ? 0 : LeastToWin();
   double per_weight = 0;
@@ -319,7 +354,11 @@ bool FrequentValues::SetThresholds() {
     per_weight = 2.0 / 3.0 * static_cast<double>(least) / weight;
     added = values * ShareAdded(per_weight);
   }
-  if (least == 0 || (4 * added > values && kRowsPerAdded * added > _rows)) {
+  const bool adds_most = 4 * added > values && kRowsPerAdded * added > _rows;
+  const double plain = _plain * rows / _rows;
+  if (least == 0 || adds_most ||
+      !HasRoomFor(added + plain, text_bytes / std::max(values, 1.0), 0)) {
+    ReserveFor(_bytes.load(std::memory_order_relaxed));
     ListCandidates(0);
     return false;
   }
@@ -332,7 +371,7 @@ bool FrequentValues::SetThresholds() {
     left_out += std::min(block.least_added, block.threshold) - 1;
   }
   ListFrom(least - std::min(least, left_out));
-  Reserve(static_cast<uint64_t>(added / 2 + _plain * rows / _rows));
+  Reserve(static_cast<uint64_t>(added / 2 + plain));
   return true;
 }
 

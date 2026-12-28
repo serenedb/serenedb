@@ -799,6 +799,8 @@ struct DictionaryScan final : DictionaryBlock, duckdb::TextLookup {
     return entries.header.entry_count;
   }
 
+  uint64_t TextBytes() const noexcept final { return entries.header.raw_bytes; }
+
   void CountRows(idx_t start, idx_t count, const duckdb::SelectionVector* rows,
                  idx_t row_count, uint32_t* counts) final {
     const auto add = [&](uint32_t code, uint32_t length) {

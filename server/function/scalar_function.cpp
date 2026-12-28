@@ -28,6 +28,7 @@
 #include "server/function/binder.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -39,11 +40,12 @@ Binder& BindScalarFunctionInput::GetBinder() const {
 
 LogicalType BindScalarFunctionInput::GetNamedType(std::string_view name) const {
   return _binder ? _binder->GetNamedType(name)
-                 : TransformStringToLogicalType(name, GetClientContext());
+                 : Binder::CreateBinder(GetClientContext())->GetNamedType(name);
 }
 
 const sdb::catalog::RoleAccess& BindScalarFunctionInput::Role() const {
-  return _binder ? _binder->Role() : GetClientContext().Role();
+  return _binder ? _binder->Role()
+                 : sdb::ConnectionContext::Get(GetClientContext()).Role();
 }
 
 std::unique_ptr<Expression> BucketRewrite::UnbucketCore(

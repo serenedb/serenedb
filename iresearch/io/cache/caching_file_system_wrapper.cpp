@@ -19,7 +19,6 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/formats/rows/remote.hpp"
 
 namespace duckdb {
 
@@ -40,7 +39,7 @@ CachingFileHandleWrapper::~CachingFileHandleWrapper() = default;
 
 void CachingFileHandleWrapper::Close() {
   ahead.reset();
-  ahead_source.reset();
+  ahead_file.reset();
   caching_handle.reset();
 }
 
@@ -217,10 +216,9 @@ int64_t CachingFileSystemWrapper::Read(FileHandle& handle, void* buffer,
   } else {
     auto& wrapper = downCast<CachingFileHandleWrapper>(handle);
     if (!wrapper.ahead) {
-      wrapper.ahead_source = std::make_unique<RemoteRowSource>(
+      wrapper.ahead.emplace(wrapper.ahead_file.emplace(
         handle, caching_handle->GetFileSize(), Allocator::DefaultAllocator(),
-        irs::Runtime::Get().Scheduler());
-      wrapper.ahead = wrapper.ahead_source->Cursor();
+        irs::Runtime::Get().Scheduler()));
     }
     wrapper.ahead->Read(static_cast<char*>(buffer),
                         NumericCast<idx_t>(nr_bytes), current_position);

@@ -29,6 +29,7 @@
 
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
+#include "server/catalog/tokenizer/bind_context.hpp"
 #include "server/planner/expression/expression.hpp"
 
 namespace irs::analysis {

@@ -22,7 +22,7 @@ struct RuntimeConfig;
 
 //! Struct that holds encoder buffers
 struct CSVEncoderBuffer {
-  CSVEncoderBuffer() : encoded_buffer_size(0) {};
+  CSVEncoderBuffer() : encoded_buffer_size(0) {}
   void Initialize(idx_t encoded_buffer_size);
 
   char* Ptr() const;

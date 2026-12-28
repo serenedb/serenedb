@@ -16,14 +16,13 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
 namespace duckdb {
 
 class Vector;
-struct ValidityMask;
 struct UnifiedVariantVector;
-struct RecursiveUnifiedVectorFormat;
-struct UnifiedVectorFormat;
 
 enum class VariantChildLookupMode : uint8_t {
   INVALID,
@@ -164,17 +163,47 @@ struct UnifiedVariantVectorData {
     const RecursiveUnifiedVectorFormat& variant);
 
  public:
-  bool RowIsValid(idx_t row) const;
-  bool KeysIndexIsValid(idx_t row, idx_t index) const;
-  list_entry_t GetChildrenListEntry(idx_t row) const;
-  list_entry_t GetValuesListEntry(idx_t row) const;
-  const string_t& GetKey(idx_t row, idx_t index) const;
-  idx_t GetKeysCount(idx_t row) const;
-  uint32_t GetKeysIndex(idx_t row, idx_t child_index) const;
-  uint32_t GetValuesIndex(idx_t row, idx_t child_index) const;
-  VariantLogicalType GetTypeId(idx_t row, idx_t value_index) const;
-  uint32_t GetByteOffset(idx_t row, idx_t value_index) const;
-  const string_t& GetData(idx_t row) const;
+  bool RowIsValid(idx_t row) const {
+    return variant.unified.validity.RowIsValid(
+      variant.unified.sel->get_index(row));
+  }
+  bool KeysIndexIsValid(idx_t row, idx_t index) const {
+    return keys_index_validity.RowIsValid(
+      keys_index.sel->get_index(GetChildrenListEntry(row).offset + index));
+  }
+  list_entry_t GetChildrenListEntry(idx_t row) const {
+    return children_data[children.sel->get_index(row)];
+  }
+  list_entry_t GetValuesListEntry(idx_t row) const {
+    return values_data[values.sel->get_index(row)];
+  }
+  const string_t& GetKey(idx_t row, idx_t index) const {
+    const auto offset = keys_data[keys.sel->get_index(row)].offset + index;
+    return keys_entry_data[keys_entry.sel->get_index(offset)];
+  }
+  idx_t GetKeysCount(idx_t row) const {
+    return keys_data[keys.sel->get_index(row)].length;
+  }
+  uint32_t GetKeysIndex(idx_t row, idx_t child_index) const {
+    const auto offset = GetChildrenListEntry(row).offset + child_index;
+    return keys_index_data[keys_index.sel->get_index(offset)];
+  }
+  uint32_t GetValuesIndex(idx_t row, idx_t child_index) const {
+    const auto offset = GetChildrenListEntry(row).offset + child_index;
+    return values_index_data[values_index.sel->get_index(offset)];
+  }
+  VariantLogicalType GetTypeId(idx_t row, idx_t value_index) const {
+    const auto offset = GetValuesListEntry(row).offset + value_index;
+    return static_cast<VariantLogicalType>(
+      type_id_data[type_id.sel->get_index(offset)]);
+  }
+  uint32_t GetByteOffset(idx_t row, idx_t value_index) const {
+    const auto offset = GetValuesListEntry(row).offset + value_index;
+    return byte_offset_data[byte_offset.sel->get_index(offset)];
+  }
+  const string_t& GetData(idx_t row) const {
+    return blob_data[data.sel->get_index(row)];
+  }
 
  private:
   const RecursiveUnifiedVectorFormat& variant;

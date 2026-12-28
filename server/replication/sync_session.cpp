@@ -50,6 +50,7 @@
 #include "server/parser/sql_utils.hpp"
 #include "server/parser/statement/copy.hpp"
 #include "server/replication/change_batch.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::replication {
 

@@ -614,43 +614,41 @@ def main():
 
     ucd_version = parse_ucd_version(
         os.path.join(ucd_dir, "WordBreakProperty.txt"))
-    utils_dir = os.path.join(args.repo_root, "iresearch", "utils")
+    tables_dir = os.path.join(args.repo_root, "third_party", "icu-cmake",
+                              "iresearch", "utils", "icu")
+    segment_dir = os.path.join(tables_dir, "segment")
+    os.makedirs(segment_dir, exist_ok=True)
 
     props = build_wb_props(ucd_dir)
     stage1, stage2 = dedup_blocks(props)
-    words_dir = os.path.join(args.repo_root, "iresearch", "analysis", "text",
-                             "words")
-    os.makedirs(words_dir, exist_ok=True)
     wb_bytes = emit_word_break_tables(
-        os.path.join(words_dir, "tables.hpp"), stage1, stage2, ucd_version)
-    print(f"words/tables.hpp: stage1 {len(stage1)} x u16 + "
+        os.path.join(segment_dir, "word_tables.hpp"), stage1, stage2,
+        ucd_version)
+    print(f"segment/word_tables.hpp: stage1 {len(stage1)} x u16 + "
           f"stage2 {len(stage2)} blocks = {wb_bytes} bytes total")
 
     lower, upper = parse_simple_case(ucd_dir)
     growth = max_growth(lower, upper)
     assert growth <= 1, f"unexpected UTF-8 case growth {growth}"
     emit_case_tables(
-        os.path.join(utils_dir, "utf8_case_tables.hpp"), lower, upper, growth,
+        os.path.join(tables_dir, "utf8_case_tables.hpp"), lower, upper, growth,
         ucd_version)
     print(f"utf8_case_tables.hpp: lower {len(lower)} + upper {len(upper)} "
           f"entries, max utf8 growth {growth}")
 
     categories, category_names = build_general_category(ucd_dir)
     size = emit_character_tables(
-        os.path.join(utils_dir, "utf8_character_tables.hpp"), categories,
+        os.path.join(tables_dir, "utf8_character_tables.hpp"), categories,
         build_white_space(ucd_dir), ucd_version)
     print(f"utf8_character_tables.hpp: {size} bytes")
 
     props, simple = build_grapheme_props(ucd_dir, category_names)
     size = emit_grapheme_tables(
-        os.path.join(utils_dir, "utf8_grapheme_tables.hpp"), props, simple,
+        os.path.join(tables_dir, "utf8_grapheme_tables.hpp"), props, simple,
         ucd_version)
     print(f"utf8_grapheme_tables.hpp: {size} bytes")
 
     props, ends = build_sentence_props(ucd_dir)
-    segment_dir = os.path.join(args.repo_root, "iresearch", "analysis", "text",
-                               "segment")
-    os.makedirs(segment_dir, exist_ok=True)
     size = emit_sentence_tables(
         os.path.join(segment_dir, "sentence_tables.hpp"), props, ends,
         ucd_version)

@@ -22,7 +22,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "server/catalog/transactions.hpp"
 
 namespace duckdb {
 
@@ -128,7 +127,6 @@ void TemporaryMemoryManager::UpdateConfiguration(ClientContext& context) {
   }
   has_temporary_directory = buffer_manager.HasTemporaryDirectory();
   num_threads = TaskScheduler::QueryThreads(context);
-  num_connections = sdb::catalog::Transactions::Get().SessionCount();
   query_max_memory = buffer_manager.GetOperatorMemoryLimit();
 }
 
@@ -519,8 +517,8 @@ idx_t TemporaryMemoryManager::ComputeReservation(
     auto upper_bound = LossyNumericCast<idx_t>(
       MAXIMUM_FREE_MEMORY_RATIO * static_cast<double>(state_remaining));
     // Or bound by leaving a number of minimum reservations for other states
-    auto num_other_states =
-      std::min(MAXIMUM_REMAINING_STATE_RESERVATIONS, num_connections);
+    auto num_other_states = std::min(MAXIMUM_REMAINING_STATE_RESERVATIONS,
+                                     sessions.load(std::memory_order_relaxed));
     num_other_states =
       std::max(num_other_states, MINIMUM_REMAINING_STATE_RESERVATIONS);
     upper_bound =

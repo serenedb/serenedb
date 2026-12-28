@@ -32,6 +32,7 @@
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
 #include "tests/server/catalog/tokenizer/bound_config.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace {
 
@@ -46,7 +47,7 @@ irs::analysis::Tokenizer::ptr MakeBound(
   std::string expression,
   const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR) {
   auto a = tests::MakeBound(Sql(std::move(expression)), input);
-  a->Bind(tests::EngineContext());
+  a->Bind(sdb::test::EngineContext());
   return a;
 }
 
@@ -148,7 +149,7 @@ TEST(SqlTokenizerTest, pipelineNullDropKeepsStackedPositions) {
   stages.emplace_back(
     tests::MakeBound(Sql("CASE WHEN length(input) >= 3 THEN input END")));
   irs::analysis::PipelineTokenizer pipe{std::move(stages)};
-  pipe.Bind(tests::EngineContext());
+  pipe.Bind(sdb::test::EngineContext());
   const auto tokens =
     tests::Analyze(pipe, "search engine", irs::TokenLayout::TermsPos);
   ASSERT_TRUE(tokens.has_value());
@@ -214,7 +215,7 @@ TEST(SqlTokenizerTest, rebindAcrossPoolCycles) {
   auto a = MakeBound("upper(input)");
   ASSERT_EQ(tests::AnalyzeTerms(*a, "x"), (std::vector<std::string>{"X"}));
   a->Unbind();
-  a->Bind(tests::EngineContext());
+  a->Bind(sdb::test::EngineContext());
   ASSERT_EQ(tests::AnalyzeTerms(*a, "y"), (std::vector<std::string>{"Y"}));
 }
 
@@ -226,7 +227,7 @@ TEST(SqlTokenizerTest, storedExpressionThatDoesNotReadNamesTheStage) {
     std::string{bytes.substr(0, bytes.size() / 2)});
   auto a = irs::analysis::CreateTokenizer(bound, tests::Cache());
   try {
-    a->Bind(tests::EngineContext());
+    a->Bind(sdb::test::EngineContext());
     FAIL() << "a truncated expression bound";
   } catch (const irs::SqlException& e) {
     EXPECT_TRUE(std::string_view{e.what()}.starts_with("sql: ")) << e.what();
@@ -286,7 +287,7 @@ TEST(SqlTokenizerTest, traits_unique_by_mode) {
   {
     auto a = tests::MakeBound(Sql("upper(input)"));
     ASSERT_TRUE(a->Traits().unique);
-    a->Bind(tests::EngineContext());
+    a->Bind(sdb::test::EngineContext());
     ASSERT_TRUE(a->Traits().unique);
     a->Unbind();
     ASSERT_TRUE(a->Traits().unique);

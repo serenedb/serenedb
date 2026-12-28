@@ -36,7 +36,6 @@
 #include <vector>
 
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
@@ -52,6 +51,7 @@
 #include "server/remote/sql/session.hpp"
 #include "server/remote/sql/statement.hpp"
 #include "server/remote/sql/writer.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {

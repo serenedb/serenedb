@@ -27,7 +27,7 @@ class PipeFileSystem : public FileSystem {
   timestamp_t GetLastModifiedTime(FileHandle& handle) override;
 
   void Reset(FileHandle& handle) override;
-  bool OnDiskFile(FileHandle& handle) override { return false; };
+  bool OnDiskFile(FileHandle& handle) override { return false; }
   bool CanSeek() override { return false; }
   bool WritesMayBlock(FileHandle& handle) override;
   bool IsPipe(const std::string& filename,

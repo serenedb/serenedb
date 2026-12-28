@@ -30,7 +30,6 @@ namespace duckdb {
 
 class ClientContext;
 class CachingFileSystem;
-class MappedRowSource;
 
 struct ReadThroughputEstimator {
   //! Record a timed read.
@@ -125,7 +124,7 @@ struct CachingFileHandle {
   //! Current position (if non-seeking reads)
   idx_t position;
   irs::BlockingOnce mapped;
-  std::shared_ptr<MappedRowSource> rows;
+  std::shared_ptr<MemoryMappedFile> mapping;
 
   //! Throughput fitted from this handle's own uncached reads, used for local
   //! files (remote files measure their own).

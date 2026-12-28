@@ -95,7 +95,7 @@ std::optional<catalog::Oid> SubscriptionOf(std::string_view origin) {
 const catalog::ObjectPtr& FindOrigin(duckdb::ClientContext& context,
                                      std::string_view name) {
   static const catalog::ObjectPtr kNone;
-  const auto& stored = context.View().Stored();
+  const auto& stored = ConnectionContext::Get(context).View().Stored();
   if (const auto oid = SubscriptionOf(name)) {
     const auto& subscription = stored.Find(*oid);
     return subscription && IsSubscription(*subscription) ? subscription : kNone;
@@ -259,7 +259,10 @@ void OriginProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       continue;
     }
     const auto& origin = *RequireOrigin(context, value.GetValue().AsView());
-    WriteLsn(writer, context.Transaction().ProgressOf(origin).position);
+    WriteLsn(writer, ConnectionContext::Get(context)
+                       .Transaction()
+                       .ProgressOf(origin)
+                       .position);
   }
 }
 
@@ -275,7 +278,8 @@ void AdvanceOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
     const auto& origin = *RequireOrigin(context, names[i].GetValue().AsView());
     RequireIdle(origin);
-    context.Transaction().Advance(origin, {.position = lsn, .assign = true});
+    ConnectionContext::Get(context).Transaction().Advance(
+      origin, {.position = lsn, .assign = true});
   }
   ReturnVoid(result);
 }
@@ -332,7 +336,7 @@ void SessionSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void SessionReset(duckdb::DataChunk&, duckdb::ExpressionState& state,
                   duckdb::Vector& result) {
   auto& context = state.GetContext();
-  context.Transaction().ForgetPosition(
+  ConnectionContext::Get(context).Transaction().ForgetPosition(
     RequireSession(context).origin->header.oid);
   ConnectionContext::Get(context).replication_origin.reset();
   ReturnVoid(result);
@@ -352,8 +356,11 @@ void SessionProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
   auto& context = state.GetContext();
   const auto& origin = FindOrigin(context, RequireSession(context).name);
-  const auto lsn =
-    origin ? context.Transaction().ProgressOf(*origin).position : 0;
+  const auto lsn = origin ? ConnectionContext::Get(context)
+                              .Transaction()
+                              .ProgressOf(*origin)
+                              .position
+                          : 0;
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
   for (idx_t i = 0; i < args.size(); ++i) {
@@ -372,7 +379,7 @@ void XactSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
     const auto& origin = *RequireOrigin(context, session.name);
-    auto& transaction = context.Transaction();
+    auto& transaction = ConnectionContext::Get(context).Transaction();
     transaction.ForgetPosition(origin.header.oid);
     transaction.Advance(origin, {.position = lsn});
   }
@@ -383,7 +390,8 @@ void XactReset(duckdb::DataChunk&, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
   auto& context = state.GetContext();
   if (const auto* session = Session(context)) {
-    context.Transaction().ForgetPosition(session->origin->header.oid);
+    ConnectionContext::Get(context).Transaction().ForgetPosition(
+      session->origin->header.oid);
   }
   ReturnVoid(result);
 }
@@ -391,7 +399,8 @@ void XactReset(duckdb::DataChunk&, duckdb::ExpressionState& state,
 void ResetSubscriptionStats(duckdb::DataChunk& args,
                             duckdb::ExpressionState& state,
                             duckdb::Vector& result) {
-  const auto& stored = state.GetContext().View().Stored();
+  const auto& stored =
+    ConnectionContext::Get(state.GetContext()).View().Stored();
   const auto reset = [](const catalog::ObjectPtr& object) {
     if (object && IsSubscription(*object)) {
       object->RunningAs<SubscriptionState>().ResetStats();

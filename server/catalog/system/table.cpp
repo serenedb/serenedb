@@ -38,6 +38,7 @@
 #include "server/catalog/system/scan_function.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/planner/filter/set.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::pg {
 
@@ -105,7 +106,7 @@ SystemScan::SystemScan(duckdb::ClientContext& context,
     _role{catalog::RunRole(context, input.scope)},
     _place{irs::utils::downCast<SystemTableBindData>(*input.bind_data).place} {
   if (_place == 0) {
-    _place = context.Session().Place();
+    _place = ConnectionContext::Get(context).Session().Place();
   }
   AddAreas();
   const auto& info =
@@ -241,7 +242,7 @@ void SystemScan::PutConcat(const SystemVector& target, duckdb::idx_t row,
 void SystemScan::PutAcl(const SystemVector& target, duckdb::idx_t row,
                         const catalog::Grant& grant) {
   _text.clear();
-  AppendAcl(_text, grant, _context.View());
+  AppendAcl(_text, grant, ConnectionContext::Get(_context).View());
   PutText(target, row, _text);
 }
 

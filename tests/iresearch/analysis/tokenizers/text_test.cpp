@@ -32,9 +32,9 @@
 #include "iresearch/utils/icu/break_iterator.hpp"
 #include "iresearch/utils/icu/segment/ascii.hpp"
 #include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_config.hpp"
 #include "tests/iresearch/token_sink_asserts.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
-#include "tests_config.hpp"
 
 namespace {
 

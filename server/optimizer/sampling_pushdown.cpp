@@ -16,6 +16,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/sample.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,8 @@ std::unique_ptr<LogicalOperator> SamplingPushdown::Optimize(
       if (is_row_count_sampling) {
         if (!sample_op.sample_options->seed.IsValid()) {
           sample_op.sample_options->SetSeed(
-            context.random_engine.NextRandomInteger());
+            sdb::ConnectionContext::Get(context)
+              .random_engine.NextRandomInteger());
         }
         // For row-count sampling, calculate the sampling rate based on
         // estimated cardinality. Use EstimateCardinality which can query table

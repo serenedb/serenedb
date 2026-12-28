@@ -33,6 +33,7 @@
 #include "server/catalog/statement/alter.hpp"
 #include "server/catalog/statement/create.hpp"
 #include "server/catalog/statement/table.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
 #include "server/session/settings/config_variable_names.hpp"
 
@@ -159,7 +160,8 @@ uint32_t RefreshInterval(duckdb::ClientContext& context,
     value =
       connector::ValidateSetting(context, kReindexIntervalSetting, *given);
   } else {
-    context.TryGetCurrentSetting(kReindexIntervalSetting, value);
+    ConnectionContext::Get(context).TryGetCurrentSetting(
+      kReindexIntervalSetting, value);
   }
   return value.IsNull() ? 0 : value.GetValue<uint32_t>();
 }

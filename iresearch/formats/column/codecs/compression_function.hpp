@@ -35,6 +35,7 @@
 
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/codecs/type.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/write_chunk.hpp"
 #include "iresearch/formats/column/write_context.hpp"
@@ -50,8 +51,6 @@
 #include "iresearch/vector/scan_type.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/planner/filter/state.hpp"
-#include "server/planner/filter/table_filter.hpp"
 
 namespace irs::codecs {
 
@@ -300,7 +299,6 @@ struct DecompressionFunction {
   void (*filter)(const ColumnSegment& segment, ColumnScanState& state,
                  duckdb::idx_t vector_count, duckdb::Vector& result,
                  duckdb::SelectionVector& sel, duckdb::idx_t& sel_count,
-                 const duckdb::TableFilter& filter,
                  duckdb::TableFilterState& filter_state) = nullptr;
   void (*fetch_rows)(const ColumnSegment& segment, ColumnFetchState& state,
                      const duckdb::idx_t* rows, duckdb::idx_t count,

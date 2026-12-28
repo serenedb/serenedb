@@ -318,12 +318,6 @@ std::shared_ptr<TupleDataLayout> GroupedAggregateHashTable::GetLayoutPtr() {
   return partitioned_data->GetLayoutPtr();
 }
 
-const TupleDataLayout& GroupedAggregateHashTable::GetLayout() const {
-  return partitioned_data->GetLayout();
-}
-
-idx_t GroupedAggregateHashTable::Count() const { return count; }
-
 idx_t GroupedAggregateHashTable::InitialCapacity() {
   return STANDARD_VECTOR_SIZE * 2ULL;
 }
@@ -359,8 +353,6 @@ static idx_t MinimumCapacityForCount(idx_t count) {
                                GroupedAggregateHashTable::LOAD_FACTOR) +
     1);
 }
-
-idx_t GroupedAggregateHashTable::Capacity() const { return capacity; }
 
 idx_t GroupedAggregateHashTable::ResizeThreshold() const {
   return ResizeThreshold(Capacity());
@@ -403,12 +395,6 @@ void GroupedAggregateHashTable::SetRadixBits(idx_t radix_bits_p) {
 }
 
 idx_t GroupedAggregateHashTable::GetRadixBits() const { return radix_bits; }
-
-idx_t GroupedAggregateHashTable::GetSinkCount() const { return sink_count; }
-
-idx_t GroupedAggregateHashTable::GetMaterializedCount() const {
-  return partitioned_data->Count();
-}
 
 void GroupedAggregateHashTable::SkipLookups() { skip_lookups = true; }
 

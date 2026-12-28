@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "server/parser/tree_delete.hpp"
 #include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {

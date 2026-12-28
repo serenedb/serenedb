@@ -466,7 +466,7 @@ std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
                 duckdb::StatementReturnType::QUERY_RESULT) {
     return duckdb::PhysicalResultCollector::GetResultCollector(context, data);
   }
-  ctx->context = context.shared_from_this();
+  ctx->context = ConnectionContext::Get(context).shared_from_this();
   ctx->engaged = true;
   if (ctx->announce_rowdesc) {
     WriteRowDescription(*ctx->send, data.types, data.names, data.origins,

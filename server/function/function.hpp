@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/cast/local_state.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -44,6 +45,7 @@
 #include "server/catalog/role_capability.hpp"
 #include "server/function/named_parameter_map.hpp"
 #include "server/parser/qualified_name.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 
@@ -65,13 +67,6 @@ enum class FunctionCollationHandling : uint8_t {
   PROPAGATE_COLLATIONS,
   PUSH_COMBINABLE_COLLATIONS,
   IGNORE_COLLATIONS,
-};
-
-struct Castable {
-  template<typename Target, typename Self>
-  auto& Cast(this Self& self) {
-    return downCast<Target>(self);
-  }
 };
 
 struct FunctionData : Castable {
@@ -98,10 +93,6 @@ struct TableFunctionData : FunctionData {
   bool Equals(const FunctionData&) const override { return false; }
 
   std::vector<idx_t> column_ids;
-};
-
-struct FunctionLocalState : Castable {
-  virtual ~FunctionLocalState() = default;
 };
 
 struct FunctionParameters {

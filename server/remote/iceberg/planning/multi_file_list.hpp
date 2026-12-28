@@ -15,6 +15,7 @@
 
 #include "iresearch/io/files/file_list.hpp"
 #include "server/formats/multi_file/data.hpp"
+#include "server/formats/multi_file/pushdown.hpp"
 #include "server/planner/filter/table_filter.hpp"
 #include "server/remote/iceberg/planning/delete_file_scanner.hpp"
 #include "server/remote/iceberg/planning/scan_planner.hpp"
@@ -28,16 +29,13 @@ struct IcebergMultiFileList : public MultiFileList {
   ~IcebergMultiFileList() override;
 
   std::unique_ptr<MultiFileList> DynamicFilterPushdown(
-    MultiFileDynamicPushdownInfo& pushdown_info) const override;
+    MultiFileDynamicPushdownInfo& pushdown_info) const;
   std::unique_ptr<MultiFileList> ComplexFilterPushdown(
-    ClientContext& context, const MultiFileOptions& options,
-    MultiFilePushdownInfo& info,
-    std::vector<std::unique_ptr<Expression>>& filters) const override;
+    ClientContext& context, MultiFilePushdownInfo& info,
+    std::span<const std::unique_ptr<Expression>> filters) const;
   std::vector<OpenFileInfo> GetAllFiles() const override;
   FileExpandResult GetExpandResult() const override;
   idx_t GetTotalFileCount() const override;
-  std::unique_ptr<NodeStatistics> GetCardinality(
-    ClientContext& context) const override;
   OpenFileInfo GetFile(idx_t i) const override;
 
   void Bind(std::vector<LogicalType>& return_types,

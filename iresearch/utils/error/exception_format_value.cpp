@@ -18,7 +18,6 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/string_format.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

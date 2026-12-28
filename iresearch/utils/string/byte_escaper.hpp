@@ -52,7 +52,7 @@ class ByteSet {
     }
     return Find(field, 0) < field.size();
   }
-  idx_t Find(std::string_view field, idx_t from) const;
+  inline idx_t Find(std::string_view field, idx_t from) const;
 
  private:
   using Members = std::array<uint16_t, 16>;
@@ -106,6 +106,10 @@ idx_t FindSpecial(std::string_view field, idx_t from, const MATCH& match) {
     }
   }
   return field.size();
+}
+
+inline idx_t ByteSet::Find(std::string_view field, idx_t from) const {
+  return FindSpecial(field, from, *this);
 }
 
 template<typename MATCH, typename VISIT>

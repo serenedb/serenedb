@@ -20,6 +20,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "server/parser/tree_delete.hpp"
 #include "server/planner/bound_tokens.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/node_statistics.hpp"

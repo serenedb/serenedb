@@ -23,7 +23,6 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -44,6 +43,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {

@@ -80,11 +80,11 @@ constexpr size_t kLoadedAtOnce = 8;
 struct OwnFiles {
   explicit OwnFiles(duckdb::ClientContext& context) : guard{context, scope} {}
 
-  const duckdb::ClientContext::AccessScope scope{
+  const ConnectionContext::AccessScope scope{
     .catalog = true,
     .during_execution = true,
   };
-  const duckdb::ClientContext::AccessScopeGuard guard;
+  const ConnectionContext::AccessScopeGuard guard;
 };
 
 [[noreturn]] void ThrowNotAtomic(std::string_view changes) {
@@ -139,8 +139,8 @@ api::TableIdentifier IdentifierOf(const RemotePath& path) {
 
 void IcebergSession::List(RemoteCall& call, const RemotePath& parent,
                           std::string_view like, Found found) {
-  const duckdb::ClientContext::AccessScope scope{.catalog = true};
-  const duckdb::ClientContext::AccessScopeGuard guard{call.session, scope};
+  const ConnectionContext::AccessScope scope{.catalog = true};
+  const ConnectionContext::AccessScopeGuard guard{call.session, scope};
   if (!parent.empty()) {
     ListSchema(call, parent.front(), like, found);
     return;
@@ -262,8 +262,8 @@ void IcebergSession::DescribeAll(RemoteCall& call,
 std::optional<RemoteObject> IcebergSession::Describe(
   RemoteCall& call, NameSet set, const RemotePath& path,
   const duckdb::BoundAtClause* at) {
-  const duckdb::ClientContext::AccessScope scope{.catalog = true};
-  const duckdb::ClientContext::AccessScopeGuard guard{call.session, scope};
+  const ConnectionContext::AccessScope scope{.catalog = true};
+  const ConnectionContext::AccessScopeGuard guard{call.session, scope};
   if (set == NameSet::Relations) {
     return DescribeRelation(call, path, at);
   }
@@ -1059,8 +1059,10 @@ void IcebergSession::Rollback() noexcept {
 }
 
 IcebergCall::IcebergCall(duckdb::ClientContext& context, catalog::Oid server)
-  : call{catalog::CallOf(context, context.View().Get(server))},
+  : call{catalog::CallOf(context,
+                         ConnectionContext::Get(context).View().Get(server))},
     session{irs::utils::downCast<IcebergSession>(
-      context.Transaction().Remote(context, call.server))} {}
+      ConnectionContext::Get(context).Transaction().Remote(context,
+                                                           call.server))} {}
 
 }  // namespace sdb::remote

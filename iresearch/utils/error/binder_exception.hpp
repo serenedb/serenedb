@@ -12,12 +12,12 @@
 #pragma once
 
 #include <span>
+#include <string>
 #include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/query_location.hpp"
-#include "server/parser/query_error_context.hpp"
 
 namespace duckdb {
 
@@ -34,26 +34,9 @@ class BinderException : public Exception {
     : BinderException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
 
   template<typename... ARGS>
-  explicit BinderException(const TableRef& ref, const std::string& msg,
+  explicit BinderException(const Located auto& at, const std::string& msg,
                            ARGS&&... params)
-    : BinderException(Exception::InitializeExtraInfo(ref),
-                      ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
-  template<typename... ARGS>
-  explicit BinderException(const ParsedExpression& expr, const std::string& msg,
-                           ARGS&&... params)
-    : BinderException(Exception::InitializeExtraInfo(expr),
-                      ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
-
-  template<typename... ARGS>
-  explicit BinderException(const Expression& expr, const std::string& msg,
-                           ARGS&&... params)
-    : BinderException(Exception::InitializeExtraInfo(expr),
-                      ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
-
-  template<typename... ARGS>
-  explicit BinderException(QueryErrorContext error_context,
-                           const std::string& msg, ARGS&&... params)
-    : BinderException(Exception::InitializeExtraInfo(error_context),
+    : BinderException(Exception::InitializeExtraInfo(at),
                       ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
 
   template<typename... ARGS>
@@ -64,13 +47,13 @@ class BinderException : public Exception {
 
   static BinderException ColumnNotFound(
     const Identifier& name, std::span<const Identifier> similar_bindings,
-    QueryErrorContext context = QueryErrorContext());
-  static BinderException NoMatchingFunction(
-    const Identifier& name, std::span<const LogicalType> arguments,
-    std::span<const std::pair<Identifier, LogicalType>> named_arguments,
-    std::span<const std::string> candidates, std::string_view hint);
-  static BinderException Unsupported(ParsedExpression& expr,
+    QueryLocation location = {});
+  static BinderException Unsupported(QueryLocation location,
                                      const std::string& message);
+  static BinderException Unsupported(const Located auto& at,
+                                     const std::string& message) {
+    return Unsupported(at.GetQueryLocation(), message);
+  }
 };
 
 }  // namespace duckdb

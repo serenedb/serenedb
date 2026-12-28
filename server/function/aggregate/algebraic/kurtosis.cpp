@@ -13,7 +13,7 @@
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
-#include "server/function/aggregate/distributive/functions.hpp"
+#include "server/function/aggregate/algebraic/functions.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {

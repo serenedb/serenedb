@@ -20,8 +20,8 @@ namespace duckdb {
 
 class ByteBuffer {  // on to the 10 thousandth impl
  public:
-  ByteBuffer() {};
-  ByteBuffer(data_ptr_t ptr, uint64_t len) : ptr(ptr), len(len) {};
+  ByteBuffer() {}
+  ByteBuffer(data_ptr_t ptr, uint64_t len) : ptr(ptr), len(len) {}
 
   data_ptr_t ptr = nullptr;
   uint64_t len = 0;

@@ -139,17 +139,6 @@ KeyColumns::Column::Column(const duckdb::LogicalType& type,
     words_per_row{OrderedWordsOf(this->type)},
     word_bytes{OrderedWordBytes(this->type)} {}
 
-KeyArrays::Source KeyColumns::Column::SourceOf(uint32_t part) const {
-  if (is_text) {
-    return {.texts = texts.data(),
-            .nulls = range.has_null ? nulls.data() : nullptr};
-  }
-  if (part == kNullRank) {
-    return {.words = null_ranks.data(), .word_bytes = sizeof(uint8_t)};
-  }
-  return {.words = words[part].data(), .word_bytes = word_bytes};
-}
-
 KeyColumns::KeyColumns(std::span<const duckdb::LogicalType> types,
                        std::span<const duckdb::OrderModifiers> modifiers,
                        size_t capacity, TextOwner owner)
@@ -224,12 +213,6 @@ void KeyColumns::Reserve(size_t rows) {
         grow(column.null_ranks);
       }
     }
-  }
-}
-
-void KeyColumns::MakeRoom(size_t rows) {
-  if (rows > _capacity) {
-    Reserve(std::max(rows, _capacity + _capacity / 2));
   }
 }
 

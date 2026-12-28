@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/parser/info/vacuum.hpp"
+#include "server/parser/statement/vacuum.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/parser/info/vacuum.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
 #include "server/parser/statement/checkpoint.hpp"
 #include "server/parser/statement/reindex.hpp"
-#include "server/parser/statement/vacuum.hpp"
 
 namespace duckdb {
 namespace {

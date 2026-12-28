@@ -29,6 +29,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace irs::pg {
 namespace {
@@ -234,10 +235,13 @@ CopyInStreamOffer::CopyInStreamOffer(duckdb::ClientContext& context,
                                      const std::string& path,
                                      CopyInBatches& batches, size_t window)
   : _context{context} {
-  SDB_ASSERT(!_context.row_stream.source);
-  _context.row_stream = {path, std::make_shared<CopyInStream>(batches, window)};
+  auto& stream = sdb::ConnectionContext::Get(_context).row_stream;
+  SDB_ASSERT(!stream.source);
+  stream = {path, std::make_shared<CopyInStream>(batches, window)};
 }
 
-CopyInStreamOffer::~CopyInStreamOffer() { _context.row_stream = {}; }
+CopyInStreamOffer::~CopyInStreamOffer() {
+  sdb::ConnectionContext::Get(_context).row_stream = {};
+}
 
 }  // namespace irs::pg

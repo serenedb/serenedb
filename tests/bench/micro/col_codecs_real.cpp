@@ -686,7 +686,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
   const auto filter = MakeFilter(false);
   duckdb::Connection con;
   auto filter_state =
-    duckdb::TableFilterState::Initialize(*con.context, *filter);
+    duckdb::ExpressionFilterState::Initialize(*con.context, *filter);
   auto st = seg.col->InitScan(ctx);
   duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), data.type,
                             STANDARD_VECTOR_SIZE};
@@ -702,7 +702,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     }
     filtered.ResetFromCache(cache);
     const auto hits =
-      seg.col->GatherFilter(st, anchor, span, sel, span, *filter, *filter_state,
+      seg.col->GatherFilter(st, anchor, span, sel, span, *filter_state,
                             irs::NullCheckKind::None, filtered);
     for (duckdb::idx_t k = 0; k < hits; ++k) {
       const auto row = sel.get_index(k);
@@ -936,7 +936,7 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
   const auto filter = MakeFilter(like);
   duckdb::Connection con;
   auto filter_state =
-    duckdb::TableFilterState::Initialize(*con.context, *filter);
+    duckdb::ExpressionFilterState::Initialize(*con.context, *filter);
   uint64_t kept = 0;
   for (auto _ : state) {
     state.PauseTiming();
@@ -959,9 +959,8 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
         sel.set_index(i, i);
       }
       out.ResetFromCache(cache);
-      kept +=
-        seg.col->GatherFilter(st, anchor, span, sel, span, *filter,
-                              *filter_state, irs::NullCheckKind::None, out);
+      kept += seg.col->GatherFilter(st, anchor, span, sel, span, *filter_state,
+                                    irs::NullCheckKind::None, out);
     }
     benchmark::DoNotOptimize(kept);
   }

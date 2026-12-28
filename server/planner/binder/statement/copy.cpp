@@ -51,6 +51,7 @@
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/planner/result_modifier.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
 
 namespace duckdb {
@@ -1061,14 +1062,14 @@ void Binder::BindCopyOptions(CopyInfo& info) {
 BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
   auto& info = *statement.info;
   BindCopyOptions(info);
-  const ClientContext::AccessScope scope{
+  const sdb::ConnectionContext::AccessScope scope{
     .role = &ActsAs(),
     .properties = &GetStatementProperties(),
   };
-  const ClientContext::AccessScopeGuard guard{context, scope};
-  context.CheckFileAccess(info.file_path, info.is_from
-                                            ? RoleCapability::ReadServerFiles
-                                            : RoleCapability::WriteServerFiles);
+  const sdb::ConnectionContext::AccessScopeGuard guard{context, scope};
+  sdb::ConnectionContext::Get(context).CheckFileAccess(
+    info.file_path, info.is_from ? RoleCapability::ReadServerFiles
+                                 : RoleCapability::WriteServerFiles);
   if (info.is_from && info.parsed_options.contains("partition_path")) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Option partition_path is not supported for "

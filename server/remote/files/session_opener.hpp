@@ -26,6 +26,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/files.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/file_opener.hpp"
 
 namespace irs::httpfs {
@@ -35,7 +36,7 @@ class SessionOpener final {
   explicit SessionOpener(duckdb::optional_ptr<duckdb::FileOpener> opener) {
     if (auto* session =
           duckdb::FileOpener::TryGetClientContext(opener).get_mutable()) {
-      _session = session->shared_from_this();
+      _session = sdb::ConnectionContext::Get(*session).weak_from_this();
       _has_session = true;
     }
   }
@@ -50,12 +51,12 @@ class SessionOpener final {
     if (!session) {
       return false;
     }
-    duckdb::ClientContextFileOpener opener{*session};
+    sdb::ConnectionFileOpener opener{*session};
     return use(opener);
   }
 
  private:
-  std::weak_ptr<duckdb::ClientContext> _session;
+  std::weak_ptr<sdb::ConnectionContext> _session;
   bool _has_session = false;
 };
 

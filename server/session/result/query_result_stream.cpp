@@ -11,7 +11,7 @@
 
 #include "server/session/result/query_result_stream.hpp"
 
-#include "iresearch/runtime/client_context.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/result/buffered_data.hpp"
 #include "server/session/result/unit.hpp"
 
@@ -59,7 +59,7 @@ ResultStreamBase::~ResultStreamBase() { Close(); }
 void ResultStreamBase::Close() { handle->Close(); }
 
 std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(
-  ClientContextLock& lock) {
+  sdb::ConnectionLock& lock) {
   auto& buffer = *handle->buffer;
   try {
     auto state = buffer.ReplenishBuffer(lock, *handle);

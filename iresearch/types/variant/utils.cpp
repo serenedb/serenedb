@@ -37,36 +37,6 @@ PhysicalType VariantDecimalData::GetPhysicalType() const {
   }
 }
 
-bool VariantUtils::IsNestedType(const UnifiedVariantVectorData& variant,
-                                idx_t row, uint32_t value_index) {
-  auto type_id = variant.GetTypeId(row, value_index);
-  return type_id == VariantLogicalType::ARRAY ||
-         type_id == VariantLogicalType::OBJECT;
-}
-
-static const_data_ptr_t GetValueData(const UnifiedVariantVectorData& variant,
-                                     idx_t row, uint32_t value_index) {
-  return const_data_ptr_cast(variant.GetData(row).GetData()) +
-         variant.GetByteOffset(row, value_index);
-}
-
-VariantDecimalData VariantUtils::DecodeDecimalData(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
-  D_ASSERT(variant.GetTypeId(row, value_index) == VariantLogicalType::DECIMAL);
-  return DecodeDecimalData(GetValueData(variant, row, value_index));
-}
-
-string_t VariantUtils::DecodeStringData(const UnifiedVariantVectorData& variant,
-                                        idx_t row, uint32_t value_index) {
-  return DecodeStringData(GetValueData(variant, row, value_index));
-}
-
-VariantNestedData VariantUtils::DecodeNestedData(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
-  D_ASSERT(IsNestedType(variant, row, value_index));
-  return DecodeNestedData(GetValueData(variant, row, value_index));
-}
-
 std::vector<std::string> VariantUtils::GetObjectKeys(
   const UnifiedVariantVectorData& variant, idx_t row,
   const VariantNestedData& nested_data) {

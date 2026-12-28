@@ -131,7 +131,7 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
       data.Set<const LogicalType&>(return_type);
       absl::Cleanup unset_type = [&] { data.Unset<LogicalType>(); };
       data.Set<const Arguments&>(arguments);
-      absl::Cleanup unset_arguments = [&] { data.Unset<Arguments>(); };
+      absl::Cleanup unset_arguments = [&] { data.Unset<const Arguments&>(); };
       resolved.bind_data = read(data, function);
     });
   if (!has_bind_data) {

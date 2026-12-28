@@ -26,27 +26,18 @@
 #include <memory>
 #include <optional>
 
-#include "iresearch/index/files.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/plan.hpp"
 #include "iresearch/index/merge/profile.hpp"
 #include "iresearch/index/merge/progress.hpp"
-#include "iresearch/index/merge/work.hpp"
+#include "iresearch/index/merge/run.hpp"
+#include "iresearch/index/merge/writer.hpp"
 #include "iresearch/index/segment/directory.hpp"
 #include "iresearch/index/segment/writer.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "server/session/result/query_result.hpp"
 
 namespace irs {
-
-struct StatementRun {
-  StatementRun(duckdb::ClientContext& context, MergePlan& plan);
-
-  MergePlan& plan;
-  size_t threads;
-  MergeStages stages;
-  bool failed = false;
-};
 
 class MergeStatement {
  public:
@@ -56,10 +47,9 @@ class MergeStatement {
 
   void OnFinished(std::function<void()> callback);
 
-  [[nodiscard]] bool Finish();
+  void Finish();
 
  private:
-  StatementRun _run;
   std::unique_ptr<duckdb::QueryResult> _result;
 };
 
@@ -77,22 +67,17 @@ class RunningMerge {
 
   [[nodiscard]] std::optional<WrittenSegment> Finish();
 
-  const MergeProfile& Profile() const noexcept { return _plan.Profile(); }
+  const MergeProfile& Profile() const noexcept {
+    return _merge.Plan().Profile();
+  }
 
  private:
-  std::shared_ptr<const SegmentDirectory> _directory;
-  uint64_t _id;
-  FileTracker _tracker;
-  MergePlan _plan;
-  std::optional<MergeStatement> _statement;
-  bool _merged = false;
+  SegmentMerge _merge;
+  MergeStatement _statement;
 };
 
-[[nodiscard]] std::optional<WrittenSegment> MergeSegments(
-  duckdb::ClientContext& context,
-  std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
-  MergeDocMap& doc_map, const SegmentWriterOptions& options,
-  const MergeProgress& progress = {}, MergeProfile* profile = nullptr,
-  bool presorted = true);
+[[nodiscard]] std::unique_ptr<RunningMerge> StartMerge(
+  duckdb::ClientContext& context, MergeWriter& writer, uint64_t id,
+  const MergeProgress& progress, const Workers* workers, bool presorted = true);
 
 }  // namespace irs

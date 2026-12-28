@@ -45,6 +45,7 @@
 #include "iresearch/index/merge/key_merge.hpp"
 #include "iresearch/index/merge/order.hpp"
 #include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/run.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/index/merge/work.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -53,8 +54,6 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "server/session/connection.hpp"
-#include "server/storage/maintenance/merge_executor.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"
 #include "tests/iresearch/index/merge/support/parallel_merge.hpp"
@@ -62,6 +61,7 @@
 #include "tests/iresearch/index/merge/support/segment_gen.hpp"
 #include "tests/iresearch/insert_field.hpp"
 #include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/value_chunks.hpp"
 
 namespace {
 
@@ -1622,21 +1622,35 @@ class SortedMergeListTest : public ::testing::TestWithParam<bool> {};
 
 TEST_P(SortedMergeListTest, RepeatedListsKeepTheirValues) {
   constexpr irs::field_id kKey = 3000;
+  using duckdb::LogicalType;
+  using duckdb::Value;
   const bool interleaved = GetParam();
-  duckdb::Connection connection;
   const auto dir = MemoryDir();
   auto writer = MakeWriter(dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
   for (int64_t s = 0; s != 2; ++s) {
-    const auto key = interleaved ? absl::StrCat("i * 2 + ", s)
-                                 : absl::StrCat("i + ", s * 100000);
-    auto result = connection.Query(absl::StrCat(
-      "SELECT (", key, ")::BIGINT AS k, MAP {'a': i % 5, 'b': i % 3} AS m, ",
-      "[i % 4, i % 6] AS l, {'x': i % 3, 'tags': ['t' || (i % 4), 'u']} AS st ",
-      "FROM range(5000) t(i) ORDER BY k"));
-    ASSERT_FALSE(result->HasError()) << result->GetError();
+    const auto value_of = [&](size_t column, int64_t i) -> Value {
+      switch (column) {
+        case 0:
+          return Value::BIGINT(interleaved ? i * 2 + s : i + s * 100'000);
+        case 1:
+          return Value::MAP(LogicalType::VARCHAR, LogicalType::BIGINT,
+                            {Value{"a"}, Value{"b"}},
+                            {Value::BIGINT(i % 5), Value::BIGINT(i % 3)});
+        case 2:
+          return Value::LIST({Value::BIGINT(i % 4), Value::BIGINT(i % 6)});
+        default:
+          return Value::STRUCT(
+            {{"x", Value::BIGINT(i % 3)},
+             {"tags",
+              Value::LIST({Value{absl::StrCat("t", i % 4)}, Value{"u"}})}});
+      }
+    };
+    std::vector<LogicalType> types;
+    for (size_t column = 0; column != 4; ++column) {
+      types.push_back(value_of(column, 0).type());
+    }
     auto trx = writer->Session();
-    while (auto chunk = result->Fetch()) {
-      chunk->Flatten();
+    for (const auto& chunk : tests::ValueChunks(types, 5000, value_of)) {
       irs::ColWriter* columns = nullptr;
       uint64_t first = 0;
       for (duckdb::idx_t i = 0; i != chunk->size(); ++i) {

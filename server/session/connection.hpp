@@ -27,10 +27,10 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
 #include "server/parser/sql_statement.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/query_parameters.hpp"
 #include "server/session/result/format.hpp"
@@ -85,12 +85,13 @@ class Connection {
   }
 
   std::unique_ptr<PreparedStatement> Prepare(
-    std::string_view query, ClientContext::ParameterTypes types = nullptr) {
+    std::string_view query,
+    sdb::ConnectionContext::ParameterTypes types = nullptr) {
     return context->Prepare(query, types);
   }
   std::unique_ptr<PreparedStatement> Prepare(
     std::unique_ptr<SQLStatement> statement,
-    ClientContext::ParameterTypes types = nullptr,
+    sdb::ConnectionContext::ParameterTypes types = nullptr,
     optional_ptr<const Identifier> name = nullptr) {
     return context->Prepare(std::move(statement), types, name);
   }
@@ -102,7 +103,7 @@ class Connection {
   void Commit();
   void Rollback();
 
-  std::shared_ptr<ClientContext> context;
+  std::shared_ptr<sdb::ConnectionContext> context;
 };
 
 }  // namespace duckdb

@@ -30,6 +30,7 @@
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/function/scalar/struct/functions.hpp"
 #include "server/function/scalar/struct/utils.hpp"
+#include "server/function/scalar/variant/bind_data.hpp"
 #include "server/function/scalar/variant/functions.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"

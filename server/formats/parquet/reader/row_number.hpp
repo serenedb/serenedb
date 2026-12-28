@@ -60,7 +60,7 @@ class RowNumberColumnReader : public ColumnReader {
   void Skip(idx_t num_values) override { row_group_offset += num_values; }
   idx_t GroupRowsAvailable() override {
     return std::numeric_limits<idx_t>::max();
-  };
+  }
   uint64_t TotalCompressedSize() override { return 0; }
   idx_t FileOffset() const override { return 0; }
   void RegisterPrefetch(ThriftFileTransport& transport,
@@ -90,7 +90,7 @@ class RowGroupColumnReader : public ColumnReader {
   void Skip(idx_t num_values) override {}
   idx_t GroupRowsAvailable() override {
     return std::numeric_limits<idx_t>::max();
-  };
+  }
   uint64_t TotalCompressedSize() override { return 0; }
   idx_t FileOffset() const override { return 0; }
   void RegisterPrefetch(ThriftFileTransport& transport,

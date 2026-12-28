@@ -311,8 +311,8 @@ PublisherResult Call(ClientContext& context, const Object& subscription,
                      absl::FunctionRef<bool(irs::pg::Connection&)> body) {
   sdb::replication::Publisher publisher;
   try {
-    publisher =
-      sdb::replication::PublisherOf(context.View().Stored(), subscription);
+    publisher = sdb::replication::PublisherOf(
+      sdb::ConnectionContext::Get(context).View().Stored(), subscription);
   } catch (const irs::SqlException& ex) {
     return {.error = ex.error()};
   }
@@ -660,8 +660,8 @@ void Subscribe(ClientContext& context, const NewSubscription& created) {
     change.PutNamed(std::move(subscription));
     std::move(change).Apply();
   }
-  const auto& made = context.View().Get(oid);
-  context.Transaction().Advance(
+  const auto& made = sdb::ConnectionContext::Get(context).View().Get(oid);
+  sdb::ConnectionContext::Get(context).Transaction().Advance(
     made, {
             .enabled = sdb::catalog::ProgressSwap{.value = created.enabled},
             .tables = std::move(tables),
@@ -689,7 +689,8 @@ void Refresh(ClientContext& context, const Object& subscription,
   for (auto& table : gone) {
     changed.push_back({.table = std::move(table), .gone = true});
   }
-  context.Transaction().Advance(subscription, {.tables = std::move(changed)});
+  sdb::ConnectionContext::Get(context).Transaction().Advance(
+    subscription, {.tables = std::move(changed)});
   definition.tables = std::move(tables);
 }
 
@@ -727,14 +728,17 @@ void ChangePublications(SubscriptionDefinition& definition,
 }
 
 void Skip(ClientContext& context, const Object& subscription, uint64_t lsn) {
-  const auto position = context.Transaction().ProgressOf(subscription).position;
+  const auto position = sdb::ConnectionContext::Get(context)
+                          .Transaction()
+                          .ProgressOf(subscription)
+                          .position;
   if (lsn != 0 && lsn <= position) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("skip WAL location (LSN ", irs::pg::FormatLsn(lsn),
                             ") must be greater than origin LSN ",
                             irs::pg::FormatLsn(position)));
   }
-  context.Transaction().Advance(
+  sdb::ConnectionContext::Get(context).Transaction().Advance(
     subscription, {.skip = sdb::catalog::ProgressSwap{.value = lsn}});
 }
 
@@ -744,7 +748,7 @@ void Enable(ClientContext& context, const Object& subscription, bool enable) {
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("cannot enable subscription that does not have a slot name"));
   }
-  context.Transaction().Advance(
+  sdb::ConnectionContext::Get(context).Transaction().Advance(
     subscription, {.enabled = sdb::catalog::ProgressSwap{.value = enable}});
 }
 
@@ -778,13 +782,16 @@ void AlterSubscription(ClientContext& context, Oid oid,
                        const AlterSubscriptionInfo& alter,
                        const SubscriptionOptions& options) {
   using enum AlterSubscriptionInfo::Action;
-  const auto& found = context.View().Find(oid);
+  const auto& found = sdb::ConnectionContext::Get(context).View().Find(oid);
   if (!found) {
     sdb::catalog::ThrowConcurrentUpdate();
   }
   const auto& before = *found;
   auto& connection = sdb::ConnectionContext::Get(context);
-  const bool enabled = context.Transaction().ProgressOf(before).enabled;
+  const bool enabled = sdb::ConnectionContext::Get(context)
+                         .Transaction()
+                         .ProgressOf(before)
+                         .enabled;
   auto definition = std::make_shared<SubscriptionDefinition>(
     before.As<SubscriptionDefinition>());
   Object after{before.header, definition, before.running};
@@ -949,7 +956,8 @@ BoundStatement BindDropSubscriptions(Binder& binder,
     binder, "DROP",
     [subscriptions = std::move(subscriptions)](ClientContext& context) {
       for (const auto oid : subscriptions) {
-        const auto& subscription = context.View().Find(oid);
+        const auto& subscription =
+          sdb::ConnectionContext::Get(context).View().Find(oid);
         if (!subscription) {
           sdb::catalog::ThrowConcurrentUpdate();
         }

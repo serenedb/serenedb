@@ -45,8 +45,6 @@
 #include <string>
 #include <vector>
 
-#include "executor.hpp"
-#include "index_builder.hpp"
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/index/files.hpp"
@@ -64,6 +62,8 @@
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
+#include "tests/bench/search-benchmark-game/executor.hpp"
+#include "tests/bench/search-benchmark-game/index_builder.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/insert_field.hpp"
 #include "tests/iresearch/search/filters/test_case_base.hpp"

@@ -46,6 +46,7 @@
 #include "server/network/http/result_texts.hpp"
 #include "server/parser/sql_statement.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
 
 namespace sdb::network::http::mcp {
@@ -452,7 +453,7 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
     co_return Error(absl::StrCat("check_sql failed: ", invalid->Message()));
   }
   if (invalid) {
-    context->ProcessError(*invalid, sql);
+    ConnectionContext::Get(*context).ProcessError(*invalid, sql);
     co_return ToolResult{absl::StrCat("Invalid: ", invalid->Message())};
   }
   if (statements.size() != 1) {

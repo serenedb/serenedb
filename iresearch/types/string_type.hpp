@@ -265,7 +265,11 @@ struct string_t {
     return masks;
   }();
 
-  static string_t CopyInlined(const char* data, uint32_t len);
+  static string_t CopyInlined(const char* data, uint32_t len) {
+    string_t result(len);
+    memcpy(result.value.inlined.inlined, data, len);
+    return result;
+  }
   static uint64_t PrefixWord(const char* data, uint32_t len) {
     return uint64_t(absl::little_endian::Load32(data)) << 32 | len;
   }

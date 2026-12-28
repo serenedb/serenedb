@@ -29,8 +29,8 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizers/pattern.hpp"
 #include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_config.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
-#include "tests_config.hpp"
 
 namespace delim = irs::analysis::delim;
 

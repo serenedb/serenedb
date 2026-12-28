@@ -34,6 +34,7 @@
 #include "server/catalog/session.hpp"
 #include "server/catalog/view.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb {
 namespace {
@@ -98,11 +99,11 @@ catalog::SearchPathPtr LoginPath(const catalog::CatalogVersion& stored,
 
 catalog::SearchPathPtr PathAt(duckdb::ClientContext& context,
                               catalog::Oid place) {
-  const auto& login = context.Session().LoggedIn();
+  const auto& login = ConnectionContext::Get(context).Session().LoggedIn();
   if (place == login.database) {
     return login.path;
   }
-  const auto& view = context.View();
+  const auto& view = ConnectionContext::Get(context).View();
   const auto& object = view.Get(place);
   if (object.header.kind == catalog::Kind::Server) {
     catalog::SearchPath path;

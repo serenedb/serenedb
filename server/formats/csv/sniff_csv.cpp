@@ -25,6 +25,7 @@
 #include "server/function/table/range.hpp"
 #include "server/function/table_function.hpp"
 #include "server/planner/bind_helpers.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -56,7 +57,8 @@ static std::unique_ptr<FunctionData> CSVSniffBind(
       "sniff_csv cannot take NULL as a file path parameter");
   }
   result->path = input.inputs[0].ToString();
-  context.CheckFileAccess(result->path, RoleCapability::ReadServerFiles);
+  sdb::ConnectionContext::Get(context).CheckFileAccess(
+    result->path, RoleCapability::ReadServerFiles);
   auto it = input.named_parameters.find("auto_detect");
   if (it != input.named_parameters.end()) {
     if (it->second.IsNull()) {

@@ -28,7 +28,7 @@
 #include "iresearch/index/merge/memory.hpp"
 #include "iresearch/index/merge/plan.hpp"
 #include "iresearch/index/merge/progress.hpp"
-#include "server/session/connection.hpp"
+#include "iresearch/runtime/client_context.hpp"
 
 namespace tests::merge {
 
@@ -36,12 +36,10 @@ class MergeSession {
  public:
   explicit MergeSession(size_t threads);
 
-  duckdb::ClientContext& Context() const noexcept {
-    return *_connection.context;
-  }
+  duckdb::ClientContext& Context() const noexcept { return _context; }
 
  private:
-  duckdb::Connection _connection;
+  mutable duckdb::ClientContext _context;
 };
 
 class ShuffledUnits {

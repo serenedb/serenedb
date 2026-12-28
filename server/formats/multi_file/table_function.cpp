@@ -22,6 +22,7 @@
 #include "server/formats/multi_file/union_by_name.hpp"
 #include "server/parser/tableref/table_function.hpp"
 #include "server/planner/bind_helpers.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/profiler/profiling_node.hpp"
 
 namespace duckdb {
@@ -75,7 +76,8 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
                           input.table_function.GetName().GetIdentifierName());
   }
   OpenFileInfo file(StringValue::Get(input.inputs[0]));
-  context.CheckFileAccess(file.path, RoleCapability::ReadServerFiles);
+  sdb::ConnectionContext::Get(context).CheckFileAccess(
+    file.path, RoleCapability::ReadServerFiles);
   return file;
 }
 

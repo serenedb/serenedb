@@ -28,6 +28,7 @@
 #include "server/parser/expression/function.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -41,7 +42,8 @@ BindAggregateFunctionInput::BindAggregateFunctionInput(
     _binder{binder} {}
 
 const sdb::catalog::RoleAccess& BindAggregateFunctionInput::Role() const {
-  return _binder ? _binder->Role() : GetClientContext().Role();
+  return _binder ? _binder->Role()
+                 : sdb::ConnectionContext::Get(GetClientContext()).Role();
 }
 
 AggregateInputData::AggregateInputData(const BoundAggregateExpression& expr,

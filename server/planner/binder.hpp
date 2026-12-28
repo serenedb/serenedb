@@ -276,7 +276,7 @@ struct MacroFunctionLookup {
   sdb::catalog::Functions overloads;
 };
 
-struct BodyScope {
+struct BodyScope : CastScope {
   explicit BodyScope(sdb::catalog::Lookup lookup) : lookup{std::move(lookup)} {}
 
   sdb::catalog::Lookup lookup;

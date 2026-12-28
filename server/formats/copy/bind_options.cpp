@@ -24,13 +24,14 @@
 
 #include "server/formats/copy/options.hpp"
 #include "server/planner/binder.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 
 std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   duckdb::ClientContext& context, const duckdb::CopyInfo& info) {
   auto bound = info.Copy();
-  context.RunFunctionInTransaction(
+  ConnectionContext::Get(context).RunFunctionInTransaction(
     [&] { duckdb::Binder::CreateBinder(context)->BindCopyOptions(*bound); });
   return bound;
 }

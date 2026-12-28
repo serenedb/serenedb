@@ -10,8 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/local_state.hpp"
 #include "iresearch/vector/operations/operations.hpp"
-#include "server/function/scalar_function.hpp"
 
 namespace duckdb {
 

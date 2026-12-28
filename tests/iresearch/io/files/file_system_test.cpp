@@ -44,7 +44,6 @@
 #include "iresearch/io/files/gzip_file_system.hpp"
 #include "iresearch/io/files/local_file_system.hpp"
 #include "iresearch/io/files/open_flags.hpp"
-#include "iresearch/io/files/opener_file_system.hpp"
 #include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/query_context.hpp"
@@ -53,8 +52,6 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/file_opener.hpp"
 #include "tests/iresearch/io/files/file_system_test_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -75,19 +72,6 @@ using duckdb::RemoveDirectoryMode;
 using duckdb::VirtualFileSystem;
 
 class FileSystemTest : public TestBase {};
-
-class TestOpenerFileSystem final : public duckdb::OpenerFileSystem {
- public:
-  TestOpenerFileSystem(FileSystem& fs, FileOpener& opener)
-    : _fs{fs}, _opener{opener} {}
-
-  FileSystem& GetFileSystem() const final { return _fs; }
-  duckdb::optional_ptr<FileOpener> GetOpener() const final { return _opener; }
-
- private:
-  FileSystem& _fs;
-  FileOpener& _opener;
-};
 
 void CheckFileOperations(const std::string& directory,
                          const std::string& destination,
@@ -148,9 +132,7 @@ TEST_F(FileSystemTest, LocalFileOperations) {
 }
 
 TEST_F(FileSystemTest, RecursiveListFilesReturnsOnlyFiles) {
-  duckdb::Connection con;
-  tests::BeginStatement(*con.context);
-  auto& fs = FileSystem::GetFileSystem(*con.context);
+  tests::OpenerFiles fs{*irs::Runtime::Get().Config().file_system};
   const auto root = (test_dir() / "list_files_recursive").string();
   if (fs.DirectoryExists(root)) {
     fs.RemoveDirectory(root);
@@ -194,9 +176,7 @@ TEST_F(FileSystemTest, CharacterDevicesWriteSequentially) {
 #endif
 
 TEST_F(FileSystemTest, SingleRemovalKeepsDirectoryContents) {
-  duckdb::Connection con;
-  tests::BeginStatement(*con.context);
-  auto& fs = FileSystem::GetFileSystem(*con.context);
+  tests::OpenerFiles fs{*irs::Runtime::Get().Config().file_system};
   const auto directory = (test_dir() / "try_remove_empty_directory").string();
   if (fs.DirectoryExists(directory)) {
     fs.RemoveDirectory(directory);
@@ -296,31 +276,6 @@ TEST_F(FileSystemTest, DirectoryOperationsReportTargetOwnership) {
   fs->RemoveFile(file);
 }
 
-TEST_F(FileSystemTest, DirectoryOperationsForwardFileOpener) {
-  // home_directory is session-local.
-  duckdb::Connection con;
-  duckdb::ClientContextFileOpener opener{*con.context};
-  auto fs = FileSystem::CreateLocal();
-  const auto home = (test_dir() / "extended_directory_opener").string();
-  if (fs->DirectoryExists(home)) {
-    fs->RemoveDirectory(home);
-  }
-  fs->CreateDirectory(home);
-  ASSERT_NO_THROW(con
-                    .Query(absl::StrCat("SET home_directory = ",
-                                        duckdb::Value{home}.ToSQLString()))
-                    ->ThrowIfError());
-  ASSERT_EQ(FileSystem::GetHomeDirectory(&opener), home);
-  ASSERT_TRUE(fs->CreateDirectoryExtended(
-    "~/parent/child", {.mode = CreateDirectoryMode::RECURSIVE}, &opener));
-  const auto parent = FileSystem::JoinPath(home, "parent");
-  tests::CreateDummyFile(FileSystem::JoinPath(parent, "child", "file"));
-  ASSERT_TRUE(fs->RemoveDirectoryExtended(
-    "~/parent", {.mode = RemoveDirectoryMode::RECURSIVE}, &opener));
-  EXPECT_FALSE(fs->DirectoryExists(parent));
-  fs->RemoveDirectory(home);
-}
-
 class WithoutExternalAccess {
  public:
   WithoutExternalAccess() {
@@ -334,27 +289,6 @@ class WithoutExternalAccess {
   const uint32_t _index =
     duckdb::RuntimeConfig::GetOptionByName("enable_external_access")->index;
 };
-
-TEST_F(FileSystemTest, RecursiveCreationChecksEveryAncestor) {
-  duckdb::Connection con;
-  tests::BeginStatement(*con.context);
-  duckdb::ClientContextFileOpener opener{*con.context};
-  auto fs = FileSystem::CreateLocal();
-  TestOpenerFileSystem guarded{*fs, opener};
-  const auto base = (test_dir() / "extended_directory_permissions").string();
-  if (fs->DirectoryExists(base)) {
-    fs->RemoveDirectory(base);
-  }
-  const auto allowed = FileSystem::JoinPath(base, "parent", "allowed");
-  const tests::ScopedSetting directories{
-    "allowed_directories", duckdb::Value::LIST({duckdb::Value{allowed}})};
-  const WithoutExternalAccess closed;
-  const auto target = FileSystem::JoinPath(allowed, "child");
-  EXPECT_THROW(guarded.CreateDirectoryExtended(
-                 target, {.mode = CreateDirectoryMode::RECURSIVE}),
-               duckdb::PermissionException);
-  EXPECT_FALSE(fs->DirectoryExists(base));
-}
 
 TEST_F(FileSystemTest, InternalFileSystemBypassesExternalAccessRestriction) {
   auto& internal = irs::Runtime::Get().InternalFiles();
@@ -449,14 +383,6 @@ TEST_F(FileSystemTest, ModificationTimesKeepFractionalSeconds) {
     auto handle = fs->OpenFile(path, FileFlags::FILE_FLAGS_READ);
     EXPECT_EQ(handle->Stats().version_tag, second->version_tag);
   }
-  duckdb::Connection con;
-  auto result =
-    con.Query(absl::StrCat("SELECT epoch_us(last_modified) FROM read_blob(",
-                           duckdb::Value{path}.ToSQLString(), ")"));
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  ASSERT_EQ(result->RowCount(), 1);
-  EXPECT_EQ(result->Collection().GetValue(0, 0),
-            duckdb::Value::BIGINT(kMicros + 750000));
   fs->RemoveFile(path);
 }
 #endif
@@ -551,7 +477,7 @@ class PrefixFileSystem final : public duckdb::LocalFileSystem {
 };
 
 TEST_F(FileSystemTest, PathLookupsDuringRegistration) {
-  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(5)};
+  const tests::WorkerThreads threads{5};
   VirtualFileSystem vfs;
   constexpr idx_t kSystems = 16;
   std::atomic<bool> done{false};
@@ -752,12 +678,9 @@ TEST_F(FileSystemTest, ScatteredReadReportsEachPublishedTargetOnce) {
   EXPECT_EQ(b, expected);
   EXPECT_EQ(c, (decltype(c){14, 15}));
 
-  duckdb::Connection con;
-  tests::BeginStatement(*con.context);
-  duckdb::ClientContextFileOpener opener{*con.context};
   auto fs = FileSystem::CreateLocal();
   VirtualFileSystem vfs;
-  TestOpenerFileSystem opened{vfs, opener};
+  tests::OpenerFiles opened{vfs};
   const auto path = (test_dir() / "streamed_read.bin").string();
   {
     auto handle = fs->OpenFile(path, FileFlags::FILE_FLAGS_WRITE |

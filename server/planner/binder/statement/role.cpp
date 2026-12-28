@@ -30,7 +30,6 @@
 #include <vector>
 
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -43,6 +42,7 @@
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -156,19 +156,19 @@ std::vector<Oid> OidsOf(Binder& binder, const std::vector<RoleSpec>& roles) {
 std::string CheckedName(ClientContext& context, const RoleAccess& role,
                         std::string_view name) {
   const auto* option = RuntimeConfig::GetOptionByName(name);
-  if (!option && !Settings::IsCustomName(name)) {
-    Settings::ThrowUnrecognized(context, name);
+  if (!option && !sdb::SessionSettings::IsCustomName(name)) {
+    sdb::SessionSettings::ThrowUnrecognized(context, name);
   }
-  Settings::CheckChange(role, name, option ? option->access : SettingAccess{},
-                        SetScope::SESSION);
+  sdb::SessionSettings::CheckChange(
+    role, name, option ? option->access : SettingAccess{}, SetScope::SESSION);
   return std::string{option ? option->name : name};
 }
 
 void CheckValue(ClientContext& context, std::string_view name,
                 std::string_view value) {
   if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
-    static_cast<void>(Settings::ValueOf(context, option->name, option->type,
-                                        Value{std::string{value}}));
+    static_cast<void>(sdb::SessionSettings::ValueOf(
+      context, option->name, option->type, Value{std::string{value}}));
   }
 }
 
@@ -178,9 +178,10 @@ void ResetAll(const Change& change, SettingsChange& settings) {
     return;
   }
   for (const auto& [name, value] : now->values) {
-    if (Settings::MayChange(change.Role(),
-                            Settings::GetAccess(name).value_or(SettingAccess{}),
-                            SetScope::SESSION)) {
+    if (sdb::SessionSettings::MayChange(
+          change.Role(),
+          sdb::SessionSettings::GetAccess(name).value_or(SettingAccess{}),
+          SetScope::SESSION)) {
       settings.reset.push_back(name);
     }
   }
@@ -310,8 +311,8 @@ BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info) {
   for (const auto& change : info.changes) {
     auto name = CheckedName(context, caller, change.name);
     if (change.from_current) {
-      auto value =
-        Settings::CurrentText(context, binder.GetRunScope().get(), name);
+      auto value = sdb::SessionSettings::CurrentText(
+        context, binder.GetRunScope().get(), name);
       settings.set.emplace_back(std::move(name), std::move(value));
     } else if (change.value) {
       CheckValue(context, name, *change.value);

@@ -54,6 +54,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/remote/plan.hpp"
 #include "server/remote/sql/session.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -102,17 +103,20 @@ const RemoteScanData& DataOf(const duckdb::FunctionData& data) {
 
 const Object& ServerOf(duckdb::ClientContext& context,
                        const RemoteScanData& data) {
-  return data.unnamed ? *data.unnamed : context.View().Get(data.server);
+  return data.unnamed ? *data.unnamed
+                      : ConnectionContext::Get(context).View().Get(data.server);
 }
 
 RemoteSession& SessionOf(duckdb::ClientContext& context,
                          const RemoteScanData& data) {
-  return context.Transaction().Remote(context, ServerOf(context, data));
+  return ConnectionContext::Get(context).Transaction().Remote(
+    context, ServerOf(context, data));
 }
 
 RemoteSession& BeginUnnamed(duckdb::ClientContext& context,
                             const ObjectPtr& server) {
-  auto& session = context.Transaction().Remote(context, *server);
+  auto& session =
+    ConnectionContext::Get(context).Transaction().Remote(context, *server);
   session.State().unnamed = server;
   return session;
 }
@@ -457,8 +461,8 @@ ObjectPtr UnnamedServer(duckdb::ClientContext& context, const SourceKind& kind,
   options.emplace("read_only", duckdb::Value::BOOLEAN(read_only));
   auto server = std::make_shared<Object>();
   server->header = {
-    .oid = context.Session().NextOid(),
-    .owner = context.Role().role,
+    .oid = ConnectionContext::Get(context).Session().NextOid(),
+    .owner = ConnectionContext::Get(context).Role().role,
     .kind = Kind::Server,
     .name = std::string{kind.name},
   };
@@ -690,7 +694,8 @@ connector::RelationScan ScanRemote(duckdb::ClientContext& context,
   connector::RelationScan scan{.location = object.location};
   if (kind.reads_files) {
     auto call = CallOf(context, *relation.server);
-    scan.function = context.Transaction()
+    scan.function = ConnectionContext::Get(context)
+                      .Transaction()
                       .Remote(context, *relation.server)
                       .Files(call, relation.object, at, scan.bind_data);
     return scan;

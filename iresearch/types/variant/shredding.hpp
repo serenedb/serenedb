@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"

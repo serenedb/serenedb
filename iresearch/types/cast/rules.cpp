@@ -15,7 +15,6 @@
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
-#include "server/catalog/types/logical.hpp"
 
 namespace duckdb {
 
@@ -493,7 +492,7 @@ static bool IsNumberOfObject(const LogicalType& from, const LogicalType& to) {
     case LogicalTypeId::SMALLINT:
     case LogicalTypeId::INTEGER:
     case LogicalTypeId::BIGINT:
-      return !from.IsNamed() && (irs::pg::IsOid(to) || irs::pg::IsRegLike(to));
+      return !from.IsNamed() && to.GetTypeInfo().numbers_objects;
     default:
       return false;
   }

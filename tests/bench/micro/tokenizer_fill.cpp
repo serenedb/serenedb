@@ -1101,14 +1101,14 @@ Tokenizer::ptr MakeUnion2() {
 }
 
 Tokenizer::ptr MakeShingle() {
-  ShingleTokenizer::Options opts;
+  ShingleConfig::Options opts;
   opts.min_shingle_size = 2;
   opts.max_shingle_size = 4;
   return std::make_unique<ShingleTokenizer>(MakeDelimiter(), std::move(opts));
 }
 
 Tokenizer::ptr MakeShingleFrequent() {
-  ShingleTokenizer::Options opts;
+  ShingleConfig::Options opts;
   opts.min_shingle_size = 2;
   opts.max_shingle_size = 3;
   for (const char* w : {"the", "and", "over", "under"}) {
@@ -1391,7 +1391,7 @@ Tokenizer::ptr MakeSparseNGramCutoff5() {
 }
 
 Tokenizer::ptr MakeWildcard() {
-  return WildcardTokenizer::Make({}, tests::MakeCtx());
+  return WildcardConfig::Make({}, tests::MakeCtx());
 }
 
 Tokenizer::ptr MakeText() { return TextTokenizer::Make({}, tests::MakeCtx()); }
@@ -1476,7 +1476,7 @@ Tokenizer::ptr MakePipelineSegNGram() {
 }
 
 Tokenizer::ptr MakePipelineT2() {
-  PipelineTokenizer::Options popts;
+  PipelineConfig::Options popts;
   auto add = [&](TokenizerOptions cfg) {
     popts.children.push_back(
       std::make_unique<TokenizerOptions>(std::move(cfg)));

@@ -32,7 +32,6 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection_cache.hpp"
-#include "server/execution/context.hpp"
 
 namespace duckdb {
 

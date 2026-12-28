@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-// Regression coverage for server/pg/serialize.cpp:GetArraySlice.
+// Regression coverage for GetArraySlice of server/formats/values.
 //
 // The bug: for ARRAY-typed parents, the child slot was computed as
 // `row * size` (output position) instead of `parent.sel->get_index(row) *

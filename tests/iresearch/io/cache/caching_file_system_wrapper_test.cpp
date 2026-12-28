@@ -42,10 +42,10 @@
 
 #include "iresearch/io/cache/caching_file_system.hpp"
 #include "iresearch/io/cache/caching_file_system_wrapper.hpp"
+#include "iresearch/io/cache/read_ahead.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
-#include "server/formats/rows/remote.hpp"
 #include "tests/iresearch/io/cache/caching_test_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -330,30 +330,30 @@ TEST_F(CachingFileSystemWrapperTest, SequentialReadAheadBatches) {
   EXPECT_TRUE(cache.source.TakeReads().empty());
 }
 
-TEST_F(CachingFileSystemWrapperTest, RemoteRowSourceReusesBatches) {
+TEST_F(CachingFileSystemWrapperTest, ReadAheadReusesBatches) {
   Cache cache{test_dir()};
   constexpr idx_t kSize = 40 * kBlock + 7;
   const auto content = Pattern(kSize, 'a', 11);
-  const CachingTestFile file{test_dir() / "test_remote_row_source_cached.bin",
+  const CachingTestFile file{test_dir() / "test_read_ahead_cached.bin",
                              content};
   const auto info = file.WithoutValidation();
   const auto scan = [&] {
     auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
-    duckdb::RemoteRowSource source{*handle, kSize,
-                                   duckdb::Allocator::DefaultAllocator(),
-                                   irs::Runtime::Get().Scheduler()};
+    const duckdb::ReadAheadFile source{*handle, kSize,
+                                       duckdb::Allocator::DefaultAllocator(),
+                                       irs::Runtime::Get().Scheduler()};
     ASSERT_TRUE(source.cached);
-    auto cursor = source.Cursor();
+    duckdb::ReadAhead cursor{source};
     auto bytes = std::make_unique_for_overwrite<char[]>(kSize);
     for (idx_t offset = 0; offset < kSize;) {
       const auto step = std::min<idx_t>(100 * 1024, kSize - offset);
-      ASSERT_EQ(cursor->Read(bytes.get() + offset, step, offset), step);
+      ASSERT_EQ(cursor.Read(bytes.get() + offset, step, offset), step);
       offset += step;
     }
     EXPECT_EQ(std::string_view(bytes.get(), kSize), content);
     char middle[1000];
     constexpr idx_t kMiddle = 20 * kBlock - 500;
-    ASSERT_EQ(cursor->Read(middle, sizeof(middle), kMiddle), sizeof(middle));
+    ASSERT_EQ(cursor.Read(middle, sizeof(middle), kMiddle), sizeof(middle));
     EXPECT_EQ(std::string_view(middle, sizeof(middle)),
               std::string_view(content).substr(kMiddle, sizeof(middle)));
   };

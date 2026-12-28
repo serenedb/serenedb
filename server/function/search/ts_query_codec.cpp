@@ -44,6 +44,7 @@
 #include "iresearch/vector/unified_format.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/builtin/types.hpp"
 #include "server/function/search/search.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/parser/expression/cast.hpp"

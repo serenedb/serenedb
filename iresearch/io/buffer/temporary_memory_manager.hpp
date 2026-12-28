@@ -134,6 +134,8 @@ class TemporaryMemoryManager {
   std::unique_ptr<TemporaryMemoryState> Register(ClientContext& context);
   idx_t GetMemoryLimit(ClientContext& context);
 
+  std::atomic<idx_t> sessions{0};
+
  private:
   //! Get the default minimum reservation
   idx_t DefaultMinimumReservation(idx_t memory_limit) const
@@ -179,8 +181,6 @@ class TemporaryMemoryManager {
   bool has_temporary_directory ABSL_GUARDED_BY(lock) = false;
   //! Number of threads
   idx_t num_threads ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
-  //! Number of active connections
-  idx_t num_connections ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
   //! Max memory per query
   idx_t query_max_memory ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
 };

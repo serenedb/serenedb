@@ -62,6 +62,7 @@
 #include "server/planner/expression_binder/table_function.hpp"
 #include "server/remote/iceberg/planning/files_reader.hpp"
 #include "server/remote/plan.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -389,7 +390,8 @@ std::optional<ViewFastPath> ResolveTableSource(
   if (source.reference.remote.empty() || source.at_clause) {
     return std::nullopt;
   }
-  const auto& server = context.View().Get(source.reference.oid);
+  const auto& server =
+    ConnectionContext::Get(context).View().Get(source.reference.oid);
   ViewFastPath out;
   out.server = source.reference.oid;
   out.path = source.reference.remote;
@@ -502,7 +504,7 @@ std::unique_ptr<duckdb::LogicalGet> BindRemoteSource(
   SDB_IF_FAILURE("view_index_source_lookup") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  const auto& server = context.View().Get(fp.server);
+  const auto& server = ConnectionContext::Get(context).View().Get(fp.server);
   const catalog::RemoteRelation relation{
     .server = &server,
     .object = catalog::DescribeRemote(context, server, fp.path, nullptr),

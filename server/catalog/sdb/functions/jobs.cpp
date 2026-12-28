@@ -40,6 +40,7 @@
 #include "server/catalog/view.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/table_function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -150,7 +151,8 @@ constexpr std::tuple kJobColumns{
 duckdb::CatalogRows<JobRow> ListJobs(duckdb::ClientContext& context,
                                      duckdb::TableFunctionInitInput& input) {
   auto catalog = duckdb::ListCatalog(context, input);
-  catalog::Observer observer{context.View(), *catalog.role};
+  catalog::Observer observer{ConnectionContext::Get(context).View(),
+                             *catalog.role};
   std::vector<JobRow> rows;
   for (auto& found : duckdb::ListObjects(
          context, catalog, catalog::NameSet::Jobs, {catalog::Kind::Job})) {
@@ -192,7 +194,7 @@ duckdb::ListedRows<JobRunRecord> ListRuns(
   if (!scheduler) {
     return rows;
   }
-  const auto& view = context.View();
+  const auto& view = ConnectionContext::Get(context).View();
   const auto& role = catalog::RunRole(context, input.scope);
   catalog::Observer observer{view, role};
   for (auto& run : scheduler->GetHistory()) {

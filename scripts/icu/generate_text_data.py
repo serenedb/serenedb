@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from icu_data import BreakRules, Dictionary, Normalization, ResourceBundle  # noqa: E402
-from generator import Stamp, from_root  # noqa: E402
+from generator import Stamp, output  # noqa: E402
 from unicode_inputs import (  # noqa: E402
     CODE_POINT_LIMIT,
     HELPERS,
@@ -23,9 +23,9 @@ from unicode_inputs import (  # noqa: E402
     ranges_of,
 )
 
-OUTPUT = from_root("iresearch", "icu", "text", "generated", "text_data.cpp")
-TABLES = from_root("iresearch", "icu", "text", "generated", "text_tables.hpp")
-COLLATION_DATA = from_root("iresearch", "icu", "collation", "generated", "collation_data.cpp")
+OUTPUT = output("data.cpp")
+TABLES = output("text_tables.hpp")
+COLLATION_DATA = output("collation", "data.cpp")
 STAMP = Stamp(
     __file__,
     [*HELPERS, COLLATION_DATA],

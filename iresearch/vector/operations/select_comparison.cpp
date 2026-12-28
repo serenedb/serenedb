@@ -9,16 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/operations/operations.hpp"
-#include "server/execution/expression/executor.hpp"
-#include "server/planner/expression/comparison.hpp"
-#include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
 

@@ -26,7 +26,9 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/builtin.hpp"
+#include "server/function/builtin/types.hpp"
 #include "server/parser/expression/constant.hpp"
+#include "server/parser/unbound_type.hpp"
 
 namespace duckdb {
 

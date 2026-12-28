@@ -61,7 +61,7 @@ class EncodingFunction {
     D_ASSERT(encode_function);
     D_ASSERT(bytes_per_iteration > 0);
     D_ASSERT(lookup_bytes > 0);
-  };
+  }
 
   EncodingFunction(const std::string& encode_name, encode_t encode_function,
                    const idx_t bytes_per_iteration, const idx_t lookup_bytes,
@@ -75,7 +75,7 @@ class EncodingFunction {
     D_ASSERT(encode_function);
     D_ASSERT(bytes_per_iteration > 0);
     D_ASSERT(lookup_bytes > 0);
-  };
+  }
 
   ~EncodingFunction() = default;
 

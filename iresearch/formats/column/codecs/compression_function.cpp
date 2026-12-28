@@ -26,7 +26,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/formats/column/filter/window_rows.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -93,10 +93,11 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
     duckdb::FlatVector::SetSize(values, count);
   }
   if (sel_count != count) {
-    return FilterSelection(sel, values, filter_state, count, sel_count);
+    return filter_state.executor->FilterSelection(sel, values, count,
+                                                  sel_count);
   }
   duckdb::SelectionVector every_row;
-  FilterSelection(every_row, values, filter_state, count, sel_count);
+  filter_state.executor->FilterSelection(every_row, values, count, sel_count);
   if (sel_count != count) {
     sel.Initialize(every_row);
   }

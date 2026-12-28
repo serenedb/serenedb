@@ -22,9 +22,6 @@
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stacktrace.hpp"
-#include "server/parser/parsed_expression.hpp"
-#include "server/parser/query_error_context.hpp"
-#include "server/parser/tableref.hpp"
 
 namespace duckdb {
 namespace {
@@ -176,8 +173,7 @@ void ErrorData::AddErrorLocation(std::string_view query) {
       }
       idx_t position = 0;
       if (ParseLocationNumber(entry->second, position)) {
-        raw_message =
-          QueryErrorContext::Format(query, raw_message, position, error_length);
+        raw_message = MessageAt(query, raw_message, position, error_length);
       }
       extra_info.erase(entry);
     }
@@ -194,18 +190,6 @@ void ErrorData::AddErrorLocation(std::string_view query) {
 
 void ErrorData::AddQueryLocation(QueryLocation query_location) {
   Exception::SetQueryLocation(query_location, extra_info);
-}
-
-void ErrorData::AddQueryLocation(QueryErrorContext error_context) {
-  AddQueryLocation(error_context.query_location);
-}
-
-void ErrorData::AddQueryLocation(const ParsedExpression& ref) {
-  AddQueryLocation(ref.GetQueryLocation());
-}
-
-void ErrorData::AddQueryLocation(const TableRef& ref) {
-  AddQueryLocation(ref.query_location);
 }
 
 }  // namespace duckdb

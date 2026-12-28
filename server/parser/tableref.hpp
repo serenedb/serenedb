@@ -33,6 +33,8 @@ class TableRef {
   explicit TableRef(TableReferenceType type) : type(type) {}
   virtual ~TableRef() = default;
 
+  QueryLocation GetQueryLocation() const { return query_location; }
+
   TableReferenceType type;
   uint32_t node = 0;
   Identifier alias;

@@ -317,7 +317,7 @@ class VariantVisitor {
     const VariantNode& array, idx_t depth, Args&&... args) {
     std::vector<R> array_items;
     array_items.reserve(array.GetArrayChildren().size());
-    for (const auto& child : array.GetArrayChildren()) {
+    for (const auto child : array.GetArrayChildren()) {
       array_items.emplace_back(Visit(child, depth + 1, args...));
     }
     return array_items;
@@ -327,7 +327,7 @@ class VariantVisitor {
   template<typename R = ReturnType, typename... Args>
   static std::enable_if_t<std::is_void_v<R>, void> VisitArrayItems(
     const VariantNode& array, idx_t depth, Args&&... args) {
-    for (const auto& child : array.GetArrayChildren()) {
+    for (const auto child : array.GetArrayChildren()) {
       Visit(child, depth + 1, args...);
     }
   }

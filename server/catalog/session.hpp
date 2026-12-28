@@ -114,11 +114,10 @@ class Session final {
     return static_cast<bool>(_transaction);
   }
   Transaction& Active() noexcept { return *_transaction; }
-  Transaction& Begin(duckdb::ClientContext& context, Isolation isolation,
-                     bool read_only);
+  Transaction& Begin(Isolation isolation, bool read_only);
   void Commit(duckdb::ClientContext& context);
   void Rollback(duckdb::ClientContext& context) noexcept;
-  void Chain(duckdb::ClientContext& context);
+  void Chain();
 
   bool Aborted() const noexcept { return _aborted; }
   void Abort(duckdb::ClientContext& context) noexcept;
@@ -137,7 +136,6 @@ class Session final {
   Oid _chosen_role = 0;
   uint64_t _settings = 0;
   Oid _next_oid = 0;
-  bool _has_context = false;
   bool _auto_commit = true;
   bool _implicit = false;
   bool _continues = false;

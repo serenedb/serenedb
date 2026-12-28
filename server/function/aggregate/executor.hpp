@@ -31,8 +31,8 @@ struct AggregateInputData;
 
 // The bounds of a window frame
 struct FrameBounds {
-  FrameBounds() : start(0), end(0) {};
-  FrameBounds(idx_t start, idx_t end) : start(start), end(end) {};
+  FrameBounds() : start(0), end(0) {}
+  FrameBounds(idx_t start, idx_t end) : start(start), end(end) {}
   idx_t start = 0;
   idx_t end = 0;
 };

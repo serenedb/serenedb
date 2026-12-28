@@ -23,7 +23,6 @@
 #include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -31,9 +30,10 @@
 #include "iresearch/vector/writer.hpp"
 #include "server/catalog/scope.hpp"
 #include "server/execution/expression/executor.hpp"
-#include "server/function/scalar/generic/functions.hpp"
+#include "server/function/scalar/system/functions.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -67,8 +67,8 @@ void SettingOfRow(DataChunk& args, ExpressionState& state, Vector& result) {
       writer.WriteNull();
       continue;
     }
-    const auto text =
-      Settings::CurrentText(context, scope, name.GetValue().AsView());
+    const auto text = sdb::SessionSettings::CurrentText(
+      context, scope, name.GetValue().AsView());
     writer.WriteValue(string_t{text});
   }
 }
@@ -85,7 +85,7 @@ std::unique_ptr<FunctionData> BindSetting(BindScalarFunctionInput& input) {
   if (name.IsNull()) {
     return std::make_unique<SettingValue>(Value{LogicalType::VARCHAR});
   }
-  return std::make_unique<SettingValue>(Value{Settings::CurrentText(
+  return std::make_unique<SettingValue>(Value{sdb::SessionSettings::CurrentText(
     input.GetClientContext(),
     input.HasBinder() ? input.GetBinder().GetRunScope().get() : nullptr,
     StringValue::Get(name))});

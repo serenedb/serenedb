@@ -33,7 +33,8 @@ git submodule update --init --depth 1 --jobs=$(nproc)
 - Compiler: the official LLVM 23.1.8 release, the same binary as CI's. On Ubuntu, `sudo scripts/setup_dev_toolchain.sh --yes` installs it under `/opt`, points `clang`, `clang++`, `lld`, `clangd` and the other LLVM tools at it, with and without `-23`, takes `lldb` from apt.llvm.org, gives the machine one compiler cache for all its users ([below](#debug-info-and-disk-use)), and removes every other LLVM and every user's own ccache. Without `--yes` it prints what it would do.
 - Build system: Ninja
 - CMake >= 3.28
-- Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from the specs under `iresearch/` with `scripts/codegen/`.
+- Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from specs with `scripts/codegen/`.
+- Bison >= 3.8 and Flex: they generate the parser of the Lucene query syntax
 
 The toolchain only moves forward.
 
@@ -83,7 +84,7 @@ Every binary links most of the server statically, so debug info dominates its si
 
 The build makes one binary, `serenedb`, and everything else is one of its commands, `serenedb <command> [args...]`; `serenedb --help` lists them. A link named after a command runs it, as `serened` runs `serenedb server`.
 
-- With `SDB_GTEST` (the `lldb`, `clangd` and sanitizer presets), `serenedb test`, `serenedb iresearch-test`, `serenedb iresearch-load-test` and `serenedb re2-test` run the gtest suites of `tests/server/`, `tests/iresearch/`, its load test and the re2 fork, and `serenedb iresearch-examples <example>` runs one of the iresearch examples. CRoaring's own test programs stay separate binaries under `bin/croaring-tests/`.
+- With `SDB_GTEST` (the `lldb`, `clangd` and sanitizer presets), `serenedb test`, `serenedb iresearch-test`, `serenedb iresearch-load-test` and `serenedb re2-test` run the gtest suites of `tests/server/`, `tests/iresearch/`, its load test and the re2 fork; the target `iresearch-test` is a program of only the library and its tests, which needs nothing of the server to build. `serenedb iresearch-examples <example>` runs one of the iresearch examples. CRoaring's own test programs stay separate binaries under `bin/croaring-tests/`.
 - With `SDB_BENCH_MICRO`, off by default (`cmake --preset perf -DSDB_BENCH_MICRO=ON`), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `search-benchmark-game-build` and `search-benchmark-game-query`, links to `serenedb`, are the search benchmark game's tools.
 - The `bench` and `perf` presets link none of them: their `serenedb` holds no test or benchmark code, and its credits list only what it links.
 
@@ -91,7 +92,7 @@ The build makes one binary, `serenedb`, and everything else is one of its comman
 
 ### The search-benchmark-game build
 
-`-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, over DuckDB with only its `core_functions` and `icu` extensions, and no `serenedb` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.
+`-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, and nothing of `server/` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.
 
 ```bash
 cmake --preset perf -B build_sbg -DIRESEARCH_BENCH=ON

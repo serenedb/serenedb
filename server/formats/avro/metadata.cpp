@@ -16,6 +16,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "server/formats/avro/reader.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -34,7 +35,8 @@ std::unique_ptr<FunctionData> AvroMetadataBind(
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   auto result = std::make_unique<AvroMetadataBindData>();
   result->file_path = input.inputs[0].ToString();
-  context.CheckFileAccess(result->file_path, RoleCapability::ReadServerFiles);
+  sdb::ConnectionContext::Get(context).CheckFileAccess(
+    result->file_path, RoleCapability::ReadServerFiles);
   names.emplace_back("key");
   return_types.emplace_back(LogicalType::VARCHAR);
   names.emplace_back("value");

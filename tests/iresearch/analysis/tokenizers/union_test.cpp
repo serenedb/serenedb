@@ -28,12 +28,11 @@
 #include "iresearch/analysis/tokenizers/ngram.hpp"
 #include "iresearch/analysis/tokenizers/union.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "server/catalog/tokenizer/config.hpp"
 #include "tests/iresearch/mock_tokenizer.hpp"
 #include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_config.hpp"
 #include "tests/iresearch/text_chain.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
-#include "tests_config.hpp"
 
 namespace {
 
@@ -113,14 +112,6 @@ TEST(union_tokenizer_test, empty_union) {
     tests::Analyze(u, "hello world", irs::TokenLayout::TermsPos);
   ASSERT_TRUE(tokens.has_value());
   ASSERT_TRUE(tokens->empty());
-
-  auto made = tests::MakeBound(
-    irs::analysis::TokenizerOptions{irs::analysis::UnionTokenizer::Options{}});
-  ASSERT_NE(nullptr, made);
-  const auto made_tokens =
-    tests::Analyze(*made, "hello world", irs::TokenLayout::TermsPos);
-  ASSERT_TRUE(made_tokens.has_value());
-  ASSERT_TRUE(made_tokens->empty());
 }
 
 TEST(union_tokenizer_test, single_sub) {
@@ -241,58 +232,6 @@ TEST(union_tokenizer_test, VisitMembers) {
   AssertUnionMembers(u, {irs::Type<irs::analysis::TextTokenizer>::id(),
                          irs::Type<irs::analysis::NGramTokenizer>::id()});
 }
-
-TEST(union_tokenizer_test, options_construction) {
-  irs::analysis::UnionTokenizer::Options opts;
-
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    tests::TextChainConfig({.convert = irs::Case::Lower, .stemming = false})));
-
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    irs::analysis::TokenizerOptions{irs::analysis::NGramTokenizer::Options{
-      .min_gram = 3,
-      .max_gram = 3,
-      .preserve_original = false,
-    }}));
-
-  auto stream =
-    tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
-  ASSERT_NE(nullptr, stream);
-  ASSERT_EQ(irs::Type<irs::analysis::UnionTokenizer>::id(), stream->type());
-
-  const UnionTokens expected{
-    {"hello", 1, 1}, {"hel", 0, 1}, {"world", 1, 2}, {"ell", 0, 2},
-    {"llo", 1, 3},   {"lo ", 1, 4}, {"o w", 1, 5},   {" wo", 1, 6},
-    {"wor", 1, 7},   {"orl", 1, 8}, {"rld", 1, 9},
-  };
-  AssertUnion(stream.get(), "hello world", expected);
-}
-
-TEST(union_tokenizer_test, construct_empty_children) {
-  irs::analysis::UnionTokenizer::Options opts;
-  auto stream =
-    tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
-  ASSERT_NE(nullptr, stream);
-  ASSERT_EQ(irs::Type<irs::analysis::UnionTokenizer>::id(), stream->type());
-}
-
-TEST(union_tokenizer_test, construct_null_child) {
-  // Defensive: a children vector containing a null pointer is rejected.
-  irs::analysis::UnionTokenizer::Options opts;
-  opts.children.push_back(nullptr);
-  ASSERT_ANY_THROW(
-    tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)}));
-}
-
-// NOTE: The legacy `construct_missing_union_key`,
-// `construct_invalid_child_type`, `construct_non_string_type`,
-// `construct_no_properties`, `construct_member_not_object`,
-// `construct_union_not_array`, `construct_null_args`, and `vpack_construction`
-// tests all probed loader-side JSON/VPack parsing edge cases (wrong wrapper
-// key, wrong field types, missing `properties`, etc.). The direct
-// `Make(Options)` API doesn't accept a textual config -- there is no JSON
-// parser to reject. These checks belong to the JSON loader's own tests; nothing
-// analogous remains at the analyzer level.
 
 TEST(union_tokenizer_test, reset_twice) {
   auto text = MakeText("en_US.UTF-8", irs::Case::Lower, /*stemming=*/false);

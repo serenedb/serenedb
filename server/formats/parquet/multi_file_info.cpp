@@ -55,6 +55,7 @@
 #include "server/planner/filter/set.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 

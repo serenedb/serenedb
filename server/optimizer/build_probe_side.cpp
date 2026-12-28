@@ -15,7 +15,6 @@
 
 #include <bit>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
@@ -36,6 +35,7 @@
 #include "server/planner/operator/order.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/unique_keys.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -72,9 +72,6 @@ static void GetRowidBindings(LogicalOperator& op,
 BuildProbeSideOptimizer::BuildProbeSideOptimizer(ClientContext& context,
                                                  LogicalOperator& op)
   : context(context) {
-  std::vector<ColumnBinding> updating_columns, current_op_bindings;
-  auto bindings = op.GetColumnBindings();
-  std::vector<ColumnBinding> row_id_bindings;
   // If any column bindings are a row_id, there is a good chance the statement
   // is an insert/delete/update statement. As an initialization step, we travers
   // the plan and find which bindings are row_id bindings. When we eventually do

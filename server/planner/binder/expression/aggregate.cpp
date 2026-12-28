@@ -15,7 +15,6 @@
 
 #include <utility>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -32,6 +31,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression_binder/base_select.hpp"
 #include "server/planner/query_node/select.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

@@ -23,6 +23,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
@@ -47,14 +48,13 @@
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "server/execution/collection/tuple_data_layout.hpp"
-#include "server/session/connection.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"
 #include "tests/iresearch/index/index_test.hpp"
 #include "tests/iresearch/index/merge/support/segment_dump.hpp"
 #include "tests/iresearch/index/merge/support/segment_gen.hpp"
 #include "tests/iresearch/insert_field.hpp"
 #include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/value_chunks.hpp"
 
 namespace {
 
@@ -850,27 +850,62 @@ TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
     {{.column = kTypedColumn, .order = duckdb::OrderType::DESCENDING},
      {.column = kTypedColumn + 5,
       .null_order = duckdb::OrderByNullType::NULLS_FIRST}}};
-  duckdb::Connection connection;
-  auto result = connection.Query(
-    "SELECT (hash(i) % 97)::BIGINT AS k, "
-    "CASE WHEN i % 7 = 0 THEN NULL ELSE MAP {'a': i % 5, 'b': i % 3} END AS m, "
-    "[i % 10, (i * 3) % 10, (i * 7) % 10]::INTEGER[3] AS arr, "
-    "[{'a': i % 4, 'b': ['x' || (i % 9), 'y']}, {'a': 1, 'b': []}] AS ls, "
-    "CASE i % 3 WHEN 0 THEN i::VARIANT WHEN 1 THEN ('s' || i)::VARIANT END "
-    "AS v, "
-    "CASE WHEN i % 11 = 0 THEN NULL ELSE ((i % 13) * 1.125)::DECIMAL(18, 3) "
-    "END AS d, "
-    "TIMESTAMP '2026-01-01' + to_seconds(i) AS ts, "
-    "('00000000-0000-0000-0000-' || lpad(i::VARCHAR, 12, '0'))::UUID AS u, "
-    "i::HUGEINT * 1000000000000 AS h, "
-    "{'x': i % 3, 'tags': ['t' || (i % 4), 'u']} AS st "
-    "FROM range(5000) t(i)");
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
-  while (auto chunk = result->Fetch()) {
-    chunk->Flatten();
-    chunks.push_back(std::move(chunk));
+  using duckdb::LogicalType;
+  using duckdb::Value;
+  const auto text = [](std::string_view prefix, int64_t i) {
+    return Value{absl::StrCat(prefix, i)};
+  };
+  const auto tagged = [](Value a, std::vector<Value> tags) {
+    return Value::STRUCT(
+      {{"a", std::move(a)},
+       {"b", Value::LIST(LogicalType::VARCHAR, std::move(tags))}});
+  };
+  const auto value_of = [&](size_t column, int64_t i) -> Value {
+    switch (column) {
+      case 0:
+        return Value::BIGINT(i * 7919 % 97);
+      case 1:
+        return i % 7 == 0
+                 ? Value{LogicalType::MAP(LogicalType::VARCHAR,
+                                          LogicalType::BIGINT)}
+                 : Value::MAP(LogicalType::VARCHAR, LogicalType::BIGINT,
+                              {Value{"a"}, Value{"b"}},
+                              {Value::BIGINT(i % 5), Value::BIGINT(i % 3)});
+      case 2:
+        return Value::ARRAY(LogicalType::INTEGER,
+                            {Value::INTEGER(static_cast<int32_t>(i % 10)),
+                             Value::INTEGER(static_cast<int32_t>(i * 3 % 10)),
+                             Value::INTEGER(static_cast<int32_t>(i * 7 % 10))});
+      case 3:
+        return Value::LIST(
+          {tagged(Value::BIGINT(i % 4), {text("x", i % 9), Value{"y"}}),
+           tagged(Value::BIGINT(1), {})});
+      case 4:
+        return (i % 3 == 0   ? Value::BIGINT(i)
+                : i % 3 == 1 ? text("s", i)
+                             : Value{LogicalType::VARCHAR})
+          .DefaultCastAs(LogicalType::VARIANT());
+      case 5:
+        return i % 11 == 0 ? Value{LogicalType::DECIMAL(18, 3)}
+                           : Value::DECIMAL(i % 13 * 1125, 18, 3);
+      case 6:
+        return Value::TIMESTAMP(
+          duckdb::timestamp_t{(int64_t{1'767'225'600} + i) * 1'000'000});
+      case 7:
+        return Value::UUID(absl::StrFormat("00000000-0000-0000-0000-%012d", i));
+      case 8:
+        return Value::HUGEINT(duckdb::hugeint_t{i * 1'000'000'000'000});
+      default:
+        return Value::STRUCT(
+          {{"x", Value::BIGINT(i % 3)},
+           {"tags", Value::LIST({text("t", i % 4), Value{"u"}})}});
+    }
+  };
+  std::vector<LogicalType> types;
+  for (size_t column = 0; column != 10; ++column) {
+    types.push_back(value_of(column, 1).type());
   }
+  const auto chunks = tests::ValueChunks(types, 5000, value_of);
   ASSERT_LT(2, chunks.size());
   const auto plain_dir = MemoryDir();
   auto plain = OpenPlain(plain_dir);

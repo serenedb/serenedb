@@ -60,13 +60,13 @@ class JsonBuilder {
       });
     } else if constexpr (std::is_signed_v<T>) {
       Write(duckdb::NumberText::SLACK, [&](char* out) {
-        return duckdb::JSONStringWriter::WriteSignedInteger(
-          out, static_cast<int64_t>(value));
+        return duckdb::NumberText::WriteSigned(static_cast<int64_t>(value),
+                                               out);
       });
     } else {
       Write(duckdb::NumberText::SLACK, [&](char* out) {
-        return duckdb::JSONStringWriter::WriteUnsignedInteger(
-          out, static_cast<uint64_t>(value));
+        return duckdb::NumberText::WriteUnsigned(static_cast<uint64_t>(value),
+                                                 out);
       });
     }
   }

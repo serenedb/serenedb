@@ -29,7 +29,6 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "server/function/scalar/date/strftime_format.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -134,25 +133,6 @@ TEST(CivilDateTest, FourDigitYearsWithMicrosecondAndNanosecondFractions) {
     CheckTimestamp(ns_stamp, ReferenceDate(reference, ns_days), nanos,
                    1000000000, 9);
   }
-}
-
-TEST(CivilDateTest, FormatsTimestampFieldsWithoutSeparators) {
-  const auto stamp = duckdb::Timestamp::FromDatetime(Date::FromDate(1992, 1, 1),
-                                                     duckdb::dtime_t{0});
-  EXPECT_EQ(duckdb::StrfTimeFormat::Format(stamp, "%Y%m%d"), "19920101");
-}
-
-TEST(CivilDateTest, TimeFormatRequiresSeconds) {
-  duckdb::StrpTimeFormat format;
-  ASSERT_TRUE(
-    duckdb::StrTimeFormat::ParseFormatSpecifier("%H:%M:%S", format).empty());
-  // The format API exposes the parsed fields and their time conversion
-  // separately.
-  duckdb::StrpTimeFormat::ParseResult result;
-  ASSERT_TRUE(format.Parse(duckdb::string_t{"12:34:56"}, result));
-  EXPECT_EQ(result.ToTime(), duckdb::Time::FromTime(12, 34, 56));
-  EXPECT_FALSE(format.Parse(duckdb::string_t{"12:34"}, result));
-  EXPECT_FALSE(result.error_message.empty());
 }
 
 }  // namespace

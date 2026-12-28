@@ -19,6 +19,7 @@
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/scan/execution_strategy.hpp"
+#include "server/session/log_types.hpp"
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
 #include "server/execution/sleep_async_task.hpp"
@@ -116,12 +117,6 @@ AsyncResult::AsyncResult(std::vector<std::unique_ptr<AsyncTask>>&& tasks,
 
 AsyncResult& AsyncResult::operator=(duckdb::SourceResultType t) {
   result_type = GetAsyncResultType(t);
-  async_tasks.clear();
-  return *this;
-}
-
-AsyncResult& AsyncResult::operator=(duckdb::AsyncResultType t) {
-  result_type = t;
   async_tasks.clear();
   return *this;
 }
@@ -231,16 +226,6 @@ bool AsyncResult::HasTasks() const {
   }
   D_ASSERT(result_type == AsyncResultType::BLOCKED);
   return true;
-}
-AsyncResultType AsyncResult::GetResultType() const {
-  D_ASSERT(result_type != AsyncResultType::INVALID);
-  D_ASSERT(async_tasks.empty() || result_type == AsyncResultType::BLOCKED);
-  return result_type;
-}
-std::vector<std::unique_ptr<AsyncTask>>&& AsyncResult::ExtractAsyncTasks() {
-  D_ASSERT(result_type != AsyncResultType::INVALID);
-  result_type = AsyncResultType::INVALID;
-  return std::move(async_tasks);
 }
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE

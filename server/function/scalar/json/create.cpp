@@ -17,7 +17,6 @@
 #include <ranges>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/string_copy.hpp"
@@ -50,6 +49,7 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -1924,8 +1924,8 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions& loader) {
     }();
     // We prefer going to JSON over going to VARCHAR if a function can do either
     static constexpr int64_t kCostBelowText = 148;
-    const auto to_text =
-      loader.Casts().ImplicitCastCost(source_type, LogicalType::VARCHAR);
+    const auto to_text = CastFunctionSet::Get().ImplicitCastCost(
+      source_type, LogicalType::VARCHAR);
     const auto source_to_json_cost =
       to_text < 0 ? kCostBelowText : std::max<int64_t>(to_text - 1, 0);
     loader.AddCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind,

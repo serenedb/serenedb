@@ -1112,7 +1112,8 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
         }
 
         lstate.state = SpatialJoinState::INIT;
-      }  // fall through
+        [[fallthrough]];
+      }
       //--------------------------------------------------------------------------------------------------------------
       // INIT
       //--------------------------------------------------------------------------------------------------------------
@@ -1150,7 +1151,8 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
         lstate.input_index = 0;
         lstate.state = SpatialJoinState::PROBE;
 
-      }  // fall through
+        [[fallthrough]];
+      }
       //--------------------------------------------------------------------------------------------------------------
       // PROBE
       //--------------------------------------------------------------------------------------------------------------
@@ -1197,7 +1199,8 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
 #endif
 
         lstate.state = SpatialJoinState::SCAN;
-      }  // fall through
+        [[fallthrough]];
+      }
       //--------------------------------------------------------------------------------------------------------------
       // SCAN
       //--------------------------------------------------------------------------------------------------------------
@@ -1292,7 +1295,8 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
         }
 
         lstate.state = SpatialJoinState::EMIT;
-      }  // fall through
+        [[fallthrough]];
+      }
       //--------------------------------------------------------------------------------------------------------------
       // EMIT
       //--------------------------------------------------------------------------------------------------------------

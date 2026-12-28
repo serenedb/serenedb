@@ -23,44 +23,47 @@
 #include <string_view>
 
 #include "iresearch/runtime/set_scope.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "server/catalog/session.hpp"
 #include "server/parser/statement/deallocate.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
 
 void DeallocateAll(ClientContext& context) {
-  absl::erase_if(context.prepared_statements, [](const auto& statement) {
-    return !ClientContext::IsPreparedStatementHandle(statement.first);
-  });
+  absl::erase_if(sdb::ConnectionContext::Get(context).prepared_statements,
+                 [](const auto& statement) {
+                   return !sdb::ConnectionContext::IsPreparedStatementHandle(
+                     statement.first);
+                 });
 }
 
 }  // namespace
 
 BoundStatement Binder::Bind(DeallocateStatement& statement) {
-  return BindRun(*this, "DEALLOCATE",
-                 [name = statement.name](ClientContext& context) {
-                   if (name.empty()) {
-                     DeallocateAll(context);
-                   } else if (context.prepared_statements.erase(name) == 0) {
-                     ClientContext::ThrowPreparedMissing(name);
-                   }
-                 });
+  return BindRun(
+    *this, "DEALLOCATE", [name = statement.name](ClientContext& context) {
+      if (name.empty()) {
+        DeallocateAll(context);
+      } else if (sdb::ConnectionContext::Get(context).prepared_statements.erase(
+                   name) == 0) {
+        sdb::ConnectionContext::ThrowPreparedMissing(name);
+      }
+    });
 }
 
 BoundStatement Binder::Bind(DiscardStatement& statement) {
   return BindRun(
     *this, "DISCARD", [target = statement.target](ClientContext& context) {
-      auto& session = context.Session();
+      auto& session = sdb::ConnectionContext::Get(context).Session();
       switch (target) {
         case DiscardTarget::ALL:
           sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
             "DISCARD ALL");
           DeallocateAll(context);
-          Settings::ResetAll(context, SetScope::AUTOMATIC, true);
+          sdb::SessionSettings::ResetAll(context, SetScope::AUTOMATIC, true);
           session.ResetPlace();
           session.Discard(context);
           session.Sequences().Clear();

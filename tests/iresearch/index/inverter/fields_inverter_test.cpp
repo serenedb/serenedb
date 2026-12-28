@@ -34,12 +34,12 @@
 #include "iresearch/analysis/numeric_terms.hpp"
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizers/delimited.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/index/inverter/columnar_readers.hpp"
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "server/catalog/tokenizer/config.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/insert_field.hpp"
@@ -49,7 +49,6 @@
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
 #include "tests/iresearch/typed_terms.hpp"
-#include "tests/server/catalog/tokenizer/bound_config.hpp"
 
 namespace {
 
@@ -1816,10 +1815,9 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
     IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs;
   const auto layout = TokenLayout::TermsPosOffs;
 
-  auto make_config = [] {
-    analysis::TokenizerOptions cfg;
-    cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
-    return cfg;
+  const auto make = [] {
+    return ::tests::Make(
+      analysis::DelimitedTokenizer::Options{.delimiter = ","});
   };
 
   std::vector<std::string> docs = {"a,bb,ccc", "bb,a", "ddd,a,bb"};
@@ -1836,7 +1834,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   auto* by_column = inv.Emplace(2, StringLayout::kStrings, features);
 
   {
-    auto analyzer = ::tests::MakeBound(make_config());
+    auto analyzer = make();
     ASSERT_NE(nullptr, analyzer);
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(by_value->InvertBlock(batch, runs));
@@ -1853,7 +1851,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   }
 
   {
-    auto analyzer = ::tests::MakeBound(make_config());
+    auto analyzer = make();
     ASSERT_NE(nullptr, analyzer);
     std::vector<duckdb::string_t> values;
     for (const auto& v : docs) {
@@ -1878,10 +1876,9 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
   const auto layout = TokenLayout::TermsPos;
 
-  auto make_config = [] {
-    analysis::TokenizerOptions cfg;
-    cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
-    return cfg;
+  const auto make = [] {
+    return ::tests::Make(
+      analysis::DelimitedTokenizer::Options{.delimiter = ","});
   };
 
   std::vector<std::string> docs = {"a,bb,ccc", "", "bb,a"};
@@ -1899,7 +1896,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   auto* block = inv.Emplace(2, StringLayout::kStrings, features);
 
   {
-    auto analyzer = ::tests::MakeBound(make_config());
+    auto analyzer = make();
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(per_value->InvertBlock(batch, runs));
     };
@@ -1915,7 +1912,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   }
 
   {
-    auto analyzer = ::tests::MakeBound(make_config());
+    auto analyzer = make();
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(block->InvertBlock(batch, runs));
     };
@@ -2061,9 +2058,7 @@ void AssertDictionaryMatchesFlat(MakeAnalyzer make, IndexFeatures features) {
 }
 
 analysis::Tokenizer::ptr MakeSpaceDelimited() {
-  analysis::TokenizerOptions cfg;
-  cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = " "};
-  return ::tests::MakeBound(cfg);
+  return ::tests::Make(analysis::DelimitedTokenizer::Options{.delimiter = " "});
 }
 
 TEST(InverterDictionaryTest, DensePositionsMatchFlat) {

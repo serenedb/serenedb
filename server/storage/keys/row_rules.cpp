@@ -48,6 +48,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder/row.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/full_scanner.hpp"
 
 namespace sdb::search {
@@ -282,7 +283,8 @@ class RuleExecutor {
 
 std::string_view SchemaNameOf(duckdb::ClientContext& context,
                               const catalog::Object& table) {
-  const auto* schema = context.Transaction().Newest(table.header.parent);
+  const auto* schema =
+    ConnectionContext::Get(context).Transaction().Newest(table.header.parent);
   return schema ? std::string_view{schema->header.name} : std::string_view{};
 }
 

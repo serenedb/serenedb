@@ -16,16 +16,14 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
+#include "linenoise/linenoise.h"
+#include "linenoise/shortcuts.hpp"
+#include "server/app/build.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/progress_bar.hpp"
 #include "server/shell/prompt.hpp"
 #include "server/shell/renderer.hpp"
 #include "server/shell/state.hpp"
-
-#ifdef HAVE_LINENOISE
-#include "linenoise/linenoise.h"
-#include "linenoise/shortcuts.hpp"
-#endif
 
 namespace duckdb_shell {
 
@@ -43,7 +41,7 @@ MetadataResult ToggleAbout(ShellState& state,
     "https://github.com/serenedb/serenedb\n\n";
 
   state.Print(PrintOutput::STDOUT,
-              absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n\n"));
+              absl::StrCat("SereneDB ", SERENEDB_VERSION, "\n\n"));
   state.Print(PrintOutput::STDOUT, about_text);
   return MetadataResult::SUCCESS;
 }
@@ -264,7 +262,6 @@ MetadataResult ShowHelp(ShellState& state, std::span<const std::string> args) {
       state.PrintAgentHelp(PrintOutput::STDOUT, false);
       return MetadataResult::SUCCESS;
     }
-#ifdef HAVE_LINENOISE
     if (absl::EqualsIgnoreCase(args[1], "shortcuts")) {
       auto shortcuts = duckdb::GetShellShortcuts();
       const char* current_category = nullptr;
@@ -288,7 +285,6 @@ MetadataResult ShowHelp(ShellState& state, std::span<const std::string> args) {
       }
       return MetadataResult::SUCCESS;
     }
-#endif
     idx_t n = state.PrintHelp(args[1].c_str());
     if (n == 0) {
       state.Print(absl::StrCat("Nothing matches '", args[1], "'\n"));
@@ -620,7 +616,7 @@ MetadataResult SetStartupText(ShellState& state,
 
 MetadataResult ShowVersion(ShellState& state,
                            std::span<const std::string> args) {
-  state.Print(absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n"));
+  state.Print(absl::StrCat("SereneDB ", SERENEDB_VERSION, "\n"));
 #define CTIMEOPT_VAL_(opt) #opt
 #define CTIMEOPT_VAL(opt) CTIMEOPT_VAL_(opt)
 #if defined(__clang__) && defined(__clang_major__)
@@ -665,7 +661,6 @@ MetadataResult ToggleHighlighting(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-#ifdef HAVE_LINENOISE
 MetadataResult ToggleErrorRendering(ShellState& state,
                                     std::span<const std::string> args) {
   linenoiseSetErrorRendering(state.StringToBool(args[1]));
@@ -695,8 +690,6 @@ MetadataResult ToggleSingleLine(ShellState& state,
   linenoiseSetMultiLine(false);
   return MetadataResult::SUCCESS;
 }
-
-#endif
 
 double GetHue(const HighlightColorInfo& input) {
   double r = input.r / 255.0;
@@ -824,13 +817,8 @@ MetadataResult DisplayColors(ShellState& state,
 MetadataResult SetReadLineVersion(ShellState& state,
                                   std::span<const std::string> args) {
   if (args[1] == "linenoise") {
-#ifdef HAVE_LINENOISE
     state.rl_version = ReadLineVersion::LINENOISE;
     return MetadataResult::SUCCESS;
-#else
-    state.Print("linenoise is not available in this build");
-    return MetadataResult::FAIL;
-#endif
   } else if (args[1] == "fallback") {
     state.rl_version = ReadLineVersion::FALLBACK;
     return MetadataResult::SUCCESS;
@@ -902,10 +890,8 @@ MetadataResult SetPager(ShellState& state, std::span<const std::string> args) {
 
 static const MetadataCommand metadata_commands[] = {
   {"about", 0, ToggleAbout, "", "Show information about SereneDB", 0, ""},
-#ifdef HAVE_LINENOISE
   {"auto_format", 2, ToggleAutoFormat, "on|off",
    "Automatically format SQL before execution.  Default OFF", 3, ""},
-#endif
   {"bail", 2, ToggleBail, "on|off", "Stop after hitting an error.  Default OFF",
    3, ""},
   {"binary", 2, ToggleBinary, "on|off",
@@ -1036,10 +1022,8 @@ static const MetadataCommand metadata_commands[] = {
    "quote\tEscape answers as for SQL\n\ttable\tASCII-art "
    "table\n\ttabs\tTab-separated values\n\ttcl\tTCL list "
    "elements\n\ttrash\tNo output"},
-#ifdef HAVE_LINENOISE
   {"multiline", 1, ToggleMultiLine, "", "Sets the render mode to multi-line", 0,
    ""},
-#endif
   {"nullvalue", 2, ShellState::SetNullValue, "STRING",
    "Use STRING in place of NULL values", 0, ""},
 
@@ -1075,12 +1059,10 @@ static const MetadataCommand metadata_commands[] = {
   {"read", 2, ReadFromFile, "FILE", "Read input from FILE", 3, ""},
   {"read_line_version", 2, SetReadLineVersion, "linenoise|fallback",
    "Sets the library used for processing interactive input", 0, ""},
-#ifdef HAVE_LINENOISE
   {"render_completion", 2, ToggleCompletionRendering, "on|off",
    "Toggle displaying of completion prompts in the shell on/off", 0, ""},
   {"render_errors", 2, ToggleErrorRendering, "on|off",
    "Toggle rendering of errors in the shell on/off", 0, ""},
-#endif
   {"rows", 1, SetRowRendering, "",
    "Row-wise rendering of query results (default)", 0, ""},
   {"safe_mode", 0, ShellState::EnableSafeMode, "", "Enable safe-mode", 0, ""},
@@ -1097,10 +1079,8 @@ static const MetadataCommand metadata_commands[] = {
    "Run CMD ARGS... in a system shell (shorthand: !CMD ARGS...)", 0, "", true},
   {"show", 1, ShowConfiguration, "",
    "Show the current values for various settings", 0, ""},
-#ifdef HAVE_LINENOISE
   {"singleline", 1, ToggleSingleLine, "", "Sets the render mode to single-line",
    0, ""},
-#endif
   {"startup_text", 2, SetStartupText, "none|version|all",
    "Start-up text to display. Set this as the first line in {RC}", 0, ""},
   {"system", 0, RunShellCommand, "CMD ARGS...",
@@ -1263,9 +1243,7 @@ idx_t ShellState::PrintHelp(const char* pattern) {
   }
   if (!print_extended) {
     Print("\nRun .help --all for extended information\n");
-#ifdef HAVE_LINENOISE
     Print("Run .help shortcuts for keyboard shortcuts\n");
-#endif
     Print("Run \\? for the psql backslash commands\n");
   }
   return print_info_list.size();

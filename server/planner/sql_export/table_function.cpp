@@ -37,6 +37,7 @@
 #include "server/planner/sql_export/expression_exporter.hpp"
 #include "server/planner/sql_export/helpers.hpp"
 #include "server/planner/sql_export/plan_exporter_internal.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -224,7 +225,8 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(
     }
     source = std::move(result.source);
   } else if (get.relation) {
-    auto name = FullNameOf(context.View(), *get.relation);
+    auto name =
+      FullNameOf(sdb::ConnectionContext::Get(context).View(), *get.relation);
     source = std::make_unique<BaseTableRef>(QualifiedName{
       std::move(name.place), std::move(name.schema), std::move(name.name)});
   } else {

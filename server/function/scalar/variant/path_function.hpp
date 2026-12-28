@@ -17,6 +17,7 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "server/function/scalar/variant/bind_data.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {

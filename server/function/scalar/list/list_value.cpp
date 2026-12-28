@@ -15,6 +15,7 @@
 
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/statistics/list.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/map.hpp"
@@ -22,7 +23,6 @@
 #include "iresearch/vector/struct.hpp"
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
-#include "server/parser/query_error_context.hpp"
 #include "server/parser/tableref/at_clause.hpp"
 #include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -329,7 +329,7 @@ std::unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput& input) {
         arg_type.ToString(), " - an explicit cast is required");
       throw BinderException(
         arguments[i]->GetQueryLocation(),
-        QueryErrorContext::Format(list_arguments, error, error_index, false));
+        MessageAt(list_arguments, error, error_index, false));
     }
   }
   child_type = LogicalType::NormalizeType(child_type);

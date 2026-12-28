@@ -11,6 +11,7 @@ target_sources(
         column/codecs/numeric/alprd.cpp
         column/codecs/numeric/numeric.cpp
         column/codecs/registry.cpp
+        column/codecs/text/entry_ranges.cpp
         column/codecs/text/fsst_front.cpp
         column/codecs/text/fsst_plus.cpp
         column/codecs/text/lz4.cpp
@@ -23,26 +24,42 @@ target_sources(
         column/codecs/uncompressed.cpp
         column/codecs/validity/empty.cpp
         column/codecs/validity/roaring.cpp
-        column/file_writer.cpp
         column/columns_writer.cpp
-        column/meta.cpp
-        column/patch.cpp
-        column/reader.cpp
-        column/reader_point.cpp
-        column/writer.cpp
+        column/file_writer.cpp
+        column/filter/adaptive_filter.cpp
+        column/filter/comparison.cpp
+        column/filter/conjunction.cpp
+        column/filter/dynamic.cpp
+        column/filter/dynamic_filter_data.cpp
+        column/filter/executor.cpp
+        column/filter/in_list.cpp
+        column/filter/null_check.cpp
+        column/filter/state.cpp
+        column/filter/window_rows.cpp
+        column/filter/zonemap_checker.cpp
         column/hot_reader.cpp
         column/immutable_payloads.cpp
         column/list_ingest.cpp
         column/merge.cpp
-        norm/column_reader.cpp
-        norm/column_writer.cpp
-        norm/segment_writer.cpp
-        norm/segment_reader.cpp
+        column/meta.cpp
+        column/patch.cpp
         column/read_context.cpp
+        column/reader.cpp
+        column/reader_point.cpp
         column/variant_reader.cpp
-        segment_file.cpp
+        column/writer.cpp
         field_writer.cpp
         index_writer.cpp
+        norm/column_reader.cpp
+        norm/column_writer.cpp
+        norm/segment_reader.cpp
+        norm/segment_writer.cpp
+        piece_fields.cpp
+        posting/block_codec.cpp
+        posting/block_index.cpp
+        posting/block_io.cpp
+        posting/reader.cpp
+        segment_file.cpp
         term_dict/block_writer.cpp
         term_dict/index.cpp
         term_dict/meta.cpp
@@ -54,12 +71,8 @@ target_sources(
         term_dict/single.cpp
         term_dict/store.cpp
         term_dict/walk.cpp
-        piece_fields.cpp
-        posting/block_codec.cpp
-        posting/block_index.cpp
-        posting/block_io.cpp
-        posting/reader.cpp
 )
+
 sdb_instantiation_axis(
     IRS_NUMERIC_BITS
     "b8 U=uint8_t"
@@ -67,6 +80,7 @@ sdb_instantiation_axis(
     "b32 U=uint32_t"
     "b64 U=uint64_t"
 )
+
 sdb_instantiate(
     iresearch
     DIR column/codecs/numeric
@@ -78,6 +92,7 @@ sdb_instantiate(
 template const UnpackBlockKernel<@BITS.U@>* const kUnpackBlocks<@BITS.U@>;"
     AXES BITS=IRS_NUMERIC_BITS
 )
+
 sdb_instantiate(
     iresearch
     DIR posting
@@ -89,19 +104,6 @@ sdb_instantiate(
 template uint32_t EncodeDelta<false>(const doc_id_t*, uint32_t, doc_id_t, byte_type*, const EncodeOptions&) noexcept;
 template uint32_t EncodeValues<true>(const uint32_t*, uint32_t, byte_type*, const EncodeOptions&) noexcept;
 template uint32_t EncodeValues<false>(const uint32_t*, uint32_t, byte_type*, const EncodeOptions&) noexcept;"
-)
-
-add_library_unity(
-    duckdb_formats
-    OBJECT
-    column/filter_selection.cpp
-)
-add_library(duckdb_formats_avx512 OBJECT)
-set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES}
-    $<TARGET_OBJECTS:duckdb_formats>
-    $<TARGET_OBJECTS:duckdb_formats_avx512>
-    PARENT_SCOPE
 )
 
 if(IRESEARCH_BENCH)

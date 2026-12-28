@@ -25,9 +25,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import generate_tz_data as gen  # noqa: E402
-from generator import Stamp, from_root  # noqa: E402
+from generator import Stamp, output  # noqa: E402
 
-GENERATED = from_root("iresearch", "icu", "datetime", "generated", "tz_data.cpp")
+GENERATED = output("datetime", "tz_data.cpp")
 STAMP = Stamp(__file__, [gen.__file__], [GENERATED])
 
 

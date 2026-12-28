@@ -27,9 +27,9 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/data.hpp"
@@ -39,6 +39,8 @@
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/definition.hpp"
+#include "server/catalog/lookup.hpp"
+#include "server/catalog/plan_uses.hpp"
 #include "server/catalog/rights/rights.hpp"
 #include "server/catalog/static_strings.hpp"
 #include "server/catalog/transaction.hpp"
@@ -47,14 +49,18 @@
 #include "server/catalog/view.hpp"
 #include "server/formats/copy/file_system.hpp"
 #include "server/function/ai/common.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/network/io/thread_pool.hpp"
 #include "server/network/send_gate.hpp"
-#include "server/optimizer/search/partial_index_scan.hpp"
+#include "server/parser/options.hpp"
 #include "server/planner/column_origin.hpp"
 #include "server/planner/operator/execute.hpp"
 #include "server/planner/operator/prepare.hpp"
+#include "server/session/active_query_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
+#include "server/session/profiler/query_profiler.hpp"
 #include "server/session/settings/login.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::pg {
 
@@ -160,7 +166,13 @@ catalog::Login EmbeddedLogin() {
 }
 
 ConnectionContext::ConnectionContext(const SessionIdentity& identity)
-  : duckdb::ClientContext{identity.login},
+  : duckdb::ClientContext{_files},
+    profiler{std::make_shared<duckdb::QueryProfiler>(*this)},
+    _session{std::make_unique<catalog::Session>(identity.login)},
+    _session_logger{irs::Runtime::Get().Logs().CreateLogger({
+      .scope = duckdb::LogContextScope::CONNECTION,
+      .connection_id = _session->Number(),
+    })},
     _user{PublishedName(identity.login.role)},
     _system_user{identity.system_user},
     _login_claims{identity.claims},
@@ -169,13 +181,14 @@ ConnectionContext::ConnectionContext(const SessionIdentity& identity)
     _send_buffer{identity.send_buffer},
     _send_gate{identity.send_gate},
     _progress{std::make_shared<pg::ProgressSource>()} {
+  logger = _session_logger;
   PublishSuperuser();
   SetSetting(kSessionRoleSetting, _user);
-  duckdb::Settings::KeepAsDefault(*this, kSessionRoleSetting);
+  SessionSettings::KeepAsDefault(*this, kSessionRoleSetting);
   if (!_login_claims.empty()) {
     constexpr std::string_view kClaims = "request.jwt.claims";
     SetSetting(kClaims, _login_claims);
-    duckdb::Settings::KeepAsDefault(*this, kClaims);
+    SessionSettings::KeepAsDefault(*this, kClaims);
   }
   const auto& login = Session().LoggedIn();
   _progress->pid = login.process;
@@ -201,6 +214,31 @@ ConnectionContext::~ConnectionContext() {
   }
   ConsumeNotices([](auto&) {});
   LeaveRegistry();
+}
+
+void ConnectionContext::Destroy() {
+  auto lock = LockContext();
+  CleanupInternal(lock);
+  if (_session->HasTransaction()) {
+    _session->Rollback(*this);
+  }
+}
+
+catalog::Transaction& ConnectionContext::Transaction() const {
+  SDB_ASSERT(_session->HasTransaction());
+  return _session->Active();
+}
+
+const catalog::CatalogView& ConnectionContext::View() const {
+  return Transaction().View();
+}
+
+const catalog::RoleAccess& ConnectionContext::Role(
+  catalog::Oid bound, catalog::Oid database) const {
+  const auto* access =
+    View().Role(bound ? bound : _session->CurrentRole(),
+                database ? database : _session->LoggedIn().database);
+  return access ? *access : catalog::RoleAccess::Nobody();
 }
 
 void ConnectionContext::LeaveRegistry() {
@@ -244,6 +282,10 @@ void ConnectionContext::WarnUserNoThrow(
   irs::pg::SqlErrorData warning) noexcept {
   SDB_WARN(GENERAL, LogText(warning));
   QueueForClient(std::move(warning));
+}
+
+std::shared_ptr<const duckdb::TimestampTzZone> ConnectionContext::TimeZone() {
+  return duckdb::ICUDateFunc::BindData{*this}.zone;
 }
 
 void ConnectionContext::ChooseRole(catalog::Oid role) {
@@ -308,9 +350,9 @@ void ConnectionContext::StartWith(std::string_view setting,
                                   std::string_view value,
                                   const catalog::RoleAccess& role) {
   const auto starting = Session().Start();
-  duckdb::Settings::Change(*this, setting, duckdb::SetScope::SESSION,
-                           duckdb::Value{value}, &role);
-  duckdb::Settings::KeepAsDefault(*this, setting);
+  SessionSettings::Change(*this, setting, duckdb::SetScope::SESSION,
+                          duckdb::Value{value}, &role);
+  SessionSettings::KeepAsDefault(*this, setting);
 }
 
 void ConnectionContext::WorkForServer() {
@@ -330,17 +372,44 @@ void ConnectionContext::PreventInTransactionBlock(
   }
 }
 
+duckdb::SettingLookupResult ConnectionContext::TryGetCurrentSetting(
+  std::string_view name, duckdb::Value& result) const {
+  if (const auto* option = duckdb::RuntimeConfig::GetOptionByName(name)) {
+    return SessionSettings::Read(*this, *option, result);
+  }
+  const auto custom = config.custom_settings.find(name);
+  if (custom == config.custom_settings.end()) {
+    return {};
+  }
+  result = custom->second.value;
+  return {duckdb::SettingScope::LOCAL};
+}
+
+duckdb::SettingLookupResult ConnectionContext::TryGetCurrentSetting(
+  const catalog::RunScope* scope, std::string_view name,
+  duckdb::Value& result) {
+  if (const auto* option = duckdb::RuntimeConfig::GetOptionByName(name)) {
+    SessionSettings::CheckRead(catalog::RunRole(*this, scope), name);
+    return SessionSettings::Read(*this, scope, *option, result);
+  }
+  const auto found = TryGetCurrentSetting(name, result);
+  if (auto* uses = Uses(); uses && found) {
+    uses->NoteSetting(name, result);
+  }
+  return found;
+}
+
 std::optional<std::string> ConnectionContext::Get(std::string_view key) {
   duckdb::Value value;
   return TryGetCurrentSetting(key, value)
-           ? duckdb::Settings::ShownText(*this, key, value)
+           ? SessionSettings::ShownText(*this, key, value)
            : std::nullopt;
 }
 
 void ConnectionContext::SetSetting(std::string_view key,
                                    const duckdb::Value& value) {
   SDB_ASSERT(duckdb::RuntimeConfig::GetOptionByName(key));
-  duckdb::Settings::Restore(*this, key, {.value = value});
+  SessionSettings::Restore(*this, key, {.value = value});
   Session().SettingChanged();
 }
 
@@ -386,7 +455,7 @@ void ConnectionContext::Restore(std::string_view name,
     Session().SetSessionRole(saved.session_role);
     PublishSuperuser();
   }
-  duckdb::Settings::Restore(*this, name, saved.own);
+  SessionSettings::Restore(*this, name, saved.own);
   Session().SettingChanged();
 } catch (const std::exception& e) {
   WarnUserNoThrow(
@@ -465,11 +534,6 @@ void ConnectionContext::ReportQuery(std::string_view query) {
                         _query_in_transaction);
 }
 
-void ConnectionContext::OnBoundPlan(
-  std::unique_ptr<duckdb::LogicalOperator>& plan) {
-  connector::FilterPartialIndexScans(*this, plan);
-}
-
 void ConnectionContext::OnShownPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan,
                                     duckdb::PreparedStatementData& prepared) {
@@ -506,6 +570,54 @@ ConnectionContext::GetCopyOutputGate(std::string_view file_path) {
     return nullptr;
   }
   return _send_gate;
+}
+
+void ConnectionContext::ProcessError(duckdb::ErrorData& error,
+                                     std::string_view query) const {
+  error.FinalizeError();
+  if (duckdb::Settings::Get<duckdb::ErrorsAsJSONSetting>(*this)) {
+    error.ConvertErrorToJSON();
+  } else {
+    error.AddErrorLocation(query);
+  }
+}
+
+duckdb::QueryProgress ConnectionContext::GetQueryProgress() {
+  absl::MutexLock lock{_query_progress_lock};
+  if (_read_progress_bar) {
+    try {
+      _read_progress_bar->Update(false);
+      _query_progress = _read_progress_bar->GetDetailedQueryProgress();
+    } catch (const std::exception&) {
+      _query_progress.Initialize();
+    }
+  }
+  return _query_progress;
+}
+
+duckdb::ParserOptions ConnectionContext::GetParserOptions() {
+  return {
+    .integer_division =
+      duckdb::Settings::Get<duckdb::IntegerDivisionSetting>(*this),
+    .context = *this,
+  };
+}
+
+duckdb::ClientProperties ConnectionContext::GetClientProperties() {
+  return {
+    .time_zone = duckdb::Settings::Get<"TimeZone", std::string>(*this),
+    .arrow_offset_size =
+      duckdb::Settings::Get<duckdb::ArrowLargeBufferSizeSetting>(*this)
+        ? duckdb::ArrowOffsetSize::LARGE
+        : duckdb::ArrowOffsetSize::REGULAR,
+    .arrow_use_list_view =
+      duckdb::Settings::Get<duckdb::ArrowOutputListViewSetting>(*this),
+    .arrow_lossless_conversion =
+      duckdb::Settings::Get<duckdb::ArrowLosslessConversionSetting>(*this),
+    .arrow_output_version =
+      duckdb::Settings::Get<duckdb::ArrowOutputVersionSetting>(*this),
+    .client_context = this,
+  };
 }
 
 }  // namespace sdb

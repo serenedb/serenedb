@@ -38,16 +38,6 @@ NameMatch FindField(const LogicalType& type, std::string_view written) {
     [](const auto& field) -> std::string_view { return field.first; });
 }
 
-bool EndsWithIgnoringCase(const QualifiedName& name,
-                          const QualifiedNameView& written) {
-  const auto is = [](std::string_view known, std::string_view part) {
-    return part.empty() || absl::EqualsIgnoreCase(known, part);
-  };
-  return is(name.name, written.name) && is(name.schema, written.schema) &&
-         is(name.place, written.place) &&
-         (!written.temporary || name.temporary);
-}
-
 std::vector<optional_idx> MatchFields(const LogicalType& known,
                                       const LogicalType& type) {
   const auto& known_fields = StructType::GetChildTypes(known);

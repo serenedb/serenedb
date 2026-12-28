@@ -34,7 +34,6 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -45,7 +44,9 @@
 #include "server/remote/cloud/aws/sigv4.hpp"
 #include "server/remote/query_log.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/file_opener.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -171,7 +172,7 @@ std::string UrlOf(const ClickHouseChannel& channel,
 }
 
 irs::http::Options OptionsOf(duckdb::ClientContext& context) {
-  duckdb::ClientContextFileOpener opener{context};
+  ConnectionFileOpener opener{ConnectionContext::Get(context)};
   auto options = irs::http::ReadOptions(&opener);
   options.timeout = std::chrono::milliseconds{0};
   return options;
@@ -239,7 +240,7 @@ void Align(ArrowSchema& schema, const duckdb::LogicalType& type) {
 }
 
 duckdb::ClientProperties WriterProperties(duckdb::ClientContext& context) {
-  auto properties = context.GetClientProperties();
+  auto properties = ConnectionContext::Get(context).GetClientProperties();
   properties.arrow_offset_size = duckdb::ArrowOffsetSize::REGULAR;
   properties.arrow_use_list_view = false;
   properties.arrow_lossless_conversion = false;

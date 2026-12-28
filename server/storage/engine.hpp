@@ -35,7 +35,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "server/app/async_runtime.hpp"
-#include "server/session/connection.hpp"
 
 namespace sdb {
 namespace search {
@@ -55,7 +54,7 @@ struct MergeWorkers {
 
 class MergeContexts final {
   struct Idle {
-    std::unique_ptr<duckdb::Connection> connection;
+    std::shared_ptr<duckdb::ClientContext> context;
     std::shared_ptr<duckdb::SchedulerAccount> account;
   };
 
@@ -68,9 +67,7 @@ class MergeContexts final {
     Lease(const Lease&) = delete;
     Lease& operator=(const Lease&) = delete;
 
-    duckdb::ClientContext& operator*() const noexcept {
-      return *_idle.connection->context;
-    }
+    duckdb::ClientContext& operator*() const noexcept { return *_idle.context; }
 
    private:
     MergeContexts& _pool;

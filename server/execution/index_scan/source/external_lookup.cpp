@@ -37,6 +37,7 @@
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/view.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 
@@ -97,8 +98,10 @@ duckdb::idx_t ExternalLookupIndexSource::Materialize(
   BorrowKeyColumns(pk, count);
   _survivor_idx.resize(count);
 
-  const auto& server = context.View().Get(_fast_path.server);
-  auto& session = context.Transaction().Remote(context, server);
+  const auto& server =
+    ConnectionContext::Get(context).View().Get(_fast_path.server);
+  auto& session =
+    ConnectionContext::Get(context).Transaction().Remote(context, server);
   auto call = catalog::CallOf(context, server);
   absl::Cleanup failed = [&] {
     catalog::ForgetRemote(context, *session.State().source, *_fast_path.remote);

@@ -44,6 +44,7 @@
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/cloud/gcp/credentials.hpp"
 #include "server/remote/files/s3/config.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/file_opener.hpp"
 
 namespace irs::httpfs {
@@ -186,7 +187,7 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateFromOptions(
 
 http::Proxy Proxy(duckdb::ClientContext& context,
                   const duckdb::CreateSecretInput& input) {
-  duckdb::ClientContextFileOpener opener{context};
+  sdb::ConnectionFileOpener opener{sdb::ConnectionContext::Get(context)};
   auto proxy = http::ReadOptions(&opener).proxy;
   if (const auto host = Option(input, "http_proxy"); !host.empty()) {
     http::ParseProxy(host, proxy);

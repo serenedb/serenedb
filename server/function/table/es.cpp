@@ -112,7 +112,8 @@ catalog::Lookup LookupForCreate(duckdb::ClientContext& context,
   const auto lookup = catalog::RunLookup(context, scope);
   auto acting = lookup.ActsAs();
   acting.lookups = &catalog::RoleAccess::System();
-  return {context, context.View(), lookup.Scope(), acting};
+  return {context, ConnectionContext::Get(context).View(), lookup.Scope(),
+          acting};
 }
 
 std::optional<catalog::LocalRelation> FindEsTable(const catalog::Lookup& lookup,
@@ -490,7 +491,8 @@ std::string EsMapping(duckdb::ClientContext& context,
 bool RefreshEsIndex(duckdb::ClientContext& context,
                     const EsIndexBindData& data) {
   const auto lookup = catalog::RunLookup(context, data.scope.get());
-  if (const auto& place = context.View().Find(lookup.Scope().place);
+  if (const auto& place =
+        ConnectionContext::Get(context).View().Find(lookup.Scope().place);
       place && place->header.kind == catalog::Kind::Server) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
@@ -519,7 +521,8 @@ duckdb::ListedRows<EsIndexRow> ListEsIndexes(
   const auto lookup = catalog::RunLookup(context, data.scope.get());
   const auto place = lookup.Scope().place;
   const auto directory = pg::DirectoryView(context, place);
-  const auto& view = directory ? *directory : context.View();
+  const auto& view =
+    directory ? *directory : ConnectionContext::Get(context).View();
   const auto schema =
     view.VersionOf(place).Find({place, catalog::NameSet::Schemas, kEsSchema});
   catalog::Observer observer{view, catalog::RunRole(context, input.scope)};

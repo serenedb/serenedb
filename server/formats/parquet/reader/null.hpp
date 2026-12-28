@@ -23,7 +23,7 @@ class NullColumnReader : public ColumnReader {
  public:
   NullColumnReader(const ParquetReader& reader,
                    const ParquetColumnSchema& schema)
-    : ColumnReader(reader, schema) {};
+    : ColumnReader(reader, schema) {}
 
   std::shared_ptr<ResizeableBuffer> dict;
 

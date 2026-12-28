@@ -30,7 +30,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/data.hpp"
@@ -42,6 +41,7 @@
 #include "server/remote/files/glob.hpp"
 #include "server/remote/files/settings.hpp"
 #include "server/remote/files/upload.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::httpfs::azure {
 namespace {

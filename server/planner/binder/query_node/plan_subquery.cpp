@@ -15,7 +15,6 @@
 #include <iterator>
 
 #include "iresearch/runtime/client_config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -58,6 +57,7 @@
 #include "server/planner/subquery/has_volatile_expressions.hpp"
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "server/planner/unique_keys.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

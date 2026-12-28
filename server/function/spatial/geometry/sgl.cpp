@@ -900,7 +900,7 @@ bool distance_vertex_polyg(const vertex_xy& vertex, const geometry& polygon,
         }
       }
       // The point is inside the polygon and not inside any holes
-      // fall-through
+      [[fallthrough]];
     case point_in_polygon_result::BOUNDARY:
     default:
       result.set(0.0);

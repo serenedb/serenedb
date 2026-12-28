@@ -31,7 +31,7 @@
 #include "server/function/aggregate_state_serialization.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/generic/common.hpp"
-#include "server/function/scalar/system/functions.hpp"
+#include "server/function/scalar/generic/functions.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"

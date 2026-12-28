@@ -23,8 +23,8 @@
 #include <cstdlib>
 #include <string_view>
 
-#include "gtest_command.hpp"
 #include "server/app/command_registry.hpp"
+#include "tests/gtest_command.hpp"
 
 namespace sdb::test {
 namespace {

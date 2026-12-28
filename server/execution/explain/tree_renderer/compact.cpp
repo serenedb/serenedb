@@ -49,8 +49,9 @@ void CompactTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
   auto& metrics = profiler.GetQueryMetrics();
   auto total_time =
     deterministic ? 0.0 : metrics.GetStringMetricInSeconds("query.total_time");
-  auto bytes_read = deterministic ? 0 : metrics.GetBytesRead();
-  auto bytes_written = deterministic ? 0 : metrics.GetBytesWritten();
+  const auto& counters = profiler.Counters();
+  const auto bytes_read = deterministic ? 0 : counters.bytes_read.load();
+  const auto bytes_written = deterministic ? 0 : counters.bytes_written.load();
   ss << "QUERY ("
      << absl::StrCat(
           StringUtil::Format("time=%.4fs", total_time),

@@ -147,7 +147,7 @@ class HyperLogLogP : public HyperLogLogBase {
     for (idx_t i = 0; i < M; ++i) {
       c[k[i]]++;
     }
-  };
+  }
 
   //! Algorithm 6
   static int64_t EstimateCardinality(uint32_t* c) {
@@ -161,7 +161,7 @@ class HyperLogLogP : public HyperLogLogBase {
     z += M * HLLSigma(c[0] / double(M));
 
     return llroundl(ALPHA * M * M / z);
-  };
+  }
 
  protected:
   uint8_t k[M];

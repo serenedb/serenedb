@@ -27,7 +27,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -40,7 +39,9 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/function/type_constructor.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -280,7 +281,7 @@ void AddUnion(TypeConstructorSet& constructors) {
 
 LogicalType BindGeometry(BindLogicalTypeInput& input) {
   const auto& text = StringValue::Get(input.modifiers[0].GetValue());
-  if (const auto crs = CoordinateReferenceSystem::TryIdentify(text)) {
+  if (const auto crs = TryIdentifyCoordinateSystem(text)) {
     return LogicalType::GEOMETRY(crs->GetDefinition());
   }
   if (input.context && Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
@@ -477,6 +478,12 @@ LogicalType DefaultNumericType() {
 
 void RegisterDefaultTypes(BuiltinFunctions& builtins) {
   AllTypes().Register(builtins);
+}
+
+LogicalTypeId TransformStringToLogicalTypeId(std::string_view str) {
+  const auto* definition = FindDefaultType(absl::AsciiStrToLower(str));
+  return definition && !definition->type.IsNamed() ? definition->type.id()
+                                                   : LogicalTypeId::UNBOUND;
 }
 
 }  // namespace duckdb

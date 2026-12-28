@@ -12,10 +12,12 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <span>
 
 #include "iresearch/io/cache/caching_file_system.hpp"
 #include "iresearch/io/cache/caching_mode.hpp"
+#include "iresearch/io/cache/read_ahead.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener.hpp"
 
@@ -24,8 +26,6 @@ namespace duckdb {
 // Forward declaration.
 class CachingFileSystemWrapper;
 struct CachingFileHandle;
-class RemoteRowSource;
-class RowSourceCursor;
 
 //! CachingFileHandleWrapper wraps CachingFileHandle to conform to FileHandle
 //! API.
@@ -47,8 +47,8 @@ class CachingFileHandleWrapper : public FileHandle {
   std::shared_ptr<CachingFileSystemWrapper> caching_file_system;
 
   std::unique_ptr<CachingFileHandle> caching_handle;
-  std::unique_ptr<RemoteRowSource> ahead_source;
-  std::unique_ptr<RowSourceCursor> ahead;
+  std::optional<ReadAheadFile> ahead_file;
+  std::optional<ReadAhead> ahead;
 };
 
 //! [CachingFileSystemWrapper] is an adapter class, which wraps

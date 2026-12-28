@@ -29,6 +29,7 @@
 #include "server/parser/expression/subquery.hpp"
 #include "server/parser/expression/window.hpp"
 #include "server/parser/query_node/select.hpp"
+#include "server/parser/unbound_type.hpp"
 
 namespace duckdb {
 

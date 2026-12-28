@@ -31,7 +31,7 @@ struct SelectivityTrackingLocalState : public FunctionLocalState {
 
   bool IsActive() const { return stats.IsActive(); }
 
-  SelectivityOptionalFilterState::SelectivityStats stats;
+  SelectivityStats stats;
 };
 
 template<typename FUNCTION>

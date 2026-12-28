@@ -25,6 +25,7 @@
 #include "iresearch/utils/string/util.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
 #include "server/execution/scan/table_scan.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 

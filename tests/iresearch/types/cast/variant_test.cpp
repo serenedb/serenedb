@@ -22,7 +22,6 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdlib>
 #include <limits>
 #include <vector>
 
@@ -31,10 +30,6 @@
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/variant.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/result/query_result.hpp"
-#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 
@@ -82,20 +77,6 @@ TEST(VariantCast, BlobBoundary) {
                InvalidInputException);
   EXPECT_THROW(BlobSize({1'600'000'000, 1'600'000'000, 1'600'000'000}),
                InvalidInputException);
-
-  // The full cast from blob_offset_overflow.test_slow holds both the input
-  // and a 4 GiB result. Reserve that allocation for --long-tests.
-  const auto scale = std::getenv("SDB_LONG_TESTS") ? 1 : 1000;
-  Connection con;
-  auto result = con.Query(
-    "CREATE TEMP TABLE boundary AS SELECT repeat('a', ?) a, repeat('b', ?) b, "
-    "repeat('c', ?) c",
-    kBoundary[0] / scale, kBoundary[1] / scale, kBoundary[2] / scale);
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  result =
-    con.Query("SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM boundary");
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  EXPECT_TRUE(result->Collection().GetValue(0, 0).GetValue<bool>());
 }
 
 }  // namespace

@@ -16,12 +16,12 @@
 #include "iresearch/io/cache/external_file_cache_util.hpp"
 #include "iresearch/io/cache/validation_mode.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/io/files/opener.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
-#include "server/formats/rows/input.hpp"
 
 namespace duckdb {
 namespace {
@@ -224,16 +224,11 @@ void CachingFileHandle::Map() {
   if (!client || CacheAllowed() || !OnDiskFile()) {
     return;
   }
-  auto mapping = MapForReading(*client, path.path, true, GetFileSize(), 0);
-  if (mapping) {
-    rows = std::make_shared<MappedRowSource>(
-      std::shared_ptr<MemoryMappedFile>(std::move(mapping)), *client, nullptr);
-  }
+  mapping = MapForReading(*client, path.path, true, GetFileSize(), 0);
 }
 
 FileBufferHandleGroup CachingFileHandle::PinMapped(idx_t nr_bytes,
                                                    idx_t location) {
-  const auto& mapping = rows->Mapping();
   const auto data = mapping->GetData(location, nr_bytes);
   GetFileHandle()->ReadInPlace(context, nr_bytes, location);
   std::vector<FilePin> pins;
@@ -245,7 +240,6 @@ FileBufferHandleGroup CachingFileHandle::PinMapped(idx_t nr_bytes,
 
 FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes,
                                                     idx_t location) {
-  const auto& mapping = rows->Mapping();
   if (!mapping->IsCached(location, nr_bytes)) {
     mapping->Populate(location, nr_bytes);
   }
@@ -255,8 +249,8 @@ FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes,
 std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(
   idx_t nr_bytes, idx_t location) {
   mapped.Call([this] { Map(); });
-  if (rows) {
-    if (!rows->Mapping()->IsCached(location, nr_bytes)) {
+  if (mapping) {
+    if (!mapping->IsCached(location, nr_bytes)) {
       return std::nullopt;
     }
     return PinMapped(nr_bytes, location);
@@ -278,7 +272,7 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes,
     return FileBufferHandleGroup();
   }
   mapped.Call([this] { Map(); });
-  if (rows) {
+  if (mapping) {
     return ReadMapped(nr_bytes, location);
   }
   auto file = GetInputFile();

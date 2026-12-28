@@ -53,6 +53,7 @@
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"

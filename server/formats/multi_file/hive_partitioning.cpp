@@ -24,6 +24,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/formats/multi_file/pushdown.hpp"
 #include "server/function/table_function.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"

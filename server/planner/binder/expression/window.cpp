@@ -71,7 +71,7 @@ static LogicalType BindRangeExpression(
   children.emplace_back(bound_order->Copy());
 
   D_ASSERT(bound);
-  QueryErrorContext error_context(bound->GetQueryLocation());
+  const auto error_context = bound->GetQueryLocation();
   if (bound->GetReturnType() == LogicalType::SQLNULL) {
     throw BinderException(error_context,
                           "Window RANGE expressions cannot be NULL");
@@ -132,7 +132,7 @@ static void RewriteFilteredCountStar(WindowExpression& window) {
 
 BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
                                                   idx_t depth) {
-  QueryErrorContext error_context(window.GetQueryLocation());
+  const auto error_context = window.GetQueryLocation();
 
   RewriteFilteredCountStar(window);
 

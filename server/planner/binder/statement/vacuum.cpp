@@ -290,7 +290,8 @@ BoundStatement BindMaintenance(Binder& binder, Maintenance work) {
       progress.SetPhase(VacuumPhase::VacuumingIndexes);
       for (const auto oid : work.stores) {
         context.InterruptCheck();
-        const auto& object = context.View().Get(oid);
+        const auto& object =
+          sdb::ConnectionContext::Get(context).View().Get(oid);
         auto& store = object.RunningAs<sdb::search::Store>();
         Maintain(context, store, object.header.name, work.action);
         ProgressMetrics::Add(progress.items_processed, 1);
@@ -370,7 +371,7 @@ BoundStatement Binder::Bind(VacuumStatement& statement) {
 
 BoundStatement Binder::Bind(CheckpointStatement& statement) {
   Check(CheckAs(), sdb::catalog::StatementRule::Checkpoint).Require();
-  auto database = context.Session().Place();
+  auto database = sdb::ConnectionContext::Get(context).Session().Place();
   if (!statement.database.empty()) {
     const ObjectName name{QualifiedName{statement.database}};
     database = FindTarget(*this, {.type = ObjectType::Database, .name = name})
@@ -379,10 +380,12 @@ BoundStatement Binder::Bind(CheckpointStatement& statement) {
   return BindRun(*this, "CHECKPOINT", [database](ClientContext& context) {
     const auto status = sdb::catalog::Transactions::Get().TruncateLog(&context);
     if (!status.ok()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Checkpoint failed for database \"",
-                              context.View().Get(database).header.name,
-                              "\": ", status.message()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Checkpoint failed for database \"",
+          sdb::ConnectionContext::Get(context).View().Get(database).header.name,
+          "\": ", status.message()));
     }
   });
 }

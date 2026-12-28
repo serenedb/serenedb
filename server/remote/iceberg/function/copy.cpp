@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/parser/info/copy.hpp"
+#include "server/parser/statement/copy.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -37,8 +37,8 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/copy_function.hpp"
+#include "server/parser/info/copy.hpp"
 #include "server/parser/info/create_table.hpp"
-#include "server/parser/statement/copy.hpp"
 #include "server/planner/binder.hpp"
 #include "server/remote/iceberg/catalog/commit.hpp"
 #include "server/remote/iceberg/catalog/layout.hpp"

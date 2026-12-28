@@ -37,7 +37,6 @@
 #include <vector>
 
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -59,6 +58,7 @@
 #include "server/remote/postgres/dialect.hpp"
 #include "server/remote/postgres/types.hpp"
 #include "server/remote/sql/writer.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {

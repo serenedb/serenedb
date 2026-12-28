@@ -55,8 +55,10 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/sample.hpp"
 #include "server/planner/relation/plan.hpp"
+#include "server/planner/sort_order.hpp"
 #include "server/planner/table_binding.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -375,11 +377,10 @@ void Binder::RestoreScopes(
 }
 
 SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
-  const auto& config = RuntimeConfig::GetConfig(context);
-  const auto type = config.ResolveOrder(context, order.type);
+  const auto type = duckdb::ResolveOrder(context, order.type);
   const SortOrder result{
     .type = type,
-    .nulls = config.ResolveNullOrder(context, type, order.null_order),
+    .nulls = duckdb::ResolveNullOrder(context, type, order.null_order),
   };
   if (auto recorder = GetRecorder(); recorder && order.expression) {
     recorder->Order(order.expression->node, result);
@@ -491,8 +492,8 @@ FoundFunctions Binder::FindFunctions(
     if (!function) {
       ThrowGone(name, NameSet::Functions, location);
     }
-    if (context.uses) {
-      context.uses->NoteObject(*function);
+    if (auto* uses = sdb::ConnectionContext::Get(context).Uses()) {
+      uses->NoteObject(*function);
     }
     add(function);
   } else {
@@ -540,8 +541,8 @@ const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
     }
     return *remote;
   }
-  if (context.uses) {
-    context.uses->NoteObject(*object);
+  if (auto* uses = sdb::ConnectionContext::Get(context).Uses()) {
+    uses->NoteObject(*object);
   }
   return *object;
 }
@@ -713,8 +714,9 @@ sdb::catalog::Relation Binder::GetNamedRelation(std::string_view text,
 void Binder::AllowLocation(std::string_view location) {
   auto allowed =
     irs::Runtime::Get().Config().SanitizeAllowedPath(std::string{location});
-  if (context.access_scope) {
-    context.access_scope->storage_locations.push_back(allowed);
+  if (sdb::ConnectionContext::Get(context).access_scope) {
+    sdb::ConnectionContext::Get(context)
+      .access_scope->storage_locations.push_back(allowed);
   }
   auto& locations = GetStatementProperties().storage_locations;
   if (!absl::c_linear_search(locations, allowed)) {
@@ -733,8 +735,8 @@ std::unique_ptr<Expression> Binder::BindName(std::string_view text,
     if (!object) {
       ThrowGone(QualifiedName{text}, NameSet::Relations, {});
     }
-    if (context.uses) {
-      context.uses->NoteObject(*object);
+    if (auto* uses = sdb::ConnectionContext::Get(context).Uses()) {
+      uses->NoteObject(*object);
     }
     return std::make_unique<BoundConstantExpression>(
       Value::BIGINT(oid).WithType(cast->GetReturnType()));

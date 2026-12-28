@@ -35,7 +35,6 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/optional_idx.hpp"
-#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 
@@ -95,9 +94,6 @@ NameMatch FindListed(const Names& names, std::string_view written,
 }
 
 NameMatch FindField(const LogicalType& type, std::string_view written);
-
-bool EndsWithIgnoringCase(const QualifiedName& name,
-                          const QualifiedNameView& written);
 
 std::vector<optional_idx> MatchFields(const LogicalType& known,
                                       const LogicalType& type);

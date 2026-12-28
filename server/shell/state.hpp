@@ -431,11 +431,7 @@ struct ShellState {
   //! User-configured highlight elements
   irs::containers::FlatHashSet<HighlightElementType> user_configured_elements;
 
-#ifdef HAVE_LINENOISE
   ReadLineVersion rl_version = ReadLineVersion::LINENOISE;
-#else
-  ReadLineVersion rl_version = ReadLineVersion::FALLBACK;
-#endif
 
   //! Whether or not to run the pager
   PagerMode pager_mode = PagerMode::PAGER_AUTOMATIC;

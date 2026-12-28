@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <optional>
 #include <span>
 
+#include "iresearch/io/cache/read_ahead.hpp"
+#include "iresearch/io/files/concurrent_read.hpp"
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 #include "server/formats/rows/input.hpp"
 
@@ -134,8 +137,8 @@ class IPCFileStreamReader final : public IPCStreamReader {
   optional_ptr<TaskScheduler> scheduler;
   //! Fetches a remote stream ahead of the sequential reads, made on the first
   //! one
-  std::unique_ptr<RemoteRowSource> remote_rows;
-  std::unique_ptr<RowSourceCursor> read_ahead;
+  std::optional<ReadAheadFile> remote_file;
+  std::optional<ReadAhead> read_ahead;
   idx_t read_offset = 0;
   std::shared_ptr<RowSource> host;
   QueryContext context;

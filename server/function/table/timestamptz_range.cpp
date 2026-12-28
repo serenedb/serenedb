@@ -20,6 +20,7 @@
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/set.hpp"
 #include "server/function/table_function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -37,8 +38,10 @@ struct ICUTableRange {
     explicit ICURangeBindData(ClientContext& context,
                               std::span<const Value> inputs)
       : cal_setting("gregorian"), cardinality(0) {
-      context.TryGetCurrentSetting("TimeZone", tz_setting);
-      context.TryGetCurrentSetting("Calendar", cal_setting);
+      sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
+                                                                tz_setting);
+      sdb::ConnectionContext::Get(context).TryGetCurrentSetting("Calendar",
+                                                                cal_setting);
       auto tz = TimeZone::TryCreate(tz_setting);
       calendar = Calendar::TryCreate(
         cal_setting, tz ? std::move(tz) : TimeZone::TryCreate("UTC"));

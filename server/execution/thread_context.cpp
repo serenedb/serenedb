@@ -27,6 +27,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "server/catalog/session.hpp"
 #include "server/catalog/transaction.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -35,12 +36,16 @@ ThreadContext::ThreadContext(ClientContext& context)
     logger{irs::Runtime::Get().Logs().CreateLogger({
       .scope = LogContextScope::THREAD,
       .thread_id = TaskScheduler::GetEstimatedCPUId(),
-      .connection_id = context.GetConnectionId(),
-      .transaction_id = context.Session().HasTransaction()
-                          ? optional_idx{context.Transaction().Id()}
-                          : optional_idx{},
-      .query_id = context.CurrentQueryNumber() != 0
-                    ? optional_idx{context.CurrentQueryNumber()}
+      .connection_id = sdb::ConnectionContext::Get(context).Session().Number(),
+      .transaction_id =
+        sdb::ConnectionContext::Get(context).Session().HasTransaction()
+          ? optional_idx{sdb::ConnectionContext::Get(context)
+                           .Transaction()
+                           .Id()}
+          : optional_idx{},
+      .query_id = sdb::ConnectionContext::Get(context).CurrentQueryNumber() != 0
+                    ? optional_idx{sdb::ConnectionContext::Get(context)
+                                     .CurrentQueryNumber()}
                     : optional_idx{},
     })} {}
 

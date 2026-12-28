@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/types/logical.hpp"
@@ -34,6 +33,7 @@
 #include "server/function/types/tid.hpp"
 #include "server/remote/postgres/types.hpp"
 #include "server/remote/sql/writer.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {

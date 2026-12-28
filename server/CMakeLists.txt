@@ -1,103 +1,41 @@
-add_subdirectory(utils)
-
 add_library(sereneserver STATIC)
-
 target_link_libraries(
     sereneserver
-    PUBLIC
-        boost_boost
-        iresearch
-        s2 # needed for some includes in geo analyzers
-        serene
-        llhttp
-        duckdb_static
-        ZLIB::ZLIB
-        zstd::zstd
-        lz4_static
-        brotlienc
-        brotlidec
-        snappy
+    PUBLIC iresearch llhttp
+    PRIVATE
+        _libxml2
+        absl::demangle_internal
+        geographiclib
+        libcmark-gfm-extensions_static
+        libcmark-gfm_static
+        unwind-headers
 )
 
-target_include_directories(
-    sereneserver
-    PUBLIC
-        ${CMAKE_SOURCE_DIR}/server
-        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake/server
-)
+include(Codegen)
+sdb_server_codegen()
 
 add_subdirectory(app)
-add_subdirectory(backup)
 add_subdirectory(catalog)
-add_subdirectory(connector)
-add_subdirectory(docs)
-add_subdirectory(jobs)
+add_subdirectory(execution)
+add_subdirectory(formats)
+add_subdirectory(function)
 add_subdirectory(network)
-add_subdirectory(otel)
-add_subdirectory(pg)
-add_subdirectory(query)
+add_subdirectory(optimizer)
+add_subdirectory(parser)
+add_subdirectory(planner)
+add_subdirectory(remote)
 add_subdirectory(replication)
+add_subdirectory(session)
+add_subdirectory(shell)
 add_subdirectory(storage)
-add_subdirectory(search)
 
 add_executable(
     serenedb
-    app/main.cpp
     app/command.cpp
+    app/docs/builder/command.cpp
+    app/main.cpp
     app/server.cpp
-    execution/async_result.cpp
-    execution/index_scan/hit_batcher.cpp
-    execution/index_scan/table_filter_iterator.cpp
-    execution/pipeline/base_event.cpp
-    execution/pipeline/broadcast_exchange.cpp
-    execution/pipeline/complete_event.cpp
-    execution/pipeline/event.cpp
-    execution/pipeline/executor.cpp
-    execution/pipeline/executor_task.cpp
-    execution/pipeline/finish_event.cpp
-    execution/pipeline/initialize_event.cpp
-    execution/pipeline/meta_pipeline.cpp
-    execution/pipeline/pipeline.cpp
-    execution/pipeline/pipeline_event.cpp
-    execution/pipeline/pipeline_executor.cpp
-    execution/pipeline/prepare_finish_event.cpp
-    execution/pipeline/progress_verifier.cpp
-    execution/pipeline/runtime_filter_schedule.cpp
-    execution/pipeline/schedule.cpp
-    execution/thread_context.cpp
-    formats/arrow/ipc/metadata.cpp
-    formats/copy/file_writer.cpp
-    formats/copy/from.cpp
-    formats/copy/options.cpp
-    formats/copy/rows_writer.cpp
-    formats/csv/encoder.cpp
-    formats/csv/fields.cpp
-    formats/csv/grammar.cpp
-    formats/csv/scan.cpp
-    formats/csv/sniffer/scanner.cpp
-    formats/encoding/encode.cpp
-    formats/field_ids.cpp
-    formats/multi_file/lookup_tasks.cpp
-    formats/multi_file/scan_read_ahead.cpp
-    formats/pushed_filters.cpp
-    formats/raw_predicates.cpp
-    formats/rows/input.cpp
-    formats/rows/lexer.cpp
-    formats/rows/lexer_avx512.cpp
-    formats/rows/range_lines.cpp
-    formats/rows/ranges.cpp
-    formats/rows/remote.cpp
-    formats/rows/writer.cpp
-    formats/shapefile.cpp
-    formats/values/codecs.cpp
-    formats/values/nested_text.cpp
-    formats/values/parsers.cpp
-    formats/values/text.cpp
-    remote/register.cpp
-    remote/scan.cpp
-    remote/source.cpp
-    remote/write.cpp
-    remote/write_files.cpp
+    app/shell_commands.cpp
 )
 target_compile_definitions(
     serenedb
@@ -106,7 +44,7 @@ target_compile_definitions(
 )
 target_link_libraries(
     serenedb
-    PRIVATE serene_docs_shell serene_docs_builder serene_listeners
+    PRIVATE sereneserver serene_docs_builder serene_listeners
 )
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb PRIVATE serene_docs_index)

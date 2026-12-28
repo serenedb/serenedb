@@ -33,7 +33,6 @@
 #include <vector>
 
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/runtime/user_settings.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -66,6 +65,7 @@
 #include "server/session/connection_context.hpp"
 #include "server/session/progress/registry.hpp"
 #include "server/session/result/query_result.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/file_manifest.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/writes.hpp"
@@ -226,9 +226,9 @@ class Refresh final {
  public:
   Refresh(duckdb::ClientContext& context, const Object& index)
     : _context{context},
-      _writes{context.Transaction().Writes()},
+      _writes{ConnectionContext::Get(context).Transaction().Writes()},
       _index{&index},
-      _view{context.View().Get(index.header.parent)},
+      _view{ConnectionContext::Get(context).View().Get(index.header.parent)},
       _store{StoreOf(index)} {}
 
   std::optional<Refreshed> Run() {
@@ -282,9 +282,9 @@ class Refresh final {
     };
     auto found = resolve();
     if (found && found->server != 0) {
-      catalog::DescribeRemote(_context, _context.View().Get(found->server),
-                              found->path, nullptr, catalog::NameSet::Relations,
-                              true);
+      catalog::DescribeRemote(
+        _context, ConnectionContext::Get(_context).View().Get(found->server),
+        found->path, nullptr, catalog::NameSet::Relations, true);
       found = resolve();
     }
     const auto binder = duckdb::Binder::CreateBinder(_context);
@@ -329,7 +329,7 @@ class Refresh final {
     after->form = MakeIndexForm(change, _view, *after);
     change.Put(*_index, std::move(after));
     std::move(change).Apply();
-    _index = &_context.View().Get(_index->header.oid);
+    _index = &ConnectionContext::Get(_context).View().Get(_index->header.oid);
     return true;
   }
 
@@ -400,12 +400,14 @@ class Refresh final {
           duckdb::Identifier{column}));
     }
     select.from_table = std::make_unique<duckdb::BaseTableRef>(
-      catalog::Printer{_context.View(), 0}.NameOf(*_index));
+      catalog::Printer{ConnectionContext::Get(_context).View(), 0}.NameOf(
+        *_index));
     select.where_clause = *std::move(condition);
     const auto binder = duckdb::Binder::CreateBinder(_context);
     binder->Enter(binder->ScopeAs(catalog::RoleAccess::System()));
     try {
-      const auto result = _context.RunBound(*binder, binder->Bind(select));
+      const auto result = ConnectionContext::Get(_context).RunBound(
+        *binder, binder->Bind(select));
       while (const auto chunk = result->Fetch()) {
         const auto files = chunk->data[0].Values<uint64_t>();
         const auto numbers = chunk->data[1].Values<int64_t>();
@@ -457,7 +459,8 @@ class Refresh final {
       _writes.AddRemoval(_context, _store, std::move(removed));
     }
     if (added) {
-      _context.RunBound(*binder, std::move(added->fill));
+      ConnectionContext::Get(_context).RunBound(*binder,
+                                                std::move(added->fill));
     }
     _writes.SetManifest(_store, next.manifest);
     return true;
@@ -511,7 +514,7 @@ constexpr std::tuple kReindexRunColumns{
 
 duckdb::ListedRows<ReindexRun> ListReindexRuns(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& view = context.View();
+  const auto& view = ConnectionContext::Get(context).View();
   const auto& role = catalog::RunRole(context, input.scope);
   catalog::Observer observer{view, role};
   std::vector<ReindexRun> rows;
@@ -529,27 +532,28 @@ duckdb::ListedRows<ReindexRun> ListReindexRuns(
 
 void FillIndex(duckdb::ClientContext& context, const Object& index) {
   const auto binder = duckdb::Binder::CreateBinder(context);
-  auto rows =
-    BindIndexRows(*binder, context.View().Get(index.header.parent), index);
+  auto rows = BindIndexRows(
+    *binder, ConnectionContext::Get(context).View().Get(index.header.parent),
+    index);
   SDB_ASSERT(rows);
-  context.RunBound(*binder, std::move(rows->fill));
+  ConnectionContext::Get(context).RunBound(*binder, std::move(rows->fill));
   if (rows->manifest) {
-    context.Transaction().Writes().SetManifest(StoreOf(index),
-                                               std::move(rows->manifest));
+    ConnectionContext::Get(context).Transaction().Writes().SetManifest(
+      StoreOf(index), std::move(rows->manifest));
   }
 }
 
 void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
   auto& connection = ConnectionContext::Get(context);
   auto& progress = connection.Progress();
-  const auto& asked = context.View().Get(oid);
+  const auto& asked = ConnectionContext::Get(context).View().Get(oid);
   progress.SetCommand(pg::ProgressCommand::Reindex);
   progress.SetPhase(pg::progress_phase::Reindex::WaitingForReindex);
   pg::ProgressMetrics::Set(progress.relid, asked.header.parent);
   pg::ProgressMetrics::Set(progress.current_relid, oid);
-  context.Transaction().ClaimReindex(context, asked);
+  ConnectionContext::Get(context).Transaction().ClaimReindex(context, asked);
   progress.SetPhase(pg::progress_phase::Reindex::Refreshing);
-  const auto& view = context.View();
+  const auto& view = ConnectionContext::Get(context).View();
   const auto& index = view.Get(oid);
   const auto place = view.PlaceOf(index);
   const ReadsCurrentFiles current{context};
@@ -567,7 +571,8 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
   try {
     do {
       context.InterruptCheck();
-      done = Refresh{context, context.View().Get(oid)}.Run();
+      done =
+        Refresh{context, ConnectionContext::Get(context).View().Get(oid)}.Run();
     } while (!done);
     context.InterruptCheck();
   } catch (const std::exception& ex) {
@@ -575,7 +580,7 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
     Record(std::move(run));
     throw;
   }
-  context.Transaction().AtEnd(
+  ConnectionContext::Get(context).Transaction().AtEnd(
     [run = std::move(run), done = *done](bool committed) mutable {
       if (committed) {
         run.done = done;

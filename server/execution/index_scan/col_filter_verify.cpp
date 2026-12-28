@@ -35,12 +35,10 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             irs::ColFilterStateCache& states) {
   _chain.Clear();
   _active = active;
-  _score_filter = nullptr;
   _score_state = nullptr;
   bool any_col = false;
   for (const auto& spec : active) {
     if (spec.is_score) {
-      _score_filter = spec.filter;
       _score_state = &states.State(context, *spec.filter);
     } else {
       any_col = true;
@@ -65,11 +63,11 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t* docs, irs::score_t* scores,
   if (n == 0) {
     return 0;
   }
-  SDB_ASSERT(_score_filter == nullptr || scores != nullptr);
+  SDB_ASSERT(!_score_state || scores);
   duckdb::idx_t left = n;
-  if (_score_filter != nullptr) {
-    left = irs::ColFilterChain::FilterDocsScores(*_score_filter, *_score_state,
-                                                 docs, scores, left);
+  if (_score_state) {
+    left =
+      irs::ColFilterChain::FilterDocsScores(*_score_state, docs, scores, left);
   }
   return static_cast<uint32_t>(_chain.FilterDocs(docs, scores, left));
 }
@@ -77,10 +75,10 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t* docs, irs::score_t* scores,
 uint32_t ColFilterVerify::Narrow(irs::doc_id_t base, const uint64_t* in,
                                  uint64_t* out, irs::score_t* scores,
                                  uint32_t words) {
-  SDB_ASSERT(_score_filter == nullptr || scores != nullptr);
-  if (_score_filter != nullptr) {
-    irs::ColFilterChain::FilterMaskScores(*_score_filter, *_score_state, in,
-                                          out, scores, words);
+  SDB_ASSERT(!_score_state || scores);
+  if (_score_state) {
+    irs::ColFilterChain::FilterMaskScores(*_score_state, in, out, scores,
+                                          words);
     in = out;
   }
   return static_cast<uint32_t>(_chain.FilterMask(base, in, out, words));
@@ -88,7 +86,7 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t base, const uint64_t* in,
 
 uint64_t ColFilterVerify::CountAndClear(irs::doc_id_t base, uint64_t* mask,
                                         uint32_t words) {
-  SDB_ASSERT(_score_filter == nullptr);
+  SDB_ASSERT(!_score_state);
   return static_cast<uint64_t>(_chain.CountMask(base, mask, words));
 }
 

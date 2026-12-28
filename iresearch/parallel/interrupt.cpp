@@ -18,7 +18,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
-#include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
 
@@ -55,13 +54,6 @@ bool InterruptListeners::Sleep(absl::Duration duration) {
   lock.AwaitWithTimeout(absl::Condition(&interrupted), duration);
   return !interrupted;
 }
-
-InterruptState::InterruptState() : mode(InterruptMode::NO_INTERRUPTS) {}
-InterruptState::InterruptState(std::weak_ptr<Task> task)
-  : mode(InterruptMode::TASK), current_task(std::move(task)) {}
-InterruptState::InterruptState(
-  std::weak_ptr<InterruptDoneSignalState> signal_state_p)
-  : mode(InterruptMode::BLOCKING), signal_state(std::move(signal_state_p)) {}
 
 void InterruptState::Callback() const {
   if (mode == InterruptMode::TASK) {
@@ -113,9 +105,12 @@ void InterruptDoneSignalState::Signal() {
   lock.Unlock();
 }
 
-void InterruptDoneSignalState::Await() {
+void InterruptDoneSignalState::Await(InterruptListeners* interrupts,
+                                     absl::Duration timeout) {
+  InterruptFlag interrupted{interrupts, lock};
+  const auto ended = [&] { return done || interrupted.Raised(); };
   TaskScheduler::BlockingScope blocking;
-  lock.LockWhen(absl::Condition(&done));
+  lock.LockWhenWithTimeout(absl::Condition(&ended), timeout);
   done = false;
   lock.Unlock();
 }

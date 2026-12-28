@@ -51,6 +51,7 @@
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "server/planner/table_binding.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
 
 namespace duckdb {
@@ -320,9 +321,9 @@ static bool ReadsSource(const LogicalOperator& op) {
 }
 
 void Binder::DependOnRows(LogicalOperator& source) {
-  if (const auto& uses = context.uses; uses && ReadsKnownData(source, *uses) &&
-                                       LogicalSubtreeIsRepeatable(source) &&
-                                       !ReadsSource(source)) {
+  if (auto* uses = sdb::ConnectionContext::Get(context).Uses();
+      uses && ReadsKnownData(source, *uses) &&
+      LogicalSubtreeIsRepeatable(source) && !ReadsSource(source)) {
     uses->DependsOnData();
   } else {
     SetAlwaysRequireRebind();
@@ -342,12 +343,13 @@ std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
   }
   const auto index = rows.plan->GetRootIndex();
   const auto found = ReadNow([&] -> PlanningRead {
-                       const auto result = context.RunBound(
-                         *this, {
-                                  .plan = WithOpenCTEs(std::move(rows.plan)),
-                                  .types = rows.types,
-                                  .names = rows.names,
-                                });
+                       const auto result =
+                         sdb::ConnectionContext::Get(context).RunBound(
+                           *this, {
+                                    .plan = WithOpenCTEs(std::move(rows.plan)),
+                                    .types = rows.types,
+                                    .names = rows.names,
+                                  });
                        return {.rows = result->TakeCollection()};
                      }).rows;
   rows.plan = std::make_unique<LogicalColumnDataGet>(index, rows.types, found);

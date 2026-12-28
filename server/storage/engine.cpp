@@ -94,11 +94,12 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
       pool._idle.pop_back();
     }
   }
-  if (!_idle.connection) {
-    _idle.connection = std::make_unique<duckdb::Connection>();
-    auto& context = ConnectionContext::Get(*_idle.connection->context);
-    context.WorkForServer();
-    _idle.account = context.GetSchedulerAccount();
+  if (!_idle.context) {
+    auto context = std::make_shared<ConnectionContext>(
+      SessionIdentity{.login = EmbeddedLogin()});
+    context->WorkForServer();
+    _idle.account = context->GetSchedulerAccount();
+    _idle.context = std::move(context);
   }
   auto& context = **this;
   context.ClearInterrupt();

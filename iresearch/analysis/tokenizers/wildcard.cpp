@@ -30,34 +30,8 @@
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/string/string.hpp"
-#include "server/catalog/tokenizer/config.hpp"
 
 namespace irs::analysis {
-
-Tokenizer::ptr WildcardTokenizer::Make(const Options& options,
-                                       const MakeContext& ctx) {
-  const bool binary_terms =
-    ResolvePatternTermType(options, ctx.input) == duckdb::LogicalTypeId::BLOB;
-  return std::make_unique<WildcardTokenizer>(
-    CreateTokenizer(options.base_analyzer, ctx.cache), options.ngram_size,
-    binary_terms);
-}
-
-duckdb::LogicalTypeId WildcardTokenizer::ResolvePatternTermType(
-  const Options& options, duckdb::LogicalTypeId input) {
-  return options.base_analyzer ? options.base_analyzer->term_type : input;
-}
-
-TokenizerOptions WildcardTokenizer::Bind(Options def,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx) {
-  TextOrBytes(type_name(), input);
-  if (def.base_analyzer) {
-    BindChild(def.base_analyzer, input, ctx);
-  }
-  return {.config = std::move(def), .term_type = duckdb::LogicalTypeId::BLOB};
-}
-
 namespace {
 
 constexpr byte_type kBoundary = WildcardTokenizer::kBoundary;

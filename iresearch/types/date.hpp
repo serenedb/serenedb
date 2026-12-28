@@ -36,20 +36,20 @@ struct date_t {  // NOLINT
   // arithmetic operators
   inline date_t operator+(const int32_t& days) const {
     return date_t(this->days + days);
-  };
+  }
   inline date_t operator-(const int32_t& days) const {
     return date_t(this->days - days);
-  };
+  }
 
   // in-place operators
   inline date_t& operator+=(const int32_t& days) {
     this->days += days;
     return *this;
-  };
+  }
   inline date_t& operator-=(const int32_t& days) {
     this->days -= days;
     return *this;
-  };
+  }
 
   // special values
   static inline date_t infinity() {  // NOLINT

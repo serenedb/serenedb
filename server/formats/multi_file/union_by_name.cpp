@@ -15,6 +15,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "server/catalog/role_capability.hpp"
 #include "server/formats/multi_file/table_function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -73,7 +74,8 @@ std::vector<std::shared_ptr<BaseUnionData>> UnionByName::UnionCols(
   std::vector<std::shared_ptr<BaseUnionData>> union_readers;
   union_readers.resize(files.size());
   for (auto& file : files) {
-    context.CheckFileAccess(file.path, RoleCapability::ReadServerFiles);
+    sdb::ConnectionContext::Get(context).CheckFileAccess(
+      file.path, RoleCapability::ReadServerFiles);
   }
 
   std::atomic<idx_t> next_file{0};

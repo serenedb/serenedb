@@ -16,7 +16,6 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/planner/expression/comparison.hpp"
 
 namespace duckdb {
 

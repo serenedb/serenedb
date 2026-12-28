@@ -18,7 +18,6 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -987,7 +986,8 @@ void ColumnReader::ApplyFilter(Vector& v, const TableFilter& filter,
                                SelectionVector& sel,
                                idx_t& approved_tuple_count) {
   FlatVector::SetSize(v, count_t(scan_count));
-  irs::FilterSelection(sel, v, filter_state, scan_count, approved_tuple_count);
+  filter_state.executor->FilterSelection(sel, v, scan_count,
+                                         approved_tuple_count);
 }
 
 void ColumnReader::Skip(idx_t num_values) { pending_skips += num_values; }

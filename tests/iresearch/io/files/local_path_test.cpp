@@ -38,10 +38,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/runtime/query_context.hpp"
-#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "server/session/connection.hpp"
 #include "tests/iresearch/io/files/file_system_test_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -290,16 +288,7 @@ TEST_F(LocalPathTest, ResolvesDirectoryAndFileSymlinks) {
   const auto real_dir = Directory("real_dir");
   const auto fake_dir = test_dir() / "fake_dir";
   const auto real_file = _fs->JoinPath(real_dir, "real_file");
-  {
-    // SereneDB uses a database directory. Export the original CTAS result to
-    // give the link a regular file and keep the table local to this session.
-    duckdb::Connection connection;
-    auto created = connection.Query("CREATE TEMP TABLE tbl AS SELECT 42 i");
-    ASSERT_FALSE(created->HasError()) << created->GetError();
-    auto exported = connection.Query(absl::StrCat(
-      "COPY tbl TO ", duckdb::SQLString::ToString(real_file), " (FORMAT csv)"));
-    ASSERT_FALSE(exported->HasError()) << exported->GetError();
-  }
+  tests::CreateDummyFile(real_file);
   ASSERT_TRUE(_fs->FileExists(real_file));
   std::filesystem::create_directory_symlink(std::filesystem::absolute(real_dir),
                                             fake_dir);

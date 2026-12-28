@@ -33,6 +33,7 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/catalog/view.hpp"
 #include "server/function/types/cast.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -45,7 +46,8 @@ struct AclitemInputState final : irs::pg::InputState {
 
 std::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
   duckdb::CastLocalStateParameters& parameters) {
-  return std::make_unique<AclitemInputState>(parameters.context->View());
+  return std::make_unique<AclitemInputState>(
+    ConnectionContext::Get(*parameters.context).View());
 }
 
 bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,

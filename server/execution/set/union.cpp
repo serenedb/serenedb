@@ -11,10 +11,10 @@
 
 #include "server/execution/set/union.hpp"
 
-#include "iresearch/runtime/settings.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
 #include "server/execution/thread_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

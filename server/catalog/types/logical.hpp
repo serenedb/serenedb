@@ -29,10 +29,54 @@
 
 namespace irs::pg {
 
+enum class RegKind : uint8_t {
+  Proc,
+  Procedure,
+  Oper,
+  Operator,
+  Class,
+  Type,
+  Collation,
+  Config,
+  Dictionary,
+  Role,
+  Namespace,
+};
+
+constexpr std::optional<RegKind> RegKindOf(int32_t oid) noexcept {
+  switch (oid) {
+    case kRegproc:
+      return RegKind::Proc;
+    case kRegprocedure:
+      return RegKind::Procedure;
+    case kRegoper:
+      return RegKind::Oper;
+    case kRegoperator:
+      return RegKind::Operator;
+    case kRegclass:
+      return RegKind::Class;
+    case kRegtype:
+      return RegKind::Type;
+    case kRegcollation:
+      return RegKind::Collation;
+    case kRegconfig:
+      return RegKind::Config;
+    case kRegdictionary:
+      return RegKind::Dictionary;
+    case kRegrole:
+      return RegKind::Role;
+    case kRegnamespace:
+      return RegKind::Namespace;
+    default:
+      return std::nullopt;
+  }
+}
+
 template<int32_t kNumber, typename Structure>
 const duckdb::LogicalType& NamedType(Structure&& structure) {
   static const auto kType = duckdb::LogicalType::Builtin(
-    structure(), kNumber, std::string{FindBaseType(kNumber)->name});
+    structure(), kNumber, std::string{FindBaseType(kNumber)->name},
+    kNumber == kOid || RegKindOf(kNumber));
   return kType;
 }
 
@@ -108,49 +152,6 @@ constexpr bool IsOidLike(int32_t oid) noexcept {
 
 inline bool IsOidLike(const duckdb::LogicalType& type) {
   return IsOidLike(static_cast<int32_t>(type.BaseOid()));
-}
-
-enum class RegKind : uint8_t {
-  Proc,
-  Procedure,
-  Oper,
-  Operator,
-  Class,
-  Type,
-  Collation,
-  Config,
-  Dictionary,
-  Role,
-  Namespace,
-};
-
-constexpr std::optional<RegKind> RegKindOf(int32_t oid) noexcept {
-  switch (oid) {
-    case kRegproc:
-      return RegKind::Proc;
-    case kRegprocedure:
-      return RegKind::Procedure;
-    case kRegoper:
-      return RegKind::Oper;
-    case kRegoperator:
-      return RegKind::Operator;
-    case kRegclass:
-      return RegKind::Class;
-    case kRegtype:
-      return RegKind::Type;
-    case kRegcollation:
-      return RegKind::Collation;
-    case kRegconfig:
-      return RegKind::Config;
-    case kRegdictionary:
-      return RegKind::Dictionary;
-    case kRegrole:
-      return RegKind::Role;
-    case kRegnamespace:
-      return RegKind::Namespace;
-    default:
-      return std::nullopt;
-  }
 }
 
 inline std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type) {

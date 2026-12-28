@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/parser/info/drop.hpp"
+#include "server/parser/statement/drop.hpp"
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/parser/info/drop.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
-#include "server/parser/statement/drop.hpp"
 
 namespace duckdb {
 namespace {

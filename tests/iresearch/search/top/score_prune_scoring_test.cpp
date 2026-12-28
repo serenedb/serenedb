@@ -56,12 +56,6 @@ std::ostream& operator<<(std::ostream& os, const std::pair<T1, T2>& p) {
 #include "iresearch/search/top/doc_collector.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
-#include "server/execution/index_scan/table_filter_iterator.hpp"
-#include "server/planner/expression/comparison.hpp"
-#include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/reference.hpp"
-#include "server/planner/filter/expression_filter.hpp"
-#include "server/session/connection.hpp"
 #include "tests/iresearch/index/index_test.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/typed_terms.hpp"
@@ -96,14 +90,30 @@ irs::field_id ColumnIdFor(std::string_view name) {
 
 using namespace tests;
 
-std::unique_ptr<duckdb::ExpressionFilter> ScoreBelow(irs::score_t bound) {
-  return std::make_unique<duckdb::ExpressionFilter>(
-    duckdb::BoundComparisonExpression::Create(
-      duckdb::ExpressionType::COMPARE_LESSTHAN,
-      std::make_unique<duckdb::BoundReferenceExpression>(
-        duckdb::LogicalType::FLOAT, 0),
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value::FLOAT(bound))));
+uint32_t KeepBelow(irs::score_t bound, irs::doc_id_t* docs,
+                   irs::score_t* scores, uint32_t n) {
+  uint32_t kept = 0;
+  for (uint32_t i = 0; i != n; ++i) {
+    if (scores[i] < bound) {
+      docs[kept] = docs[i];
+      scores[kept++] = scores[i];
+    }
+  }
+  return kept;
+}
+
+void KeepBelow(irs::score_t bound, const uint64_t* in, uint64_t* out,
+               const irs::score_t* scores, uint32_t words) {
+  for (uint32_t w = 0; w != words; ++w) {
+    auto word = in[w];
+    for (auto bits = in[w]; bits != 0; bits &= bits - 1) {
+      const auto bit = static_cast<uint32_t>(std::countr_zero(bits));
+      if (!(scores[w * 64 + bit] < bound)) {
+        word &= ~(uint64_t{1} << bit);
+      }
+    }
+    out[w] = word;
+  }
 }
 
 // Top-k executor that applies a score cutoff between the scored plan and the
@@ -117,13 +127,6 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
                              std::span<irs::ScoreDoc> hits) {
   SDB_ASSERT(k == hits.size());
 
-  // Score filter `score < reject_score` as an ExpressionFilter over the single
-  // score column -- the shape `ColFilterChain::FilterScores` applies.
-  const auto score_filter = ScoreBelow(reject_score);
-
-  duckdb::Connection con;
-  duckdb::ClientContext& ctx = *con.context;
-
   auto& allocator = duckdb::Allocator::DefaultAllocator();
   irs::StatsArena stats_arena{allocator};
   irs::PreparedCollector prepare_collector{filter, scorer, stats_arena, 1};
@@ -134,9 +137,6 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
       filter.PrepareSegment(segment, {.collector = prepare_collector.Get()}));
   }
   prepare_collector.Finish();
-
-  irs::ColFilterStateCache filter_states;
-  auto& score_state = filter_states.State(ctx, *score_filter);
 
   std::atomic<irs::score_t> score_threshold{
     std::numeric_limits<irs::score_t>::lowest()};
@@ -166,8 +166,8 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
       if (n == 0) {
         continue;
       }
-      const auto passing = irs::ColFilterChain::FilterDocsScores(
-        *score_filter, score_state, docs.data(), scores.data(), n);
+      const auto passing =
+        KeepBelow(reject_score, docs.data(), scores.data(), n);
       collector.AddDocs(docs.data(), passing, scores.data());
     }
   }
@@ -179,19 +179,13 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
   return collector.TotalMatches();
 }
 
-struct ScoreBound {
-  const duckdb::TableFilter& filter;
-  duckdb::TableFilterState& state;
-  irs::score_t value;
-};
-
 class RowRuns final : public irs::detail::TableFilter {
  public:
-  RowRuns(irs::doc_id_t run, const ScoreBound* bound) noexcept
+  RowRuns(irs::doc_id_t run, const irs::score_t* bound) noexcept
     : _run{run}, _bound{bound} {}
 
   bool Keeps(irs::doc_id_t doc, irs::score_t score) const noexcept {
-    return KeepsRow(doc) && (_bound == nullptr || score < _bound->value);
+    return KeepsRow(doc) && (_bound == nullptr || score < *_bound);
   }
 
   bool Ordered() const noexcept { return _ordered; }
@@ -218,8 +212,7 @@ class RowRuns final : public irs::detail::TableFilter {
 
   uint32_t Narrow(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n) final {
     if (_bound != nullptr) {
-      n = static_cast<uint32_t>(irs::ColFilterChain::FilterDocsScores(
-        _bound->filter, _bound->state, docs, scores, n));
+      n = KeepBelow(*_bound, docs, scores, n);
     }
     uint32_t kept = 0;
     for (uint32_t i = 0; i != n; ++i) {
@@ -238,8 +231,7 @@ class RowRuns final : public irs::detail::TableFilter {
   uint32_t Narrow(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
                   irs::score_t* scores, uint32_t words) final {
     if (_bound != nullptr) {
-      irs::ColFilterChain::FilterMaskScores(_bound->filter, _bound->state, in,
-                                            out, scores, words);
+      KeepBelow(*_bound, in, out, scores, words);
       in = out;
     }
     return NarrowRows(base, in, out, words);
@@ -275,7 +267,7 @@ class RowRuns final : public irs::detail::TableFilter {
   }
 
   irs::doc_id_t _run;
-  const ScoreBound* _bound;
+  const irs::score_t* _bound;
   irs::doc_id_t _last = irs::doc_limits::kInvalid;
   bool _ordered = true;
 };
@@ -298,7 +290,7 @@ std::vector<irs::score_t> FilteredRanking(const tests::Reader& reader,
                                           const irs::Filter& filter,
                                           const irs::Scorer& scorer,
                                           irs::doc_id_t run,
-                                          const ScoreBound* bound, size_t k) {
+                                          const irs::score_t* bound, size_t k) {
   irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
   const auto queries = PrepareScored(reader, filter, scorer, stats);
   const RowRuns rows{run, bound};
@@ -362,7 +354,7 @@ struct TableTop {
 
 TableTop TopThroughTable(const tests::Reader& reader, const irs::Filter& filter,
                          const irs::Scorer& scorer, irs::doc_id_t run,
-                         const ScoreBound* bound, size_t k, bool prune) {
+                         const irs::score_t* bound, size_t k, bool prune) {
   irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
   const auto queries = PrepareScored(reader, filter, scorer, stats);
   std::vector<irs::ScoreDoc> hits(k);
@@ -1295,7 +1287,6 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
       std::move(filter));
   }
   constexpr auto kAllRows = std::numeric_limits<irs::doc_id_t>::max();
-  duckdb::Connection con;
   for (const auto& [query, filter] : filters) {
     ASSERT_NE(nullptr, filter);
     auto distinct = FilteredRanking(reader, *filter, scorer, kAllRows, nullptr,
@@ -1309,17 +1300,9 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
         values.emplace_back((distinct[n - 3] + distinct[n - 2]) / 2);
       }
     }
-    std::vector<std::unique_ptr<duckdb::ExpressionFilter>> below;
-    irs::ColFilterStateCache states;
-    std::vector<ScoreBound> bounds;
-    for (const auto value : values) {
-      const auto& score_filter = *below.emplace_back(ScoreBelow(value));
-      bounds.emplace_back(score_filter,
-                          states.State(*con.context, score_filter), value);
-    }
-    std::vector<const ScoreBound*> cases{nullptr};
-    for (const auto& bound : bounds) {
-      cases.emplace_back(&bound);
+    std::vector<const irs::score_t*> cases{nullptr};
+    for (const auto& value : values) {
+      cases.emplace_back(&value);
     }
     for (const auto* bound : cases) {
       for (const irs::doc_id_t run :
@@ -1331,7 +1314,7 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
           for (const bool prune : {false, true}) {
             SCOPED_TRACE(testing::Message()
                          << query << " run=" << run
-                         << " bound=" << (bound != nullptr ? bound->value : 0.F)
+                         << " bound=" << (bound != nullptr ? *bound : 0.F)
                          << " k=" << k << " prune=" << prune);
             const auto actual =
               TopThroughTable(reader, *filter, scorer, run, bound, k, prune);

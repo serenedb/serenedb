@@ -22,12 +22,13 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "server/formats/rows/ranges.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
 inline std::shared_ptr<RowSource> FindRowStream(const ClientContext& context,
                                                 std::string_view path) {
-  const auto& stream = context.row_stream;
+  const auto& stream = sdb::ConnectionContext::Get(context).row_stream;
   return stream.path == path ? stream.source : nullptr;
 }
 

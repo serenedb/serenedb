@@ -62,6 +62,7 @@
 #include "server/planner/table_binding.hpp"
 #include "server/remote/plan.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -344,9 +345,9 @@ void Binder::NoteWrite(const Relation& relation) {
     properties.Writes(remote->server->header.oid);
   } else if (const auto* local = std::get_if<LocalRelation>(&relation)) {
     const auto oid = local->object->header.oid;
-    if (context.uses) {
-      context.uses->NoteList(View(), oid, sdb::catalog::Kind::Trigger);
-      context.uses->NoteList(View(), oid, sdb::catalog::Kind::Index);
+    if (auto* uses = sdb::ConnectionContext::Get(context).Uses()) {
+      uses->NoteList(View(), oid, sdb::catalog::Kind::Trigger);
+      uses->NoteList(View(), oid, sdb::catalog::Kind::Index);
     }
     if (!sdb::catalog::IsSession(oid)) {
       properties.Writes(0);

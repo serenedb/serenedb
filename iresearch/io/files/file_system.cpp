@@ -38,8 +38,6 @@
 #include "iresearch/utils/system/time_point.hpp"
 #include "iresearch/utils/system/windows.hpp"
 #include "iresearch/utils/system/windows_util.hpp"
-#include "server/function/scalar/string/functions.hpp"
-#include "server/session/profiler/query_profiler.hpp"
 
 #ifndef _WIN32
 #include <dirent.h>
@@ -1088,8 +1086,8 @@ int64_t FileHandle::Read(QueryContext context, void* buffer, idx_t nr_bytes) {
     file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
   if (track) {
     const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    QueryProfiler::Get(*context.GetClientContext())
-      .TrackBytesRead(UnsafeNumericCast<idx_t>(bytes_read), elapsed_us);
+    context.GetClientContext()->counters.Read(
+      UnsafeNumericCast<idx_t>(bytes_read), elapsed_us);
   }
 
   return bytes_read;
@@ -1106,8 +1104,8 @@ int64_t FileHandle::Write(QueryContext context, void* buffer, idx_t nr_bytes) {
     file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
   if (bytes_written > 0 && track) {
     const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    QueryProfiler::Get(*context.GetClientContext())
-      .TrackBytesWritten(UnsafeNumericCast<idx_t>(bytes_written), elapsed_us);
+    context.GetClientContext()->counters.Wrote(
+      UnsafeNumericCast<idx_t>(bytes_written), elapsed_us);
   }
 
   return bytes_written;
@@ -1127,8 +1125,7 @@ bool FileHandle::TryReadWithoutWaiting(QueryContext context, void* buffer,
   }
   if (track) {
     const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    QueryProfiler::Get(*context.GetClientContext())
-      .TrackBytesRead(nr_bytes, elapsed_us);
+    context.GetClientContext()->counters.Read(nr_bytes, elapsed_us);
   }
   return true;
 }
@@ -1141,8 +1138,7 @@ void FileHandle::Read(QueryContext context, void* buffer, idx_t nr_bytes,
                    location);
   if (track) {
     const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    QueryProfiler::Get(*context.GetClientContext())
-      .TrackBytesRead(nr_bytes, elapsed_us);
+    context.GetClientContext()->counters.Read(nr_bytes, elapsed_us);
   }
 }
 
@@ -1150,7 +1146,7 @@ void FileHandle::ReadInPlace(QueryContext context, idx_t nr_bytes,
                              idx_t location) {
   file_system.ReadInPlace(*this, nr_bytes, location);
   if (track_io && context.GetClientContext()) {
-    QueryProfiler::Get(*context.GetClientContext()).TrackBytesRead(nr_bytes, 0);
+    context.GetClientContext()->counters.Read(nr_bytes, 0);
   }
 }
 
@@ -1162,8 +1158,7 @@ void FileHandle::Write(QueryContext context, void* buffer, idx_t nr_bytes,
                     location);
   if (track) {
     const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    QueryProfiler::Get(*context.GetClientContext())
-      .TrackBytesWritten(nr_bytes, elapsed_us);
+    context.GetClientContext()->counters.Wrote(nr_bytes, elapsed_us);
   }
 }
 

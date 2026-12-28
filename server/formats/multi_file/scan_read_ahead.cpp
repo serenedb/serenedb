@@ -15,8 +15,9 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "server/function/table_function.hpp"
+#include "server/session/log_types.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

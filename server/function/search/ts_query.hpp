@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include "iresearch/types/cast/default.hpp"
+
 namespace duckdb {
 
 class BuiltinFunctions;
@@ -31,5 +33,8 @@ namespace sdb::connector {
 // (tokenize/boost), casts, constructors, parser functions, operators,
 // predicate stubs and the constant-folding optimizer pass.
 void RegisterTSQueryFunctions(duckdb::BuiltinFunctions& loader);
+
+// The cast annotates a predicate for an index, and throws if none claims it
+bool AnnotatesPredicate(const duckdb::BoundCastInfo& cast);
 
 }  // namespace sdb::connector

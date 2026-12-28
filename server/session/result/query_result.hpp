@@ -26,18 +26,22 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/parser/statement_type.hpp"
+#include "server/session/connection_lock.hpp"
 #include "server/session/result/format.hpp"
 #include "server/session/result/query_result_state.hpp"
 #include "server/session/result/retained_result_collection.hpp"
 #include "server/session/result/unit.hpp"
 
+namespace sdb {
+
+class ConnectionContext;
+
+}  // namespace sdb
 namespace duckdb {
 
 class BoxRendererContext;
 struct BoxRendererConfig;
 class BufferedData;
-class ClientContext;
-class ClientContextLock;
 class PreparedStatementData;
 class QueryResult;
 
@@ -94,12 +98,12 @@ class BaseQueryResult {
 //! format
 class QueryResult : public BaseQueryResult {
   friend class BufferedData;
-  friend class ClientContext;
+  friend class sdb::ConnectionContext;
   friend class ResultStreamBase;
 
  public:
   //! Creates the handle of a freshly submitted query
-  QueryResult(std::shared_ptr<ClientContext> context,
+  QueryResult(std::shared_ptr<sdb::ConnectionContext> context,
               PreparedStatementData& statement, std::vector<LogicalType> types,
               std::shared_ptr<BufferedData> buffer);
   //! Creates a detached result over an existing, finalized collection
@@ -247,17 +251,17 @@ class QueryResult : public BaseQueryResult {
   }
 
  private:
-  ClientContextLock LockContext();
-  void CheckExecutableInternal(ClientContextLock& lock);
-  bool IsOpenInternal(ClientContextLock& lock);
+  sdb::ConnectionLock LockContext();
+  void CheckExecutableInternal(sdb::ConnectionLock& lock);
+  bool IsOpenInternal(sdb::ConnectionLock& lock);
   //! Records that this result is no longer the connection's active query, the
   //! way an interrupt is recorded, and reports it as an error state
   QueryResultState Cancelled();
-  void CompleteInternal(ClientContextLock& lock);
-  void HandleFetchFailure(ClientContextLock& lock, ErrorData error);
+  void CompleteInternal(sdb::ConnectionLock& lock);
+  void HandleFetchFailure(sdb::ConnectionLock& lock, ErrorData error);
   //! Ends the query and records a commit failure on this result without
   //! throwing
-  void EndQuery(ClientContextLock& lock);
+  void EndQuery(sdb::ConnectionLock& lock);
   [[noreturn]] void ThrowNoCollection() const;
   bool IsCollected() const { return collection != nullptr; }
   //! Takes the rows only: the handle already holds the format and state its
@@ -268,7 +272,7 @@ class QueryResult : public BaseQueryResult {
 
  private:
   //! The client context this result belongs to. Null once the query has ended
-  std::shared_ptr<ClientContext> context;
+  std::shared_ptr<sdb::ConnectionContext> context;
   //! The buffer created for this query at submission. It carries the retention
   //! decision and, for a stream, the units (null for a detached or an error
   //! result)

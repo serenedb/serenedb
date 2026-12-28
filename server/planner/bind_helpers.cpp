@@ -33,6 +33,7 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/result_modifier.hpp"
+#include "server/planner/sort_order.hpp"
 
 namespace duckdb {
 namespace {
@@ -125,7 +126,8 @@ std::optional<LogicalType> TypeOfOption(ClientContext& context,
     case LogicalTypeId::TYPE:
       return TypeValue::GetType(value);
     case LogicalTypeId::VARCHAR:
-      return TransformStringToLogicalType(StringValue::Get(value), context);
+      return Binder::CreateBinder(context)->GetNamedType(
+        StringValue::Get(value));
     default:
       return std::nullopt;
   }
@@ -235,13 +237,12 @@ std::vector<BoundOrderByNode> ParseOrderByColumns(
     binder.GenerateTableIndex(), "__copy_input", bound_statement.names,
     bound_statement.types);
   ExpressionBinder expression_binder(*child_binder, binder.context);
-  auto& config = RuntimeConfig::GetConfig(binder.context);
   std::vector<BoundOrderByNode> bound_orders;
   bound_orders.reserve(orders.size());
   for (auto& order : orders) {
-    const auto type = config.ResolveOrder(binder.context, order.type);
+    const auto type = ResolveOrder(binder.context, order.type);
     const auto null_order =
-      config.ResolveNullOrder(binder.context, type, order.null_order);
+      ResolveNullOrder(binder.context, type, order.null_order);
     auto& bound = bound_orders.emplace_back(
       type, null_order, expression_binder.Bind(order.expression));
     ExpressionIterator::VisitExpressionClassMutable(

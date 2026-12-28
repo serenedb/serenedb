@@ -263,12 +263,10 @@ std::string Prompt::HandleSetting(ShellState& state,
     return max_swap.IsValid() ? size(max_swap.GetIndex()) : "INF";
   }
   if (setting == "bytes_read") {
-    return size(
-      duckdb::QueryProfiler::Get(*state.conn->context).GetBytesRead());
+    return size(state.conn->context->counters.bytes_read);
   }
   if (setting == "bytes_written") {
-    return size(
-      duckdb::QueryProfiler::Get(*state.conn->context).GetBytesWritten());
+    return size(state.conn->context->counters.bytes_written);
   }
   if (setting == "current_database") {
     return state.current_database;

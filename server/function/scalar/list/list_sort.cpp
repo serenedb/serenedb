@@ -20,7 +20,6 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
@@ -43,7 +42,9 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
+#include "server/planner/sort_order.hpp"
 #include "server/planner/sql_export/expression_exporter.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -487,9 +488,8 @@ static ListOrder TakeOrder(BindScalarFunctionInput& input) {
     result.nulls = GetOrder(input.GetConstant(2), OrderByNullType::NULLS_FIRST,
                             OrderByNullType::NULLS_LAST);
   }
-  result.order = RuntimeConfig::ResolveOrder(context, result.order);
-  result.nulls =
-    RuntimeConfig::ResolveNullOrder(context, result.order, result.nulls);
+  result.order = ResolveOrder(context, result.order);
+  result.nulls = ResolveNullOrder(context, result.order, result.nulls);
 
   auto& types = function.GetArguments();
   arguments.resize(1);
@@ -556,8 +556,7 @@ static std::unique_ptr<FunctionData> ListReverseSortBind(
     null_order = GetOrder(input.GetConstant(1), OrderByNullType::NULLS_FIRST,
                           OrderByNullType::NULLS_LAST);
   }
-  auto& config = RuntimeConfig::GetConfig(context);
-  order = config.ResolveOrder(context, order);
+  order = ResolveOrder(context, order);
   switch (order) {
     case OrderType::ASCENDING:
       order = OrderType::DESCENDING;
@@ -568,7 +567,7 @@ static std::unique_ptr<FunctionData> ListReverseSortBind(
     default:
       throw InternalException("Unexpected order type in list reverse sort");
   }
-  null_order = config.ResolveNullOrder(context, order, null_order);
+  null_order = ResolveNullOrder(context, order, null_order);
   return ListSortBind(context, bound_function, arguments, order, null_order);
 }
 

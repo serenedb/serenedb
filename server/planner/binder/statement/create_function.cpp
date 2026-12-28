@@ -39,9 +39,11 @@
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/type.hpp"
 #include "server/parser/options.hpp"
+#include "server/parser/unbound_type.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/routine.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -237,7 +239,9 @@ class FunctionMaker final {
     if (const auto* text = std::get_if<std::string>(&_parsed.body)) {
       _definition->body = *text;
       _definition->integer_division =
-        _binder.context.GetParserOptions().integer_division;
+        sdb::ConnectionContext::Get(_binder.context)
+          .GetParserOptions()
+          .integer_division;
     }
   }
 

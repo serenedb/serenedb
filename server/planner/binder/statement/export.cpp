@@ -33,7 +33,6 @@
 #include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -47,6 +46,8 @@
 #include "server/parser/parser.hpp"
 #include "server/parser/statement/copy.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -90,7 +91,7 @@ auto KeepSettings(ClientContext& context,
   }
   return absl::Cleanup{[&context, names, own = std::move(own)] {
     for (size_t i = 0; i != names.size(); ++i) {
-      Settings::Restore(context, names[i], own[i]);
+      sdb::SessionSettings::Restore(context, names[i], own[i]);
     }
   }};
 }
@@ -112,7 +113,8 @@ class Exporter final {
 
   void Run() {
     const auto settings = KeepSettings(_context, kFloatDigits);
-    Settings::Restore(_context, kFloatDigits[0], {.value = Value::INTEGER(1)});
+    sdb::SessionSettings::Restore(_context, kFloatDigits[0],
+                                  {.value = Value::INTEGER(1)});
     const auto& directory = _written.file_path;
     const auto place = _place.header.oid;
     const auto& caller = _binder->GetLookup();
@@ -163,7 +165,10 @@ class Exporter final {
   bool IsCsv() const { return _written.format == "csv"; }
 
   std::string_view SchemaOf(const Object& table) const {
-    return _context.View().Get(table.header.parent).header.name;
+    return sdb::ConnectionContext::Get(_context)
+      .View()
+      .Get(table.header.parent)
+      .header.name;
   }
 
   void RequireKept(const Object& table) const {
@@ -253,7 +258,8 @@ class Exporter final {
 
   void Write(std::string_view name, std::string_view text) {
     const auto path = _files.JoinPath(_written.file_path, name);
-    _context.CheckFileAccess(path, RoleCapability::WriteServerFiles);
+    sdb::ConnectionContext::Get(_context).CheckFileAccess(
+      path, RoleCapability::WriteServerFiles);
     const auto file = _files.OpenFile(
       path, FileFlags::FILE_FLAGS_WRITE |
               FileFlags::FILE_FLAGS_FILE_CREATE_NEW | FileLockType::WRITE_LOCK);
@@ -276,7 +282,8 @@ class Exporter final {
 std::string ReadScript(ClientContext& context, FileSystem& files,
                        std::string_view directory, std::string_view name) {
   const auto path = files.JoinPath(directory, name);
-  context.CheckFileAccess(path, RoleCapability::ReadServerFiles);
+  sdb::ConnectionContext::Get(context).CheckFileAccess(
+    path, RoleCapability::ReadServerFiles);
   const auto file = files.OpenFile(path, FileFlags::FILE_FLAGS_READ);
   std::string text;
   text.resize_and_overwrite(file->GetFileSize(), [&](char* data, size_t size) {
@@ -287,7 +294,7 @@ std::string ReadScript(ClientContext& context, FileSystem& files,
 }
 
 void Import(ClientContext& context, std::string_view directory) {
-  auto& session = context.Session();
+  auto& session = sdb::ConnectionContext::Get(context).Session();
   const sdb::catalog::CurrentPlace before{session.Place(), session.Path()};
   const auto settings = KeepSettings(context, kScriptSettings);
   auto& files = FileSystem::GetFileSystem(context);
@@ -300,7 +307,7 @@ void Import(ClientContext& context, std::string_view directory) {
         info.file_path =
           files.JoinPath(directory, files.ExtractName(info.file_path));
       }
-      context.RunNested(std::move(statement));
+      sdb::ConnectionContext::Get(context).RunNested(std::move(statement));
     }
   }
   session.Use(before);
@@ -327,11 +334,14 @@ BoundStatement Binder::Bind(ExportStatement& statement) {
   }
   BindCopyOptions(info);
   info.is_format_auto_detected = false;
-  return BindRun(*this, "EXPORT",
-                 [place = place.header.oid,
-                  copy = std::move(statement.copy)](ClientContext& context) {
-                   Exporter{context, context.View().Get(place), *copy}.Run();
-                 });
+  return BindRun(
+    *this, "EXPORT",
+    [place = place.header.oid,
+     copy = std::move(statement.copy)](ClientContext& context) {
+      Exporter{context, sdb::ConnectionContext::Get(context).View().Get(place),
+               *copy}
+        .Run();
+    });
 }
 
 BoundStatement Binder::Bind(ImportStatement& statement) {

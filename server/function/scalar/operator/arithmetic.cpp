@@ -17,7 +17,6 @@
 #include <memory>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
@@ -45,6 +44,7 @@
 #include "server/function/scalar_function.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

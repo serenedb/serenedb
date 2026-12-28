@@ -17,7 +17,6 @@
 
 #include <mutex>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -29,6 +28,8 @@
 #include "server/formats/copy/options.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/copy_function.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -87,7 +88,8 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
   const std::vector<LogicalType>& sql_types) {
   D_ASSERT(names.size() == sql_types.size());
   auto bind_data = std::make_unique<ArrowWriteBindData>();
-  bind_data->options = context.GetClientProperties();
+  bind_data->options =
+    sdb::ConnectionContext::Get(context).GetClientProperties();
   bind_data->schema =
     CreateArrowIpcSchema(sql_types, names, bind_data->options);
   // Arrow recommends .arrow for the file format and .arrows for the stream

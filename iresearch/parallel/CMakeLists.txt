@@ -1,15 +1,12 @@
-add_library_unity(
-  duckdb_parallel
-  OBJECT
-  interrupt.cpp
-  sharded_counter.cpp
-  task_executor.cpp
-  task_scheduler.cpp
-  task_scheduler_pool.cpp
-  task_scheduler_queue.cpp
-)
-set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES}
-    $<TARGET_OBJECTS:duckdb_parallel>
-    PARENT_SCOPE
+target_sources(iresearch PRIVATE parallel_for.cpp)
+
+sdb_unity_sources(
+    iresearch
+    parallel
+    interrupt.cpp
+    sharded_counter.cpp
+    task_executor.cpp
+    task_scheduler.cpp
+    task_scheduler_pool.cpp
+    task_scheduler_queue.cpp
 )

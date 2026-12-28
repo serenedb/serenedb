@@ -26,7 +26,7 @@ Two kinds of code, with these rules in common: our own (`server/`, `iresearch/`,
 
 ## One implementation
 
-- Every piece of logic exists once: an algorithm, a conversion, a check, a decision, a message. Search the whole tree before writing one: abseil, our libc++, `server/utils/`, `iresearch/utils/`, the code from DuckDB, the submodules. Use, extend or patch what is there.
+- Every piece of logic exists once: an algorithm, a conversion, a check, a decision, a message. Search the whole tree before writing one: abseil, our libc++, `iresearch/utils/`, the code from DuckDB, the submodules. Use, extend or patch what is there.
 - Two copies become one when you meet them, also when they only look alike. The best one takes over what the others did better and all their callers, and the others go in the same change. Copies that differ in a type or a flag become a template or a parameter.
 - A new path replaces the old one and never runs beside it. It is never slower and never allocates or copies more.
 - A dependency uses our copy of another library (our ICU inside our RE2) instead of bringing its own.

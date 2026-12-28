@@ -122,6 +122,15 @@ struct IcebergMultiFileReader : public MultiFileReader {
   std::shared_ptr<MultiFileList> CreateFileList(
     ClientContext& context, const std::vector<std::string>& paths,
     const FileGlobInput& glob_input) override;
+  std::unique_ptr<MultiFileList> ComplexFilterPushdown(
+    ClientContext& context, MultiFileList& files,
+    const MultiFileOptions& options, MultiFilePushdownInfo& info,
+    std::vector<std::unique_ptr<Expression>>& filters) final;
+  std::unique_ptr<MultiFileList> DynamicFilterPushdown(
+    const MultiFileList& files,
+    MultiFileDynamicPushdownInfo& pushdown_info) final;
+  std::unique_ptr<NodeStatistics> GetCardinality(
+    const MultiFileList& files) final;
   bool Bind(MultiFileOptions& options, MultiFileList& files,
             std::vector<LogicalType>& return_types,
             std::vector<Identifier>& names,

@@ -53,7 +53,7 @@
 #include "server/session/result/query_result.hpp"
 #include "server/session/result/query_result_stream.hpp"
 #include "tests/iresearch/test_resources.hpp"
-#include "tests/test_functions.hpp"
+#include "tests/server/test_functions.hpp"
 
 namespace {
 
@@ -554,7 +554,7 @@ TEST(DuckDBScheduler, ListedAccountWithoutWorkerArrivesWithItsNextTask) {
   duckdb::TaskSchedulerQueue queue;
   auto account = std::make_shared<duckdb::SchedulerAccount>(
     queue, duckdb::SchedulerClass::FOREGROUND);
-  duckdb::ProducerToken producer{scheduler, account};
+  duckdb::ProducerToken producer{account};
   std::shared_ptr<duckdb::Task> task = std::make_shared<FunctionTask>([] {});
   queue.Attach(*account);
   ASSERT_TRUE(queue.Enqueue(producer, &task, 1, false));

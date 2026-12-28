@@ -867,7 +867,7 @@ class CommonSubplanFinder {
     std::unique_ptr<LogicalOperator>& GetNextChild() {
       D_ASSERT(child_index < op->children.size());
       return op->children[child_index++];
-    };
+    }
 
     std::unique_ptr<LogicalOperator>& op;
     idx_t visit_order;

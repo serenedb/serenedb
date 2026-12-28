@@ -14,8 +14,9 @@
 
 #include <optional>
 
-#include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/io/cache/caching_mode.hpp"
+#include "iresearch/io/cache/read_ahead.hpp"
+#include "iresearch/io/files/concurrent_read.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/async_task.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -104,7 +105,7 @@ class FilterStates {
     auto& [known, state] = states[position];
     if (known != &filter) {
       known = &filter;
-      state = TableFilterState::Initialize(context, filter);
+      state = ExpressionFilterState::Initialize(context, filter);
     }
     return *state;
   }
@@ -213,7 +214,7 @@ LogicalType ColumnType(const ReadFileGlobalState& state, FileColumn column) {
 bool Passes(TableFilterState& filter, Vector& value) {
   SelectionVector selection;
   idx_t approved = 1;
-  irs::FilterSelection(selection, value, filter, 1, approved);
+  filter.executor->FilterSelection(selection, value, 1, approved);
   return approved == 1;
 }
 
@@ -468,12 +469,10 @@ AsyncResult ReadFileScheduleIO(ClientContext& context,
   }
   opened.content = BufferAllocator::Get(context).Allocate(size);
   std::vector<std::unique_ptr<AsyncTask>> reads;
-  reads.reserve((size + RemoteRowSource::CHUNK_BYTES - 1) /
-                RemoteRowSource::CHUNK_BYTES);
-  for (idx_t offset = 0; offset < size;
-       offset += RemoteRowSource::CHUNK_BYTES) {
+  reads.reserve((size + ReadAhead::CHUNK_BYTES - 1) / ReadAhead::CHUNK_BYTES);
+  for (idx_t offset = 0; offset < size; offset += ReadAhead::CHUNK_BYTES) {
     const FileRead read{opened.content.get() + offset,
-                        std::min(RemoteRowSource::CHUNK_BYTES, size - offset),
+                        std::min(ReadAhead::CHUNK_BYTES, size - offset),
                         offset};
     reads.push_back(std::make_unique<CallbackAsyncTask>(
       [&handle = *opened.handle, read, query = QueryContext(context)] {

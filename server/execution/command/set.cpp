@@ -22,9 +22,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "server/catalog/session.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -33,14 +34,16 @@ SourceResultType PhysicalSet::GetDataInternal(ExecutionContext& context,
                                               OperatorSourceInput&) const {
   WarnOutsideTransaction(context.client, _scope, _statement);
   for (const auto& [name, value] : _values) {
-    Settings::Change(context.client, name.GetIdentifierName(), _scope, value);
+    sdb::SessionSettings::Change(context.client, name.GetIdentifierName(),
+                                 _scope, value);
   }
   return SourceResultType::FINISHED;
 }
 
 void PhysicalSet::WarnOutsideTransaction(ClientContext& context, SetScope scope,
                                          std::string_view statement) {
-  if (scope == SetScope::LOCAL && !context.Session().InTransactionBlock()) {
+  if (scope == SetScope::LOCAL &&
+      !sdb::ConnectionContext::Get(context).Session().InTransactionBlock()) {
     context.WarnUser(
       absl::StrCat(statement, " can only be used in transaction blocks"),
       ERRCODE_NO_ACTIVE_SQL_TRANSACTION);

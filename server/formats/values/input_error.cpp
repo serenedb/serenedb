@@ -39,6 +39,7 @@
 #include "server/formats/csv/fields.hpp"
 #include "server/formats/values/deserialize.hpp"
 #include "server/function/types/bytea.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace irs::pg {
 namespace {
@@ -109,10 +110,10 @@ std::string TypeName(duckdb::ClientContext& context,
     name = sdb::pg::AsView(sdb::pg::FormatTypeOut(
       sdb::pg::MakeSession(&context), oid, std::nullopt));
   };
-  if (context.Session().HasTransaction()) {
+  if (sdb::ConnectionContext::Get(context).Session().HasTransaction()) {
     format();
   } else {
-    context.RunFunctionInTransaction(format);
+    sdb::ConnectionContext::Get(context).RunFunctionInTransaction(format);
   }
   return name;
 }

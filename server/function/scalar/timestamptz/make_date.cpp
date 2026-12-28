@@ -11,7 +11,6 @@
 
 #include <cmath>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -26,6 +25,7 @@
 #include "server/function/scalar/timestamptz/date_trunc.hpp"
 #include "server/function/scalar/timestamptz/zone_casts.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -114,9 +114,7 @@ static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(
 BoundCastInfo ICUMakeDate::BindCastToDate(BindCastInput& input,
                                           const LogicalType& source,
                                           const LogicalType& target) {
-  BoundCastInfo result(CastToDate, BindCastToDateData(input));
-  result.bucket_rewrite = ICUDateCastBucketRewrite;
-  return result;
+  return BoundCastInfo(CastToDate, BindCastToDateData(input));
 }
 
 BoundCastInfo ICUMakeDate::BindCastNsToDate(BindCastInput& input,

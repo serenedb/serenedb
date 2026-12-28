@@ -43,16 +43,16 @@ class ReservoirRNG : public RandomEngine {
   // return type must be called result type to be a valid URNG
   typedef uint32_t result_type;
 
-  explicit ReservoirRNG(int64_t seed) : RandomEngine(seed) {};
+  explicit ReservoirRNG(int64_t seed) : RandomEngine(seed) {}
 
-  result_type operator()() { return NextRandomInteger(); };
+  result_type operator()() { return NextRandomInteger(); }
 
   static constexpr result_type min() {
     return NumericLimits<result_type>::Minimum();
-  };
+  }
   static constexpr result_type max() {
     return NumericLimits<result_type>::Maximum();
-  };
+  }
 };
 
 //! Reservoir sampling is based on the 2005 paper "Weighted Random Sampling" by

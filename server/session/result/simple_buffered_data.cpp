@@ -13,14 +13,14 @@
 
 #include <vector>
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/execution/pipeline/executor.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
 
 namespace duckdb {
 
-SimpleBufferedData::SimpleBufferedData(ClientContext& context,
+SimpleBufferedData::SimpleBufferedData(sdb::ConnectionContext& context,
                                        ResultLifetime lifetime,
                                        ResultFormatContext format_context,
                                        std::shared_ptr<ResultFormat> format)

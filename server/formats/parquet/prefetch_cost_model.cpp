@@ -16,10 +16,6 @@
 
 namespace duckdb {
 
-constexpr uint64_t PrefetchCostModel::GAP_MIN;
-constexpr uint64_t PrefetchCostModel::GAP_MAX;
-constexpr double PrefetchCostModelState::ALPHA;
-
 uint64_t PrefetchCostModel::GetColumnGapSize() const {
   const double column_gap_size = latency_seconds * bandwidth_bytes_per_s;
   if (!(column_gap_size > 0)) {  // also catches NaN

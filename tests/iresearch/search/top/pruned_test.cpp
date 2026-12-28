@@ -56,9 +56,9 @@
 #include "iresearch/search/scorers/indri_dirichlet.hpp"
 #include "iresearch/search/top/doc_collector.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
-#include "server/session/connection.hpp"
 #include "tests/iresearch/index/index_test.hpp"
 #include "tests/iresearch/scripted_file_system.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -745,20 +745,16 @@ class PrunedTopTest : public tests::IndexTestBase {
   template<typename F>
   void InColdStore(F&& check) {
     _cold = true;
-    std::optional<duckdb::Connection> store;
+    std::optional<tests::ScopedSetting> largest;
+    std::optional<tests::ScopedSetting> smallest;
     if (std::get<0>(GetParam()).name == "sim") {
-      store.emplace();
-      store->Query(
-        "SET GLOBAL external_file_cache_remote_max_block_size = 65536");
-      store->Query(
-        "SET GLOBAL external_file_cache_remote_min_block_size = 32768");
+      largest.emplace("external_file_cache_remote_max_block_size",
+                      duckdb::Value::UBIGINT(65536));
+      smallest.emplace("external_file_cache_remote_min_block_size",
+                       duckdb::Value::UBIGINT(32768));
       _cold_store = true;
     }
     absl::Cleanup restore = [&] {
-      if (store) {
-        store->Query("RESET GLOBAL external_file_cache_remote_max_block_size");
-        store->Query("RESET GLOBAL external_file_cache_remote_min_block_size");
-      }
       _cold = false;
       _cold_store = false;
       _table = nullptr;

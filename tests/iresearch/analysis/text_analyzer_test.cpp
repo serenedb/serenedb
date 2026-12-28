@@ -31,12 +31,15 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizers/ngram.hpp"
+#include "iresearch/analysis/tokenizers/normalizing.hpp"
+#include "iresearch/analysis/tokenizers/stemming.hpp"
+#include "iresearch/analysis/tokenizers/stopwords.hpp"
+#include "iresearch/analysis/tokenizers/text.hpp"
 #include "iresearch/utils/icu/locale.hpp"
-#include "server/catalog/tokenizer/config.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/token_sink_asserts.hpp"
-#include "tests/server/catalog/tokenizer/bound_config.hpp"
 
 namespace {
 
@@ -61,36 +64,32 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
   const std::string lang{locale.GetLanguage()};
   const bool locale_case =
     lang == "tr" || lang == "az" || lang == "lt" || lang == "el";
-  PipelineTokenizer::Options pipeline;
-  const auto add = [&](TokenizerOptions cfg) {
-    pipeline.children.push_back(
-      std::make_unique<TokenizerOptions>(std::move(cfg)));
-  };
-  add({TextTokenizer::Options{.convert = locale_case ? irs::Case::None
-                                                     : opts.case_convert}});
+  std::vector<Tokenizer::ptr> stages;
+  stages.push_back(tests::Make(TextTokenizer::Options{
+    .convert = locale_case ? irs::Case::None : opts.case_convert}));
   if (!opts.accent || locale_case) {
-    add({NormalizingTokenizer::Options{
+    stages.push_back(tests::Make(NormalizingTokenizer::Options{
       .locale = locale,
       .case_convert = locale_case ? opts.case_convert : irs::Case::None,
-      .accent = opts.accent}});
+      .accent = opts.accent}));
   }
   if (!opts.stopwords.empty() || !opts.stopwords_path.empty()) {
-    add({StopwordsTokenizer::Options{
+    stages.push_back(tests::Make(StopwordsTokenizer::Options{
       .mask = std::move(opts.stopwords),
-      .stopwords_path = std::move(opts.stopwords_path)}});
+      .stopwords_path = std::move(opts.stopwords_path)}));
   }
   if (opts.stemming) {
-    add({StemmingTokenizer::Options{.locale = locale}});
+    stages.push_back(tests::Make(StemmingTokenizer::Options{.locale = locale}));
   }
   if (opts.edge) {
-    add({NGramTokenizer::Options{
+    stages.push_back(tests::Make(NGramTokenizer::Options{
       .min_gram = opts.min_gram,
       .max_gram = opts.max_gram,
       .preserve_original = opts.preserve_original,
       .stream_bytes_type = NGramTokenizer::InputType::UTF8,
-      .ngram_mode = NGramTokenizer::NGramMode::Prefix}});
+      .ngram_mode = NGramTokenizer::NGramMode::Prefix}));
   }
-  return tests::MakeBound(TokenizerOptions{std::move(pipeline)});
+  return tests::MakeChain(std::move(stages));
 }
 
 std::string StopwordsDir() { return TestEnv::resource("en").string(); }

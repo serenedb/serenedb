@@ -36,6 +36,7 @@
 #include "server/catalog/statement/table.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/writes.hpp"
 
@@ -154,7 +155,8 @@ BoundStatement Binder::Bind(TruncateStatement& statement) {
     *this, "TRUNCATE",
     [truncation = TruncatedTables{*this, statement}.Take()](Change& change) {
       auto& context = change.Context();
-      auto& writes = context.Transaction().Writes();
+      auto& writes =
+        sdb::ConnectionContext::Get(context).Transaction().Writes();
       for (const auto oid : truncation.tables) {
         const auto& table = change.Get(oid);
         const auto store =

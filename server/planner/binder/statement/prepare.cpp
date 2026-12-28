@@ -29,13 +29,14 @@
 #include "server/planner/operator/prepare.hpp"
 #include "server/planner/planner.hpp"
 #include "server/planner/routine.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
 namespace duckdb {
 
 BoundStatement Binder::Bind(PrepareStatement& statement) {
   const bool from_sql =
-    !ClientContext::IsPreparedStatementHandle(statement.name);
+    !sdb::ConnectionContext::IsPreparedStatementHandle(statement.name);
   for (auto& [name, type] : statement.parameter_type_hints) {
     BindLogicalType(type);
     if (from_sql) {
@@ -53,7 +54,8 @@ BoundStatement Binder::Bind(PrepareStatement& statement) {
     planner.plan.reset();
   }
   if (auto reads = planner.binder->TakeReads()) {
-    const auto& transaction = context.Transaction();
+    const auto& transaction =
+      sdb::ConnectionContext::Get(context).Transaction();
     reads->transaction = transaction.Id();
     reads->statement = transaction.Statements();
     prepared->reads = std::move(reads);

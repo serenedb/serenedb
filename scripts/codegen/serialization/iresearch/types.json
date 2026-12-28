@@ -226,11 +226,5 @@
         "type": "CoordinateReferenceSystem"
       }
     ]
-  },
-  {
-    "class": "UnboundTypeInfo",
-    "base": "LogicalTypeInfo",
-    "enum": "UNBOUND_TYPE_INFO",
-    "custom_implementation": true
   }
 ]

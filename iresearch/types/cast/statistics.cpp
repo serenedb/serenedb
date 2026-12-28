@@ -11,13 +11,13 @@
 
 #include "iresearch/types/cast/statistics.hpp"
 
+#include "iresearch/types/cast/fidelity.hpp"
 #include "iresearch/types/statistics/array.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/statistics/variant.hpp"
-#include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
 
@@ -43,8 +43,7 @@ bool CastStatistics::CanPropagate(const LogicalType& source,
     return true;
   }
   return TypeIsNumeric(source.InternalType()) &&
-         TypeIsNumeric(target.InternalType()) &&
-         BoundCastExpression::CastKeepsOrder(source, target);
+         TypeIsNumeric(target.InternalType()) && CastKeepsOrder(source, target);
 }
 
 static std::unique_ptr<BaseStatistics> StatisticsPropagateVariant(

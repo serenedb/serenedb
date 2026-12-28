@@ -15,36 +15,29 @@
 
 namespace duckdb {
 
-void QueryMetrics::FinalizeMetrics(GatheredMetrics& info) {
+void QueryMetrics::FinalizeMetrics(const QueryCounters& counters,
+                                   GatheredMetrics& info) {
   info.SetMetric<MetricQuerySQL>(query_sql);
   for (const auto& [key, ns] : string_timings) {
     info.SetMetric(key, static_cast<double>(ns) / 1e9);
   }
-  info.SetMetric<MetricIOTotalBytesRead>(GetBytesRead());
-  info.SetMetric<MetricIOTotalReadOperations>(GetReadOperations());
-  info.SetMetric<MetricIOTotalReadTime>(GetReadTime());
-  info.SetMetric<MetricIOTotalBytesWritten>(GetBytesWritten());
-  info.SetMetric<MetricIOTotalWriteOperations>(GetWriteOperations());
-  info.SetMetric<MetricIOTotalWriteTime>(GetWriteTime());
+  info.SetMetric<MetricIOTotalBytesRead>(counters.bytes_read.load());
+  info.SetMetric<MetricIOTotalReadOperations>(counters.read_operations.load());
+  info.SetMetric<MetricIOTotalReadTime>(
+    static_cast<double>(counters.read_time_us.load()) / 1e6);
+  info.SetMetric<MetricIOTotalBytesWritten>(counters.bytes_written.load());
+  info.SetMetric<MetricIOTotalWriteOperations>(
+    counters.write_operations.load());
+  info.SetMetric<MetricIOTotalWriteTime>(
+    static_cast<double>(counters.write_time_us.load()) / 1e6);
   info.SetMetric<MetricSystemBlockedThreadTime>(blocked_thread_time);
   info.SetMetric<MetricSystemPeakBufferMemory>(system_peak_buffer_memory);
   info.SetMetric<MetricSystemPeakStreamingBufferSize>(
     system_peak_streaming_buffer_size);
   info.SetMetric<MetricSystemPeakTempDirSize>(system_peak_temp_dir_size);
-  info.SetMetric<MetricSystemTotalBytesSpilled>(GetBytesSpilled());
-  info.SetMetric<MetricSystemTotalMemoryAllocated>(GetTotalMemoryAllocated());
-}
-
-QueryMetrics::QueryMetrics()
-  : bytes_read(0),
-    read_operations(0),
-    read_time_us(0),
-    bytes_written(0),
-    write_operations(0),
-    write_time_us(0),
-    bytes_spilled(0),
-    total_memory_allocated(0) {
-  Reset();
+  info.SetMetric<MetricSystemTotalBytesSpilled>(counters.bytes_spilled.load());
+  info.SetMetric<MetricSystemTotalMemoryAllocated>(
+    counters.total_memory_allocated.load());
 }
 
 QueryMetrics::~QueryMetrics() = default;

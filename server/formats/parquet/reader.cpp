@@ -76,6 +76,7 @@
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "server/function/partition_stats.hpp"
 #include "server/function/scalar/struct/utils.hpp"
+#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -86,6 +87,8 @@
 #include "server/planner/filter/set.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/log_types.hpp"
 #include "server/session/result/query_result.hpp"
 
 namespace duckdb {
@@ -260,7 +263,8 @@ static std::unique_ptr<ThriftFileTransport> CreateThriftFileTransport(
 static bool ShouldAndCanPrefetch(ClientContext& context,
                                  CachingFileHandle& file_handle) {
   bool disable_prefetch = false;
-  context.TryGetCurrentSetting("disable_parquet_prefetching", disable_prefetch);
+  sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
+    "disable_parquet_prefetching", disable_prefetch);
   // local files also prefetch by default, the async I/O overlaps with decoding
   return file_handle.CanSeek() && !disable_prefetch;
 }
@@ -274,7 +278,8 @@ static uint64_t DetermineAcceptedColumnGap(ClientContext& context,
     return gap;
   }
   Value pinned_gap;
-  context.TryGetCurrentSetting("parquet_prefetch_column_gap", pinned_gap);
+  sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
+    "parquet_prefetch_column_gap", pinned_gap);
   if (!pinned_gap.IsNull()) {
     return std::min<uint64_t>(pinned_gap.GetValue<uint64_t>(),
                               PrefetchCostModel::GAP_MAX);
@@ -1095,7 +1100,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
     // Try to parse the CRS
     LogicalType target_type;
 
-    auto lookup = CoordinateReferenceSystem::TryIdentify(crs);
+    auto lookup = TryIdentifyCoordinateSystem(crs);
     if (lookup) {
       target_type = LogicalType::GEOMETRY(*lookup);
     } else {
@@ -1368,7 +1373,8 @@ void ParquetReader::AddVirtualColumn(column_t virtual_column_id) {
 }
 
 ParquetOptions::ParquetOptions(ClientContext& context) {
-  context.TryGetCurrentSetting("binary_as_string", binary_as_string);
+  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("binary_as_string",
+                                                            binary_as_string);
 }
 
 ParquetReader::ParquetReader(
@@ -1463,7 +1469,8 @@ ParquetReader::ParquetReader(
 
 bool ParquetReader::MetadataCacheEnabled(ClientContext& context) {
   bool metadata_cache = false;
-  context.TryGetCurrentSetting("parquet_metadata_cache", metadata_cache);
+  sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
+    "parquet_metadata_cache", metadata_cache);
   return metadata_cache;
 }
 
@@ -1995,7 +2002,7 @@ ParquetScanFilter::ParquetScanFilter(ClientContext& context,
                                      ProjectionIndex filter_idx,
                                      TableFilter& filter)
   : filter_idx(filter_idx), filter(filter) {
-  filter_state = TableFilterState::Initialize(context, filter);
+  filter_state = ExpressionFilterState::Initialize(context, filter);
 }
 
 ParquetScanFilter::~ParquetScanFilter() = default;

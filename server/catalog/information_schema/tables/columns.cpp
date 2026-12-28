@@ -38,6 +38,7 @@
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/parser/sql_utils.hpp"
+#include "server/session/connection_context.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
@@ -376,7 +377,8 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     return SchemaName(*Version().Find(SchemaOf(object)));
   }
 
-  std::string_view _database = Context().View().Get(Place()).header.name;
+  std::string_view _database =
+    ConnectionContext::Get(Context()).View().Get(Place()).header.name;
   ArrayTypeNames _arrays;
   connector::NotNullColumns _required;
 };

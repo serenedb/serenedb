@@ -1,18 +1,9 @@
-add_library(
-    serene_docs_builder
-    OBJECT
-    builder/loader.cpp
-    bootstrap.cpp
-    builder/command.cpp
-)
+add_library(serene_docs_builder OBJECT bootstrap.cpp builder/loader.cpp)
 target_link_libraries(serene_docs_builder PRIVATE sereneserver)
 
 if(NOT SDB_EMBEDDED_DOCS)
     add_library(serene_docs_corpus OBJECT builder/data_stub.cpp)
-    target_include_directories(
-        serene_docs_corpus
-        PRIVATE ${CMAKE_SOURCE_DIR}/server
-    )
+    target_include_directories(serene_docs_corpus PRIVATE ${CMAKE_SOURCE_DIR})
     return()
 endif()
 
@@ -71,18 +62,10 @@ add_custom_command(
 add_custom_target(serene_docs_corpus_file DEPENDS ${SDB_DOCS_CORPUS})
 
 add_library(serene_docs_corpus OBJECT ${SDB_DOCS_GENERATED})
-target_include_directories(
-    serene_docs_corpus
-    PRIVATE ${CMAKE_SOURCE_DIR}/server
-)
+target_include_directories(serene_docs_corpus PRIVATE ${CMAKE_SOURCE_DIR})
 
-add_library(
-    serene_docs_index
-    OBJECT
-    ${CMAKE_SOURCE_DIR}/server/docs/docs_index_image.cpp
-    ${SDB_DOCS_REDIRECTS}
-)
-target_include_directories(serene_docs_index PRIVATE ${CMAKE_SOURCE_DIR}/server)
+add_library(serene_docs_index OBJECT index_image.cpp ${SDB_DOCS_REDIRECTS})
+target_include_directories(serene_docs_index PRIVATE ${CMAKE_SOURCE_DIR})
 
 function(sdb_embed_docs_index TARGET BUILDER)
     add_custom_command(
@@ -103,7 +86,7 @@ function(sdb_embed_docs_index TARGET BUILDER)
             VERBATIM
         )
     else()
-        set(script ${CMAKE_SOURCE_DIR}/server/docs/docs_index.ld)
+        set(script ${CMAKE_SOURCE_DIR}/server/app/docs/index.ld)
         target_link_options(${TARGET} PRIVATE -Wl,-T,${script})
         set_property(TARGET ${TARGET} APPEND PROPERTY LINK_DEPENDS ${script})
     endif()

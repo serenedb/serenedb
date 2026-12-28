@@ -16,11 +16,11 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/pipeline/executor.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/result/box_renderer.hpp"
 #include "server/session/result/buffered_data.hpp"
@@ -102,7 +102,7 @@ const std::vector<Identifier>& BaseQueryResult::GetNames() const {
 //===--------------------------------------------------------------------===//
 // Construction
 //===--------------------------------------------------------------------===//
-QueryResult::QueryResult(std::shared_ptr<ClientContext> context_p,
+QueryResult::QueryResult(std::shared_ptr<sdb::ConnectionContext> context_p,
                          PreparedStatementData& statement,
                          std::vector<LogicalType> types_p,
                          std::shared_ptr<BufferedData> buffer_p)
@@ -181,7 +181,7 @@ const Identifier& QueryResult::ColumnName(idx_t index) const {
 //===--------------------------------------------------------------------===//
 // Execution
 //===--------------------------------------------------------------------===//
-ClientContextLock QueryResult::LockContext() {
+sdb::ConnectionLock QueryResult::LockContext() {
   if (!context) {
     const bool has_error = HasError();
     throw InvalidInputException(absl::StrCat(
@@ -192,14 +192,14 @@ ClientContextLock QueryResult::LockContext() {
   return context->LockContext();
 }
 
-bool QueryResult::IsOpenInternal(ClientContextLock& lock) {
+bool QueryResult::IsOpenInternal(sdb::ConnectionLock& lock) {
   if (HasError() || !context) {
     return false;
   }
   return context->IsActiveResult(lock, *this);
 }
 
-void QueryResult::CheckExecutableInternal(ClientContextLock& lock) {
+void QueryResult::CheckExecutableInternal(sdb::ConnectionLock& lock) {
   if (!IsOpenInternal(lock)) {
     const bool has_error = HasError();
     throw InvalidInputException(absl::StrCat(
@@ -322,7 +322,7 @@ void QueryResult::Complete() {
   CompleteInternal(lock);
 }
 
-void QueryResult::CompleteInternal(ClientContextLock& lock) {
+void QueryResult::CompleteInternal(sdb::ConnectionLock& lock) {
   if (IsCollected() || HasError() || !context) {
     return;
   }
@@ -374,11 +374,12 @@ idx_t QueryResult::RowCount() {
 //===--------------------------------------------------------------------===//
 // Fetch
 //===--------------------------------------------------------------------===//
-void QueryResult::EndQuery(ClientContextLock& lock) {
+void QueryResult::EndQuery(sdb::ConnectionLock& lock) {
   context->CleanupInternal(lock, this);
 }
 
-void QueryResult::HandleFetchFailure(ClientContextLock& lock, ErrorData error) {
+void QueryResult::HandleFetchFailure(sdb::ConnectionLock& lock,
+                                     ErrorData error) {
   context->ProcessError(error, context->GetCurrentQuery());
   SetError(std::move(error));
   context->CleanupInternal(lock, this);

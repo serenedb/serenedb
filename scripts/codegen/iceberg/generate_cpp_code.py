@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from python_helpers import codegen_args, write_if_changed
 
-OBJECTS = 'server/remote/iceberg/rest/objects'
-API_SPEC = os.path.join('iresearch', 'iceberg', 'rest_catalog', 'api.yaml')
+OBJECTS = 'server/remote/iceberg/rest'
+API_SPEC = os.path.join('server', 'remote', 'iceberg', 'rest', 'api.yaml')
 USES_ERROR = re.compile(r'\berror\b\s*(?:=(?!=)|\.|;)')
 
 CPP_KEYWORDS = {
@@ -81,7 +81,7 @@ namespace rest_api_objects {{
 """
 
 SOURCE_FORMAT = """
-#include "server/remote/iceberg/rest/objects/{HEADER_NAME}.hpp"
+#include "server/remote/iceberg/rest/{HEADER_NAME}.hpp"
 
 #include <absl/algorithm/container.h>
 #include <string>

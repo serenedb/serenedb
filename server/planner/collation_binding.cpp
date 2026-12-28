@@ -29,7 +29,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -43,6 +42,7 @@
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {

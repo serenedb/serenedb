@@ -18,7 +18,6 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -26,6 +25,7 @@
 #include "server/remote/iceberg/options.hpp"
 #include "server/remote/iceberg/rest/list.hpp"
 #include "server/remote/iceberg/utils.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

@@ -39,6 +39,7 @@
 #include "server/remote/files/http_exception.hpp"
 #include "server/remote/files/settings.hpp"
 #include "server/remote/files/upload.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/profiler/query_profiler.hpp"
 
 namespace irs::httpfs {
@@ -227,7 +228,8 @@ std::shared_ptr<QueryState> QueryState::Get(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto context = duckdb::FileOpener::TryGetClientContext(opener);
   const auto make = [] { return std::make_shared<QueryState>(); };
-  return context ? context->http_state.Get(make) : make();
+  return context ? sdb::ConnectionContext::Get(*context).http_state.Get(make)
+                 : make();
 }
 
 std::shared_ptr<FileState> QueryState::File(const std::string& path) {

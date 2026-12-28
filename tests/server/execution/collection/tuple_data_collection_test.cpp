@@ -26,7 +26,11 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/buffer/standard_manager.hpp"
+#include "iresearch/io/buffer/temporary_file_information.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/hash.hpp"
@@ -40,6 +44,7 @@
 #include "server/execution/collection/tuple_data_layout.hpp"
 #include "server/execution/collection/tuple_data_states.hpp"
 #include "server/session/connection.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -122,6 +127,51 @@ std::vector<duckdb::idx_t> Selected(const duckdb::SelectionVector& sel,
   }
   absl::c_sort(rows);
   return rows;
+}
+
+class TupleDataSpillTest : public TestBase {};
+
+TEST_F(TupleDataSpillTest, RowBlockSpillsOnlyItsRows) {
+  duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
+  auto& fs = irs::Runtime::Get().Files();
+  auto layout = std::make_shared<duckdb::TupleDataLayout>();
+  layout->Initialize({duckdb::LogicalType::BIGINT},
+                     duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
+  duckdb::TupleDataCollection rows{buffer_manager, layout,
+                                   duckdb::MemoryTag::HASH_TABLE};
+  constexpr duckdb::idx_t kRows = 100;
+  {
+    duckdb::TupleDataAppendState append_state;
+    rows.InitializeAppend(append_state);
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+                     {duckdb::LogicalType::BIGINT});
+    for (duckdb::idx_t i = 0; i < kRows; ++i) {
+      chunk.data[0].SetValue(
+        i, duckdb::Value::BIGINT(static_cast<int64_t>(i * 7)));
+    }
+    chunk.SetCardinalityUnsafe(kRows);
+    rows.Append(append_state, chunk);
+    rows.FinishAppend(append_state);
+  }
+  tests::EvictEverything();
+
+  const auto files = buffer_manager.GetTemporaryFiles();
+  ASSERT_EQ(files.size(), 1U);
+  auto handle = fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_READ);
+  EXPECT_EQ(handle->GetFileSize(), duckdb::Storage::DEFAULT_BLOCK_HEADER_SIZE +
+                                     kRows * layout->GetRowWidth());
+
+  duckdb::TupleDataScanState scan_state;
+  rows.InitializeScan(scan_state);
+  duckdb::DataChunk result;
+  rows.InitializeScanChunk(scan_state, result);
+  ASSERT_TRUE(rows.Scan(scan_state, result));
+  ASSERT_EQ(result.size(), kRows);
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
+    EXPECT_EQ(result.GetValue(0, i).GetValue<int64_t>(),
+              static_cast<int64_t>(i * 7));
+  }
 }
 
 }  // namespace

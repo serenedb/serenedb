@@ -18,8 +18,10 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/variant/json_writer.hpp"
+#include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"

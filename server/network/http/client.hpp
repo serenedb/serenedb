@@ -349,7 +349,8 @@ struct Response {
 //! Throws InterruptException when the running query is cancelled meanwhile
 Response Fetch(const Request& request, const Options& options);
 
-void SetPoolCapacity(size_t capacity);
+void SetPoolCapacity(std::optional<size_t> capacity);
+void FitPoolCapacity(int64_t async_threads);
 size_t PoolCapacity();
 
 class HeaderMap {

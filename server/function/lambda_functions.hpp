@@ -81,7 +81,7 @@ struct ListLambdaBindData final : public LambdaFunctionData {
       lambda_expr(std::move(lambda_expr)),
       has_index(has_index),
       has_initial(has_initial),
-      is_volatile(this->lambda_expr && this->lambda_expr->IsVolatile()) {};
+      is_volatile(this->lambda_expr && this->lambda_expr->IsVolatile()) {}
 
   //! Return type of the scalar function
   LogicalType return_type;
@@ -200,7 +200,7 @@ class LambdaFunctions {
       // get the lambda column data for all other input vectors
       D_ASSERT(args.data[1].GetType().id() == LogicalTypeId::LAMBDA);
       columns = std::span<Vector>(args.data).subspan(2);
-    };
+    }
 
     const list_entry_t* list_entries;
     UnifiedVectorFormat list_column_format;

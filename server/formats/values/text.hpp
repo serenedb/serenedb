@@ -27,64 +27,12 @@
 
 #include "iresearch/types/text/form.hpp"
 #include "iresearch/types/text/number.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut.hpp"
+#include "iresearch/types/text/timestamp.hpp"
+#include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/rows/writer.hpp"
 
 namespace duckdb {
-
-class ClientContext;
-
-namespace datetime {
-
-class Calendar;
-class TimeZone;
-
-}  // namespace datetime
-struct TimestampComponents;
-
-class TimestampTzZone {
- public:
-  TimestampTzZone(std::shared_ptr<const ZoneLUT> lut,
-                  std::shared_ptr<const datetime::TimeZone> time_zone,
-                  std::shared_ptr<const datetime::Calendar> calendar);
-  ~TimestampTzZone();
-
-  static std::shared_ptr<const TimestampTzZone> ForContext(
-    ClientContext& context);
-  static std::shared_ptr<const TimestampTzZone> ForCalendar(
-    const datetime::Calendar& calendar);
-  static std::shared_ptr<const TimestampTzZone> ForTimeZone(
-    const datetime::TimeZone& time_zone);
-  static std::shared_ptr<const TimestampTzZone> WithoutTable(
-    const datetime::Calendar& calendar);
-
-  bool Gregorian() const { return !calendar; }
-  int32_t LocalFields(timestamp_tz_t instant,
-                      TimestampComponents& fields) const;
-
-  int64_t Offset(int64_t instant) const {
-    int64_t offset = 0;
-    if (lut && lut->TryOffset(instant, offset)) {
-      return offset;
-    }
-    return OffsetMicros(instant);
-  }
-
-  bool TryDayStart(int64_t local_day, int64_t& instant) const {
-    return (lut && lut->TryDayStart(local_day, instant)) ||
-           TryResolveMidnight(local_day, instant);
-  }
-
- private:
-  int64_t OffsetMicros(int64_t instant) const;
-  bool TryResolveMidnight(int64_t local_day, int64_t& instant) const;
-
-  std::shared_ptr<const ZoneLUT> lut;
-  std::shared_ptr<const datetime::TimeZone> time_zone;
-  std::shared_ptr<const datetime::Calendar> calendar;
-  uint64_t id;
-};
 
 struct CsvQuoting;
 class ByteSet;
@@ -127,18 +75,6 @@ inline char* WritePostgresFloatDigits(T value, int digits, char* out) {
                        std::chars_format::general, digits)
     .ptr;
 }
-
-char* WritePostgresDate(date_t date, char* out);
-char* WritePostgresTimestamp(timestamp_t timestamp, char* out);
-constexpr idx_t TIMESTAMP_TZ_TEXT_MAX = 64;
-char* WritePostgresTimestampTz(timestamp_tz_t instant,
-                               const TimestampTzZone* zone, char* out);
-char* WriteDuckDBTimestampTz(timestamp_tz_t instant,
-                             const TimestampTzZone* zone, char* out);
-char* WritePostgresTimestampTz(timestamp_tz_ns_t instant,
-                               const TimestampTzZone* zone, char* out);
-char* WriteDuckDBTimestampTz(timestamp_tz_ns_t instant,
-                             const TimestampTzZone* zone, char* out);
 
 enum class ValueTextSource : uint8_t {
   STRING,

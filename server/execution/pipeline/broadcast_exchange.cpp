@@ -23,6 +23,7 @@
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
 #include "server/execution/pipeline/pipeline_executor.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 

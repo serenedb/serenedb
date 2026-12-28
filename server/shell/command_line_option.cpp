@@ -18,6 +18,7 @@
 #include <algorithm>
 
 #include "linenoise/terminal.hpp"
+#include "server/app/build.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"
 
@@ -118,8 +119,7 @@ MetadataResult AllowUnredacted(ShellState& state,
 
 MetadataResult ShowVersionAndExit(ShellState& state,
                                   std::span<const std::string> args) {
-  fputs(absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n").c_str(),
-        stdout);
+  fputs(absl::StrCat("SereneDB ", SERENEDB_VERSION, "\n").c_str(), stdout);
   return MetadataResult::EXIT;
 }
 

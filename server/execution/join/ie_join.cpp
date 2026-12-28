@@ -128,7 +128,7 @@ class IEJoinGlobalState : public GlobalSinkState {
     // Sort the current input child
     D_ASSERT(child < tables.size());
     tables[child]->Finalize(client);
-  };
+  }
 
   void Materialize(Pipeline& pipeline, Event& event) {
     // Sort the current input child
@@ -136,7 +136,7 @@ class IEJoinGlobalState : public GlobalSinkState {
     tables[child]->Materialize(pipeline, event);
     child = child ? 0 : 2;
     skip_filter_pushdown = true;
-  };
+  }
 
   //! Should we not bother pushing down filters?
   bool skip_filter_pushdown = false;
@@ -1207,10 +1207,6 @@ idx_t IEJoinLocalSourceState::FindSimpleMatches(ExecutionContext& context,
 
 void IEJoinLocalSourceState::ResolveAntiJoin(ExecutionContext& context,
                                              DataChunk& result) {
-  auto& op = gsource.op;
-  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
-  auto& left_table = *ie_sink.tables[0];
-
   // Generate the SEMI JOIN and then invert it.
   // This can result in more than one chunk at a time,
   // so we only call ResolveSemiJoin to "refill" the buffer (find the next batch
@@ -1246,7 +1242,6 @@ void IEJoinLocalSourceState::ResolveMarkJoin(ExecutionContext& context,
   // MARK JOINs return all the columns from the LHS plus the mark column
   auto& op = gsource.op;
   auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
-  auto& left_table = *ie_sink.tables[0];
   auto& right_table = *ie_sink.tables[1];
 
   // We need to have _all_ the rows, so we perform the SEMI JOIN,
@@ -1641,7 +1636,6 @@ SourceResultType PhysicalIEJoin::GetDataInternal(
 void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext& context,
                                              DataChunk& result) {
   auto& op = gsource.op;
-  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
 
   const auto left_cols = op.children[0].get().GetTypes().size();
   auto& chunk = unprojected;
@@ -1671,7 +1665,6 @@ void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext& context,
 void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext& context,
                                               DataChunk& result) {
   auto& op = gsource.op;
-  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
   const auto left_cols = op.children[0].get().GetTypes().size();
 
   auto& chunk = unprojected;
@@ -1700,9 +1693,6 @@ void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext& context,
 
 void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext& context,
                                              DataChunk& result) {
-  auto& op = gsource.op;
-  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
-
   outer_sel.reserve(STANDARD_VECTOR_SIZE);
   outer_sel.resize(0);
   while (outer_idx < outer_count) {
@@ -1722,9 +1712,6 @@ void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext& context,
 
 void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext& context,
                                              DataChunk& result) {
-  auto& op = gsource.op;
-  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
-
   outer_sel.reserve(STANDARD_VECTOR_SIZE);
   outer_sel.resize(0);
   while (outer_idx < outer_count) {

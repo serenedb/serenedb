@@ -86,7 +86,7 @@ FilterPropagateResult StatisticsPropagator::PropagateTableFilter(
     return propagate_result;
   }
   const ExpressionFilter original(std::move(original_expr));
-  auto state = TableFilterState::Initialize(context, original);
+  auto state = ExpressionFilterState::Initialize(context, original);
   return original.HoldsForAllButNull(initial_stats, *state)
            ? propagate_result
            : FilterPropagateResult::NO_PRUNING_POSSIBLE;

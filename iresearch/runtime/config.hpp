@@ -41,7 +41,6 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/optional_idx.hpp"
-#include "iresearch/utils/sort/order_type.hpp"
 
 namespace duckdb {
 
@@ -60,7 +59,6 @@ struct RuntimeOptions {
   idx_t block_allocator_size = 0;
   idx_t external_file_cache_spill_size = DConstants::INVALID_INDEX;
   idx_t external_file_cache_min_memory = DConstants::INVALID_INDEX;
-  idx_t http_client_pool_capacity = DConstants::INVALID_INDEX;
   idx_t allocator_bulk_deallocation_flush_threshold =
     kBulkDeallocationFlushThreshold;
   irs::containers::FlatHashSet<uint32_t> allowed_configs;
@@ -71,8 +69,14 @@ struct RuntimeOptions {
 };
 
 struct RuntimeConfig {
+ private:
+  const std::vector<ConfigurationOption> _settings;
+  const irs::containers::FlatHashMap<std::string, const ConfigurationOption*>
+    _setting_names;
+
  public:
-  explicit RuntimeConfig(void (*configure)(RuntimeConfig&) = nullptr);
+  explicit RuntimeConfig(std::vector<ConfigurationOption> settings,
+                         void (*configure)(RuntimeConfig&) = nullptr);
 
   static RuntimeConfig& GetConfig(const ClientContext& context);
 
@@ -89,19 +93,12 @@ struct RuntimeConfig {
   SettingLookupResult TryGetCurrentSetting(std::string_view name,
                                            Value& result) const;
 
-  static LogicalType ParseLogicalType(std::string_view type);
   static idx_t ParseMemoryLimit(const std::string& text);
   static optional_idx ParseMemoryLimitSlurm(std::string_view text);
 
   static idx_t GetSystemMaxAsyncThreads();
   static idx_t GetSystemAvailableMemory();
   static idx_t DefaultMaxMemory();
-  idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
-
-  static OrderType ResolveOrder(const ClientContext& context, OrderType order);
-  static OrderByNullType ResolveNullOrder(const ClientContext& context,
-                                          OrderType order,
-                                          OrderByNullType nulls);
   std::string UserAgent() const;
 
   std::vector<CompressionType> GetDisabledCompressionMethods() const;

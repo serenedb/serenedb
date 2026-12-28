@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/cte/recursive.hpp"
@@ -32,6 +31,7 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/operator/join_side.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

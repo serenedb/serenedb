@@ -66,6 +66,7 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression_binder.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -113,7 +114,8 @@ struct RandomNormalLocalState : duckdb::FunctionLocalState {
 std::unique_ptr<duckdb::FunctionLocalState> RandomNormalInitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  auto& random_engine = state.GetContext().random_engine;
+  auto& random_engine =
+    ConnectionContext::Get(state.GetContext()).random_engine;
   absl::MutexLock guard(random_engine.lock);
   return std::make_unique<RandomNormalLocalState>(
     random_engine.NextRandomInteger64());

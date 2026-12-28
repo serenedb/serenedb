@@ -14,13 +14,13 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
 #include "server/optimizer/optimizer.hpp"
+#include "server/optimizer/search/partial_index_scan.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/client_types.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -34,8 +34,10 @@
 #include "server/planner/plan_verifier.hpp"
 #include "server/planner/subquery/flatten_dependent_join.hpp"
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -206,7 +208,7 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   RecursiveDependentJoinPlanner::Plan(binder, bound);
   bound =
     FlattenDependentJoins::DecorrelateIndependent(binder, std::move(bound));
-  binder.context.OnBoundPlan(bound);
+  sdb::connector::FilterPartialIndexScans(binder.context, bound);
   D_ASSERT_V(!ContainsDependentJoin(*bound));
   D_ASSERT_V(VerifyPlannedExpressions(*bound));
   D_ASSERT_V(VerifyCanonicalComparisonJoins(*bound));
@@ -266,7 +268,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   if (keep) {
     prepared->uses = std::make_shared<sdb::catalog::PlanUses>(context);
   }
-  context.uses.Swap(prepared->uses);
+  sdb::ConnectionContext::Get(context).SwapUses(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
   CreatePlan(std::move(statement));
   prepared->names = names;

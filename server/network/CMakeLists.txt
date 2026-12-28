@@ -1,37 +1,8 @@
 target_sources(
     sereneserver
     PRIVATE
-        http/ada_re2_provider.cpp
-        tls_context.cpp
-        listen_spec.cpp
-        listen_protocol.cpp
-        proxy_protocol.cpp
-        http/auth.cpp
-        http/common.cpp
-        http/router.cpp
-        http/routes.cpp
-        http/h1_codec.cpp
-        http/session.cpp
-        http/response_writer.cpp
-        http/copy_response.cpp
-        http/result_texts.cpp
-        http/es/common.cpp
-        http/es/dsl.cpp
-        http/es/handlers.cpp
-        http/mcp/handlers.cpp
-        http/compression.cpp
-        http/codec.cpp
-        http/otel/handlers.cpp
-        http/otel/schema.cpp
-        http/mcp/tools.cpp
-        http/test/handlers.cpp
-        pg/wire_frames.cpp
-        pg/wire_collector.cpp
-        pg/wire_session.cpp
-        pg/startup_request.cpp
-        pg/bind_decoder.cpp
-        pg/scram_messages.cpp
         auth/config_file.cpp
+        auth/credentials.cpp
         auth/hba.cpp
         auth/ident_client.cpp
         auth/ident_map.cpp
@@ -39,21 +10,59 @@ target_sources(
         auth/login.cpp
         auth/oauth.cpp
         auth/radius_client.cpp
+        auth/scram.cpp
         auth/tls_peer.cpp
-        auth/credentials.cpp
+        http/ada_re2_provider.cpp
+        http/auth.cpp
+        http/client.cpp
+        http/client_settings.cpp
+        http/codec.cpp
+        http/common.cpp
+        http/compression.cpp
+        http/copy_response.cpp
+        http/es/common.cpp
+        http/es/dsl.cpp
+        http/es/handlers.cpp
+        http/h1_codec.cpp
+        http/mcp/handlers.cpp
+        http/mcp/tools.cpp
+        http/otel/handlers.cpp
+        http/otel/schema.cpp
+        http/response_writer.cpp
+        http/result_texts.cpp
+        http/router.cpp
+        http/routes.cpp
+        http/session.cpp
+        http/status_code.cpp
+        http/test/handlers.cpp
+        io/thread_pool.cpp
+        listen_protocol.cpp
+        listen_spec.cpp
+        pg/bind_decoder.cpp
+        pg/client.cpp
+        pg/command_tag.cpp
+        pg/conninfo.cpp
+        pg/handshake.cpp
+        pg/scram_messages.cpp
+        pg/startup_request.cpp
+        pg/wire.cpp
+        pg/wire_collector.cpp
+        pg/wire_frames.cpp
+        pg/wire_session.cpp
+        proxy_protocol.cpp
         server.cpp
+        stream.cpp
+        tls_context.cpp
 )
-
-target_link_libraries(sereneserver PUBLIC ada::ada simdutf::simdutf re2::re2)
 
 add_library(
     serene_listeners
     OBJECT
-    pg/listen.cpp
-    http/listen.cpp
     http/es/api.cpp
+    http/listen.cpp
     http/mcp/api.cpp
     http/otel/api.cpp
     http/test/api.cpp
+    pg/listen.cpp
 )
 target_link_libraries(serene_listeners PRIVATE sereneserver)

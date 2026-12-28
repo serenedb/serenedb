@@ -34,6 +34,7 @@
 #include "server/execution/dml/table_write.hpp"
 #include "server/execution/index/sink_rows.hpp"
 #include "server/remote/plan.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/layout.hpp"
 #include "server/storage/store.hpp"
 
@@ -80,7 +81,8 @@ class FillTable final : public TableWrite {
     const auto oid = made ? made->header.oid : 0;
     std::move(change).Apply();
     if (oid != 0) {
-      state->table.emplace(context, context.View().Get(oid));
+      state->table.emplace(context,
+                           ConnectionContext::Get(context).View().Get(oid));
     }
     return state;
   }
@@ -134,11 +136,11 @@ class FillTable final : public TableWrite {
  private:
   void Replace(duckdb::ClientContext& context, FillState& state) const {
     const auto oid = _created.object.header.oid;
-    const auto& old = context.View().Find(oid);
+    const auto& old = ConnectionContext::Get(context).View().Find(oid);
     if (!old || old->definition != _created.before) {
       catalog::ThrowConcurrentUpdate(_created.object.header.name);
     }
-    context.Transaction().ClaimLayout(*old, {});
+    ConnectionContext::Get(context).Transaction().ClaimLayout(*old, {});
     auto& change = state.replacing.emplace(context, _scope.get());
     const auto& made = *Create(change, _created);
     const auto& after = change.After();
@@ -159,7 +161,8 @@ duckdb::PhysicalOperator& PlanFillTable(duckdb::ClientContext& context,
                                         duckdb::PhysicalOperator& rows) {
   if (auto* remote = std::get_if<duckdb::NewRemoteTable>(&fill.table)) {
     return catalog::CreateRemote(
-      context, planner, context.View().Get(remote->server),
+      context, planner,
+      ConnectionContext::Get(context).View().Get(remote->server),
       std::move(remote->statement), std::move(remote->path), rows);
   }
   auto& created = std::get<catalog::NewObject>(fill.table);

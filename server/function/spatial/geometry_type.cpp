@@ -20,6 +20,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -314,7 +315,7 @@ static std::unique_ptr<FunctionData> SetCRSBind(
   const auto& crs_str = StringValue::Get(crs_val);
 
   // Try to convert to identify
-  const auto lookup = CoordinateReferenceSystem::TryIdentify(crs_str);
+  const auto lookup = TryIdentifyCoordinateSystem(crs_str);
   if (lookup) {
     bound_function.SetReturnType(
       LogicalType::GEOMETRY(lookup->GetDefinition()));

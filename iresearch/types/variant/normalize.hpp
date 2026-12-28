@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 

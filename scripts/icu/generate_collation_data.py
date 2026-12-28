@@ -16,7 +16,7 @@ environment variables, see scripts/README.md for the steps to take when a new
 release of the data comes out.
 
 The downloaded source files are cached in ~/.cache/duckdb-collation-data, the
-generated C++ file is written to third_party/icu-cmake/iresearch/utils/icu/collation. The zstd
+generated C++ file is written to third_party/icu-cmake. The zstd
 command line tool is used to compress the tables, it has to be installed to run
 this script.
 """
@@ -29,7 +29,7 @@ import tempfile
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from generator import Stamp, compress, from_root, zstd  # noqa: E402
+from generator import Stamp, compress, output, zstd  # noqa: E402
 
 #! the versions of the data the tables are generated from, see scripts/README.md to update them
 CLDR_VERSION = os.environ.get("CLDR_VERSION", "release-48")
@@ -38,7 +38,7 @@ UNICODE_VERSION = os.environ.get("UNICODE_VERSION", "17.0.0")
 CLDR_BASE = "https://raw.githubusercontent.com/unicode-org/cldr/%s/common" % CLDR_VERSION
 UCD_BASE = "https://www.unicode.org/Public/%s/ucd" % UNICODE_VERSION
 
-OUTPUT = from_root("iresearch", "icu", "collation", "generated", "collation_data.cpp")
+OUTPUT = output("collation", "data.cpp")
 CACHE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "duckdb-collation-data", CLDR_VERSION)
 STAMP = Stamp(__file__, [], [OUTPUT], [("CLDR_VERSION", CLDR_VERSION), ("UNICODE_VERSION", UNICODE_VERSION)])
 

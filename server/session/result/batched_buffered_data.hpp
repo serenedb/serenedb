@@ -23,6 +23,11 @@
 #include "iresearch/vector/size.hpp"
 #include "server/session/result/simple_buffered_data.hpp"
 
+namespace sdb {
+
+class ConnectionContext;
+
+}  // namespace sdb
 namespace duckdb {
 
 class QueryResult;
@@ -44,7 +49,7 @@ class BatchedBufferedData : public BufferedData {
   static constexpr const BufferedData::Type TYPE = BufferedData::Type::BATCHED;
 
  public:
-  BatchedBufferedData(ClientContext& context, ResultLifetime lifetime,
+  BatchedBufferedData(sdb::ConnectionContext& context, ResultLifetime lifetime,
                       ResultFormatContext format_context,
                       std::shared_ptr<ResultFormat> format);
 

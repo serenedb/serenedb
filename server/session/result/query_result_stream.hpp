@@ -53,7 +53,7 @@ class ResultStreamBase {
   std::unique_ptr<ResultUnit> FetchUnit();
 
  private:
-  std::unique_ptr<ResultUnit> FetchUnitInternal(ClientContextLock& lock);
+  std::unique_ptr<ResultUnit> FetchUnitInternal(sdb::ConnectionLock& lock);
 
  private:
   //! The handle of the query this stream drains. Never handed out

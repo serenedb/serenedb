@@ -39,6 +39,7 @@
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_scan.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
@@ -55,7 +56,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
-#include "server/planner/filter/state.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -1076,12 +1076,9 @@ template<typename T>
 void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
                idx_t vector_count, duckdb::Vector& result,
                duckdb::SelectionVector& sel, idx_t& sel_count,
-               const duckdb::TableFilter&,
                duckdb::TableFilterState& filter_state) {
   auto& scan_state = utils::downCast<AlpScanState<T>>(*state.scan_state);
-  const auto& checker =
-    *utils::downCast<duckdb::ExpressionFilterState>(filter_state)
-       .zonemap_checker;
+  const auto& checker = *filter_state.zonemap_checker;
   auto verdict = duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if (checker.IsFullyCompiled()) {
     if (!scan_state.filter_group_stats) {

@@ -141,10 +141,10 @@ std::unique_ptr<duckdb::Expression> BindInputExpression(
 
 template<typename Fn>
 void RunInTransaction(duckdb::ClientContext& ctx, Fn&& fn) {
-  if (ctx.Session().HasTransaction()) {
+  if (sdb::ConnectionContext::Get(ctx).Session().HasTransaction()) {
     fn();
   } else {
-    ctx.RunFunctionInTransaction(fn);
+    sdb::ConnectionContext::Get(ctx).RunFunctionInTransaction(fn);
   }
 }
 

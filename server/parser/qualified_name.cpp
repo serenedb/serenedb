@@ -21,6 +21,7 @@
 #include "server/parser/qualified_name.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -240,6 +241,16 @@ QualifiedColumnName QualifiedColumnName::FromParts(
 std::string QualifiedColumnName::ToString() const {
   return absl::StrCat(table.ToString(), table.empty() ? "" : ".",
                       SQLIdentifier::ToString(column));
+}
+
+bool EndsWithIgnoringCase(const QualifiedName& name,
+                          const QualifiedNameView& written) {
+  const auto is = [](std::string_view known, std::string_view part) {
+    return part.empty() || absl::EqualsIgnoreCase(known, part);
+  };
+  return is(name.name, written.name) && is(name.schema, written.schema) &&
+         is(name.place, written.place) &&
+         (!written.temporary || name.temporary);
 }
 
 }  // namespace duckdb

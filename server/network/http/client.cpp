@@ -32,12 +32,14 @@
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
 #include <llhttp.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <cmath>
 #include <thread>
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -47,10 +49,12 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/system/number_of_cores.hpp"
 #include "iresearch/utils/system/timeout.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/network/http/status_code.hpp"
 #include "server/network/stream.hpp"
+#include "server/session/log_types.hpp"
 
 namespace irs::http {
 namespace {
@@ -864,13 +868,18 @@ class Pool {
     _idle[connection->key].push_back(std::move(connection));
   }
 
-  void Resize(size_t capacity) {
+  void Choose(std::optional<size_t> capacity) {
     std::vector<std::unique_ptr<Connection>> evicted;
     absl::MutexLock lock{&_mutex};
-    _capacity = std::max<size_t>(capacity, 1);
-    while (_count > _capacity) {
-      evicted.push_back(EvictOldest());
-    }
+    _chosen = capacity;
+    Resize(evicted);
+  }
+
+  void Fit(int64_t async_threads) {
+    std::vector<std::unique_ptr<Connection>> evicted;
+    absl::MutexLock lock{&_mutex};
+    _async_threads = async_threads;
+    Resize(evicted);
   }
 
   size_t Capacity() {
@@ -879,6 +888,29 @@ class Pool {
   }
 
  private:
+  static size_t CapacityFor(int64_t async_threads) {
+    const size_t requests =
+      async_threads < 0 ? duckdb::RuntimeConfig::GetSystemMaxAsyncThreads()
+                        : static_cast<size_t>(async_threads);
+    const auto capacity =
+      std::max(std::clamp<size_t>(2 * CountLogicalCores(), 16, 256), requests);
+    rlimit limit;
+    if (getrlimit(RLIMIT_NOFILE, &limit) != 0 ||
+        limit.rlim_cur == RLIM_INFINITY) {
+      return capacity;
+    }
+    return std::min<size_t>(capacity, limit.rlim_cur / 8);
+  }
+
+  void Resize(std::vector<std::unique_ptr<Connection>>& evicted)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
+    _capacity =
+      std::max<size_t>(_chosen ? *_chosen : CapacityFor(_async_threads), 1);
+    while (_count > _capacity) {
+      evicted.push_back(EvictOldest());
+    }
+  }
+
   void Link(Connection& connection) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
     connection.older = _newest;
     connection.newer = nullptr;
@@ -914,6 +946,8 @@ class Pool {
   Connection* _oldest ABSL_GUARDED_BY(_mutex) = nullptr;
   Connection* _newest ABSL_GUARDED_BY(_mutex) = nullptr;
   size_t _count ABSL_GUARDED_BY(_mutex) = 0;
+  std::optional<size_t> _chosen ABSL_GUARDED_BY(_mutex);
+  int64_t _async_threads ABSL_GUARDED_BY(_mutex) = -1;
   size_t _capacity ABSL_GUARDED_BY(_mutex) = kDefaultPoolCapacity;
 };
 
@@ -1303,7 +1337,13 @@ void Exchange::Log() {
 
 }  // namespace detail
 
-void SetPoolCapacity(size_t capacity) { detail::Pool::Get().Resize(capacity); }
+void SetPoolCapacity(std::optional<size_t> capacity) {
+  detail::Pool::Get().Choose(capacity);
+}
+
+void FitPoolCapacity(int64_t async_threads) {
+  detail::Pool::Get().Fit(async_threads);
+}
 
 size_t PoolCapacity() { return detail::Pool::Get().Capacity(); }
 

@@ -45,7 +45,7 @@ enum AbsoluteNumberComparison : uint8_t {
 };
 
 struct BignumIntermediate {
-  BignumIntermediate() : is_negative(false), size(0), data(nullptr) {};
+  BignumIntermediate() : is_negative(false), size(0), data(nullptr) {}
   explicit BignumIntermediate(const bignum_t& value);
   //! Information on the header
   bool is_negative;

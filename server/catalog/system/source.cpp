@@ -33,6 +33,7 @@
 #include "server/catalog/system/lookup.hpp"
 #include "server/catalog/system/table.hpp"
 #include "server/catalog/transactions.hpp"
+#include "server/session/connection_context.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::NameSet;
@@ -83,8 +84,8 @@ void DropRepeated(std::vector<SystemFound>& found) {
 }  // namespace
 
 void SystemScan::AddAreas() {
-  const auto& view = _context.View();
-  const auto& session = _context.Session();
+  const auto& view = ConnectionContext::Get(_context).View();
+  const auto& session = ConnectionContext::Get(_context).Session();
   _areas.emplace_back(view, catalog::Builtins::Get().Version(), _role, 0);
   if (auto directory = DirectoryView(_context, _place)) {
     const auto& own = _views.emplace_back(*std::move(directory));
@@ -112,14 +113,15 @@ void SystemScan::AddOtherSessions() {
   if (std::exchange(_has_other_sessions, true)) {
     return;
   }
-  const auto own = _context.Session().Number();
+  const auto own = ConnectionContext::Get(_context).Session().Number();
   auto& transactions = catalog::Transactions::Get();
   for (const auto& session : transactions.Sessions()) {
     if (session.login != _place || session.number == own || !session.objects) {
       continue;
     }
-    const auto& view = _views.emplace_back(_context.View().WithSession(
-      session.objects->chain.Latest(transactions.SharedWalks())));
+    const auto& view =
+      _views.emplace_back(ConnectionContext::Get(_context).View().WithSession(
+        session.objects->chain.Latest(transactions.SharedWalks())));
     auto& area = _areas.emplace_back(view, view.Session(), _role, 0);
     area.temporary_schema =
       absl::StrCat(kTemporarySchemaPrefix, session.number);

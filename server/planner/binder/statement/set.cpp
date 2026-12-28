@@ -13,7 +13,6 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/setting_info.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -23,6 +22,7 @@
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/planner/operator/reset.hpp"
 #include "server/planner/operator/set.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -34,10 +34,10 @@ static void CheckSetAccess(ClientContext& context,
   if (!option) {
     return;
   }
-  const auto changed = Settings::ScopeOf(*option, name, scope);
-  if (!Settings::MayChange(role, option->access, changed)) {
+  const auto changed = sdb::SessionSettings::ScopeOf(*option, name, scope);
+  if (!sdb::SessionSettings::MayChange(role, option->access, changed)) {
     PhysicalSet::WarnOutsideTransaction(context, scope, statement);
-    Settings::CheckChange(role, name, option->access, changed);
+    sdb::SessionSettings::CheckChange(role, name, option->access, changed);
   }
 }
 

@@ -149,8 +149,6 @@ class Builtins final {
     return Find(SetOf(kind), kind, name, kPgCatalog);
   }
 
-  duckdb::CastFunctionSet& Casts() noexcept { return _casts; }
-
   template<typename D>
   const D& Get(std::string_view name) const {
     const auto* object = Find(D::kKind, name);
@@ -167,7 +165,6 @@ class Builtins final {
 
   Operations _added;
   VersionPtr _version;
-  duckdb::CastFunctionSet _casts;
   Oid _next;
 };
 

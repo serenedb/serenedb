@@ -17,7 +17,6 @@
 ///
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
-
 #include <limits>
 #include <memory>
 #include <vector>

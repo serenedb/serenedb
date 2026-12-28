@@ -11,14 +11,14 @@ import report  # noqa: E402
 
 
 @pytest.mark.parametrize("path, where", [
-    ("server/function/scalar/string/pg_string.cpp", ("server", "server", "server/connector", "functions")),
+    ("server/connector/functions/string.cpp", ("server", "server", "server/connector", "functions")),
     ("server/auth/auth.cpp", ("server", "server", "server/auth", "")),
     ("server/serened_static_extension_loader.c", ("server", "server", "server", "")),
     ("iresearch/search/top/top_scorer.cpp", ("iresearch", "iresearch", "iresearch/search", "top")),
-    ("iresearch/vector/vector.cpp", ("iresearch", "iresearch", "iresearch/common", "types")),
-    ("iresearch/utils/helper.hpp", ("iresearch", "iresearch", "iresearch/common", "")),
+    ("iresearch/common/types/vector.cpp", ("iresearch", "iresearch", "iresearch/common", "types")),
+    ("iresearch/common/helper.hpp", ("iresearch", "iresearch", "iresearch/common", "")),
     ("iresearch/duckdb.h", ("iresearch", "iresearch", "iresearch", "")),
-    ("server/formats/parquet/writer/primitive.hpp",
+    ("iresearch/parquet/writer/primitive_column_writer.hpp",
      ("iresearch", "iresearch", "iresearch/parquet", "writer")),
     ("third_party/re2/re2/re2.cc", ("re2", "re2", "re2", "re2")),
     ("third_party/croaring/src/roaring.c", ("other", "croaring", "croaring", "")),
@@ -38,8 +38,8 @@ def record(path, hit, found):
 def test_the_report_counts_the_projects_built_with_coverage_without_what_they_vendor():
     text = "".join([
         record("server/connector/scan/scan.cpp", 3, 4),
-        record("iresearch/vector/vector.cpp", 1, 2),
-        record("iresearch/vector/vector.hpp", 2, 2),
+        record("iresearch/common/types/vector.cpp", 1, 2),
+        record("iresearch/common/types/vector.hpp", 2, 2),
         record("third_party/re2/third_party/fmt/format.cc", 0, 9),
         record("third_party/curl/include/curl/curl.h", 0, 5),
         record("third_party/re2/re2/re2.cc", 5, 10),
@@ -54,8 +54,8 @@ def test_the_report_counts_the_projects_built_with_coverage_without_what_they_ve
     assert common["functions"] == [2, 4]
     assert common["branches"] == [2, 4]
     files = [line[3:].strip() for line in written if line.startswith("SF:")]
-    assert files == ["server/connector/scan/scan.cpp", "iresearch/vector/vector.cpp",
-                     "iresearch/vector/vector.hpp", "third_party/re2/re2/re2.cc"]
+    assert files == ["server/connector/scan/scan.cpp", "iresearch/common/types/vector.cpp",
+                     "iresearch/common/types/vector.hpp", "third_party/re2/re2/re2.cc"]
     assert written.count("end_of_record\n") == 4
 
 
@@ -80,7 +80,7 @@ def test_a_large_component_lists_its_large_subdirectories_and_the_rest_together(
         "re2": {"category": "re2", **counts(5, 10), "subdirs": {"re2": counts(5, 10)}},
     }
     keys = [key for key, _, _, _ in nightly.rows(meta(components))]
-    assert keys == ["*", "[iresearch]", "iresearch/common", "iresearch/common/adbc", "iresearch/types/logical_type",
+    assert keys == ["*", "[iresearch]", "iresearch/common", "iresearch/common/adbc", "iresearch/common/types",
                     "iresearch/common (rest)", "iresearch/storage", "[re2]"]
     rest = {key: c for key, _, c, _ in nightly.rows(meta(components))}["iresearch/common (rest)"]
     assert rest["lines"] == [6, 10]
@@ -121,16 +121,16 @@ def test_the_last_nightly_is_the_newest_run_of_main_but_this_one():
 
 def test_show_finds_a_component_its_subdirectory_or_a_path():
     text = "".join([
-        record("iresearch/vector/vector.cpp", 1, 2),
-        record("iresearch/vector/vector.hpp", 2, 2),
-        record("server/execution/join/hash_join.cpp", 0, 2),
+        record("iresearch/common/types/vector.cpp", 1, 2),
+        record("iresearch/common/types/vector.hpp", 2, 2),
+        record("iresearch/execution/operator/join/physical_hash_join.cpp", 0, 2),
     ])
     lines = text.splitlines(keepends=True)
     assert sorted(nightly.gaps(lines, "iresearch/common")) == [
-        "iresearch/vector/vector.cpp", "iresearch/vector/vector.hpp"]
-    assert sorted(nightly.gaps(lines, "iresearch/types/logical_type")) == sorted(nightly.gaps(lines, "iresearch/common"))
+        "iresearch/common/types/vector.cpp", "iresearch/common/types/vector.hpp"]
+    assert sorted(nightly.gaps(lines, "iresearch/common/types")) == sorted(nightly.gaps(lines, "iresearch/common"))
     found = nightly.gaps(lines, "iresearch/execution/operator/join")
-    assert found == {"server/execution/join/hash_join.cpp":
+    assert found == {"iresearch/execution/operator/join/physical_hash_join.cpp":
                      {"lines": [0, 2], "missed": [1, 2], "branches": 0}}
     assert nightly.gaps(lines, "iresearch/execution/operator/jo") == {}
 

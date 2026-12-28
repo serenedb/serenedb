@@ -30,6 +30,7 @@
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/plan/generator.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/keys/table_keys.hpp"
 #include "server/storage/row_position.hpp"
 #include "server/storage/store.hpp"
@@ -114,7 +115,7 @@ SereneDBSearchInsert::SereneDBSearchInsert(
 std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchInsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
   auto state = std::make_unique<SearchInsertGlobalState>(
-    context, context.View().Get(_table));
+    context, ConnectionContext::Get(context).View().Get(_table));
   Start(context, state->written);
   return state;
 }
@@ -162,8 +163,8 @@ duckdb::SinkFinalizeType SereneDBSearchInsert::Finalize(
   auto& gstate =
     irs::utils::downCast<SearchInsertGlobalState>(input.global_state);
   FinishSearchSink(context, gstate.table);
-  context.Transaction().Writes().CheckKeys(context, *gstate.table.store,
-                                           _conflict);
+  ConnectionContext::Get(context).Transaction().Writes().CheckKeys(
+    context, *gstate.table.store, _conflict);
   return duckdb::SinkFinalizeType::READY;
 }
 
@@ -198,16 +199,17 @@ SereneDBSearchUpsert::ParamsToString() const {
 
 std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchUpsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
-  const auto& target = context.View().Get(_table);
+  const auto& target = ConnectionContext::Get(context).View().Get(_table);
   auto state = std::make_unique<SearchUpsertGlobalState>(context, target);
   Start(context, state->written);
   std::vector<irs::field_id> arbiters;
-  for (const auto& key :
-       search::ConflictKeys(context.View(), target, _target)) {
+  for (const auto& key : search::ConflictKeys(
+         ConnectionContext::Get(context).View(), target, _target)) {
     arbiters.push_back(key.field);
   }
-  state->arbiter = context.Transaction().Writes().ArbitrateConflicts(
-    context, state->table.store, arbiters);
+  state->arbiter =
+    ConnectionContext::Get(context).Transaction().Writes().ArbitrateConflicts(
+      context, state->table.store, arbiters);
   return state;
 }
 
@@ -272,7 +274,8 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
     patched_rows.set(row);
   }
   search::PatchSegmentRows(lstate.patches, _patched,
-                           context.client.Transaction()
+                           ConnectionContext::Get(context.client)
+                             .Transaction()
                              .Writes()
                              .PinnedVersion(context.client, *gstate.table.store)
                              .Segments(),
@@ -297,7 +300,7 @@ duckdb::SinkCombineResultType SereneDBSearchUpsert::Combine(
     irs::utils::downCast<SearchUpsertLocalState>(input.local_state);
   auto& gstate =
     irs::utils::downCast<SearchUpsertGlobalState>(input.global_state);
-  auto& writes = context.client.Transaction().Writes();
+  auto& writes = ConnectionContext::Get(context.client).Transaction().Writes();
   if (!lstate.replaced.Empty()) {
     writes.AddRemoval(context.client, gstate.table.store,
                       std::move(lstate.replaced));
@@ -313,7 +316,7 @@ duckdb::SinkFinalizeType SereneDBSearchUpsert::Finalize(
   duckdb::OperatorSinkFinalizeInput& input) const {
   auto& gstate =
     irs::utils::downCast<SearchUpsertGlobalState>(input.global_state);
-  auto& writes = context.Transaction().Writes();
+  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
   FinishSearchSink(context, gstate.table);
   if (_in_place) {
     writes.CheckConflicts(*gstate.table.store);

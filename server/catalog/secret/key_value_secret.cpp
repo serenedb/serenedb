@@ -30,6 +30,7 @@
 #include "server/catalog/secret/secret.hpp"
 #include "server/remote/cloud/refresh.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -109,8 +110,9 @@ KeyValueSecretReader::KeyValueSecretReader(FileOpener& opener_p,
                                            std::span<const char* const> types)
   : opener{opener_p} {
   auto* context = opener.TryGetClientContext().get_mutable();
-  const auto whose =
-    context ? context->SecretsFor(path) : sdb::catalog::SecretsOf::InstanceOnly;
+  const auto whose = context
+                       ? sdb::ConnectionContext::Get(*context).SecretsFor(path)
+                       : sdb::catalog::SecretsOf::InstanceOnly;
   for (const auto* type : types) {
     if (context) {
       auto found = sdb::catalog::FindRemoteKeys(*context, type, path);

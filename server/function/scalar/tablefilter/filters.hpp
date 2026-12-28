@@ -14,6 +14,7 @@
 #include <limits>
 #include <vector>
 
+#include "iresearch/formats/column/filter/dynamic_filter_data.hpp"
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
@@ -21,55 +22,41 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
-#include "iresearch/utils/sync/published.hpp"
 #include "server/function/scalar/tablefilter/functions.hpp"
 #include "server/function/scalar_function.hpp"
-#include "server/planner/filter/state.hpp"
 
 namespace duckdb {
 
 class BaseStatistics;
 class Expression;
 class PrefixRangeFilter;
-struct DynamicFilterData;
 
-struct SelectivityOptionalFilterState final : public TableFilterState {
-  enum class FilterStatus {
+struct SelectivityStats {
+  enum class FilterStatus : uint8_t {
     ACTIVE,
     PAUSED_DUE_TO_HIGH_SELECTIVITY,
   };
 
-  struct SelectivityStats {
-    SelectivityStats(idx_t n_vectors_to_check, float selectivity_threshold);
+  SelectivityStats(idx_t n_vectors_to_check, float selectivity_threshold);
 
-    void Update(idx_t accepted, idx_t processed);
-    void FilterChanged();
-    bool IsActive() const;
-    double GetSelectivity() const;
+  void Update(idx_t accepted, idx_t processed);
+  void FilterChanged();
+  bool IsActive() const;
+  double GetSelectivity() const;
 
-    //! Configuration
-    const idx_t n_vectors_to_check;
-    const float selectivity_threshold;
-    //! Whether currently paused
-    FilterStatus status;
+  //! Configuration
+  const idx_t n_vectors_to_check;
+  const float selectivity_threshold;
+  //! Whether currently paused
+  FilterStatus status;
 
-    //! For computing selectivity stats
-    idx_t tuples_accepted;
-    idx_t tuples_processed;
-    idx_t vectors_processed;
+  //! For computing selectivity stats
+  idx_t tuples_accepted;
+  idx_t tuples_processed;
+  idx_t vectors_processed;
 
-    //! For increasing pause if filter is not selective enough
-    idx_t pause_multiplier;
-  };
-
-  std::unique_ptr<TableFilterState> child_state;
-  SelectivityStats stats;
-
-  explicit SelectivityOptionalFilterState(
-    std::unique_ptr<TableFilterState> child_state,
-    const idx_t n_vectors_to_check, const float selectivity_threshold)
-    : child_state(std::move(child_state)),
-      stats(n_vectors_to_check, selectivity_threshold) {}
+  //! For increasing pause if filter is not selective enough
+  idx_t pause_multiplier;
 };
 
 enum class SelectivityOptionalFilterType : uint8_t {
@@ -288,22 +275,6 @@ struct PrefixRangeFunctionData : public FunctionData {
 
   std::unique_ptr<FunctionData> Copy() const override;
   bool Equals(const FunctionData& other) const override;
-};
-
-//! Runtime dynamic-filter state shared by internal tablefilter functions.
-struct DynamicFilterData {
- public:
-  DynamicFilterData(ExpressionType comparison_type, LogicalType type);
-
-  const ExpressionType comparison_type;
-  const LogicalType type;
-
-  const irs::Published<Value>& Constant() const { return constant; }
-  void SetValue(Value val);
-  void Reset();
-
- private:
-  irs::Published<Value> constant;
 };
 
 //! FunctionData for dynamic filter internal function

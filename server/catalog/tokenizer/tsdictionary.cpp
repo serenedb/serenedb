@@ -629,16 +629,16 @@ class CreateTSDictionaryOptions : public OptionsParser {
     return std::move(children.front());
   }
 
-  irs::analysis::WildcardTokenizer::Options BuildWildcard() {
-    irs::analysis::WildcardTokenizer::Options opts;
+  irs::analysis::WildcardConfig::Options BuildWildcard() {
+    irs::analysis::WildcardConfig::Options opts;
     opts.base_analyzer = TakeBaseAnalyzer();
     opts.ngram_size =
       static_cast<size_t>(Value<tokenizer_options::kNGramSize>());
     return opts;
   }
 
-  irs::analysis::ShingleTokenizer::Options BuildShingle() {
-    irs::analysis::ShingleTokenizer::Options opts;
+  irs::analysis::ShingleConfig::Options BuildShingle() {
+    irs::analysis::ShingleConfig::Options opts;
     opts.base_analyzer = TakeBaseAnalyzer();
     opts.min_shingle_size =
       static_cast<uint32_t>(Value<tokenizer_options::kMinShingleSize>());
@@ -698,14 +698,14 @@ class CreateTSDictionaryOptions : public OptionsParser {
         {TextTokenizer::type_name(), &Build<&Self::BuildText>},
         {IcuTextTokenizer::type_name(), &Build<&Self::BuildIcuText>},
         {PipelineTokenizer::type_name(),
-         &Build<&Self::BuildComposite<PipelineTokenizer::Options>>},
+         &Build<&Self::BuildComposite<PipelineConfig::Options>>},
         {PatternTokenizer::type_name(), &Build<&Self::BuildPattern>},
         {SqlTokenizer::type_name(), &Build<&Self::BuildSql>},
         {ShingleTokenizer::type_name(), &Build<&Self::BuildShingle>},
         {PathHierarchyTokenizer::type_name(),
          &Build<&Self::BuildPathHierarchy>},
         {UnionTokenizer::type_name(),
-         &Build<&Self::BuildComposite<UnionTokenizer::Options>>},
+         &Build<&Self::BuildComposite<UnionConfig::Options>>},
         {GeoPointTokenizer::type_name(), &Build<&Self::BuildGeoPoint>},
         {GeoJsonTokenizer::type_name(), &Build<&Self::BuildGeoJson>},
         {irs::KeywordTokenizer::type_name(), &Build<&Self::BuildKeyword>},

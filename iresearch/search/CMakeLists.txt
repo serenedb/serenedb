@@ -97,6 +97,7 @@ sdb_instantiation_axis(
     "probe_scored FAMILY=probe::Family CTX=probe::Family::ScoredContext INCLUDE=iresearch/search/probe/family.hpp PLANNER=iresearch/search/probe/boolean_planner.hpp"
     "top FAMILY=top::Family CTX=top::Context INCLUDE=iresearch/search/top/family.hpp"
 )
+
 set(irs_makers
     "count FAMILY=count::Family MAKER=DocsMaker INCLUDE=iresearch/search/count/family.hpp"
     "docs FAMILY=docs::Family MAKER=DocsMaker INCLUDE=iresearch/search/docs/family.hpp"
@@ -114,12 +115,14 @@ set(irs_makers
     "top_constant FAMILY=top::Family MAKER=ConstantMaker INCLUDE=iresearch/search/top/family.hpp"
     "top_scored FAMILY=top::Family MAKER=ScoredMaker INCLUDE=iresearch/search/top/family.hpp"
 )
+
 sdb_instantiation_axis(IRS_MAKERS ${irs_makers})
 sdb_instantiation_axis(
     IRS_PHRASE_MAKERS
     ${irs_makers}
     "top_pruned FAMILY=top::Family MAKER=PrunedMaker INCLUDE=iresearch/search/top/make_phrase_pruned.hpp"
 )
+
 set(irs_exclude_slices
     "plain PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Plain>"
     "bitsets PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Bitsets>"
@@ -130,9 +133,11 @@ set(irs_exclude_slices
     "array PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Array>"
     "run PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Run>"
 )
+
 set(irs_folded_slice
     "folded PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Folded>"
 )
+
 sdb_instantiation_axis(IRS_EXCLUDE_SLICES ${irs_exclude_slices})
 sdb_instantiation_axis(IRS_FOLDED_SLICE ${irs_folded_slice})
 sdb_instantiation_axis(
@@ -140,11 +145,13 @@ sdb_instantiation_axis(
     ${irs_exclude_slices}
     ${irs_folded_slice}
 )
+
 sdb_instantiation_axis(
     IRS_INPUTS
     "mapped PIN=irs::Pin<irs::InputAxis,irs::InputKey::Mapped>"
     "stream PIN=irs::Pin<irs::InputAxis,irs::InputKey::Stream>"
 )
+
 set(irs_slice "irs::Pins<@EXCLUDE.PIN@,@INPUT.PIN@>")
 set(irs_input_slice "irs::Pins<@INPUT.PIN@>")
 sdb_instantiation_axis(
@@ -152,11 +159,13 @@ sdb_instantiation_axis(
     "docs SCORING=detail::NoScoring"
     "scored SCORING=detail::TermScoring"
 )
+
 sdb_instantiation_axis(
     IRS_PHRASES
     "fixed QUERY=FixedPhraseQuery"
     "variadic QUERY=VariadicPhraseQuery"
 )
+
 sdb_instantiation_axis(
     IRS_PHRASE_MATCHES
     "plain MATCH=Plain"
@@ -164,6 +173,7 @@ sdb_instantiation_axis(
     "slop MATCH=Slop"
     "open_gap MATCH=OpenGap"
 )
+
 sdb_instantiation_axis(IRS_NGRAM_MATCHES "all MATCH=All" "threshold MATCH=Threshold")
 sdb_instantiation_axis(
     IRS_QUERY_BUILDERS
@@ -187,11 +197,13 @@ sdb_instantiation_axis(
     "array KIND=irs::MaskKind::Array"
     "run KIND=irs::MaskKind::Run"
 )
+
 sdb_instantiation_axis(
     IRS_MERGES
     "sum MERGE=irs::ScoreMergeType::Sum"
     "max MERGE=irs::ScoreMergeType::Max"
 )
+
 sdb_instantiation_axis(
     IRS_READERS
     "mapped READER=duckdb::MemoryReader"
@@ -210,6 +222,7 @@ template class docs_mask::Chunked<DocsMask<@KIND.KIND@>, @KIND.KIND@>;
 template class DocsMask<@KIND.KIND@>;"
     EXPAND KIND=IRS_MASK_KINDS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/leaves
@@ -244,6 +257,7 @@ template class detail::PostingProbe<@INPUT.READER@>;
 template class detail::PostingProbeScored<@INPUT.READER@>;"
     EXPAND INPUT=IRS_READERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/leaves
@@ -258,6 +272,7 @@ template class detail::PostingWindowScored<@INPUT.READER@, @MERGE.MERGE@, false>
 template class detail::PostingWindowScored<@INPUT.READER@, @MERGE.MERGE@, true>;"
     EXPAND INPUT=IRS_READERS MERGE=IRS_MERGES
 )
+
 sdb_instantiate(
     iresearch
     DIR search/leaves
@@ -278,6 +293,7 @@ template class top::PostingPrunedLead<@INPUT.READER@>;
 template class top::DisjunctionLead<@INPUT.READER@>;"
     EXPAND INPUT=IRS_READERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/leaves
@@ -288,6 +304,7 @@ sdb_instantiate(
         "template class detail::BooleanWindowBase<detail::ExcludeWindow, utils::Empty, false, false>;
 template fill::SetLeaves<fill::Erased>::SetLeaves(size_t, fill::TakeNodes&&);"
 )
+
 sdb_instantiate(
     iresearch
     DIR search/leaves
@@ -309,9 +326,11 @@ sdb_instantiate(
     CALL "template struct BooleanMaker<@PLAN.FAMILY@, @PLAN.CTX@>;"
     EXPAND PLAN=IRS_PLANS
 )
+
 set(irs_required_call
     "template struct RequiredMaker<@PLAN.FAMILY@, @PLAN.CTX@, ${irs_input_slice}>;"
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -322,6 +341,7 @@ sdb_instantiate(
     AXES PLAN=IRS_PLANS INPUT=IRS_INPUTS
     SKIP count docs fill_docs lead_docs probe_docs probe_scored
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -333,6 +353,7 @@ sdb_instantiate(
     EXPAND INPUT=IRS_INPUTS
     SKIP fill_scored hits lead_scored top probe_docs probe_scored
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -347,6 +368,7 @@ sdb_instantiate(
     EXPAND INPUT=IRS_INPUTS
     SKIP probe_docs probe_scored
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -361,9 +383,11 @@ sdb_instantiate(
     EXPAND PLAN=IRS_PLANS EXCLUDE=IRS_FOLDED_SLICE
     SKIP probe_docs probe_scored
 )
+
 set(irs_exclusion_window_call
     "template struct ExclusionWindowMaker<@PLAN.FAMILY@, @PLAN.CTX@, ${irs_slice}>;"
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -375,6 +399,7 @@ sdb_instantiate(
     SKIP count docs fill_docs fill_scored lead_docs lead_scored probe_docs
          probe_scored
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -386,6 +411,7 @@ sdb_instantiate(
     EXPAND INPUT=IRS_INPUTS
     SKIP fill_scored hits lead_scored top probe_docs probe_scored
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -397,6 +423,7 @@ sdb_instantiate(
     EXPAND PLAN=IRS_PLANS EXCLUDE=IRS_FOLDED_SLICE
     SKIP fill_scored lead_scored probe_docs probe_scored
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -409,6 +436,7 @@ sdb_instantiate(
     EXPAND PLAN=IRS_PLANS
     SKIP count fill_scored hits lead_scored probe_docs probe_scored top
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -422,6 +450,7 @@ sdb_instantiate(
     SKIP count docs fill_docs fill_scored lead_docs lead_scored probe_docs
          probe_scored
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -432,6 +461,7 @@ sdb_instantiate(
     AXES SCORING=IRS_SCORING EXCLUDE=IRS_EXCLUDE_SLICES
     EXPAND INPUT=IRS_INPUTS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -444,6 +474,7 @@ sdb_instantiate(
         EXCLUDE=IRS_FOLDED_SLICE
         INPUT=IRS_INPUTS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/boolean
@@ -453,6 +484,7 @@ sdb_instantiate(
     CALL "template struct OptionalMaker<@SCORING.SCORING@>;"
     EXPAND SCORING=IRS_SCORING
 )
+
 sdb_instantiate(
     iresearch
     DIR search/top
@@ -462,6 +494,7 @@ sdb_instantiate(
     CALL "template struct PrunedConjunctionMaker<${irs_slice}>;"
     AXES EXCLUDE=IRS_ALL_EXCLUDE_SLICES INPUT=IRS_INPUTS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/top
@@ -471,6 +504,7 @@ sdb_instantiate(
     CALL "template struct NestedPrunedConjunctionMaker<${irs_slice}>;"
     AXES EXCLUDE=IRS_ALL_EXCLUDE_SLICES INPUT=IRS_INPUTS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/top
@@ -480,6 +514,7 @@ sdb_instantiate(
     CALL "template struct PrunedDisjunctionMaker<${irs_slice}>;"
     AXES EXCLUDE=IRS_ALL_EXCLUDE_SLICES INPUT=IRS_INPUTS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/top
@@ -489,6 +524,7 @@ sdb_instantiate(
     CALL "template struct PrunedUnionMaker<irs::Pins<@EXCLUDE.PIN@>>;"
     AXES EXCLUDE=IRS_ALL_EXCLUDE_SLICES
 )
+
 sdb_instantiate(
     iresearch
     DIR search/phrase
@@ -502,6 +538,7 @@ sdb_instantiate(
     AXES PHRASE=IRS_PHRASES MATCH=IRS_PHRASE_MATCHES
     EXPAND MAKER=IRS_PHRASE_MAKERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/ngram
@@ -515,6 +552,7 @@ sdb_instantiate(
     AXES MATCH=IRS_NGRAM_MATCHES
     EXPAND MAKER=IRS_MAKERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/token_phrase
@@ -528,6 +566,7 @@ sdb_instantiate(
         "template struct @MAKER.MAKER@<@MAKER.FAMILY@, TokenPhraseKind, TokenPhraseQuery>;"
     EXPAND MAKER=IRS_MAKERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/wildcard_ngram
@@ -541,6 +580,7 @@ sdb_instantiate(
         "template struct @MAKER.MAKER@<@MAKER.FAMILY@, WildcardNGramKind, WildcardNGramQuery>;"
     EXPAND MAKER=IRS_MAKERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/query
@@ -553,6 +593,7 @@ sdb_instantiate(
     CALL "template class QueryBuilderImpl<@QUERY.TYPE@>;"
     EXPAND QUERY=IRS_QUERY_BUILDERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/query
@@ -564,6 +605,7 @@ sdb_instantiate(
         iresearch/search/queries/multiterm.hpp
     CALL "template class QueryBuilderImpl<MultiTermQuery>;"
 )
+
 sdb_instantiate(
     iresearch
     DIR search/query
@@ -626,6 +668,7 @@ sdb_instantiation_axis(
     "intersects ACCEPTOR=GeoIntersectsAcceptor"
     "is_contained ACCEPTOR=GeoIsContainedAcceptor"
 )
+
 sdb_instantiation_axis(
     IRS_GEO_PARSERS
     "json PARSER=SourceJsonParser"
@@ -634,6 +677,7 @@ sdb_instantiation_axis(
     "s2_shape PARSER=S2ShapeParser"
     "s2_point PARSER=S2PointParser"
 )
+
 sdb_instantiation_axis(
     IRS_GEO_DISTANCE_ACCEPTORS
     "exclusive ACCEPTOR=GeoDistanceAcceptor<false>"
@@ -643,6 +687,7 @@ sdb_instantiation_axis(
     "range_min_inclusive ACCEPTOR=GeoDistanceRangeAcceptor<true,false>"
     "range_closed ACCEPTOR=GeoDistanceRangeAcceptor<true,true>"
 )
+
 sdb_instantiation_axis(
     IRS_FULL_QUERY_BUILDERS
     "exact_vector TYPE=ExactVectorQuery MAKE=iresearch/search/plan/make_query.hpp HEADER=iresearch/search/queries/vector_exact.hpp"
@@ -668,6 +713,7 @@ sdb_instantiate(
     AXES ACCEPTOR=IRS_GEO_ACCEPTORS
     EXPAND PARSER=IRS_GEO_PARSERS MAKER=IRS_MAKERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/geo
@@ -685,6 +731,7 @@ sdb_instantiate(
     AXES ACCEPTOR=IRS_GEO_DISTANCE_ACCEPTORS
     EXPAND PARSER=IRS_GEO_PARSERS MAKER=IRS_MAKERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/query
@@ -696,6 +743,7 @@ sdb_instantiate(
     CALL "template class QueryBuilderImpl<@QUERY.TYPE@>;"
     AXES QUERY=IRS_FULL_QUERY_BUILDERS
 )
+
 sdb_instantiate(
     iresearch
     DIR search/offsets
@@ -706,6 +754,7 @@ sdb_instantiate(
         "template struct PhraseMaker<detail::PhraseMatch::@MATCH.MATCH@, @PHRASE.QUERY@>;"
     AXES PHRASE=IRS_PHRASES MATCH=IRS_PHRASE_MATCHES
 )
+
 sdb_instantiate(
     iresearch
     DIR search/offsets

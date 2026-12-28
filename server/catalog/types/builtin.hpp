@@ -27,6 +27,7 @@
 #include <iterator>
 #include <string_view>
 
+#include "iresearch/types/oid.hpp"
 #include "server/catalog/types/oids.hpp"
 
 namespace irs::pg {
@@ -91,6 +92,9 @@ enum PgTypeOID : int32_t {
 
   kSdbTypeAliases = kMinSystem + 1200,
 };
+
+static_assert(kJson == sdb::catalog::kJsonType);
+static_assert(kSdbAggregateState == sdb::catalog::kAggregateStateType);
 
 inline constexpr int32_t kBuiltinTypeOidLimit = kGeometryArray + 1;
 

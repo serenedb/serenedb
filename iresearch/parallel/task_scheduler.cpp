@@ -201,8 +201,8 @@ std::unique_ptr<ProducerToken> TaskScheduler::CreateProducer() {
 
 std::unique_ptr<ProducerToken> TaskScheduler::CreateProducer(
   std::shared_ptr<SchedulerAccount> account) {
-  return std::make_unique<ProducerToken>(
-    *this, account ? std::move(account) : background_account);
+  return std::make_unique<ProducerToken>(account ? std::move(account)
+                                                 : background_account);
 }
 
 void TaskScheduler::ScheduleTask(ProducerToken& token,
@@ -976,10 +976,6 @@ void TaskScheduler::ExecuteSpare(std::atomic<bool>* marker) {
 
 idx_t TaskScheduler::NumberOfThreads() { return pool->NumberOfThreads(); }
 
-bool TaskScheduler::HasWorkers() const {
-  return target.load(std::memory_order_relaxed) != 0;
-}
-
 idx_t TaskScheduler::QueryThreads(ClientContext& context) {
   const auto pool = GetScheduler(context).NumberOfThreads();
   const auto& cap = context.config.threads;
@@ -999,10 +995,6 @@ idx_t TaskScheduler::QueryAsyncThreads(ClientContext& context) {
 TaskSchedulerType TaskScheduler::QueryAsyncPool(ClientContext& context) {
   return QueryAsyncThreads(context) == 0 ? TaskSchedulerType::REGULAR
                                          : TaskSchedulerType::ASYNC;
-}
-
-idx_t TaskScheduler::GetTaskCountForProducer(ProducerToken& token) const {
-  return queue.GetTaskCountForProducer(token);
 }
 
 void TaskScheduler::SetThreads(idx_t total, idx_t external) {

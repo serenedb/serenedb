@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "server/parser/base_expression.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

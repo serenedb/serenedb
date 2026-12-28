@@ -45,6 +45,7 @@
 #include "server/execution/thread_context.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/session/log_types.hpp"
 #include "server/session/profiler/query_profiler.hpp"
 
 namespace duckdb {

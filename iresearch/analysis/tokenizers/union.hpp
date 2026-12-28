@@ -27,22 +27,11 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 
-namespace duckdb {
-
-class SharedObjectCache;
-
-}  // namespace duckdb
 namespace irs::analysis {
-
-struct TokenizerOptions;
 
 class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
-  using Options = ChildOptions<UnionTokenizer, TokenizerOptions>;
   static constexpr TokenTraits kTraits{.explicit_pos = true};
-  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
-  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
-                               BindContext& ctx);
 
   static constexpr std::string_view type_name() noexcept { return "union"; }
 

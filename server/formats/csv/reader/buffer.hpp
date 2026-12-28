@@ -31,7 +31,7 @@ class CSVBufferHandle {
       requested_size(requested_size_p),
       is_last_buffer(is_final_buffer_p),
       buffer_idx(buffer_index_p),
-      data(const_char_ptr_cast(handle.Ptr())) {};
+      data(const_char_ptr_cast(handle.Ptr())) {}
   CSVBufferHandle(std::shared_ptr<void> keep_p, const char* data_p,
                   idx_t actual_size_p, idx_t requested_size_p,
                   const bool is_final_buffer_p, idx_t buffer_index_p)
@@ -40,10 +40,9 @@ class CSVBufferHandle {
       is_last_buffer(is_final_buffer_p),
       buffer_idx(buffer_index_p),
       keep(std::move(keep_p)),
-      data(data_p) {};
+      data(data_p) {}
   CSVBufferHandle()
-    : actual_size(0), requested_size(0), is_last_buffer(false), buffer_idx(0) {
-      };
+    : actual_size(0), requested_size(0), is_last_buffer(false), buffer_idx(0) {}
   ~CSVBufferHandle() = default;
   //! Handle created during allocation
   BufferHandle handle;

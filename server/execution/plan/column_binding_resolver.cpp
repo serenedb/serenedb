@@ -13,6 +13,7 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/operator/any_join.hpp"

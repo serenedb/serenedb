@@ -17,12 +17,12 @@
 #include <ranges>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "server/optimizer/join_order/join_node.hpp"
 #include "server/optimizer/join_order/query_graph_manager.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

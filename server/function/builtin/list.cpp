@@ -30,19 +30,32 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/function/aggregate/algebraic/functions.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
+#include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate/nested/functions.hpp"
+#include "server/function/aggregate/regression/functions.hpp"
+#include "server/function/aggregate/variant/functions.hpp"
+#include "server/function/scalar/array/functions.hpp"
+#include "server/function/scalar/bit/functions.hpp"
+#include "server/function/scalar/blob/functions.hpp"
 #include "server/function/scalar/comparison/functions.hpp"
 #include "server/function/scalar/compressed_materialization/functions.hpp"
 #include "server/function/scalar/date/functions.hpp"
+#include "server/function/scalar/debug/functions.hpp"
+#include "server/function/scalar/enum/functions.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar/map/functions.hpp"
+#include "server/function/scalar/math/functions.hpp"
 #include "server/function/scalar/operator/functions.hpp"
+#include "server/function/scalar/random/functions.hpp"
 #include "server/function/scalar/sequence/functions.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/struct/functions.hpp"
 #include "server/function/scalar/system/functions.hpp"
 #include "server/function/scalar/tablefilter/functions.hpp"
+#include "server/function/scalar/union/functions.hpp"
 #include "server/function/scalar/variant/functions.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/window/functions.hpp"
@@ -52,7 +65,7 @@ namespace {
 
 using sdb::catalog::FunctionDescription;
 
-constexpr StaticFunction kFunctions[] = {
+constexpr StaticFunction kStaticFunctions[] = {
 #include "server/function/builtin/list.gen.inc"
 };
 
@@ -104,9 +117,9 @@ FunctionDescription Describe(const StaticFunction& function,
        StringUtil::SplitWithParentheses(parameters, ',')) {
     const std::pair<std::string_view, std::string_view> parts =
       absl::StrSplit(parameter, absl::MaxSplits("::", 1));
-    result.parameter_types.push_back(
-      parts.second.empty() ? LogicalType::ANY
-                           : RuntimeConfig::ParseLogicalType(parts.second));
+    result.parameter_types.push_back(parts.second.empty()
+                                       ? LogicalType::ANY
+                                       : LogicalType::FromText(parts.second));
   }
   result.description = PartOf(SplitParts(function.description, '\1'), variant);
   result.examples =
@@ -120,9 +133,8 @@ FunctionDescription Describe(const StaticFunction& function,
 
 }  // namespace
 
-void RegisterFunctions(BuiltinFunctions& builtins,
-                       std::span<const StaticFunction> functions) {
-  for (const auto& function : functions) {
+void RegisterInternalFunctions(BuiltinFunctions& builtins) {
+  for (const auto& function : kStaticFunctions) {
     std::visit(
       [&](auto make) {
         auto made = make();
@@ -139,10 +151,6 @@ void RegisterFunctions(BuiltinFunctions& builtins,
       },
       function.make);
   }
-}
-
-void RegisterInternalFunctions(BuiltinFunctions& builtins) {
-  RegisterFunctions(builtins, kFunctions);
 }
 
 }  // namespace duckdb

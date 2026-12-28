@@ -1050,8 +1050,7 @@ static std::unique_ptr<Expression> GetFilterExpression(
 }
 
 static bool TryCastConstant(Value& constant, const LogicalType& local_type) {
-  const auto kept =
-    BoundCastExpression::GetCastFidelity(local_type, constant.type());
+  const auto kept = GetCastFidelity(local_type, constant.type());
   if (kept != CastFidelity::Value && kept != CastFidelity::ValueOrError) {
     return false;
   }

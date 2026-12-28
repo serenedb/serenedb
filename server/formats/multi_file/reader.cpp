@@ -32,6 +32,7 @@
 #include "server/formats/copy/options.hpp"
 #include "server/formats/multi_file/column_mapper.hpp"
 #include "server/formats/multi_file/file_columns.hpp"
+#include "server/formats/multi_file/glob_list.hpp"
 #include "server/formats/multi_file/hive_partitioning.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/formats/multi_file/union_by_name.hpp"
@@ -44,13 +45,6 @@
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
-
-constexpr column_t MultiFileReader::COLUMN_IDENTIFIER_FILENAME;
-constexpr column_t MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER;
-constexpr column_t MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX;
-constexpr int32_t MultiFileReader::ORDINAL_FIELD_ID;
-constexpr int32_t MultiFileReader::ROW_ID_FIELD_ID;
-constexpr int32_t MultiFileReader::LAST_UPDATED_SEQUENCE_NUMBER_ID;
 
 MultiFileReaderGlobalState::~MultiFileReaderGlobalState() = default;
 
@@ -548,28 +542,17 @@ std::unique_ptr<MultiFileList> MultiFileReader::ComplexFilterPushdown(
   ClientContext& context, MultiFileList& files, const MultiFileOptions& options,
   MultiFilePushdownInfo& info,
   std::vector<std::unique_ptr<Expression>>& filters) {
-  return files.ComplexFilterPushdown(context, options, info, filters);
-}
-
-MultiFileDynamicPushdownInfo::MultiFileDynamicPushdownInfo(
-  ClientContext& context, const MultiFileOptions& options,
-  std::span<const Identifier> column_names,
-  std::span<const LogicalType> column_types,
-  const std::vector<ColumnIndex>& column_indexes, TableFilterSet& filters)
-  : context(context),
-    options(options),
-    column_names(column_names),
-    column_types(column_types),
-    column_indexes(column_indexes),
-    filters(filters) {
-  for (auto& column_id : column_indexes) {
-    column_ids.push_back(column_id.GetPrimaryIndex());
-  }
+  return PruneFiles(context, files, options, info, filters);
 }
 
 std::unique_ptr<MultiFileList> MultiFileReader::DynamicFilterPushdown(
   const MultiFileList& files, MultiFileDynamicPushdownInfo& pushdown_info) {
-  return files.DynamicFilterPushdown(pushdown_info);
+  return PruneFiles(files, pushdown_info);
+}
+
+std::unique_ptr<NodeStatistics> MultiFileReader::GetCardinality(
+  const MultiFileList& files) {
+  return nullptr;
 }
 
 bool MultiFileReader::Bind(MultiFileOptions& options, MultiFileList& files,

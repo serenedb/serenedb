@@ -30,6 +30,7 @@
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/view.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/writes.hpp"
 
@@ -107,10 +108,10 @@ SereneDBSearchDelete::ParamsToString() const {
 
 std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
-  const auto& table = context.View().Get(_table);
+  const auto& table = ConnectionContext::Get(context).View().Get(_table);
   auto state = std::make_unique<SearchDeleteGlobalState>();
   state->store = std::static_pointer_cast<search::Store>(table.running);
-  auto& writes = context.Transaction().Writes();
+  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
   writes.RegisterWriter(state->store, table, false);
   if (_return_chunk) {
     state->version = &writes.PinnedVersion(context, *state->store);
@@ -180,8 +181,8 @@ duckdb::SinkFinalizeType SereneDBSearchDelete::Finalize(
   auto& gstate =
     irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
   gstate.removed.Remove(context, gstate.store);
-  context.Transaction().Writes().CheckKeys(context, *gstate.store,
-                                           search::KeyConflict::Unique);
+  ConnectionContext::Get(context).Transaction().Writes().CheckKeys(
+    context, *gstate.store, search::KeyConflict::Unique);
   return duckdb::SinkFinalizeType::READY;
 }
 

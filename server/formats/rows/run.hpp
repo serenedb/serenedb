@@ -422,7 +422,6 @@ static void RowRunBlocks(const RowRunArgs& a, RowRunState& s) {
   bool need_first_term = s.first_term == DConstants::INVALID_INDEX;
   idx_t last_term = DConstants::INVALID_INDEX;
   uint64_t last_bounds = 0;
-  uint64_t start_space = s.start_space;
   bool trailing_empty = s.trailing_empty;
   RowRunShapes shapes{s.delimiters, s.empty_lines, s.line_start,
                       DConstants::INVALID_INDEX};

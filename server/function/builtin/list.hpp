@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <span>
 #include <string_view>
 #include <variant>
 
@@ -60,9 +59,6 @@ consteval StaticFunction MakeStaticFunction() {
             F::GetFunction};
   }
 }
-
-void RegisterFunctions(BuiltinFunctions& builtins,
-                       std::span<const StaticFunction> functions);
 
 void RegisterInternalFunctions(BuiltinFunctions& builtins);
 

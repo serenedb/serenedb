@@ -35,8 +35,8 @@
 #include "iresearch/analysis/tokenizers/text.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_config.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
-#include "tests_config.hpp"
 
 namespace {
 

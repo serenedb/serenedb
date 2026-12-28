@@ -28,7 +28,6 @@
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "server/session/profiler/query_profiler.hpp"
 
 namespace irs {
 
@@ -106,7 +105,7 @@ class SortedRows::Writer final : public PageWriter {
       _file{file} {}
 
   std::vector<Page> TakePages() {
-    duckdb::QueryProfiler::Get(_sorted._context).TrackBytesSpilled(_stored);
+    _sorted._context.counters.bytes_spilled += _stored;
     return std::move(_pages);
   }
 

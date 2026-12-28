@@ -56,7 +56,7 @@ struct MultiFileReaderGlobalState {
                              bool supports_local_extra_columns_p = false)
     : extra_columns(std::move(extra_columns_p)),
       file_list(file_list_p),
-      supports_local_extra_columns(supports_local_extra_columns_p) {};
+      supports_local_extra_columns(supports_local_extra_columns_p) {}
   virtual ~MultiFileReaderGlobalState();
 
   //! extra columns that will be produced during scanning

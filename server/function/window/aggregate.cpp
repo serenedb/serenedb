@@ -12,7 +12,6 @@
 #include "server/function/window/aggregate.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/aggregation_mode.hpp"
@@ -26,6 +25,7 @@
 #include "server/function/window/shared_expressions.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

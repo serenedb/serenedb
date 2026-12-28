@@ -39,7 +39,7 @@
 #include "server/session/connection.hpp"
 #include "server/session/result/query_result.hpp"
 #include "server/session/result/query_result_stream.hpp"
-#include "tests/test_functions.hpp"
+#include "tests/server/test_functions.hpp"
 
 namespace {
 

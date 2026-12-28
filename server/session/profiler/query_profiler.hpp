@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/profiling_coverage.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -36,7 +37,6 @@
 namespace duckdb {
 
 class BaseTreeRenderer;
-class ClientContext;
 class ExpressionExecutor;
 class ProfilingNode;
 class PhysicalOperator;
@@ -112,15 +112,6 @@ class QueryProfiler {
   //! Finalize query metrics for output; safe to call multiple times.
   void FinalizeMetrics();
 
-  //! Track bytes read and the time spent reading.
-  void TrackBytesRead(idx_t amount, idx_t elapsed_us);
-  //! Track bytes written and the time spent writing.
-  void TrackBytesWritten(idx_t amount, idx_t elapsed_us);
-  //! Track bytes spilled to the temporary directory (always tracked, even when
-  //! profiling disabled).
-  void TrackBytesSpilled(idx_t amount);
-  //! Track memory allocated (thread-safe; always tracked).
-  void TrackTotalMemoryAllocated(idx_t amount);
   //! Add parser time measured before the per-statement profiler was started.
   void AddParserTime(const Profiler& parser_timer);
 
@@ -178,8 +169,6 @@ class QueryProfiler {
   static std::string DrawPadded(std::string_view str, idx_t width);
   std::string ToJSON() const;
   void WriteToFile(const char* path, std::string& info) const;
-  idx_t GetBytesRead() const;
-  idx_t GetBytesWritten() const;
 
   //! Returns true if the last query produced a profiling tree (i.e. profiling
   //! was enabled and the query succeeded)
@@ -244,6 +233,7 @@ class QueryProfiler {
   //! Top-level query metrics (total/CPU time, bytes read/written, ...), for
   //! renderers that surface a query summary.
   const QueryMetrics& GetQueryMetrics() const { return query_metrics; }
+  const QueryCounters& Counters() const { return context.counters; }
   //! The query text with any EXPLAIN [ANALYZE] wrapper stripped. Used by
   //! renderers that show the query; pretty-printing and highlighting are left
   //! to the renderer (e.g. HTMLTreeRenderer) so this stays catalog-free.

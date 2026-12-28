@@ -24,6 +24,7 @@
 #include "server/execution/pipeline/broadcast_exchange.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
+#include "server/session/log_types.hpp"
 #include "server/session/result/batched_data_collection.hpp"
 
 namespace duckdb {

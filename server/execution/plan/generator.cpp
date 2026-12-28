@@ -14,7 +14,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -27,6 +26,7 @@
 #include "server/planner/operator/repeatability.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/session/profiler/query_profiler.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

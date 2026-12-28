@@ -16,6 +16,7 @@
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/execution/collection/partitioned_column_data.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

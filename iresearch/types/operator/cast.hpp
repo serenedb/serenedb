@@ -39,9 +39,8 @@ struct ValidityMask;
 class Vector;
 
 struct TryCast {
-  static ConversionException UnimplementedErrorMessage(
-    PhysicalType source, PhysicalType target,
-    optional_ptr<CastParameters> parameters);
+  static ConversionException UnimplementedErrorMessage(PhysicalType source,
+                                                       PhysicalType target);
   static std::string UnimplementedCastMessage(const LogicalType& source,
                                               const LogicalType& target);
 
@@ -50,28 +49,15 @@ struct TryCast {
     if constexpr (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
       return NumericTryCast::Operation(input, result);
     } else {
-      throw UnimplementedErrorMessage(GetTypeId<SRC>(), GetTypeId<DST>(),
-                                      nullptr);
+      throw UnimplementedErrorMessage(GetTypeId<SRC>(), GetTypeId<DST>());
     }
   }
 };
 
 struct TryCastErrorMessage {
   template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result,
-                               CastParameters& parameters) {
-    throw TryCast::UnimplementedErrorMessage(GetTypeId<SRC>(), GetTypeId<DST>(),
-                                             parameters);
-  }
-};
-
-struct TryCastErrorMessageCommaSeparated {
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result,
-                               CastParameters& parameters) {
-    throw TryCast::UnimplementedErrorMessage(GetTypeId<SRC>(), GetTypeId<DST>(),
-                                             parameters);
-  }
+  static bool Operation(SRC input, DST& result,
+                        CastParameters& parameters) = delete;
 };
 
 inline std::string CastStringExceptionText(std::string_view input,
@@ -150,7 +136,7 @@ struct HandleCastError {
                           std::string_view error_subtype = std::string_view());
   static void AssignError(std::string_view error_message,
                           std::string* error_message_ptr,
-                          optional_ptr<const Expression> cast_source = nullptr,
+                          optional_ptr<const Identifier> source_name = nullptr,
                           QueryLocation error_location = QueryLocation(),
                           std::string_view error_subtype = std::string_view());
   static void AssignStringToDecimalError(string_t input, uint8_t width,
@@ -239,19 +225,6 @@ template<>
 bool TryCast::Operation(string_t input, float& result, bool strict);
 template<>
 bool TryCast::Operation(string_t input, double& result, bool strict);
-template<>
-bool TryCastErrorMessage::Operation(string_t input, float& result,
-                                    CastParameters& parameters);
-template<>
-bool TryCastErrorMessage::Operation(string_t input, double& result,
-                                    CastParameters& parameters);
-template<>
-bool TryCastErrorMessageCommaSeparated::Operation(string_t input, float& result,
-                                                  CastParameters& parameters);
-template<>
-bool TryCastErrorMessageCommaSeparated::Operation(string_t input,
-                                                  double& result,
-                                                  CastParameters& parameters);
 
 //===--------------------------------------------------------------------===//
 // Date Casts

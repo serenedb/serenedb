@@ -26,7 +26,6 @@
 #include <ranges>
 #include <string_view>
 
-#include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/io/cache/external_file_cache_util.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
@@ -45,6 +44,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/remote/iceberg/planning/files_reader.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -165,8 +165,8 @@ void NativeIndexSource::ListFiles(duckdb::ClientContext& context,
   _files.reserve(manifest.entries.size());
   for (const auto& [id, entry] : manifest.entries) {
     if (_fast_path.server == 0) {
-      context.CheckFileAccess(entry.path,
-                              duckdb::RoleCapability::ReadServerFiles);
+      ConnectionContext::Get(context).CheckFileAccess(
+        entry.path, duckdb::RoleCapability::ReadServerFiles);
     }
     _files.push_back(&entry);
   }
@@ -227,8 +227,8 @@ void NativeIndexSource::ListColumns(duckdb::ClientContext& context,
       _row_number.emplace(
         RowNumber{.column = column, .filter = std::move(filter)});
       if (_row_number->filter) {
-        _row_number->filter_state =
-          duckdb::TableFilterState::Initialize(context, *_row_number->filter);
+        _row_number->filter_state = duckdb::ExpressionFilterState::Initialize(
+          context, *_row_number->filter);
       }
     } else if (options.filename && name == options.filename_column) {
       _file_constants.push_back(
@@ -455,8 +455,8 @@ void NativeIndexSource::SelectFileKeys(duckdb::ClientContext& context,
   }
   duckdb::SelectionVector sel;
   duckdb::idx_t approved = selected;
-  irs::FilterSelection(sel, numbers, *_row_number->filter_state, selected,
-                       approved);
+  _row_number->filter_state->executor->FilterSelection(sel, numbers, selected,
+                                                       approved);
   for (duckdb::idx_t k = 0; k < approved; ++k) {
     const auto position = sel.get_index(k);
     _selected[k] = _selected[position];

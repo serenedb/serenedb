@@ -11,21 +11,23 @@
 
 #pragma once
 
+#include "iresearch/types/cast/local_state.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/catalog/scope.hpp"
-#include "server/function/scalar_function.hpp"
 
 namespace duckdb {
 
 class CastFunctionSet;
 class BaseStatistics;
-struct FunctionLocalState;
 struct BoundCastInfo;
+
+struct CastScope {};
 
 //! Extra data that can be attached to a bind function of a cast, and is
 //! available during binding
@@ -74,10 +76,8 @@ struct CastParameters {
   bool nullify_parent = false;
   // out: error message in case cast has failed
   std::string* error_message = nullptr;
-  //! Source expression
-  optional_ptr<const Expression> cast_source;
-  //! Target expression
-  optional_ptr<const Expression> cast_target;
+  optional_ptr<const Identifier> source_name;
+  QueryLocation source_location;
   //! Local state
   optional_ptr<FunctionLocalState> local_state;
   //! Query location (if any)
@@ -99,7 +99,7 @@ struct CastLocalStateParameters {
   optional_ptr<ClientContext> context;
   //! The bound cast data (if any)
   optional_ptr<BoundCastData> cast_data;
-  const sdb::catalog::RunScope* scope = nullptr;
+  const CastScope* scope = nullptr;
 };
 
 typedef bool (*cast_function_t)(Vector& source, Vector& result, idx_t count,
@@ -138,10 +138,6 @@ struct BoundCastInfo {
     cast_function_t function,
     std::unique_ptr<BoundCastData> cast_data = nullptr,
     init_cast_local_state_t init_local_state = nullptr);
-
-  bucket_rewrite_t bucket_rewrite = nullptr;
-  //! The cast annotates a predicate for an index, and throws if none claims it
-  bool annotates_predicate = false;
 
   bool Cast(Vector& source, Vector& result, idx_t count,
             CastParameters& parameters) const {
@@ -198,7 +194,7 @@ struct BindCastInput {
   CastFunctionSet& function_set;
   optional_ptr<BindCastInfo> info;
   optional_ptr<ClientContext> context;
-  optional_ptr<Binder> binder;
+  const CastScope* scope = nullptr;
   QueryLocation query_location;
 
  public:

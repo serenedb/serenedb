@@ -45,6 +45,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder/row.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -60,9 +61,10 @@ bool MaySeeRows(duckdb::ClientContext& context, const catalog::RunScope* scope,
                 const catalog::Object& table) {
   constexpr auto kUse = catalog::AclMode::Select;
   const auto& role = catalog::RunRole(context, scope);
-  const bool allowed{catalog::Check(context.View(), role, table, kUse)};
-  if (allowed && context.uses) {
-    context.uses->NoteRight(role, table, kUse);
+  const bool allowed{
+    catalog::Check(ConnectionContext::Get(context).View(), role, table, kUse)};
+  if (auto* uses = allowed ? ConnectionContext::Get(context).Uses() : nullptr) {
+    uses->NoteRight(role, table, kUse);
   }
   return allowed;
 }
@@ -123,7 +125,10 @@ RowRules::RowRules(duckdb::ClientContext& context,
                    const catalog::RunScope* scope,
                    const catalog::Object& object,
                    std::span<const duckdb::PhysicalIndex> assigned)
-  : schema{context.View().Get(context.View().SchemaOf(object)).header.name},
+  : schema{ConnectionContext::Get(context)
+             .View()
+             .Get(ConnectionContext::Get(context).View().SchemaOf(object))
+             .header.name},
     table{object.header.name},
     shows_rows{MaySeeRows(context, scope, object)} {
   const auto& definition = object.As<catalog::TableDefinition>();

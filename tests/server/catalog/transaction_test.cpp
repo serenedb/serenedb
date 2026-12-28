@@ -59,11 +59,11 @@ class Client final {
   Client(const Client&) = delete;
   Client& operator=(const Client&) = delete;
 
-  duckdb::ClientContext& Context() const { return *_connection.context; }
+  ConnectionContext& Context() const { return *_connection.context; }
   catalog::Session& Session() const { return Context().Session(); }
 
   const CatalogView& Begin(Isolation isolation = Isolation::RepeatableRead) {
-    Session().Begin(Context(), isolation, false);
+    Session().Begin(isolation, false);
     return Next();
   }
   const CatalogView& Next() {

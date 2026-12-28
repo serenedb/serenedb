@@ -32,7 +32,6 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -47,6 +46,7 @@
 #include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::connector {
 

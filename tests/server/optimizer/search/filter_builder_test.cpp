@@ -98,7 +98,7 @@ constexpr connector::ColumnId kTestTokenizerColumnId =
   connector::ColumnId{connector::kMaxRealColumnIdValue + 4};
 
 std::unique_ptr<duckdb::LogicalOperator> OptimizedPlan(
-  duckdb::ClientContext& context, std::string_view sql) {
+  ConnectionContext& context, std::string_view sql) {
   duckdb::Parser parser{context};
   parser.ParseQuery(sql);
   std::unique_ptr<duckdb::LogicalOperator> plan;
@@ -201,7 +201,7 @@ search::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
   return {
     .analyzer = AnalyzerOf({
       .config =
-        irs::analysis::WildcardTokenizer::Options{
+        irs::analysis::WildcardConfig::Options{
           .base_analyzer = std::make_unique<irs::analysis::TokenizerOptions>(
             irs::analysis::TokenizerOptions{
               .config = irs::KeywordTokenizer::Options{}}),

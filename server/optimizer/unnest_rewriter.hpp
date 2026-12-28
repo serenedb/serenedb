@@ -20,7 +20,7 @@ namespace duckdb {
 class Optimizer;
 
 struct ReplaceBinding {
-  ReplaceBinding() {};
+  ReplaceBinding() {}
   ReplaceBinding(ColumnBinding old_binding, ColumnBinding new_binding)
     : old_binding(old_binding), new_binding(new_binding) {}
   ColumnBinding old_binding;
@@ -28,7 +28,7 @@ struct ReplaceBinding {
 };
 
 struct LHSBinding {
-  LHSBinding() {};
+  LHSBinding() {}
   LHSBinding(ColumnBinding binding, LogicalType type_p)
     : binding(binding), type(std::move(type_p)) {}
   ColumnBinding binding;

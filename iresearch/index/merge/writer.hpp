@@ -30,12 +30,12 @@
 #include <vector>
 
 #include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/progress.hpp"
 #include "iresearch/index/segment/segment.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/index/segment/writer.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
-#include "server/storage/maintenance/merge_executor.hpp"
 
 namespace irs {
 
@@ -50,11 +50,6 @@ class MergeWriter : public util::Noncopyable {
 
   void Reset(std::span<const SegmentView> sources);
 
-  [[nodiscard]] std::unique_ptr<RunningMerge> Start(
-    duckdb::ClientContext& context, uint64_t id,
-    const FlushProgress& progress = {}, const Workers* workers = nullptr,
-    bool presorted = true);
-
   std::optional<WrittenSegment> Flush(duckdb::ClientContext& context,
                                       uint64_t id,
                                       const FlushProgress& progress = {},
@@ -62,6 +57,12 @@ class MergeWriter : public util::Noncopyable {
                                       bool presorted = true);
 
   WrittenSegment FlushPiece(uint64_t id);
+
+  const std::shared_ptr<const SegmentDirectory>& Directory() const noexcept {
+    return _directory;
+  }
+  MergeDocMap& Inputs() noexcept { return _readers; }
+  SegmentWriterOptions Options(const Workers* workers) const;
 
   uint32_t Base(size_t i) const noexcept {
     SDB_ASSERT(i < _readers.size());

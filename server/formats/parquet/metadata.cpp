@@ -113,7 +113,7 @@ class ParquetMetadataFileProcessor {
     InitializeInternal(context, reader);
   }
   virtual void InitializeInternal(ClientContext& context,
-                                  ParquetReader& reader) {};
+                                  ParquetReader& reader) {}
   virtual idx_t TotalRowCount(ParquetReader& reader) = 0;
   virtual void ReadRow(std::span<const std::reference_wrapper<Vector>> output,
                        idx_t row_idx, ParquetReader& reader) = 0;

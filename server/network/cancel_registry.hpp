@@ -36,6 +36,7 @@
 #include "server/catalog/oid.hpp"
 #include "server/catalog/session.hpp"
 #include "server/network/auth/scram.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::network {
 
@@ -55,7 +56,8 @@ class CancelToken final {
     : _client{std::move(client)}, _has_client{true} {}
 
   void Enter(duckdb::ClientContext& context) ABSL_LOCKS_EXCLUDED(_mutex) {
-    _role.store(context.Session().LoggedIn().role, std::memory_order_relaxed);
+    _role.store(ConnectionContext::Get(context).Session().LoggedIn().role,
+                std::memory_order_relaxed);
     absl::MutexLock lock{&_mutex};
     _context = &context;
     if (_terminated) {

@@ -102,14 +102,18 @@ class TaskScheduler {
   idx_t NumberOfThreads();
   //! Whether background workers run scheduled tasks, of either pool; without
   //! them a scheduled task runs only when a thread takes it from its producer
-  bool HasWorkers() const;
+  bool HasWorkers() const {
+    return target.load(std::memory_order_relaxed) != 0;
+  }
   static idx_t QueryThreads(ClientContext& context);
   //! Returns the number of async threads
   idx_t NumberOfAsyncThreads();
   static idx_t QueryAsyncThreads(ClientContext& context);
   static TaskSchedulerType QueryAsyncPool(ClientContext& context);
 
-  idx_t GetTaskCountForProducer(ProducerToken& token) const;
+  idx_t GetTaskCountForProducer(ProducerToken& token) const {
+    return queue.GetTaskCountForProducer(token);
+  }
 
   //! Schedule a task to be executed by the task scheduler in the given pool
   void ScheduleTask(ProducerToken& producer, std::shared_ptr<Task> task,

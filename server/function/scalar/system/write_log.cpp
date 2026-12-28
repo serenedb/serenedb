@@ -40,7 +40,7 @@ struct WriteLogBindData : FunctionData {
   idx_t output_col = DConstants::INVALID_INDEX;
   LogicalType return_type;
 
-  explicit WriteLogBindData() {};
+  explicit WriteLogBindData() {}
   WriteLogBindData(const WriteLogBindData& other) = default;
 
  public:

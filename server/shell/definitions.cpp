@@ -44,6 +44,7 @@
 #include "server/function/scalar/string/like_matcher.hpp"
 #include "server/parser/options.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/shell/state.hpp"
 
 namespace duckdb_shell {
@@ -122,7 +123,8 @@ const catalog::Object& RelationBehind(const catalog::CatalogView& view,
 }
 
 const catalog::Object* CurrentServer(duckdb::ClientContext& context) {
-  const auto& place = context.View().Find(context.Session().Place());
+  const auto& place = sdb::ConnectionContext::Get(context).View().Find(
+    sdb::ConnectionContext::Get(context).Session().Place());
   return place && place->header.kind == catalog::Kind::Server ? place.get()
                                                               : nullptr;
 }
@@ -143,11 +145,12 @@ void AddDefinitions(std::vector<Definition>& definitions,
 }
 
 std::vector<Definition> LocalDefinitions(duckdb::ClientContext& context) {
-  const auto& view = context.View();
-  const auto place = context.Session().Place();
+  const auto& view = sdb::ConnectionContext::Get(context).View();
+  const auto place = sdb::ConnectionContext::Get(context).Session().Place();
   const auto temporary = view.TemporarySchema();
-  const catalog::Printer printer{view, place ? place : temporary,
-                                 context.GetParserOptions().integer_division};
+  const catalog::Printer printer{
+    view, place ? place : temporary,
+    sdb::ConnectionContext::Get(context).GetParserOptions().integer_division};
   std::vector<Definition> definitions;
   if (place != 0) {
     view.ForEachIn(place, catalog::NameSet::Schemas,
@@ -209,8 +212,8 @@ DumpedTable TableOf(const catalog::CatalogView& view, catalog::Oid place,
 }
 
 Dumped LocalDump(duckdb::ClientContext& context, Patterns patterns) {
-  const auto& view = context.View();
-  const auto current = context.Session().Place();
+  const auto& view = sdb::ConnectionContext::Get(context).View();
+  const auto current = sdb::ConnectionContext::Get(context).Session().Place();
   const auto place = current ? current : view.TemporarySchema();
   if (place == 0) {
     return {};

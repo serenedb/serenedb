@@ -23,6 +23,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/random/functions.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -126,7 +127,8 @@ void RandomBetweenFunction(DataChunk& args, ExpressionState& state,
 std::unique_ptr<FunctionLocalState> RandomInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& random_engine = state.GetContext().random_engine;
+  auto& random_engine =
+    sdb::ConnectionContext::Get(state.GetContext()).random_engine;
   absl::MutexLock guard(random_engine.lock);
   return std::make_unique<RandomLocalState>(
     random_engine.NextRandomInteger64());

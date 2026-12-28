@@ -29,11 +29,11 @@
 #include <array>
 #include <utility>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/system/lookup.hpp"
-#include "server/parser/keyword_helper.hpp"
 
 using sdb::catalog::AclMode;
 using sdb::catalog::Grant;
@@ -113,7 +113,7 @@ void PutId(std::string& out, std::string_view name) {
     out.append(name);
     return;
   }
-  duckdb::KeywordHelper::AppendQuotedAndEscaped(&out, name, '"');
+  duckdb::AppendQuoted(&out, name, '"');
 }
 
 void PutRole(std::string& out, Oid role, const catalog::CatalogView& view) {

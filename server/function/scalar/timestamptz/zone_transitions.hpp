@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -34,7 +34,8 @@ struct ICUZoneTransitions {
                       const std::vector<std::string>& zones, int64_t from,
                       int64_t to, std::vector<int64_t>& transitions) {
     Value session_zone;
-    if (!context.TryGetCurrentSetting("TimeZone", session_zone) ||
+    if (!sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
+          "TimeZone", session_zone) ||
         session_zone.IsNull()) {
       return false;
     }

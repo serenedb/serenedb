@@ -20,7 +20,9 @@
 
 #include "server/parser/expression/type.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <memory>
 #include <string_view>
@@ -32,10 +34,13 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/type_constructor.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/unbound_type.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -44,6 +49,79 @@
 
 namespace duckdb {
 namespace {
+
+constexpr std::string_view kSuggestedTypes[] = {
+  "BIGINT",
+  "INT8",
+  "LONG",
+  "BIT",
+  "BITSTRING",
+  "BLOB",
+  "BYTEA",
+  "BINARY",
+  "VARBINARY",
+  "BOOLEAN",
+  "BOOL",
+  "LOGICAL",
+  "DATE",
+  "DECIMAL(prec, scale)",
+  "DOUBLE",
+  "FLOAT8",
+  "FLOAT",
+  "FLOAT4",
+  "REAL",
+  "HUGEINT",
+  "INTEGER",
+  "INT4",
+  "INT",
+  "SIGNED",
+  "INTERVAL",
+  "SMALLINT",
+  "INT2",
+  "SHORT",
+  "TIME",
+  "TIMESTAMPTZ",
+  "TIMESTAMP",
+  "DATETIME",
+  "TINYINT",
+  "INT1",
+  "UBIGINT",
+  "UHUGEINT",
+  "UINTEGER",
+  "USMALLINT",
+  "UTINYINT",
+  "UUID",
+  "VARCHAR",
+  "CHAR",
+  "BPCHAR",
+  "TEXT",
+  "STRING",
+  "MAP(INTEGER, VARCHAR)",
+  "UNION(num INTEGER, text VARCHAR)"};
+
+LogicalType ParseTypeName(std::string_view str, ClientContext& context) {
+  if (absl::EqualsIgnoreCase(str, "null")) {
+    return LogicalType::SQLNULL;
+  }
+  try {
+    return Parser{context}.ParseType(str);
+  } catch (const OutOfMemoryException&) {
+    throw;
+  } catch (const std::exception&) {
+    const std::vector<std::string> candidates{std::begin(kSuggestedTypes),
+                                              std::end(kSuggestedTypes)};
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG(
+        "Value \"", str,
+        "\" can not be converted to a valid type.\nPossible examples as "
+        "suggestions: \n",
+        absl::StrJoin(StringUtil::TopNJaroWinkler(candidates, str), "",
+                      [](std::string* out, const std::string& suggestion) {
+                        absl::StrAppend(out, "* ", suggestion, "\n");
+                      })));
+  }
+}
 
 using sdb::catalog::NameSet;
 

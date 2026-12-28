@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/utils/constants.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

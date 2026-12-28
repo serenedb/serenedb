@@ -44,7 +44,7 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  public:
   explicit BuildProbeSideOptimizer(ClientContext& context, LogicalOperator& op);
   void VisitOperator(LogicalOperator& op) override;
-  void VisitExpression(std::unique_ptr<Expression>* expression) override {};
+  void VisitExpression(std::unique_ptr<Expression>* expression) override {}
 
  private:
   bool HasFewOuterRows(const LogicalComparisonJoin& subquery_join) const;

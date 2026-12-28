@@ -11,7 +11,6 @@
 
 #include "server/planner/operator/explain.hpp"
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/command/execute.hpp"
@@ -20,6 +19,7 @@
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/scan/column_data_scan.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

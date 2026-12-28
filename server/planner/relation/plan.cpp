@@ -30,7 +30,6 @@
 #include <variant>
 
 #include "iresearch/formats/column/patch.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -59,6 +58,8 @@
 #include "server/planner/operator/insert.hpp"
 #include "server/planner/operator/update.hpp"
 #include "server/remote/plan.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/keys/table_keys.hpp"
 #include "server/storage/row_position_deduplicator.hpp"
 #include "server/storage/segment_info.hpp"
@@ -264,8 +265,8 @@ bool PatchesColumns(duckdb::ClientContext& context, const LocalRelation& local,
              !layout->ReadsColumn(column.storage) &&
              !absl::c_linear_search(sorted_by, column.oid);
     });
-  if (patched && context.uses) {
-    context.uses->NoteWrittenInPlace(*local.object, columns);
+  if (auto* uses = patched ? ConnectionContext::Get(context).Uses() : nullptr) {
+    uses->NoteWrittenInPlace(*local.object, columns);
   }
   return patched;
 }
@@ -642,7 +643,8 @@ std::optional<uint64_t> RowsOf(duckdb::ClientContext& context,
   return std::visit(
     absl::Overload{
       [&](const LocalRelation& local) -> Rows {
-        return context.Transaction()
+        return ConnectionContext::Get(context)
+          .Transaction()
           .Writes()
           .Read(context, StoreOf(local))
           .version->LiveDocs();
@@ -751,8 +753,8 @@ std::unique_ptr<duckdb::RowIdSet> MatchedRowsOf(
   if (table == 0) {
     return std::make_unique<duckdb::LockedRowIdSet>(context, std::move(row_id));
   }
-  const auto& object = context.View().Get(table);
-  auto& writes = context.Transaction().Writes();
+  const auto& object = ConnectionContext::Get(context).View().Get(table);
+  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
   auto store = std::static_pointer_cast<search::Store>(object.running);
   writes.RegisterWriter(store, object, false);
   return std::make_unique<RowPositionSet>(

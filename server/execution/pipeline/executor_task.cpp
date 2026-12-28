@@ -18,19 +18,14 @@
 namespace duckdb {
 
 ExecutorTask::ExecutorTask(Executor& executor_p, std::shared_ptr<Event> event_p)
-  : executor(executor_p),
-    event(std::move(event_p)),
-    context(executor_p.context) {
+  : executor(executor_p), event(std::move(event_p)) {
   executor.RegisterTask();
 }
 
 ExecutorTask::ExecutorTask(ClientContext& context_p,
                            std::shared_ptr<Event> event_p,
                            const PhysicalOperator& op_p)
-  : executor(Executor::Get(context_p)),
-    event(std::move(event_p)),
-    op(&op_p),
-    context(context_p) {
+  : executor(Executor::Get(context_p)), event(std::move(event_p)), op(&op_p) {
   thread_context = std::make_unique<ThreadContext>(context_p);
   executor.RegisterTask();
 }

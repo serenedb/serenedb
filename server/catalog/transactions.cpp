@@ -360,7 +360,6 @@ SessionSlot& Transactions::JoinSession(const Login& login) {
   slot->client = login.client;
   slot->process = login.process;
   slot->session = _last_session.fetch_add(1, std::memory_order_relaxed) + 1;
-  _open_sessions.fetch_add(1, std::memory_order_relaxed);
   return Link(std::move(slot));
 }
 
@@ -372,10 +371,8 @@ void Transactions::Leave(SessionSlot& slot) noexcept {
     {
       absl::MutexLock lock{&_walk_mutex};
       objects = std::move(slot.objects);
-      slot.context.reset();
       slot.left.store(true, std::memory_order_release);
     }
-    _open_sessions.fetch_sub(1, std::memory_order_relaxed);
     PlaceLeft();
   } else {
     slot.left.store(true, std::memory_order_release);
@@ -385,12 +382,6 @@ void Transactions::Leave(SessionSlot& slot) noexcept {
   if (dead > std::max(kMinDeadSlots, live)) {
     RequestCollect();
   }
-}
-
-void Transactions::SetContext(SessionSlot& slot,
-                              duckdb::ClientContext& context) {
-  absl::MutexLock lock{&_walk_mutex};
-  slot.context = context.weak_from_this();
 }
 
 void Transactions::SetObjects(SessionSlot& slot,
@@ -408,7 +399,6 @@ std::vector<SessionInfo> Transactions::Sessions() {
         .number = slot.session,
         .login = slot.login.load(std::memory_order_relaxed),
         .place = slot.place.load(std::memory_order_relaxed),
-        .context = slot.context,
         .objects = slot.objects,
       });
     }

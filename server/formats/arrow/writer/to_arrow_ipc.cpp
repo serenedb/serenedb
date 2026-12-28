@@ -22,6 +22,7 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/function.hpp"
 #include "server/function/table_function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -88,7 +89,7 @@ std::unique_ptr<FunctionData> ToArrowIPCFunction::Bind(
   return_types.emplace_back(LogicalType::BOOLEAN);
   names.emplace_back("header");
 
-  result->options = context.GetClientProperties();
+  result->options = sdb::ConnectionContext::Get(context).GetClientProperties();
   result->logical_types = input.input_table_types;
   result->schema = CreateArrowIpcSchema(
     input.input_table_types, input.input_table_names, result->options);

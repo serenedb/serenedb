@@ -19,6 +19,7 @@
 #include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 
@@ -26,8 +27,9 @@ class Serializer;
 class Deserializer;
 
 struct ColumnBinding {
-  ColumnBinding();
-  ColumnBinding(TableIndex table, ProjectionIndex column);
+  ColumnBinding() = default;
+  ColumnBinding(TableIndex table, ProjectionIndex column)
+    : table_index(table), column_index(column) {}
 
   TableIndex table_index;
   ProjectionIndex column_index;

@@ -25,9 +25,7 @@ struct GenericCopyOption {
   std::vector<Value> children;  // Default value
   std::unique_ptr<ParsedExpression> expression = nullptr;
 
-  GenericCopyOption() {
-
-  };
+  GenericCopyOption() {}
 
   GenericCopyOption(const std::string& name_p, const Value& value)
     : name(name_p) {

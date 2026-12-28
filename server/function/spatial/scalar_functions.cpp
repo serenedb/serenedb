@@ -25,7 +25,6 @@
 #include "iresearch/vector/executor/variadic.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/execution/expression/executor.hpp"
-#include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/geometry/allocator.hpp"
 #include "server/function/spatial/geometry/columnar_geometry.hpp"
 #include "server/function/spatial/geometry/local_state.hpp"
@@ -6468,11 +6467,6 @@ struct ST_MMin : VertexAggFunctionBase<ST_MMin> {
   static constexpr auto ORDINATE = VertexOrdinate::M;
   static constexpr auto IS_MIN = true;
 };
-
-constexpr const char* ST_M::NAME;
-constexpr const char* ST_X::NAME;
-constexpr const char* ST_Y::NAME;
-constexpr const char* ST_Z::NAME;
 
 }  // namespace
 

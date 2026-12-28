@@ -44,12 +44,12 @@
 #include "iresearch/utils/hash/checksum.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/glob.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/posix.hpp"
 #include "iresearch/utils/system/process_util.hpp"
 #include "iresearch/utils/system/thread.hpp"
 #include "iresearch/utils/system/windows.hpp"
-#include "server/function/scalar/string/string_common.hpp"
 
 #ifndef _WIN32
 #include <dirent.h>
@@ -297,7 +297,7 @@ struct UnixFileHandle : public FileHandle {
       fd = -1;
       DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
     }
-  };
+  }
   bool IsPipe() override {
     const auto file_type = Type();
     return file_type == FileType::FILE_TYPE_FIFO ||
@@ -1118,11 +1118,11 @@ void LocalFileSystem::FileSync(FileHandle& handle) {
   }
 #endif  // F_FULLFSYNC
 
-#ifdef DUCKDB_HAVE_FDATASYNC
+#ifdef __linux__
   bool sync_success = ::fdatasync(fd) == 0;
 #else
   bool sync_success = ::fsync(fd) == 0;
-#endif  // DUCKDB_HAVE_FDATASYNC
+#endif  // __linux__
 
   if (sync_success) {
     return;

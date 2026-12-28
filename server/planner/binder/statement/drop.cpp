@@ -200,8 +200,9 @@ void DropAll(Change& change, const DropPlan& plan) {
 
 void RequireNoSubscriptions(ClientContext& context, const Object& database) {
   size_t count = 0;
-  context.View().ForEachIn(database.header.oid, NameSet::Subscriptions,
-                           [&](std::string_view, const auto&) { ++count; });
+  sdb::ConnectionContext::Get(context).View().ForEachIn(
+    database.header.oid, NameSet::Subscriptions,
+    [&](std::string_view, const auto&) { ++count; });
   if (count != 0) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_IN_USE),
@@ -231,7 +232,8 @@ BoundStatement Binder::Bind(DropStatement& statement) {
       break;
     case ObjectType::Role:
       return BindChange(*this, kDrop, [plan = std::move(plan)](Change& change) {
-        const auto& session = change.Context().Session();
+        const auto& session =
+          sdb::ConnectionContext::Get(change.Context()).Session();
         DropRoles(change, ObjectsOf(change, plan), session.SessionRole(),
                   session.CurrentRole());
         for (const auto& missing : plan.missing) {
@@ -252,7 +254,8 @@ BoundStatement Binder::Bind(DropStatement& statement) {
               "DROP DATABASE");
           }
           for (const auto oid : plan.objects) {
-            const auto& place = context.View().Find(oid);
+            const auto& place =
+              sdb::ConnectionContext::Get(context).View().Find(oid);
             if (!place) {
               sdb::catalog::ThrowConcurrentUpdate();
             }

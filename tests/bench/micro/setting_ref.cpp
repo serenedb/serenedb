@@ -25,7 +25,7 @@
 
 namespace {
 
-duckdb::ClientContext& Context() {
+sdb::ConnectionContext& Context() {
   static auto* conn = new duckdb::Connection;
   return *conn->context;
 }

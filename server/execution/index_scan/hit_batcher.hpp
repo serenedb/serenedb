@@ -129,9 +129,7 @@ class HitBatcher {
     Scratch,
   };
 
-  bool HasFilters() const noexcept {
-    return !_filters.Empty() || _score_filter != nullptr;
-  }
+  bool HasFilters() const noexcept { return !_filters.Empty() || _score_state; }
 
   void CloseGroup();
   void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
@@ -196,11 +194,10 @@ class HitBatcher {
   std::unique_ptr<irs::ColumnReader::VectorScratch> _pk_out;
 
   // Pushed table filters: the per-segment chain rebuilt by BeginSegment from
-  // the segment's active specs. `_score_filter` is the (computed) score-column
+  // the segment's active specs. `_score_state` is the (computed) score-column
   // filter, applied on `_scores` before the `.col` pass; its state is owned by
   // the worker's ColFilterStateCache.
   ColFilterChain _filters;
-  const duckdb::TableFilter* _score_filter = nullptr;
   duckdb::TableFilterState* _score_state = nullptr;
 
   std::shared_ptr<duckdb::SelectionData> _sel_data;

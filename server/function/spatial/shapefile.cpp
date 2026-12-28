@@ -21,6 +21,7 @@
 #include <bit>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <utility>
 
 #include "iresearch/types/date.hpp"
@@ -480,11 +481,11 @@ struct ST_ReadSHP {
               if (value.empty()) {
                 return false;
               }
-              const auto size =
-                simdutf::utf8_length_from_latin1(value.data(), value.size());
-              out = StringVector::EmptyString(result, size);
-              simdutf::convert_latin1_to_utf8(value.data(), value.size(),
-                                              out.GetDataWriteable());
+              out = StringVector::EmptyString(
+                result,
+                simdutf::utf8_length_from_latin1(value.data(), value.size()));
+              std::ignore = simdutf::convert_latin1_to_utf8(
+                value.data(), value.size(), out.GetDataWriteable());
               out.Finalize();
               return true;
             });

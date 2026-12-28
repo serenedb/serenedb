@@ -35,7 +35,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -58,6 +57,9 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/copy_to_file.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/log_types.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -2912,8 +2914,7 @@ void PartitionedCopyState::ExecuteTask(ExecutionContext& execution_context,
       hash_group.Batch(task);
       break;
     case PartitionedCopyStage::PREPARE:
-      if (const auto unblocks_tasks =
-            hash_group.Prepare(execution_context, interrupt, task)) {
+      if (hash_group.Prepare(execution_context, interrupt, task)) {
         partitioned_copy.NotifyFlushProgress();
       }
       break;
@@ -4433,7 +4434,8 @@ std::unique_ptr<GlobalSinkState> PhysicalCopyToFile::GetGlobalSinkState(
   }
 
   auto state = std::make_unique<CopyToFileGlobalState>(*this, context);
-  state->output_gate = context.GetCopyOutputGate(file_path);
+  state->output_gate =
+    sdb::ConnectionContext::Get(context).GetCopyOutputGate(file_path);
   if (write_empty_file) {
     // if we are writing the file also if it is empty - initialize now
     state->Initialize();
@@ -4462,7 +4464,8 @@ SinkResultType PhysicalCopyToFile::Sink(ExecutionContext& context,
     // initialize here
     gstate.Initialize();
   }
-  auto& progress_callback = context.client.config.sink_progress_callback;
+  auto& progress_callback =
+    sdb::ConnectionContext::Get(context.client).sink_progress_callback;
   if (partition_output) {
     auto result = gstate.partitioned_copy->Sink(
       context, chunk, *lstate.partitioned_copy_local_state,

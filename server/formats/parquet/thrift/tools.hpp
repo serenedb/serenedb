@@ -31,7 +31,7 @@ namespace duckdb {
 
 // A ReadHead for prefetching data in a specific range
 struct ReadHead {
-  ReadHead(idx_t location, uint64_t size) : location(location), size(size) {};
+  ReadHead(idx_t location, uint64_t size) : location(location), size(size) {}
   // Hint info
   idx_t location;
   uint64_t size;

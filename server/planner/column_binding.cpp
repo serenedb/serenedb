@@ -17,10 +17,6 @@
 
 namespace duckdb {
 
-ColumnBinding::ColumnBinding() {}
-ColumnBinding::ColumnBinding(TableIndex table, ProjectionIndex column)
-  : table_index(table), column_index(column) {}
-
 std::string ColumnBinding::ToString() const {
   return absl::StrCat("#[", table_index.index, ".", column_index.GetIndex(),
                       "]");

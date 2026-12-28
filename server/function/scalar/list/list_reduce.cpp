@@ -104,7 +104,7 @@ struct ReduceExecuteInfo {
 
     accumulator_cast = std::make_unique<Vector>(
       info.lambda_expr->GetReturnType(), info.row_count);
-  };
+  }
 
   void AppendFinished(Vector& source, const SelectionVector& source_sel,
                       const SelectionVector& rows, const idx_t count) {

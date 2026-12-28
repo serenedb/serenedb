@@ -28,7 +28,6 @@
 #include <utility>
 
 #include "iresearch/runtime/setting_info.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -39,6 +38,7 @@
 #include "server/remote/postgres/hstore.hpp"
 #include "server/remote/postgres/session.hpp"
 #include "server/remote/register.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {

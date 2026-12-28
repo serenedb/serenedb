@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <span>
@@ -33,8 +34,6 @@
 #include "iresearch/utils/log/logging.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "server/execution/collection/column_data_collection.hpp"
-#include "server/parser/tableref.hpp"
 
 namespace duckdb {
 
@@ -94,26 +93,43 @@ class MemoryLogStorage final : public LogStorage {
 
   void Write(const LogEntry& entry) final;
   bool IsFull() const noexcept final {
-    return _entries.buffer.size() >= _limit;
+    return _entries.written - _entries.flushed >= _limit;
   }
   void Flush() final;
   void Truncate() final;
 
-  const ColumnDataCollection& Rows(LogTable table) const noexcept {
-    return table == LogTable::Contexts ? _contexts.rows : _entries.rows;
-  }
+  idx_t Rows(LogTable table) const noexcept { return Of(table).flushed; }
+  void Read(LogTable table, idx_t& next, idx_t end, DataChunk& output) const;
 
  private:
-  struct Buffered {
-    Buffered(LogTable table, uint64_t capacity);
+  struct Written {
+    DataChunk& NextRow(LogTable table);
 
-    DataChunk buffer;
-    ColumnDataCollection rows;
+    std::deque<DataChunk> chunks;
+    idx_t written = 0;
+    idx_t flushed = 0;
   };
 
+  const Written& Of(LogTable table) const noexcept {
+    return table == LogTable::Contexts ? _contexts : _entries;
+  }
+
   const uint64_t _limit;
-  Buffered _contexts;
-  Buffered _entries;
+  Written _contexts;
+  Written _entries;
+};
+
+struct LogScan {
+  LogTable table;
+  std::shared_ptr<const MemoryLogStorage> log;
+  idx_t next = 0;
+  idx_t rows = 0;
+};
+
+struct LogFile {
+  std::string path;
+  char delimiter;
+  LogTable table;
 };
 
 class CsvLogStorage final : public LogStorage {
@@ -125,7 +141,7 @@ class CsvLogStorage final : public LogStorage {
   void Flush() final;
   void Truncate() final;
 
-  std::unique_ptr<TableRef> Read(LogTable table) const;
+  std::optional<LogFile> FileOf(LogTable table) const;
 
  private:
   struct Output {
@@ -145,13 +161,6 @@ class CsvLogStorage final : public LogStorage {
   const ByteSet _specials;
   Output _contexts{.table = LogTable::Contexts};
   Output _entries{.table = LogTable::All};
-};
-
-struct LogScan {
-  LogTable table;
-  std::shared_ptr<const MemoryLogStorage> log;
-  ColumnDataScanState state;
-  idx_t rows = 0;
 };
 
 }  // namespace duckdb

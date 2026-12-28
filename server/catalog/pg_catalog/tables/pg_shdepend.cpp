@@ -22,6 +22,7 @@
 #include "server/catalog/system/array_table.hpp"
 #include "server/catalog/system/columns.hpp"
 #include "server/catalog/system/comments.hpp"
+#include "server/session/connection_context.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
@@ -129,7 +130,7 @@ class PgShdepend final : public SystemTableScan<kPgShdependSql> {
         return;
       }
       if (row.dbid == 0 && catalog::IsSession(object.header.oid)) {
-        row.dbid = Context().Session().Place();
+        row.dbid = ConnectionContext::Get(Context()).Session().Place();
       }
     }
     Emit<kDependency>(row);

@@ -29,6 +29,8 @@
 #include "server/formats/arrow/to_arrow_schema.hpp"
 #include "server/formats/arrow/type_info.hpp"
 #include "server/formats/parquet/variant_iterator.hpp"
+#include "server/function/spatial/coordinate_systems.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -267,7 +269,8 @@ struct ArrowJson {
         extension.GetInfo().GetExtensionName());
     root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
     schema.metadata = root_holder.metadata_info.back().get();
-    const auto options = context.GetClientProperties();
+    const auto options =
+      sdb::ConnectionContext::Get(context).GetClientProperties();
     if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
       schema.format = "U";
     } else {
@@ -307,7 +310,8 @@ struct ArrowBit {
         extension.GetInfo().GetTypeName(), extension.GetInfo().GetVendorName());
     root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
     schema.metadata = root_holder.metadata_info.back().get();
-    const auto options = context.GetClientProperties();
+    const auto options =
+      sdb::ConnectionContext::Get(context).GetClientProperties();
     if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
       // >= 1.4 appends the binary view (4-buffer) layout; declare it to match.
       schema.format = "vz";
@@ -350,7 +354,8 @@ struct ArrowBignum {
         extension.GetInfo().GetTypeName(), extension.GetInfo().GetVendorName());
     root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
     schema.metadata = root_holder.metadata_info.back().get();
-    const auto options = context.GetClientProperties();
+    const auto options =
+      sdb::ConnectionContext::Get(context).GetClientProperties();
     if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
       // >= 1.4 appends the binary view (4-buffer) layout; declare it to match.
       schema.format = "vz";
@@ -420,11 +425,11 @@ struct ArrowGeometry {
       // Pick out the CRS if present
       auto crs = val.GetMember("crs");
       if (crs.IsString()) {
-        duckdb_crs = CoordinateReferenceSystem::TryIdentify(crs.GetString());
+        duckdb_crs = TryIdentifyCoordinateSystem(crs.GetString());
       } else if (crs.IsObject()) {
         // Stringify the object
-        duckdb_crs = CoordinateReferenceSystem::TryIdentify(
-          crs.ToString(JSONWriteFlags::NONE));
+        duckdb_crs =
+          TryIdentifyCoordinateSystem(crs.ToString(JSONWriteFlags::NONE));
       }
     }
 
@@ -454,8 +459,8 @@ struct ArrowGeometry {
 
   static void WriteCRS(JSONStringWriter& writer,
                        const CoordinateReferenceSystem& crs) {
-    const auto converted = CoordinateReferenceSystem::TryConvert(
-      crs, CoordinateReferenceSystemType::PROJJSON);
+    const auto converted =
+      TryConvertCoordinateSystem(crs, CoordinateReferenceSystemType::PROJJSON);
     const auto& crs_def =
       converted ? converted->GetDefinition() : crs.GetDefinition();
     const auto& crs_type = converted ? converted->GetType() : crs.GetType();
@@ -523,7 +528,8 @@ struct ArrowGeometry {
     root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
     schema.metadata = root_holder.metadata_info.back().get();
 
-    const auto options = context.GetClientProperties();
+    const auto options =
+      sdb::ConnectionContext::Get(context).GetClientProperties();
     if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
       // >= 1.4 appends the binary view (4-buffer) layout; declare it to match.
       schema.format = "vz";
@@ -587,7 +593,8 @@ struct ArrowVariant {
     // The appender picks the binary layout from the session settings -- declare
     // the same one, or the schema and the produced buffers disagree (same rule
     // as SetArrowFormat's BLOB case).
-    const auto options = context.GetClientProperties();
+    const auto options =
+      sdb::ConnectionContext::Get(context).GetClientProperties();
     const char* binary_format;
     if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
       binary_format = "vz";

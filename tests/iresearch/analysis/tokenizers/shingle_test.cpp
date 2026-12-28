@@ -31,7 +31,6 @@
 #include "iresearch/analysis/tokenizers/shingle.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/string/string.hpp"
-#include "server/catalog/tokenizer/config.hpp"
 #include "tests/iresearch/mock_tokenizer.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -372,15 +371,6 @@ TEST(ShingleTokenizerTest, bigrams_with_unigrams) {
     "fox",
   };
   EXPECT_EQ(expected, Emit(analyzer, "quick brown fox"));
-}
-
-TEST(ShingleTokenizerTest, without_a_base_the_value_is_one_token) {
-  const ShingleTokenizer::Options options{.min_shingle_size = 2,
-                                          .max_shingle_size = 2};
-  auto analyzer = ShingleTokenizer::Make(options, tests::MakeCtx());
-  EXPECT_EQ(ShingleTokenizer::ResolveTraits(options), analyzer->Traits());
-  EXPECT_EQ(std::vector<std::string>{"quick brown"},
-            Emit(*analyzer, "quick brown"));
 }
 
 TEST(ShingleTokenizerTest, bigrams_without_unigrams) {

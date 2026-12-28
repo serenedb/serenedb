@@ -18,25 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <memory>
-
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
-#include "server/function/scalar/tablefilter/filters.hpp"
-#include "server/planner/expression/conjunction.hpp"
-#include "server/planner/expression/reference.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
 class AdaptiveFilterTrial : public ::testing::Test {
  protected:
-  AdaptiveFilterTrial()
-    : _expression{duckdb::ExpressionType::CONJUNCTION_AND,
-                  std::make_unique<duckdb::BoundReferenceExpression>(
-                    duckdb::LogicalType::BOOLEAN, 0),
-                  std::make_unique<duckdb::BoundReferenceExpression>(
-                    duckdb::LogicalType::BOOLEAN, 1)},
-      _filter{_expression, duckdb::FilterReorder::ALWAYS} {
+  AdaptiveFilterTrial() : _filter{duckdb::FilterOrder::AsGiven(2)} {
     for (int i = 0; i < 25; ++i) {
       _filter.AdaptRuntimeStatistics(1);
     }
@@ -44,7 +33,6 @@ class AdaptiveFilterTrial : public ::testing::Test {
 
   duckdb::idx_t First() const { return _filter.GetPermutation()[0]; }
 
-  duckdb::BoundConjunctionExpression _expression;
   duckdb::AdaptiveFilter _filter;
 };
 
@@ -81,46 +69,4 @@ TEST_F(AdaptiveFilterTrial, ATieIsRejectedOnlyWhenItsBudgetIsExhausted) {
   }
   _filter.AdaptRuntimeStatistics(1);
   EXPECT_EQ(0, First());
-}
-
-class OptionalFilterTest : public ::testing::Test {
- protected:
-  static constexpr duckdb::idx_t kRows = 2048;
-
-  size_t CountTrials(size_t vectors, duckdb::idx_t accepted) {
-    size_t trials = 0;
-    for (size_t i = 0; i != vectors; ++i) {
-      if (!_stats.IsActive()) {
-        _stats.FilterChanged();
-      }
-      if (_stats.IsActive()) {
-        ++trials;
-        _stats.Update(accepted, kRows);
-      } else {
-        _stats.Update(0, 0);
-      }
-    }
-    return trials;
-  }
-
-  duckdb::SelectivityOptionalFilterState::SelectivityStats _stats{1, 0.5F};
-};
-
-TEST_F(OptionalFilterTest,
-       AFilterThatChangesButDropsNothingIsTriedLessAndLess) {
-  EXPECT_EQ(4, CountTrials(4, kRows));
-  const size_t useless = CountTrials(100, kRows);
-  EXPECT_GE(useless, 10);
-  EXPECT_LE(useless, 30);
-  CountTrials(5, kRows / 10);
-  EXPECT_EQ(50, CountTrials(50, kRows / 10));
-}
-
-TEST_F(OptionalFilterTest, AFilterThatStoppedChangingIsTriedSoon) {
-  CountTrials(5000, kRows);
-  size_t waited = 0;
-  while (!_stats.IsActive()) {
-    _stats.Update(0, 0);
-    ASSERT_LE(++waited, 100);
-  }
 }

@@ -7,7 +7,7 @@ from fractions import Fraction
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from icu_data import Normalization, PropertyNames  # noqa: E402
-from generator import Stamp, from_root  # noqa: E402
+from generator import Stamp, output  # noqa: E402
 from unicode_inputs import (  # noqa: E402
     CODE_POINT_LIMIT,
     HELPERS,
@@ -21,7 +21,7 @@ from unicode_inputs import (  # noqa: E402
     load_icu_source_bytes,
 )
 
-OUTPUT = from_root("iresearch", "icu", "properties", "generated", "property_data.cpp")
+OUTPUT = output("property_data.cpp")
 STAMP = Stamp(__file__, HELPERS, [OUTPUT], [("ICU_VERSION", ICU_VERSION), ("UNICODE_VERSION", UNICODE_VERSION)])
 
 BINARY_LIMIT = 0x1000

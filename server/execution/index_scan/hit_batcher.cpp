@@ -74,7 +74,6 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _columns.clear();
   _absent.clear();
   _filters.Clear();
-  _score_filter = nullptr;
   _score_state = nullptr;
   _rg_col = nullptr;
   _rg_cache_begin = 1;
@@ -92,7 +91,6 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   // filter needs no columnstore reader; each `.col` filter binds its column.
   for (const auto& spec : filters) {
     if (spec.is_score && _track_scores) {
-      _score_filter = spec.filter;
       _score_state = &states->State(*context, *spec.filter);
     }
   }
@@ -418,9 +416,9 @@ HitBatcher::Batch HitBatcher::EmitFiltered(duckdb::DataChunk& output) {
   // Phase 1: the score filter is the cheap one -- a comparison on the already
   // computed, in-memory scores, no columnstore read. Run it first so the `.col`
   // pass reads only survivors. Compacts the staged docs/scores in place.
-  if (_score_filter != nullptr && _track_scores && count != 0) {
-    count = ColFilterChain::FilterDocsScores(*_score_filter, *_score_state,
-                                             _docs.data(), ScoreData(), count);
+  if (_score_state && _track_scores && count != 0) {
+    count = ColFilterChain::FilterDocsScores(*_score_state, _docs.data(),
+                                             ScoreData(), count);
   }
 
   // The `.col` filters and every column materialization key their span offsets

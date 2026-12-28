@@ -20,6 +20,7 @@
 #include "iresearch/types/variant/shredding.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -792,10 +793,10 @@ void DuckDBVariantShredding::WriteVariantValues(
 
 LogicalType VariantShredding::ForcedShreddingType(
   const std::string& type_name) {
-  auto logical_type = UnboundType::TryParseAndDefaultBind(type_name);
-  if (logical_type.id() == LogicalTypeId::INVALID) {
-    return logical_type;
+  if (type_name.empty()) {
+    return LogicalType::INVALID;
   }
+  auto logical_type = LogicalType::FromText(type_name);
 
   TypeVisitor::Contains(logical_type, [](const LogicalType& type) {
     if (type.IsNested()) {

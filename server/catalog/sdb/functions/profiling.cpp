@@ -26,7 +26,6 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -36,6 +35,7 @@
 #include "server/catalog/sdb/functions/system_functions.hpp"
 #include "server/planner/binder.hpp"
 #include "server/session/profiler/gathered_metrics.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -105,18 +105,21 @@ void EnableProfiling(ClientContext& context, TableFunctionInput& data,
         ERR_MSG("EnableProfiling: the save_location must be a .txt file or "
                 "match the specified format."));
     }
-    Settings::Reset(context, EnableProfilingSetting::Name, SetScope::SESSION);
-    Settings::Reset(context, ProfilingOutputSetting::Name, SetScope::SESSION);
+    sdb::SessionSettings::Reset(context, EnableProfilingSetting::Name,
+                                SetScope::SESSION);
+    sdb::SessionSettings::Reset(context, ProfilingOutputSetting::Name,
+                                SetScope::SESSION);
   }
 
   const auto set = [&](std::string_view name, const Value& value) {
     if (!value.IsNull()) {
-      Settings::Change(context, name, SetScope::SESSION, value, &role);
+      sdb::SessionSettings::Change(context, name, SetScope::SESSION, value,
+                                   &role);
     }
   };
   if (options.format.IsNull()) {
-    Settings::SetAgain(context, EnableProfilingSetting::Name,
-                       Value{context.config.profiler_print_format});
+    sdb::SessionSettings::SetAgain(context, EnableProfilingSetting::Name,
+                                   Value{context.config.profiler_print_format});
   }
   set(EnableProfilingSetting::Name, options.format);
   set(ProfilingCoverageSetting::Name, options.coverage);
@@ -130,8 +133,8 @@ void EnableProfiling(ClientContext& context, TableFunctionInput& data,
 }
 
 void DisableProfiling(ClientContext& context, TableFunctionInput&, DataChunk&) {
-  Settings::Change(context, EnableProfilingSetting::Name, SetScope::SESSION,
-                   Value{});
+  sdb::SessionSettings::Change(context, EnableProfilingSetting::Name,
+                               SetScope::SESSION, Value{});
 }
 
 }  // namespace

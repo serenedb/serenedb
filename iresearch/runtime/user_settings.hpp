@@ -28,6 +28,7 @@
 #include <bit>
 #include <cstdint>
 #include <forward_list>
+#include <span>
 #include <vector>
 
 #include "iresearch/runtime/setting_info.hpp"
@@ -39,7 +40,7 @@ inline constexpr size_t kMaxSettings = 512;
 
 class GlobalUserSettings final {
  public:
-  GlobalUserSettings();
+  explicit GlobalUserSettings(std::span<const ConfigurationOption> options);
 
   const StoredSetting& Get(uint32_t index) const noexcept {
     return *_current[index].load(std::memory_order_acquire);
@@ -56,6 +57,7 @@ class GlobalUserSettings final {
   void Publish(uint32_t index, const StoredSetting& value)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
+  std::span<const ConfigurationOption> _options;
   std::vector<std::atomic<const StoredSetting*>> _current;
   std::atomic<uint64_t> _version{0};
   absl::Mutex _mutex;

@@ -23,34 +23,39 @@
 #include "iresearch/io/files/opener.hpp"
 #include "iresearch/io/files/opener_file_system.hpp"
 
-namespace duckdb {
+namespace sdb {
 
-class ClientContext;
+class ConnectionContext;
 
-class ClientContextFileOpener final : public FileOpener {
+class ConnectionFileOpener final : public duckdb::FileOpener {
  public:
-  explicit ClientContextFileOpener(ClientContext& context) : context{context} {}
+  explicit ConnectionFileOpener(ConnectionContext& connection)
+    : _connection{connection} {}
 
-  using FileOpener::TryGetCurrentSetting;
+  using duckdb::FileOpener::TryGetCurrentSetting;
 
-  Logger& GetLogger() const final;
-  SettingLookupResult TryGetCurrentSetting(const Identifier& key,
-                                           Value& result) final;
-  optional_ptr<ClientContext> TryGetClientContext() final { return context; }
+  void CheckAccess(const std::string& path, duckdb::FileUse use) final;
+  duckdb::Logger& GetLogger() const final;
+  duckdb::SettingLookupResult TryGetCurrentSetting(
+    const duckdb::Identifier& key, duckdb::Value& result) final;
+  duckdb::optional_ptr<duckdb::ClientContext> TryGetClientContext() final;
 
  private:
-  ClientContext& context;
+  ConnectionContext& _connection;
 };
 
-class ClientFileSystem final : public OpenerFileSystem {
+class ConnectionFileSystem final : public duckdb::OpenerFileSystem {
  public:
-  explicit ClientFileSystem(ClientContext& context) : _opener{context} {}
+  explicit ConnectionFileSystem(ConnectionContext& connection)
+    : _opener{connection} {}
 
-  FileSystem& GetFileSystem() const final;
-  optional_ptr<FileOpener> GetOpener() const final { return _opener; }
+  duckdb::FileSystem& GetFileSystem() const final;
+  duckdb::optional_ptr<duckdb::FileOpener> GetOpener() const final {
+    return _opener;
+  }
 
  private:
-  mutable ClientContextFileOpener _opener;
+  mutable ConnectionFileOpener _opener;
 };
 
-}  // namespace duckdb
+}  // namespace sdb

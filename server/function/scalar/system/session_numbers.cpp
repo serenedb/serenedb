@@ -20,6 +20,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "server/function/scalar/system/functions.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -41,13 +42,13 @@ ScalarFunction MakeSessionNumber() {
 
 ScalarFunction CurrentConnectionId::GetFunction() {
   return MakeSessionNumber<[](ClientContext& context) {
-    return context.GetConnectionId();
+    return sdb::ConnectionContext::Get(context).Session().Number();
   }>();
 }
 
 ScalarFunction CurrentQueryId::GetFunction() {
   return MakeSessionNumber<[](ClientContext& context) {
-    return context.CurrentQueryNumber();
+    return sdb::ConnectionContext::Get(context).CurrentQueryNumber();
   }>();
 }
 

@@ -36,130 +36,13 @@
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/sorted_runs.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "server/execution/sort/row_order_check.hpp"
+#include "tests/iresearch/utils/sort/key_rows.hpp"
 
 namespace {
 
-using Row = std::vector<duckdb::Value>;
+using namespace tests::sort;
 
 constexpr auto kOwnsText = irs::KeyColumns::TextOwner::Columns;
-
-const duckdb::OrderModifiers kAscNullsLast{duckdb::OrderType::ASCENDING,
-                                           duckdb::OrderByNullType::NULLS_LAST};
-const duckdb::OrderModifiers kAscNullsFirst{
-  duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_FIRST};
-const duckdb::OrderModifiers kDescNullsLast{
-  duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_LAST};
-const duckdb::OrderModifiers kDescNullsFirst{
-  duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_FIRST};
-
-struct Shape {
-  std::string_view name;
-  std::vector<duckdb::LogicalType> types;
-  std::vector<duckdb::OrderModifiers> modifiers;
-};
-
-duckdb::Value RandomValue(const duckdb::LogicalType& type,
-                          std::mt19937_64& rng) {
-  if (rng() % 8 == 0) {
-    return duckdb::Value{type};
-  }
-  const auto v = static_cast<int64_t>(rng() % 50) - 25;
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::BOOLEAN:
-      return duckdb::Value::BOOLEAN(v > 0);
-    case duckdb::LogicalTypeId::SMALLINT:
-      return duckdb::Value::SMALLINT(static_cast<int16_t>(v));
-    case duckdb::LogicalTypeId::INTEGER:
-      return duckdb::Value::INTEGER(static_cast<int32_t>(v));
-    case duckdb::LogicalTypeId::BIGINT:
-      return duckdb::Value::BIGINT(v * 1'000'000'007);
-    case duckdb::LogicalTypeId::HUGEINT:
-      return duckdb::Value::HUGEINT(duckdb::hugeint_t{v});
-    case duckdb::LogicalTypeId::DOUBLE:
-      return duckdb::Value::DOUBLE(static_cast<double>(v) * 0.5);
-    case duckdb::LogicalTypeId::INTERVAL: {
-      const auto months = static_cast<int32_t>(rng() % 3);
-      return duckdb::Value::INTERVAL(months,
-                                     static_cast<int32_t>(v) - months * 30, 0);
-    }
-    case duckdb::LogicalTypeId::LIST: {
-      std::vector<duckdb::Value> items;
-      for (int64_t i = 0; i < (v + 25) % 4; ++i) {
-        items.push_back(
-          duckdb::Value::INTEGER(static_cast<int32_t>(rng() % 3)));
-      }
-      return duckdb::Value::LIST(duckdb::LogicalType::INTEGER, items);
-    }
-    default: {
-      std::string value(rng() % 24, 'a');
-      for (auto& c : value) {
-        c = static_cast<char>('a' + rng() % 2);
-      }
-      return duckdb::Value{value};
-    }
-  }
-}
-
-int Compare(const Row& lhs, const Row& rhs, const Shape& shape) {
-  for (size_t c = 0; c != lhs.size(); ++c) {
-    const auto& l = lhs[c];
-    const auto& r = rhs[c];
-    const auto& modifiers = shape.modifiers[c];
-    if (l.IsNull() || r.IsNull()) {
-      if (l.IsNull() == r.IsNull()) {
-        continue;
-      }
-      const bool nulls_first =
-        modifiers.null_type == duckdb::OrderByNullType::NULLS_FIRST;
-      return l.IsNull() == nulls_first ? -1 : 1;
-    }
-    const int cmp = l < r ? -1 : (r < l ? 1 : 0);
-    if (cmp != 0) {
-      return modifiers.order_type == duckdb::OrderType::DESCENDING ? -cmp : cmp;
-    }
-  }
-  return 0;
-}
-
-std::vector<Shape> Shapes() {
-  return {
-    {"integer", {duckdb::LogicalType::INTEGER}, {kAscNullsLast}},
-    {"boolean_smallint",
-     {duckdb::LogicalType::BOOLEAN, duckdb::LogicalType::SMALLINT},
-     {kDescNullsFirst, kAscNullsLast}},
-    {"bigint", {duckdb::LogicalType::BIGINT}, {kDescNullsLast}},
-    {"double_integer",
-     {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::INTEGER},
-     {kAscNullsFirst, kDescNullsLast}},
-    {"bigint_bigint",
-     {duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT},
-     {kAscNullsLast, kDescNullsFirst}},
-    {"hugeint", {duckdb::LogicalType::HUGEINT}, {kDescNullsFirst}},
-    {"interval_bigint",
-     {duckdb::LogicalType::INTERVAL, duckdb::LogicalType::BIGINT},
-     {kDescNullsLast, kAscNullsLast}},
-    {"varchar", {duckdb::LogicalType::VARCHAR}, {kAscNullsLast}},
-    {"varchar_bigint",
-     {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT},
-     {kDescNullsFirst, kAscNullsFirst}},
-    {"bigint_list",
-     {duckdb::LogicalType::BIGINT,
-      duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER)},
-     {kAscNullsFirst, kDescNullsLast}},
-  };
-}
-
-std::vector<Row> RandomRows(const Shape& shape, size_t count,
-                            std::mt19937_64& rng) {
-  std::vector<Row> rows(count);
-  for (auto& row : rows) {
-    for (const auto& type : shape.types) {
-      row.push_back(RandomValue(type, rng));
-    }
-  }
-  return rows;
-}
 
 void AppendRows(irs::KeyColumns& keys, const Shape& shape,
                 std::span<const Row> rows) {
@@ -339,59 +222,6 @@ TEST(KeyColumnsTest, DroppedRowsLeaveTheirRanges) {
         EXPECT_EQ(expected[key].words[part].most, found[key].words[part].most);
         EXPECT_EQ(expected[key].words[part].varying,
                   found[key].words[part].varying);
-      }
-    }
-  }
-}
-
-TEST(RowOrderCheckTest, CountsTheStepsBetweenNeighbours) {
-  std::mt19937_64 rng{47};
-  for (const auto& shape : Shapes()) {
-    std::vector<duckdb::column_t> columns(shape.types.size());
-    absl::c_iota(columns, duckdb::column_t{0});
-    for (size_t partition_keys = 0; partition_keys <= columns.size();
-         ++partition_keys) {
-      SCOPED_TRACE(
-        absl::StrCat(shape.name, ", partition keys ", partition_keys));
-      duckdb::RowOrderCheck check{shape.types, shape.modifiers, columns,
-                                  partition_keys};
-      const Shape partition{
-        shape.name,
-        {shape.types.begin(), shape.types.begin() + partition_keys},
-        {shape.modifiers.begin(), shape.modifiers.begin() + partition_keys}};
-      for (const size_t count :
-           std::initializer_list<size_t>{1, 2, 700, STANDARD_VECTOR_SIZE}) {
-        auto rows = RandomRows(shape, count, rng);
-        for (size_t i = 1; i < count; i += 1 + rng() % 5) {
-          rows[i] = rows[i - 1];
-        }
-        duckdb::DataChunk chunk;
-        chunk.Initialize(duckdb::Allocator::DefaultAllocator(), shape.types);
-        for (size_t c = 0; c != shape.types.size(); ++c) {
-          for (const Row& row : rows) {
-            chunk.data[c].Append(row[c]);
-          }
-        }
-        chunk.CheckCardinality(count);
-        check.Compare(chunk);
-        duckdb::RowOrderCheck::Steps partitions;
-        duckdb::RowOrderCheck::Steps orders;
-        for (size_t i = 1; i < count; ++i) {
-          const Row before{rows[i - 1].begin(),
-                           rows[i - 1].begin() + partition_keys};
-          const Row after{rows[i].begin(), rows[i].begin() + partition_keys};
-          const int by_partition = Compare(before, after, partition);
-          const int by_all = Compare(rows[i - 1], rows[i], shape);
-          partitions.up += by_partition < 0;
-          partitions.down += by_partition > 0;
-          orders.up += by_partition == 0 && by_all < 0;
-          orders.down += by_partition == 0 && by_all > 0;
-          ASSERT_EQ(by_all == 0, check.IsPeer(i)) << i;
-        }
-        EXPECT_EQ(partitions.up, check.Partitions().up);
-        EXPECT_EQ(partitions.down, check.Partitions().down);
-        EXPECT_EQ(orders.up, check.Orders().up);
-        EXPECT_EQ(orders.down, check.Orders().down);
       }
     }
   }

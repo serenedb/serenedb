@@ -27,7 +27,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
-#include <sys/resource.h>
 
 #include <algorithm>
 #include <array>
@@ -52,8 +51,6 @@
 #include "iresearch/utils/system/build_info.hpp"
 #include "iresearch/utils/system/cgroup.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
-#include "server/network/http/client.hpp"
-#include "server/session/settings/config.hpp"
 
 namespace duckdb {
 namespace {
@@ -67,11 +64,42 @@ std::string AsDirectory(std::string path) {
   return path;
 }
 
+std::vector<ConfigurationOption> Numbered(
+  std::vector<ConfigurationOption> settings) {
+  uint32_t index = 0;
+  for (auto& setting : settings) {
+    SDB_ASSERT(setting.name.size() <= kLongestName);
+    setting.index = index++;
+    auto& [value, number] = setting.initial;
+    if (value.IsNull()) {
+      value = Value{setting.type};
+      continue;
+    }
+    value = value.DefaultCastAs(setting.type);
+    number = setting.number ? setting.number(setting.name, value) : 0;
+    setting.refuses_null |= setting.IsGeneric();
+  }
+  return settings;
+}
+
+irs::containers::FlatHashMap<std::string, const ConfigurationOption*> NamesOf(
+  std::span<const ConfigurationOption> settings) {
+  irs::containers::FlatHashMap<std::string, const ConfigurationOption*> names;
+  names.reserve(settings.size());
+  for (const auto& setting : settings) {
+    names.try_emplace(absl::AsciiStrToLower(setting.name), &setting);
+  }
+  return names;
+}
+
 }  // namespace
 
-RuntimeConfig::RuntimeConfig(void (*configure)(RuntimeConfig&))
-  : file_system{
-      std::make_unique<VirtualFileSystem>(FileSystem::CreateLocal())} {
+RuntimeConfig::RuntimeConfig(std::vector<ConfigurationOption> settings,
+                             void (*configure)(RuntimeConfig&))
+  : _settings{Numbered(std::move(settings))},
+    _setting_names{NamesOf(_settings)},
+    file_system{std::make_unique<VirtualFileSystem>(FileSystem::CreateLocal())},
+    user_settings{_settings} {
   if (configure) {
     configure(*this);
   }
@@ -82,8 +110,6 @@ RuntimeConfig::RuntimeConfig(void (*configure)(RuntimeConfig&))
     options.maximum_threads =
       std::min<idx_t>(irs::CountLogicalCores(), TaskScheduler::MAX_WORKERS);
   }
-  irs::http::SetPoolCapacity(
-    GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(*this)));
 }
 
 RuntimeConfig& RuntimeConfig::GetConfig(const ClientContext&) {
@@ -91,27 +117,7 @@ RuntimeConfig& RuntimeConfig::GetConfig(const ClientContext&) {
 }
 
 std::span<const ConfigurationOption> RuntimeConfig::GetOptions() {
-  static const auto kOptions = [] {
-    std::vector<ConfigurationOption> options{
-#include "iresearch/runtime/config_options.gen.inc"
-    };
-    absl::c_move(sdb::ServerSettings(), std::back_inserter(options));
-    uint32_t index = 0;
-    for (auto& option : options) {
-      SDB_ASSERT(option.name.size() <= kLongestName);
-      option.index = index++;
-      auto& [value, number] = option.initial;
-      if (value.IsNull()) {
-        value = Value{option.type};
-        continue;
-      }
-      value = value.DefaultCastAs(option.type);
-      number = option.number ? option.number(option.name, value) : 0;
-      option.refuses_null |= option.IsGeneric();
-    }
-    return options;
-  }();
-  return kOptions;
+  return irs::Runtime::Get().Config()._settings;
 }
 
 std::vector<Identifier> RuntimeConfig::GetOptionNames() {
@@ -127,24 +133,15 @@ std::vector<Identifier> RuntimeConfig::GetOptionNames() {
 
 const ConfigurationOption* RuntimeConfig::GetOptionByName(
   std::string_view name) {
-  static const auto kByName = [] {
-    irs::containers::FlatHashMap<std::string, const ConfigurationOption*>
-      result;
-    const auto options = GetOptions();
-    result.reserve(options.size());
-    for (const auto& option : options) {
-      result.try_emplace(absl::AsciiStrToLower(option.name), &option);
-    }
-    return result;
-  }();
   std::array<char, kLongestName> folded;
   if (name.size() > folded.size()) {
     return nullptr;
   }
   absl::c_transform(name, folded.begin(),
                     [](unsigned char c) { return absl::ascii_tolower(c); });
-  const auto found = kByName.find(std::string_view{folded.data(), name.size()});
-  return found == kByName.end() ? nullptr : found->second;
+  const auto& names = irs::Runtime::Get().Config()._setting_names;
+  const auto found = names.find(std::string_view{folded.data(), name.size()});
+  return found == names.end() ? nullptr : found->second;
 }
 
 void RuntimeConfig::SetOption(const ConfigurationOption& option,
@@ -243,54 +240,6 @@ SettingLookupResult RuntimeConfig::TryGetCurrentSetting(std::string_view name,
   return {SettingScope::GLOBAL};
 }
 
-LogicalType RuntimeConfig::ParseLogicalType(std::string_view type) {
-  type = absl::StripAsciiWhitespace(type);
-  if (absl::ConsumeSuffix(&type, "[]")) {
-    return LogicalType::LIST(ParseLogicalType(type));
-  }
-  if (type.ends_with(']')) {
-    const auto open = type.rfind('[');
-    idx_t size = 0;
-    SDB_ENSURE(open != std::string_view::npos &&
-                 absl::SimpleAtoi(type.substr(open + 1, type.size() - open - 2),
-                                  &size) &&
-                 size != 0 && size <= ArrayType::MAX_ARRAY_SIZE,
-               "invalid array type ", type);
-    return LogicalType::ARRAY(ParseLogicalType(type.substr(0, open)), size);
-  }
-  if (type == "STRUCT") {
-    return LogicalType::STRUCT({});
-  }
-  if (const auto open = type.find('(');
-      open != std::string_view::npos && type.ends_with(')')) {
-    const auto kind = type.substr(0, open);
-    const auto parts = StringUtil::SplitWithParentheses(
-      type.substr(open + 1, type.size() - open - 2));
-    if (kind == "MAP" && parts.size() == 2) {
-      return LogicalType::MAP(ParseLogicalType(parts[0]),
-                              ParseLogicalType(parts[1]));
-    }
-    if (kind == "STRUCT") {
-      child_list_t<LogicalType> members;
-      members.reserve(parts.size());
-      for (const auto& part : parts) {
-        const auto member = absl::StripAsciiWhitespace(part);
-        const auto space = member.find(' ');
-        SDB_ENSURE(space != std::string_view::npos, "invalid struct type ",
-                   type);
-        members.emplace_back(member.substr(0, space),
-                             ParseLogicalType(member.substr(space)));
-      }
-      return LogicalType::STRUCT(std::move(members));
-    }
-  }
-  const auto id = absl::EqualsIgnoreCase(type, "ANY")
-                    ? LogicalTypeId::ANY
-                    : TransformStringToLogicalTypeId(type);
-  SDB_ENSURE(id != LogicalTypeId::UNBOUND, "unknown type ", type);
-  return id;
-}
-
 idx_t RuntimeConfig::ParseMemoryLimit(const std::string& text) {
   const auto trimmed = absl::StripAsciiWhitespace(text);
   if (trimmed.starts_with('-') || trimmed == "null" || trimmed == "none") {
@@ -367,53 +316,6 @@ idx_t RuntimeConfig::GetSystemAvailableMemory() {
 idx_t RuntimeConfig::DefaultMaxMemory() {
   const auto memory = GetSystemAvailableMemory();
   return memory == DConstants::INVALID_INDEX ? memory : memory * 8 / 10;
-}
-
-idx_t RuntimeConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
-  if (options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
-    return options.http_client_pool_capacity;
-  }
-  const auto requests = async_threads < 0 ? GetSystemMaxAsyncThreads()
-                                          : static_cast<idx_t>(async_threads);
-  const auto capacity = std::max(
-    std::clamp<idx_t>(2 * irs::CountLogicalCores(), 16, 256), requests);
-  struct rlimit limit;
-  if (getrlimit(RLIMIT_NOFILE, &limit) != 0 ||
-      limit.rlim_cur == RLIM_INFINITY) {
-    return capacity;
-  }
-  return std::min<idx_t>(capacity, std::max<idx_t>(limit.rlim_cur / 8, 1));
-}
-
-OrderType RuntimeConfig::ResolveOrder(const ClientContext& context,
-                                      OrderType order) {
-  return order == OrderType::ORDER_DEFAULT
-           ? Settings::Get<DefaultOrderSetting>(context)
-           : order;
-}
-
-OrderByNullType RuntimeConfig::ResolveNullOrder(const ClientContext& context,
-                                                OrderType order,
-                                                OrderByNullType nulls) {
-  if (nulls != OrderByNullType::ORDER_DEFAULT) {
-    return nulls;
-  }
-  const bool ascending = order == OrderType::ASCENDING;
-  const auto first = [&] {
-    switch (Settings::Get<DefaultNullOrderSetting>(context)) {
-      case DefaultOrderByNullType::NULLS_FIRST:
-        return true;
-      case DefaultOrderByNullType::NULLS_LAST:
-        return false;
-      case DefaultOrderByNullType::NULLS_FIRST_ON_ASC_LAST_ON_DESC:
-        return ascending;
-      case DefaultOrderByNullType::NULLS_LAST_ON_ASC_FIRST_ON_DESC:
-        return !ascending;
-      default:
-        SDB_UNREACHABLE();
-    }
-  }();
-  return first ? OrderByNullType::NULLS_FIRST : OrderByNullType::NULLS_LAST;
 }
 
 std::string RuntimeConfig::UserAgent() const {

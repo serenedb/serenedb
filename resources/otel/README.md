@@ -5,7 +5,7 @@ keeps a second copy of the DDL; the two forms other tools need are generated:
 
 | Artifact | Made by | Used by |
 |---|---|---|
-| `server/formats/otlp/schema_sql.hpp` | `scripts/otel/schema.py embed`, at build time | the server, to create the schema at startup |
+| `otel/schema_sql.hpp` | `scripts/otel/schema.py embed`, at build time | the server, to create the schema at startup |
 | `tests/sqllogic/sdb/pg/otel/schema.inc` | `scripts/otel/schema.py generate`, by hand | the sqllogic contract test |
 
 `scripts/otel/schema.py check` fails on drift and runs in CI.

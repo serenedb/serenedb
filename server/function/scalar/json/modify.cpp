@@ -17,6 +17,7 @@
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "server/function/scalar/json/functions.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

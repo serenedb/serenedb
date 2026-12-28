@@ -603,7 +603,6 @@ AggregateFunction GetDecimalArgMinMaxFunction(
 template<typename OP, ArgMinMaxNullHandling NULL_HANDLING>
 std::unique_ptr<FunctionData> BindDecimalArgMinMax(
   BindAggregateFunctionInput& input) {
-  auto& context = input.GetClientContext();
   auto& function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   auto decimal_type = arguments[0]->GetReturnType();

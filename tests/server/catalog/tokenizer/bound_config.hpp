@@ -22,6 +22,8 @@
 
 #include "server/catalog/tokenizer/config.hpp"
 #include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/text_chain.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace tests {
 
@@ -30,7 +32,7 @@ inline bool AnyExpression(const duckdb::Expression& /*expr*/) { return true; }
 inline irs::analysis::BoundTokenizerOptions Bound(
   const irs::analysis::TokenizerOptions& cfg,
   const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR,
-  duckdb::ClientContext& client = EngineContext()) {
+  duckdb::ClientContext& client = sdb::test::EngineContext()) {
   irs::analysis::BindContext ctx{
     .client = client,
     .row_alone = AnyExpression,
@@ -41,8 +43,28 @@ inline irs::analysis::BoundTokenizerOptions Bound(
 inline irs::analysis::Tokenizer::ptr MakeBound(
   const irs::analysis::TokenizerOptions& cfg,
   const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR,
-  duckdb::ClientContext& client = EngineContext()) {
+  duckdb::ClientContext& client = sdb::test::EngineContext()) {
   return irs::analysis::CreateTokenizer(Bound(cfg, input, client), Cache());
+}
+
+inline irs::analysis::TokenizerOptions TextChainConfig(TextChain chain) {
+  using namespace irs::analysis;
+  const auto locale = duckdb::text::Locale::FromName(chain.locale.c_str());
+  PipelineConfig::Options opts;
+  const auto add = [&](TokenizerOptions cfg) {
+    opts.children.push_back(std::make_unique<TokenizerOptions>(std::move(cfg)));
+  };
+  add({TextTokenizer::Options{.convert = chain.convert}});
+  if (!chain.accent) {
+    add({NormalizingTokenizer::Options{.locale = locale, .accent = false}});
+  }
+  if (!chain.stopwords.empty()) {
+    add({StopwordsTokenizer::Options{.mask = std::move(chain.stopwords)}});
+  }
+  if (chain.stemming) {
+    add({StemmingTokenizer::Options{.locale = locale}});
+  }
+  return {std::move(opts)};
 }
 
 }  // namespace tests

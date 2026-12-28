@@ -147,12 +147,8 @@ void Session::Discard(duckdb::ClientContext& context) {
   Active().Apply(context, std::move(drops));
 }
 
-Transaction& Session::Begin(duckdb::ClientContext& context, Isolation isolation,
-                            bool read_only) {
+Transaction& Session::Begin(Isolation isolation, bool read_only) {
   SDB_ASSERT(!_transaction);
-  if (!std::exchange(_has_context, true)) {
-    Transactions::Get().SetContext(_slot, context);
-  }
   return _transaction.emplace(*this, isolation, read_only);
 }
 
@@ -175,9 +171,8 @@ void Session::Rollback(duckdb::ClientContext& context) noexcept {
   _aborted = false;
 }
 
-void Session::Chain(duckdb::ClientContext& context) {
-  Begin(context, _ended.isolation, _ended.read_only)
-    .SetDeferrable(_ended.deferrable);
+void Session::Chain() {
+  Begin(_ended.isolation, _ended.read_only).SetDeferrable(_ended.deferrable);
   SetAutoCommit(false);
 }
 

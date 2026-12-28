@@ -24,9 +24,9 @@ namespace duckdb {
 //! Monotonic clock time point, which is used to measure intervals.
 class TimePoint {
  public:
-  TimePoint();
+  TimePoint() = default;
 
-  static TimePoint Tick();
+  static TimePoint Tick() { return TimePoint(Now()); }
   static int64_t Now() { return absl::base_internal::CycleClock::Now(); }
   static int64_t FromNanos(int64_t nanos);
   static int64_t ToNanos(int64_t ticks);
@@ -46,9 +46,9 @@ class TimePoint {
   int64_t ElapsedNanos() const;
 
  private:
-  explicit TimePoint(int64_t ticks_p);
+  explicit TimePoint(int64_t ticks_p) : ticks(ticks_p) {}
 
-  int64_t ticks;
+  int64_t ticks = 0;
 };
 
 }  // namespace duckdb

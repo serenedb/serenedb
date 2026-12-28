@@ -20,8 +20,6 @@
 
 namespace duckdb {
 
-class Expression;
-
 template<typename T>
 struct ReferenceHashFunction {
   uint64_t operator()(const std::reference_wrapper<T>& ref) const {

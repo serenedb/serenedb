@@ -412,8 +412,7 @@ class JoinHashTable {
     DataChunk spill_hashes;
     SelectionVector spill_false_sel;
     SelectionVector probe_filter_sel;
-    std::unique_ptr<SelectivityOptionalFilterState::SelectivityStats>
-      probe_filter_stats;
+    std::unique_ptr<SelectivityStats> probe_filter_stats;
     //! Allocated only when the operator gates the compressed-probe paths on;
     //! null otherwise
     std::unique_ptr<ProbeDictionaryState> dict_state;

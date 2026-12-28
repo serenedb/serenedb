@@ -13,8 +13,10 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/log/manager.hpp"
+#include "iresearch/utils/string/glob.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/scalar/string/string_common.hpp"
+#include "server/session/log_types.hpp"
 #include "server/session/profiler/profiling_utils.hpp"
 #include "server/session/profiler/query_profiler.hpp"
 

@@ -225,7 +225,9 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
   const auto workers = engine.BackgroundWorkers(merge.threads);
   const MergeContexts::Lease context{engine.Merges(), merge};
   auto merged =
-    merger.Flush(*context, id, [] { return true; }, &workers, presorted);
+    irs::StartMerge(
+      *context, merger, id, [] { return true; }, &workers, presorted)
+      ->Finish();
   SDB_ASSERT(merged);
   return std::move(*merged);
 }
@@ -1013,9 +1015,9 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
   }
   try {
     self._lease.emplace(GetSearchEngine().Merges(), workers);
-    self._running = self._merger->Start(
-      **self._lease, self._id, [&self] { return self.Progress(); },
-      &self._workers);
+    self._running = irs::StartMerge(
+      **self._lease, *self._merger, self._id,
+      [&self] { return self.Progress(); }, &self._workers);
   } catch (const std::exception& e) {
     self._error = absl::InternalError(
       absl::StrCat("compaction of table ", self._store->_id,

@@ -24,8 +24,8 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizers/multi_delimited.hpp"
 #include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_config.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
-#include "tests_config.hpp"
 
 using namespace irs::analysis;
 

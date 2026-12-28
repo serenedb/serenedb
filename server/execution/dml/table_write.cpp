@@ -24,10 +24,11 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/execution/plan/generator.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/table_changes.hpp"
 #include "server/storage/writes.hpp"
 
@@ -72,8 +73,11 @@ void WrittenRows::Take(WrittenRows& rows) {
 void RemovedRows::Start(duckdb::ClientContext& context, search::Store& store,
                         duckdb::RowIdHandling row_ids) {
   if (row_ids != duckdb::RowIdHandling::ASSUME_UNIQUE) {
-    _once.emplace(
-      context.Transaction().Writes().PinnedVersion(context, store).Segments());
+    _once.emplace(ConnectionContext::Get(context)
+                    .Transaction()
+                    .Writes()
+                    .PinnedVersion(context, store)
+                    .Segments());
   }
 }
 
@@ -100,8 +104,8 @@ void RemovedRows::Remove(duckdb::ClientContext& context,
     _once ? std::move(*_once).Positions()
           : irs::DocRemovalBuilder::Union(_positions, irs::On(context));
   if (!positions.Empty()) {
-    context.Transaction().Writes().AddRemoval(context, store,
-                                              std::move(positions));
+    ConnectionContext::Get(context).Transaction().Writes().AddRemoval(
+      context, store, std::move(positions));
   }
 }
 
@@ -151,7 +155,8 @@ duckdb::SourceResultType TableWrite::GetDataInternal(
 
 void ReportProgress(duckdb::ClientContext& context,
                     const duckdb::DataChunk& chunk) {
-  if (const auto& progress = context.config.sink_progress_callback) {
+  if (const auto& progress =
+        ConnectionContext::Get(context).sink_progress_callback) {
     progress(chunk.size(), chunk.GetAllocationSize());
   }
 }

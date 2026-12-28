@@ -13,6 +13,7 @@
 
 #include <mutex>
 
+#include "iresearch/io/files/concurrent_read.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/string/util.hpp"

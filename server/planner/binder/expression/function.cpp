@@ -53,6 +53,7 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/routine.hpp"
+#include "server/planner/sort_order.hpp"
 #include "server/planner/stored_definition.hpp"
 #include "server/planner/table_binding.hpp"
 
@@ -84,9 +85,9 @@ IRS_NO_INLINE void NoteOrder(const ClientContext& context,
     order = EnumFromString<OrderType>(absl::AsciiStrToUpper(
       downCast<ConstantExpression>(written).GetLiteral().text));
   }
-  order = RuntimeConfig::ResolveOrder(context, order);
-  const auto nulls = RuntimeConfig::ResolveNullOrder(
-    context, order, OrderByNullType::ORDER_DEFAULT);
+  order = ResolveOrder(context, order);
+  const auto nulls =
+    ResolveNullOrder(context, order, OrderByNullType::ORDER_DEFAULT);
   std::vector<std::unique_ptr<ParsedExpression>> rest;
   if (arguments.size() == 1) {
     rest.push_back(ConstantExpression::String(

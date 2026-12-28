@@ -26,9 +26,6 @@
 
 namespace duckdb {
 
-constexpr const char* FieldID::DUCKDB_FIELD_ID;
-constexpr const char* FieldID::DUCKDB_NULLABLE;
-
 ChildFieldIDs::ChildFieldIDs()
   : ids(std::make_unique<identifier_map_t<FieldID>>()) {}
 

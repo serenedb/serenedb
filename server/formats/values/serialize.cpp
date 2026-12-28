@@ -2268,7 +2268,7 @@ char* ByteaOutEscape(char* out, std::string_view value, ByteaEscape form) {
 
 OutputSettings ReadOutputSettings(duckdb::ClientContext& client) {
   return {
-    .tz_zone = duckdb::TimestampTzZone::ForContext(client),
+    .tz_zone = client.TimeZone(),
     .extra_float_digits =
       duckdb::Settings::Get<"extra_float_digits", int8_t>(client),
     .bytea_output = duckdb::Settings::Get<"bytea_output", ByteaOutput>(client),

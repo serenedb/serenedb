@@ -17,11 +17,12 @@
 
 #include <span>
 
-#include "server/function/set.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-class Expression;
 
 struct OrderModifiers {
   OrderModifiers() = default;
@@ -86,6 +87,9 @@ struct CreateSortKeyHelpers {
                                         const OrderModifiers& modifiers,
                                         idx_t count);
   static void CopyValidity(const Vector& input, idx_t count, Vector& result);
+  static void CreateSortKeyOfArguments(
+    DataChunk& arguments, std::span<const OrderModifiers> modifiers,
+    bool all_constant, Vector& result);
 
   static void CreateExactSortKey(const Vector& input, idx_t count,
                                  OrderModifiers modifiers, Vector& result);

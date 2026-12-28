@@ -13,6 +13,7 @@
 
 #include "iresearch/types/expression_type.hpp"
 #include "server/execution/operator.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

@@ -15,8 +15,8 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

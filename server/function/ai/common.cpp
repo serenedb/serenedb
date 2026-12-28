@@ -250,8 +250,9 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
                          const EndpointRef& ref) {
   const auto& api = *ref.api;
   const std::string_view fn = ref.fn;
-  const auto secret = ref.secret != 0 ? context.View().Find(ref.secret)
-                                      : DefaultSecret(context, ref);
+  const auto secret =
+    ref.secret != 0 ? ConnectionContext::Get(context).View().Find(ref.secret)
+                    : DefaultSecret(context, ref);
   const std::string_view name = secret->header.name;
   if (ref.secret != 0) {
     CheckSecretUse(ref, name);
@@ -638,7 +639,9 @@ EndpointRef BindEndpoint(const duckdb::BindFunctionInput& input,
     .fn = std::string{fn},
     .api = &api,
     .model = std::move(model),
-    .superuser = (binder ? binder->Role() : context.Role()).superuser,
+    .superuser =
+      (binder ? binder->Role() : ConnectionContext::Get(context).Role())
+        .superuser,
   };
   if (binder) {
     ref.secrets = binder->Scope().secrets;
@@ -865,7 +868,7 @@ const AIQuery::Target& AIQuery::Resolve(duckdb::ClientContext& context,
   }
   auto target = std::make_unique<Target>();
   target->endpoint = ResolveEndpoint(context, ref);
-  duckdb::ClientContextFileOpener opener{context};
+  ConnectionFileOpener opener{ConnectionContext::Get(context)};
   target->options = irs::http::ReadOptions(&opener);
   target->options.retries = 0;
   target->options.timeout = std::chrono::seconds{settings.timeout};

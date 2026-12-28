@@ -18,11 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/runtime/client_context.hpp"
 #include "server/parser/parser.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
-Parser::Parser(ClientContext& context) : Parser{context.GetParserOptions()} {}
+Parser::Parser(ClientContext& context)
+  : Parser{sdb::ConnectionContext::Get(context).GetParserOptions()} {}
 
 }  // namespace duckdb

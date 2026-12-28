@@ -31,28 +31,27 @@ std::unique_ptr<MemoryMappedFile> OpenerFileSystem::MemoryMapFile(
   const OpenFileInfo& path, FileOpenFlags flags, const MMapOptions& options,
   optional_ptr<FileOpener> opener) {
   VerifyNoOpener(opener);
-  VerifyCanAccessFile(path.path, flags.OpenForWriting()
-                                   ? RoleCapability::WriteServerFiles
-                                   : RoleCapability::ReadServerFiles);
+  VerifyCanAccessFile(path.path,
+                      flags.OpenForWriting() ? FileUse::Write : FileUse::Read);
   return GetFileSystem().MemoryMapFile(path, flags, options, GetOpener());
 }
 
 std::shared_ptr<InputFile> OpenerFileSystem::OpenBlockFile(
   const std::string& path, optional_ptr<const WrittenFile> written) {
-  VerifyCanAccessFile(path, RoleCapability::ReadServerFiles);
+  VerifyCanAccessFile(path, FileUse::Read);
   return GetFileSystem().OpenBlockFile(path, written);
 }
 
 std::unique_ptr<FileWriter> OpenerFileSystem::OpenFileWriter(
   const std::string& path, optional_ptr<FileOpener> opener) {
   VerifyNoOpener(opener);
-  VerifyCanAccessFile(path, RoleCapability::WriteServerFiles);
+  VerifyCanAccessFile(path, FileUse::Write);
   return GetFileSystem().OpenFileWriter(path, GetOpener());
 }
 
 void OpenerFileSystem::Compact(std::span<const std::string> paths) {
   for (auto& path : paths) {
-    VerifyCanAccessFile(path, RoleCapability::WriteServerFiles);
+    VerifyCanAccessFile(path, FileUse::Write);
   }
   GetFileSystem().Compact(paths);
 }
@@ -61,7 +60,7 @@ std::unique_ptr<MultiFileList> OpenerFileSystem::GlobFilesExtended(
   const std::string& path, const FileGlobInput& input,
   optional_ptr<FileOpener> opener) {
   VerifyNoOpener(opener);
-  VerifyCanAccessFile(path, RoleCapability::ReadServerFiles);
+  VerifyCanAccessFile(path, FileUse::Read);
   return GetFileSystem().Glob(path, input, GetOpener());
 }
 
@@ -73,8 +72,7 @@ void OpenerFileSystem::VerifyNoOpener(optional_ptr<FileOpener> opener) {
   }
 }
 void OpenerFileSystem::VerifyCanAccessFileInternal(const std::string& path,
-                                                   FileType type,
-                                                   RoleCapability sufficient) {
+                                                   FileType type, FileUse use) {
   if (!ChecksAccess() || IsClientStream(path)) {
     return;
   }
@@ -82,10 +80,7 @@ void OpenerFileSystem::VerifyCanAccessFileInternal(const std::string& path,
   if (!opener) {
     return;
   }
-  auto context = opener->TryGetClientContext();
-  if (context) {
-    context->CheckFileAccess(path, sufficient);
-  }
+  opener->CheckAccess(path, use);
   auto& config = irs::Runtime::Get().Config();
   if (Settings::Get<EnableExternalAccessSetting>(config)) {
     return;
@@ -100,13 +95,13 @@ void OpenerFileSystem::VerifyCanAccessFileInternal(const std::string& path,
 }
 
 void OpenerFileSystem::VerifyCanAccessFile(const std::string& path,
-                                           RoleCapability sufficient) {
-  VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_REGULAR, sufficient);
+                                           FileUse use) {
+  VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_REGULAR, use);
 }
 
 void OpenerFileSystem::VerifyCanAccessDirectory(const std::string& path,
-                                                RoleCapability sufficient) {
-  VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_DIR, sufficient);
+                                                FileUse use) {
+  VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_DIR, use);
 }
 
 }  // namespace duckdb

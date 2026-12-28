@@ -162,7 +162,7 @@ ParquetColumnSchema ParquetColumnSchema::FileRowNumber() {
   res.schema_index = 0;
   res.column_index = 0;
   res.schema_type = ParquetColumnSchemaType::FILE_ROW_NUMBER;
-  res.type = LogicalType::BIGINT,
+  res.type = LogicalType::BIGINT;
   res.repetition_type = duckdb_parquet::FieldRepetitionType::type::OPTIONAL;
   return res;
 }

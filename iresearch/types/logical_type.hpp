@@ -20,11 +20,11 @@
 #include <vector>
 
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/types/oid.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
-#include "server/catalog/oid.hpp"
 
 namespace duckdb {
 
@@ -33,7 +33,6 @@ class Deserializer;
 class Value;
 class Vector;
 class ClientContext;
-class ParsedExpression;
 class CoordinateReferenceSystem;
 
 struct string_t;  // NOLINT: mimic std casing
@@ -311,6 +310,7 @@ struct LogicalTypeInfo {
   sdb::catalog::Oid array_oid = 0;
   sdb::catalog::Oid server = 0;
   bool is_domain = false;
+  bool numbers_objects = false;
   std::string name;
   std::unique_ptr<const LogicalType> base;
   std::unique_ptr<ExtensionTypeInfo> extension_info;
@@ -348,6 +348,7 @@ struct LogicalTypeInfo {
   //! Creates an unshared copy of the info - nested types are shared with the
   //! original
   virtual std::unique_ptr<LogicalTypeInfo> Copy() const;
+  virtual std::string ToString() const { return {}; }
   void CopyBaseInfo(LogicalTypeInfo& target) const;
 
  protected:
@@ -434,6 +435,7 @@ struct LogicalType {
     return TypeIsTimestamp(type.id());
   }
   std::string ToString() const;
+  static LogicalType FromText(std::string_view text);
   bool IsIntegral() const;
   bool IsFloating() const;
   bool IsNumeric() const;
@@ -471,7 +473,8 @@ struct LogicalType {
   LogicalType WithBases() const;
   LogicalType WithoutName() const;
   static LogicalType Builtin(const LogicalType& structure,
-                             sdb::catalog::Oid oid, std::string name);
+                             sdb::catalog::Oid oid, std::string name,
+                             bool numbers_objects = false);
 
   bool HasExtensionInfo() const;
   optional_ptr<const ExtensionTypeInfo> GetExtensionInfo() const;
@@ -622,9 +625,8 @@ struct LogicalType {
   static LogicalType TEMPLATE(const std::string& name);  // NOLINT
   static LogicalType VARIANT();                          // NOLINT
   //! Integer literal of the specified value
-  static LogicalType INTEGER_LITERAL(const Value& constant);           // NOLINT
-  static LogicalType UNBOUND(std::unique_ptr<ParsedExpression> expr);  // NOLINT
-  static LogicalType TYPE();                                           // NOLINT
+  static LogicalType INTEGER_LITERAL(const Value& constant);  // NOLINT
+  static LogicalType TYPE();                                  // NOLINT
   //! A list of all NUMERIC types (integral and floating point types)
   static const std::vector<LogicalType> Numeric();
   //! A list of all INTEGRAL types
@@ -656,16 +658,6 @@ struct StringType {
 
 struct ListType {
   static const LogicalType& GetChildType(const LogicalType& type);
-};
-
-struct UnboundType {
-  // Try to bind the unbound type into a concrete type, using just the built in
-  // types
-  static LogicalType TryParseAndDefaultBind(const std::string& type_str);
-  static LogicalType TryDefaultBind(const LogicalType& unbound_type);
-  static LogicalType TryDefaultBind(const ParsedExpression& type_expr);
-  static const std::unique_ptr<ParsedExpression>& GetTypeExpression(
-    const LogicalType& type);
 };
 
 struct EnumType {
@@ -758,12 +750,6 @@ struct GeoType {
   static bool HasCRS(const LogicalType& type);
   static const CoordinateReferenceSystem& GetCRS(const LogicalType& type);
 };
-
-LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
-
-LogicalType ParseTypeName(std::string_view str, ClientContext& context);
-LogicalType TransformStringToLogicalType(std::string_view str,
-                                         ClientContext& context);
 
 //! The PhysicalType used by the row identifiers column
 extern const PhysicalType ROW_TYPE;

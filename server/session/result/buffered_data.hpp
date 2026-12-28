@@ -24,15 +24,20 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/size.hpp"
 #include "server/execution/operator_states.hpp"
+#include "server/session/connection_lock.hpp"
 #include "server/session/result/format.hpp"
 #include "server/session/result/lifetime.hpp"
 #include "server/session/result/query_result_state.hpp"
 #include "server/session/result/unit.hpp"
 
+namespace sdb {
+
+class ConnectionContext;
+
+}  // namespace sdb
 namespace duckdb {
 
 class QueryResult;
-class ClientContextLock;
 
 //! A blocked sink. Holds the InterruptState and owns the finished unit it could
 //! not append.
@@ -59,8 +64,8 @@ class BufferedData {
  public:
   //! Runs the format's InitGlobal on the constructing thread, before any worker
   //! sees it. A null format means chunks
-  BufferedData(Type type, ClientContext& context, ResultLifetime lifetime,
-               ResultFormatContext format_context,
+  BufferedData(Type type, sdb::ConnectionContext& context,
+               ResultLifetime lifetime, ResultFormatContext format_context,
                std::shared_ptr<ResultFormat> format);
   virtual ~BufferedData();
 
@@ -96,16 +101,18 @@ class BufferedData {
   bool WaitsOnConsumer();
   //! Blocking call that executes tasks on the calling thread until a unit is
   //! buffered or execution reaches a terminal state.
-  QueryResultState ReplenishBuffer(ClientContextLock& context_lock,
+  QueryResultState ReplenishBuffer(sdb::ConnectionLock& context_lock,
                                    QueryResult& result);
   //! Lend the calling thread to production: settle draining, wake parked
   //! producers and run at most one task slice. Reports whether a unit is
   //! poppable. Never waits
-  QueryResultState Participate(ClientContextLock& context_lock,
+  QueryResultState Participate(sdb::ConnectionLock& context_lock,
                                QueryResult& result);
   virtual std::unique_ptr<ResultUnit> Scan() = 0;
   virtual void UnblockSinks() = 0;
-  std::shared_ptr<ClientContext> GetContext() { return context.lock(); }
+  std::shared_ptr<sdb::ConnectionContext> GetContext() {
+    return context.lock();
+  }
   //! The highest number of bytes the buffer ever queued. This is what the cap
   //! governs
   virtual idx_t PeakBufferedBytes() = 0;
@@ -149,7 +156,7 @@ class BufferedData {
 
  protected:
   //! This is weak to avoid a cyclical reference
-  std::weak_ptr<ClientContext> context;
+  std::weak_ptr<sdb::ConnectionContext> context;
   //! The maximum amount of memory we should keep buffered
   const idx_t total_buffer_size;
   //! Protect against populate/fetch race condition

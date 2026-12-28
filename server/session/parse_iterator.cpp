@@ -20,10 +20,10 @@
 
 #include "server/session/parse_iterator.hpp"
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/system/profiler.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/parser.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -39,7 +39,8 @@ TokenIterator Tokenize(std::string_view sql,
 
 }  // namespace
 
-ParseIterator::ParseIterator(ClientContext& context, std::string_view sql)
+ParseIterator::ParseIterator(sdb::ConnectionContext& context,
+                             std::string_view sql)
   : _context{context},
     _sql{sql},
     _parser{context},

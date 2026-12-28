@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/rules.hpp"
 #include "iresearch/types/date.hpp"
@@ -26,6 +25,8 @@
 #include "server/function/scalar/timestamptz/time_zone_stats.hpp"
 #include "server/function/scalar/timestamptz/zone_casts.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -332,7 +333,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
   }
 
   static void AddCasts(BuiltinFunctions& loader) {
-    auto& casts = loader.Casts();
+    auto& casts = CastFunctionSet::Get();
 
     AddCast(casts, LogicalType::TIMESTAMP, LogicalType::TIMESTAMP_TZ);
     AddCast(casts, LogicalType::TIMESTAMP_MS, LogicalType::TIMESTAMP_TZ);
@@ -580,7 +581,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
   }
 
   static void AddCasts(BuiltinFunctions& loader) {
-    auto& casts = loader.Casts();
+    auto& casts = CastFunctionSet::Get();
 
     AddCast(casts, LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP);
     AddCast(casts, LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_MS);
@@ -604,7 +605,8 @@ struct ICULocalTimestampFunc : public ICUDateFunc {
     auto& info = downCast<BindData>(*func_expr.BindInfo());
     CalendarPtr calendar_ptr(info.calendar->Copy());
     return ICUToNaiveTimestamp::Operation(
-      calendar_ptr.get(), state.GetContext().Transaction().Start());
+      calendar_ptr.get(),
+      sdb::ConnectionContext::Get(state.GetContext()).Transaction().Start());
   }
 
   static ScalarFunction WithinQuery(ScalarFunction function) {

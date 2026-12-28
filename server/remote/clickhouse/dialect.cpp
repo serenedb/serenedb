@@ -25,10 +25,10 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/value.hpp"
 #include "server/remote/clickhouse/types.hpp"
 #include "server/remote/sql/writer.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {

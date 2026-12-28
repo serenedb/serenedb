@@ -21,8 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,13 +31,8 @@
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/optional_idx.hpp"
-#include "server/session/progress/bar.hpp"
 
 namespace duckdb {
-
-class ClientContext;
-class PhysicalOperator;
-class PreparedStatementData;
 
 struct ClientConfig {
   static constexpr idx_t kStreamingBufferSize = 10ULL << 20;
@@ -64,14 +57,10 @@ struct ClientConfig {
   bool enable_progress_bar = false;
   bool print_progress_bar = true;
   int32_t wait_time = 2000;
-  progress_bar_display_create_func_t display_create_func;
-  std::function<void(idx_t rows, idx_t bytes)> sink_progress_callback;
 
   optional_idx threads;
   optional_idx operator_memory_limit;
   idx_t max_streaming_buffer_size = kStreamingBufferSize;
-  std::unique_ptr<PhysicalOperator> (*get_result_collector)(
-    ClientContext& context, PreparedStatementData& data) = nullptr;
 
   LocalUserSettings user_settings;
   irs::containers::FlatHashMap<uint32_t, Value> session_defaults;

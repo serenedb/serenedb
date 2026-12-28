@@ -375,7 +375,7 @@ void WindowMatchRecognizeExecutor::Sink(ExecutionContext& context,
     lstate.result);
   for (idx_t i = 0; i < lstate.conditions.size(); i++) {
     auto& values = gstate.condition_values[lstate.condition_index[i]];
-    for (const auto& entry : lstate.result.data[i].Values<bool>()) {
+    for (const auto entry : lstate.result.data[i].Values<bool>()) {
       values[input_idx + entry.GetIndex()] =
         entry.IsValid() && entry.GetValueUnsafe() ? 1 : 0;
     }

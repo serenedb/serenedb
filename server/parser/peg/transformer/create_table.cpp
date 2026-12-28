@@ -40,6 +40,7 @@
 #include "server/parser/peg/transformer/transformer.hpp"
 #include "server/parser/statement/create.hpp"
 #include "server/parser/statement/select.hpp"
+#include "server/parser/unbound_type.hpp"
 
 namespace duckdb {
 namespace {
@@ -307,7 +308,7 @@ LogicalType PEGTransformerFactory::WithCollation(const LogicalType& type,
   auto modifier = ConstantExpression::String(std::string{collation});
   modifier->SetAlias("collation");
   collated->GetChildren().push_back(std::move(modifier));
-  return LogicalType::UNBOUND(std::move(collated));
+  return UnboundType::Of(std::move(collated));
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(

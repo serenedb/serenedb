@@ -533,8 +533,6 @@ class JSONStringWriter {
   static std::string EscapedString(std::string_view value, bool quoted = true);
   static char* WriteString(char* out, std::string_view value,
                            JSONWriteFlags flags);
-  static char* WriteSignedInteger(char* out, int64_t value);
-  static char* WriteUnsignedInteger(char* out, uint64_t value);
   template<typename T>
   static char* WriteCheckedDouble(char* out, T value, JSONWriteFlags flags) {
     auto end = WriteDouble(out, value, flags);

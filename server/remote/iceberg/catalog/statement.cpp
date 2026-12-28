@@ -35,7 +35,6 @@
 #include <vector>
 
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -43,6 +42,7 @@
 #include "server/catalog/role_capability.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
+#include "server/planner/sort_order.hpp"
 #include "server/remote/iceberg/catalog/rest.hpp"
 #include "server/remote/iceberg/constants.hpp"
 #include "server/remote/iceberg/default.hpp"
@@ -52,7 +52,9 @@
 #include "server/remote/iceberg/rest/create_table_request.hpp"
 #include "server/remote/iceberg/rest/create_view_request.hpp"
 #include "server/remote/sql/statement.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -179,12 +181,11 @@ duckdb::IcebergSortOrder SortOf(duckdb::ClientContext& context,
   for (const auto& key : keys) {
     auto& field = order.fields.emplace_back();
     field.source_id = SourceOf(*key.expression, schema, field.transform).id;
-    const auto direction =
-      duckdb::RuntimeConfig::ResolveOrder(context, key.order);
+    const auto direction = duckdb::ResolveOrder(context, key.order);
     field.direction =
       direction == duckdb::OrderType::ASCENDING ? "asc" : "desc";
     field.null_order =
-      duckdb::RuntimeConfig::ResolveNullOrder(context, direction, key.nulls) ==
+      duckdb::ResolveNullOrder(context, direction, key.nulls) ==
           duckdb::OrderByNullType::NULLS_FIRST
         ? "nulls-first"
         : "nulls-last";
@@ -633,7 +634,8 @@ IcebergProperties PropertiesFrom(duckdb::ClientContext& context,
     }
     auto text = value.ToString();
     if (name == kIcebergLocation) {
-      context.CheckFileAccess(text, duckdb::RoleCapability::WriteServerFiles);
+      ConnectionContext::Get(context).CheckFileAccess(
+        text, duckdb::RoleCapability::WriteServerFiles);
     }
     properties.insert_or_assign(name, std::move(text));
   }

@@ -143,14 +143,6 @@
         "type": "aggregate_function"
     },
     {
-        "name": "decimal_average",
-        "parameters": "arg",
-        "description": "Computes the average of a DECIMAL column using exact integer arithmetic with banker's rounding. Returns a DECIMAL with the same width and scale as the input.",
-        "example": "decimal_average(col::DECIMAL(18,2))",
-        "type": "aggregate_function_set",
-        "struct": "DecimalAverageFun"
-    },
-    {
         "name": "entropy",
         "parameters": "x",
         "description": "Returns the log-2 entropy of count input-values.",
@@ -179,20 +171,6 @@
         ]
     },
     {
-        "name": "kurtosis",
-        "parameters": "x",
-        "description": "Returns the excess kurtosis (Fisher’s definition) of all input values, with a bias correction according to the sample size",
-        "example": "",
-        "type": "aggregate_function"
-    },
-    {
-        "name": "kurtosis_pop",
-        "parameters": "x",
-        "description": "Returns the excess kurtosis (Fisher’s definition) of all input values, without bias correction",
-        "example": "",
-        "type": "aggregate_function"
-    },
-    {
         "name": "last",
         "parameters": "arg",
         "description": "Returns the last value of a column. This function is affected by ordering.",
@@ -218,13 +196,6 @@
         "parameters": "arg",
         "description": "Calculates the product of all tuples in arg.",
         "example": "product(A)",
-        "type": "aggregate_function"
-    },
-    {
-        "name": "skewness",
-        "parameters": "x",
-        "description": "Returns the skewness of all input values.",
-        "example": "skewness(A)",
         "type": "aggregate_function"
     },
     {

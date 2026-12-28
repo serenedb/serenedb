@@ -48,6 +48,7 @@
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/planner.hpp"
 #include "server/planner/routine.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
@@ -182,10 +183,10 @@ void Convert(Binder& binder, const Identifier& name, LogicalType type,
 }  // namespace
 
 BoundStatement Binder::Bind(ExecuteStatement& statement) {
-  const auto& known = context.prepared_statements;
+  const auto& known = sdb::ConnectionContext::Get(context).prepared_statements;
   const auto found = known.find(statement.name);
   if (found == known.end()) {
-    ClientContext::ThrowPreparedMissing(statement.name);
+    sdb::ConnectionContext::ThrowPreparedMissing(statement.name);
   }
   const auto entry = found->second;
   const auto stored = entry->plan;

@@ -26,6 +26,7 @@
 #include "server/formats/protobuf.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/function/spatial/util/function_builder.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -96,7 +97,8 @@ std::unique_ptr<FunctionData> Bind(ClientContext& context,
 
   // Create bind data
   auto file_name = StringValue::Get(input.inputs[0]);
-  context.CheckFileAccess(file_name, RoleCapability::ReadServerFiles);
+  sdb::ConnectionContext::Get(context).CheckFileAccess(
+    file_name, RoleCapability::ReadServerFiles);
   auto result = std::make_unique<BindData>(file_name);
   return std::move(result);
 }

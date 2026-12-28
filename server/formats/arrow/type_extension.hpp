@@ -77,7 +77,7 @@ typedef std::unique_ptr<ArrowType> (*get_type_t)(
 
 class ArrowTypeExtension {
  public:
-  ArrowTypeExtension() {};
+  ArrowTypeExtension() {}
   //! This type is not registered, so we just use whatever is the format and
   //! hope for the best
   explicit ArrowTypeExtension(ArrowExtensionMetadata& extension_metadata,

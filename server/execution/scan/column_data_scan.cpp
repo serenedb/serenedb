@@ -24,6 +24,7 @@
 #include "server/execution/cte/cte.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 

@@ -39,6 +39,7 @@
 #include "iresearch/io/buffer/temporary_file_information.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/value.hpp"
@@ -46,10 +47,6 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "server/execution/collection/tuple_data_collection.hpp"
-#include "server/execution/collection/tuple_data_layout.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/profiler/query_profiler.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -164,7 +161,7 @@ TEST_F(TemporaryFilesTest, BlockFileCountsAsSpilledByItsQuery) {
   constexpr duckdb::idx_t kSize = 40000;
   constexpr duckdb::idx_t kUsed = 33000;
   duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
-  duckdb::Connection connection;
+  duckdb::ClientContext context;
   tests::EvictEverything();
   auto pinned =
     buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, kSize, false);
@@ -176,16 +173,13 @@ TEST_F(TemporaryFilesTest, BlockFileCountsAsSpilledByItsQuery) {
 
   buffer_manager.SetMemoryLimit(buffer_manager.GetUsedMemory());
   auto next =
-    buffer_manager.Allocate(duckdb::QueryContext{*connection.context},
+    buffer_manager.Allocate(duckdb::QueryContext{context},
                             duckdb::MemoryTag::IN_MEMORY_TABLE, kSize, false);
 
   const auto files = buffer_manager.GetTemporaryFiles();
   ASSERT_EQ(files.size(), 1U);
   EXPECT_EQ(files[0].size, 3 * sizeof(duckdb::idx_t) + header + kUsed);
-  EXPECT_EQ(duckdb::QueryProfiler::Get(*connection.context)
-              .GetQueryMetrics()
-              .GetBytesSpilled(),
-            files[0].size);
+  EXPECT_EQ(context.counters.bytes_spilled, files[0].size);
 #ifdef ABSL_HAVE_MEMORY_SANITIZER
   EXPECT_EQ(__msan_test_shadow(next.GetDataMutable(), kSize), 0);
 #endif
@@ -242,49 +236,6 @@ TEST_F(TemporaryFilesTest, WriteWithoutADirectoryNamesTheSetting) {
       << message;
   }
   EXPECT_TRUE(buffer_manager.GetTemporaryFiles().empty());
-}
-
-TEST_F(TemporaryFilesTest, TupleDataRowBlockSpillsOnlyItsRows) {
-  duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
-  auto& fs = irs::Runtime::Get().Files();
-  auto layout = std::make_shared<duckdb::TupleDataLayout>();
-  layout->Initialize({duckdb::LogicalType::BIGINT},
-                     duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
-  duckdb::TupleDataCollection rows{buffer_manager, layout,
-                                   duckdb::MemoryTag::HASH_TABLE};
-  constexpr duckdb::idx_t kRows = 100;
-  {
-    duckdb::TupleDataAppendState append_state;
-    rows.InitializeAppend(append_state);
-    duckdb::DataChunk chunk;
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                     {duckdb::LogicalType::BIGINT});
-    for (duckdb::idx_t i = 0; i < kRows; ++i) {
-      chunk.data[0].SetValue(
-        i, duckdb::Value::BIGINT(static_cast<int64_t>(i * 7)));
-    }
-    chunk.SetCardinalityUnsafe(kRows);
-    rows.Append(append_state, chunk);
-    rows.FinishAppend(append_state);
-  }
-  tests::EvictEverything();
-
-  const auto files = buffer_manager.GetTemporaryFiles();
-  ASSERT_EQ(files.size(), 1U);
-  auto handle = fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_READ);
-  EXPECT_EQ(handle->GetFileSize(), duckdb::Storage::DEFAULT_BLOCK_HEADER_SIZE +
-                                     kRows * layout->GetRowWidth());
-
-  duckdb::TupleDataScanState scan_state;
-  rows.InitializeScan(scan_state);
-  duckdb::DataChunk result;
-  rows.InitializeScanChunk(scan_state, result);
-  ASSERT_TRUE(rows.Scan(scan_state, result));
-  ASSERT_EQ(result.size(), kRows);
-  for (duckdb::idx_t i = 0; i < kRows; ++i) {
-    EXPECT_EQ(result.GetValue(0, i).GetValue<int64_t>(),
-              static_cast<int64_t>(i * 7));
-  }
 }
 
 TEST_F(TemporaryFilesTest, FailedBlockFileWriteReleasesItsSpace) {

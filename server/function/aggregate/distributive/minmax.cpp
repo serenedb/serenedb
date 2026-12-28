@@ -12,7 +12,6 @@
 #include <bit>
 
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -31,6 +30,7 @@
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {

@@ -34,6 +34,7 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/planner/operator/pragma.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -88,7 +89,7 @@ BoundStatement Binder::Bind(PragmaStatement& statement) {
     auto parser = Parser::GetBuiltinParser();
     parser.ParseQuery(function.query(context, parameters));
     if (parser.statements.size() != 1) {
-      ClientContext::ThrowSeveralStatements();
+      sdb::ConnectionContext::ThrowSeveralStatements();
     }
     return Bind(*parser.statements.front());
   }

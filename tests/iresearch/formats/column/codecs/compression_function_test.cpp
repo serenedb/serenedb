@@ -51,15 +51,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/planner/expression/comparison.hpp"
-#include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/reference.hpp"
-#include "server/planner/filter/expression_filter.hpp"
-#include "server/planner/filter/state.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/result/query_result.hpp"
-#include "server/session/result/query_result_stream.hpp"
+#include "tests/iresearch/formats/column/column_filter.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -665,15 +657,9 @@ TEST_F(ColCompressionFunctionTest,
   auto r = blocks.Open(dir);
   ASSERT_NO_FATAL_FAILURE(rows.ExpectReadBack(r));
   const auto* col = r.Column(kField);
-  duckdb::Connection con;
-  const duckdb::ExpressionFilter filter{
-    duckdb::BoundComparisonExpression::Create(
-      duckdb::ExpressionType::COMPARE_LESSTHAN,
-      std::make_unique<duckdb::BoundReferenceExpression>(type, 0),
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value::DOUBLE(10)))};
-  auto filter_state =
-    duckdb::TableFilterState::Initialize(*con.context, filter);
+  const auto filter = tests::Compared(duckdb::ExpressionType::COMPARE_LESSTHAN,
+                                      duckdb::Value::DOUBLE(10));
+  const auto filter_state = filter.State();
   auto state = col->InitScan(r.Ctx());
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
   for (duckdb::idx_t i = 0; i < kCount; ++i) {
@@ -681,7 +667,7 @@ TEST_F(ColCompressionFunctionTest,
   }
   duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
   const auto kept =
-    col->GatherFilter(state, 0, kCount, sel, kCount, filter, *filter_state,
+    col->GatherFilter(state, 0, kCount, sel, kCount, *filter_state,
                       irs::NullCheckKind::None, out);
   std::vector<duckdb::idx_t> want;
   for (uint32_t i = 0; i < kCount; ++i) {

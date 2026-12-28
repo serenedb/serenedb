@@ -22,6 +22,7 @@
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/values/text.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -40,8 +41,10 @@ ICUDateFunc::BindData::BindData(const std::string& tz_setting_p,
 
 ICUDateFunc::BindData::BindData(ClientContext& context)
   : cal_setting("gregorian") {
-  context.TryGetCurrentSetting("TimeZone", tz_setting);
-  context.TryGetCurrentSetting("Calendar", cal_setting);
+  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
+                                                            tz_setting);
+  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("Calendar",
+                                                            cal_setting);
 
   InitCalendar();
 }
@@ -49,7 +52,8 @@ ICUDateFunc::BindData::BindData(ClientContext& context)
 std::unique_ptr<ICUDateFunc::BindData> ICUDateFunc::BindData::Gregorian(
   ClientContext& context) {
   std::string tz_setting;
-  context.TryGetCurrentSetting("TimeZone", tz_setting);
+  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
+                                                            tz_setting);
   return std::make_unique<BindData>(tz_setting, "gregorian");
 }
 
@@ -216,18 +220,6 @@ timestamp_tz_ns_t ICUDateFunc::GetTimeNS(Calendar* calendar, uint64_t nanos) {
   return result;
 }
 
-uint64_t ICUDateFunc::SetTime(Calendar* calendar, timestamp_tz_t date) {
-  int64_t millis = date.value / Interval::MICROS_PER_MSEC;
-  int64_t micros = date.value % Interval::MICROS_PER_MSEC;
-  if (micros < 0) {
-    --millis;
-    micros += Interval::MICROS_PER_MSEC;
-  }
-
-  calendar->SetTime(millis);
-  return uint64_t(micros);
-}
-
 uint64_t ICUDateFunc::SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date) {
   int64_t millis = date.value / Interval::NANOS_PER_MSEC;
   int64_t nanos = date.value % Interval::NANOS_PER_MSEC;
@@ -238,16 +230,6 @@ uint64_t ICUDateFunc::SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date) {
 
   calendar->SetTime(millis);
   return uint64_t(nanos);
-}
-
-int32_t ICUDateFunc::ExtractField(Calendar* calendar, CalendarField field) {
-  const auto result = calendar->Get(field);
-  // a date the calendar cannot represent is something the query asked for, not
-  // a defect
-  if (calendar->HasFailed()) {
-    throw ConversionException("Unable to extract calendar part");
-  }
-  return result;
 }
 
 bool ICUDateFunc::TryGetTimeTZOffset(Calendar* calendar, int32_t& offset) {

@@ -145,7 +145,7 @@ static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k,
   std::array<RESULT_TYPE, 2> smaller{};
   std::array<RESULT_TYPE, 2> larger{};
   auto smaller_at = DConstants::INVALID_INDEX;
-  auto larger_at = DConstants::INVALID_INDEX;
+  [[maybe_unused]] auto larger_at = DConstants::INVALID_INDEX;
   const auto too_small = [&](idx_t i) {
     D_ASSERT(i < left_count);
     const auto values = pair(i);
@@ -431,7 +431,6 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
           throw NotImplementedException(
             "Unimplemented Median Absolute Deviation DECIMAL aggregate");
       }
-      break;
 
     case LogicalTypeId::DATE:
       return GetTypedMedianAbsoluteDeviationAggregateFunction<

@@ -40,6 +40,7 @@
 #include "server/catalog/version.hpp"
 #include "server/function/table_function.hpp"
 #include "server/replication/subscription_engine.hpp"
+#include "server/session/connection_context.hpp"
 
 using irs::pg::OID;
 using sdb::catalog::Kind;
@@ -58,9 +59,11 @@ const SubscriptionState* FindSubscription(duckdb::ClientContext& context,
   if (!std::in_range<Oid>(oid)) {
     return nullptr;
   }
-  const auto& object = context.View().Stored().Find(static_cast<Oid>(oid));
+  const auto& object =
+    ConnectionContext::Get(context).View().Stored().Find(static_cast<Oid>(oid));
   return object && object->header.kind == Kind::Subscription &&
-             object->header.parent == context.Session().Place()
+             object->header.parent ==
+               ConnectionContext::Get(context).Session().Place()
            ? &object->RunningAs<SubscriptionState>()
            : nullptr;
 }
@@ -88,8 +91,9 @@ void LoadWorkers(duckdb::ClientContext& context, duckdb::DataChunk& input,
   };
   for (const auto subid : input.data[0].Values<int64_t>()) {
     if (!subid.IsValid()) {
-      context.View().Stored().ForEachIn(
-        context.Session().Place(), NameSet::Subscriptions,
+      ConnectionContext::Get(context).View().Stored().ForEachIn(
+        ConnectionContext::Get(context).Session().Place(),
+        NameSet::Subscriptions,
         [&](std::string_view, const ObjectPtr& subscription) {
           add(subscription->header.oid,
               subscription->RunningAs<SubscriptionState>());

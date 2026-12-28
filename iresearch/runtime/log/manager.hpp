@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -76,7 +77,7 @@ class LogManager final {
   void Flush();
   void TruncateLogStorage();
 
-  std::unique_ptr<TableRef> ReadFile(LogTable table);
+  std::optional<LogFile> FlushToFile(LogTable table);
   LogScan BeginScan(LogTable table) const;
   void Scan(LogScan& scan, DataChunk& output) const;
 

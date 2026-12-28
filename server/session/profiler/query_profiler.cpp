@@ -25,7 +25,6 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/pool.hpp"
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/json/document.hpp"
@@ -43,6 +42,7 @@
 #include "server/execution/scan/column_data_scan.hpp"
 #include "server/execution/scan/table_scan.hpp"
 #include "server/remote/files/file_system.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/profiler/gathered_metrics.hpp"
 #include "server/session/profiler/metric_type.hpp"
 #include "server/session/profiler/profiling_utils.hpp"
@@ -138,7 +138,7 @@ std::string QueryProfiler::GetSaveLocation() const {
 }
 
 QueryProfiler& QueryProfiler::Get(ClientContext& context) {
-  return *context.profiler;
+  return *sdb::ConnectionContext::Get(context).profiler;
 }
 
 void QueryProfiler::Start(std::string_view query) {
@@ -155,6 +155,7 @@ void QueryProfiler::Reset() {
   metrics.reset();
   running = false;
   query_metrics.Reset();
+  context.counters.Reset();
   result_tree.reset();
   metrics_finalized = false;
 }
@@ -167,8 +168,8 @@ void QueryProfiler::StartQuery(std::string_view query,
   profiles_query = context.config.enable_profiler;
   // Always reset byte counters at the start of each query so the progress bar
   // shows per-query values
-  query_metrics.bytes_read = 0;
-  query_metrics.bytes_written = 0;
+  context.counters.bytes_read = 0;
+  context.counters.bytes_written = 0;
   if (is_explain_analyze_p) {
     StartExplainAnalyze();
   }
@@ -297,36 +298,11 @@ void QueryProfiler::FinalizeMetrics() {
   FinalizeMetricsInternal();
 }
 
-void QueryProfiler::TrackBytesRead(const idx_t amount, const idx_t elapsed_us) {
-  query_metrics.UpdateBytesRead(amount, elapsed_us);
-}
-
-void QueryProfiler::TrackBytesWritten(const idx_t amount,
-                                      const idx_t elapsed_us) {
-  query_metrics.UpdateBytesWritten(amount, elapsed_us);
-}
-
-void QueryProfiler::TrackBytesSpilled(const idx_t amount) {
-  query_metrics.UpdateBytesSpilled(amount);
-}
-
-void QueryProfiler::TrackTotalMemoryAllocated(const idx_t amount) {
-  query_metrics.UpdateTotalMemoryAllocated(amount);
-}
-
 bool QueryProfiler::MetricIsTracked(std::string_view key) const {
   if (!IsEnabled() || !metrics) {
     return false;
   }
   return metrics->MetricIsTracked(key);
-}
-
-idx_t QueryProfiler::GetBytesRead() const {
-  return query_metrics.GetBytesRead();
-}
-
-idx_t QueryProfiler::GetBytesWritten() const {
-  return query_metrics.GetBytesWritten();
 }
 
 MetricsTimer QueryProfiler::StartTimerInternal(std::string key) {
@@ -667,7 +643,8 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer& ss) const {
     return;
   }
 
-  if (const auto* http = context.http_state.TryGet()) {
+  if (const auto* http =
+        sdb::ConnectionContext::Get(context).http_state.TryGet()) {
     std::string http_info;
     http->WriteProfilingInformation(&http_info);
     ss << http_info;
@@ -690,12 +667,12 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer& ss) const {
                       ? RenderTiming(0.0)
                       : RenderTiming(query_metrics.GetStringMetricInSeconds(
                           "query.total_time")));
-  auto bytes_read = query_metrics.GetBytesRead();
+  const idx_t bytes_read = context.counters.bytes_read;
   if (!deterministic && bytes_read > 0) {
     rows.emplace_back("Data Read: ",
                       StringUtil::BytesToHumanReadableString(bytes_read, 1000));
   }
-  auto bytes_written = query_metrics.GetBytesWritten();
+  const idx_t bytes_written = context.counters.bytes_written;
   if (!deterministic && bytes_written > 0) {
     rows.emplace_back("Data Written: ", StringUtil::BytesToHumanReadableString(
                                           bytes_written, 1000));
@@ -1093,7 +1070,7 @@ void QueryProfiler::FinalizeMetricsInternal() {
     metrics->SetMetric<MetricQueryTotalRowGroupsToScan>(
       cumulative_metrics.total_row_groups_to_scan);
   }
-  query_metrics.FinalizeMetrics(*metrics);
+  query_metrics.FinalizeMetrics(context.counters, *metrics);
   metrics_finalized = true;
 }
 

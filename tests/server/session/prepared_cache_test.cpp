@@ -20,10 +20,12 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "iresearch/utils/error/data.hpp"
+#include "server/session/connection.hpp"
 #include "server/session/prepared_cache.hpp"
 #include "server/session/prepared_statement.hpp"
 
@@ -77,6 +79,16 @@ TEST(QueryPreparedCache, EraseIfDropsMatchingKeys) {
   EXPECT_EQ(cache.Size(), 1);
   EXPECT_EQ(cache.Find(std::string_view{"t1:insert"}), nullptr);
   EXPECT_EQ(cache.Find(std::string_view{"t2:insert"}), &kept);
+}
+
+TEST(PreparedStatementTest, APreparedStatementCanOutliveItsConnection) {
+  std::optional<duckdb::Connection> con{std::in_place};
+  auto statement =
+    con->Prepare("SELECT a, a || 'x' AS b FROM (VALUES (1), (2)) t(a)");
+  ASSERT_FALSE(statement->HasError()) << statement->GetError();
+  con.reset();
+  EXPECT_TRUE(statement->Execute({})->HasError());
+  statement.reset();
 }
 
 }  // namespace

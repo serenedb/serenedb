@@ -96,22 +96,6 @@ class CoordinateReferenceSystem {
     return type == other.type && definition == other.definition;
   }
 
-  //! Try to identify a CRS from a string
-  //! If the string is unable to be identified as one of the registered
-  //! coordinates systems, and
-  //! - IS NOT a complete CRS definition, returns nullptr
-  //! - IS a complete CRS definition (e.g. PROJJSON or WKT2), returns the CRS as
-  //! is. Otherwise, returns the identified CRS in the most compact form
-  //! possible (AUTH:CODE > SRID > PROJJSON > WKT2)
-  static std::unique_ptr<CoordinateReferenceSystem> TryIdentify(
-    std::string_view source_crs);
-
-  //! Try to convert the CRS to another format
-  //! Returns nullptr if no conversion could be performed
-  static std::unique_ptr<CoordinateReferenceSystem> TryConvert(
-    const CoordinateReferenceSystem& source_crs,
-    CoordinateReferenceSystemType target_type);
-
   //! Serialize this CRS to a binary format
   void Serialize(Serializer& serializer) const;
 

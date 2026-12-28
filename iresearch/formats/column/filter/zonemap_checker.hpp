@@ -20,49 +20,45 @@
 
 #pragma once
 
+#include <memory>
 #include <vector>
 
+#include "iresearch/formats/column/filter/dynamic_filter_data.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 
-class BaseStatistics;
-class ClientContext;
-class Expression;
-
-//! A filter expression's statistics check compiled once per filter, so zonemap
-//! probes (row groups, parquet row groups and pages, codec-internal groups)
-//! stop re-walking the expression tree and re-building Values on every call -
-//! the pruning counterpart of the fast filter executors. Nodes exist only for
-//! shapes whose CheckExpressionStatistics semantics they reproduce exactly;
-//! everything else compiles to a fallback node that delegates its subtree to
-//! the generic walk, so a compiled check is never less capable than the walk it
-//! replaces.
 class ZonemapChecker {
  public:
   virtual ~ZonemapChecker() = default;
 
-  //! Compile the statistics check of a filter expression; never fails. The
-  //! expression must outlive the checker (fallback nodes reference their
-  //! subtrees).
-  static std::unique_ptr<ZonemapChecker> Compile(const Expression& expr);
   static std::unique_ptr<ZonemapChecker> CompileComparison(
     ExpressionType comparison, const Value& constant);
+  static std::unique_ptr<ZonemapChecker> CompileBetween(
+    ExpressionType lower_comparison, const Value& lower,
+    ExpressionType upper_comparison, const Value& upper);
+  static std::unique_ptr<ZonemapChecker> CompileIn(
+    const LogicalType& type, const std::vector<const Value*>& values);
+  static std::unique_ptr<ZonemapChecker> CompileNullCheck(bool is_null);
+  static std::unique_ptr<ZonemapChecker> CompileAnd(
+    std::vector<std::unique_ptr<ZonemapChecker>> children,
+    FilterPropagateResult folded = FilterPropagateResult::FILTER_ALWAYS_TRUE);
+  static std::unique_ptr<ZonemapChecker> CompileOr(
+    std::vector<std::unique_ptr<ZonemapChecker>> children,
+    FilterPropagateResult folded = FilterPropagateResult::FILTER_ALWAYS_FALSE);
+  static std::unique_ptr<ZonemapChecker> CompileDynamic(
+    std::shared_ptr<DynamicFilterData> filter_data, LogicalType column_type);
+  static std::unique_ptr<ZonemapChecker> CompileVerdict(
+    FilterPropagateResult verdict);
 
-  //! Verdict against the given statistics. `context` is only consulted by
-  //! fallback nodes (context-dependent function statistics), like
-  //! CheckExpressionStatistics.
   virtual FilterPropagateResult Check(
     const BaseStatistics& stats, optional_ptr<ClientContext> context) const = 0;
 
-  //! True when no node in this subtree delegates to the expression walk. Hot
-  //! paths that probe at fine granularity (per codec group) gate on this to
-  //! stay cheap.
   virtual bool IsFullyCompiled() const { return true; }
 };
 

@@ -45,7 +45,7 @@ struct RemapStructBindData : public FunctionData {
  public:
   std::unique_ptr<FunctionData> Copy() const override {
     return std::make_unique<RemapStructBindData>(remap_info);
-  };
+  }
 
   bool Equals(const FunctionData& other_p) const override {
     auto& other = downCast<RemapStructBindData>(other_p);

@@ -11,7 +11,6 @@
 
 #include <array>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
@@ -26,6 +25,7 @@
 #include "server/function/window/shared_expressions.hpp"
 #include "server/function/window/token_tree.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

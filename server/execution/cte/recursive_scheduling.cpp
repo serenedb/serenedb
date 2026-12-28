@@ -35,6 +35,7 @@
 #include "server/execution/pipeline/pipeline_executor.hpp"
 #include "server/execution/pipeline/prepare_finish_event.hpp"
 #include "server/execution/scan/column_data_scan.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 

@@ -50,7 +50,7 @@ class PartitionedSortGlobalSinkState : public GlobalSinkState {
     for (auto& strategy_sink : other.strategy_sinks) {
       GetOrCreatePartition(client, strategy_sink.first);
     }
-  };
+  }
 
   //! The inner sort strategy
   SortStrategy& child_strategy;

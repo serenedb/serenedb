@@ -28,7 +28,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
@@ -37,6 +36,7 @@
 #include "server/parser/statement_type.hpp"
 #include "server/planner/bound_parameter_data.hpp"
 #include "server/planner/column_origin.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/query_parameters.hpp"
 #include "server/session/result/query_result.hpp"
@@ -45,7 +45,7 @@ namespace duckdb {
 
 class PreparedStatement final {
  public:
-  PreparedStatement(const std::shared_ptr<ClientContext>& context,
+  PreparedStatement(const std::shared_ptr<sdb::ConnectionContext>& context,
                     std::string name,
                     std::shared_ptr<PreparedStatementData> plan);
   explicit PreparedStatement(ErrorData error);
@@ -121,11 +121,11 @@ class PreparedStatement final {
  private:
   [[noreturn]] static void ThrowExcess(std::vector<std::string_view> names);
 
-  std::shared_ptr<ClientContext> RequireContext() const;
+  std::shared_ptr<sdb::ConnectionContext> RequireContext() const;
   std::unique_ptr<SQLStatement> ExecuteWith(
     const std::vector<Value>& values) const;
 
-  std::weak_ptr<ClientContext> _context;
+  std::weak_ptr<sdb::ConnectionContext> _context;
   std::string _name;
   std::shared_ptr<PreparedStatementData> _plan;
   ErrorData _error;

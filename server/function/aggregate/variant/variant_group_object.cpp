@@ -131,7 +131,7 @@ class VariantObjSource {
                                             std::max(keys.size(), idx_t(1)), 1);
     auto key_iterator = keys.Values<string_t>();
 
-    for (const auto& entry : key_iterator) {
+    for (const auto entry : key_iterator) {
       auto key = entry.GetValueUnsafe();
       auto old_size = seen_keys.GetSize();
 

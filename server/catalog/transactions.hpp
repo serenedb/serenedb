@@ -83,7 +83,6 @@ struct alignas(64) SessionSlot {
   bool client = false;
   int32_t process = 0;
   uint64_t session = 0;
-  std::weak_ptr<duckdb::ClientContext> context;
   std::shared_ptr<SessionObjects> objects;
   SessionSlot* next = nullptr;
 };
@@ -92,7 +91,6 @@ struct SessionInfo {
   uint64_t number = 0;
   Oid login = 0;
   Oid place = 0;
-  std::weak_ptr<duckdb::ClientContext> context;
   std::shared_ptr<SessionObjects> objects;
 };
 
@@ -194,14 +192,9 @@ class Transactions final {
   SessionSlot& Join();
   SessionSlot& JoinSession(const Login& login);
   void Leave(SessionSlot& slot) noexcept ABSL_LOCKS_EXCLUDED(_walk_mutex);
-  void SetContext(SessionSlot& slot, duckdb::ClientContext& context)
-    ABSL_LOCKS_EXCLUDED(_walk_mutex);
   void SetObjects(SessionSlot& slot, std::shared_ptr<SessionObjects> objects)
     ABSL_LOCKS_EXCLUDED(_walk_mutex);
   std::vector<SessionInfo> Sessions() ABSL_LOCKS_EXCLUDED(_walk_mutex);
-  uint64_t SessionCount() const noexcept {
-    return _open_sessions.load(std::memory_order_relaxed);
-  }
 
   bool IsMarked(Oid place) ABSL_LOCKS_EXCLUDED(_walk_mutex);
   bool Mark(Oid place, Tick transaction) ABSL_LOCKS_EXCLUDED(_walk_mutex);
@@ -286,7 +279,6 @@ class Transactions final {
   std::atomic<int64_t> _live_slots{0};
   std::atomic<int64_t> _dead_slots{0};
   std::atomic<uint64_t> _last_session{0};
-  std::atomic<uint64_t> _open_sessions{0};
   absl::Mutex _walk_mutex;
   std::vector<Released> _released ABSL_GUARDED_BY(_walk_mutex);
   std::vector<PlaceMark> _marks ABSL_GUARDED_BY(_walk_mutex);

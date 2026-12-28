@@ -241,7 +241,8 @@ BoundStatement BindCreateTablespace(Binder& binder,
       Change change{context};
       Create(change, {.object = tablespace});
       std::move(change).Apply();
-      context.View()
+      sdb::ConnectionContext::Get(context)
+        .View()
         .Find(tablespace.header.oid)
         ->RunningAs<sdb::catalog::Location>()
         .Create();

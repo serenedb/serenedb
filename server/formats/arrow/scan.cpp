@@ -30,6 +30,7 @@
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/function/table_function.hpp"
 #include "server/parser/tableref/table_function.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace duckdb {
 

@@ -553,7 +553,6 @@ ParquetStatisticsUtils::TransformParquetStatistics(
         // Otherwise we use the numeric stats as usual
         return CreateNumericStats(type, schema, parquet_stats);
       }
-      break;
     case LogicalTypeId::BLOB:
     case LogicalTypeId::VARCHAR: {
       const bool is_varchar = type.id() == LogicalTypeId::VARCHAR;

@@ -673,7 +673,6 @@ static LogicalType PartitionStructType(
         case IcebergTransformType::INVALID:
         case IcebergTransformType::VOID:
           throw InvalidInputException("Cannot use this transform type");
-          break;
         default:
           throw InvalidInputException("Unrecognized transform");
       }

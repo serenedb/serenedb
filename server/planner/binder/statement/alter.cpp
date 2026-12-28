@@ -40,6 +40,7 @@
 #include "server/parser/statement/alter.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -116,7 +117,7 @@ BoundStatement BindRename(Binder& binder, RenameInfo& info) {
           RenameConstraint(change, object, ConstraintOfIndex(object, part),
                            new_name);
         } else if (kind == Kind::Role) {
-          const auto& session = context.Session();
+          const auto& session = sdb::ConnectionContext::Get(context).Session();
           RenameRole(change, object, new_name, session.SessionRole(),
                      session.CurrentRole());
         } else {
@@ -327,7 +328,8 @@ BoundStatement BindAlterDatabase(Binder& binder, AlterDatabaseInfo& info) {
     definition->connection_limit = *connection_limit;
   }
   if (allow_connections) {
-    if (!*allow_connections && binder.context.Session().Place() == oid) {
+    if (!*allow_connections &&
+        sdb::ConnectionContext::Get(binder.context).Session().Place() == oid) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("cannot disallow connections for current database"));
@@ -380,7 +382,8 @@ BoundStatement BindAlterServer(Binder& binder, AlterServerInfo& info) {
       }
       change.Put(now, after);
       std::move(change).Apply();
-      ConnectServer(context, context.View().Get(oid));
+      ConnectServer(context,
+                    sdb::ConnectionContext::Get(context).View().Get(oid));
     });
 }
 

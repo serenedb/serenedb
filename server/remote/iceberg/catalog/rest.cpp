@@ -40,7 +40,6 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -60,7 +59,9 @@
 #include "server/remote/iceberg/rest/list_tables_response.hpp"
 #include "server/remote/iceberg/rest/oauth_error.hpp"
 #include "server/remote/iceberg/rest/oauth_token_response.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/file_opener.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -293,7 +294,7 @@ class OAuthTokens final : public irs::cloud::TokenSource {
 }  // namespace
 
 irs::http::Options HttpOptionsOf(duckdb::ClientContext& context) {
-  duckdb::ClientContextFileOpener opener{context};
+  ConnectionFileOpener opener{ConnectionContext::Get(context)};
   return irs::http::ReadOptions(&opener);
 }
 

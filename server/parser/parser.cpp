@@ -43,6 +43,7 @@
 #include "server/parser/statement/visit_query.hpp"
 #include "server/parser/tableref/expression_list.hpp"
 #include "server/parser/token_iterator.hpp"
+#include "server/parser/unbound_type.hpp"
 
 namespace duckdb {
 namespace {
@@ -602,7 +603,7 @@ LogicalType Parser::ParseType(std::string_view type) {
       expressions[0]->GetExpressionClass() != ExpressionClass::CAST) {
     ThrowSyntaxError("Expected a single type");
   }
-  return LogicalType::UNBOUND(
+  return UnboundType::Of(
     downCast<CastExpression>(*expressions[0]).TargetType().Copy());
 }
 

@@ -126,4 +126,7 @@ struct QualifiedColumnName {
   Identifier column;
 };
 
+bool EndsWithIgnoringCase(const QualifiedName& name,
+                          const QualifiedNameView& written);
+
 }  // namespace duckdb

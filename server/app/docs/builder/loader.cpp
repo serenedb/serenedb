@@ -281,7 +281,7 @@ std::string DescribeLayout(const catalog::Object& table,
 std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
                                    std::string_view table_name) {
   std::vector<IndexBlob> image;
-  context.RunFunctionInTransaction([&] {
+  ConnectionContext::Get(context).RunFunctionInTransaction([&] {
     const duckdb::QualifiedName name{duckdb::Identifier{kSchema},
                                      duckdb::Identifier{table_name}};
     const auto& table = catalog::SessionLookup(context).Get(

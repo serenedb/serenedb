@@ -25,11 +25,11 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate_state.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

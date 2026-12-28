@@ -38,6 +38,7 @@
 #include "server/execution/join/perfect_hash_join_table.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/join_type.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 
@@ -809,8 +810,7 @@ idx_t JoinHashTable::SelectProbeCandidates(
         : SelectivityOptionalFilterType::BF,
       threshold, vectors_to_check);
     state.probe_filter_stats =
-      std::make_unique<SelectivityOptionalFilterState::SelectivityStats>(
-        vectors_to_check, threshold);
+      std::make_unique<SelectivityStats>(vectors_to_check, threshold);
     if (!state.probe_filter_sel.IsSet()) {
       state.probe_filter_sel.Initialize(STANDARD_VECTOR_SIZE);
     }

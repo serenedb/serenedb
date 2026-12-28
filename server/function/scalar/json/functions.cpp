@@ -24,6 +24,7 @@
 #include "iresearch/vector/string.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -192,7 +193,8 @@ const JSONPathTree& JSONFunctionLocalState::RootTree() {
 
 static JSONReadFlags ClientReadFlags(ClientContext& context) {
   Value strict;
-  if (context.TryGetCurrentSetting("json_strict_paths", strict) &&
+  if (sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
+        "json_strict_paths", strict) &&
       !strict.IsNull() && strict.GetValue<bool>()) {
     return JSONCommon::READ_FLAG | JSONReadFlags::VALIDATE_PATHS;
   }
@@ -205,7 +207,7 @@ JSONFunctionLocalState::JSONFunctionLocalState(ClientContext& context)
 
 const TimestampTzZone* JSONFunctionLocalState::Zone(ClientContext& context) {
   if (!zone_ready) {
-    zone = TimestampTzZone::ForContext(context);
+    zone = context.TimeZone();
     zone_ready = true;
   }
   return zone.get();
@@ -508,7 +510,7 @@ static bool CastVarcharToJSONList(Vector& source, Vector& result, idx_t count,
 }
 
 void JSONFunctions::RegisterSimpleCastFunctions(BuiltinFunctions& loader) {
-  auto& casts = loader.Casts();
+  auto& casts = CastFunctionSet::Get();
   const auto json_list = LogicalType::LIST(LogicalType::JSON());
 
   // JSON to VARCHAR is basically free

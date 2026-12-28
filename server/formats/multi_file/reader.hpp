@@ -21,6 +21,7 @@
 #include "server/execution/partition_info.hpp"
 #include "server/formats/multi_file/base_file_reader.hpp"
 #include "server/formats/multi_file/options.hpp"
+#include "server/formats/multi_file/pushdown.hpp"
 #include "server/formats/multi_file/states.hpp"
 #include "server/function/table_function.hpp"
 
@@ -39,22 +40,6 @@ class DataChunk;
 enum class ReaderInitializeType {
   INITIALIZED,
   SKIP_READING_FILE,
-};
-
-struct MultiFileDynamicPushdownInfo {
-  MultiFileDynamicPushdownInfo(ClientContext& context,
-                               const MultiFileOptions& options,
-                               std::span<const Identifier> column_names,
-                               std::span<const LogicalType> column_types,
-                               const std::vector<ColumnIndex>& column_indexes,
-                               TableFilterSet& filters);
-  ClientContext& context;
-  const MultiFileOptions& options;
-  std::span<const Identifier> column_names;
-  std::span<const LogicalType> column_types;
-  const std::vector<ColumnIndex>& column_indexes;
-  std::vector<column_t> column_ids;
-  TableFilterSet& filters;
 };
 
 struct MultiFileReaderVirtualColumnBinding {
@@ -196,6 +181,8 @@ struct MultiFileReader {
     std::vector<std::unique_ptr<Expression>>& filters);
   virtual std::unique_ptr<MultiFileList> DynamicFilterPushdown(
     const MultiFileList& files, MultiFileDynamicPushdownInfo& pushdown_info);
+  virtual std::unique_ptr<NodeStatistics> GetCardinality(
+    const MultiFileList& files);
   //! Try to use the MultiFileReader for binding. Returns true if a bind could
   //! be made, returns false if the MultiFileReader can not perform the bind and
   //! binding should be performed on 1 or more files in the MultiFileList

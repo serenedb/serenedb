@@ -11,10 +11,10 @@
 
 #include "server/parser/statement/explain.hpp"
 
-#include "iresearch/runtime/settings.hpp"
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/explain.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

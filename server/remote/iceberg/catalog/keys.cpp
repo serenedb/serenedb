@@ -33,10 +33,10 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/secret/secret.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {

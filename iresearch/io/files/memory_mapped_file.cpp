@@ -16,9 +16,6 @@
 
 namespace duckdb {
 
-// Platform-specific MemoryMappedFile subclasses and the
-// LocalFileSystem::MemoryMapFile factory live in
-// src/common/local_file_system.cpp.
 MemoryMappedFile::MemoryMappedFile(std::string path_p, FileOpenFlags flags_p,
                                    data_ptr_t data_p, idx_t size_p)
   : path(std::move(path_p)),

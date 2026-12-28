@@ -28,13 +28,12 @@ namespace duckdb {
 
 enum class PhysicalType : uint8_t;
 struct LogicalType;
-class Expression;
-class ParsedExpression;
-class QueryErrorContext;
-class TableRef;
 struct hugeint_t;
 class optional_idx;  // NOLINT: matching std style
 struct QueryLocation;
+
+template<typename T>
+concept Located = requires(const T& what) { what.GetQueryLocation(); };
 
 inline void AssertRestrictFunction(const void* left_start, const void* left_end,
                                    const void* right_start,
@@ -132,15 +131,11 @@ class Exception : public std::runtime_error {
     std::string_view msg, std::span<const ExceptionFormatValue> values);
 
   static irs::containers::FlatHashMap<std::string, std::string>
-  InitializeExtraInfo(const Expression& expr);
-  static irs::containers::FlatHashMap<std::string, std::string>
-  InitializeExtraInfo(const ParsedExpression& expr);
-  static irs::containers::FlatHashMap<std::string, std::string>
-  InitializeExtraInfo(const QueryErrorContext& error_context);
-  static irs::containers::FlatHashMap<std::string, std::string>
-  InitializeExtraInfo(const TableRef& ref);
-  static irs::containers::FlatHashMap<std::string, std::string>
   InitializeExtraInfo(QueryLocation error_location);
+  static irs::containers::FlatHashMap<std::string, std::string>
+  InitializeExtraInfo(const Located auto& at) {
+    return InitializeExtraInfo(at.GetQueryLocation());
+  }
   static irs::containers::FlatHashMap<std::string, std::string>
   InitializeExtraInfo(std::string_view subtype, QueryLocation error_location);
 
@@ -217,6 +212,9 @@ class OutOfRangeException : public Exception {
   OutOfRangeException(const double value, const PhysicalType orig_type,
                       const PhysicalType new_type);
 };
+
+[[noreturn, gnu::cold, gnu::noinline]] void ThrowOutOfRange(
+  std::string_view msg);
 
 class ObjectSizeException : public Exception {
  public:
@@ -382,10 +380,10 @@ class InvalidInputException : public Exception {
         ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
 
   template<typename... ARGS>
-  explicit InvalidInputException(const Expression& expr, std::string_view msg,
+  explicit InvalidInputException(const Located auto& at, std::string_view msg,
                                  ARGS&&... params)
     : InvalidInputException(
-        Exception::InitializeExtraInfo(expr),
+        Exception::InitializeExtraInfo(at),
         ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
 };
 
@@ -401,12 +399,6 @@ class InvalidConfigurationException : public Exception {
   explicit InvalidConfigurationException(std::string_view msg, ARGS&&... params)
     : InvalidConfigurationException(
         ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
-  template<typename... ARGS>
-  explicit InvalidConfigurationException(const Expression& expr,
-                                         std::string_view msg, ARGS&&... params)
-    : InvalidConfigurationException(
-        ConstructMessage(msg, std::forward<ARGS>(params)...),
-        Exception::InitializeExtraInfo(expr)) {}
 };
 
 class InvalidTypeException : public Exception {

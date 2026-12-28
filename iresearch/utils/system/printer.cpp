@@ -16,7 +16,6 @@
 
 #include "iresearch/utils/system/windows.hpp"
 #include "iresearch/utils/system/windows_util.hpp"
-#include "server/session/progress/bar.hpp"
 
 #ifndef DUCKDB_DISABLE_PRINT
 #ifdef DUCKDB_WINDOWS

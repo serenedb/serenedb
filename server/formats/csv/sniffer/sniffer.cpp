@@ -14,8 +14,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/value.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -118,9 +118,6 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
     // Nothing to see here
     return AdaptiveSnifferResult(*set_columns.types, *set_columns.names, true);
   }
-  // Return Types detected
-  std::vector<LogicalType> return_types;
-  // Column Names detected
   buffer_manager->sniffing = true;
   const idx_t result_size = std::min<idx_t>(
     std::max<idx_t>(

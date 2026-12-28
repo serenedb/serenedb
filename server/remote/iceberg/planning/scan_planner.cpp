@@ -258,10 +258,11 @@ void IcebergScanPlanner::EnsureScanOrderApplied(absl::MutexLock& guard) const {
       order.push_back(i);
     }
     auto& entries = data_manifest_entries;
-    absl::c_sort(order, [&entries](idx_t lhs, idx_t rhs) {
-      return entries[lhs].entry.data_file.file_path <
-             entries[rhs].entry.data_file.file_path;
-    });
+    absl::c_sort(
+      order, [&entries](idx_t lhs, idx_t rhs) ABSL_NO_THREAD_SAFETY_ANALYSIS {
+        return entries[lhs].entry.data_file.file_path <
+               entries[rhs].entry.data_file.file_path;
+      });
     std::vector<BoundIcebergManifestEntry> sorted;
     sorted.reserve(order.size());
     for (auto idx : order) {

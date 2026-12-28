@@ -28,6 +28,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/types/geometry.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/limits.hpp"

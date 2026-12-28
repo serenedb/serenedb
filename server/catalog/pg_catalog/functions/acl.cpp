@@ -60,6 +60,7 @@
 #include "server/function/table_function.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 using irs::pg::ACLITEM;
 using irs::pg::OID;
@@ -117,7 +118,7 @@ void WriteAclTexts(
 
 void AclDefaultFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  const auto& view = state.GetContext().View();
+  const auto& view = ConnectionContext::Get(state.GetContext()).View();
   const auto count = args.size();
   const auto objtypes = args.data[0].Values<duckdb::string_t>();
   const auto owners = args.data[1].Values<int64_t>();
@@ -187,7 +188,7 @@ std::unique_ptr<duckdb::FunctionData> AclExplodeBind(
 
 void LoadAcls(duckdb::ClientContext& context, duckdb::DataChunk& input,
               std::vector<ExplodedAcl>& rows) {
-  const auto& view = context.View();
+  const auto& view = ConnectionContext::Get(context).View();
   const auto lists =
     input.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();
   for (duckdb::idx_t row = 0; row < input.size(); ++row) {
@@ -271,7 +272,7 @@ std::string MakeAclItem(duckdb::ClientContext& context, uint64_t grantee,
              .grantor = static_cast<Oid>(grantor),
              .rights = rights,
              .options = grant_option ? rights : AclMode::NoRights},
-            context.View());
+            ConnectionContext::Get(context).View());
   return text;
 }
 
@@ -829,8 +830,11 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     const auto place = role == catalog::kDatabaseOwner && object
                          ? _view.PlaceOf(*object)
                          : Oid{0};
-    const auto database =
-      place != 0 ? place : _session.context->Session().LoggedIn().database;
+    const auto database = place != 0 ? place
+                                     : ConnectionContext::Get(*_session.context)
+                                         .Session()
+                                         .LoggedIn()
+                                         .database;
     if (!_access || _access_of != role || _access_in != database) {
       _access_of = role;
       _access_in = database;

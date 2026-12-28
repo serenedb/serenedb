@@ -13,14 +13,17 @@
 #include "server/catalog/transaction.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/date/functions.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
 static void CurrentTimestampFunction(DataChunk& input, ExpressionState& state,
                                      Vector& result) {
   D_ASSERT(input.ColumnCount() == 0);
-  result.Reference(Value::TIMESTAMPTZ(state.GetContext().Transaction().Start()),
-                   count_t(input.size()));
+  result.Reference(
+    Value::TIMESTAMPTZ(
+      sdb::ConnectionContext::Get(state.GetContext()).Transaction().Start()),
+    count_t(input.size()));
 }
 
 ScalarFunction GetCurrentTimestampFun::GetFunction() {

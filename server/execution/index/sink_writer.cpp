@@ -35,6 +35,8 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/storage/index_terms.hpp"

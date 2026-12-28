@@ -13,6 +13,7 @@
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/type.hpp"
+#include "server/parser/unbound_type.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -149,7 +150,7 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(
     type_args.push_back(std::move(result));
   }
 
-  auto type = LogicalType::UNBOUND(std::make_unique<TypeExpression>(
+  auto type = UnboundType::Of(std::make_unique<TypeExpression>(
     QualifiedName::Parse(type_name), std::move(type_args)));
   binder.BindLogicalType(type);
   return std::make_unique<BoundConstantExpression>(Value::TYPE(type));

@@ -26,6 +26,7 @@
 #include "server/catalog/system/array_table.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/parser/sql_statement.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
 using irs::pg::Type2Oid;
@@ -76,8 +77,9 @@ std::optional<std::vector<uint32_t>> ResultTypes(
 SystemRows<PreparedStatement> LoadPreparedStatements(
   duckdb::ClientContext& context) {
   std::vector<PreparedStatement> rows;
-  for (const auto& [name, entry] : context.prepared_statements) {
-    if (duckdb::ClientContext::IsPreparedStatementHandle(name)) {
+  for (const auto& [name, entry] :
+       ConnectionContext::Get(context).prepared_statements) {
+    if (ConnectionContext::IsPreparedStatementHandle(name)) {
       continue;
     }
     rows.push_back({.name = name,

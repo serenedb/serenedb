@@ -23,7 +23,6 @@
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

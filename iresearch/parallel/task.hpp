@@ -20,7 +20,6 @@
 namespace duckdb {
 
 class ClientContext;
-class Executor;
 class Task;
 struct ProducerToken;
 
@@ -56,7 +55,7 @@ class Task : public std::enable_shared_from_this<Task> {
   //! the InterruptMode::TASK mode.
   virtual void Deschedule() {
     throw InternalException("Cannot deschedule task of base Task class");
-  };
+  }
 
   //! Ensures a task is rescheduled to the correct queue
   virtual void Reschedule(std::shared_ptr<Task> self) {

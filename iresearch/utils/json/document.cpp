@@ -3340,14 +3340,6 @@ void JSONStringWriter::BeforeValue() {
   }
 }
 
-char* JSONStringWriter::WriteSignedInteger(char* out, int64_t value) {
-  return NumberText::WriteSigned(value, out);
-}
-
-char* JSONStringWriter::WriteUnsignedInteger(char* out, uint64_t value) {
-  return NumberText::WriteUnsigned(value, out);
-}
-
 void JSONStringWriter::ThrowNotFinite() {
   throw SerializationException(
     "Failed to write JSON: NaN and Infinity are not allowed");
@@ -3376,12 +3368,12 @@ char* JSONStringWriter::WriteCheckedKey(char* out, std::string_view key,
 
 void JSONStringWriter::PutUnsignedInteger(uint64_t value) {
   auto out = Reserve(NumberText::SLACK);
-  used += NumericCast<idx_t>(WriteUnsignedInteger(out, value) - out);
+  used += NumericCast<idx_t>(NumberText::WriteUnsigned(value, out) - out);
 }
 
 void JSONStringWriter::PutSignedInteger(int64_t value) {
   auto out = Reserve(NumberText::SLACK);
-  used += NumericCast<idx_t>(WriteSignedInteger(out, value) - out);
+  used += NumericCast<idx_t>(NumberText::WriteSigned(value, out) - out);
 }
 
 template<typename T>

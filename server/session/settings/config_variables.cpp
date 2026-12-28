@@ -44,7 +44,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/terms/pattern_cache.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/time.hpp"
@@ -70,11 +69,13 @@
 #include "server/function/types/xml.hpp"
 #include "server/network/auth/hba.hpp"
 #include "server/network/auth/ident_map.hpp"
+#include "server/network/http/client.hpp"
 #include "server/replication/settings.hpp"
 #include "server/replication/worker_slots.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
 #include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/store_options.hpp"
 
 namespace sdb {
@@ -342,7 +343,7 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
                  duckdb::Value& value) {
   constexpr std::string_view kName{Name};
   duckdb::Value current;
-  if (!ctx.TryGetCurrentSetting(kName, current)) {
+  if (!ConnectionContext::Get(ctx).TryGetCurrentSetting(kName, current)) {
     return;
   }
   const auto is = [&](const duckdb::Value& known) {
@@ -449,8 +450,10 @@ void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
     return;
   }
   const auto& role = RoleNamed(ctx, name);
-  if (!catalog::Check(ctx.View(), ctx.Role(ctx.Session().SessionRole()), role,
-                      catalog::AclMode::SetRole)) {
+  if (!catalog::Check(ConnectionContext::Get(ctx).View(),
+                      ConnectionContext::Get(ctx).Role(
+                        ConnectionContext::Get(ctx).Session().SessionRole()),
+                      role, catalog::AclMode::SetRole)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied to set role \"", name, "\""));
   }
@@ -463,8 +466,9 @@ void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
   const auto name = value.ToString();
   auto& conn = ConnectionContext::Get(ctx);
   const auto role = RoleNamed(ctx, name).header.oid;
-  if (const auto login = ctx.Session().LoggedIn().role; role != login) {
-    catalog::Check(ctx.Role(login),
+  if (const auto login = ConnectionContext::Get(ctx).Session().LoggedIn().role;
+      role != login) {
+    catalog::Check(ConnectionContext::Get(ctx).Role(login),
                    catalog::StatementRule::SetSessionAuthorization)
       .Require(name);
   }
@@ -474,8 +478,9 @@ void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
 
 void ResetSessionAuthCallback(duckdb::ClientContext& ctx,
                               duckdb::SetScope scope) {
-  ConnectionContext::Get(ctx).SetSessionRole(ctx.Session().LoggedIn().role);
-  duckdb::Settings::Reset(ctx, "role", scope);
+  ConnectionContext::Get(ctx).SetSessionRole(
+    ConnectionContext::Get(ctx).Session().LoggedIn().role);
+  SessionSettings::Reset(ctx, "role", scope);
 }
 
 void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -493,8 +498,9 @@ void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
   };
 
   duckdb::Value current;
-  bool got_current =
-    ctx.TryGetCurrentSetting("client_encoding", current) && !current.IsNull();
+  bool got_current = ConnectionContext::Get(ctx).TryGetCurrentSetting(
+                       "client_encoding", current) &&
+                     !current.IsNull();
   std::string new_str = value.ToString();
   std::string new_canonical = canonicalize(new_str);
   if (got_current && canonicalize(current.ToString()) == new_canonical) {
@@ -2005,13 +2011,23 @@ decltype(duckdb::ConfigurationOption::number) NumberOf(
   }
 }
 
+void SetAsyncThreads(duckdb::SettingCallbackInfo& info, duckdb::Value& input) {
+  duckdb::AsyncThreadsSetting::OnSet(info, input);
+  if (info.scope == duckdb::SetScope::GLOBAL && irs::Runtime::Find()) {
+    irs::http::FitPoolCapacity(duckdb::BigIntValue::Get(input));
+  }
+}
+
 }  // namespace
 
 std::vector<duckdb::ConfigurationOption> ServerSettings() {
-  std::vector<duckdb::ConfigurationOption> options;
-  options.reserve(std::size(kSettings));
+  auto settings = duckdb::LibrarySettings();
+  settings[duckdb::AsyncThreadsSetting::SettingIndex].set_callback =
+    SetAsyncThreads;
+  absl::c_move(duckdb::GeneratedSettings(), std::back_inserter(settings));
+  settings.reserve(settings.size() + std::size(kSettings));
   for (const auto& [name, setting] : kSettings) {
-    options.push_back({
+    settings.push_back({
       .name = name,
       .description = setting.description,
       .type = setting.type,
@@ -2030,7 +2046,7 @@ std::vector<duckdb::ConfigurationOption> ServerSettings() {
       .set_callback = SettingCallback,
     });
   }
-  return options;
+  return settings;
 }
 
 namespace connector {
@@ -2043,7 +2059,7 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
                     ERR_MSG(name, " setting cannot be NULL"));
   }
   if (name == kBlockSizeSetting) {
-    auto result = duckdb::Settings::ValueOf(
+    auto result = sdb::SessionSettings::ValueOf(
       context, name, duckdb::LogicalType::UINTEGER, value);
     const auto n = result.GetValue<uint32_t>();
     if (!std::has_single_bit(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
@@ -2059,7 +2075,8 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
   }
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
   SDB_ASSERT(option);
-  auto result = duckdb::Settings::ValueOf(context, name, option->type, value);
+  auto result =
+    sdb::SessionSettings::ValueOf(context, name, option->type, value);
   duckdb::SettingCallbackInfo info{
     .config = irs::Runtime::Get().Config(),
     .option = *option,

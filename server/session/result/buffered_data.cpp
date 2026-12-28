@@ -11,10 +11,10 @@
 
 #include "server/session/result/buffered_data.hpp"
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/execution/pipeline/executor.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
 
 namespace duckdb {
@@ -27,7 +27,7 @@ static std::shared_ptr<ResultFormat> FormatOrChunk(
   return format;
 }
 
-BufferedData::BufferedData(Type type, ClientContext& context_p,
+BufferedData::BufferedData(Type type, sdb::ConnectionContext& context_p,
                            ResultLifetime lifetime,
                            ResultFormatContext format_context_p,
                            std::shared_ptr<ResultFormat> format_p)
@@ -115,7 +115,7 @@ idx_t BufferedData::LowWaterMark(idx_t capacity) {
   return std::max<idx_t>(capacity / 2, 1);
 }
 
-QueryResultState BufferedData::Participate(ClientContextLock& context_lock,
+QueryResultState BufferedData::Participate(sdb::ConnectionLock& context_lock,
                                            QueryResult& result) {
   auto cc = context.lock();
   if (!cc) {
@@ -154,8 +154,8 @@ QueryResultState BufferedData::Participate(ClientContextLock& context_lock,
   return execution_result;
 }
 
-QueryResultState BufferedData::ReplenishBuffer(ClientContextLock& context_lock,
-                                               QueryResult& result) {
+QueryResultState BufferedData::ReplenishBuffer(
+  sdb::ConnectionLock& context_lock, QueryResult& result) {
   auto cc = context.lock();
   if (!cc) {
     return Cancelled(result);

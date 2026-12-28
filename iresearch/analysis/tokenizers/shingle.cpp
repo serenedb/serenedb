@@ -25,33 +25,8 @@
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/string/string.hpp"
-#include "server/catalog/tokenizer/config.hpp"
 
 namespace irs::analysis {
-
-Tokenizer::ptr ShingleTokenizer::Make(const Options& options,
-                                      const MakeContext& ctx) {
-  return std::make_unique<ShingleTokenizer>(
-    CreateTokenizer(options.base_analyzer, ctx.cache), options);
-}
-
-TokenTraits ShingleTokenizer::ResolveTraits(const Options& options) {
-  return TraitsOver(options.base_analyzer ? TraitsOf(*options.base_analyzer)
-                                          : KeywordTokenizer::kTraits,
-                    options);
-}
-
-TokenizerOptions ShingleTokenizer::Bind(Options def,
-                                        const duckdb::LogicalType& input,
-                                        BindContext& ctx) {
-  if (!def.base_analyzer) {
-    return {.config = std::move(def),
-            .term_type = TextOrBytes(type_name(), input)};
-  }
-  BindChild(def.base_analyzer, input, ctx);
-  const auto term_type = def.base_analyzer->term_type;
-  return {.config = std::move(def), .term_type = term_type};
-}
 
 ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
   : TypedTokenizer{

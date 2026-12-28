@@ -14,6 +14,7 @@
 #include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/parser/tree_delete.hpp"
 #include "server/planner/column_binding.hpp"
 
 namespace duckdb {

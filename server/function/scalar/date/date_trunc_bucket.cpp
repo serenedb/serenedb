@@ -26,6 +26,7 @@
 
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"

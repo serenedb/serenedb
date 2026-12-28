@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/executor.hpp"
 #include "server/function/window/functions.hpp"
@@ -18,6 +17,7 @@
 #include "server/function/window/token_tree.hpp"
 #include "server/function/window_function.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

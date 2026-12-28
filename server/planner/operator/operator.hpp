@@ -120,7 +120,7 @@ class LogicalOperator {
   virtual bool RequireOptimizer() const { return true; }
 
   //! Allows LogicalOperators to opt out of serialization
-  virtual bool SupportSerialization() const { return true; };
+  virtual bool SupportSerialization() const { return true; }
 
   virtual bool HasProjectionMap() const { return false; }
 

@@ -78,7 +78,9 @@
 #include "server/parser/info/grant.hpp"
 #include "server/parser/info/object_name.hpp"
 #include "server/parser/options.hpp"
+#include "server/planner/sort_order.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/settings/config_variable_names.hpp"
 
 namespace sdb::catalog {
@@ -1050,7 +1052,9 @@ Printer::Printer(const Lookup& reader, bool pretty)
     _caller{&reader},
     _home{reader.Scope().place},
     _pretty{pretty},
-    _divides_integers{reader.Context().GetParserOptions().integer_division} {}
+    _divides_integers{ConnectionContext::Get(reader.Context())
+                        .GetParserOptions()
+                        .integer_division} {}
 
 duckdb::QualifiedName Printer::NameOf(const Object& object, Oid part) const {
   const auto& header = object.header;
@@ -1141,14 +1145,14 @@ void Printer::Shorten(std::vector<duckdb::OrderByNode>& orders) const {
   }
   const auto& context = _reader->Context();
   for (auto& order : orders) {
-    const auto type = duckdb::RuntimeConfig::ResolveOrder(context, order.type);
+    const auto type = duckdb::ResolveOrder(context, order.type);
     if (order.null_order ==
-        duckdb::RuntimeConfig::ResolveNullOrder(
-          context, type, duckdb::OrderByNullType::ORDER_DEFAULT)) {
+        duckdb::ResolveNullOrder(context, type,
+                                 duckdb::OrderByNullType::ORDER_DEFAULT)) {
       order.null_order = duckdb::OrderByNullType::ORDER_DEFAULT;
     }
-    if (type == duckdb::RuntimeConfig::ResolveOrder(
-                  context, duckdb::OrderType::ORDER_DEFAULT)) {
+    if (type ==
+        duckdb::ResolveOrder(context, duckdb::OrderType::ORDER_DEFAULT)) {
       order.type = duckdb::OrderType::ORDER_DEFAULT;
     }
   }

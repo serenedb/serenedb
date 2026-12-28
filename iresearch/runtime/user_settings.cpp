@@ -30,10 +30,6 @@
 namespace duckdb {
 namespace {
 
-const ConfigurationOption& OptionAt(uint32_t index) {
-  return RuntimeConfig::GetOptions()[index];
-}
-
 StoredSetting Typed(const ConfigurationOption& option, Value value) {
   if (value.IsNull()) {
     return {Value{option.type}, option.initial.number};
@@ -47,16 +43,17 @@ StoredSetting Typed(const ConfigurationOption& option, Value value) {
 
 }  // namespace
 
-GlobalUserSettings::GlobalUserSettings()
-  : _current(RuntimeConfig::GetOptions().size()), _used(_current.size()) {
-  SDB_ASSERT(_current.size() <= kMaxSettings);
-  for (const auto& option : RuntimeConfig::GetOptions()) {
+GlobalUserSettings::GlobalUserSettings(
+  std::span<const ConfigurationOption> options)
+  : _options{options}, _current(options.size()), _used(options.size()) {
+  SDB_ASSERT(options.size() <= kMaxSettings);
+  for (const auto& option : options) {
     _current[option.index].store(&option.initial, std::memory_order_relaxed);
   }
 }
 
 bool GlobalUserSettings::IsSet(uint32_t index) const noexcept {
-  return &Get(index) != &OptionAt(index).initial;
+  return &Get(index) != &_options[index].initial;
 }
 
 void GlobalUserSettings::Publish(uint32_t index, const StoredSetting& value) {
@@ -65,7 +62,7 @@ void GlobalUserSettings::Publish(uint32_t index, const StoredSetting& value) {
 }
 
 void GlobalUserSettings::Set(uint32_t index, Value value) {
-  auto typed = Typed(OptionAt(index), std::move(value));
+  auto typed = Typed(_options[index], std::move(value));
   absl::MutexLock lock{_mutex};
   auto& used = _used[index];
   const auto same = absl::c_find_if(used, [&](const StoredSetting& before) {
@@ -77,11 +74,11 @@ void GlobalUserSettings::Set(uint32_t index, Value value) {
 
 void GlobalUserSettings::Clear(uint32_t index) {
   absl::MutexLock lock{_mutex};
-  Publish(index, OptionAt(index).initial);
+  Publish(index, _options[index].initial);
 }
 
 void LocalUserSettings::Set(uint32_t index, Value value) {
-  auto typed = Typed(OptionAt(index), std::move(value));
+  auto typed = Typed(RuntimeConfig::GetOptions()[index], std::move(value));
   const auto rank = Rank(index);
   if (IsSet(index)) {
     _values[rank] = std::move(typed);

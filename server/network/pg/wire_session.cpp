@@ -38,7 +38,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -78,8 +77,10 @@
 #include "server/parser/statement/copy.hpp"
 #include "server/parser/statement/create.hpp"
 #include "server/parser/statement/select.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/parse_iterator.hpp"
 #include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::network::pg {
 
@@ -460,17 +461,16 @@ bool PgWireSession::SetupConnection() {
   SDB_PARK_ONCE_ON_FAILURE("pause_login_after_register");
   Session().CheckLogin();
   sdb::pg::CheckConnectionLimits(login, user, DatabaseName());
-  auto& client_config = _conn->context->config;
-  client_config.get_result_collector = MakeWireCollector;
+  _connection_ctx->get_result_collector = MakeWireCollector;
   const auto start_with = [&](std::string_view name, bool on) {
     _connection_ctx->SetSetting(name, duckdb::Value::BOOLEAN(on));
-    duckdb::Settings::KeepAsDefault(*_connection_ctx, name);
+    SessionSettings::KeepAsDefault(*_connection_ctx, name);
   };
   start_with(duckdb::EnableProgressBarSetting::Name, true);
   start_with(duckdb::EnableProgressBarPrintSetting::Name, false);
   // Fires per chunk on every write sink (INSERT/DELETE/UPDATE/MERGE and
   // COPY ... TO), so every write statement reports exact tuple/byte counts.
-  client_config.sink_progress_callback =
+  _connection_ctx->sink_progress_callback =
     [state = _connection_ctx](duckdb::idx_t rows, duckdb::idx_t bytes) {
       auto& metrics = state->Progress();
       metrics.AddProcessed(static_cast<int64_t>(rows),
@@ -757,7 +757,7 @@ catalog::Session& PgWireSession::Session() const noexcept {
 void PgWireSession::RequireNotAborted(
   const duckdb::SQLStatement* statement) const {
   if (Session().Aborted() && !EndsBlock(statement)) {
-    duckdb::ClientContext::ThrowAborted();
+    ConnectionContext::ThrowAborted();
   }
 }
 
@@ -1650,7 +1650,7 @@ auto PgWireSession::ReadParse(std::string_view payload) -> ParseRequest {
     if (parser.Peek()) {
       request.statement = parser.GetStatement();
       if (parser.Peek()) {
-        duckdb::ClientContext::ThrowSeveralStatements();
+        ConnectionContext::ThrowSeveralStatements();
       }
       RequireNotAborted(request.statement.get());
     }
@@ -1673,7 +1673,7 @@ void PgWireSession::HandleParse(ParseRequest request) {
     DropForgotten(statement_name);
     if (_conn->context->prepared_statements.contains(statement_name)) {
       _connection_ctx->ReportQuery(query);
-      duckdb::ClientContext::ThrowPreparedExists(statement_name);
+      ConnectionContext::ThrowPreparedExists(statement_name);
     }
     slot = &_proto.statements.Create(statement_name);
   }
@@ -2111,7 +2111,7 @@ yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
   if (Session().Aborted() && kind != Statement::Kind::Empty &&
       !portal.bound_after_abort) {
     _connection_ctx->ReportQuery(portal.stmt->Text());
-    duckdb::ClientContext::ThrowAborted();
+    ConnectionContext::ThrowAborted();
   }
   if (portal.exec.state == PortalState::Done) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),

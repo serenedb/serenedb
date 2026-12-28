@@ -31,18 +31,6 @@
 
 namespace irs::analysis {
 
-duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
-                                  const duckdb::LogicalType& input) {
-  const auto id = input.id();
-  if (id != duckdb::LogicalTypeId::VARCHAR &&
-      id != duckdb::LogicalTypeId::BLOB) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG(stage, ": takes text or bytes, not ", input.ToString()));
-  }
-  return id;
-}
-
 Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
                                duckdb::SharedObjectCache& cache) {
   SDB_ENSURE(bound.term_type != duckdb::LogicalTypeId::INVALID);

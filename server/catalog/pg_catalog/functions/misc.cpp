@@ -252,8 +252,8 @@ void SettingFlagsFunction(duckdb::DataChunk& args,
       result, args.size());
   for (const auto name : args.data[0].Values<duckdb::string_t>()) {
     duckdb::Value value;
-    if (name.IsValid() &&
-        context.TryGetCurrentSetting(name.GetValue().AsView(), value)) {
+    if (name.IsValid() && ConnectionContext::Get(context).TryGetCurrentSetting(
+                            name.GetValue().AsView(), value)) {
       writer.WriteList(0);
     } else {
       writer.WriteNull();
@@ -403,7 +403,8 @@ std::optional<std::string_view> DatabaseCollationVersion(const Session& session,
 }
 
 duckdb::Value TransactionId(const Session& session) {
-  return duckdb::Value::UBIGINT(session.context->Transaction().Id());
+  return duckdb::Value::UBIGINT(
+    ConnectionContext::Get(*session.context).Transaction().Id());
 }
 
 void NotSupportedFunction(duckdb::DataChunk&, duckdb::ExpressionState&,
@@ -478,7 +479,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitAbbreviations(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
   auto state = std::make_unique<AbbreviationsState>();
   state->now_millis = duckdb::Timestamp::GetEpochMs(
-    duckdb::timestamp_t{context.Transaction().Start()});
+    duckdb::timestamp_t{ConnectionContext::Get(context).Transaction().Start()});
   return state;
 }
 

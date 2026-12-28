@@ -12,6 +12,7 @@
 #include "server/formats/multi_file/adaptive_filter_cache.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "server/execution/expression/filter_order.hpp"
 #include "server/formats/multi_file/base_file_reader.hpp"
 #include "server/planner/filter/set.hpp"
 
@@ -27,9 +28,11 @@ AdaptiveFilter& MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(
   if (previous && !filter->WasMeasured()) {
     filter = std::move(previous);
   }
-  if (!filter || !filter->Remap(*reader.filters, identities)) {
+  if (!filter || identities.size() != reader.filters->FilterCount() ||
+      !filter->Remap(identities)) {
     previous = std::move(filter);
-    filter = std::make_unique<AdaptiveFilter>(*reader.filters, identities);
+    filter =
+      std::make_unique<AdaptiveFilter>(OrderOf(*reader.filters, identities));
   }
   filter->SetLogger(context.logger, reader.GetFileName(),
                     filter->WasMeasured() ? AdaptiveFilterSource::SEEDED

@@ -195,7 +195,11 @@ class KeyColumns {
   void Expect(size_t column, const KeyRange& range);
 
   void Reserve(size_t rows);
-  void MakeRoom(size_t rows);
+  void MakeRoom(size_t rows) {
+    if (rows > _capacity) {
+      Reserve(std::max(rows, _capacity + _capacity / 2));
+    }
+  }
   void Append(const duckdb::DataChunk& keys);
   void Reorder(size_t begin, std::span<const uint32_t> order);
   void DropRows();
@@ -247,7 +251,16 @@ class KeyColumns {
   struct Column {
     Column(const duckdb::LogicalType& type, duckdb::OrderModifiers modifiers);
 
-    KeyArrays::Source SourceOf(uint32_t part) const;
+    KeyArrays::Source SourceOf(uint32_t part) const {
+      if (is_text) {
+        return {.texts = texts.data(),
+                .nulls = range.has_null ? nulls.data() : nullptr};
+      }
+      if (part == kNullRank) {
+        return {.words = null_ranks.data(), .word_bytes = sizeof(uint8_t)};
+      }
+      return {.words = words[part].data(), .word_bytes = word_bytes};
+    }
     template<typename Word>
     Word* Words(size_t part) {
       return reinterpret_cast<Word*>(words[part].data());

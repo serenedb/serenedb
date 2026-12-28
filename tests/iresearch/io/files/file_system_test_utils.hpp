@@ -23,6 +23,10 @@
 #include <fstream>
 #include <string>
 
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/opener_file_system.hpp"
+#include "iresearch/runtime/runtime.hpp"
+
 namespace tests {
 
 // Create the file independently of the URL handling under test.
@@ -41,5 +45,35 @@ inline void CreateDummyFile(const std::string& path) {
   file << "I_AM_A_DUMMY\n";
   file.close();
 }
+
+class PermissiveOpener final : public duckdb::FileOpener {
+ public:
+  void CheckAccess(const std::string& /*path*/, duckdb::FileUse /*use*/) final {
+  }
+  duckdb::SettingLookupResult TryGetCurrentSetting(
+    const duckdb::Identifier& /*key*/, duckdb::Value& /*result*/) final {
+    return {};
+  }
+  duckdb::optional_ptr<duckdb::ClientContext> TryGetClientContext() final {
+    return nullptr;
+  }
+  duckdb::Logger& GetLogger() const final {
+    return irs::Runtime::Get().Logs().GlobalLogger();
+  }
+};
+
+class OpenerFiles final : public duckdb::OpenerFileSystem {
+ public:
+  explicit OpenerFiles(duckdb::FileSystem& files) : _files{files} {}
+
+  duckdb::FileSystem& GetFileSystem() const final { return _files; }
+  duckdb::optional_ptr<duckdb::FileOpener> GetOpener() const final {
+    return _opener;
+  }
+
+ private:
+  duckdb::FileSystem& _files;
+  mutable PermissiveOpener _opener;
+};
 
 }  // namespace tests

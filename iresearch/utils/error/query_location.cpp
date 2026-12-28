@@ -9,24 +9,19 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/query_location.hpp"
+
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/icu/utf8_grapheme.hpp"
 #include "iresearch/utils/string/util.hpp"
-#include "server/parser/parsed_expression.hpp"
-#include "server/parser/query_error_context.hpp"
 
 namespace duckdb {
 
-QueryErrorContext::QueryErrorContext(const ParsedExpression& expr)
-  : query_location(expr.GetQueryLocation()) {}
-
-std::string QueryErrorContext::Format(std::string_view query,
-                                      std::string_view error_message,
-                                      optional_idx error_loc,
-                                      idx_t error_length,
-                                      bool add_line_indicator) {
+std::string MessageAt(std::string_view query, std::string_view error_message,
+                      optional_idx error_loc, idx_t error_length,
+                      bool add_line_indicator) {
   static constexpr idx_t MAX_LINE_RENDER_WIDTH = 120;
   if (!error_loc.IsValid()) {
     // no location in query provided

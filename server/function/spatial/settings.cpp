@@ -14,10 +14,11 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,8 @@ std::unique_ptr<FunctionData> AxisOrder::Bind(BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
 
   Value value;
-  if (context.TryGetCurrentSetting(GeometryAlwaysXySetting::Name, value) &&
+  if (sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
+        GeometryAlwaysXySetting::Name, value) &&
       !value.IsNull()) {
     return std::make_unique<AxisOrder>(value.GetValue<bool>());
   }

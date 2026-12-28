@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/run.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/index/merge/work.hpp"
 #include "iresearch/io/files/memory_file_system.hpp"
@@ -50,7 +51,6 @@
 #include "iresearch/search/scorers/bm25.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "server/storage/maintenance/merge_executor.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"
 #include "tests/iresearch/index/merge/support/parallel_merge.hpp"

@@ -39,16 +39,13 @@
 #include "iresearch/analysis/tokenizers/stopwords.hpp"
 #include "iresearch/analysis/tokenizers/text.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "server/catalog/tokenizer/config.hpp"
 #include "tests/iresearch/mock_tokenizer.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
-#include "tests/server/catalog/tokenizer/bound_config.hpp"
 
 namespace {
 
-using irs::analysis::CreateTokenizer;
 using irs::analysis::DelimitedTokenizer;
 using irs::analysis::IcuTextTokenizer;
 using irs::analysis::NGramTokenizer;
@@ -59,7 +56,6 @@ using irs::analysis::StemmingTokenizer;
 using irs::analysis::StopwordsTokenizer;
 using irs::analysis::TextTokenizer;
 using irs::analysis::Tokenizer;
-using irs::analysis::TokenizerOptions;
 
 struct Token {
   std::string term;
@@ -178,49 +174,40 @@ std::string Name(std::string_view kind, std::initializer_list<int> options) {
   return name;
 }
 
-TokenizerOptions Split(SplitByNonAlphaTokenizer::Options::Chars chars,
-                       irs::Case convert) {
-  return {
-    SplitByNonAlphaTokenizer::Options{.case_convert = convert, .chars = chars}};
+Tokenizer::ptr Split(SplitByNonAlphaTokenizer::Options::Chars chars,
+                     irs::Case convert) {
+  return tests::Make(
+    SplitByNonAlphaTokenizer::Options{.case_convert = convert, .chars = chars});
 }
 
-TokenizerOptions Text(TextTokenizer::Options::Separate separate,
-                      TextTokenizer::Options::Accept accept,
-                      irs::Case convert) {
-  return {TextTokenizer::Options{
-    .separate = separate, .accept = accept, .convert = convert}};
+Tokenizer::ptr Text(TextTokenizer::Options::Separate separate,
+                    TextTokenizer::Options::Accept accept, irs::Case convert) {
+  return tests::Make(TextTokenizer::Options{
+    .separate = separate, .accept = accept, .convert = convert});
 }
 
-TokenizerOptions Icu(IcuTextTokenizer::Options::Separate separate,
-                     IcuTextTokenizer::Options::Accept accept,
-                     const char* locale) {
-  return {IcuTextTokenizer::Options{
+Tokenizer::ptr Icu(IcuTextTokenizer::Options::Separate separate,
+                   IcuTextTokenizer::Options::Accept accept,
+                   const char* locale) {
+  return tests::Make(IcuTextTokenizer::Options{
     .separate = separate,
     .accept = accept,
-    .locale = duckdb::text::Locale::FromName(locale)}};
+    .locale = duckdb::text::Locale::FromName(locale)});
 }
 
-Tokenizer::ptr Pipeline(std::vector<TokenizerOptions> stages) {
-  PipelineTokenizer::Options opts;
-  for (auto& stage : stages) {
-    opts.children.emplace_back(
-      std::make_unique<TokenizerOptions>(std::move(stage)));
-  }
-  return tests::MakeBound(TokenizerOptions{std::move(opts)});
-}
-
-std::vector<TokenizerOptions> Filters(int set) {
+std::vector<Tokenizer::ptr> Filters(int set) {
   const auto en = duckdb::text::Locale::FromName("en");
-  std::vector<TokenizerOptions> filters;
+  std::vector<Tokenizer::ptr> filters;
   if (set == 1 || set == 3) {
-    filters.emplace_back(
-      NormalizingTokenizer::Options{.locale = en, .accent = false});
+    filters.emplace_back(tests::Make(
+      NormalizingTokenizer::Options{.locale = en, .accent = false}));
   }
   if (set == 2 || set == 3) {
-    filters.emplace_back(StopwordsTokenizer::Options{.mask = {"the", "of"}});
+    filters.emplace_back(
+      tests::Make(StopwordsTokenizer::Options{.mask = {"the", "of"}}));
   }
   if (set == 0 || set == 3) {
-    filters.emplace_back(StemmingTokenizer::Options{.locale = en});
+    filters.emplace_back(tests::Make(StemmingTokenizer::Options{.locale = en}));
   }
   return filters;
 }
@@ -241,7 +228,7 @@ std::vector<Fixture> Fixtures() {
     for (const auto convert : kCases) {
       out.emplace_back(
         Name("split", {static_cast<int>(chars), static_cast<int>(convert)}),
-        [=] { return tests::MakeBound(Split(chars, convert)); }, true);
+        [=] { return Split(chars, convert); }, true);
     }
   }
   for (const auto separate : kSeparates) {
@@ -250,7 +237,7 @@ std::vector<Fixture> Fixtures() {
         out.emplace_back(
           Name("text", {static_cast<int>(separate), static_cast<int>(accept),
                         static_cast<int>(convert)}),
-          [=] { return tests::MakeBound(Text(separate, accept, convert)); },
+          [=] { return Text(separate, accept, convert); },
           separate == Separate::Word || separate == Separate::Grapheme);
       }
     }
@@ -261,12 +248,11 @@ std::vector<Fixture> Fixtures() {
         out.emplace_back(
           Name("icu", {static_cast<int>(separate), static_cast<int>(accept),
                        locale == kLocales[0] ? 0 : 1}),
-          [=] { return tests::MakeBound(Icu(separate, accept, locale)); },
-          true);
+          [=] { return Icu(separate, accept, locale); }, true);
       }
     }
   }
-  const std::function<TokenizerOptions()> heads[] = {
+  const std::function<Tokenizer::ptr()> heads[] = {
     [] { return Split(Chars::Ascii, irs::Case::Lower); },
     [] { return Split(Chars::Whitespace, irs::Case::None); },
     [] { return Split(Chars::Letters, irs::Case::Lower); },
@@ -295,34 +281,34 @@ std::vector<Fixture> Fixtures() {
         [make = heads[head], set] {
           auto stages = Filters(set);
           stages.insert(stages.begin(), make());
-          return Pipeline(std::move(stages));
+          return tests::MakeChain(std::move(stages));
         },
         true);
     }
     out.emplace_back(
       Name("ngram_pipeline", {static_cast<int>(head)}),
       [make = heads[head]] {
-        std::vector<TokenizerOptions> stages;
+        std::vector<Tokenizer::ptr> stages;
         stages.emplace_back(make());
-        stages.emplace_back(NGramTokenizer::Options{
-          .min_gram = 2, .max_gram = 3, .preserve_original = false});
-        return Pipeline(std::move(stages));
+        stages.emplace_back(tests::Make(NGramTokenizer::Options{
+          .min_gram = 2, .max_gram = 3, .preserve_original = false}));
+        return tests::MakeChain(std::move(stages));
       },
       false);
     out.emplace_back(
       Name("expander_pipeline", {static_cast<int>(head)}),
       [make = heads[head]] {
-        std::vector<TokenizerOptions> stages;
+        std::vector<Tokenizer::ptr> stages;
         stages.emplace_back(make());
-        stages.emplace_back(NGramTokenizer::Options{
+        stages.emplace_back(tests::Make(NGramTokenizer::Options{
           .min_gram = 2,
           .max_gram = 3,
           .preserve_original = false,
-          .stream_bytes_type = NGramTokenizer::InputType::UTF8});
+          .stream_bytes_type = NGramTokenizer::InputType::UTF8}));
         auto filters = Filters(1);
         stages.insert(stages.end(), std::make_move_iterator(filters.begin()),
                       std::make_move_iterator(filters.end()));
-        return Pipeline(std::move(stages));
+        return tests::MakeChain(std::move(stages));
       },
       false);
   }
@@ -333,7 +319,7 @@ std::vector<Fixture> Fixtures() {
       stages.insert(stages.begin(),
                     Text(Separate::Sentence,
                          TextTokenizer::Options::Accept::Any, irs::Case::None));
-      return Pipeline(std::move(stages));
+      return tests::MakeChain(std::move(stages));
     },
     false);
   out.emplace_back(
@@ -484,7 +470,7 @@ TEST(scan_sink_test, cjk_scan_stops_early) {
   using Separate = TextTokenizer::Options::Separate;
   using IcuSeparate = IcuTextTokenizer::Options::Separate;
   const auto value = Repeat("日本語のテキストです。", 2000);
-  const std::function<TokenizerOptions()> configs[] = {
+  const std::function<Tokenizer::ptr()> configs[] = {
     [] {
       return Text(Separate::Word, TextTokenizer::Options::Accept::AlphaNumeric,
                   irs::Case::None);
@@ -503,7 +489,7 @@ TEST(scan_sink_test, cjk_scan_stops_early) {
     },
   };
   for (const auto& config : configs) {
-    const auto tokenizer = tests::MakeBound(config());
+    const auto tokenizer = config();
     const auto expected = Fill(*tokenizer, value);
     ASSERT_TRUE(expected.tokens);
     ASSERT_GE(expected.tokens->size(), 200U);
@@ -520,9 +506,8 @@ TEST(scan_sink_test, cjk_scan_stops_early) {
 TEST(scan_sink_test, failed_scan_rejects_the_value) {
   std::vector<Tokenizer::ptr> stages;
   stages.emplace_back(std::make_unique<FailOnMarker>());
-  stages.emplace_back(
-    tests::MakeBound(TokenizerOptions{NormalizingTokenizer::Options{
-      .locale = duckdb::text::Locale::FromName("en"), .accent = false}}));
+  stages.emplace_back(tests::Make(NormalizingTokenizer::Options{
+    .locale = duckdb::text::Locale::FromName("en"), .accent = false}));
   const auto pipeline = std::make_unique<PipelineTokenizer>(std::move(stages));
   FailOnMarker front;
   for (Tokenizer* tokenizer : {static_cast<Tokenizer*>(pipeline.get()),
@@ -538,9 +523,8 @@ TEST(scan_sink_test, failed_scan_rejects_the_value) {
 TEST(scan_sink_test, unbind_drops_what_a_thrown_scan_left) {
   std::vector<Tokenizer::ptr> stages;
   stages.emplace_back(std::make_unique<ThrowOnMarker>());
-  stages.emplace_back(
-    tests::MakeBound(TokenizerOptions{NormalizingTokenizer::Options{
-      .locale = duckdb::text::Locale::FromName("en"), .accent = false}}));
+  stages.emplace_back(tests::Make(NormalizingTokenizer::Options{
+    .locale = duckdb::text::Locale::FromName("en"), .accent = false}));
   const auto pipeline = std::make_unique<PipelineTokenizer>(std::move(stages));
   const auto expected = Fill(*pipeline, "Word");
   ASSERT_TRUE(expected.tokens);
@@ -565,7 +549,7 @@ TEST(scan_sink_test, scan_rebinds_a_sink_bound_for_another_fill) {
   stages.insert(
     stages.begin(),
     Split(SplitByNonAlphaTokenizer::Options::Chars::Ascii, irs::Case::Lower));
-  const auto pipeline = Pipeline(std::move(stages));
+  const auto pipeline = tests::MakeChain(std::move(stages));
   const std::string value =
     Repeat("Quick Brown Foxes jumped over lazy dogs. ", 40);
   const auto filled = Fill(*pipeline, value);

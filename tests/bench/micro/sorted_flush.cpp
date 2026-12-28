@@ -43,6 +43,7 @@
 #include "iresearch/io/files/memory_file_system.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/insert_field.hpp"

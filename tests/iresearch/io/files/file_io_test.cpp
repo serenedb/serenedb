@@ -49,7 +49,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
-#include "server/session/connection.hpp"
+#include "tests/iresearch/io/files/file_system_test_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -462,13 +462,12 @@ TEST_F(FileIOTest, ScatteredReadsFillBuffersInOrder) {
     handle->Write(QueryContext(), bytes.data(), kSize, 0);
     handle->Sync();
   }
-  duckdb::Connection con;
-  tests::BeginStatement(*con.context);
   VirtualFileSystem vfs;
+  tests::OpenerFiles opened{vfs};
   FileSystem* wrappers[] = {
     fs.get(),
     &vfs,
-    &FileSystem::GetFileSystem(*con.context),
+    &opened,
   };
   for (auto* wrapper : wrappers) {
     for (const bool staged : {false, true}) {
@@ -540,10 +539,8 @@ TEST_F(FileIOTest, BufferedReaderContinuesFromEachSeek) {
 }
 
 TEST_F(FileIOTest, FileSystemWrappersForwardWritersAndWritebackHints) {
-  duckdb::Connection con;
-  tests::BeginStatement(*con.context);
-  auto& vfs = irs::Runtime::Get().Files();
-  auto& client = FileSystem::GetFileSystem(*con.context);
+  auto& vfs = *irs::Runtime::Get().Config().file_system;
+  tests::OpenerFiles client{vfs};
   const auto path = (test_dir() / "wrapped_writer.bin").string();
   std::array<char, 5000> written;
   written.fill('w');
@@ -566,9 +563,7 @@ TEST_F(FileIOTest, FileSystemWrappersForwardWritersAndWritebackHints) {
 }
 
 TEST_F(FileIOTest, GzipAndZstdRoundTripWritesOfDifferentSizes) {
-  duckdb::Connection con;
-  tests::BeginStatement(*con.context);
-  auto& fs = FileSystem::GetFileSystem(*con.context);
+  tests::OpenerFiles fs{*irs::Runtime::Get().Config().file_system};
   std::string data;
   data.reserve(3 * CompressedFile::PIECE_BYTES + 8);
   for (idx_t i = 0; data.size() < 3 * CompressedFile::PIECE_BYTES; ++i) {

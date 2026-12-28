@@ -49,6 +49,7 @@
 #include "server/remote/source.hpp"
 #include "server/remote/sql/writer.hpp"
 #include "server/remote/write_files.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -60,7 +61,7 @@ struct Creation {
 
 struct WriteTarget {
   const Object& Server(duckdb::ClientContext& context) const {
-    return context.View().Get(server);
+    return ConnectionContext::Get(context).View().Get(server);
   }
 
   WriteRequest Request() const noexcept {
@@ -88,7 +89,8 @@ struct WriteTarget {
                                      const RemoteObject& into) const {
     const auto& at = Server(context);
     auto call = CallOf(context, at);
-    return context.Transaction()
+    return ConnectionContext::Get(context)
+      .Transaction()
       .Remote(context, at)
       .Layout(call, into, Request());
   }
@@ -96,7 +98,8 @@ struct WriteTarget {
   std::unique_ptr<RemoteSink> Open(duckdb::ClientContext& context,
                                    const RemoteObject& into) const {
     const auto& at = Server(context);
-    auto& session = context.Transaction().Remote(context, at);
+    auto& session =
+      ConnectionContext::Get(context).Transaction().Remote(context, at);
     RequireWritable(session);
     auto call = CallOf(context, at);
     return session.Write(call, into, Request());
@@ -495,7 +498,8 @@ duckdb::PhysicalOperator& CreateRemote(
   duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
   const Object& server, std::shared_ptr<const duckdb::SQLStatement> create,
   RemotePath target, duckdb::PhysicalOperator& child) {
-  auto& session = context.Transaction().Remote(context, server);
+  auto& session =
+    ConnectionContext::Get(context).Transaction().Remote(context, server);
   auto call = CallOf(context, server);
   auto planned = std::make_shared<const RemoteObject>(
     session.Planned(call, *create, target));

@@ -39,6 +39,7 @@
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
 #include "server/remote/iceberg/planning/multi_file_list.hpp"
 #include "server/remote/iceberg/planning/snapshot_scan_info.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::search {
 
@@ -90,7 +91,8 @@ void FillFileIdentity(duckdb::ClientContext& context,
   duckdb::CacheValidationInfo version;
   if (const auto& listed = file.extended_info) {
     version = duckdb::ExternalFileCacheUtil::GetValidationInfo(*listed);
-    version.observed_at.value = context.Transaction().Start().value;
+    version.observed_at.value =
+      ConnectionContext::Get(context).Transaction().Start().value;
   }
   const bool cache_may_answer =
     duckdb::CachingFileSystem::ShouldCacheFile(file.path) &&

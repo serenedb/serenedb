@@ -30,7 +30,6 @@
 #include <vector>
 
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -50,6 +49,7 @@
 #include "server/planner/binder.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/progress/registry.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -64,7 +64,8 @@ std::string_view CurrentUser(const Session& session) {
 }
 
 std::string_view SessionUser(const Session& session) {
-  return UserOf(session, session.context->Session().SessionRole());
+  return UserOf(
+    session, ConnectionContext::Get(*session.context).Session().SessionRole());
 }
 
 duckdb::Value SystemUser(duckdb::ClientContext& context) {
@@ -197,7 +198,7 @@ bool SignalBackend(const Session& session, int32_t pid) {
 std::optional<std::string> CurrentSetting(const Session& session,
                                           std::string_view name,
                                           bool missing_ok) {
-  auto text = duckdb::Settings::FindText(*session.context, session.scope, name);
+  auto text = SessionSettings::FindText(*session.context, session.scope, name);
   if (!text && !missing_ok) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -234,7 +235,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       ThrowCannotSet(setting, "security-restricted operation");
     }
     if (session.lookup.ActsAs().security_definer) {
-      if (const auto access = duckdb::Settings::GetAccess(setting);
+      if (const auto access = SessionSettings::GetAccess(setting);
           access && access->session_identity) {
         ThrowCannotSet(setting, "security-definer function");
       }
@@ -244,14 +245,14 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                          ? duckdb::SetScope::LOCAL
                          : duckdb::SetScope::AUTOMATIC;
     if (const auto value = values[row]; value.IsValid()) {
-      duckdb::Settings::Change(context, setting, scope,
-                               duckdb::Value{value.GetValue().AsView()},
-                               &caller);
+      SessionSettings::Change(context, setting, scope,
+                              duckdb::Value{value.GetValue().AsView()},
+                              &caller);
     } else {
-      duckdb::Settings::Reset(context, setting, scope, &caller);
+      SessionSettings::Reset(context, setting, scope, &caller);
     }
     SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
-    return duckdb::Settings::FindText(context, session.scope, setting)
+    return SessionSettings::FindText(context, session.scope, setting)
       .value_or(std::string{});
   };
   if (absl::c_all_of(args.data, [](const duckdb::Vector& vector) {

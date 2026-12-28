@@ -79,7 +79,8 @@ void CTEInlining::MoveScan(std::unique_ptr<LogicalOperator>& slot) {
   scans[entry->second].slot = slot;
 }
 
-static idx_t CountBaseTableReferences(const LogicalOperator& op) {
+[[maybe_unused]] static idx_t CountBaseTableReferences(
+  const LogicalOperator& op) {
   idx_t number_of_references = 0;
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
     number_of_references++;
@@ -91,8 +92,8 @@ static idx_t CountBaseTableReferences(const LogicalOperator& op) {
   return number_of_references;
 }
 
-static idx_t CountCTEReferences(const LogicalOperator& op,
-                                TableIndex cte_index) {
+[[maybe_unused]] static idx_t CountCTEReferences(const LogicalOperator& op,
+                                                 TableIndex cte_index) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
     auto& cte = downCast<LogicalCTERef>(op);
     if (cte.cte_index == cte_index) {

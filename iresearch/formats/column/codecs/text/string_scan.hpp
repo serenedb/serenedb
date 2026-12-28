@@ -36,6 +36,7 @@
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/numeric/layout.hpp"
+#include "iresearch/formats/column/codecs/text/entry_ranges.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -50,7 +51,6 @@
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/planner/expression/constant.hpp"
 
 namespace irs::codecs::text {
 
@@ -267,23 +267,6 @@ Header SegmentHeader(duckdb::const_data_ptr_t base,
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
                              duckdb::const_data_ptr_t base, std::string& copy);
-
-struct EntryRange {
-  uint32_t lo;
-  uint32_t hi;
-
-  auto operator<=>(const EntryRange&) const noexcept = default;
-};
-
-using EntryRanges = std::vector<EntryRange>;
-
-EntryRanges Normalize(EntryRanges ranges);
-
-EntryRanges Intersect(std::span<const EntryRange> a,
-                      std::span<const EntryRange> b);
-
-const duckdb::Value* StringConstant(
-  const duckdb::BoundConstantExpression& constant) noexcept;
 
 inline uint64_t DictionaryBytes(const Header& h) noexcept {
   return h.raw_bytes + uint64_t{h.entry_count} * (sizeof(duckdb::string_t) + 1);

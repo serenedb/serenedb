@@ -35,6 +35,7 @@
 #include "server/function/table/listing_function.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/relation/plan.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/column_segment_info.hpp"
 
 namespace duckdb {
@@ -124,8 +125,10 @@ ListedSegments ListSegments(ClientContext& context,
   if (data.oid == 0) {
     return ListedSegments{{}, {}};
   }
-  const auto& version = data.directory ? *data.directory->Version()
-                                       : context.View().VersionOf(data.oid);
+  const auto& version =
+    data.directory
+      ? *data.directory->Version()
+      : sdb::ConnectionContext::Get(context).View().VersionOf(data.oid);
   const sdb::catalog::Relation relation = sdb::catalog::LocalRelation{
     .version = &version,
     .object = version.Find(data.oid).get(),

@@ -70,6 +70,7 @@
 #include "server/planner/relation/column.hpp"
 #include "server/planner/routine.hpp"
 #include "server/planner/table_binding.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -318,12 +319,13 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   function.GetSignature().FillNamedDefaults(context, named_parameters);
   function.SetCallArguments(parameters, named_parameters);
 
-  const ClientContext::AccessScope access_scope{
+  const sdb::ConnectionContext::AccessScope access_scope{
     .role = &ActsAs(),
     .secrets = scope->secrets,
     .properties = &GetStatementProperties(),
   };
-  const ClientContext::AccessScopeGuard access_guard{context, access_scope};
+  const sdb::ConnectionContext::AccessScopeGuard access_guard{context,
+                                                              access_scope};
   TableFunctionBindInput input{parameters,
                                named_parameters,
                                input_types,

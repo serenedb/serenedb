@@ -29,7 +29,7 @@
 
 #include "fmt/format.h"
 #include "iresearch/utils/error/exception.hpp"
-#include "server/function/scalar/string/string_common.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 
 namespace duckdb {
 namespace {

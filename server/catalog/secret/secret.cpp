@@ -40,6 +40,7 @@
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/view.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -224,12 +225,13 @@ ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
         }
       });
   };
-  const auto stored = context ? context->Transaction().SecretsNow()
-                              : Transactions::Get().Published();
+  const auto stored =
+    context ? ConnectionContext::Get(*context).Transaction().SecretsNow()
+            : Transactions::Get().Published();
   if (!context) {
     SDB_PARK_ONCE_ON_FAILURE("pause_secret_lookup_outside_sessions");
   } else if (whose == SecretsOf::Session) {
-    look(context->View().Session());
+    look(ConnectionContext::Get(*context).View().Session());
   }
   look(*stored);
   return best ? *best : nullptr;
@@ -243,15 +245,15 @@ ObjectPtr FindSecretByName(duckdb::ClientContext& context, SecretsOf whose,
   const NameView key{.set = NameSet::Secrets, .name = name};
   const auto find = [&](const CatalogVersion& version) {
     const auto& secret = version.Find(version.Find(key));
-    if (context.uses) {
-      context.uses->NoteName(version, key, secret ? secret->header.oid : 0);
+    if (auto* uses = ConnectionContext::Get(context).Uses()) {
+      uses->NoteName(version, key, secret ? secret->header.oid : 0);
       if (secret) {
-        context.uses->NoteObject(*secret);
+        uses->NoteObject(*secret);
       }
     }
     return secret;
   };
-  const auto& view = context.View();
+  const auto& view = ConnectionContext::Get(context).View();
   if (whose == SecretsOf::Session) {
     if (auto secret = find(view.Session())) {
       return secret;
@@ -277,7 +279,8 @@ ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
 std::string WhySecretIsUnused(duckdb::ClientContext* context,
                               std::span<const char* const> types,
                               std::string_view path) {
-  if (!context || context->SecretsFor(path) != SecretsOf::InstanceOnly) {
+  if (!context || ConnectionContext::Get(*context).SecretsFor(path) !=
+                    SecretsOf::InstanceOnly) {
     return {};
   }
   const bool has_own = absl::c_any_of(types, [&](std::string_view type) {

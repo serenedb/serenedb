@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
@@ -29,6 +28,7 @@
 #include "server/planner/operator/order.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/top_n.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

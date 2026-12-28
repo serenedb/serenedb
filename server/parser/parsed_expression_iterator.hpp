@@ -74,7 +74,7 @@ class ParsedExpressionIterator {
   }
 
  private:
-  static void DefaultRefCallback(TableRef& ref) {};  // NOP
+  static void DefaultRefCallback(TableRef& ref) {}  // NOP
 };
 
 }  // namespace duckdb

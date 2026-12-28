@@ -22,7 +22,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -39,6 +38,8 @@
 #include "server/execution/pipeline/schedule.hpp"
 #include "server/execution/result/collector.hpp"
 #include "server/execution/scan/table_scan.hpp"
+#include "server/session/log_types.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

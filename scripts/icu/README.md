@@ -1,7 +1,7 @@
 # Updating the collation data
 
-The collations of the ICU extension are not produced by ICU. `collation/generated/collation_data.cpp`
-holds tables that `generate_collation_data.py` derives from the Unicode Consortium data, and
+The collations of the ICU extension are not produced by ICU. `collation/data.cpp` in
+`third_party/icu-cmake` holds tables that `generate_collation_data.py` derives from the Unicode Consortium data, and
 `collation/` implements the Unicode Collation Algorithm over them. The version of the data the
 tables were generated from is at the top of the generator and in the header of the generated file.
 
@@ -38,7 +38,7 @@ The generators need `python3` and a C compiler: they compress with the `zstd` co
    ```
 
    The script downloads the data (cached in `~/.cache/duckdb-collation-data/<version>`), prints
-   how many mappings and collations it produced, and rewrites `collation_data.cpp`. Update the
+   how many mappings and collations it produced, and rewrites `collation/data.cpp`. Update the
    defaults in the generator so that the next run does not need the variables.
 
 3. Rebuild and see what changed:

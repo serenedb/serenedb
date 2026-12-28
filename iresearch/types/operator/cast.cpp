@@ -45,26 +45,13 @@
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
-ConversionException TryCast::UnimplementedErrorMessage(
-  PhysicalType source, PhysicalType target,
-  optional_ptr<CastParameters> parameters) {
-  QueryLocation query_location;
-  if (parameters) {
-    query_location = parameters->query_location;
-    if (parameters->cast_source && parameters->cast_target) {
-      auto& source_expr = *parameters->cast_source;
-      auto& target_expr = *parameters->cast_target;
-      return ConversionException(
-        query_location, UnimplementedCastMessage(source_expr.GetReturnType(),
-                                                 target_expr.GetReturnType()));
-    }
-  }
-  return ConversionException(
-    query_location, "Unimplemented type for cast (%s -> %s)", source, target);
+ConversionException TryCast::UnimplementedErrorMessage(PhysicalType source,
+                                                       PhysicalType target) {
+  return ConversionException("Unimplemented type for cast (%s -> %s)", source,
+                             target);
 }
 
 std::string TryCast::UnimplementedCastMessage(const LogicalType& source,
@@ -78,11 +65,10 @@ std::string TryCast::UnimplementedCastMessage(const LogicalType& source,
 //===--------------------------------------------------------------------===//
 
 template<typename T>
-static bool TryParseNumber(string_t input, T& result, bool strict,
-                           char separator) {
+static bool TryParseNumber(string_t input, T& result, bool strict) {
   return TextParse::WithDuckDBForm(strict, [&](auto form) {
     return TextParse::Number<decltype(form)>(input.GetData(), input.GetSize(),
-                                             TextParse::Limit(input), separator,
+                                             TextParse::Limit(input), '.',
                                              result)
       .Ok();
   });
@@ -96,71 +82,46 @@ bool TryCast::Operation(string_t input, bool& result, bool strict) {
 }
 template<>
 bool TryCast::Operation(string_t input, int8_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 template<>
 bool TryCast::Operation(string_t input, int16_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 template<>
 bool TryCast::Operation(string_t input, int32_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 template<>
 bool TryCast::Operation(string_t input, int64_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 
 template<>
 bool TryCast::Operation(string_t input, uint8_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 template<>
 bool TryCast::Operation(string_t input, uint16_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 template<>
 bool TryCast::Operation(string_t input, uint32_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 template<>
 bool TryCast::Operation(string_t input, uint64_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 
 template<>
 bool TryCast::Operation(string_t input, float& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 
 template<>
 bool TryCast::Operation(string_t input, double& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
-}
-
-template<>
-bool TryCastErrorMessageCommaSeparated::Operation(string_t input, float& result,
-                                                  CastParameters& parameters) {
-  if (!TryParseNumber(input, result, parameters.strict, ',')) {
-    HandleCastError::AssignError(
-      absl::StrCat("Could not cast string to float: \"", input.AsView(), "\""),
-      parameters);
-    return false;
-  }
-  return true;
-}
-
-template<>
-bool TryCastErrorMessageCommaSeparated::Operation(string_t input,
-                                                  double& result,
-                                                  CastParameters& parameters) {
-  if (!TryParseNumber(input, result, parameters.strict, ',')) {
-    HandleCastError::AssignError(
-      absl::StrCat("Could not cast string to double: \"", input.AsView(), "\""),
-      parameters);
-    return false;
-  }
-  return true;
+  return TryParseNumber(input, result, strict);
 }
 
 //===--------------------------------------------------------------------===//
@@ -1057,11 +1018,8 @@ bool TryCastToGeometry::Operation(string_t input, string_t& result,
                                   CastParameters& parameters) {
   auto& heap = StringVector::GetStringHeap(result_vector);
   if (!parameters.error_message) {
-    // Pass the query location of the cast source if available.
     return Geometry::FromString(input, result, heap, parameters.strict,
-                                parameters.cast_source
-                                  ? parameters.cast_source->GetQueryLocation()
-                                  : QueryLocation());
+                                parameters.source_location);
   }
   // the caller collects errors (e.g. TRY_CAST) - report malformed WKT as a cast
   // error
@@ -1372,12 +1330,12 @@ bool TryCastErrorMessage::Operation(string_t input, interval_t& result,
 //===--------------------------------------------------------------------===//
 template<>
 bool TryCast::Operation(string_t input, hugeint_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 
 template<>
 bool TryCast::Operation(string_t input, uhugeint_t& result, bool strict) {
-  return TryParseNumber(input, result, strict, '.');
+  return TryParseNumber(input, result, strict);
 }
 
 //===--------------------------------------------------------------------===//

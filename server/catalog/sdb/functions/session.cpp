@@ -23,7 +23,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -36,7 +35,9 @@
 #include "server/catalog/view.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/function/table/listing_function.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -108,7 +109,7 @@ ListedRows<ListedSecret> ListSecrets(ClientContext& context,
   const auto add = [&](std::string_view, const catalog::ObjectPtr& secret) {
     rows.push_back({secret.get(), display});
   };
-  const auto& view = context.View();
+  const auto& view = sdb::ConnectionContext::Get(context).View();
   view.Session().ForEachIn(0, catalog::NameSet::Secrets, add);
   view.Stored().ForEachIn(0, catalog::NameSet::Secrets, add);
   return rows;
@@ -254,7 +255,8 @@ constexpr std::tuple kStatementColumns{
 ListedRows<ListedStatement> ListStatements(ClientContext& context,
                                            TableFunctionInitInput&) {
   std::vector<ListedStatement> rows;
-  for (const auto& [name, statement] : context.prepared_statements) {
+  for (const auto& [name, statement] :
+       sdb::ConnectionContext::Get(context).prepared_statements) {
     rows.push_back({name, statement->plan});
   }
   return rows;
@@ -283,7 +285,7 @@ constexpr std::tuple kSettingColumns{
   Col{"name", [](const auto& row) { return row.option->name; }},
   Col{"value",
       [](ClientContext& context, const auto& row) {
-        return Settings::FormatDisplayValue(context, row.value);
+        return sdb::SessionSettings::FormatDisplayValue(context, row.value);
       },
       [] { return LogicalType(LogicalType::VARCHAR); }},
   Col{"description", [](const auto& row) { return row.option->description; }},
@@ -308,7 +310,7 @@ ListedRows<ListedSetting> ListSettings(ClientContext& context,
     const auto& option = *RuntimeConfig::GetOptionByName(name);
     if (data.debug != option.is_debug ||
         data.deprecated != option.is_deprecated ||
-        !Settings::IsVisible(role, option.name)) {
+        !sdb::SessionSettings::IsVisible(role, option.name)) {
       continue;
     }
     auto& row = rows.emplace_back(ListedSetting{
@@ -319,7 +321,7 @@ ListedRows<ListedSetting> ListSettings(ClientContext& context,
                  : SettingScope::GLOBAL,
     });
     if (const auto found =
-          Settings::Read(context, input.scope, option, row.value)) {
+          sdb::SessionSettings::Read(context, input.scope, option, row.value)) {
       row.scope = found.GetScope();
     }
   }

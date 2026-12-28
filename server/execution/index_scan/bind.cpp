@@ -56,6 +56,7 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/filter/expression_filter.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/writes.hpp"
 
@@ -399,9 +400,10 @@ std::unique_ptr<ScanBindData> BindScan(duckdb::ClientContext& context,
   auto& spec = data->relation;
   spec.scanned = relation.header.oid;
   spec.name = relation.header.name;
-  spec.temporary = local.version == &context.View().Session();
+  spec.temporary =
+    local.version == &ConnectionContext::Get(context).View().Session();
   spec.directory = local.directory;
-  auto& writes = context.Transaction().Writes();
+  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
   const auto set_store = [&](const catalog::Object& holder,
                              catalog::Oid index) {
     auto& store = holder.RunningAs<search::Store>();
@@ -413,9 +415,10 @@ std::unique_ptr<ScanBindData> BindScan(duckdb::ClientContext& context,
   const bool table = relation.header.kind == catalog::Kind::Table;
   const auto& host =
     table ? relation : *local.version->Find(relation.header.parent);
-  if (context.uses && !local.directory) {
-    context.uses->NoteList(context.View(), host.header.oid,
-                           catalog::Kind::Index);
+  if (auto* uses = ConnectionContext::Get(context).Uses();
+      uses && !local.directory) {
+    uses->NoteList(ConnectionContext::Get(context).View(), host.header.oid,
+                   catalog::Kind::Index);
   }
   if (table) {
     set_store(relation, 0);
@@ -511,7 +514,8 @@ bool ScanBindData::ReadsParametersAtExecution() const {
 }
 
 search::ReadView ScanBindData::Read(duckdb::ClientContext& context) const {
-  return context.Transaction().Writes().Read(context, *relation.store);
+  return ConnectionContext::Get(context).Transaction().Writes().Read(
+    context, *relation.store);
 }
 
 duckdb::idx_t ScanColumnOfStorage(const ScanBindData& bind,

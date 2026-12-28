@@ -25,39 +25,29 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/strip.h>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/keyword_helper.hpp"
 
 namespace sdb::pg {
 namespace {
 
-constexpr std::string_view kQuotedKeywords[] = {
-#include "iresearch/types/name/postgres_keywords.gen.inc"
-};
-
 bool ReservedKeyword(std::string_view ident) {
-  return absl::c_binary_search(kQuotedKeywords, ident) ||
+  return duckdb::IsTakenByPostgres(ident) ||
          !duckdb::KeywordHelper::NamesColumns(ident);
 }
 
 }  // namespace
 
-bool LabelRequiresQuotes(std::string_view label) {
-  return label.empty() || absl::ascii_isdigit(label.front()) ||
-         !absl::c_all_of(label, [](char c) {
-           return absl::ascii_islower(c) || absl::ascii_isdigit(c) || c == '_';
-         });
-}
-
 bool RequiresQuotes(std::string_view ident) {
-  return LabelRequiresQuotes(ident) || ReservedKeyword(ident);
+  return !duckdb::IsPlainWord(ident) || ReservedKeyword(ident);
 }
 
 std::string QuoteIdentifier(std::string_view ident) {
   if (!RequiresQuotes(ident)) {
     return std::string{ident};
   }
-  return duckdb::KeywordHelper::WriteQuotedAndEscaped(ident, '"');
+  return duckdb::Quoted(ident, '"');
 }
 
 std::string QuoteLiteral(std::string_view value) {

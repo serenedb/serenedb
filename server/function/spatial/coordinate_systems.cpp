@@ -9,9 +9,15 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "server/function/spatial/coordinate_systems.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include <memory>
 #include <string_view>
 
+#include "server/catalog/builtin.hpp"
 #include "server/function/builtin/loader.hpp"
 
 namespace duckdb {
@@ -57,6 +63,54 @@ void RegisterCoordinateSystems(BuiltinFunctions& builtins) {
     builtins.Add(sdb::catalog::Kind::CoordinateSystem, system.name,
                  std::move(definition));
   }
+}
+
+std::unique_ptr<CoordinateReferenceSystem> TryConvertCoordinateSystem(
+  const CoordinateReferenceSystem& source_crs,
+  CoordinateReferenceSystemType target_type) {
+  if (source_crs.GetType() == target_type && source_crs.IsComplete()) {
+    // No conversion needed
+    return std::make_unique<CoordinateReferenceSystem>(source_crs);
+  }
+  const auto* system = sdb::catalog::Builtins::Get().Find(
+    sdb::catalog::Kind::CoordinateSystem,
+    absl::AsciiStrToUpper(source_crs.GetIdentifier()));
+  if (!system) {
+    return nullptr;
+  }
+  const auto& known = system->As<sdb::catalog::CoordinateSystemDefinition>();
+  const auto text = [&] -> std::string {
+    switch (target_type) {
+      case CoordinateReferenceSystemType::AUTH_CODE:
+        return absl::StrCat(known.authority, ":", known.code);
+      case CoordinateReferenceSystemType::SRID:
+        return system->header.name;
+      case CoordinateReferenceSystemType::PROJJSON:
+        return known.projjson;
+      case CoordinateReferenceSystemType::WKT2_2019:
+        return known.wkt2_2019;
+      case CoordinateReferenceSystemType::INVALID:
+        return {};
+    }
+    return {};
+  }();
+  return text.empty() ? nullptr
+                      : std::make_unique<CoordinateReferenceSystem>(text);
+}
+
+std::unique_ptr<CoordinateReferenceSystem> TryIdentifyCoordinateSystem(
+  std::string_view source_crs) {
+  CoordinateReferenceSystem source(source_crs);
+  if (source.GetType() == CoordinateReferenceSystemType::INVALID) {
+    return nullptr;
+  }
+  if (auto known = TryConvertCoordinateSystem(
+        source, CoordinateReferenceSystemType::AUTH_CODE)) {
+    return known;
+  }
+  return source.IsComplete()
+           ? std::make_unique<CoordinateReferenceSystem>(std::move(source))
+           : nullptr;
 }
 
 }  // namespace duckdb

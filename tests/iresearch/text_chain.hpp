@@ -25,10 +25,12 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/analysis/tokenizers/normalizing.hpp"
+#include "iresearch/analysis/tokenizers/stemming.hpp"
+#include "iresearch/analysis/tokenizers/stopwords.hpp"
+#include "iresearch/analysis/tokenizers/text.hpp"
 #include "iresearch/utils/icu/locale.hpp"
-#include "server/catalog/tokenizer/config.hpp"
 #include "tests/iresearch/test_resources.hpp"
-#include "tests/server/catalog/tokenizer/bound_config.hpp"
 
 namespace tests {
 
@@ -40,28 +42,23 @@ struct TextChain {
   std::vector<std::string> stopwords;
 };
 
-inline irs::analysis::TokenizerOptions TextChainConfig(TextChain chain) {
+inline irs::analysis::Tokenizer::ptr MakeTextChain(TextChain chain) {
   using namespace irs::analysis;
   const auto locale = duckdb::text::Locale::FromName(chain.locale.c_str());
-  PipelineTokenizer::Options opts;
-  const auto add = [&](TokenizerOptions cfg) {
-    opts.children.push_back(std::make_unique<TokenizerOptions>(std::move(cfg)));
-  };
-  add({TextTokenizer::Options{.convert = chain.convert}});
+  std::vector<Tokenizer::ptr> stages;
+  stages.push_back(Make(TextTokenizer::Options{.convert = chain.convert}));
   if (!chain.accent) {
-    add({NormalizingTokenizer::Options{.locale = locale, .accent = false}});
+    stages.push_back(
+      Make(NormalizingTokenizer::Options{.locale = locale, .accent = false}));
   }
   if (!chain.stopwords.empty()) {
-    add({StopwordsTokenizer::Options{.mask = std::move(chain.stopwords)}});
+    stages.push_back(
+      Make(StopwordsTokenizer::Options{.mask = std::move(chain.stopwords)}));
   }
   if (chain.stemming) {
-    add({StemmingTokenizer::Options{.locale = locale}});
+    stages.push_back(Make(StemmingTokenizer::Options{.locale = locale}));
   }
-  return {std::move(opts)};
-}
-
-inline irs::analysis::Tokenizer::ptr MakeTextChain(TextChain chain) {
-  return MakeBound(TextChainConfig(std::move(chain)));
+  return MakeChain(std::move(stages));
 }
 
 }  // namespace tests

@@ -57,6 +57,7 @@
 #include "server/planner/stored_definition.hpp"
 #include "server/planner/table_binding.hpp"
 #include "server/planner/tableref/at_clause.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -446,12 +447,13 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
   auto columns = sdb::connector::ColumnsOf(context, relation);
   const auto index = GenerateTableIndex();
   const auto* local = std::get_if<LocalRelation>(&relation);
-  if (context.uses && local && !local->directory) {
-    context.uses->NoteData(context, *local->object, index);
+  if (auto* uses = sdb::ConnectionContext::Get(context).Uses();
+      uses && local && !local->directory) {
+    uses->NoteData(context, *local->object, index);
   }
   auto scan = [&] {
-    const ClientContext::AccessScope scope{.catalog = true};
-    const ClientContext::AccessScopeGuard guard{context, scope};
+    const sdb::ConnectionContext::AccessScope scope{.catalog = true};
+    const sdb::ConnectionContext::AccessScopeGuard guard{context, scope};
     return sdb::connector::ScanOf(context, relation, at);
   }();
   if (!scan.location.empty()) {
@@ -568,8 +570,8 @@ std::span<const ViewColumn> Binder::ColumnsOfView(
   ClientContext& context, const sdb::catalog::Object& view) {
   const auto& definition = view.As<ViewDefinition>();
   if (!sdb::catalog::IsBuiltin(view.header.oid)) {
-    if (context.uses) {
-      context.uses->NoteObject(view);
+    if (auto* uses = sdb::ConnectionContext::Get(context).Uses()) {
+      uses->NoteObject(view);
     }
     return definition.columns;
   }

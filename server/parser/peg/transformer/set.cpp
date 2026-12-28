@@ -14,7 +14,6 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/quoting.hpp"
@@ -26,6 +25,7 @@
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/default.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -157,7 +157,7 @@ Identifier PEGTransformerFactory::TransformSettingPath(
   }
   std::vector<Identifier> path{setting_name};
   path.insert(path.end(), dot_identifier->begin(), dot_identifier->end());
-  return Settings::PathName(path);
+  return sdb::SessionSettings::PathName(path);
 }
 
 // SetSetting <- SettingScope? SettingName

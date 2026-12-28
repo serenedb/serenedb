@@ -38,6 +38,7 @@
 #include "server/parser/info/grant.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -195,7 +196,9 @@ BoundStatement BindGrant(Binder& binder, GrantInfo& info) {
     [objects, granted_by,
      request = RequestOf(binder, info.grant)](Change& change) {
       const auto& grantor =
-        granted_by == 0 ? change.Role() : change.Context().Role(granted_by);
+        granted_by == 0
+          ? change.Role()
+          : sdb::ConnectionContext::Get(change.Context()).Role(granted_by);
       for (const auto oid : objects) {
         const auto& named = change.Get(oid);
         const auto& object = named.header.kind == Kind::Wrapper
@@ -222,7 +225,8 @@ BoundStatement BindDefaultPrivileges(Binder& binder,
   }
   if (info.roles.empty()) {
     if (binder.Role().IsNobody()) {
-      sdb::catalog::ThrowRoleDropped(binder.context.Session().CurrentRole());
+      sdb::catalog::ThrowRoleDropped(
+        sdb::ConnectionContext::Get(binder.context).Session().CurrentRole());
     }
     info.roles.emplace_back(RoleSpecType::CURRENT_ROLE);
   }

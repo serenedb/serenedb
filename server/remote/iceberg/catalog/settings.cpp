@@ -35,6 +35,7 @@
 #include "server/catalog/secret/secret.hpp"
 #include "server/catalog/view.hpp"
 #include "server/network/http/client_settings.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -441,7 +442,8 @@ catalog::ObjectPtr SigningSecret(catalog::RemoteCall& call) {
   };
   const auto& server = call.server.As<catalog::ServerDefinition>();
   if (server.secret != 0) {
-    auto secret = call.session.View().Find(server.secret);
+    auto secret =
+      ConnectionContext::Get(call.session).View().Find(server.secret);
     if (!secret || !accepted(*secret)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),

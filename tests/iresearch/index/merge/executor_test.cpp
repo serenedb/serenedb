@@ -23,6 +23,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -31,14 +33,18 @@
 
 #include "iresearch/index/compaction_policy.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/admission.hpp"
 #include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/run.hpp"
 #include "iresearch/index/merge/work.hpp"
 #include "iresearch/index/segment/segment.hpp"
+#include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
-#include "server/storage/maintenance/merge_executor.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index/merge/support/parallel_merge.hpp"
 #include "tests/iresearch/index/merge/support/segment_dump.hpp"
@@ -429,6 +435,42 @@ TEST_F(MergeExecutorTest, FailedMergeReleasesItsInputs) {
   std::move(disarm).Invoke();
   EXPECT_EQ(4, _writer->Compact(everything));
   EXPECT_EQ(1, _writer->GetSnapshot().size());
+}
+
+TEST_F(MergeExecutorTest, AMergeThatWaitsForAnotherEndsWithItsStatement) {
+  if (!duckdb::FaultPoints::Arm("irs::ExecuteMerge::NoMemory")) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  const absl::Cleanup disarm = [] {
+    duckdb::FaultPoints::Disarm("irs::ExecuteMerge::NoMemory");
+  };
+  constexpr auto kBlocked = std::chrono::milliseconds{50};
+  duckdb::StateWithBlockableTasks blocked;
+  const auto other = std::make_shared<irs::MergeWaker>(blocked);
+  const auto admission = irs::MergeAdmission::Get();
+  ASSERT_TRUE(admission->Admit(other, true));
+  const absl::Cleanup leave = [&] { admission->Leave(*other, true); };
+  for (const bool cancelled : {true, false}) {
+    SCOPED_TRACE(cancelled);
+    ResetDocMap();
+    const auto out = MemoryDir();
+    const auto plan = MakeUnprepared(out, _plain, {});
+    const MergeSession session{4};
+    auto& context = session.Context();
+    if (!cancelled) {
+      context.query_deadline = static_cast<duckdb::idx_t>(
+        duckdb::TimePoint::Now() +
+        duckdb::TimePoint::FromNanos(
+          std::chrono::nanoseconds{kBlocked}.count()));
+    }
+    auto merge = std::async(std::launch::async,
+                            [&] { return ExecuteMerge(context, *plan); });
+    if (cancelled) {
+      EXPECT_NE(merge.wait_for(kBlocked), std::future_status::ready);
+      context.Interrupt();
+    }
+    EXPECT_THROW(std::ignore = merge.get(), duckdb::InterruptException);
+  }
 }
 
 TEST_F(MergeExecutorTest, ThreadedMergesMatchTheInputs) {

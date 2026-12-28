@@ -34,6 +34,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/glob.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/remote/files/settings.hpp"
 

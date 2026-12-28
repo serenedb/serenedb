@@ -11,7 +11,6 @@
 
 #include "server/planner/operator/filter.hpp"
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -25,6 +24,7 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

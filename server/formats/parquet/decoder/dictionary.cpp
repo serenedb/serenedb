@@ -185,7 +185,7 @@ void DictionaryDecoder::CreateFilterCache(TableFilterState& state) {
 }
 
 void DictionaryDecoder::ResetFilter(const TableFilterState& state) {
-  if (filter_cache && !filter_cache->IsValidFor(state)) {
+  if (filter_cache && !filter_cache->IsValidFor(state.cache_identity)) {
     filter_cache.reset();
     filter_rejects_null = false;
   }

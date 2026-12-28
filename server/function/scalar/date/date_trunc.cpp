@@ -27,8 +27,13 @@ namespace {
 struct DateTruncBinaryOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA specifier, TB date) {
-    return DateTrunc::Element<TB, TR>(GetDatePartSpecifier(specifier.AsView()),
-                                      date);
+    const auto part = GetDatePartSpecifier(specifier.AsView());
+    if (!Value::IsFinite(date)) {
+      return Cast::Operation<TB, TR>(date);
+    }
+    return DateTrunc::Dispatch(part, [&](auto op) {
+      return decltype(op)::template Operation<TB, TR>(date);
+    });
   }
 };
 

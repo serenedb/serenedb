@@ -8,6 +8,7 @@ target_sources(
         docs_mask/document_mask.cpp
         field_meta.cpp
         file_names.cpp
+        files.cpp
         flush_order.cpp
         inverter/columnar_flush.cpp
         inverter/fields_inverter.cpp
@@ -19,6 +20,7 @@ target_sources(
         merge/order.cpp
         merge/plan.cpp
         merge/postings_unit.cpp
+        merge/run.cpp
         merge/term_split.cpp
         merge/work.cpp
         merge/writer.cpp

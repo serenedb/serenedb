@@ -40,6 +40,7 @@
 #include "server/catalog/system/oids.hpp"
 #include "server/catalog/system/scan_function.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/session/connection_context.hpp"
 
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
@@ -164,11 +165,12 @@ class Dependencies final {
   Dependencies(duckdb::ClientContext& context,
                const duckdb::TableFunctionInitInput& input)
     : _session{context, nullptr}, _scope{input.scope} {
-    const auto temporary = context.View().TemporarySchema();
+    const auto temporary =
+      ConnectionContext::Get(context).View().TemporarySchema();
     irs::containers::FlatHashSet<Oid> places;
     for (const auto& schema : duckdb::ListCatalog(context, input).schemas) {
       const auto place = schema.temporary && schema.oid == temporary
-                           ? context.Session().Place()
+                           ? ConnectionContext::Get(context).Session().Place()
                            : schema.database_oid;
       if (schema.view && places.insert(place).second) {
         _places.push_back(place);
@@ -222,7 +224,8 @@ class Dependencies final {
   void Open(duckdb::ClientContext& context, Oid place) {
     const auto& table = catalog::Builtins::Get().Version().Find(kPgDependTable);
     _directory = DirectoryView(context, place);
-    _listed.view = _directory ? &*_directory : &context.View();
+    _listed.view =
+      _directory ? &*_directory : &ConnectionContext::Get(context).View();
     _scan = ScanOf(context, {.object = table.get(), .place = place});
     duckdb::TableFunctionInitInput input{
       _scan.bind_data.get(),

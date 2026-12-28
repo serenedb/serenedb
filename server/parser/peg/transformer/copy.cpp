@@ -33,7 +33,7 @@ namespace {
 
 std::string FormatOfPath(std::string_view path) {
   auto name = absl::AsciiStrToLower(path);
-  for (const auto compression :
+  for (const auto& compression :
        {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
     if (const auto extension = CompressionExtensionFromType(compression);
         absl::EndsWith(name, extension)) {

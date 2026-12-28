@@ -28,7 +28,7 @@ class LogicalUnconditionalJoin : public LogicalOperator {
 
  public:
   explicit LogicalUnconditionalJoin(LogicalOperatorType logical_type)
-    : LogicalOperator(logical_type) {};
+    : LogicalOperator(logical_type) {}
 
  public:
   LogicalUnconditionalJoin(LogicalOperatorType logical_type,

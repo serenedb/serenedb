@@ -24,6 +24,7 @@
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/lookup.hpp"
+#include "server/planner/binder.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -254,7 +255,8 @@ bool IcebergVariantBounds::Finalize(ClientContext& context,
 
   LogicalType shredding_type;
   try {
-    shredding_type = TransformStringToLogicalType(*variant_type_str, context);
+    shredding_type =
+      Binder::CreateBinder(context)->GetNamedType(*variant_type_str);
   } catch (...) {
     return false;
   }

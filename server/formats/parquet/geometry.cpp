@@ -35,11 +35,13 @@
 #include "server/formats/parquet/reader/string.hpp"
 #include "server/formats/parquet/writer.hpp"
 #include "server/function/scalar_function.hpp"
+#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -158,9 +160,9 @@ std::unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(
           // If CRS is null, do nothing
         } else {
           // Otherwise, if no CRS, default to OGC:CRS84
-          auto crs = CoordinateReferenceSystem::TryConvert(
-            CoordinateReferenceSystem("OGC:CRS84"),
-            CoordinateReferenceSystemType::PROJJSON);
+          auto crs =
+            TryConvertCoordinateSystem(CoordinateReferenceSystem("OGC:CRS84"),
+                                       CoordinateReferenceSystemType::PROJJSON);
           if (crs) {
             column.projjson = crs->GetDefinition();
           }
@@ -193,8 +195,8 @@ static void ConvertCRS(GeoParquetColumnMetadata& column,
     return;
   }
 
-  const auto lookup = CoordinateReferenceSystem::TryConvert(
-    crs, CoordinateReferenceSystemType::PROJJSON);
+  const auto lookup =
+    TryConvertCoordinateSystem(crs, CoordinateReferenceSystemType::PROJJSON);
 
   if (lookup) {
     // Successfully converted to PROJJSON
@@ -373,8 +375,8 @@ bool GeoParquetFileMetadata::IsGeometryColumn(
 bool GeoParquetFileMetadata::IsGeoParquetConversionEnabled(
   const ClientContext& context) {
   bool geoparquet_enabled = false;
-  context.TryGetCurrentSetting("enable_geoparquet_conversion",
-                               geoparquet_enabled);
+  sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
+    "enable_geoparquet_conversion", geoparquet_enabled);
   return geoparquet_enabled;
 }
 

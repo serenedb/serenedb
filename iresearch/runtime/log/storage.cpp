@@ -35,18 +35,11 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/string.hpp"
-#include "server/formats/csv/encoder.hpp"
-#include "server/parser/expression/columnref.hpp"
-#include "server/parser/expression/constant.hpp"
-#include "server/parser/expression/function.hpp"
-#include "server/parser/query_node/select.hpp"
-#include "server/parser/result_modifier.hpp"
-#include "server/parser/statement/select.hpp"
-#include "server/parser/tableref/subquery.hpp"
-#include "server/parser/tableref/table_function.hpp"
 
 namespace duckdb {
 namespace {
@@ -287,46 +280,59 @@ std::shared_ptr<LogStorage> MakeLogStorage(std::string_view name,
   return std::make_shared<CsvLogStorage>(options, to_file);
 }
 
-MemoryLogStorage::Buffered::Buffered(LogTable table, uint64_t capacity)
-  : rows{Allocator::DefaultAllocator(), TypesOf(table)} {
-  buffer.Initialize(Allocator::DefaultAllocator(), rows.Types(), capacity);
-}
-
 MemoryLogStorage::MemoryLogStorage(const LogStorageOptions& options)
   : _limit{std::max<uint64_t>(
-      options.buffer_size.value_or(STANDARD_VECTOR_SIZE), 1)},
-    _contexts{LogTable::Contexts, _limit},
-    _entries{LogTable::Entries, _limit} {}
+      options.buffer_size.value_or(STANDARD_VECTOR_SIZE), 1)} {}
+
+DataChunk& MemoryLogStorage::Written::NextRow(LogTable table) {
+  if (written == chunks.size() * STANDARD_VECTOR_SIZE) {
+    chunks.emplace_back().Initialize(Allocator::DefaultAllocator(),
+                                     TypesOf(table));
+  }
+  return chunks.back();
+}
 
 void MemoryLogStorage::Write(const LogEntry& entry) {
   if (entry.first_of_origin) {
-    ChunkRow row{_contexts.buffer};
+    ChunkRow row{_contexts.NextRow(LogTable::Contexts)};
     PutContext(row, entry.origin);
     row.Commit();
+    ++_contexts.written;
   }
-  ChunkRow row{_entries.buffer};
+  ChunkRow row{_entries.NextRow(LogTable::Entries)};
   row.Put(entry.origin.id);
   PutEntry(row, entry);
   row.Commit();
+  ++_entries.written;
 }
 
 void MemoryLogStorage::Flush() {
-  const absl::Cleanup reset = [&] {
-    _contexts.buffer.Reset();
-    _entries.buffer.Reset();
-  };
   for (auto* table : {&_contexts, &_entries}) {
-    if (table->buffer.size() != 0) {
-      table->rows.Append(table->buffer);
-    }
+    table->flushed = table->written;
   }
 }
 
 void MemoryLogStorage::Truncate() {
-  for (auto* table : {&_contexts, &_entries}) {
-    table->buffer.Reset();
-    table->rows.Reset();
+  _contexts = {};
+  _entries = {};
+}
+
+void MemoryLogStorage::Read(LogTable table, idx_t& next, idx_t end,
+                            DataChunk& output) const {
+  const auto& rows = Of(table);
+  end = std::min(end, rows.flushed);
+  if (next >= end) {
+    return;
   }
+  const auto from = next % STANDARD_VECTOR_SIZE;
+  const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE - from, end - next);
+  const auto& chunk = rows.chunks[next / STANDARD_VECTOR_SIZE];
+  for (idx_t i = 0; i < output.ColumnCount(); ++i) {
+    VectorOperations::Copy(chunk.data[i], output.data[i], from + count, from,
+                           0);
+  }
+  output.SetChildCardinality(count);
+  next += count;
 }
 
 CsvLogStorage::CsvLogStorage(const LogStorageOptions& options, bool to_file)
@@ -446,44 +452,13 @@ void CsvLogStorage::Truncate() {
   }
 }
 
-std::unique_ptr<TableRef> CsvLogStorage::Read(LogTable table) const {
+std::optional<LogFile> CsvLogStorage::FileOf(LogTable table) const {
   if (_split && table == LogTable::All) {
-    return nullptr;
+    return std::nullopt;
   }
   const auto& output =
     _split && table == LogTable::Contexts ? _contexts : _entries;
-  child_list_t<Value> columns;
-  for (const auto& column : LogColumns(output.table)) {
-    columns.emplace_back(Identifier{column.name},
-                         Value{LogicalType{column.type}.ToString()});
-  }
-  std::vector<FunctionArgument> arguments;
-  arguments.emplace_back(ConstantExpression::String(output.path));
-  arguments.emplace_back("columns", ConstantExpression::FromValue(
-                                      Value::STRUCT(std::move(columns))));
-  arguments.emplace_back("auto_detect", ConstantExpression::Boolean(false));
-  arguments.emplace_back("header", ConstantExpression::Boolean(true));
-  arguments.emplace_back(
-    "delim", ConstantExpression::String(std::string(1, _delimiter)));
-  arguments.emplace_back("quote", ConstantExpression::String("\""));
-  arguments.emplace_back("escape", ConstantExpression::String("\""));
-  arguments.emplace_back("allow_quoted_nulls",
-                         ConstantExpression::Boolean(false));
-  auto file = std::make_unique<TableFunctionRef>();
-  file->function = FunctionExpression::Builtin(
-    "read_csv", std::move(arguments), sdb::catalog::Kind::TableFunction);
-
-  auto node = std::make_unique<SelectNode>();
-  for (const auto& column : LogColumns(table)) {
-    node->select_list.push_back(
-      std::make_unique<ColumnRefExpression>(Identifier{column.name}));
-  }
-  node->from_table = std::move(file);
-  if (output.table != table && table == LogTable::Contexts) {
-    node->modifiers.push_back(std::make_unique<DistinctModifier>());
-  }
-  return std::make_unique<SubqueryRef>(
-    std::make_unique<SelectStatement>(std::move(node)));
+  return LogFile{output.path, _delimiter, output.table};
 }
 
 }  // namespace duckdb

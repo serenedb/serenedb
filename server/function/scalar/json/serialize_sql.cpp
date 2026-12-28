@@ -21,6 +21,7 @@
 #include "server/function/scalar/json/functions.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/tableref/subquery.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

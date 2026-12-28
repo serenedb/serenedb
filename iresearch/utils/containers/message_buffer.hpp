@@ -510,3 +510,17 @@ class Writer {
 
 }  // namespace message
 }  // namespace duckdb
+namespace sdb::message {
+
+using duckdb::message::AsChars;
+using duckdb::message::Buffer;
+using duckdb::message::BufferOffset;
+using duckdb::message::Chain;
+using duckdb::message::Chunk;
+using duckdb::message::ChunkPool;
+using duckdb::message::kChunkPadding;
+using duckdb::message::ReadCursor;
+using duckdb::message::SequenceView;
+using duckdb::message::Writer;
+
+}  // namespace sdb::message

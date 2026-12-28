@@ -681,11 +681,10 @@ bool JsonDirectDecoder::Text(ondemand::value& value, JsonShape shape,
       result = scalar.boolean ? string_t("true", 4) : string_t("false", 5);
       return true;
     case JsonScalar::Kind::SIGNED:
-      end = JSONStringWriter::WriteSignedInteger(number, scalar.signed_integer);
+      end = NumberText::WriteSigned(scalar.signed_integer, number);
       break;
     case JsonScalar::Kind::UNSIGNED:
-      end =
-        JSONStringWriter::WriteUnsignedInteger(number, scalar.unsigned_integer);
+      end = NumberText::WriteUnsigned(scalar.unsigned_integer, number);
       break;
     case JsonScalar::Kind::DOUBLE:
       end = JSONStringWriter::WriteDouble(number, scalar.real,

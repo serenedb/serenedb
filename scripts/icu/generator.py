@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def from_root(*parts):
@@ -18,6 +18,11 @@ def path_from_root(path):
 
 
 ZSTD = from_root("third_party", "zstd")
+ICU_CMAKE = from_root("third_party", "icu-cmake")
+
+
+def output(*parts):
+    return os.path.join(ICU_CMAKE, "iresearch", "utils", "icu", *parts)
 
 
 def zstd(*args):
@@ -54,7 +59,7 @@ class Stamp:
     def __init__(self, generator, sources, outputs, versions=()):
         self.generator = path_from_root(generator)
         name = os.path.splitext(os.path.basename(generator))[0]
-        self.path = os.path.join(os.path.dirname(os.path.abspath(generator)), "stamps", name + ".sha256")
+        self.path = os.path.join(ICU_CMAKE, "stamps", name + ".sha256")
         self.files = [self.generator, *(path_from_root(path) for path in (*sources, *outputs))]
         self.versions = ["%s=%s" % version for version in versions]
 

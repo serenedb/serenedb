@@ -82,7 +82,7 @@ struct DrainStats {
   int64_t rows = 0;
 };
 
-DrainStats DrainOnce(duckdb::ClientContext& ctx, const std::string& sql) {
+DrainStats DrainOnce(sdb::ConnectionContext& ctx, const std::string& sql) {
   auto result = ctx.Submit(sql, duckdb::QueryParameters{});
   if (result->HasError()) {
     std::fprintf(stderr, "submit error: %s\n", result->GetError().c_str());

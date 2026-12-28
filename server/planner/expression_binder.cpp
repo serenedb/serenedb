@@ -175,7 +175,7 @@ BindResult ExpressionBinder::BindInEnclosingScope(
   auto bind_error = std::move(local_error);
   // the index of a scope is a depth, so a scope pushed or popped while the
   // search is running would shift every index underneath it
-  const auto initial_scope_count = ScopeCount();
+  [[maybe_unused]] const auto initial_scope_count = ScopeCount();
   const auto order = SearchOrder(1);
   std::span<const idx_t> scopes{order};
   while (!scopes.empty()) {

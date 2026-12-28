@@ -37,7 +37,7 @@ static std::unique_ptr<FunctionData> ICUBindIntervalMonths(
       "INTERVALs do not work with 13 month calendars. Try using DATE_DIFF "
       "instead.");
   }
-  return std::move(result);
+  return result;
 }
 
 struct ICUCalendarAdd {

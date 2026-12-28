@@ -39,7 +39,7 @@
 #include "server/session/query_parameters.hpp"
 #include "server/session/result/query_result.hpp"
 #include "tests/iresearch/test_resources.hpp"
-#include "tests/test_functions.hpp"
+#include "tests/server/test_functions.hpp"
 
 namespace sdb {
 namespace {

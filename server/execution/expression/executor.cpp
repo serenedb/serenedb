@@ -362,9 +362,9 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(
     }
     result = vector.GetValue(0).WithType(expr.GetReturnType());
     return FoldResult::FOLDED;
-  } catch (InternalException& ex) {
+  } catch (const InternalException&) {
     throw;
-  } catch (InterruptException& ex) {
+  } catch (const InterruptException&) {
     throw;
   } catch (...) {
     return FoldResult::THROWS;

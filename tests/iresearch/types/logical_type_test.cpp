@@ -225,31 +225,30 @@ TEST(logical_type_test, concrete_types_are_complete_and_placeholders_are_not) {
 
 TEST(logical_type_test, parses_config_scalars_lists_and_arrays) {
   EXPECT_EQ(LogicalType{LogicalType::INTEGER},
-            RuntimeConfig::ParseLogicalType("integer"));
-  EXPECT_EQ(LogicalType{LogicalType::ANY},
-            RuntimeConfig::ParseLogicalType("any"));
+            LogicalType::FromText("integer"));
+  EXPECT_EQ(LogicalType{LogicalType::ANY}, LogicalType::FromText("any"));
   EXPECT_EQ(LogicalType::LIST(LogicalType::ANY),
-            RuntimeConfig::ParseLogicalType("ANY[]"));
+            LogicalType::FromText("ANY[]"));
   EXPECT_EQ(LogicalType::LIST(LogicalType::VARCHAR),
-            RuntimeConfig::ParseLogicalType("VARCHAR[]"));
+            LogicalType::FromText("VARCHAR[]"));
   EXPECT_EQ(LogicalType::ARRAY(LogicalType::ANY, 3),
-            RuntimeConfig::ParseLogicalType("ANY[3]"));
+            LogicalType::FromText("ANY[3]"));
   EXPECT_EQ(LogicalType::ARRAY(LogicalType::FLOAT, 42),
-            RuntimeConfig::ParseLogicalType("FLOAT[42]"));
+            LogicalType::FromText("FLOAT[42]"));
   EXPECT_EQ(
     LogicalType::ARRAY(LogicalType::VARCHAR, duckdb::ArrayType::MAX_ARRAY_SIZE),
-    RuntimeConfig::ParseLogicalType("VARCHAR[100000]"));
+    LogicalType::FromText("VARCHAR[100000]"));
 }
 
 TEST(logical_type_test, parses_config_maps) {
   EXPECT_EQ(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR),
-            RuntimeConfig::ParseLogicalType("MAP(VARCHAR, VARCHAR)"));
+            LogicalType::FromText("MAP(VARCHAR, VARCHAR)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::ANY, LogicalType::ANY),
-            RuntimeConfig::ParseLogicalType("MAP(ANY,ANY)"));
+            LogicalType::FromText("MAP(ANY,ANY)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::INTEGER, LogicalType::ANY),
-            RuntimeConfig::ParseLogicalType("MAP(INTEGER,ANY)"));
+            LogicalType::FromText("MAP(INTEGER,ANY)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::ANY, LogicalType::DOUBLE),
-            RuntimeConfig::ParseLogicalType("MAP(ANY, DOUBLE)"));
+            LogicalType::FromText("MAP(ANY, DOUBLE)"));
 }
 
 TEST(logical_type_test, parses_nested_config_types) {
@@ -258,26 +257,25 @@ TEST(logical_type_test, parses_nested_config_types) {
     {"month", LogicalType::BIGINT},
     {"day", LogicalType::BIGINT},
   });
-  EXPECT_EQ(date, RuntimeConfig::ParseLogicalType(
+  EXPECT_EQ(date, LogicalType::FromText(
                     "STRUCT(year BIGINT, month BIGINT, day BIGINT)"));
-  EXPECT_EQ(LogicalType::LIST(date),
-            RuntimeConfig::ParseLogicalType(
-              "STRUCT(year BIGINT, month BIGINT, day BIGINT)[]"));
+  EXPECT_EQ(
+    LogicalType::LIST(date),
+    LogicalType::FromText("STRUCT(year BIGINT, month BIGINT, day BIGINT)[]"));
 
   const auto strings = LogicalType::LIST(LogicalType::VARCHAR);
-  EXPECT_EQ(LogicalType::LIST(strings),
-            RuntimeConfig::ParseLogicalType("VARCHAR[][]"));
+  EXPECT_EQ(LogicalType::LIST(strings), LogicalType::FromText("VARCHAR[][]"));
   EXPECT_EQ(LogicalType::ARRAY(strings, 3),
-            RuntimeConfig::ParseLogicalType("VARCHAR[][3]"));
+            LogicalType::FromText("VARCHAR[][3]"));
   EXPECT_EQ(LogicalType::MAP(strings, LogicalType::FLOAT),
-            RuntimeConfig::ParseLogicalType("MAP(VARCHAR[],FLOAT)"));
+            LogicalType::FromText("MAP(VARCHAR[],FLOAT)"));
 
   const auto mixed = LogicalType::STRUCT({
     {"my_list", LogicalType::LIST(LogicalType::ANY)},
     {"my_array", LogicalType::ARRAY(LogicalType::VARCHAR, 2)},
     {"my_map", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
   });
-  EXPECT_EQ(mixed, RuntimeConfig::ParseLogicalType(
+  EXPECT_EQ(mixed, LogicalType::FromText(
                      "STRUCT(my_list ANY[], my_array VARCHAR[2], my_map "
                      "MAP(VARCHAR,VARCHAR))"));
 }

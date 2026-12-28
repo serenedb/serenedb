@@ -34,27 +34,6 @@
 
 namespace duckdb {
 
-TimestampComponents ICUHelpers::GetComponents(timestamp_tz_t ts,
-                                              Calendar* calendar) {
-  // Get the parts in the given time zone
-  uint64_t micros = ICUDateFunc::SetTime(calendar, ts);
-
-  TimestampComponents ts_data;
-  ts_data.year = ICUDateFunc::ExtractField(calendar, CAL_EXTENDED_YEAR);
-  ts_data.month = ICUDateFunc::ExtractField(calendar, CAL_MONTH) + 1;
-  ts_data.day = ICUDateFunc::ExtractField(calendar, CAL_DATE);
-
-  ts_data.hour = ICUDateFunc::ExtractField(calendar, CAL_HOUR_OF_DAY);
-  ts_data.minute = ICUDateFunc::ExtractField(calendar, CAL_MINUTE);
-  ts_data.second = ICUDateFunc::ExtractField(calendar, CAL_SECOND);
-  ts_data.microsecond = UnsafeNumericCast<int32_t>(
-    ICUDateFunc::ExtractField(calendar, CAL_MILLISECOND) *
-      Interval::MICROS_PER_MSEC +
-    micros);
-  ts_data.nanosecond = 0;
-  return ts_data;
-}
-
 struct ICUStrptime : public ICUDateFunc {
   using ParseResult = StrpTimeFormat::ParseResult;
 
@@ -171,14 +150,13 @@ struct ICUStrptime : public ICUDateFunc {
   static void Parse(DataChunk& args, ExpressionState& state, Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
     const auto& str_arg = args.data[0];
-    const auto& fmt_arg = args.data[1];
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<ICUStrptimeBindData>(*func_expr.BindInfo());
     auto& cache = downCast<CalendarCacheState>(
       *ExecuteFunctionState::GetFunctionState(state));
 
-    D_ASSERT(fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR);
+    D_ASSERT(args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR);
     UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
       return ParseOne<T>(cache, input, info.formats);
     });
@@ -234,7 +212,6 @@ struct ICUStrptime : public ICUDateFunc {
     BindScalarFunctionInput& input) {
     auto& context = input.GetClientContext();
     auto& bound_function = input.GetBoundFunction();
-    auto& arguments = input.GetArguments();
 
     const bool is_try = (bound_function.GetName() == "try_strptime");
     scalar_function_t function =
@@ -733,95 +710,6 @@ struct ICUStrftime : public ICUDateFunc {
                            BindCastToVarchar);
   }
 };
-
-static std::atomic<uint64_t> next_zone_id{1};
-
-TimestampTzZone::TimestampTzZone(std::shared_ptr<const ZoneLUT> lut_p,
-                                 std::shared_ptr<const TimeZone> time_zone_p,
-                                 std::shared_ptr<const Calendar> calendar_p)
-  : lut(std::move(lut_p)),
-    time_zone(std::move(time_zone_p)),
-    calendar(std::move(calendar_p)),
-    id(next_zone_id.fetch_add(1, std::memory_order_relaxed)) {}
-
-TimestampTzZone::~TimestampTzZone() = default;
-
-std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForTimeZone(
-  const TimeZone& time_zone) {
-  auto lut = ZoneLUT::Get(time_zone);
-  if (lut && lut->HasFixedOffset() && lut->FixedOffset() == 0) {
-    return nullptr;
-  }
-  return std::make_shared<TimestampTzZone>(
-    std::move(lut), std::shared_ptr<const TimeZone>(time_zone.Copy()), nullptr);
-}
-
-std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForCalendar(
-  const Calendar& calendar) {
-  const auto& time_zone = calendar.GetTimeZone();
-  if (strcmp(calendar.GetType(), "gregorian") == 0) {
-    return ForTimeZone(time_zone);
-  }
-  return std::make_shared<TimestampTzZone>(
-    ZoneLUT::Get(time_zone), std::shared_ptr<const TimeZone>(time_zone.Copy()),
-    std::shared_ptr<const Calendar>(calendar.Copy()));
-}
-
-std::shared_ptr<const TimestampTzZone> TimestampTzZone::WithoutTable(
-  const Calendar& calendar) {
-  const bool gregorian = strcmp(calendar.GetType(), "gregorian") == 0;
-  return std::make_shared<TimestampTzZone>(
-    nullptr, std::shared_ptr<const TimeZone>(calendar.GetTimeZone().Copy()),
-    gregorian ? nullptr : std::shared_ptr<const Calendar>(calendar.Copy()));
-}
-
-std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForContext(
-  ClientContext& context) {
-  return ICUDateFunc::BindData(context).zone;
-}
-
-int32_t TimestampTzZone::LocalFields(timestamp_tz_t instant,
-                                     TimestampComponents& fields) const {
-  struct ThreadCalendar {
-    uint64_t zone = 0;
-    CalendarPtr calendar;
-  };
-  thread_local ThreadCalendar local;
-  if (local.zone != id) {
-    local.calendar = calendar->Copy();
-    local.zone = id;
-  }
-  auto cal = local.calendar.get();
-  fields = ICUHelpers::GetComponents(instant, cal);
-  return (ICUDateFunc::ExtractField(cal, CAL_ZONE_OFFSET) +
-          ICUDateFunc::ExtractField(cal, CAL_DST_OFFSET)) /
-         Interval::MSECS_PER_SEC;
-}
-
-int64_t TimestampTzZone::OffsetMicros(int64_t instant) const {
-  int32_t raw = 0;
-  int32_t dst = 0;
-  time_zone->GetOffset(DateTrunc::FloorDiv(instant, Interval::MICROS_PER_MSEC),
-                       raw, dst);
-  return int64_t(raw + dst) * Interval::MICROS_PER_MSEC;
-}
-
-bool TimestampTzZone::TryResolveMidnight(int64_t local_day,
-                                         int64_t& instant) const {
-  int32_t raw = 0;
-  int32_t dst = 0;
-  int64_t midnight = 0;
-  if (!TryMultiplyOperator::Operation(local_day, Interval::MICROS_PER_DAY,
-                                      midnight)) {
-    return false;
-  }
-  time_zone->GetOffsetFromLocal(midnight / Interval::MICROS_PER_MSEC,
-                                LocalOption::FORMER, LocalOption::LATTER, raw,
-                                dst);
-  return TrySubtractOperator::Operation(
-           midnight, int64_t(raw + dst) * Interval::MICROS_PER_MSEC, instant) &&
-         timestamp_tz_t(instant).IsFinite();
-}
 
 void RegisterICUStrptimeFunctions(BuiltinFunctions& loader) {
   ICUStrptime::AddBinaryTimestampFunction("strptime", loader);

@@ -18,7 +18,6 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/log/logger.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -32,6 +31,7 @@
 #include "server/remote/iceberg/logging.hpp"
 #include "server/remote/iceberg/metadata/puffin_metadata.hpp"
 #include "server/remote/iceberg/planning/metadata_io/deletes_file_reader.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {

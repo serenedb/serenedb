@@ -19,6 +19,7 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/parser/query_node/set_operation_type.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

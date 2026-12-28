@@ -12,10 +12,12 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
+#include <absl/time/time.h>
 
 #include <memory>
 #include <span>
 
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -47,7 +49,8 @@ struct InterruptDoneSignalState {
   //! Called by the callback to signal the interrupt is over
   void Signal();
   //! Await the callback signalling the interrupt is over
-  void Await();
+  void Await(InterruptListeners* interrupts = nullptr,
+             absl::Duration timeout = absl::InfiniteDuration());
 
  private:
   absl::Mutex lock;
@@ -60,13 +63,15 @@ class InterruptState {
  public:
   //! Default interrupt state will be set to InterruptMode::NO_INTERRUPTS and
   //! throw an error on use of Callback()
-  InterruptState();
+  InterruptState() : mode(InterruptMode::NO_INTERRUPTS) {}
   //! Register the task to be interrupted and set mode to InterruptMode::TASK,
   //! the preferred way to handle interrupts
-  explicit InterruptState(std::weak_ptr<Task> task);
+  explicit InterruptState(std::weak_ptr<Task> task)
+    : mode(InterruptMode::TASK), current_task(std::move(task)) {}
   //! Register signal state and set mode to InterruptMode::BLOCKING, used for
   //! code paths without Task.
-  explicit InterruptState(std::weak_ptr<InterruptDoneSignalState> done_signal);
+  explicit InterruptState(std::weak_ptr<InterruptDoneSignalState> done_signal)
+    : mode(InterruptMode::BLOCKING), signal_state(std::move(done_signal)) {}
 
   //! Perform the callback to indicate the Interrupt is over
   void Callback() const;

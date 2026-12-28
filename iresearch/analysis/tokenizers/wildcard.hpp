@@ -28,34 +28,14 @@
 #include "iresearch/analysis/tokenizers/ngram.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 
-namespace duckdb {
-
-class SharedObjectCache;
-
-}  // namespace duckdb
 namespace irs::analysis {
-
-struct TokenizerOptions;
 
 class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
                                 private util::Noncopyable {
   using NGram = NGramTokenizer;
 
  public:
-  template<typename Config>
-  struct Fields {
-    using Owner = WildcardTokenizer;
-    std::unique_ptr<Config> base_analyzer;
-    size_t ngram_size = 3;
-  };
-  using Options = Fields<TokenizerOptions>;
   static constexpr TokenTraits kTraits{.store = true};
-  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
-
-  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
-                               BindContext& ctx);
-  static duckdb::LogicalTypeId ResolvePatternTermType(
-    const Options& options, duckdb::LogicalTypeId input);
 
   static constexpr std::string_view type_name() noexcept {
     return "generate_wildcard_ngrams";

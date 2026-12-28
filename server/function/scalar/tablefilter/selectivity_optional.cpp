@@ -21,8 +21,8 @@
 
 namespace duckdb {
 
-SelectivityOptionalFilterState::SelectivityStats::SelectivityStats(
-  const idx_t n_vectors_to_check, const float selectivity_threshold)
+SelectivityStats::SelectivityStats(const idx_t n_vectors_to_check,
+                                   const float selectivity_threshold)
   : n_vectors_to_check(n_vectors_to_check),
     selectivity_threshold(selectivity_threshold),
     status(FilterStatus::ACTIVE),
@@ -31,8 +31,7 @@ SelectivityOptionalFilterState::SelectivityStats::SelectivityStats(
     vectors_processed(0),
     pause_multiplier(0) {}
 
-void SelectivityOptionalFilterState::SelectivityStats::Update(idx_t accepted,
-                                                              idx_t processed) {
+void SelectivityStats::Update(idx_t accepted, idx_t processed) {
   vectors_processed++;
   tuples_accepted += accepted;
   tuples_processed += processed;
@@ -58,7 +57,7 @@ void SelectivityOptionalFilterState::SelectivityStats::Update(idx_t accepted,
   }
 }
 
-void SelectivityOptionalFilterState::SelectivityStats::FilterChanged() {
+void SelectivityStats::FilterChanged() {
   static constexpr idx_t FREE_TRIALS = 4;
   static constexpr idx_t MAXIMUM_WAIT = 4;
   const auto trials = std::clamp<idx_t>(pause_multiplier, FREE_TRIALS,
@@ -73,11 +72,10 @@ void SelectivityOptionalFilterState::SelectivityStats::FilterChanged() {
   status = FilterStatus::ACTIVE;
 }
 
-bool SelectivityOptionalFilterState::SelectivityStats::IsActive() const {
+bool SelectivityStats::IsActive() const {
   return status == FilterStatus::ACTIVE;
 }
-double SelectivityOptionalFilterState::SelectivityStats::GetSelectivity()
-  const {
+double SelectivityStats::GetSelectivity() const {
   if (tuples_processed == 0) {
     return 0.0;
   }
@@ -143,7 +141,7 @@ struct SelectivityOptionalFilterLocalState : public FunctionLocalState {
     stats.Update(accepted, processed);
   }
 
-  SelectivityOptionalFilterState::SelectivityStats stats;
+  SelectivityStats stats;
   ExpressionExecutor executor;
   SelectionVector result_sel;
 };

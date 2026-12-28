@@ -64,6 +64,7 @@
 #include "server/formats/parquet/statistics.hpp"
 #include "server/formats/parquet/timestamp.hpp"
 #include "server/formats/parquet/writer/variant.hpp"
+#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/parser/keyword_helper.hpp"
 #include "server/planner/expression/reference.hpp"
 
@@ -370,7 +371,7 @@ void ParquetWriter::SetSchemaProperties(
 
           if (crs.GetType() != CoordinateReferenceSystemType::PROJJSON) {
             // Try to convert to GeoJSON
-            const auto lookup = CoordinateReferenceSystem::TryConvert(
+            const auto lookup = TryConvertCoordinateSystem(
               crs, CoordinateReferenceSystemType::PROJJSON);
             if (lookup) {
               schema_ele.logicalType.GEOMETRY.__isset.crs = true;
@@ -1204,7 +1205,7 @@ static std::unique_ptr<ColumnStatsUnifier> GetBaseStatsUnifier(
       return std::make_unique<StringStatsUnifier>();
     case LogicalTypeId::UUID:
       return std::make_unique<UUIDStatsUnifier>();
-    case LogicalTypeId::INTERVAL:;
+    case LogicalTypeId::INTERVAL:
     case LogicalTypeId::ENUM:
     default:
       return std::make_unique<NullStatsUnifier>();

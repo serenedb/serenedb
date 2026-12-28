@@ -49,6 +49,7 @@
 #include "server/optimizer/search/scorer_options.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/planner/binder.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
 #include "server/session/settings/config_variable_names.hpp"
 
@@ -360,7 +361,7 @@ void TakeSessionValue(duckdb::ClientContext& context, Options& options,
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(setting);
   duckdb::Value value;
   if (option && name != kOptimizeTopKSetting &&
-      context.TryGetCurrentSetting(setting, value) &&
+      ConnectionContext::Get(context).TryGetCurrentSetting(setting, value) &&
       value != option->initial.value) {
     options.insert_or_assign(name, CheckedOption(context, name, value));
   }

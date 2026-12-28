@@ -22,7 +22,6 @@
 
 #include <bit>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,19 +32,15 @@
 #include "iresearch/io/cache/validation_mode.hpp"
 #include "iresearch/io/files/sync_mode.hpp"
 #include "iresearch/parallel/thread_pin_mode.hpp"
-#include "iresearch/runtime/filter_reorder.hpp"
 #include "iresearch/runtime/setting_info.hpp"
-#include "iresearch/types/name/identifier.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/compression/type.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
-#include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/utils/string/fixed_string.hpp"
-#include "server/catalog/rights/role_graph.hpp"
-#include "server/catalog/scope.hpp"
-#include "server/execution/explain/output_type.hpp"
-#include "server/formats/arrow/version.hpp"
-#include "server/function/integer_overflow_mode.hpp"
-#include "server/parser/info/transaction.hpp"
 
 namespace duckdb {
 
@@ -79,70 +74,15 @@ struct Settings {
   static const StoredSetting& Find(const RuntimeConfig& config, uint32_t index);
   static const StoredSetting& Find(const ClientContext& context,
                                    uint32_t index);
-  static SettingLookupResult Read(const ClientContext& context,
-                                  const ConfigurationOption& option,
-                                  Value& result);
-  static SettingLookupResult Read(const ClientContext& context,
-                                  const sdb::catalog::RunScope* scope,
-                                  const ConfigurationOption& option,
-                                  Value& result);
-  static Value StartValue(const ClientContext& context,
-                          const ConfigurationOption& option);
-  static Value ResetValue(const ClientContext& context,
-                          const ConfigurationOption& option);
-  static bool IsOfSession(const ClientContext& context,
-                          const ConfigurationOption& option,
-                          const Value& shown);
 
-  static SetScope ScopeOf(const ConfigurationOption& option,
-                          std::string_view name, SetScope scope);
-  static void CheckLock(const ClientContext& context, std::string_view name);
-  static Value ValueOf(ClientContext& context, std::string_view name,
-                       const LogicalType& type, const Value& input);
+  template<typename... Parts>
+  [[noreturn]] static void ThrowInvalid(const Parts&... message) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(message...));
+  }
   [[noreturn]] static void ThrowNotOneOf(
     std::string_view name, std::string_view text,
     std::span<const std::string_view> values);
-  static void Change(ClientContext& context, std::string_view name,
-                     SetScope scope, const Value& value,
-                     const sdb::catalog::RoleAccess* check_as = nullptr);
-  static void SetAgain(ClientContext& context, std::string_view name,
-                       const Value& value);
-  static void Reset(ClientContext& context, std::string_view name,
-                    SetScope scope,
-                    const sdb::catalog::RoleAccess* check_as = nullptr);
-  static void ResetAll(ClientContext& context, SetScope scope, bool discard);
-  static void KeepAsDefault(ClientContext& context, std::string_view name);
-  static void Restore(ClientContext& context, std::string_view name,
-                      const OwnSetting& previous);
-
-  static Value FormatDisplayValue(ClientContext& context, const Value& value);
-  static std::optional<std::string> ShownText(ClientContext& context,
-                                              std::string_view name,
-                                              const Value& value);
-  static std::optional<std::string> FindText(
-    ClientContext& context, const sdb::catalog::RunScope* scope,
-    std::string_view name);
-  static std::string CurrentText(ClientContext& context,
-                                 const sdb::catalog::RunScope* scope,
-                                 std::string_view name);
-  static Identifier PathName(std::span<const Identifier> path);
-  static bool IsValidCustomName(std::string_view name);
-  static bool IsCustomName(std::string_view name);
-
-  static std::optional<SettingAccess> GetAccess(std::string_view name);
-  [[noreturn]] static void ThrowUnrecognized(ClientContext& context,
-                                             std::string_view name);
-  static bool MayChange(const sdb::catalog::RoleAccess& role,
-                        const SettingAccess& access, SetScope scope);
-  static void CheckChange(const sdb::catalog::RoleAccess& role,
-                          std::string_view name, const SettingAccess& access,
-                          SetScope scope);
-  static bool CanRead(const sdb::catalog::RoleAccess& role,
-                      const SettingAccess& access);
-  static void CheckRead(const sdb::catalog::RoleAccess& role,
-                        std::string_view name);
-  static bool IsVisible(const sdb::catalog::RoleAccess& role,
-                        std::string_view name);
 };
 
 template<typename E>
@@ -165,5 +105,7 @@ uint64_t SettingNumber(std::string_view name, const Value& value) {
 }
 
 #include "iresearch/runtime/settings.gen.inc"
+
+std::vector<ConfigurationOption> LibrarySettings();
 
 }  // namespace duckdb

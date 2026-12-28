@@ -64,6 +64,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/index/expression.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/settings/config_variable_names.hpp"
 #include "server/storage/full_scanner.hpp"
 #include "server/storage/index_form.hpp"
@@ -948,7 +949,7 @@ void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
 void ReinsertPatched(
   duckdb::ClientContext& context, const catalog::Object& table,
   absl::FunctionRef<bool(const search::SegmentPatch&)> take) {
-  auto& writes = context.Transaction().Writes();
+  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
   const auto store = std::static_pointer_cast<search::Store>(table.running);
   std::optional<SearchSinkTable> sink;
   std::optional<RowSource> source;
@@ -1042,8 +1043,10 @@ HiddenRows HiddenIn(const Rewrite& rewrite) {
   if (rewrite.added.empty()) {
     return hidden;
   }
-  const auto read = rewrite.context.Transaction().Writes().LatestView(
-    rewrite.context, *rewrite.store);
+  const auto read = ConnectionContext::Get(rewrite.context)
+                      .Transaction()
+                      .Writes()
+                      .LatestView(rewrite.context, *rewrite.store);
   for (const auto& entry : read.Version().entries) {
     if (entry->deleted) {
       hidden.try_emplace(entry->Id(), entry->deleted);
@@ -1078,7 +1081,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
                   const search::LayoutChange& change,
                   std::span<const NewColumn> added,
                   pg::ProgressMetrics* progress) {
-  auto& transaction = context.Transaction();
+  auto& transaction = ConnectionContext::Get(context).Transaction();
   auto& writes = transaction.Writes();
   {
     const ReadColumns read{table.As<catalog::TableDefinition>(), change, added};

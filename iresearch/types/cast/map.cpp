@@ -25,7 +25,6 @@ namespace duckdb {
 
 std::unique_ptr<BoundCastData> MapBoundCastData::BindMapToMapCast(
   BindCastInput& input, const LogicalType& source, const LogicalType& target) {
-  std::vector<BoundCastInfo> child_cast_info;
   auto source_key = MapType::KeyType(source);
   auto target_key = MapType::KeyType(target);
   auto source_val = MapType::ValueType(source);

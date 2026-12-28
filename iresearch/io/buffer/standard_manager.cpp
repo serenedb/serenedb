@@ -25,6 +25,7 @@
 #include "iresearch/io/buffer/storage_block_prefetch.hpp"
 #include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/parallel/async_task.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -32,7 +33,6 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
-#include "server/session/profiler/query_profiler.hpp"
 
 namespace duckdb {
 namespace {
@@ -735,8 +735,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context,
     buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(
       1, std::memory_order_relaxed);
     if (context.GetClientContext()) {
-      QueryProfiler::Get(*context.GetClientContext())
-        .TrackBytesSpilled(eviction_size);
+      context.GetClientContext()->counters.bytes_spilled += eviction_size;
     }
     return;
   }
@@ -772,8 +771,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context,
   buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(
     1, std::memory_order_relaxed);
   if (context.GetClientContext()) {
-    QueryProfiler::Get(*context.GetClientContext())
-      .TrackBytesSpilled(file_size);
+    context.GetClientContext()->counters.bytes_spilled += file_size;
   }
 }
 

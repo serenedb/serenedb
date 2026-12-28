@@ -15,7 +15,6 @@
 
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/late_materialization_helper.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -34,6 +33,7 @@
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/sample.hpp"
 #include "server/planner/operator/top_n.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

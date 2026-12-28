@@ -29,8 +29,10 @@
 #include <string_view>
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "server/catalog/directory.hpp"
+#include "server/network/http/client.hpp"
 #include "server/storage/storage.hpp"
 
 ABSL_FLAG(uint64_t, cpu_threads, 0,
@@ -47,6 +49,8 @@ void Configure(duckdb::RuntimeConfig& config, std::string_view client,
                const catalog::ServerDirectory& layout) {
   config.options.client_name = client;
   config.SetOptionByName("data_directory", duckdb::Value{layout.directory});
+  irs::http::FitPoolCapacity(
+    duckdb::Settings::Get<duckdb::AsyncThreadsSetting>(config));
 }
 
 uint64_t ReadThreads() {

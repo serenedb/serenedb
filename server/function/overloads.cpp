@@ -215,6 +215,29 @@ std::string UnknownParameterHint(
   return {};
 }
 
+BinderException NoMatchingFunction(const Identifier& name,
+                                   const CallTypes& types,
+                                   std::span<const std::string> candidates,
+                                   std::string_view hint) {
+  auto extra_info =
+    Exception::InitializeExtraInfo("NO_MATCHING_FUNCTION", QueryLocation{});
+  auto call = Function::CallToString(name, types.positional, types.named);
+  auto text = absl::StrCat(
+    "No function matches the given name and argument types '", call,
+    "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
+    absl::StrJoin(candidates, "",
+                  [](std::string* out, const std::string& candidate) {
+                    absl::StrAppend(out, "\t", candidate, "\n");
+                  }),
+    hint.empty() ? "" : "\n", hint);
+  extra_info["name"] = name.GetIdentifierName();
+  extra_info["call"] = std::move(call);
+  if (!candidates.empty()) {
+    extra_info["candidates"] = absl::StrJoin(candidates, ",");
+  }
+  return BinderException(extra_info, text);
+}
+
 }  // namespace
 
 ArgumentType ArgumentTypeOf(std::string_view name, const LogicalType& type,
@@ -428,9 +451,8 @@ ErrorData OverloadError(const Identifier& name,
         candidates.push_back(function->ToString());
       }
     }
-    return BinderException::NoMatchingFunction(
-      name, types.positional, types.named, candidates,
-      UnknownParameterHint(functions, arguments));
+    return NoMatchingFunction(name, types, candidates,
+                              UnknownParameterHint(functions, arguments));
   }
   auto text = absl::StrCat(
     "Could not choose a best candidate function for the function call \"",

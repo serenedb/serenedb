@@ -19,7 +19,6 @@
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "server/parser/tree_delete.hpp"
 
 #if defined(_WIN32) || defined(_WIN64)
 #define DUCKDB_WINDOWS

@@ -48,6 +48,7 @@
 #include "server/network/cancel_registry.hpp"
 #include "server/network/server.hpp"
 #include "server/replication/subscription_engine.hpp"
+#include "server/session/settings/config.hpp"
 #include "server/storage/storage.hpp"
 
 ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
@@ -94,7 +95,7 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
     irs::RemapExecutable(absl::GetFlag(FLAGS_remap_executable),
                          static_cast<size_t>(irs::CountLogicalCores()));
   duckdb::RegisterBuiltins(false);
-  irs::AsyncRuntime runtime{&server::query::ConfigureServer};
+  irs::AsyncRuntime runtime{ServerSettings(), &server::query::ConfigureServer};
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);
   duckdb::SetupModules();
   runtime.Files().RegisterSubSystem(

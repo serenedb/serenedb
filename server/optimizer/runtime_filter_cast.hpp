@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/types/logical_type.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

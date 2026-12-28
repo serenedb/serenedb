@@ -1907,7 +1907,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   const auto& corpus = GetPipelineCorpus();
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
 
-  analysis::PipelineTokenizer::Options popts;
+  analysis::PipelineConfig::Options popts;
   auto add = [&](analysis::TokenizerOptions cfg) {
     popts.children.push_back(
       std::make_unique<analysis::TokenizerOptions>(std::move(cfg)));

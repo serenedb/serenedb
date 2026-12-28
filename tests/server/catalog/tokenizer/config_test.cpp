@@ -39,6 +39,7 @@
 #include "tests/server/catalog/tokenizer/fuzz_checks.hpp"
 #include "tests/server/catalog/tokenizer/fuzz_corpus.hpp"
 #include "tests/server/catalog/tokenizer/fuzz_specs.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace {
 
@@ -177,22 +178,22 @@ std::vector<Rejected> RejectedConfigs() {
   });
 
   Collect(out, "pipeline/null_child", [] {
-    PipelineTokenizer::Options opts;
+    PipelineConfig::Options opts;
     opts.children.push_back(
       Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
     opts.children.push_back(nullptr);
     return Cfg{std::move(opts)};
   });
   Collect(out, "pipeline/store_stage", [] {
-    PipelineTokenizer::Options opts;
+    PipelineConfig::Options opts;
     opts.children.push_back(
       Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
     opts.children.push_back(
-      Child(Cfg{WildcardTokenizer::Options{.ngram_size = 3}}));
+      Child(Cfg{WildcardConfig::Options{.ngram_size = 3}}));
     return Cfg{std::move(opts)};
   });
   Collect(out, "union/null_child", [] {
-    UnionTokenizer::Options opts;
+    UnionConfig::Options opts;
     opts.children.push_back(nullptr);
     return Cfg{std::move(opts)};
   });
@@ -241,7 +242,7 @@ TEST(TokenizerOptions, RefusalLeavesTheCacheUsable) {
   }
   for (const auto* spec : tests::fuzz::SelectedSpecs()) {
     SCOPED_TRACE(spec->name);
-    auto tokenizer = tests::fuzz::Make(*spec, tests::EngineContext());
+    auto tokenizer = tests::fuzz::Make(*spec, sdb::test::EngineContext());
     ASSERT_NE(nullptr, tokenizer)
       << "a refused config poisoned the shared resource cache";
     const auto res = tests::fuzz::AnalyzeValue(
@@ -338,7 +339,7 @@ TEST(TokenizerOptions, ACloneOfEverySpecPacksToTheSameBytes) {
 }
 
 TEST(TokenizerOptions, ACloneKeepsEveryOptionOfANestedTokenizer) {
-  ShingleTokenizer::Options shingle;
+  ShingleConfig::Options shingle;
   shingle.min_shingle_size = 3;
   shingle.max_shingle_size = 4;
   shingle.output_unigrams = false;
@@ -346,13 +347,13 @@ TEST(TokenizerOptions, ACloneKeepsEveryOptionOfANestedTokenizer) {
   shingle.token_separator = Bytes("_");
   shingle.frequent_words = {Bytes("the"), Bytes("of")};
   shingle.base_analyzer = Child(Cfg{TextTokenizer::Options{}});
-  WildcardTokenizer::Options wildcard;
+  WildcardConfig::Options wildcard;
   wildcard.ngram_size = 5;
   wildcard.base_analyzer = Child(Cfg{std::move(shingle)});
-  UnionTokenizer::Options members;
+  UnionConfig::Options members;
   members.children.push_back(Child(Cfg{std::move(wildcard)}));
-  members.children.push_back(Child(Cfg{ShingleTokenizer::Options{}}));
-  PipelineTokenizer::Options stages;
+  members.children.push_back(Child(Cfg{ShingleConfig::Options{}}));
+  PipelineConfig::Options stages;
   stages.children.push_back(Child(Cfg{std::move(members)}));
   const Cfg config{std::move(stages)};
   EXPECT_EQ(Pack(Clone(config)), Pack(config));
@@ -364,24 +365,24 @@ TEST(TokenizerOptions, ALambdaStageOrAPredicateRunsSqlWhereverItIsNested) {
   };
   const auto keyword = [] { return Cfg{irs::KeywordTokenizer::Options{}}; };
   const auto stages = [](Cfg a, Cfg b) {
-    PipelineTokenizer::Options opts;
+    PipelineConfig::Options opts;
     opts.children.push_back(Child(std::move(a)));
     opts.children.push_back(Child(std::move(b)));
     return Cfg{std::move(opts)};
   };
   const auto members = [](Cfg a, Cfg b) {
-    UnionTokenizer::Options opts;
+    UnionConfig::Options opts;
     opts.children.push_back(Child(std::move(a)));
     opts.children.push_back(Child(std::move(b)));
     return Cfg{std::move(opts)};
   };
   const auto shingles = [](std::unique_ptr<Cfg> base) {
-    ShingleTokenizer::Options opts;
+    ShingleConfig::Options opts;
     opts.base_analyzer = std::move(base);
     return Cfg{std::move(opts)};
   };
   const auto wildcard = [](Cfg base) {
-    WildcardTokenizer::Options opts;
+    WildcardConfig::Options opts;
     opts.base_analyzer = Child(std::move(base));
     return Cfg{std::move(opts)};
   };
@@ -431,8 +432,7 @@ TEST(TokenizerOptions, PatternsMatchTheTermsOfEveryBoundSpec) {
     } catch (const std::exception&) {
       continue;
     }
-    const auto* wildcard =
-      std::get_if<WildcardTokenizer::Options>(&bound.config);
+    const auto* wildcard = std::get_if<WildcardConfig::Options>(&bound.config);
     const auto expected = !wildcard ? bound.term_type
                           : wildcard->base_analyzer
                             ? wildcard->base_analyzer->term_type
@@ -449,7 +449,7 @@ TEST(TokenizerOptions, ATextTemplateKeepsTheTypeItIsGiven) {
   EXPECT_THROW(tests::Bound(keyword, duckdb::LogicalType::INTEGER),
                irs::SqlException);
 
-  const Cfg shingle{ShingleTokenizer::Options{}};
+  const Cfg shingle{ShingleConfig::Options{}};
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(shingle).term_type);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
             tests::Bound(shingle, duckdb::LogicalType::BLOB).term_type);
@@ -466,14 +466,14 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
   const auto keyword = [] { return Cfg{irs::KeywordTokenizer::Options{}}; };
   const auto text = [] { return Cfg{TextTokenizer::Options{}}; };
   const auto pipeline = [](auto... stages) {
-    PipelineTokenizer::Options opts;
+    PipelineConfig::Options opts;
     (opts.children.push_back(Child(stages())), ...);
     return Cfg{std::move(opts)};
   };
   for (const auto& cfg : {pipeline(keyword, bytes), pipeline(bytes, text)}) {
     const auto bound = tests::Bound(cfg);
     EXPECT_EQ(duckdb::LogicalTypeId::BLOB, bound.term_type);
-    const auto& stages = std::get<PipelineTokenizer::Options>(bound.config);
+    const auto& stages = std::get<PipelineConfig::Options>(bound.config);
     for (size_t i = 1; i < stages.children.size(); ++i) {
       EXPECT_EQ(stages.children[i - 1]->term_type, stages.children[i]->input);
     }
@@ -494,7 +494,7 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
 
 TEST(TokenizerOptions, AUnionTakesTheTypeItsMembersShare) {
   const auto members = [](Cfg a, Cfg b) {
-    UnionTokenizer::Options opts;
+    UnionConfig::Options opts;
     opts.children.push_back(Child(std::move(a)));
     opts.children.push_back(Child(std::move(b)));
     return Cfg{std::move(opts)};
@@ -538,7 +538,7 @@ TEST(TokenizerOptions, GeoTakesJsonTextOrGeometry) {
 TEST(TokenizerOptions, AWildcardCutsByteGramsForBytes) {
   const auto grams = [](const duckdb::LogicalType& input) {
     const auto tokenizer =
-      tests::MakeBound(Cfg{WildcardTokenizer::Options{.ngram_size = 3}}, input);
+      tests::MakeBound(Cfg{WildcardConfig::Options{.ngram_size = 3}}, input);
     return tests::AnalyzeTerms(*tokenizer, "\xC3\xA9\xC3\xA9")->size();
   };
   EXPECT_LT(grams(duckdb::LogicalType::VARCHAR),

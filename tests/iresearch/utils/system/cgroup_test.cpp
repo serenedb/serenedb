@@ -51,7 +51,7 @@ class CgroupTest : public ::testing::Test {
     };
   }
 
-  irs::cloud::test::Directory _directory;
+  ::tests::Directory _directory;
 };
 
 TEST_F(CgroupTest, NoCgroup) {

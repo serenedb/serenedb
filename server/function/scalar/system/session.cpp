@@ -37,8 +37,9 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
-#include "server/function/scalar/generic/functions.hpp"
+#include "server/function/scalar/system/functions.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -55,8 +56,9 @@ Value NameValue(std::string_view name) {
 }
 
 void CurrentQuery(DataChunk& input, ExpressionState& state, Vector& result) {
-  result.Reference(Value{state.GetContext().GetCurrentQuery()},
-                   count_t(input.size()));
+  result.Reference(
+    Value{sdb::ConnectionContext::Get(state.GetContext()).GetCurrentQuery()},
+    count_t(input.size()));
 }
 
 void CurrentDatabase(DataChunk& input, ExpressionState& state, Vector& result) {
@@ -155,8 +157,10 @@ void InSearchPath(DataChunk& input, ExpressionState& state, Vector& result) {
 
 void CurrentTransactionId(DataChunk& input, ExpressionState& state,
                           Vector& result) {
-  result.Reference(Value::UBIGINT(state.GetContext().Transaction().Id()),
-                   count_t(input.size()));
+  result.Reference(
+    Value::UBIGINT(
+      sdb::ConnectionContext::Get(state.GetContext()).Transaction().Id()),
+    count_t(input.size()));
 }
 
 ScalarFunction WithinQuery(ScalarFunction function) {

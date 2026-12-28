@@ -43,6 +43,7 @@
 #include "server/catalog/statement/drop.hpp"
 #include "server/catalog/statement/role.hpp"
 #include "server/catalog/statement/table.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -59,7 +60,8 @@ void CheckOwner(const Change& change, const Header& header, bool given) {
   if (!given) {
     const auto& role = change.Role();
     if (role.IsNobody()) {
-      ThrowRoleDropped(change.Context().Session().CurrentRole());
+      ThrowRoleDropped(
+        ConnectionContext::Get(change.Context()).Session().CurrentRole());
     }
     const auto* place =
       PlaceOver(change, IsOfInstance(header) ? change.Names().Scope().place
@@ -300,7 +302,8 @@ void MakeTemporarySchema(Change& change, Oid& schema) {
     return;
   }
   auto definition = std::make_shared<SchemaDefinition>();
-  definition->temporary_in = change.Context().Session().LoggedIn().database;
+  definition->temporary_in =
+    ConnectionContext::Get(change.Context()).Session().LoggedIn().database;
   change.Put({
     .header = {.oid = schema,
                .owner = kBootstrapRole,

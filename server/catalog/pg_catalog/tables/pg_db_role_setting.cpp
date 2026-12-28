@@ -24,8 +24,8 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/runtime/settings.hpp"
 #include "server/catalog/system/array_table.hpp"
+#include "server/session/settings/settings.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
@@ -60,8 +60,8 @@ class PgDbRoleSetting final : public SystemTableScan<kPgDbRoleSettingSql> {
     std::vector<std::string> values;
     values.reserve(setting.values.size());
     for (const auto& [name, value] : setting.values) {
-      const auto access = duckdb::Settings::GetAccess(name);
-      if (!access || duckdb::Settings::CanRead(Role(), *access)) {
+      const auto access = SessionSettings::GetAccess(name);
+      if (!access || SessionSettings::CanRead(Role(), *access)) {
         values.push_back(absl::StrCat(name, "=", value));
       }
     }

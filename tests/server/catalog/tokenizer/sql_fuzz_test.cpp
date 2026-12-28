@@ -43,6 +43,7 @@
 #include "tests/server/catalog/tokenizer/fuzz_mutator.hpp"
 #include "tests/server/catalog/tokenizer/fuzz_oracles.hpp"
 #include "tests/server/catalog/tokenizer/fuzz_specs.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace {
 
@@ -578,7 +579,7 @@ Built Build(const std::string& expression) {
   try {
     out.tokenizer = tests::MakeBound(irs::analysis::TokenizerOptions{
       SqlTokenizer::Options{.expression = expression}});
-    out.tokenizer->Bind(tests::EngineContext());
+    out.tokenizer->Bind(sdb::test::EngineContext());
   } catch (const irs::SqlException& e) {
     out.stage = Stage::BindFailed;
     out.error = e.what();

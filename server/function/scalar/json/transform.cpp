@@ -628,8 +628,8 @@ void JSONFunctions::RegisterJSONTransformCastFunctions(
     }();
     // Going from JSON to another type has the same cost as going from VARCHAR
     // to that type
-    const auto json_to_target_cost =
-      loader.Casts().ImplicitCastCost(LogicalType::VARCHAR, target_type);
+    const auto json_to_target_cost = CastFunctionSet::Get().ImplicitCastCost(
+      LogicalType::VARCHAR, target_type);
     loader.AddCastFunction(LogicalType::JSON(), target_type, JSONToAnyCastBind,
                            json_to_target_cost);
   }

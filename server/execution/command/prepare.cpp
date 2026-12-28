@@ -12,19 +12,22 @@
 #include "server/execution/command/prepare.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
 SourceResultType PhysicalPrepare::GetDataInternal(ExecutionContext& context,
                                                   DataChunk&,
                                                   OperatorSourceInput&) const {
-  const auto [entry, inserted] = context.client.prepared_statements.try_emplace(
-    name.AsView(), std::make_shared<PreparedStatementEntry>(prepared));
+  const auto [entry, inserted] =
+    sdb::ConnectionContext::Get(context.client)
+      .prepared_statements.try_emplace(
+        name.AsView(), std::make_shared<PreparedStatementEntry>(prepared));
   if (!inserted) {
-    ClientContext::ThrowPreparedExists(name.AsView());
+    sdb::ConnectionContext::ThrowPreparedExists(name.AsView());
   }
   entry->second->from_sql =
-    !ClientContext::IsPreparedStatementHandle(entry->first);
+    !sdb::ConnectionContext::IsPreparedStatementHandle(entry->first);
   return SourceResultType::FINISHED;
 }
 

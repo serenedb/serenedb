@@ -86,6 +86,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "linenoise/highlighting.hpp"
+#include "server/app/build.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/qualified_name.hpp"
@@ -119,20 +120,17 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#ifdef HAVE_LINENOISE
-#include "linenoise/linenoise.h"
-#endif
 #include <tuple>
 #include <utility>
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/error_manager.hpp"
 #include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/system/posix.hpp"
+#include "linenoise/linenoise.h"
 #include "linenoise/terminal.hpp"
 #include "server/app/embedded.hpp"
 #include "server/catalog/kind.hpp"
@@ -144,6 +142,7 @@
 #include "server/session/parse_iterator.hpp"
 #include "server/session/result/query_result.hpp"
 #include "server/session/result/query_result_stream.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/shell/docs.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/manual.hpp"
@@ -427,15 +426,6 @@ bool ShellState::HighlightResults() const {
   return highlight_results == OptionType::ON;
 }
 
-/* Used with ShellState::EvaluateSQL to indicate special result states */
-const std::string EVAL_SQL_ERROR = "#ERROR#:";
-const std::string EVAL_SQL_NOT_A_QUERY = "#NOT A QUERY#";
-const std::string EVAL_SQL_NO_RESULT = "#NO RESULT#";
-const std::string EVAL_SQL_TOO_MANY_ROWS = "#TOO MANY ROWS#";
-const std::string EVAL_SQL_TOO_MANY_COLUMNS = "#TOO MANY COLUMNS#";
-const std::string EVAL_SQL_NULL = "#NULL#";
-const std::string EVAL_SQL_EMPTY = "#EMPTY#";
-
 void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
   if (seenInterrupt) {
     // no more printing after seeing an interrupt
@@ -539,17 +529,7 @@ idx_t ShellState::StringLength(const char* z) { return strlen(z); }
 ** Return the length of a string in characters.
 */
 idx_t ShellState::RenderLength(const char* str, idx_t str_len) {
-#ifdef HAVE_LINENOISE
   return linenoiseComputeRenderWidth(str, str_len);
-#else
-  idx_t n = 0;
-  for (idx_t i = 0; i < str_len; i++) {
-    if (!irs::utf8_utils::IsContinuation(str[i])) {
-      n++;
-    }
-  }
-  return n;
-#endif
 }
 
 idx_t ShellState::RenderLength(duckdb::string_t str) {
@@ -711,7 +691,6 @@ char* ShellState::OneInputLine(FILE* in, char*& zPrior, int isContinuation) {
     ReadCurrentPlace();
   }
 
-#ifdef HAVE_LINENOISE
   if (rl_version == ReadLineVersion::LINENOISE) {
     // use linenoise
     std::string prompt_str;
@@ -729,7 +708,6 @@ char* ShellState::OneInputLine(FILE* in, char*& zPrior, int isContinuation) {
     DetectDarkLightMode();
     return linenoise(prompt_text);
   }
-#endif
   // using local_getline to read from stdin - print the prompt
   if (!isContinuation) {
     main_prompt->PrintPrompt(*this, PrintOutput::STDOUT);
@@ -929,7 +907,7 @@ void ShellState::StartInterruptWatcher() {
   }
   fcntl(ends[1], F_SETFL, O_NONBLOCK);
   interrupt_pipe[0] = ends[0];
-  interrupt_watcher = std::thread([this, read_end = ends[0]] {
+  interrupt_watcher = std::thread([read_end = ends[0]] {
     for (;;) {
       char byte;
       const auto got = read(read_end, &byte, 1);
@@ -1386,11 +1364,10 @@ void ShellState::OpenDB() {
     PrintDatabaseError(duckdb::ErrorData(ex));
     ShellState::Exit(1);
   }
-  auto& client_config = conn->context->config;
   if (stdout_is_console) {
-    client_config.display_create_func = CreateProgressBar;
+    conn->context->display_create_func = CreateProgressBar;
   } else if (agent_mode_active) {
-    client_config.display_create_func = CreateAgentProgressBar;
+    conn->context->display_create_func = CreateAgentProgressBar;
   }
   if (agent_mode_active) {
     ExecuteQuery("SET errors_as_json = true");
@@ -1802,8 +1779,8 @@ void ShellState::PrintDatabaseError(ErrorData error, std::string_view query) {
   if (error.Type() == duckdb::ExceptionType::INVALID) {
     const auto place =
       parts.cursorpos > 0 ? optional_idx(parts.cursorpos - 1) : optional_idx();
-    text = absl::StrCat(
-      "Error: ", duckdb::QueryErrorContext::Format(query, parts.errmsg, place));
+    text =
+      absl::StrCat("Error: ", duckdb::MessageAt(query, parts.errmsg, place));
   } else {
     error.AddErrorLocation(query);
     text = error.Message();
@@ -2878,37 +2855,29 @@ bool ShellState::EndsWithBackslashCommand(const char* zSql) {
 }
 
 void ShellState::ShellAddHistory(const char* history) {
-#ifdef HAVE_LINENOISE
   if (rl_version == ReadLineVersion::LINENOISE) {
     linenoiseHistoryAdd(history);
   }
-#endif
 }
 
 int ShellState::ShellLoadHistory(const char* path) {
-#ifdef HAVE_LINENOISE
   if (rl_version == ReadLineVersion::LINENOISE) {
     return linenoiseHistoryLoad(path);
   }
-#endif
   return 0;
 }
 
 int ShellState::ShellSaveHistory(const char* path) {
-#ifdef HAVE_LINENOISE
   if (rl_version == ReadLineVersion::LINENOISE) {
     return linenoiseHistorySave(path);
   }
-#endif
   return 0;
 }
 
 int ShellState::ShellSetHistoryMaxLength(idx_t max_length) {
-#ifdef HAVE_LINENOISE
   if (rl_version == ReadLineVersion::LINENOISE) {
     return linenoiseHistorySetMaxLen(static_cast<int>(max_length));
   }
-#endif
   return 0;
 }
 /*
@@ -3448,7 +3417,6 @@ bool ShellState::ProcessDuckDBRC(const char* file) {
   return ProcessFile(file, InputMode::DUCKDB_RC, is_default);
 }
 
-#ifdef HAVE_LINENOISE
 /*
 ** Linenoise completion callback
 */
@@ -3539,11 +3507,10 @@ static void linenoise_completion(const char* zLine, linenoiseCompletions* lc) {
                              iStart, completion_type.c_str(), score,
                              extra_char);
     }
-  } catch (std::exception& ex) {
+  } catch (const std::exception&) {
     return;
   }
 }
-#endif
 
 struct CommandLineCall {
   CommandLineCall(const CommandLineOption& option,
@@ -3586,12 +3553,10 @@ void ShellState::Initialize() {
   for (auto& component : default_components) {
     progress_bar->AddComponent(component);
   }
-#ifdef HAVE_LINENOISE
   if (rl_version == ReadLineVersion::LINENOISE) {
     linenoiseSetPrompt(continuePrompt, continuePromptSelected, scrollUpPrompt,
                        scrollDownPrompt);
   }
-#endif
 #if defined(_WIN32) || defined(WIN32)
   if (stdout_is_console) {
     // On Windows virtual terminal processing may be disabled by default,
@@ -3889,7 +3854,6 @@ void ShellState::PrintQueryEstimate(const std::string& sql,
 }
 
 void ShellState::DetectDarkLightMode() {
-#ifdef HAVE_LINENOISE
   ShellHighlight highlight(*this);
   if (!ShellHighlight::IsEnabled()) {
     // no colors are printed - no need to detect
@@ -3918,7 +3882,6 @@ void ShellState::DetectDarkLightMode() {
   } else {
     highlight_mode = HighlightMode::MIXED_MODE;
   }
-#endif
 }
 
 static bool IsStdStreamAConsole(int std_fd) {
@@ -4293,8 +4256,7 @@ int RunShell(int argc, char** argv, ShellSubcommand subcommand) {
       const char* zHistory;
       ShellHighlight highlight(data);
 
-      auto startup_version =
-        absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n");
+      auto startup_version = absl::StrCat("SereneDB ", SERENEDB_VERSION, "\n");
       if (data.startup_text != StartupText::NONE) {
         highlight.PrintText(startup_version, PrintOutput::STDOUT,
                             HighlightElementType::STARTUP_VERSION);
@@ -4318,12 +4280,10 @@ int RunShell(int argc, char** argv, ShellSubcommand subcommand) {
           data.ShellSaveHistory(zHistory);
         }
       };
-#ifdef HAVE_LINENOISE
       if (data.rl_version == ReadLineVersion::LINENOISE) {
         linenoiseSetCompletionCallback(linenoise_completion);
         linenoiseSetFormatCallback(linenoise_format);
       }
-#endif
       data.in = 0;
       // the line editor needs the colors up front
       data.DetectDarkLightMode();

@@ -1110,10 +1110,6 @@ void MdBlockFunctions::RenderMdBlockToMarkdown(
 // Kind filtering (md_block `kind` is an open discriminator)
 //===--------------------------------------------------------------------===//
 
-// The seven core md_block fields. Two optional trailing fields (source_format,
-// file_path) may follow, so this is a minimum, not an exact width.
-static constexpr idx_t DUCK_BLOCK_FIELD_COUNT = Vocab::ELEMENT_ORDER_IDX + 1;
-
 // Whether a block renders the content it is given. Three declared block types
 // do not: `hr` and `page_break` are rules with no content slot, and `generic`
 // deliberately emits a naming comment instead of a foreign-format fragment.

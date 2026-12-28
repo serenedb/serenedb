@@ -27,15 +27,15 @@
 #include <memory>
 
 #include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/optional_idx.hpp"
-#include "server/execution/operator_states.hpp"
 
 namespace irs {
 
 class MergeWaker {
  public:
-  explicit MergeWaker(duckdb::GlobalSourceState& state) noexcept
+  explicit MergeWaker(duckdb::StateWithBlockableTasks& state) noexcept
     : _state{&state} {}
 
   void Wake();
@@ -43,7 +43,7 @@ class MergeWaker {
 
  private:
   absl::Mutex _mutex;
-  duckdb::GlobalSourceState* _state ABSL_GUARDED_BY(_mutex);
+  duckdb::StateWithBlockableTasks* _state ABSL_GUARDED_BY(_mutex);
 };
 
 class MergeAdmission final : public duckdb::ObjectCacheEntry {

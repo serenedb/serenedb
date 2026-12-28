@@ -19,7 +19,6 @@
 #include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -79,7 +78,9 @@
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/plan_verifier.hpp"
 #include "server/remote/sql/pushdown.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/profiler/query_profiler.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -657,7 +658,7 @@ std::unique_ptr<LogicalOperator> Optimizer::Optimize(
   if (binder.GetStatementProperties().always_require_rebind) {
     PlanAgainEveryTime(*plan);
   }
-  if (const auto& uses = context.uses) {
+  if (auto* uses = sdb::ConnectionContext::Get(context).Uses()) {
     if (ReadsPointsOnly(*plan, uses->Data())) {
       uses->ReadsPointsOnly();
     }

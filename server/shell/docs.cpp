@@ -20,17 +20,15 @@
 
 #include "server/shell/docs.hpp"
 
+#include <unistd.h>
+
+#include <algorithm>
+
 #include "iresearch/utils/containers/reserve.hpp"
+#include "linenoise/linenoise.hpp"
 #include "linenoise/terminal.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"
-#ifdef HAVE_LINENOISE
-#include <unistd.h>
-
-#include "linenoise/linenoise.hpp"
-#endif
-
-#include <algorithm>
 
 namespace duckdb_shell {
 namespace {
@@ -44,18 +42,13 @@ constexpr duckdb::idx_t kMinWidth = 40;
 constexpr duckdb::idx_t kMaxWidth = 100;
 
 bool CanOfferList(ShellState& state) {
-#ifdef HAVE_LINENOISE
   return state.rl_version == ReadLineVersion::LINENOISE &&
          state.stdin_is_interactive && state.stdout_is_console &&
          state.out == stdout && state.outfile.empty() &&
          !duckdb::Terminal::IsUnsupportedTerm();
-#else
-  return false;
-#endif
 }
 
 void OfferList() {
-#ifdef HAVE_LINENOISE
   if (duckdb::Terminal::HasMoreData(STDIN_FILENO) > 0) {
     return;
   }
@@ -65,7 +58,6 @@ void OfferList() {
     duckdb::BufferedKeyPresses::BufferKeyPress(key);
   }
   duckdb::BufferedKeyPresses::BufferKeyPress(duckdb::TAB);
-#endif
 }
 
 }  // namespace
@@ -89,7 +81,6 @@ bool DocsCompletions(const char* line, duckdb::idx_t length,
       continue;
     }
     argument_start = marker.size();
-    auto& state = ShellState::Get();
     completions = Backend().complete(text.substr(marker.size()));
     return true;
   }

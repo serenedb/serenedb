@@ -31,7 +31,7 @@
 #include <utility>
 #include <vector>
 
-namespace irs::cloud::test {
+namespace tests {
 
 class Environment {
  public:
@@ -102,4 +102,4 @@ class Directory {
   std::filesystem::path _path;
 };
 
-}  // namespace irs::cloud::test
+}  // namespace tests

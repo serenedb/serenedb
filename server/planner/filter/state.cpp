@@ -14,19 +14,16 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <bit>
-#include <memory>
+#include <utility>
+#include <vector>
 
-#include "iresearch/formats/column/filter/adaptive_filter.hpp"
-#include "iresearch/formats/column/filter/window_rows.hpp"
-#include "iresearch/formats/column/filter/zonemap_checker.hpp"
-#include "iresearch/runtime/settings.hpp"
-#include "iresearch/types/operator/comparison.hpp"
-#include "iresearch/types/type_util.hpp"
+#include "iresearch/formats/column/filter/filters.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/filter_order.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/expression/between.hpp"
@@ -36,108 +33,23 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
+namespace {
 
-class BooleanFilterCache final : public TableFilterCache {
- public:
-  BooleanFilterCache(const SelectionVector& selected, idx_t selected_count,
-                     idx_t count)
-    : matches(std::make_unique<bool[]>(count)),
-      match_count(selected_count),
-      value_count(count) {
-    for (idx_t i = 0; i < selected_count; i++) {
-      matches[selected.get_index(i)] = true;
-    }
-  }
-
-  bool CanAcceptAll() const override { return match_count == value_count; }
-
-  void Filter(const SelectionVector& values, SelectionVector& sel,
-              idx_t& count) override {
-    if (count == 0 || match_count == value_count) {
-      return;
-    }
-    if (result.Capacity() < count) {
-      result.Initialize(count);
-    }
-    idx_t accepted = 0;
-    if (!sel.IsSet()) {
-      accepted = SelectionVector::SelectFromBoolean(
-        matches.get(), &values, count, {result.data(), result.Capacity()});
-    } else {
-      for (idx_t i = 0; i < count; i++) {
-        const auto row = sel.get_index(i);
-        result.set_index(accepted, row);
-        accepted += matches[values.get_index(row)];
-      }
-    }
-    if (accepted != count) {
-      sel.Initialize(result);
-    }
-    count = accepted;
-  }
-
- private:
-  bool MatchesNothing() const override { return match_count == 0; }
-
-  std::unique_ptr<bool[]> matches;
-  idx_t match_count;
-  idx_t value_count;
-  SelectionVector result;
-};
-
-static std::unique_ptr<TableFilterCache> CreateBooleanCache(
-  ExpressionFilterExecutor& executor, Vector& values, idx_t count) {
-  SelectionVector selected;
-  auto selected_count = count;
-  executor.FilterSelection(selected, values, count, selected_count);
-  return std::make_unique<BooleanFilterCache>(selected, selected_count, count);
-}
-
-TableFilterState::~TableFilterState() {
-  if (cache_identity) {
-    cache_identity->valid = false;
-  }
-}
-
-bool TableFilterCache::IsValidFor(const TableFilterState& state) const {
-  return identity && identity->valid && identity == state.cache_identity;
-}
-
-std::unique_ptr<TableFilterCache> ExpressionFilterExecutor::CreateCache(
-  Vector& values, idx_t count) {
-  throw InternalException("Filter executor does not support cached evaluation");
-}
-
-std::unique_ptr<TableFilterCache> TableFilterState::CreateCache(Vector& values,
-                                                                idx_t count) {
-  D_ASSERT(can_cache);
-  auto& state = downCast<ExpressionFilterState>(*this);
-  std::unique_ptr<TableFilterCache> result;
-  if (state.can_cache_result) {
-    SelectionVector selected;
-    auto selected_count = count;
-    irs::FilterSelection(selected, values, *this, count, selected_count);
-    result =
-      std::make_unique<BooleanFilterCache>(selected, selected_count, count);
-  } else {
-    result = state.fast_executor->CreateCache(values, count);
-  }
-  if (!cache_identity) {
-    cache_identity = std::make_shared<TableFilterCacheIdentity>();
-  }
-  result->BindTo(cache_identity);
-  return result;
-}
+std::unique_ptr<FilterExecutor> TryCreateFastExecutor(
+  const Expression& expression, bool inside_selectivity_optional,
+  FilterReorder reorder);
 
 struct FilterCacheProperties {
   bool safe = true;
   bool adaptive = false;
 };
 
-static FilterCacheProperties GetCacheProperties(const Expression& expression) {
+FilterCacheProperties GetCacheProperties(const Expression& expression) {
   FilterCacheProperties result;
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
     auto& function = downCast<BoundFunctionExpression>(expression);
@@ -182,819 +94,48 @@ static FilterCacheProperties GetCacheProperties(const Expression& expression) {
   return result;
 }
 
-static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(
-  const Expression& expression, bool inside_selectivity_optional,
-  FilterReorder reorder);
-
-static void InitializeExecutor(ClientContext& context,
-                               const Expression& expression,
-                               ExpressionFilterState& state) {
-  state.executor = std::make_unique<ExpressionExecutor>(context);
-  state.executor->AddExpression(expression);
-}
-
-ExpressionFilterState::ExpressionFilterState(ClientContext& context,
-                                             const Expression& expression) {
-  can_throw = expression.CanThrow();
-  fast_executor = ExpressionFilterExecutor::TryCreate(
-    expression, can_throw ? FilterReorder::NEVER
-                          : Settings::Get<FilterReorderSetting>(context));
-  zonemap_checker = ZonemapChecker::Compile(expression);
-  InitializeExecutor(context, expression, *this);
-  if (can_throw || expression.IsVolatile()) {
-    return;
-  }
-  const auto properties = GetCacheProperties(expression);
-  can_cache_result = properties.safe && !properties.adaptive;
-  can_cache = properties.safe && (can_cache_result ||
-                                  (fast_executor && fast_executor->CanCache()));
-}
-
-ExpressionFilterState::~ExpressionFilterState() = default;
-
-bool ExpressionFilterExecutor::FilterValue(const_data_ptr_t value, bool valid) {
-  throw InternalException(
-    "FilterValue called on a filter executor that does not filter single "
-    "values");
-}
-
-void ExpressionFilterExecutor::FilterMask(Vector& vector, idx_t count,
-                                          uint64_t* mask) {
-  throw InternalException(
-    "FilterMask called on a filter executor that does not filter masks");
-}
-
-static constexpr idx_t MASK_WORDS = ValidityMask::STANDARD_ENTRY_COUNT;
-
-static idx_t CountRows(const uint64_t* mask, idx_t count) {
-  const auto words = (count + 63) / 64;
-  idx_t rows = 0;
-  for (idx_t w = 0; w < words; w++) {
-    rows += UnsafeNumericCast<idx_t>(std::popcount(mask[w]));
-  }
-  return rows;
-}
-
-static idx_t MaskToSelection(const uint64_t* mask, idx_t count,
-                             SelectionVector& sel) {
-  const auto rows = CountRows(mask, count);
-  if (rows != count) {
-    sel.SelectMask(mask, count);
-  }
-  return rows;
-}
-
-class ConjunctionAndFilterExecutor final : public ExpressionFilterExecutor {
+class OptionalFilterExecutor final : public FilterExecutor {
  public:
-  ConjunctionAndFilterExecutor(
-    const Expression& expression, FilterReorder reorder,
-    std::vector<std::unique_ptr<ExpressionFilterExecutor>> children_p)
-    : children(std::move(children_p)),
-      adaptive_filter(expression, reorder),
-      filters_values(AllChildrenFilterValues(children)),
-      filters_masks(AllChildrenFilterMasks(children)) {}
+  explicit OptionalFilterExecutor(optional_ptr<const Expression> child_p)
+    : child(child_p) {}
 
-  explicit ConjunctionAndFilterExecutor(
-    std::vector<std::unique_ptr<ExpressionFilterExecutor>> children_p)
-    : children(std::move(children_p)),
-      adaptive_filter(children.size()),
-      filters_values(AllChildrenFilterValues(children)),
-      filters_masks(AllChildrenFilterMasks(children)) {}
-
-  bool CanCache() const override {
-    for (const auto& child : children) {
-      if (!child->CanCache()) {
-        return false;
-      }
-    }
-    return true;
-  }
+  bool CanCache() const final { return true; }
   std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
-                                                idx_t count) override;
-
+                                                idx_t count) final {
+    return CreateBooleanCache(values, count);
+  }
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
-    if (approved_tuple_count == 0) {
-      return 0;
-    }
-    const auto state = adaptive_filter.BeginFilter();
-    const auto& permutation = adaptive_filter.GetPermutation();
-    idx_t child = 0;
-    if (filters_masks && !sel.IsSet() &&
-        vector.GetVectorType() == VectorType::FLAT_VECTOR &&
-        approved_tuple_count <= STANDARD_VECTOR_SIZE) {
-      uint64_t mask[MASK_WORDS];
-      std::fill_n(mask, (approved_tuple_count + 63) / 64, ~uint64_t(0));
-      auto rows = approved_tuple_count;
-      for (; child < children.size() &&
-             rows * MASKED_SHARE >= approved_tuple_count;
-           child++) {
-        children[permutation[child]]->FilterMask(vector, approved_tuple_count,
-                                                 mask);
-        rows = CountRows(mask, approved_tuple_count);
-      }
-      if (rows != approved_tuple_count) {
-        if (!result_sel.IsSet()) {
-          result_sel.Initialize(STANDARD_VECTOR_SIZE);
-        }
-        result_sel.SelectMask(mask, approved_tuple_count);
-        sel.Initialize(result_sel);
-        approved_tuple_count = rows;
-      }
-    }
-    for (; child < children.size() && approved_tuple_count != 0; child++) {
-      children[permutation[child]]->FilterSelection(sel, vector, scan_count,
-                                                    approved_tuple_count);
-    }
-    adaptive_filter.EndFilter(state);
+                        idx_t& approved_tuple_count) final {
     return approved_tuple_count;
   }
 
-  bool FiltersMasks() const override { return filters_masks; }
-
-  void FilterMask(Vector& vector, idx_t count, uint64_t* mask) override {
-    for (auto& child : children) {
-      child->FilterMask(vector, count, mask);
+  bool FindEntries(TextLookup& lookup,
+                   irs::codecs::text::EntryRanges& out) final {
+    if (child) {
+      finder = TryCreateFastExecutor(*child, false, FilterReorder::NEVER);
+      child = nullptr;
     }
+    return finder && finder->FindEntries(lookup, out);
   }
 
-  bool FiltersValues() const override { return filters_values; }
+  bool FiltersValues() const final { return true; }
 
-  bool FilterValue(const_data_ptr_t value, bool valid) override {
-    for (auto& child : children) {
-      if (!child->FilterValue(value, valid)) {
-        return false;
-      }
-    }
-    return true;
-  }
+  bool FilterValue(const_data_ptr_t value, bool valid) final { return true; }
 
  private:
-  static constexpr idx_t MASKED_SHARE = 4;
-
-  static bool AllChildrenFilterValues(
-    const std::vector<std::unique_ptr<ExpressionFilterExecutor>>& children) {
-    return absl::c_all_of(
-      children, [](const auto& child) { return child->FiltersValues(); });
-  }
-  static bool AllChildrenFilterMasks(
-    const std::vector<std::unique_ptr<ExpressionFilterExecutor>>& children) {
-    return absl::c_all_of(
-      children, [](const auto& child) { return child->FiltersMasks(); });
-  }
-
-  std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
-  AdaptiveFilter adaptive_filter;
-  SelectionVector result_sel;
-  bool filters_values;
-  bool filters_masks;
+  optional_ptr<const Expression> child;
+  std::unique_ptr<FilterExecutor> finder;
 };
 
-class OptionalFilterExecutor final : public ExpressionFilterExecutor {
- public:
-  bool CanCache() const override { return true; }
-  std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
-                                                idx_t count) override {
-    return CreateBooleanCache(*this, values, count);
-  }
-  idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
-    return approved_tuple_count;
-  }
-
-  bool FiltersValues() const override { return true; }
-
-  bool FilterValue(const_data_ptr_t value, bool valid) override { return true; }
-};
-
-template<typename T, typename FUNC>
-static auto DispatchComparison(ExpressionType comparison, FUNC& func) {
-  switch (comparison) {
-    case ExpressionType::COMPARE_EQUAL:
-      return func.template operator()<T, Equals>();
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return func.template operator()<T, NotEquals>();
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return func.template operator()<T, GreaterThan>();
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return func.template operator()<T, GreaterThanEquals>();
-    case ExpressionType::COMPARE_LESSTHAN:
-      return func.template operator()<T, LessThan>();
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return func.template operator()<T, LessThanEquals>();
-    default:
-      throw InternalException(
-        "Unsupported comparison type for comparison filter executor");
-  }
-}
-
-template<bool STRINGS = true, typename FUNC>
-static auto DispatchComparison(PhysicalType type, ExpressionType comparison,
-                               FUNC&& func) {
-  return VisitPhysicalType<STRINGS>(type, [&]<typename T>() {
-    return DispatchComparison<T>(comparison, func);
-  });
-}
-
-struct InlineComparison {
-  template<typename T>
-  static constexpr bool IS_WIDE =
-    std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>;
-
-  template<typename T>
-  static constexpr bool COMPARES_ANY_BITS =
-    std::is_arithmetic_v<T> || IS_WIDE<T>;
-
-  template<typename T>
-  static bool EqualsInline(const T& left, const T& right) {
-    if constexpr (IS_WIDE<T>) {
-      return ((left.lower ^ right.lower) |
-              (uint64_t(left.upper) ^ uint64_t(right.upper))) == 0;
-    } else {
-      return (left == right) | ((left != left) & (right != right));
-    }
-  }
-
-  template<typename T>
-  static bool GreaterThanInline(const T& left, const T& right) {
-    if constexpr (IS_WIDE<T>) {
-      return (left.upper > right.upper) |
-             ((left.upper == right.upper) & (left.lower > right.lower));
-    } else {
-      return (right == right) & ((left != left) | (left > right));
-    }
-  }
-
-  template<typename T>
-  static bool GreaterThanEqualsInline(const T& left, const T& right) {
-    if constexpr (IS_WIDE<T>) {
-      return (left.upper > right.upper) |
-             ((left.upper == right.upper) & (left.lower >= right.lower));
-    } else {
-      return !GreaterThanInline(right, left);
-    }
-  }
-
-  template<typename T, typename OP>
-  static bool CompareInline(const T& left, const T& right) {
-    if constexpr (!IS_WIDE<T> && !std::is_floating_point_v<T>) {
-      return OP::Operation(left, right);
-    } else if constexpr (std::is_same_v<OP, Equals>) {
-      return EqualsInline(left, right);
-    } else if constexpr (std::is_same_v<OP, NotEquals>) {
-      return !EqualsInline(left, right);
-    } else if constexpr (std::is_same_v<OP, GreaterThan>) {
-      return GreaterThanInline(left, right);
-    } else if constexpr (std::is_same_v<OP, GreaterThanEquals>) {
-      return GreaterThanEqualsInline(left, right);
-    } else if constexpr (std::is_same_v<OP, LessThan>) {
-      return GreaterThanInline(right, left);
-    } else {
-      static_assert(std::is_same_v<OP, LessThanEquals>);
-      return GreaterThanEqualsInline(right, left);
-    }
-  }
-};
-
-class ConjunctionOrFilterExecutor final : public ExpressionFilterExecutor {
- public:
-  explicit ConjunctionOrFilterExecutor(
-    std::vector<std::unique_ptr<ExpressionFilterExecutor>> children_p)
-    : children(std::move(children_p)) {}
-
-  idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
-    if (approved_tuple_count == 0) {
-      return 0;
-    }
-    const auto capacity =
-      std::max<idx_t>(approved_tuple_count, STANDARD_VECTOR_SIZE);
-    if (result_sel.Capacity() < approved_tuple_count) {
-      result_sel.Initialize(capacity);
-      merge_sel.Initialize(capacity);
-    }
-    const auto has_selection = sel.IsSet();
-    if (has_selection) {
-      if (input_sel.Capacity() < approved_tuple_count) {
-        input_sel.Initialize(capacity);
-        child_input.Initialize(capacity);
-      }
-      std::copy_n(sel.data(), approved_tuple_count, input_sel.data());
-    }
-    idx_t result_count = 0;
-    for (auto& child : children) {
-      SelectionVector child_sel;
-      if (has_selection) {
-        std::copy_n(input_sel.data(), approved_tuple_count, child_input.data());
-        child_sel.Initialize(child_input);
-      }
-      auto child_count = approved_tuple_count;
-      child->FilterSelection(child_sel, vector, scan_count, child_count);
-      if (child_count == approved_tuple_count) {
-        if (has_selection) {
-          sel.Initialize(input_sel);
-        }
-        return approved_tuple_count;
-      }
-      // Scan filters preserve ordered selections; merge without repeating
-      // overlapping matches.
-      idx_t left = 0;
-      idx_t right = 0;
-      idx_t merged_count = 0;
-      while (left < result_count || right < child_count) {
-        auto left_index =
-          left < result_count ? result_sel.get_index(left) : scan_count;
-        auto right_index =
-          right < child_count ? child_sel.get_index(right) : scan_count;
-        auto index = std::min(left_index, right_index);
-        merge_sel.set_index(merged_count++, index);
-        left += left_index == index;
-        right += right_index == index;
-      }
-      std::swap(result_sel, merge_sel);
-      result_count = merged_count;
-    }
-    sel.Initialize(result_sel);
-    approved_tuple_count = result_count;
-    return result_count;
-  }
-
- private:
-  std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
-  SelectionVector input_sel;
-  SelectionVector child_input;
-  SelectionVector result_sel;
-  SelectionVector merge_sel;
-};
-
-class ComparisonFilterExecutor final : public ExpressionFilterExecutor {
- public:
-  bool CanCache() const override { return true; }
-  std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
-                                                idx_t count) override {
-    return CreateBooleanCache(*this, values, count);
-  }
-  ComparisonFilterExecutor(ExpressionType comparison_type_p, Value constant_p)
-    : comparison_type(comparison_type_p),
-      constant(std::move(constant_p)),
-      compare_value(
-        DispatchComparison(constant.type().InternalType(), comparison_type,
-                           []<typename T, typename OP>() -> compare_value_t {
-                             return CompareValue<T, OP>;
-                           })) {}
-
-  bool FiltersValues() const override { return true; }
-
-  bool FilterValue(const_data_ptr_t value, bool valid) override {
-    return valid && !constant.IsNull() && compare_value(value, constant);
-  }
-
-  void SetConstant(Value constant_p) {
-    D_ASSERT(constant_p.type() == constant.type());
-    constant = std::move(constant_p);
-  }
-
-  idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
-    (void)scan_count;
-    if (approved_tuple_count == 0) {
-      return 0;
-    }
-    PrepareCapacity(approved_tuple_count);
-    const auto before_count = approved_tuple_count;
-    if (constant.IsNull()) {
-      approved_tuple_count = 0;
-    } else if (!sel.IsSet() &&
-               vector.GetVectorType() == VectorType::FLAT_VECTOR &&
-               approved_tuple_count <= STANDARD_VECTOR_SIZE) {
-      uint64_t mask[MASK_WORDS];
-      std::fill_n(mask, (approved_tuple_count + 63) / 64, ~uint64_t(0));
-      DispatchComparison(constant.type().InternalType(), comparison_type,
-                         [&]<typename T, typename OP>() {
-                           MaskFlat<T, OP>(vector, approved_tuple_count, mask);
-                         });
-      approved_tuple_count =
-        MaskToSelection(mask, approved_tuple_count, result_sel);
-    } else {
-      UnifiedVectorFormat vdata;
-      vector.ToUnifiedFormat(vdata);
-      auto& current_sel =
-        sel.IsSet() ? sel : *FlatVector::IncrementalSelectionVector();
-      approved_tuple_count = DispatchComparison(
-        constant.type().InternalType(), comparison_type,
-        [&]<typename T, typename OP>() {
-          const auto predicate = constant.GetValueUnsafe<T>();
-          if (vdata.validity.CannotHaveNull()) {
-            return TemplatedSelect<T, OP, false>(vdata, predicate, current_sel,
-                                                 approved_tuple_count);
-          }
-          return TemplatedSelect<T, OP, true>(vdata, predicate, current_sel,
-                                              approved_tuple_count);
-        });
-    }
-    if (approved_tuple_count != before_count) {
-      sel.Initialize(result_sel);
-    }
-    return approved_tuple_count;
-  }
-
-  bool FiltersMasks() const override {
-    return !constant.IsNull() &&
-           TypeIsConstantSize(constant.type().InternalType());
-  }
-
-  void FilterMask(Vector& vector, idx_t count, uint64_t* mask) override {
-    D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR &&
-             FiltersMasks());
-    DispatchComparison<false>(
-      constant.type().InternalType(), comparison_type,
-      [&]<typename T, typename OP>() { MaskFlat<T, OP>(vector, count, mask); });
-  }
-
- private:
-  template<typename T, typename OP>
-  void MaskFlat(const Vector& vector, idx_t count, uint64_t* mask) const {
-    using STORED = std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>;
-    const auto data = FlatVector::GetData<STORED>(vector);
-    const auto validity = FlatVector::Validity(vector).GetData();
-    const auto predicate = constant.GetValueUnsafe<T>();
-    for (idx_t first = 0; first < count; first += 64) {
-      const auto rows = std::min<idx_t>(64, count - first);
-      const auto in_rows =
-        rows == 64 ? ~uint64_t(0) : (uint64_t(1) << rows) - 1;
-      const auto valid = validity ? validity[first / 64] & in_rows : in_rows;
-      const auto dense =
-        rows == 64 &&
-        (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
-      uint64_t bits = 0;
-      if (dense) {
-        for (idx_t j = 0; j < 64; j++) {
-          bits |= uint64_t(InlineComparison::CompareInline<T, OP>(
-                    static_cast<T>(data[first + j]), predicate))
-                  << j;
-        }
-        bits &= valid;
-      } else {
-        for (auto rest = valid; rest != 0; rest &= rest - 1) {
-          const auto j = std::countr_zero(rest);
-          bits |= uint64_t(InlineComparison::CompareInline<T, OP>(
-                    static_cast<T>(data[first + j]), predicate))
-                  << j;
-        }
-      }
-      mask[first / 64] &= bits;
-    }
-  }
-
-  template<typename T, typename OP, bool CAN_HAVE_NULL>
-  idx_t TemplatedSelect(const UnifiedVectorFormat& vdata, T predicate,
-                        const SelectionVector& sel,
-                        idx_t approved_tuple_count) {
-    auto data = UnifiedVectorFormat::GetData<T>(vdata);
-    auto& mask = vdata.validity;
-    idx_t result_count = 0;
-    idx_t i = 0;
-    // Limit boolean staging to narrow integers; wider inputs can lose to scalar
-    // selection.
-    if constexpr (std::is_integral_v<T> && sizeof(T) <= sizeof(uint32_t) &&
-                  !CAN_HAVE_NULL) {
-      if (!sel.IsSet() && !vdata.sel->IsSet()) {
-        std::span<sel_t> output(result_sel.data(), result_sel.Capacity());
-        for (; i + 64 <= approved_tuple_count; i += 64) {
-          bool matches[64];
-          for (idx_t j = 0; j < 64; j++) {
-            matches[j] = OP::Operation(data[i + j], predicate);
-          }
-          result_count += SelectionVector::SelectFromBoolean(
-            matches, nullptr, 64, output.subspan(result_count, 64), {}, i);
-        }
-      }
-    }
-    for (; i < approved_tuple_count; i++) {
-      auto idx = sel.get_index(i);
-      auto vector_idx = vdata.sel->get_index(idx);
-      bool comparison_result =
-        (!CAN_HAVE_NULL || mask.RowIsValid(vector_idx)) &&
-        OP::Operation(data[vector_idx], predicate);
-      result_sel.set_index(result_count, idx);
-      result_count += comparison_result;
-    }
-    return result_count;
-  }
-
-  void PrepareCapacity(idx_t count) {
-    if (current_capacity >= count) {
-      return;
-    }
-    current_capacity = AlignValue<idx_t, 8>(count);
-    result_sel.Initialize(current_capacity);
-  }
-
-  using compare_value_t = bool (*)(const_data_ptr_t value,
-                                   const Value& constant);
-
-  template<typename T, typename OP>
-  static bool CompareValue(const_data_ptr_t value, const Value& constant) {
-    return OP::Operation(Load<T>(value), constant.GetValueUnsafe<T>());
-  }
-
-  ExpressionType comparison_type;
-  Value constant;
-  SelectionVector result_sel;
-  idx_t current_capacity = 0;
-  compare_value_t compare_value;
-};
-
-class DynamicFilterExecutor final : public ExpressionFilterExecutor {
- public:
-  DynamicFilterExecutor(std::shared_ptr<DynamicFilterData> filter_data_p,
-                        LogicalType column_type_p)
-    : filter_data(std::move(filter_data_p)),
-      column_type(std::move(column_type_p)) {}
-
-  idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
-    Refresh();
-    if (!comparison) {
-      return approved_tuple_count;
-    }
-    return comparison->FilterSelection(sel, vector, scan_count,
-                                       approved_tuple_count);
-  }
-
-  bool HasChanged() const override {
-    return !constant.IsNewest(filter_data->Constant());
-  }
-
-  bool FiltersValues() const override { return true; }
-
-  bool FilterValue(const_data_ptr_t value, bool valid) override {
-    Refresh();
-    return !comparison || comparison->FilterValue(value, valid);
-  }
-
- private:
-  void Refresh() {
-    if (!constant.TryRefresh(filter_data->Constant())) {
-      return;
-    }
-    if (!constant || constant->type() != column_type) {
-      comparison.reset();
-    } else if (comparison) {
-      comparison->SetConstant(*constant);
-    } else {
-      comparison = std::make_unique<ComparisonFilterExecutor>(
-        filter_data->comparison_type, *constant);
-    }
-  }
-
-  std::shared_ptr<DynamicFilterData> filter_data;
-  LogicalType column_type;
-  irs::Published<Value>::Reader constant;
-  std::unique_ptr<ComparisonFilterExecutor> comparison;
-};
-
-template<typename T>
-class InFilterExecutor final : public ExpressionFilterExecutor {
- public:
-  explicit InFilterExecutor(std::vector<Value> literals_p)
-    : literals(std::move(literals_p)) {
-    constants.reserve(literals.size());
-    for (const auto& literal : literals) {
-      constants.push_back(literal.GetValueUnsafe<T>());
-    }
-  }
-
-  idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
-    (void)scan_count;
-    if (approved_tuple_count == 0) {
-      return 0;
-    }
-    PrepareCapacity(approved_tuple_count);
-    const auto before_count = approved_tuple_count;
-    if (!sel.IsSet() && vector.GetVectorType() == VectorType::FLAT_VECTOR &&
-        approved_tuple_count <= STANDARD_VECTOR_SIZE) {
-      uint64_t mask[MASK_WORDS];
-      std::fill_n(mask, (approved_tuple_count + 63) / 64, ~uint64_t(0));
-      MaskFlat(vector, approved_tuple_count, mask);
-      approved_tuple_count =
-        MaskToSelection(mask, approved_tuple_count, result_sel);
-    } else if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-               PrepareVerdicts(vector, approved_tuple_count)) {
-      auto& current_sel =
-        sel.IsSet() ? sel : *FlatVector::IncrementalSelectionVector();
-      approved_tuple_count = SelectByVerdicts(
-        DictionaryVector::SelVector(vector), current_sel, approved_tuple_count);
-    } else {
-      UnifiedVectorFormat vdata;
-      vector.ToUnifiedFormat(vdata);
-      auto& current_sel =
-        sel.IsSet() ? sel : *FlatVector::IncrementalSelectionVector();
-      approved_tuple_count =
-        vdata.validity.CannotHaveNull()
-          ? Select<false>(vdata, current_sel, approved_tuple_count)
-          : Select<true>(vdata, current_sel, approved_tuple_count);
-    }
-    if (approved_tuple_count != before_count) {
-      sel.Initialize(result_sel);
-    }
-    return approved_tuple_count;
-  }
-
-  bool CanCache() const override { return true; }
-  std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
-                                                idx_t count) override {
-    return CreateBooleanCache(*this, values, count);
-  }
-
-  bool FiltersMasks() const override { return !std::is_same_v<T, string_t>; }
-
-  void FilterMask(Vector& vector, idx_t count, uint64_t* mask) override {
-    D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR &&
-             FiltersMasks());
-    MaskFlat(vector, count, mask);
-  }
-
-  bool FiltersValues() const override { return true; }
-
-  bool FilterValue(const_data_ptr_t value, bool valid) override {
-    return valid && Contains(Load<T>(value));
-  }
-
- private:
-  bool Contains(const T& value) const {
-    bool match = false;
-    for (const auto& constant : constants) {
-      match |= InlineComparison::CompareInline<T, Equals>(value, constant);
-    }
-    return match;
-  }
-
-  void MaskFlat(const Vector& vector, idx_t count, uint64_t* mask) const {
-    using STORED = std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>;
-    const auto data = FlatVector::GetData<STORED>(vector);
-    const auto validity = FlatVector::Validity(vector).GetData();
-    for (idx_t first = 0; first < count; first += 64) {
-      const auto rows = std::min<idx_t>(64, count - first);
-      const auto in_rows =
-        rows == 64 ? ~uint64_t(0) : (uint64_t(1) << rows) - 1;
-      const auto valid = validity ? validity[first / 64] & in_rows : in_rows;
-      const auto dense =
-        rows == 64 &&
-        (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
-      uint64_t bits = 0;
-      if (dense) {
-        for (const auto& constant : constants) {
-          for (idx_t j = 0; j < 64; j++) {
-            bits |= uint64_t(InlineComparison::CompareInline<T, Equals>(
-                      static_cast<T>(data[first + j]), constant))
-                    << j;
-          }
-        }
-        bits &= valid;
-      } else {
-        for (auto rest = valid; rest != 0; rest &= rest - 1) {
-          const auto j = std::countr_zero(rest);
-          bits |= uint64_t(Contains(static_cast<T>(data[first + j]))) << j;
-        }
-      }
-      mask[first / 64] &= bits;
-    }
-  }
-
-  template<bool CAN_HAVE_NULL>
-  idx_t Select(const UnifiedVectorFormat& vdata, const SelectionVector& sel,
-               idx_t approved_tuple_count) {
-    const auto data = UnifiedVectorFormat::GetData<T>(vdata);
-    idx_t result_count = 0;
-    for (idx_t i = 0; i < approved_tuple_count; i++) {
-      const auto idx = sel.get_index(i);
-      const auto vector_idx = vdata.sel->get_index(idx);
-      result_sel.set_index(result_count, idx);
-      result_count +=
-        (!CAN_HAVE_NULL || vdata.validity.RowIsValid(vector_idx)) &&
-        Contains(data[vector_idx]);
-    }
-    return result_count;
-  }
-
-  bool PrepareVerdicts(const Vector& vector, idx_t approved_tuple_count) {
-    const auto entries = DictionaryVector::DictionarySize(vector);
-    const auto& id = DictionaryVector::DictionaryId(vector);
-    if (!entries.IsValid() || id.empty()) {
-      return false;
-    }
-    if (id == verdicts_id) {
-      return true;
-    }
-    const auto count = entries.GetIndex();
-    if (count > MAX_VERDICT_ENTRIES ||
-        (count > STANDARD_VECTOR_SIZE &&
-         approved_tuple_count * 2 <= STANDARD_VECTOR_SIZE)) {
-      return false;
-    }
-    auto& dictionary = DictionaryVector::Child(vector);
-    D_ASSERT(dictionary.GetVectorType() == VectorType::FLAT_VECTOR);
-    using STORED = std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>;
-    const auto data = FlatVector::GetData<STORED>(dictionary);
-    const auto& validity = FlatVector::Validity(dictionary);
-    verdicts.resize(count);
-    for (idx_t entry = 0; entry < count; entry++) {
-      verdicts[entry] =
-        validity.RowIsValid(entry) && Contains(static_cast<T>(data[entry]));
-    }
-    verdicts_id = id;
-    return true;
-  }
-
-  idx_t SelectByVerdicts(const SelectionVector& dictionary_sel,
-                         const SelectionVector& sel,
-                         idx_t approved_tuple_count) {
-    const auto accepted = verdicts.data();
-    idx_t result_count = 0;
-    for (idx_t i = 0; i < approved_tuple_count; i++) {
-      const auto idx = sel.get_index(i);
-      result_sel.set_index(result_count, idx);
-      result_count += accepted[dictionary_sel.get_index(idx)];
-    }
-    return result_count;
-  }
-
-  void PrepareCapacity(idx_t count) {
-    if (current_capacity >= count) {
-      return;
-    }
-    current_capacity = AlignValue<idx_t, 8>(count);
-    result_sel.Initialize(current_capacity);
-  }
-
-  static constexpr idx_t MAX_VERDICT_ENTRIES = 200000;
-
-  std::vector<Value> literals;
-  std::vector<T> constants;
-  SelectionVector result_sel;
-  idx_t current_capacity = 0;
-  std::string verdicts_id;
-  std::vector<uint8_t> verdicts;
-};
-
-template<bool IS_NULL>
-class NullFilterExecutor final : public ExpressionFilterExecutor {
- public:
-  idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
-    if (current_capacity < approved_tuple_count) {
-      result_sel.Initialize(approved_tuple_count);
-      current_capacity = approved_tuple_count;
-    }
-    UnifiedVectorFormat vdata;
-    vector.ToUnifiedFormat(vdata);
-    if (vdata.validity.CannotHaveNull()) {
-      if (IS_NULL) {
-        approved_tuple_count = 0;
-        sel.Initialize(result_sel);
-      }
-      return approved_tuple_count;
-    }
-    auto& current_sel =
-      sel.IsSet() ? sel : *FlatVector::IncrementalSelectionVector();
-    idx_t result_count = 0;
-    for (idx_t i = 0; i < approved_tuple_count; i++) {
-      const auto idx = current_sel.get_index(i);
-      result_sel.set_index(result_count, idx);
-      result_count +=
-        vdata.validity.RowIsValid(vdata.sel->get_index(idx)) != IS_NULL;
-    }
-    if (result_count != approved_tuple_count) {
-      sel.Initialize(result_sel);
-      approved_tuple_count = result_count;
-    }
-    return approved_tuple_count;
-  }
-
-  bool FiltersValues() const override { return true; }
-
-  bool FilterValue(const_data_ptr_t value, bool valid) override {
-    return valid != IS_NULL;
-  }
-
- private:
-  SelectionVector result_sel;
-  idx_t current_capacity = 0;
-};
-
-static bool KeepOptionalSelection(
-  const SelectivityOptionalFilterState::SelectivityStats& stats, idx_t accepted,
-  idx_t processed) {
+bool KeepOptionalSelection(const SelectivityStats& stats, idx_t accepted,
+                           idx_t processed) {
   return static_cast<double>(accepted) <
          static_cast<double>(processed) * stats.selectivity_threshold;
 }
 
 template<typename FILTER>
-static void FilterOptional(
-  SelectivityOptionalFilterState::SelectivityStats& stats, SelectionVector& sel,
-  idx_t& count, FILTER&& filter) {
+void FilterOptional(SelectivityStats& stats, SelectionVector& sel, idx_t& count,
+                    FILTER&& filter) {
   if (count == 0) {
     return;
   }
@@ -1012,21 +153,20 @@ static void FilterOptional(
   }
 }
 
-class SelectivityOptionalFilterExecutor final
-  : public ExpressionFilterExecutor {
+class SelectivityOptionalFilterExecutor final : public FilterExecutor {
  public:
-  SelectivityOptionalFilterExecutor(
-    std::unique_ptr<ExpressionFilterExecutor> child_p, idx_t n_vectors_to_check,
-    float selectivity_threshold)
+  SelectivityOptionalFilterExecutor(std::unique_ptr<FilterExecutor> child_p,
+                                    idx_t n_vectors_to_check,
+                                    float selectivity_threshold)
     : child(std::move(child_p)),
       stats(n_vectors_to_check, selectivity_threshold) {}
 
-  bool CanCache() const override { return child && child->CanCache(); }
+  bool CanCache() const final { return child && child->CanCache(); }
   std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
-                                                idx_t count) override;
+                                                idx_t count) final;
 
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
+                        idx_t& approved_tuple_count) final {
     if (approved_tuple_count == 0) {
       return 0;
     }
@@ -1042,86 +182,42 @@ class SelectivityOptionalFilterExecutor final
     return approved_tuple_count;
   }
 
-  bool FiltersValues() const override {
-    return !child || child->FiltersValues();
+  bool FindEntries(TextLookup& lookup,
+                   irs::codecs::text::EntryRanges& out) final {
+    return child && child->FindEntries(lookup, out);
   }
 
-  bool FilterValue(const_data_ptr_t value, bool valid) override {
+  bool FiltersValues() const final { return !child || child->FiltersValues(); }
+
+  bool FilterValue(const_data_ptr_t value, bool valid) final {
     return !child || child->FilterValue(value, valid);
   }
 
  private:
-  std::unique_ptr<ExpressionFilterExecutor> child;
-  SelectivityOptionalFilterState::SelectivityStats stats;
-};
-
-class ConjunctionFilterCache final : public TableFilterCache {
- public:
-  ConjunctionFilterCache(
-    std::vector<std::unique_ptr<TableFilterCache>> children_p,
-    AdaptiveFilter& adaptive_filter_p)
-    : children(std::move(children_p)), adaptive_filter(adaptive_filter_p) {}
-
-  bool CanAcceptAll() const override {
-    return absl::c_all_of(
-      children, [](const auto& child) { return child->CanAcceptAll(); });
-  }
-
-  void Filter(const SelectionVector& values, SelectionVector& sel,
-              idx_t& count) override {
-    if (count == 0) {
-      return;
-    }
-    const auto adapt = !CanAcceptAll();
-    const auto state =
-      adapt ? adaptive_filter.BeginFilter() : AdaptiveFilterState();
-    for (auto child_idx : adaptive_filter.GetPermutation()) {
-      children[child_idx]->Filter(values, sel, count);
-      if (count == 0) {
-        break;
-      }
-    }
-    if (adapt) {
-      adaptive_filter.EndFilter(state);
-    }
-  }
-
- private:
-  std::vector<std::unique_ptr<TableFilterCache>> children;
-  AdaptiveFilter& adaptive_filter;
+  std::unique_ptr<FilterExecutor> child;
+  SelectivityStats stats;
 };
 
 class OptionalFilterCache final : public TableFilterCache {
  public:
   OptionalFilterCache(std::unique_ptr<TableFilterCache> child_p,
-                      SelectivityOptionalFilterState::SelectivityStats& stats_p)
+                      SelectivityStats& stats_p)
     : child(std::move(child_p)), stats(stats_p) {}
 
-  bool CanAcceptAll() const override {
+  bool CanAcceptAll() const final {
     return !stats.IsActive() || child->CanAcceptAll();
   }
 
   void Filter(const SelectionVector& values, SelectionVector& sel,
-              idx_t& count) override {
+              idx_t& count) final {
     FilterOptional(stats, sel, count,
                    [&] { child->Filter(values, sel, count); });
   }
 
  private:
   std::unique_ptr<TableFilterCache> child;
-  SelectivityOptionalFilterState::SelectivityStats& stats;
+  SelectivityStats& stats;
 };
-
-std::unique_ptr<TableFilterCache> ConjunctionAndFilterExecutor::CreateCache(
-  Vector& values, idx_t count) {
-  std::vector<std::unique_ptr<TableFilterCache>> caches;
-  caches.reserve(children.size());
-  for (auto& child : children) {
-    caches.push_back(child->CreateCache(values, count));
-  }
-  return std::make_unique<ConjunctionFilterCache>(std::move(caches),
-                                                  adaptive_filter);
-}
 
 std::unique_ptr<TableFilterCache>
 SelectivityOptionalFilterExecutor::CreateCache(Vector& values, idx_t count) {
@@ -1129,7 +225,7 @@ SelectivityOptionalFilterExecutor::CreateCache(Vector& values, idx_t count) {
     child->CreateCache(values, count), stats);
 }
 
-class BloomFilterExecutor final : public ExpressionFilterExecutor {
+class BloomFilterExecutor final : public FilterExecutor {
  public:
   BloomFilterExecutor(const BloomFilterFunctionData& data,
                       bool inside_selectivity_optional)
@@ -1137,23 +233,22 @@ class BloomFilterExecutor final : public ExpressionFilterExecutor {
       filters_null_values(data.filters_null_values),
       hashes(LogicalType::HASH) {
     if (!inside_selectivity_optional && data.n_vectors_to_check != 0) {
-      stats =
-        std::make_unique<SelectivityOptionalFilterState::SelectivityStats>(
-          data.n_vectors_to_check, data.selectivity_threshold);
+      stats = std::make_unique<SelectivityStats>(data.n_vectors_to_check,
+                                                 data.selectivity_threshold);
     }
   }
 
-  bool CanCache() const override {
+  bool CanCache() const final {
     return !stats && filter && filter->IsSealed() && filter->IsPublished();
   }
   std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
-                                                idx_t count) override {
+                                                idx_t count) final {
     D_ASSERT(CanCache());
-    return CreateBooleanCache(*this, values, count);
+    return CreateBooleanCache(values, count);
   }
 
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
+                        idx_t& approved_tuple_count) final {
     if (approved_tuple_count == 0) {
       return 0;
     }
@@ -1290,32 +385,31 @@ class BloomFilterExecutor final : public ExpressionFilterExecutor {
   SelectionVector result_sel;
   idx_t current_capacity = 0;
   idx_t result_capacity = 0;
-  std::unique_ptr<SelectivityOptionalFilterState::SelectivityStats> stats;
+  std::unique_ptr<SelectivityStats> stats;
 };
 
-class PrefixRangeFilterExecutor final : public ExpressionFilterExecutor {
+class PrefixRangeFilterExecutor final : public FilterExecutor {
  public:
   PrefixRangeFilterExecutor(const PrefixRangeFunctionData& data,
                             bool inside_selectivity_optional)
     : filter(data.filter), filters_null_values(data.filters_null_values) {
     if (!inside_selectivity_optional && data.n_vectors_to_check != 0) {
-      stats =
-        std::make_unique<SelectivityOptionalFilterState::SelectivityStats>(
-          data.n_vectors_to_check, data.selectivity_threshold);
+      stats = std::make_unique<SelectivityStats>(data.n_vectors_to_check,
+                                                 data.selectivity_threshold);
     }
   }
 
-  bool CanCache() const override {
+  bool CanCache() const final {
     return !stats && filter && filter->IsInitialized() && filter->IsPublished();
   }
   std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
-                                                idx_t count) override {
+                                                idx_t count) final {
     D_ASSERT(CanCache());
-    return CreateBooleanCache(*this, values, count);
+    return CreateBooleanCache(values, count);
   }
 
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) override {
+                        idx_t& approved_tuple_count) final {
     if (approved_tuple_count == 0) {
       return 0;
     }
@@ -1404,10 +498,10 @@ class PrefixRangeFilterExecutor final : public ExpressionFilterExecutor {
   SelectionVector local_sel;
   SelectionVector result_sel;
   idx_t current_capacity = 0;
-  std::unique_ptr<SelectivityOptionalFilterState::SelectivityStats> stats;
+  std::unique_ptr<SelectivityStats> stats;
 };
 
-static bool IsColumnReferenceFunction(const BoundFunctionExpression& func) {
+bool IsColumnReferenceFunction(const BoundFunctionExpression& func) {
   auto& children = func.GetChildren();
   if (children.size() != 1 ||
       children[0]->GetExpressionClass() != ExpressionClass::BOUND_REF) {
@@ -1417,7 +511,7 @@ static bool IsColumnReferenceFunction(const BoundFunctionExpression& func) {
   return ref.Index() == 0;
 }
 
-static bool IsColumnReferenceExpression(const Expression& expr) {
+bool IsColumnReferenceExpression(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_REF) {
     return false;
   }
@@ -1425,30 +519,7 @@ static bool IsColumnReferenceExpression(const Expression& expr) {
   return ref.Index() == 0;
 }
 
-static bool IsSupportedComparisonType(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-    case PhysicalType::INTERVAL:
-    case PhysicalType::VARCHAR:
-      return true;
-    default:
-      return false;
-  }
-}
-
-static std::unique_ptr<ExpressionFilterExecutor> TryCreateComparisonExecutor(
+std::unique_ptr<FilterExecutor> TryCreateComparisonExecutor(
   const BoundFunctionExpression& func) {
   auto comparison_type = func.GetExpressionType();
   switch (comparison_type) {
@@ -1485,11 +556,10 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateComparisonExecutor(
   if (column_type != constant_type || !IsSupportedComparisonType(column_type)) {
     return nullptr;
   }
-  return std::make_unique<ComparisonFilterExecutor>(comparison_type,
-                                                    constant->GetValue());
+  return MakeComparisonFilter(comparison_type, constant->GetValue());
 }
 
-static std::unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(
+std::unique_ptr<FilterExecutor> TryCreateBetweenExecutor(
   const BoundFunctionExpression& func) {
   if (!BoundBetweenExpression::HasValidBindData(func) ||
       !IsColumnReferenceExpression(BoundBetweenExpression::Input(func))) {
@@ -1500,7 +570,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(
   if (!IsSupportedComparisonType(column_type)) {
     return nullptr;
   }
-  std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
+  std::vector<std::unique_ptr<FilterExecutor>> children;
   const auto add = [&](const Expression& bound,
                        ExpressionType comparison_type) {
     if (bound.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
@@ -1510,8 +580,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(
     if (constant.type().InternalType() != column_type) {
       return false;
     }
-    children.push_back(
-      std::make_unique<ComparisonFilterExecutor>(comparison_type, constant));
+    children.push_back(MakeComparisonFilter(comparison_type, constant));
     return true;
   };
   if (!add(BoundBetweenExpression::LowerBound(func),
@@ -1520,10 +589,11 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(
            BoundBetweenExpression::UpperComparisonType(func))) {
     return nullptr;
   }
-  return std::make_unique<ConjunctionAndFilterExecutor>(std::move(children));
+  auto order = FilterOrder::AsGiven(children.size());
+  return MakeAndFilter(std::move(children), std::move(order));
 }
 
-static std::unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(
+std::unique_ptr<FilterExecutor> TryCreateInExecutor(
   const BoundOperatorExpression& expr) {
   auto& expressions = expr.GetChildren();
   if (expressions.size() < 2 || !IsColumnReferenceExpression(*expressions[0])) {
@@ -1548,13 +618,10 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(
       literals.push_back(constant);
     }
   }
-  return VisitPhysicalType<true>(
-    type, [&]<typename T>() -> std::unique_ptr<ExpressionFilterExecutor> {
-      return std::make_unique<InFilterExecutor<T>>(std::move(literals));
-    });
+  return MakeInFilter(type, std::move(literals));
 }
 
-static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(
+std::unique_ptr<FilterExecutor> TryCreateFunctionExecutor(
   const BoundFunctionExpression& func, bool inside_selectivity_optional,
   FilterReorder reorder) {
   if (func.GetExpressionType() == ExpressionType::COMPARE_BETWEEN) {
@@ -1570,7 +637,8 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(
 
   const auto& func_name = func.Function().GetName();
   if (func_name == OptionalFilterScalarFun::NAME) {
-    return std::make_unique<OptionalFilterExecutor>();
+    return std::make_unique<OptionalFilterExecutor>(
+      ExpressionFilter::GetOptionalFilterChild(func));
   }
   if (func_name == DynamicFilterScalarFun::NAME) {
     if (!func.BindInfo()) {
@@ -1583,12 +651,12 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(
         !IsSupportedComparisonType(column_type.InternalType())) {
       return nullptr;
     }
-    return std::make_unique<DynamicFilterExecutor>(filter_data, column_type);
+    return MakeDynamicFilter(filter_data, column_type);
   }
   if (func_name == SelectivityOptionalFilterScalarFun::NAME) {
     auto optional_child = ExpressionFilter::GetOptionalFilterChild(func);
     if (!optional_child) {
-      return std::make_unique<OptionalFilterExecutor>();
+      return std::make_unique<OptionalFilterExecutor>(nullptr);
     }
     auto child = TryCreateFastExecutor(*optional_child, true, reorder);
     if (!child) {
@@ -1618,7 +686,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(
   return nullptr;
 }
 
-static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(
+std::unique_ptr<FilterExecutor> TryCreateFastExecutor(
   const Expression& expression, bool inside_selectivity_optional,
   FilterReorder reorder) {
   switch (expression.GetExpressionClass()) {
@@ -1637,9 +705,9 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(
       }
       switch (op.GetExpressionType()) {
         case ExpressionType::OPERATOR_IS_NULL:
-          return std::make_unique<NullFilterExecutor<true>>();
+          return MakeNullFilter(true);
         case ExpressionType::OPERATOR_IS_NOT_NULL:
-          return std::make_unique<NullFilterExecutor<false>>();
+          return MakeNullFilter(false);
         default:
           return nullptr;
       }
@@ -1651,7 +719,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(
       }
       auto& conjunction = downCast<BoundConjunctionExpression>(expression);
       struct FilterCost {
-        std::unique_ptr<ExpressionFilterExecutor> executor;
+        std::unique_ptr<FilterExecutor> executor;
         idx_t cost;
       };
       std::vector<FilterCost> filters;
@@ -1674,32 +742,135 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(
             return left.cost < right.cost;
           });
       }
-      std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
+      std::vector<std::unique_ptr<FilterExecutor>> children;
       children.reserve(filters.size());
       for (auto& filter : filters) {
         children.push_back(std::move(filter.executor));
       }
       if (is_and) {
-        return std::make_unique<ConjunctionAndFilterExecutor>(
-          expression, reorder, std::move(children));
+        return MakeAndFilter(std::move(children), OrderOf(expression, reorder));
       }
-      return std::make_unique<ConjunctionOrFilterExecutor>(std::move(children));
+      return MakeOrFilter(std::move(children));
     }
     default:
       return nullptr;
   }
 }
 
-std::unique_ptr<ExpressionFilterExecutor> ExpressionFilterExecutor::TryCreate(
+std::shared_ptr<SelectionData> Scratch(std::shared_ptr<SelectionData>& scratch,
+                                       idx_t count) {
+  if (!scratch || scratch->owned_data.GetSize() < count * sizeof(sel_t)) {
+    scratch = std::make_shared<SelectionData>(
+      std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
+  }
+  return scratch;
+}
+
+}  // namespace
+
+std::unique_ptr<FilterExecutor> TryCreateFilterExecutor(
   const Expression& expression, FilterReorder reorder) {
   return TryCreateFastExecutor(expression, false, reorder);
 }
 
-std::unique_ptr<TableFilterState> TableFilterState::Initialize(
+idx_t ExpressionFilterExecutor::FilterSelection(SelectionVector& sel,
+                                                Vector& vector,
+                                                idx_t scan_count,
+                                                idx_t& approved_tuple_count) {
+  if (approved_tuple_count == 0) {
+    return 0;
+  }
+  SelectionVector result_sel{Scratch(result_scratch, approved_tuple_count)};
+  if (scan_count > STANDARD_VECTOR_SIZE) {
+    idx_t offset = 0;
+    idx_t result_offset = 0;
+    idx_t current_sel_offset = 0;
+    SelectionVector current_sel{Scratch(chunk_scratch, approved_tuple_count)};
+    while (offset < scan_count) {
+      const auto chunk_count =
+        std::min<idx_t>(STANDARD_VECTOR_SIZE, scan_count - offset);
+      const auto chunk_end = offset + chunk_count;
+      DataChunk chunk;
+      chunk.data.emplace_back(vector, offset, chunk_end);
+
+      idx_t current_count = 0;
+      for (; current_sel_offset < approved_tuple_count; current_sel_offset++) {
+        const auto sel_index = sel.get_index(current_sel_offset);
+        if (sel_index >= chunk_end) {
+          break;
+        }
+        if (sel_index < offset) [[unlikely]] {
+          throw InternalException("sel_index < offset in expression filter");
+        }
+        current_sel.set_index(current_count++, sel_index - offset);
+      }
+      if (current_count == 0) {
+        offset += chunk_count;
+        continue;
+      }
+      auto* current_result_data = result_sel.data() + result_offset;
+      SelectionVector current_result_sel{current_result_data,
+                                         result_sel.Capacity() - result_offset};
+      const auto new_matches = expression.SelectExpression(
+        chunk, current_result_sel, current_sel, current_count);
+      for (idx_t i = 0; i < new_matches; i++) {
+        current_result_data[i] += offset;
+      }
+      result_offset += new_matches;
+      offset += chunk_count;
+    }
+    approved_tuple_count = result_offset;
+  } else {
+    DataChunk chunk;
+    chunk.data.emplace_back(Vector::Ref(vector));
+    chunk.SetChildCardinality(scan_count);
+    optional_ptr<SelectionVector> current_sel = sel.IsSet() ? &sel : nullptr;
+    approved_tuple_count = expression.SelectExpression(
+      chunk, result_sel, current_sel, approved_tuple_count);
+  }
+  sel.Initialize(result_sel);
+  return approved_tuple_count;
+}
+
+ExpressionFilterState::ExpressionFilterState(ClientContext& context_p,
+                                             const Expression& expression_p)
+  : context(context_p), expression(expression_p) {
+  can_throw = expression.CanThrow();
+  fast_executor = TryCreateFilterExecutor(
+    expression, can_throw ? FilterReorder::NEVER
+                          : Settings::Get<FilterReorderSetting>(context));
+  checker = CompileZonemapChecker(expression);
+  zonemap_checker = checker.get();
+  if (fast_executor) {
+    executor = fast_executor.get();
+  } else {
+    Evaluator();
+    executor = expression_executor.get();
+  }
+  if (can_throw || expression.IsVolatile()) {
+    return;
+  }
+  const auto properties = GetCacheProperties(expression);
+  can_cache_result = properties.safe && !properties.adaptive;
+  can_cache = properties.safe && (can_cache_result || executor->CanCache());
+}
+
+ExpressionFilterState::~ExpressionFilterState() = default;
+
+ExpressionExecutor& ExpressionFilterState::Evaluator() {
+  if (!expression_executor) {
+    expression_executor =
+      std::make_unique<ExpressionFilterExecutor>(context, expression);
+  }
+  return expression_executor->expression;
+}
+
+std::unique_ptr<TableFilterState> ExpressionFilterState::Initialize(
   ClientContext& context, const TableFilter& filter) {
-  auto& expr_filter = ExpressionFilter::GetExpressionFilter(
-    filter, "TableFilterState::Initialize");
-  return std::make_unique<ExpressionFilterState>(context, *expr_filter.expr);
+  return std::make_unique<ExpressionFilterState>(
+    context, *ExpressionFilter::GetExpressionFilter(
+                filter, "ExpressionFilterState::Initialize")
+                .expr);
 }
 
 }  // namespace duckdb

@@ -12,10 +12,22 @@
 #pragma once
 
 #include <functional>
+#include <utility>
+#include <vector>
 
-#include "server/execution/async_result.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
+
+class AsyncTask {
+ public:
+  virtual ~AsyncTask() = default;
+  virtual void Execute() = 0;
+  //! The number of bytes this task reads, when known (used to budget I/O
+  //! scheduled ahead by the read-ahead)
+  virtual idx_t GetIOSize() const { return 0; }
+};
 
 //! Runs an arbitrary callback as an async task
 class CallbackAsyncTask : public AsyncTask {

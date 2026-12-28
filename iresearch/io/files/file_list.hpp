@@ -11,24 +11,20 @@
 
 #pragma once
 
-#include <span>
+#include <absl/synchronization/mutex.h>
+
+#include <memory>
+#include <string>
 #include <vector>
 
-#include "iresearch/io/files/glob_options.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
-#include "iresearch/types/column_index.hpp"
-#include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/helper.hpp"
-#include "server/formats/multi_file/options.hpp"
-#include "server/planner/operator/extra_operator_info.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
 
 class MultiFileList;
-class NodeStatistics;
-class LogicalGet;
-class TableFilterSet;
-struct MultiFileDynamicPushdownInfo;
 
 enum class FileExpandResult : uint8_t {
   NO_FILES,
@@ -61,7 +57,8 @@ struct MultiFileCount {
 
 class MultiFileListIterationHelper {
  public:
-  explicit MultiFileListIterationHelper(const MultiFileList& collection);
+  explicit MultiFileListIterationHelper(const MultiFileList& collection)
+    : file_list(collection) {}
 
  private:
   const MultiFileList& file_list;
@@ -80,27 +77,23 @@ class MultiFileListIterationHelper {
    public:
     void Next();
 
-    MultiFileListIterator& operator++();
-    bool operator==(const MultiFileListIterator& other) const;
-    const OpenFileInfo& operator*() const;
+    MultiFileListIterator& operator++() {
+      Next();
+      return *this;
+    }
+    bool operator==(const MultiFileListIterator& other) const {
+      return file_list == other.file_list &&
+             file_scan_data.current_file_idx ==
+               other.file_scan_data.current_file_idx;
+    }
+    const OpenFileInfo& operator*() const { return current_file; }
   };
 
  public:
-  MultiFileListIterator begin();  // NOLINT: match stl API
-  MultiFileListIterator end();    // NOLINT: match stl API
-};
-
-struct MultiFilePushdownInfo {
-  MultiFilePushdownInfo(TableIndex table_index,
-                        std::span<const Identifier> column_names,
-                        const std::vector<ColumnIndex>& column_indexes,
-                        ExtraOperatorInfo& extra_info);
-
-  TableIndex table_index;
-  std::span<const Identifier> column_names;
-  std::vector<column_t> column_ids;
-  std::vector<ColumnIndex> column_indexes;
-  ExtraOperatorInfo& extra_info;
+  inline MultiFileListIterator begin();  // NOLINT: match stl API
+  MultiFileListIterator end() {          // NOLINT: match stl API
+    return MultiFileListIterator(nullptr);
+  }
 };
 
 //! Abstract class for lazily generated list of file paths/globs
@@ -111,27 +104,26 @@ class MultiFileList {
   virtual ~MultiFileList();
 
   //! Get Iterator over the files for pretty for loops
-  MultiFileListIterationHelper Files() const;
+  MultiFileListIterationHelper Files() const {
+    return MultiFileListIterationHelper(*this);
+  }
 
   //! Initialize a sequential scan over a file list
-  void InitializeScan(MultiFileListScanData& iterator) const;
+  void InitializeScan(MultiFileListScanData& iterator) const {
+    iterator.current_file_idx = 0;
+  }
   //! Scan the next file into result_file, returns false when out of files
   bool Scan(MultiFileListScanData& iterator, OpenFileInfo& result_file) const;
 
   //! Returns the first file or an empty string if GetTotalFileCount() == 0
-  OpenFileInfo GetFirstFile() const;
+  OpenFileInfo GetFirstFile() const { return GetFile(0); }
   //! Syntactic sugar for GetExpandResult() == FileExpandResult::NO_FILES
-  bool IsEmpty() const;
+  bool IsEmpty() const {
+    return GetExpandResult() == FileExpandResult::NO_FILES;
+  }
 
   //! Virtual functions for subclasses
  public:
-  virtual std::unique_ptr<MultiFileList> ComplexFilterPushdown(
-    ClientContext& context, const MultiFileOptions& options,
-    MultiFilePushdownInfo& info,
-    std::vector<std::unique_ptr<Expression>>& filters) const;
-  virtual std::unique_ptr<MultiFileList> DynamicFilterPushdown(
-    MultiFileDynamicPushdownInfo& dynamic_pushdown_info) const;
-
   virtual std::vector<OpenFileInfo> GetAllFiles() const;
   virtual std::vector<OpenFileInfo> GetSchemaFiles(ClientContext& context,
                                                    idx_t max_files) const;
@@ -146,9 +138,6 @@ class MultiFileList {
   virtual std::vector<OpenFileInfo> GetDisplayFileList(
     optional_idx max_files = optional_idx()) const;
 
-  virtual std::unique_ptr<NodeStatistics> GetCardinality(
-    ClientContext& context) const;
-
  protected:
   //! Whether or not the file at the index is available instantly - or if this
   //! requires additional I/O
@@ -156,6 +145,11 @@ class MultiFileList {
   //! Get the i-th expanded file
   virtual OpenFileInfo GetFile(idx_t i) const = 0;
 };
+
+inline MultiFileListIterationHelper::MultiFileListIterator
+MultiFileListIterationHelper::begin() {
+  return MultiFileListIterator(file_list.IsEmpty() ? nullptr : &file_list);
+}
 
 //! MultiFileList that takes a list of files and produces the same list of
 //! paths. Useful for quickly wrapping existing vectors of paths in a
@@ -207,39 +201,6 @@ class LazyMultiFileList : public MultiFileList {
   //! Whether or not all files have been expanded
   mutable bool all_files_expanded = false;
   optional_ptr<ClientContext> context;
-};
-
-//! MultiFileList that takes a list of globs and resolves all of the globs
-//! lazily into files
-class GlobMultiFileList : public LazyMultiFileList {
- public:
-  GlobMultiFileList(ClientContext& context, std::vector<std::string> globs,
-                    FileGlobInput input);
-  //! Entries that carry explicit open options (i.e. an ExtendedOpenFileInfo)
-  //! are emitted as-is instead of being glob-expanded - they refer to a file
-  //! the caller already knows the exact identity of
-  GlobMultiFileList(ClientContext& context, std::vector<OpenFileInfo> globs,
-                    FileGlobInput input);
-
-  std::vector<OpenFileInfo> GetDisplayFileList(
-    optional_idx max_files = optional_idx()) const override;
-
- protected:
-  bool ExpandNextPath() const override;
-
- protected:
-  //! The ClientContext for globbing
-  ClientContext& context;
-  //! The list of globs to expand
-  const std::vector<OpenFileInfo> globs;
-  //! Glob input
-  const FileGlobInput glob_input;
-  //! The current glob to expand
-  mutable idx_t current_glob;
-  //! File lists for the underlying globs
-  mutable std::vector<std::unique_ptr<MultiFileList>> file_lists;
-  //! Current scan state
-  mutable MultiFileListScanData scan_state;
 };
 
 }  // namespace duckdb

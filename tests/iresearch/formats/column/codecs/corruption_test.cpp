@@ -49,15 +49,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/planner/expression/comparison.hpp"
-#include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/reference.hpp"
-#include "server/planner/filter/expression_filter.hpp"
-#include "server/planner/filter/state.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/result/query_result.hpp"
-#include "server/session/result/query_result_stream.hpp"
+#include "tests/iresearch/formats/column/column_filter.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -220,14 +212,9 @@ class ColCodecCorruptionTest : public TestBase {
       reader.FetchRows(batch, out, 0);
     });
     Guarded(messages, [&] {
-      duckdb::Connection con;
-      const duckdb::ExpressionFilter filter{
-        duckdb::BoundComparisonExpression::Create(
-          duckdb::ExpressionType::COMPARE_EQUAL,
-          std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0),
-          std::make_unique<duckdb::BoundConstantExpression>(probe))};
-      auto filter_state =
-        duckdb::TableFilterState::Initialize(*con.context, filter);
+      const auto filter =
+        tests::Compared(duckdb::ExpressionType::COMPARE_EQUAL, probe);
+      const auto filter_state = filter.State();
       auto state = col->InitScan(r.Ctx());
       for (uint64_t anchor = 0; anchor < c.rows;
            anchor += STANDARD_VECTOR_SIZE) {
@@ -238,7 +225,7 @@ class ColCodecCorruptionTest : public TestBase {
           sel.set_index(i, i);
         }
         duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-        col->GatherFilter(state, anchor, span, sel, span, filter, *filter_state,
+        col->GatherFilter(state, anchor, span, sel, span, *filter_state,
                           irs::NullCheckKind::None, out);
       }
     });

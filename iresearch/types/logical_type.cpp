@@ -11,8 +11,13 @@
 
 #include "iresearch/types/logical_type.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 
 #include <cmath>
 #include <magic_enum/magic_enum.hpp>
@@ -25,6 +30,8 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/types/oid.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
@@ -36,19 +43,13 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/catalog/types/builtin.hpp"
-#include "server/function/builtin/types.hpp"
-#include "server/function/type_constructor.hpp"
-#include "server/parser/expression/constant.hpp"
-#include "server/parser/expression/type.hpp"
-#include "server/parser/keyword_helper.hpp"
-#include "server/parser/parser.hpp"
-#include "server/planner/binder.hpp"
 
 namespace duckdb {
 
-constexpr idx_t ArrayType::MAX_ARRAY_SIZE;
 const idx_t UnionType::MAX_UNION_MEMBERS;
 
 //! Computes the physical type of a type with the given id and no parameters -
@@ -324,54 +325,7 @@ bool LogicalType::HasParameters() const {
   }
 }
 
-constexpr const LogicalTypeId LogicalType::INVALID;
-constexpr const LogicalTypeId LogicalType::SQLNULL;
-constexpr const LogicalTypeId LogicalType::UNKNOWN;
-constexpr const LogicalTypeId LogicalType::BOOLEAN;
-constexpr const LogicalTypeId LogicalType::TINYINT;
-constexpr const LogicalTypeId LogicalType::UTINYINT;
-constexpr const LogicalTypeId LogicalType::SMALLINT;
-constexpr const LogicalTypeId LogicalType::USMALLINT;
-constexpr const LogicalTypeId LogicalType::INTEGER;
-constexpr const LogicalTypeId LogicalType::UINTEGER;
-constexpr const LogicalTypeId LogicalType::BIGINT;
-constexpr const LogicalTypeId LogicalType::UBIGINT;
-constexpr const LogicalTypeId LogicalType::HUGEINT;
-constexpr const LogicalTypeId LogicalType::UHUGEINT;
-constexpr const LogicalTypeId LogicalType::UUID;
-constexpr const LogicalTypeId LogicalType::FLOAT;
-constexpr const LogicalTypeId LogicalType::DOUBLE;
-constexpr const LogicalTypeId LogicalType::DATE;
-
-constexpr const LogicalTypeId LogicalType::TIMESTAMP;
-constexpr const LogicalTypeId LogicalType::TIMESTAMP_MS;
-constexpr const LogicalTypeId LogicalType::TIMESTAMP_NS;
-constexpr const LogicalTypeId LogicalType::TIMESTAMP_S;
-
-constexpr const LogicalTypeId LogicalType::TIME;
-constexpr const LogicalTypeId LogicalType::TIME_NS;
-
-constexpr const LogicalTypeId LogicalType::TIME_TZ;
-constexpr const LogicalTypeId LogicalType::TIMESTAMP_TZ;
-constexpr const LogicalTypeId LogicalType::TIMESTAMP_TZ_NS;
-
-constexpr const LogicalTypeId LogicalType::HASH;
-constexpr const LogicalTypeId LogicalType::POINTER;
-
-constexpr const LogicalTypeId LogicalType::VARCHAR;
-
-constexpr const LogicalTypeId LogicalType::BLOB;
-constexpr const LogicalTypeId LogicalType::BIT;
-constexpr const LogicalTypeId LogicalType::BIGNUM;
-
-constexpr const LogicalTypeId LogicalType::INTERVAL;
-constexpr const LogicalTypeId LogicalType::ROW_TYPE;
-
 // TODO these are incomplete and should maybe not exist as such
-constexpr const LogicalTypeId LogicalType::TABLE;
-constexpr const LogicalTypeId LogicalType::LAMBDA;
-
-constexpr const LogicalTypeId LogicalType::ANY;
 
 const std::vector<LogicalType> LogicalType::Numeric() {
   std::vector<LogicalType> types = {
@@ -626,15 +580,8 @@ std::string LogicalType::ToString() const {
         break;
       }
       case LogicalTypeId::UNBOUND: {
-        if (!type.HasParameters()) {
-          result += "UNBOUND";
-          break;
-        }
-        auto& expr = UnboundType::GetTypeExpression(type);
-        const bool parenthesize =
-          expr->GetExpressionType() != ExpressionType::TYPE;
-        absl::StrAppend(&result, parenthesize ? "(" : "", expr->ToString(),
-                        parenthesize ? ")" : "");
+        result +=
+          type.HasParameters() ? type.GetTypeInfo().ToString() : "UNBOUND";
         break;
       }
       case LogicalTypeId::SQLNULL: {
@@ -667,88 +614,99 @@ std::string LogicalType::ToString() const {
   return result;
 }
 
-LogicalTypeId TransformStringToLogicalTypeId(std::string_view str) {
-  const auto* definition = FindDefaultType(absl::AsciiStrToLower(str));
-  return definition && !definition->type.IsNamed() ? definition->type.id()
-                                                   : LogicalTypeId::UNBOUND;
-}
-
-static constexpr std::string_view SUGGESTED_TYPES[] = {
-  "BIGINT",
-  "INT8",
-  "LONG",
-  "BIT",
-  "BITSTRING",
-  "BLOB",
-  "BYTEA",
-  "BINARY",
-  "VARBINARY",
-  "BOOLEAN",
-  "BOOL",
-  "LOGICAL",
-  "DATE",
-  "DECIMAL(prec, scale)",
-  "DOUBLE",
-  "FLOAT8",
-  "FLOAT",
-  "FLOAT4",
-  "REAL",
-  "HUGEINT",
-  "INTEGER",
-  "INT4",
-  "INT",
-  "SIGNED",
-  "INTERVAL",
-  "SMALLINT",
-  "INT2",
-  "SHORT",
-  "TIME",
-  "TIMESTAMPTZ",
-  "TIMESTAMP",
-  "DATETIME",
-  "TINYINT",
-  "INT1",
-  "UBIGINT",
-  "UHUGEINT",
-  "UINTEGER",
-  "USMALLINT",
-  "UTINYINT",
-  "UUID",
-  "VARCHAR",
-  "CHAR",
-  "BPCHAR",
-  "TEXT",
-  "STRING",
-  "MAP(INTEGER, VARCHAR)",
-  "UNION(num INTEGER, text VARCHAR)"};
-
-LogicalType ParseTypeName(std::string_view str, ClientContext& context) {
-  if (absl::EqualsIgnoreCase(str, "null")) {
-    return LogicalType::SQLNULL;
+LogicalType LogicalType::FromText(std::string_view text) {
+  struct Alias {
+    std::string_view name;
+    LogicalTypeId id;
+  };
+  static constexpr Alias kAliases[] = {
+    {"INT", LogicalTypeId::INTEGER},
+    {"BYTEA", LogicalTypeId::BLOB},
+    {"TIMETZ", LogicalTypeId::TIME_TZ},
+    {"TIMESTAMPTZ", LogicalTypeId::TIMESTAMP_TZ},
+  };
+  auto type = absl::StripAsciiWhitespace(text);
+  const auto refuse = [&] [[noreturn]] {
+    throw InvalidInputException("Could not parse type string '%s'", text);
+  };
+  const auto number_of = [&](std::string_view digits) {
+    uint32_t number = 0;
+    if (!absl::SimpleAtoi(digits, &number)) {
+      refuse();
+    }
+    return number;
+  };
+  if (absl::ConsumeSuffix(&type, "[]")) {
+    return LIST(FromText(type));
   }
-  try {
-    return Parser{context.GetParserOptions()}.ParseType(str);
-  } catch (const OutOfMemoryException&) {
-    throw;
-  } catch (const std::exception&) {
-    const std::vector<std::string> candidates{std::begin(SUGGESTED_TYPES),
-                                              std::end(SUGGESTED_TYPES)};
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-      ERR_MSG(
-        "Value \"", str,
-        "\" can not be converted to a valid type.\nPossible examples as "
-        "suggestions: \n",
-        absl::StrJoin(StringUtil::TopNJaroWinkler(candidates, str), "",
-                      [](std::string* out, const std::string& suggestion) {
-                        absl::StrAppend(out, "* ", suggestion, "\n");
-                      })));
+  if (absl::ConsumeSuffix(&type, "]")) {
+    const auto open = type.rfind('[');
+    if (open == std::string_view::npos) {
+      refuse();
+    }
+    const auto size = number_of(type.substr(open + 1));
+    if (size == 0 || size > ArrayType::MAX_ARRAY_SIZE) {
+      refuse();
+    }
+    return ARRAY(FromText(type.substr(0, open)), size);
   }
-}
-
-LogicalType TransformStringToLogicalType(std::string_view str,
-                                         ClientContext& context) {
-  return Binder::CreateBinder(context)->GetNamedType(str);
+  const auto open = type.find('(');
+  if (open == std::string_view::npos || !absl::ConsumeSuffix(&type, ")")) {
+    const auto alias = absl::c_find_if(kAliases, [&](const Alias& known) {
+      return absl::EqualsIgnoreCase(known.name, type);
+    });
+    if (alias != std::end(kAliases)) {
+      return alias->id;
+    }
+    const auto id =
+      magic_enum::enum_cast<LogicalTypeId>(type, magic_enum::case_insensitive);
+    if (!id || *id == LogicalTypeId::INVALID) {
+      refuse();
+    }
+    return *id == LogicalTypeId::STRUCT ? STRUCT({}) : LogicalType(*id);
+  }
+  const auto kind = type.substr(0, open);
+  const auto parts =
+    StringUtil::SplitWithParentheses(type.substr(open + 1), ',');
+  if (kind == "DECIMAL" && parts.size() == 2) {
+    const auto width = number_of(parts[0]);
+    const auto scale = number_of(parts[1]);
+    if (width == 0 || width > DecimalType::MaxWidth() || scale > width) {
+      refuse();
+    }
+    return DECIMAL(width, scale);
+  }
+  if (kind == "MAP" && parts.size() == 2) {
+    return MAP(FromText(parts[0]), FromText(parts[1]));
+  }
+  if (kind == "ENUM") {
+    Vector values(LogicalType::VARCHAR, parts.size());
+    auto writer = FlatVector::Writer<string_t>(values, parts.size());
+    for (const auto& part : parts) {
+      auto value = absl::StripAsciiWhitespace(part);
+      if (!absl::ConsumePrefix(&value, "'") ||
+          !absl::ConsumeSuffix(&value, "'")) {
+        refuse();
+      }
+      writer.WriteValue(string_t{value});
+    }
+    return ENUM(values, parts.size());
+  }
+  if (kind != "STRUCT") {
+    refuse();
+  }
+  child_list_t<LogicalType> members;
+  members.reserve(parts.size());
+  for (const auto& part : parts) {
+    const auto member = absl::StripAsciiWhitespace(part);
+    const auto space = member.find(' ');
+    if (space == std::string_view::npos) {
+      refuse();
+    }
+    members.emplace_back(member.substr(0, space),
+                         FromText(member.substr(space)));
+  }
+  return STRUCT(std::move(members));
 }
 
 bool LogicalType::IsIntegral() const {
@@ -1566,6 +1524,7 @@ LogicalType LogicalType::WithOid(sdb::catalog::Oid oid, std::string name,
     return *this;
   }
   auto new_info = CopyTypeInfo(info);
+  new_info->numbers_objects = info.numbers_objects && info.oid == oid;
   new_info->oid = oid;
   new_info->array_oid = array_oid;
   new_info->server = 0;
@@ -1574,8 +1533,10 @@ LogicalType LogicalType::WithOid(sdb::catalog::Oid oid, std::string name,
 }
 
 LogicalType LogicalType::Builtin(const LogicalType& structure,
-                                 sdb::catalog::Oid oid, std::string name) {
+                                 sdb::catalog::Oid oid, std::string name,
+                                 bool numbers_objects) {
   auto info = CopyTypeInfo(structure.type_info_.get());
+  info->numbers_objects = numbers_objects;
   info->oid = oid;
   info->name = std::move(name);
   return CreateImmortal(structure.id(), std::move(info));
@@ -1584,6 +1545,7 @@ LogicalType LogicalType::Builtin(const LogicalType& structure,
 LogicalType LogicalType::WithServer(sdb::catalog::Oid server,
                                     std::string name) const {
   auto new_info = CopyTypeInfo(type_info_.get());
+  new_info->numbers_objects = false;
   new_info->oid = 0;
   new_info->array_oid = 0;
   new_info->server = server;
@@ -1597,6 +1559,7 @@ LogicalType LogicalType::Derive(sdb::catalog::Oid oid, std::string name,
   auto new_info = CopyTypeInfo(type_info_.get());
   new_info->base = std::make_unique<const LogicalType>(Base());
   new_info->is_domain = is_domain;
+  new_info->numbers_objects = false;
   new_info->oid = oid;
   new_info->array_oid = array_oid;
   new_info->server = 0;
@@ -1630,6 +1593,7 @@ LogicalType LogicalType::WithoutName() const {
     return id();
   }
   auto new_info = info.Copy();
+  new_info->numbers_objects = false;
   new_info->oid = 0;
   new_info->array_oid = 0;
   new_info->server = 0;
@@ -1974,14 +1938,6 @@ const child_list_t<LogicalType> UnionType::CopyMemberTypes(
 }
 
 //===--------------------------------------------------------------------===//
-// Unbound Type
-//===--------------------------------------------------------------------===//
-LogicalType LogicalType::UNBOUND(std::unique_ptr<ParsedExpression> expr) {
-  auto info = std::make_unique<UnboundTypeInfo>(std::move(expr));
-  return LogicalType(LogicalTypeId::UNBOUND, std::move(info));
-}
-
-//===--------------------------------------------------------------------===//
 // Type Type
 //===--------------------------------------------------------------------===//
 LogicalType LogicalType::TYPE() { return LogicalType(LogicalTypeId::TYPE); }
@@ -2025,14 +1981,16 @@ PhysicalType EnumType::GetPhysicalType(const LogicalType& type) {
 //===--------------------------------------------------------------------===//
 LogicalType LogicalType::JSON() {
   static const auto json_type =
-    Builtin(LogicalType::VARCHAR, irs::pg::kJson, JSON_TYPE_NAME);
+    Builtin(LogicalType::VARCHAR, sdb::catalog::kJsonType, JSON_TYPE_NAME);
   return json_type;
 }
 
-bool LogicalType::IsJSONType() const { return BaseOid() == irs::pg::kJson; }
+bool LogicalType::IsJSONType() const {
+  return BaseOid() == sdb::catalog::kJsonType;
+}
 
 bool LogicalType::IsAggregateState() const {
-  return Oid() == irs::pg::kSdbAggregateState;
+  return Oid() == sdb::catalog::kAggregateStateType;
 }
 //===--------------------------------------------------------------------===//
 // Array Type
@@ -2223,79 +2181,6 @@ const CoordinateReferenceSystem& GeoType::GetCRS(const LogicalType& type) {
   auto& geo_info = downCast<GeoTypeInfo>(info);
 
   return geo_info.crs;
-}
-
-//===--------------------------------------------------------------------===//
-// Unbound Types
-//===--------------------------------------------------------------------===//
-
-const std::unique_ptr<ParsedExpression>& UnboundType::GetTypeExpression(
-  const LogicalType& type) {
-  D_ASSERT(type.id() == LogicalTypeId::UNBOUND);
-  auto& info = type.GetTypeInfo();
-  D_ASSERT(info.type == LogicalTypeInfoType::UNBOUND_TYPE_INFO);
-  return downCast<UnboundTypeInfo>(info).expr;
-}
-
-LogicalType UnboundType::TryParseAndDefaultBind(const std::string& type_str) {
-  if (type_str.empty()) {
-    return LogicalType::INVALID;
-  }
-  try {
-    return TryDefaultBind(Parser::GetBuiltinParser().ParseType(type_str));
-  } catch (const std::runtime_error& e) {
-    throw InvalidInputException("Could not parse type string '%s'", type_str);
-  }
-}
-
-static LogicalType TryDefaultBindTypeExpression(const ParsedExpression& expr) {
-  if (expr.GetExpressionType() != ExpressionType::TYPE) {
-    throw InvalidInputException(
-      "Cannot default bind unbound type with non-type expression");
-  }
-  const auto& type_expr = downCast<TypeExpression>(expr);
-  const auto& name = type_expr.GetQualifiedName();
-  const auto* definition = !name.IsQualified() || name.schema == "pg_catalog"
-                             ? FindDefaultType(name.name.GetIdentifierName())
-                             : nullptr;
-  if (!definition) {
-    return LogicalType::UNBOUND(expr.Copy());
-  }
-
-  std::vector<TypeArgument> arguments;
-  arguments.reserve(type_expr.GetChildren().size());
-  for (auto& arg : type_expr.GetChildren()) {
-    switch (arg->GetExpressionType()) {
-      case ExpressionType::TYPE:
-        arguments.emplace_back(arg->GetAlias().GetIdentifierName(),
-                               TryDefaultBindTypeExpression(*arg),
-                               arg->GetQueryLocation());
-        break;
-      case ExpressionType::VALUE_CONSTANT:
-        arguments.emplace_back(
-          arg->GetAlias().GetIdentifierName(),
-          downCast<ConstantExpression>(*arg).GetLiteral().ToValue(),
-          arg->GetQueryLocation());
-        break;
-      default:
-        throw InvalidInputException(
-          "Cannot default bind unbound type with non-type, non-expression "
-          "parameter");
-    }
-  }
-  return definition->constructors.Bind(nullptr, definition->type, arguments);
-}
-
-LogicalType UnboundType::TryDefaultBind(const LogicalType& unbound_type) {
-  if (!unbound_type.IsUnbound()) {
-    return unbound_type;
-  }
-  auto& expr = UnboundType::GetTypeExpression(unbound_type);
-  return TryDefaultBindTypeExpression(*expr);
-}
-
-LogicalType UnboundType::TryDefaultBind(const ParsedExpression& type_expr) {
-  return TryDefaultBindTypeExpression(type_expr);
 }
 
 //===--------------------------------------------------------------------===//

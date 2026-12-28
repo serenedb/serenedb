@@ -27,10 +27,6 @@ int64_t TimePoint::ToNanos(int64_t ticks) {
   return static_cast<int64_t>(static_cast<double>(ticks) / TicksPerNano());
 }
 
-TimePoint::TimePoint() : ticks(0) {}
-
-TimePoint TimePoint::Tick() { return TimePoint(Now()); }
-
 int64_t TimePoint::GetTickMs() { return ToNanos(Now()) / 1000000; }
 
 double TimePoint::ElapsedSeconds(const TimePoint& start, const TimePoint& end) {
@@ -62,7 +58,5 @@ int64_t TimePoint::ElapsedMicros() const {
 }
 
 int64_t TimePoint::ElapsedNanos() const { return ElapsedNanos(*this, Tick()); }
-
-TimePoint::TimePoint(int64_t ticks_p) : ticks(ticks_p) {}
 
 }  // namespace duckdb

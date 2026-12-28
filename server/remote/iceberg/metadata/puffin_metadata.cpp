@@ -170,7 +170,7 @@ IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(
   std::optional<int64_t> expected_footer_size) {
   IcebergPuffinFileFooter result;
 
-  auto file_size = handle.GetFileSize();
+  const auto file_size = static_cast<int64_t>(handle.GetFileSize());
   if (expected_file_size && file_size != *expected_file_size) {
     return absl::StrCat("Puffin file '", path, "' size mismatch: expected ",
                         *expected_file_size, " bytes, found ", file_size,

@@ -33,7 +33,7 @@ class TaskExecutorTask;
 //! task accounting, so implementations only have to describe their work.
 class BaseExecutorTask {
  public:
-  explicit BaseExecutorTask(TaskExecutor& executor);
+  explicit BaseExecutorTask(TaskExecutor& executor) : executor(executor) {}
   virtual ~BaseExecutorTask() = default;
 
  public:
@@ -87,15 +87,15 @@ class TaskExecutor {
   //! Push an error into the TaskExecutor
   void PushError(ErrorData error);
   //! Whether or not any task has encountered an error
-  bool HasError();
+  bool HasError() { return error_manager.HasError(); }
   //! Throw an error that was encountered during execution (if HasError() is
   //! true)
-  void ThrowError();
+  void ThrowError() { error_manager.ThrowException(); }
   //! Get the first error that was encountered during execution (if HasError()
   //! is true)
   ErrorData GetError();
   //! Whether the executor has been cancelled
-  bool IsCancelled() const;
+  bool IsCancelled() const { return cancelled; }
 
   //! Schedule a new task
   void ScheduleTask(std::unique_ptr<BaseExecutorTask> task);

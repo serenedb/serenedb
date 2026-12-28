@@ -13,7 +13,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
@@ -33,6 +32,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

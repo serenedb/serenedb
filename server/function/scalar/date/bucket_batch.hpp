@@ -24,6 +24,7 @@
 #include <optional>
 
 #include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/vector/executor/scalar.hpp"
 #include "server/function/scalar/date/bucket_rows.hpp"
 

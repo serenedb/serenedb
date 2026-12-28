@@ -27,7 +27,11 @@
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/cast/variant/json_writer.hpp"
 #include "iresearch/types/geometry.hpp"
-#include "iresearch/types/string_copy.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/text/decimal.hpp"
+#include "iresearch/types/text/timestamp.hpp"
+#include "iresearch/types/text/to_string.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -75,10 +79,17 @@ struct JSONConverterBase {
     }
   }
 
+  template<typename CAST, typename T>
+  static void WriteText(const T& value, VariantJSONWriter& json) {
+    json.Scalar(CAST::MAX_LENGTH, !TEXT,
+                [&](char* out) { return out + CAST::Write(value, out); });
+  }
+
   template<typename T>
-  static void WriteScalar(LogicalTypeId type, const T& value,
-                          VariantJSONWriter& json) {
-    json.WriteScalar(type, 0, 0, &value, TEXT);
+  static void WriteZoned(const T& value, VariantJSONWriter& json) {
+    json.Scalar(TIMESTAMP_TZ_TEXT_MAX, !TEXT, [&](char* out) {
+      return WriteDuckDBTimestampTz(value, json.Zone(), out);
+    });
   }
 
   static void VisitNull(VariantJSONWriter& json) { json.Writer().Null(); }
@@ -97,47 +108,50 @@ struct JSONConverterBase {
     } else if constexpr (std::is_same_v<T, uint64_t>) {
       json.Writer().UnsignedInteger(val);
     } else if constexpr (std::is_same_v<T, hugeint_t>) {
-      WriteScalar(LogicalType::HUGEINT, val, json);
+      json.Scalar(NumberText::SLACK, false,
+                  [&](char* out) { return NumberText::WriteSigned(val, out); });
     } else {
-      WriteScalar(LogicalType::UHUGEINT, val, json);
+      json.Scalar(NumberText::SLACK, false, [&](char* out) {
+        return NumberText::WriteUnsigned(val, out);
+      });
     }
   }
 
   static void VisitTime(dtime_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::TIME, val, json);
+    WriteText<TimeToStringCast>(val, json);
   }
 
   static void VisitTimeNanos(dtime_ns_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::TIME_NS, val, json);
+    WriteText<TimeToStringCast>(val, json);
   }
 
   static void VisitTimeTZ(dtime_tz_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::TIME_TZ, val, json);
+    WriteText<TimeTzToStringCast>(val, json);
   }
 
   static void VisitTimestampSec(timestamp_sec_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::TIMESTAMP_S, val, json);
+    VisitTimestamp(Cast::Operation<timestamp_sec_t, timestamp_t>(val), json);
   }
 
   static void VisitTimestampMs(timestamp_ms_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::TIMESTAMP_MS, val, json);
+    VisitTimestamp(Cast::Operation<timestamp_ms_t, timestamp_t>(val), json);
   }
 
   static void VisitTimestamp(timestamp_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::TIMESTAMP, val, json);
+    WriteText<TimestampToStringCast>(val, json);
   }
 
   static void VisitTimestampNanos(timestamp_ns_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::TIMESTAMP_NS, val, json);
+    WriteText<TimestampToStringCast>(val, json);
   }
 
   static void VisitTimestampTZ(timestamp_tz_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::TIMESTAMP_TZ, val, json);
+    WriteZoned(val, json);
   }
 
   static void VisitTimestampTZNanos(timestamp_tz_ns_t val,
                                     VariantJSONWriter& json) {
-    WriteScalar(LogicalType::TIMESTAMP_TZ_NS, val, json);
+    WriteZoned(val, json);
   }
 
   static void VisitFloat(float val, VariantJSONWriter& json) {
@@ -149,15 +163,20 @@ struct JSONConverterBase {
   }
 
   static void VisitUUID(hugeint_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::UUID, val, json);
+    json.Scalar(UUID::STRING_SIZE, !TEXT, [&](char* out) {
+      BaseUUID::ToString(val, out);
+      return out + UUID::STRING_SIZE;
+    });
   }
 
   static void VisitDate(date_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::DATE, val, json);
+    WriteText<DateToStringCast>(val, json);
   }
 
   static void VisitInterval(interval_t val, VariantJSONWriter& json) {
-    WriteScalar(LogicalType::INTERVAL, val, json);
+    json.Scalar(IntervalToStringCast::MAX_LENGTH, !TEXT, [&](char* out) {
+      return out + IntervalToStringCast::Format(val, out);
+    });
   }
 
   static void VisitString(const string_t& str, VariantJSONWriter& json) {
@@ -198,8 +217,18 @@ struct JSONConverterBase {
   template<typename T>
   static void VisitDecimal(T val, uint32_t width, uint32_t scale,
                            VariantJSONWriter& json) {
-    json.WriteScalar(LogicalTypeId::DECIMAL, static_cast<uint8_t>(width),
-                     static_cast<uint8_t>(scale), &val, TEXT);
+    const auto digits = static_cast<uint8_t>(width);
+    const auto fraction = static_cast<uint8_t>(scale);
+    json.Scalar(NumberText::SLACK, false, [&](char* out) {
+      if constexpr (std::is_same_v<T, hugeint_t>) {
+        return NumberText::WriteDecimal<hugeint_t>(val, digits, fraction, out);
+      } else {
+        return digits <= kJsonDecimalWidth
+                 ? JsonDecimalWriter<T>{digits, fraction}(out, val)
+                 : NumberText::WriteDecimalWith<NumberText::Default>(
+                     val, fraction, out);
+      }
+    });
   }
 
   static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
@@ -286,43 +315,12 @@ VariantJSONWriter::VariantJSONWriter(optional_ptr<ClientContext> context_p)
 
 VariantJSONWriter::~VariantJSONWriter() = default;
 
-void VariantJSONWriter::WriteScalar(LogicalTypeId id, uint8_t width,
-                                    uint8_t scale, const void* value,
-                                    bool text) {
-  auto& entry = id == LogicalTypeId::DECIMAL
-                  ? decimals[(static_cast<uint32_t>(width) << 8) | scale]
-                  : scalars[static_cast<uint8_t>(id)];
-  if (!entry) {
-    const auto type = id == LogicalTypeId::DECIMAL
-                        ? LogicalType::DECIMAL(width, scale)
-                        : LogicalType(id);
-    entry = std::make_unique<ScalarText>();
-    entry->format.sel = FlatVector::IncrementalSelectionVector();
-    entry->format.physical_type = type.InternalType();
-    entry->format.data = static_cast<const_data_ptr_t>(value);
-    const bool zoned =
-      id == LogicalTypeId::TIMESTAMP_TZ || id == LogicalTypeId::TIMESTAMP_TZ_NS;
-    if (zoned && context && !zone) {
-      zone = TimestampTzZone::ForContext(*context);
-    }
-    ValueTextFraming framing;
-    framing.null_text = JSONStringWriter::NULL_TEXT;
-    framing.zone = zone.get();
-    entry->column =
-      entry->value_text.Bind<TextForm::Json>(type, entry->format, framing);
+const TimestampTzZone* VariantJSONWriter::Zone() {
+  if (!has_zone) {
+    zone = context ? context->TimeZone() : nullptr;
+    has_zone = true;
   }
-  entry->format.data = static_cast<const_data_ptr_t>(value);
-  uint32_t size;
-  entry->column.size(entry->column, 0, 1, &size);
-  char* const out = writer.RawSpace(size + STRING_COPY_SLACK);
-  char* cursor = out;
-  entry->column.write(entry->column, 0, 1, &cursor);
-  if (text && cursor - out >= 2 && *out == '"') {
-    const auto inner = NumericCast<idx_t>(cursor - out) - 2;
-    memmove(out, out + 1, inner);
-    cursor = out + inner;
-  }
-  writer.RawEnd(cursor);
+  return zone.get();
 }
 
 char* VariantJSONWriter::ScalarBuffer(idx_t size) {

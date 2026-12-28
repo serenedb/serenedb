@@ -16,8 +16,6 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string/util.hpp"
-#include "server/function/function.hpp"
-#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 
@@ -31,9 +29,9 @@ BinderException::BinderException(
 
 BinderException BinderException::ColumnNotFound(
   const Identifier& name, std::span<const Identifier> similar_bindings,
-  QueryErrorContext context) {
+  QueryLocation location) {
   auto extra_info =
-    Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", context.query_location);
+    Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", location);
   extra_info["name"] = name.GetIdentifierName();
   if (!similar_bindings.empty()) {
     extra_info["candidates"] =
@@ -51,37 +49,10 @@ BinderException BinderException::ColumnNotFound(
                  "\" was not found because the FROM clause is missing"));
 }
 
-BinderException BinderException::NoMatchingFunction(
-  const Identifier& name, std::span<const LogicalType> arguments,
-  std::span<const std::pair<Identifier, LogicalType>> named_arguments,
-  std::span<const std::string> candidates, std::string_view hint) {
-  auto extra_info =
-    Exception::InitializeExtraInfo("NO_MATCHING_FUNCTION", QueryLocation());
-  // no matching function was found, throw an error
-  std::string call_str =
-    Function::CallToString(name, arguments, named_arguments);
-  extra_info["name"] = name.GetIdentifierName();
-  extra_info["call"] = call_str;
-  if (!candidates.empty()) {
-    extra_info["candidates"] = absl::StrJoin(candidates, ",");
-  }
-  return BinderException(
-    extra_info,
-    absl::StrCat(
-      "No function matches the given name and argument types '", call_str,
-      "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
-      absl::StrJoin(candidates, "",
-                    [](std::string* out, const std::string& candidate) {
-                      absl::StrAppend(out, "\t", candidate, "\n");
-                    }),
-      hint.empty() ? "" : "\n", hint));
-}
-
-BinderException BinderException::Unsupported(ParsedExpression& expr,
+BinderException BinderException::Unsupported(QueryLocation location,
                                              const std::string& message) {
-  auto extra_info =
-    Exception::InitializeExtraInfo("UNSUPPORTED", expr.GetQueryLocation());
-  return BinderException(extra_info, message);
+  return BinderException{
+    Exception::InitializeExtraInfo("UNSUPPORTED", location), message};
 }
 
 }  // namespace duckdb

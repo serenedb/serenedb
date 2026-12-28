@@ -177,6 +177,16 @@ TSQueryRowView ComposeParts(const TSQueryRowView& inner,
              "remove ::score from it."));
 }
 
+[[noreturn]] bool ThrowingPredicateBoostCast(duckdb::Vector&, duckdb::Vector&,
+                                             duckdb::idx_t,
+                                             duckdb::CastParameters&) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("::boost(K) used on a predicate the inverted index could not "
+            "claim -- boost is only meaningful inside an inverted-index "
+            "match. Move the boost into an `@@` match or remove it."));
+}
+
 [[noreturn]] bool ThrowingMinMatchCast(duckdb::Vector&, duckdb::Vector&,
                                        duckdb::idx_t, duckdb::CastParameters&) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -865,19 +875,13 @@ void RegisterTSQueryBoolCasts(duckdb::BuiltinFunctions& loader) {
   auto boost_bool_cast_bind =
     +[](duckdb::BindCastInput&, const duckdb::LogicalType& source,
         const duckdb::LogicalType& target) -> duckdb::BoundCastInfo {
-    const auto annotation = [](duckdb::cast_function_t function,
-                               std::unique_ptr<duckdb::BoundCastData> data =
-                                 nullptr) {
-      duckdb::BoundCastInfo cast{function, std::move(data)};
-      cast.annotates_predicate = true;
-      return cast;
-    };
     if (TryGetMinMatchModifier(source) || TryGetMinMatchModifier(target)) {
-      return annotation(ThrowingMinMatchCast,
-                        std::make_unique<TSQueryCastData>(TSQueryParts{}));
+      return duckdb::BoundCastInfo(
+        ThrowingMinMatchCast,
+        std::make_unique<TSQueryCastData>(TSQueryParts{}));
     }
     if (HasScoreModifier(source) || HasScoreModifier(target)) {
-      return annotation(ThrowingPredicateScoreCast);
+      return duckdb::BoundCastInfo(ThrowingPredicateScoreCast);
     }
     if (HasTokenizerModifier(source) || HasTokenizerModifier(target)) {
       return duckdb::BoundCastInfo(ThrowingTokenizeCast);
@@ -885,14 +889,7 @@ void RegisterTSQueryBoolCasts(duckdb::BuiltinFunctions& loader) {
     if (HasSlopModifier(source) || HasSlopModifier(target)) {
       return duckdb::BoundCastInfo(ThrowingSlopCast);
     }
-    return annotation(+[](duckdb::Vector&, duckdb::Vector&, duckdb::idx_t,
-                          duckdb::CastParameters&) -> bool {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("::boost(K) used on a predicate the inverted index could not "
-                "claim -- boost is only meaningful inside an inverted-index "
-                "match. Move the boost into an `@@` match or remove it."));
-    });
+    return duckdb::BoundCastInfo(ThrowingPredicateBoostCast);
   };
   // Cost 50 mirrors VARCHAR -> TSQUERY_MODIFIER (above): keeps plain
   // BOOLEAN operands from sweeping into TSQUERY overloads when no
@@ -1426,6 +1423,12 @@ uint32_t WrittenMinMatchBranches(const duckdb::BoundFunctionExpression& cast) {
     duckdb::BoundCastExpression::GetBoundCast(cast).GetCastData();
   return data ? irs::utils::downCast<TSQueryCastData>(*data).written_branches
               : 0;
+}
+
+bool AnnotatesPredicate(const duckdb::BoundCastInfo& cast) {
+  return cast.UsesFunction(ThrowingMinMatchCast) ||
+         cast.UsesFunction(ThrowingPredicateScoreCast) ||
+         cast.UsesFunction(ThrowingPredicateBoostCast);
 }
 
 void RegisterTSQueryFunctions(duckdb::BuiltinFunctions& loader) {

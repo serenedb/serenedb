@@ -66,7 +66,7 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
     for (idx_t i = 0; i < input_types.size(); i++) {
       slice_sels.emplace_back(STANDARD_VECTOR_SIZE);
     }
-  };
+  }
 
   //! The expression executor that executes the lambda expression
   std::unique_ptr<ExpressionExecutor> expr_executor;

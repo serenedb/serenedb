@@ -52,6 +52,11 @@ class BoundAtClause;
 class ClientContext;
 
 }  // namespace duckdb
+namespace sdb {
+
+class ConnectionContext;
+
+}  // namespace sdb
 namespace sdb::catalog {
 
 inline constexpr std::string_view kAttachmentHint =
@@ -131,7 +136,7 @@ class Lookup final {
   Lookup(duckdb::ClientContext& context, const CatalogView& view,
          NameScope scope, Acting acting);
 
-  duckdb::ClientContext& Context() const noexcept { return _context; }
+  ConnectionContext& Context() const noexcept { return _context; }
   const CatalogView& View() const noexcept { return _view; }
   const NameScope& Scope() const noexcept { return _scope; }
   const Acting& ActsAs() const noexcept { return _acting; }
@@ -166,7 +171,7 @@ class Lookup final {
   std::string NameFor(Oid schema, NameSet set, std::string_view name) const;
 
  private:
-  duckdb::ClientContext& _context;
+  ConnectionContext& _context;
   const CatalogView& _view;
   NameScope _scope;
   Acting _acting;

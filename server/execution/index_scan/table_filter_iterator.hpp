@@ -181,7 +181,7 @@ class ColFilterChain {
     irs::ColumnReader::VectorScratch* scratch = nullptr;
     std::unique_ptr<irs::ColumnReader::PointReader> point;
     std::unique_ptr<irs::ColumnReader::VectorScratch> point_scratch;
-    duckdb::ExpressionFilterExecutor* point_filter = nullptr;
+    duckdb::FilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
     std::span<const std::string_view> extract_path;
@@ -277,8 +277,7 @@ class ColFilterChain {
   // The computed-score filter over a window. Unlike the run form it compacts
   // nothing -- a window's scores are indexed by offset, so the bit is the only
   // thing that moves.
-  static duckdb::idx_t FilterMaskScores(const duckdb::TableFilter& filter,
-                                        duckdb::TableFilterState& state,
+  static duckdb::idx_t FilterMaskScores(duckdb::TableFilterState& state,
                                         const uint64_t* in, uint64_t* out,
                                         const irs::score_t* scores,
                                         duckdb::idx_t words);
@@ -286,8 +285,7 @@ class ColFilterChain {
   // Applies the computed-score filter on scores[0..n), compacting docs/scores
   // in place (survivor indices ascend, so writes never clobber unread input);
   // returns the survivor count.
-  static duckdb::idx_t FilterDocsScores(const duckdb::TableFilter& filter,
-                                        duckdb::TableFilterState& state,
+  static duckdb::idx_t FilterDocsScores(duckdb::TableFilterState& state,
                                         irs::doc_id_t* docs,
                                         irs::score_t* scores, duckdb::idx_t n);
   // sel[0..survivors) hold the window's surviving span offsets (ascending):
@@ -319,7 +317,7 @@ class ColFilterChain {
     duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
 
   struct Row {
-    duckdb::TableFilterState* state = nullptr;
+    duckdb::ExpressionExecutor* evaluator = nullptr;
     duckdb::DataChunk* chunk = nullptr;
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::ColumnReader::ScanState> scans;
@@ -336,7 +334,7 @@ class ColFilterChain {
 
   std::vector<Col> _cols;
   std::vector<Row> _rows;
-  duckdb::ExpressionFilterExecutor* _dense = nullptr;
+  duckdb::FilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a

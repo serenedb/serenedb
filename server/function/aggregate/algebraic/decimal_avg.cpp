@@ -13,7 +13,7 @@
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "server/function/aggregate/distributive/functions.hpp"
+#include "server/function/aggregate/algebraic/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/planner/expression/expression.hpp"

@@ -158,7 +158,8 @@ RowChange CompareRows(const Object& before, const Object& after) {
 }  // namespace
 
 Oid Change::NewOid(bool session) const {
-  return session ? _context.Session().NextOid() : Transactions::Get().NextOid();
+  return session ? ConnectionContext::Get(_context).Session().NextOid()
+                 : Transactions::Get().NextOid();
 }
 
 const Object* Change::Find(Oid oid) const {
@@ -345,7 +346,7 @@ void Change::BindUsersAgain(const Object& changed, std::string refusal) {
 
 void Change::Claim(const Object& relation,
                    std::shared_ptr<const TableDefinition> after) const {
-  auto& transaction = _context.Transaction();
+  auto& transaction = ConnectionContext::Get(_context).Transaction();
   if (relation.running &&
       !transaction.HasClaim(relation.RunningAs<search::Store>())) {
     transaction.ClaimLayout(relation, {.table = std::move(after)});
@@ -375,7 +376,7 @@ void Change::ClaimLayouts() const {
       }
     }
   }
-  const auto& now = _context.View();
+  const auto& now = ConnectionContext::Get(_context).View();
   if (&now == &View()) {
     return;
   }
@@ -388,7 +389,8 @@ void Change::ClaimLayouts() const {
 
 void Change::FollowUsers() {
   for (size_t next = 0; next != _users.size(); ++next) {
-    const auto user = _context.View().Find(_users[next]);
+    const auto user =
+      ConnectionContext::Get(_context).View().Find(_users[next]);
     if (!user) {
       continue;
     }
@@ -423,13 +425,13 @@ void Change::Write() {
   for (auto& notice : _notices) {
     session.AddNotice(std::move(notice));
   }
-  auto& transaction = _context.Transaction();
+  auto& transaction = ConnectionContext::Get(_context).Transaction();
   if (!_operations.empty()) {
     transaction.Apply(_context, std::move(_operations));
   }
   for (const auto oid : _emptied) {
     transaction.Writes().ReplaceRows(std::static_pointer_cast<search::Store>(
-      _context.View().Get(oid).running));
+      ConnectionContext::Get(_context).View().Get(oid).running));
   }
 }
 

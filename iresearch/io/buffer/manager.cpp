@@ -11,8 +11,8 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 
+#include "iresearch/parallel/async_task.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "server/execution/async_result.hpp"
 
 namespace duckdb {
 

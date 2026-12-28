@@ -43,10 +43,10 @@
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/plan.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
+#include "iresearch/index/merge/run.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
-#include "server/storage/maintenance/merge_executor.hpp"
 
 namespace irs {
 namespace {
@@ -135,17 +135,12 @@ void MergeWriter::Reset(std::span<const SegmentView> sources) {
   }
 }
 
-std::unique_ptr<RunningMerge> MergeWriter::Start(duckdb::ClientContext& context,
-                                                 uint64_t id,
-                                                 const FlushProgress& progress,
-                                                 const Workers* workers,
-                                                 bool presorted) {
+SegmentWriterOptions MergeWriter::Options(const Workers* workers) const {
   auto options = _options;
   if (workers) {
     options.workers = workers;
   }
-  return std::make_unique<RunningMerge>(context, _directory, id, _readers,
-                                        options, progress, presorted);
+  return options;
 }
 
 std::optional<WrittenSegment> MergeWriter::Flush(duckdb::ClientContext& context,
@@ -153,7 +148,8 @@ std::optional<WrittenSegment> MergeWriter::Flush(duckdb::ClientContext& context,
                                                  const FlushProgress& progress,
                                                  const Workers* workers,
                                                  bool presorted) {
-  return Start(context, id, progress, workers, presorted)->Finish();
+  return MergeSegments(context, _directory, id, _readers, Options(workers),
+                       progress, nullptr, presorted);
 }
 
 WrittenSegment MergeWriter::FlushPiece(uint64_t id) {

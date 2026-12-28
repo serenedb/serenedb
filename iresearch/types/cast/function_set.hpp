@@ -33,7 +33,7 @@ struct GetCastFunctionInput {
   explicit GetCastFunctionInput(ClientContext& context) : context(&context) {}
 
   optional_ptr<ClientContext> context;
-  optional_ptr<Binder> binder;
+  const CastScope* scope = nullptr;
   QueryLocation query_location;
 };
 

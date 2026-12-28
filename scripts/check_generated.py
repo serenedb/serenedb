@@ -9,7 +9,6 @@ CHECKS = (
     ("scripts/generate_pg_catalog.py", "--check"),
     ("scripts/generate_log_ids.py", "--check"),
     ("scripts/otel/schema.py", "check"),
-    ("scripts/codegen/generate_storage_versions.py", "--check"),
     ("scripts/licenses.py", "--check"),
     ("scripts/contributors.py", "--check"),
     ("scripts/update_openssl.py", "--check"),

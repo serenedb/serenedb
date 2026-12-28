@@ -281,7 +281,6 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
                                      idx_t count, idx_t row_idx) {
   const auto& aggr = gsink.aggr;
   auto& filter_mask = gsink.filter_mask;
-  const auto types = cursor->chunk.GetTypes();
 
   auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
   auto pdata = FlatVector::GetDataMutable<data_ptr_t>(statep);

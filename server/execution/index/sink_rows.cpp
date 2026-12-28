@@ -33,6 +33,7 @@
 #include "server/catalog/definition.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/table_changes.hpp"
 
 namespace sdb::connector {
@@ -43,7 +44,9 @@ SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
   SearchSinkWriter writer{.layout = table.layout};
   if (!writer.layout) {
     SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_before_config");
-    writer.layout = context.Transaction().Writes().LayoutToWrite(*table.store);
+    writer.layout =
+      ConnectionContext::Get(context).Transaction().Writes().LayoutToWrite(
+        *table.store);
     SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_after_config");
   }
   writer.trx =
@@ -69,7 +72,7 @@ void SealWriter(SearchSinkWriter& writer) {
 
 void AddSegments(duckdb::ClientContext& context, const SearchSinkTable& table,
                  SearchSinkWriter& writer) {
-  context.Transaction().Writes().AddOwnSegments(
+  ConnectionContext::Get(context).Transaction().Writes().AddOwnSegments(
     context, table.store, std::move(writer.trx), writer.flushed,
     writer.layout->Holds(), !writer.batches.Empty());
 }
@@ -135,7 +138,8 @@ void PlaceBatches(duckdb::ClientContext& context, const SearchSinkTable& table,
   for (const auto& batch : batches) {
     rows.push_back(batch.rows);
   }
-  context.Transaction().Writes().PlaceRows(table.store, rows);
+  ConnectionContext::Get(context).Transaction().Writes().PlaceRows(table.store,
+                                                                   rows);
 }
 
 }  // namespace
@@ -151,7 +155,8 @@ SearchSinkTable::SearchSinkTable(duckdb::ClientContext& context,
                                  const catalog::Object& table)
   : SearchSinkTable{std::static_pointer_cast<search::Store>(table.running),
                     table.As<catalog::TableDefinition>(), nullptr} {
-  context.Transaction().Writes().RegisterWriter(store, table);
+  ConnectionContext::Get(context).Transaction().Writes().RegisterWriter(store,
+                                                                        table);
 }
 
 SearchSinkTable::SearchSinkTable(std::shared_ptr<search::Store> written,
@@ -243,7 +248,7 @@ void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table) {
   }
   if (pool.rows) {
     SortByBatch(context, pool.batches, *pool.rows);
-    context.Transaction().Writes().AddInlineRows(
+    ConnectionContext::Get(context).Transaction().Writes().AddInlineRows(
       context, table.store, table.column_ids, std::move(pool.rows), pool.bytes,
       table.buffer_bytes);
   }

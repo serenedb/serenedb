@@ -69,7 +69,7 @@ namespace duckdb {
 template<typename T>
 struct MergeSortTraits {
   using return_type = T;
-  static const return_type SENTINEL() { return NumericLimits<T>::Maximum(); };
+  static const return_type SENTINEL() { return NumericLimits<T>::Maximum(); }
 };
 
 template<typename... T>
@@ -77,7 +77,7 @@ struct MergeSortTraits<std::tuple<T...>> {
   using return_type = std::tuple<T...>;
   static return_type SENTINEL() {
     return std::tuple<T...>{MergeSortTraits<T>::SENTINEL()...};
-  };
+  }
 };
 
 template<typename... T>
@@ -85,7 +85,7 @@ struct MergeSortTraits<std::pair<T...>> {
   using return_type = std::pair<T...>;
   static return_type SENTINEL() {
     return std::pair<T...>{MergeSortTraits<T>::SENTINEL()...};
-  };
+  }
 };
 
 template<typename E = idx_t, typename O = idx_t, typename CMP = std::less<E>,

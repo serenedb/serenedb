@@ -36,6 +36,7 @@
 #include "server/function/scalar/sequence/functions.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -63,7 +64,7 @@ struct SequenceState final : FunctionLocalState {
   SequenceState(ClientContext& context, const catalog::Object& sequence)
     : context{context},
       sequence{sequence},
-      cache{context.Session().Sequences()} {}
+      cache{sdb::ConnectionContext::Get(context).Session().Sequences()} {}
 
   ClientContext& context;
   const catalog::Object& sequence;
@@ -148,14 +149,15 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
     return nullptr;
   }
   auto& context = state.GetContext();
-  const auto& view = context.View();
+  const auto& view = sdb::ConnectionContext::Get(context).View();
   const auto& bound = downCast<SequenceBindData>(*bind_data).sequence;
   const auto& now = view.Find(bound->header.oid);
   const auto& sequence = now ? *now : *bound;
   catalog::Check(view, catalog::RunRole(context, call.Scope().get()), sequence,
                  Op::kRights)
     .Require();
-  if (Op::kWrites && context.Transaction().ReadOnly() &&
+  if (Op::kWrites &&
+      sdb::ConnectionContext::Get(context).Transaction().ReadOnly() &&
       !catalog::IsSession(sequence.header.oid)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
@@ -251,7 +253,9 @@ std::unique_ptr<FunctionData> Deserialize(Deserializer& deserializer,
     return nullptr;
   }
   return std::make_unique<SequenceBindData>(
-    deserializer.Get<ClientContext&>().View().Find(oid));
+    sdb::ConnectionContext::Get(deserializer.Get<ClientContext&>())
+      .View()
+      .Find(oid));
 }
 
 template<typename Op>

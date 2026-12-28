@@ -16,42 +16,11 @@
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/function/scalar_function.hpp"
-#include "server/function/set.hpp"
+#include "iresearch/vector/selection.hpp"
 
 namespace duckdb {
 
 class VariantIterator;
-
-struct VariantPathBindData : public FunctionData {
- public:
-  explicit VariantPathBindData();
-  explicit VariantPathBindData(const std::string& input_path);
-  explicit VariantPathBindData(std::span<const std::string> input_paths);
-  VariantPathBindData(const VariantPathBindData& other) = default;
-
- public:
-  std::unique_ptr<FunctionData> Copy() const override;
-  bool Equals(const FunctionData& other) const override;
-
- public:
-  std::vector<std::vector<VariantPathComponent>> paths;
-};
-
-struct VariantExtractBindData : public FunctionData {
- public:
-  explicit VariantExtractBindData(const std::string& str);
-  explicit VariantExtractBindData(uint32_t index);
-  VariantExtractBindData(const VariantExtractBindData& other) = default;
-
- public:
-  std::unique_ptr<FunctionData> Copy() const override;
-  bool Equals(const FunctionData& other) const override;
-
- public:
-  VariantPathComponent component;
-};
 
 struct VariantNestedDataCollectionResult {
  public:
@@ -125,7 +94,16 @@ struct VariantPathSelection {
 
 struct VariantUtils {
   static bool IsNestedType(const UnifiedVariantVectorData& variant, idx_t row,
-                           uint32_t value_index);
+                           uint32_t value_index) {
+    const auto type_id = variant.GetTypeId(row, value_index);
+    return type_id == VariantLogicalType::ARRAY ||
+           type_id == VariantLogicalType::OBJECT;
+  }
+  static const_data_ptr_t GetValueData(const UnifiedVariantVectorData& variant,
+                                       idx_t row, uint32_t value_index) {
+    return const_data_ptr_cast(variant.GetData(row).GetData()) +
+           variant.GetByteOffset(row, value_index);
+  }
   static VariantDecimalData DecodeDecimalData(const_data_ptr_t value) {
     uint32_t width;
     value += EncodingUtil::DecodeUnsignedLEB128(value, width);
@@ -149,11 +127,20 @@ struct VariantUtils {
     return string_t(const_char_ptr_cast(value), length);
   }
   static VariantDecimalData DecodeDecimalData(
-    const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index);
+    const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
+    D_ASSERT(variant.GetTypeId(row, value_index) ==
+             VariantLogicalType::DECIMAL);
+    return DecodeDecimalData(GetValueData(variant, row, value_index));
+  }
   static VariantNestedData DecodeNestedData(
-    const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index);
+    const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
+    D_ASSERT(IsNestedType(variant, row, value_index));
+    return DecodeNestedData(GetValueData(variant, row, value_index));
+  }
   static string_t DecodeStringData(const UnifiedVariantVectorData& variant,
-                                   idx_t row, uint32_t value_index);
+                                   idx_t row, uint32_t value_index) {
+    return DecodeStringData(GetValueData(variant, row, value_index));
+  }
   static std::vector<std::string> GetObjectKeys(
     const UnifiedVariantVectorData& variant, idx_t row,
     const VariantNestedData& nested_data);
@@ -188,11 +175,6 @@ struct VariantUtils {
   //! vector<VariantValue> tree
   static void ToVariant(const VariantIterator& state, idx_t count,
                         Vector& result);
-};
-
-struct VariantBindUtils {
-  static std::unique_ptr<FunctionData> VariantPathBind(
-    BindScalarFunctionInput& input);
 };
 
 }  // namespace duckdb

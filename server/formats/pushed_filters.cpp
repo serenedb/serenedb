@@ -21,6 +21,7 @@
 #include "server/formats/pushed_filters.hpp"
 
 #include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/expression/filter_order.hpp"
 #include "server/planner/filter/set.hpp"
 
 namespace duckdb {
@@ -37,7 +38,8 @@ void PushedFilters::Initialize(ClientContext& context,
   }
   for (auto& entry : *filters) {
     columns.push_back(entry.GetIndex().GetIndex());
-    states.push_back(TableFilterState::Initialize(context, entry.Filter()));
+    states.push_back(
+      ExpressionFilterState::Initialize(context, entry.Filter()));
   }
 }
 
@@ -46,7 +48,7 @@ AdaptiveFilter& PushedFilters::Order() {
     return *order;
   }
   if (!own_order) {
-    own_order = std::make_unique<AdaptiveFilter>(*filter_set);
+    own_order = std::make_unique<AdaptiveFilter>(OrderOf(*filter_set));
   }
   return *own_order;
 }

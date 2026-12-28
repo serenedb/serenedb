@@ -19,8 +19,6 @@
 
 namespace duckdb {
 
-struct ParquetOperatorPageState;
-
 struct PrimitiveDictionaryTargetData {
   AllocatedData data;
   idx_t size = 0;
@@ -28,7 +26,7 @@ struct PrimitiveDictionaryTargetData {
 
 struct PrimitiveCastOperator {
   template<typename SRC, typename TGT>
-  static TGT Operation(SRC input, ParquetOperatorPageState* state) {
+  static TGT Operation(SRC input) {
     return TGT(input);
   }
   template<typename SRC, typename TGT>

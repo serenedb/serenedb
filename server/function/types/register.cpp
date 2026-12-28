@@ -42,7 +42,7 @@
 namespace sdb::pg {
 
 void RegisterTypes(duckdb::BuiltinFunctions& loader) {
-  auto& casts = loader.Casts();
+  auto& casts = duckdb::CastFunctionSet::Get();
   irs::pg::Functions functions;
   RegisterRegTypes(casts);
   irs::pg::RegisterPgLsn(casts, functions);

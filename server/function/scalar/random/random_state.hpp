@@ -27,6 +27,7 @@
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 
@@ -39,7 +40,7 @@ struct RandomState final : duckdb::FunctionLocalState {
 inline std::unique_ptr<duckdb::FunctionLocalState> InitRandomState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  auto& random = state.GetContext().random_engine;
+  auto& random = ConnectionContext::Get(state.GetContext()).random_engine;
   absl::MutexLock guard{random.lock};
   return std::make_unique<RandomState>(random.NextRandomInteger64());
 }

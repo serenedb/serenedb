@@ -82,21 +82,9 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
 #include "iresearch/vector/string.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/function/scalar/string/functions.hpp"
-#include "server/function/scalar/tablefilter/filters.hpp"
-#include "server/planner/expression/comparison.hpp"
-#include "server/planner/expression/conjunction.hpp"
-#include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/function.hpp"
-#include "server/planner/expression/operator.hpp"
-#include "server/planner/expression/reference.hpp"
-#include "server/planner/filter/expression_filter.hpp"
-#include "server/planner/filter/state.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/result/query_result.hpp"
-#include "server/session/result/query_result_stream.hpp"
+#include "tests/iresearch/formats/column/column_filter.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/formats/column/text_values.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -104,10 +92,24 @@
 namespace {
 
 using enum duckdb::CompressionType;
-using Value = std::function<std::optional<std::string>(uint64_t)>;
-
-constexpr irs::field_id kField = 7;
-constexpr std::string_view kSeg = "seg";
+using tests::text::AppendValues;
+using tests::text::CacheKeys;
+using tests::text::Clustered;
+using tests::text::EveryRow;
+using tests::text::ExpectFilteredSpan;
+using tests::text::ExpectFilterKeeps;
+using tests::text::kDictionaryCodecs;
+using tests::text::kField;
+using tests::text::kSeg;
+using tests::text::kSortedDictionaryCodecs;
+using tests::text::Offered;
+using tests::text::Passes;
+using tests::text::Pseudo;
+using tests::text::Satisfies;
+using tests::text::Scattered;
+using tests::text::SegmentInfo;
+using tests::text::Value;
+using tests::text::Write;
 
 struct Rows2 {
   const uint64_t* p;
@@ -133,51 +135,6 @@ void ExpectCorrupted(Read&& read, std::string_view message) {
 
 class ColCodecsTest : public TestBase {
  protected:
-  std::vector<std::string> CacheKeys(irs::SegmentReader& reader,
-                                     const irs::ColumnReader& col) {
-    const auto cache_id = irs::tests::ColCacheId(reader, col);
-    std::vector<std::string> keys;
-    for (const auto& block : col.DataBlocks()) {
-      keys.push_back(irs::codecs::SegmentCacheKey(cache_id, block.file_offset));
-    }
-    return keys;
-  }
-
-  void Write(const tests::IndexDir& dir, duckdb::CompressionType codec,
-             irs::ColCodecParams params, uint64_t rows, uint32_t rg_size,
-             const Value& value) {
-    irs::ColWriter w{dir.Tracker(kSeg), params.tier};
-    auto& cw = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
-                            {.row_group_size = rg_size,
-                             .compression = codec,
-                             .codec_params = params});
-    AppendValues(cw, rows, value);
-    ASSERT_TRUE(w.Commit(0));
-    dir.Seal(kSeg, *w.TakeReader());
-  }
-
-  static void AppendValues(irs::ColumnWriter& cw, uint64_t rows,
-                           const Value& value) {
-    uint64_t pos = 0;
-    while (pos < rows) {
-      const auto take = std::min<uint64_t>(rows - pos, STANDARD_VECTOR_SIZE);
-      duckdb::Vector vec{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-      auto* d = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec);
-      auto& validity = duckdb::FlatVector::ValidityMutable(vec);
-      validity.Reset(STANDARD_VECTOR_SIZE);
-      for (uint64_t k = 0; k < take; ++k) {
-        if (const auto v = value(pos + k)) {
-          d[k] = duckdb::StringVector::AddString(vec, *v);
-        } else {
-          validity.SetInvalid(k);
-        }
-      }
-      duckdb::FlatVector::SetSize(vec, take);
-      cw.Append(vec, take);
-      pos += take;
-    }
-  }
-
   static void ExpectRow(duckdb::Vector& out, duckdb::idx_t k, uint64_t g,
                         const Value& value) {
     const auto expected = value(g);
@@ -353,51 +310,9 @@ class ColCodecsTest : public TestBase {
     return levels;
   }
 
-  std::vector<std::string> SegmentInfo(const tests::IndexDir& dir,
-                                       const std::string& key) {
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
-    const auto* col = r.Column(kField);
-    EXPECT_NE(col, nullptr);
-    std::vector<std::string> values;
-    irs::ReadContext ctx{r};
-    irs::BlockWindow window{};
-    uint64_t row = 0;
-    for (const auto& block : col->DataBlocks()) {
-      window = col->Locate(row, window);
-      auto seg = col->OpenSegment(window.block, ctx);
-      auto info = seg->function.get_segment_info(*seg);
-      values.emplace_back(info[key]);
-      row += block.tuple_count;
-    }
-    return values;
-  }
-
  private:
   const tests::ScopedSetting _forced{"force_compression"};
 };
-
-std::string Pseudo(uint64_t g, size_t len) {
-  std::mt19937_64 rng{g * 0x9E3779B97F4A7C15ULL + 1};
-  std::string s;
-  s.reserve(len);
-  static constexpr char kAlphabet[] =
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_/";
-  for (size_t i = 0; i < len; ++i) {
-    s.push_back(kAlphabet[rng() % (sizeof(kAlphabet) - 1)]);
-  }
-  return s;
-}
-
-std::string Clustered(uint64_t k) {
-  return absl::StrCat(Pseudo(k / 4, 200), "/", k % 4);
-}
-
-uint64_t Scattered(uint64_t g, uint64_t distinct) {
-  uint64_t z = g + 0x9E3779B97F4A7C15ULL;
-  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-  z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-  return (z ^ (z >> 31)) % distinct;
-}
 
 const Value kLowCardinalityWithNulls =
   [](uint64_t g) -> std::optional<std::string> {
@@ -1595,8 +1510,9 @@ TEST_F(ColCodecsTest,
     }
     return absl::StrCat("tenant-", g % 40, "/region-with-a-long-suffix");
   };
-  const tests::ScopedSetting disabled{"disabled_compression_methods",
-                                      duckdb::Value{"dict_fsst,dict_lz4"}};
+  const tests::DisabledCodecs disabled{
+    {duckdb::CompressionType::COMPRESSION_DICT_FSST,
+     duckdb::CompressionType::COMPRESSION_DICT_LZ4}};
   for (const auto tier : {irs::WriteTier::Flush, irs::WriteTier::Merge}) {
     SCOPED_TRACE(tier == irs::WriteTier::Merge ? "merge" : "flush");
     tests::IndexDir dir{TestEnv::MemoryRoot()};
@@ -2784,15 +2700,8 @@ TEST_F(ColCodecsTest, GatherFilterReleasesPassedSegments) {
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
   ASSERT_GT(col->DataBlocks().size(), 4u);
-  auto expr = std::make_unique<duckdb::BoundOperatorExpression>(
-    duckdb::ExpressionType::OPERATOR_IS_NOT_NULL, duckdb::LogicalType::BOOLEAN);
-  expr->GetChildrenMutable().push_back(
-    std::make_unique<duckdb::BoundReferenceExpression>(
-      duckdb::LogicalType::VARCHAR, 0));
-  const duckdb::ExpressionFilter filter{std::move(expr)};
-  duckdb::Connection con;
-  auto filter_state =
-    duckdb::TableFilterState::Initialize(*con.context, filter);
+  const auto filter = tests::NullChecked(false);
+  const auto filter_state = filter.State();
   auto state = col->InitScan(r.Ctx());
   uint64_t kept = 0;
   for (uint64_t anchor = 0; anchor < kRows; anchor += STANDARD_VECTOR_SIZE) {
@@ -2802,8 +2711,8 @@ TEST_F(ColCodecsTest, GatherFilterReleasesPassedSegments) {
       sel.set_index(i, i);
     }
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-    kept += col->GatherFilter(state, anchor, span, sel, span, filter,
-                              *filter_state, irs::NullCheckKind::None, out);
+    kept += col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                              irs::NullCheckKind::None, out);
     EXPECT_LE(state.segments.size(), 2u) << "window at row " << anchor;
     EXPECT_LE(state.st.previous_states.size(), 1u)
       << "window at row " << anchor;
@@ -3071,8 +2980,9 @@ TEST_F(ColCodecsTest, ADictionarySegmentEndsOnAVectorBoundary) {
 
 TEST_F(ColCodecsTest, AutoMeasuresTheSortedOrderOfAnLz4Dictionary) {
   constexpr uint64_t kRows = 30000;
-  const tests::ScopedSetting disabled{"disabled_compression_methods",
-                                      duckdb::Value{"fsst,dict_fsst"}};
+  const tests::DisabledCodecs disabled{
+    {duckdb::CompressionType::COMPRESSION_FSST,
+     duckdb::CompressionType::COMPRESSION_DICT_FSST}};
   const auto sorted = [&](const Value& value, irs::WriteTier tier) {
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     Write(dir, COMPRESSION_AUTO, {.tier = tier}, kRows, kRows, value);
@@ -3168,7 +3078,6 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
-      duckdb::Connection con;
       using Cmp = duckdb::ExpressionType;
       const auto holds = [](Cmp cmp, std::string_view v, std::string_view key) {
         switch (cmp) {
@@ -3191,15 +3100,8 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
              {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL, Cmp::COMPARE_LESSTHAN,
               Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_GREATERTHAN,
               Cmp::COMPARE_GREATERTHANOREQUALTO}) {
-          const duckdb::ExpressionFilter filter{
-            duckdb::BoundComparisonExpression::Create(
-              cmp,
-              std::make_unique<duckdb::BoundReferenceExpression>(
-                duckdb::LogicalType::VARCHAR, 0),
-              std::make_unique<duckdb::BoundConstantExpression>(
-                duckdb::Value{key}))};
-          auto filter_state =
-            duckdb::TableFilterState::Initialize(*con.context, filter);
+          const auto filter = tests::Compared(cmp, duckdb::Value{key});
+          const auto filter_state = filter.State();
           auto state = col->InitScan(r.Ctx());
           for (uint64_t anchor = 0; anchor < kRows;
                anchor += STANDARD_VECTOR_SIZE) {
@@ -3212,8 +3114,8 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
             duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                                STANDARD_VECTOR_SIZE};
             const auto kept =
-              col->GatherFilter(state, anchor, span, sel, span, filter,
-                                *filter_state, irs::NullCheckKind::None, out);
+              col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                                irs::NullCheckKind::None, out);
             duckdb::idx_t next = 0;
             for (duckdb::idx_t i = 0; i < span; ++i) {
               const auto v = value(anchor + i);
@@ -3243,27 +3145,16 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
     return absl::StrCat("phrase-", (g * 7919) % 5000);
   };
   using Cmp = duckdb::ExpressionType;
-  const auto column = [] {
-    return std::make_unique<duckdb::BoundReferenceExpression>(
-      duckdb::LogicalType::VARCHAR, 0);
-  };
   const auto not_empty = [&] {
-    return duckdb::BoundComparisonExpression::Create(
-      Cmp::COMPARE_NOTEQUAL, column(),
-      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{""}));
-  };
-  const auto optional = [](std::unique_ptr<duckdb::Expression> dynamic) {
-    return duckdb::CreateSelectivityOptionalFilterExpression(
-      std::move(dynamic), duckdb::LogicalType::VARCHAR, 1, 1);
+    return tests::Compared(Cmp::COMPARE_NOTEQUAL, duckdb::Value{""});
   };
   enum class Shape : uint8_t {
     Bound,
-    OverAConstant,
     IntegerBound,
     BoundFirst,
   };
-  for (const auto shape : {Shape::Bound, Shape::OverAConstant,
-                           Shape::IntegerBound, Shape::BoundFirst}) {
+  for (const auto shape :
+       {Shape::Bound, Shape::IntegerBound, Shape::BoundFirst}) {
     for (const auto cmp :
          {Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_LESSTHAN,
           Cmp::COMPARE_GREATERTHAN, Cmp::COMPARE_GREATERTHANOREQUALTO}) {
@@ -3291,25 +3182,15 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
         auto bound = std::make_shared<duckdb::DynamicFilterData>(
           cmp, shape == Shape::IntegerBound ? duckdb::LogicalType::INTEGER
                                             : duckdb::LogicalType::VARCHAR);
-        auto dynamic = shape == Shape::OverAConstant
-                         ? duckdb::CreateDynamicFilterExpression(
-                             bound, duckdb::LogicalType::VARCHAR,
-                             std::make_unique<duckdb::BoundConstantExpression>(
-                               duckdb::Value{"phrase-2"}))
-                         : duckdb::CreateDynamicFilterExpression(
-                             bound, duckdb::LogicalType::VARCHAR);
-        auto expr = shape == Shape::BoundFirst
-                      ? std::make_unique<duckdb::BoundConjunctionExpression>(
-                          Cmp::CONJUNCTION_AND, optional(std::move(dynamic)),
-                          duckdb::BoundComparisonExpression::Create(
-                            Cmp::COMPARE_EQUAL, column(), column()))
-                      : std::make_unique<duckdb::BoundConjunctionExpression>(
-                          Cmp::CONJUNCTION_AND, not_empty(),
-                          optional(std::move(dynamic)));
-        const duckdb::ExpressionFilter filter{std::move(expr)};
-        duckdb::Connection con;
-        auto filter_state =
-          duckdb::TableFilterState::Initialize(*con.context, filter);
+        auto within = tests::Within(bound, duckdb::LogicalType::VARCHAR);
+        const auto filter =
+          shape == Shape::BoundFirst
+            ? tests::Both(std::move(within),
+                          tests::Rowwise([](const duckdb::Value& text) {
+                            return !text.IsNull();
+                          }))
+            : tests::Both(not_empty(), std::move(within));
+        const auto filter_state = filter.State();
         auto state = col->InitScan(r.Ctx());
         for (uint64_t anchor = 0; anchor < kRows;
              anchor += STANDARD_VECTOR_SIZE) {
@@ -3337,8 +3218,8 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
           duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                              STANDARD_VECTOR_SIZE};
           const auto kept =
-            col->GatherFilter(state, anchor, span, sel, span, filter,
-                              *filter_state, irs::NullCheckKind::None, out);
+            col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                              irs::NullCheckKind::None, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; i < span; ++i) {
             const auto v = value(anchor + i);
@@ -3365,8 +3246,7 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
             if (exact) {
               ASSERT_EQ(got, vector == 0 ? candidate : within)
                 << "row " << anchor + i << " bound " << key;
-            } else if (shape != Shape::OverAConstant &&
-                       shape != Shape::IntegerBound) {
+            } else if (shape != Shape::IntegerBound) {
               ASSERT_TRUE(!within || got) << "row " << anchor + i;
             }
           }
@@ -3383,10 +3263,6 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
     return Clustered(Scattered(g, 4000));
   };
   using Cmp = duckdb::ExpressionType;
-  const auto column = [] {
-    return std::make_unique<duckdb::BoundReferenceExpression>(
-      duckdb::LogicalType::VARCHAR, 0);
-  };
   for (const auto codec : {COMPRESSION_DICT_LZ4, COMPRESSION_DICT_ZSTD}) {
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     Write(dir, codec, {}, kRows, kRows, clustered);
@@ -3412,20 +3288,10 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
       }
       auto bound = std::make_shared<duckdb::DynamicFilterData>(
         cmp, duckdb::LogicalType::VARCHAR);
-      const duckdb::ExpressionFilter filter{
-        std::make_unique<duckdb::BoundConjunctionExpression>(
-          Cmp::CONJUNCTION_AND,
-          duckdb::BoundComparisonExpression::Create(
-            Cmp::COMPARE_NOTEQUAL, column(),
-            std::make_unique<duckdb::BoundConstantExpression>(
-              duckdb::Value{""})),
-          duckdb::CreateSelectivityOptionalFilterExpression(
-            duckdb::CreateDynamicFilterExpression(bound,
-                                                  duckdb::LogicalType::VARCHAR),
-            duckdb::LogicalType::VARCHAR, 1, 1))};
-      duckdb::Connection con;
-      auto filter_state =
-        duckdb::TableFilterState::Initialize(*con.context, filter);
+      const auto filter =
+        tests::Both(tests::Compared(Cmp::COMPARE_NOTEQUAL, duckdb::Value{""}),
+                    tests::Within(bound, duckdb::LogicalType::VARCHAR));
+      const auto filter_state = filter.State();
       auto state = col->InitScan(r.Ctx());
       for (uint64_t anchor = 0; anchor < kRows;
            anchor += STANDARD_VECTOR_SIZE) {
@@ -3444,8 +3310,8 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span, filter,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                            irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
           const auto v = *clustered(anchor + i);
@@ -3476,7 +3342,6 @@ TEST_F(ColCodecsTest, FiltersOnAConstantTextRowGroupMatchItsValue) {
   for (const auto& block : col->DataBlocks()) {
     ASSERT_EQ(block.codec->type, COMPRESSION_CONSTANT);
   }
-  duckdb::Connection con;
   using Cmp = duckdb::ExpressionType;
   for (const std::string& key :
        {text, std::string{"a value"}, text + "!", std::string{}}) {
@@ -3487,15 +3352,8 @@ TEST_F(ColCodecsTest, FiltersOnAConstantTextRowGroupMatchItsValue) {
                             : cmp == Cmp::COMPARE_NOTEQUAL ? text != key
                             : cmp == Cmp::COMPARE_LESSTHAN ? text < key
                                                            : text >= key;
-      const duckdb::ExpressionFilter filter{
-        duckdb::BoundComparisonExpression::Create(
-          cmp,
-          std::make_unique<duckdb::BoundReferenceExpression>(
-            duckdb::LogicalType::VARCHAR, 0),
-          std::make_unique<duckdb::BoundConstantExpression>(
-            duckdb::Value{key}))};
-      auto filter_state =
-        duckdb::TableFilterState::Initialize(*con.context, filter);
+      const auto filter = tests::Compared(cmp, duckdb::Value{key});
+      const auto filter_state = filter.State();
       auto state = col->InitScan(r.Ctx());
       for (uint64_t anchor = 0; anchor < kRows;
            anchor += STANDARD_VECTOR_SIZE) {
@@ -3508,8 +3366,8 @@ TEST_F(ColCodecsTest, FiltersOnAConstantTextRowGroupMatchItsValue) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered, filter,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, offered, *filter_state,
+                            irs::NullCheckKind::None, out);
         ASSERT_EQ(kept, expected ? offered : 0)
           << key << " " << magic_enum::enum_name(cmp);
         for (duckdb::idx_t k = 0; k < kept; ++k) {
@@ -3537,20 +3395,12 @@ TEST_F(ColCodecsTest, SparseSelectionsFilterOnlyTheirEntries) {
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
-  duckdb::Connection con;
   for (const auto cmp : {duckdb::ExpressionType::COMPARE_EQUAL,
                          duckdb::ExpressionType::COMPARE_NOTEQUAL}) {
     for (const uint64_t stride : {uint64_t{9}, uint64_t{1}}) {
       const std::string key = "key-012345";
-      const duckdb::ExpressionFilter filter{
-        duckdb::BoundComparisonExpression::Create(
-          cmp,
-          std::make_unique<duckdb::BoundReferenceExpression>(
-            duckdb::LogicalType::VARCHAR, 0),
-          std::make_unique<duckdb::BoundConstantExpression>(
-            duckdb::Value{key}))};
-      auto filter_state =
-        duckdb::TableFilterState::Initialize(*con.context, filter);
+      const auto filter = tests::Compared(cmp, duckdb::Value{key});
+      const auto filter_state = filter.State();
       auto state = col->InitScan(r.Ctx());
       for (uint64_t anchor = 0; anchor < kRows;
            anchor += STANDARD_VECTOR_SIZE) {
@@ -3565,8 +3415,8 @@ TEST_F(ColCodecsTest, SparseSelectionsFilterOnlyTheirEntries) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered, filter,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, offered, *filter_state,
+                            irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
           const auto g = anchor + i;
@@ -3608,28 +3458,15 @@ TEST_F(ColCodecsTest,
     end += block.tuple_count;
     segment_ends.push_back(end);
   }
-  duckdb::Connection con;
   static constexpr std::string_view kKey =
     "https://example.org/catalog/012345/reviews";
   static constexpr std::string_view kPiece = "catalog/01";
-  const auto column = [] {
-    return std::make_unique<duckdb::BoundReferenceExpression>(
-      duckdb::LogicalType::VARCHAR, 0);
-  };
-  const duckdb::ExpressionFilter differs{
-    duckdb::BoundComparisonExpression::Create(
-      duckdb::ExpressionType::COMPARE_NOTEQUAL, column(),
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value{std::string{kKey}}))};
-  std::vector<std::unique_ptr<duckdb::Expression>> args;
-  args.push_back(column());
-  args.push_back(std::make_unique<duckdb::BoundConstantExpression>(
-    duckdb::Value{std::string{kPiece}}));
-  const duckdb::ExpressionFilter contains{
-    std::make_unique<duckdb::BoundFunctionExpression>(
-      duckdb::BoundScalarFunction(
-        duckdb::ContainsFun::GetFunctions().GetFunctionByOffset(0)),
-      std::move(args), nullptr)};
+  const auto differs = tests::Compared(duckdb::ExpressionType::COMPARE_NOTEQUAL,
+                                       duckdb::Value{std::string{kKey}});
+  const auto contains = tests::Rowwise([](const duckdb::Value& text) {
+    return !text.IsNull() &&
+           duckdb::StringValue::Get(text).find(kPiece) != std::string::npos;
+  });
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto room = cache.GetMaxMemory();
   const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
@@ -3637,7 +3474,7 @@ TEST_F(ColCodecsTest,
   };
   struct Kind {
     const char* name;
-    const duckdb::ExpressionFilter* filter;
+    const tests::ColumnFilter* filter;
     bool (*passes)(std::string_view);
     duckdb::VectorType thinned_with_room;
   };
@@ -3667,8 +3504,7 @@ TEST_F(ColCodecsTest,
           irs::Runtime::Get().Objects(), cached);
       }
       cache.SetMaxMemory(pass.room ? room : cache.GetCurrentMemory());
-      auto filter_state =
-        duckdb::TableFilterState::Initialize(*con.context, filter);
+      const auto filter_state = filter.State();
       auto state = col->InitScan(r.Ctx());
       for (uint64_t anchor = 0; anchor < kRows;
            anchor += STANDARD_VECTOR_SIZE) {
@@ -3683,8 +3519,8 @@ TEST_F(ColCodecsTest,
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered, filter,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, offered, *filter_state,
+                            irs::NullCheckKind::None, out);
         if (span == STANDARD_VECTOR_SIZE &&
             anchor + span <= *absl::c_upper_bound(segment_ends, anchor)) {
           EXPECT_EQ(out.GetVectorType(), pass.type) << "anchor " << anchor;
@@ -3719,16 +3555,10 @@ TEST_F(ColCodecsTest, DenseSelectionsAfterSparseOnesFilterOnTheDictionary) {
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
-  duckdb::Connection con;
   const std::string key = "key-012345";
-  const duckdb::ExpressionFilter filter{
-    duckdb::BoundComparisonExpression::Create(
-      duckdb::ExpressionType::COMPARE_NOTEQUAL,
-      std::make_unique<duckdb::BoundReferenceExpression>(
-        duckdb::LogicalType::VARCHAR, 0),
-      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{key}))};
-  auto filter_state =
-    duckdb::TableFilterState::Initialize(*con.context, filter);
+  const auto filter = tests::Compared(duckdb::ExpressionType::COMPARE_NOTEQUAL,
+                                      duckdb::Value{key});
+  const auto filter_state = filter.State();
   auto state = col->InitScan(r.Ctx());
   for (uint64_t anchor = 0; anchor < 4 * STANDARD_VECTOR_SIZE;
        anchor += STANDARD_VECTOR_SIZE) {
@@ -3743,7 +3573,7 @@ TEST_F(ColCodecsTest, DenseSelectionsAfterSparseOnesFilterOnTheDictionary) {
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     const auto kept =
       col->GatherFilter(state, anchor, STANDARD_VECTOR_SIZE, sel, offered,
-                        filter, *filter_state, irs::NullCheckKind::None, out);
+                        *filter_state, irs::NullCheckKind::None, out);
     if (stride == 1) {
       EXPECT_EQ(out.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR)
         << "anchor " << anchor;
@@ -5112,19 +4942,11 @@ TEST_F(ColCodecsTest, NumericCodesFilterTheValues) {
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
-  duckdb::Connection con;
   for (const std::string key : {"v0", "v7", "v4000", "v9999", "zz"}) {
     for (const auto cmp : {duckdb::ExpressionType::COMPARE_EQUAL,
                            duckdb::ExpressionType::COMPARE_NOTEQUAL}) {
-      const duckdb::ExpressionFilter filter{
-        duckdb::BoundComparisonExpression::Create(
-          cmp,
-          std::make_unique<duckdb::BoundReferenceExpression>(
-            duckdb::LogicalType::VARCHAR, 0),
-          std::make_unique<duckdb::BoundConstantExpression>(
-            duckdb::Value{key}))};
-      auto filter_state =
-        duckdb::TableFilterState::Initialize(*con.context, filter);
+      const auto filter = tests::Compared(cmp, duckdb::Value{key});
+      const auto filter_state = filter.State();
       auto state = col->InitScan(r.Ctx());
       for (uint64_t anchor = 0; anchor < kRows;
            anchor += STANDARD_VECTOR_SIZE) {
@@ -5136,8 +4958,8 @@ TEST_F(ColCodecsTest, NumericCodesFilterTheValues) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span, filter,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                            irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
           const auto v = kTripledValues(anchor + i);
@@ -6165,8 +5987,10 @@ TEST_F(ColCodecsTest, AutoCutsLz4FramesIntoSegmentsWhenItIsTheOnlyTextCodec) {
   const Value value = [&](uint64_t g) -> std::optional<std::string> {
     return absl::StrCat("row-", (g % 2000) * 7919, "-", suffix);
   };
-  const tests::ScopedSetting disabled{"disabled_compression_methods",
-                                      duckdb::Value{"dict_fsst,dict_lz4,fsst"}};
+  const tests::DisabledCodecs disabled{
+    {duckdb::CompressionType::COMPRESSION_DICT_FSST,
+     duckdb::CompressionType::COMPRESSION_DICT_LZ4,
+     duckdb::CompressionType::COMPRESSION_FSST}};
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   Write(dir, COMPRESSION_AUTO,
         {.segment_target = 64, .tier = irs::WriteTier::Merge}, kRows, kRows,
@@ -6193,7 +6017,6 @@ TEST_F(ColCodecsTest, SparseAndDenseSelectionsOfEveryTextCodecMatchTheValues) {
   };
   constexpr uint64_t kRows = 30000;
   const std::string key = "key-012345";
-  duckdb::Connection con;
   for (const auto codec :
        {COMPRESSION_LZ4, COMPRESSION_ZSTD, COMPRESSION_FSST,
         COMPRESSION_COL_FSST12, COMPRESSION_COL_FSST_PLUS,
@@ -6208,15 +6031,8 @@ TEST_F(ColCodecsTest, SparseAndDenseSelectionsOfEveryTextCodecMatchTheValues) {
     ASSERT_NE(col, nullptr);
     for (const auto cmp : {duckdb::ExpressionType::COMPARE_EQUAL,
                            duckdb::ExpressionType::COMPARE_NOTEQUAL}) {
-      const duckdb::ExpressionFilter filter{
-        duckdb::BoundComparisonExpression::Create(
-          cmp,
-          std::make_unique<duckdb::BoundReferenceExpression>(
-            duckdb::LogicalType::VARCHAR, 0),
-          std::make_unique<duckdb::BoundConstantExpression>(
-            duckdb::Value{key}))};
-      auto filter_state =
-        duckdb::TableFilterState::Initialize(*con.context, filter);
+      const auto filter = tests::Compared(cmp, duckdb::Value{key});
+      const auto filter_state = filter.State();
       auto state = col->InitScan(r.Ctx());
       for (uint64_t anchor = 0; anchor < kRows;
            anchor += STANDARD_VECTOR_SIZE) {
@@ -6233,8 +6049,8 @@ TEST_F(ColCodecsTest, SparseAndDenseSelectionsOfEveryTextCodecMatchTheValues) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered, filter,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, offered, *filter_state,
+                            irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
           const auto g = anchor + i;
@@ -6286,30 +6102,17 @@ TEST_F(ColCodecsTest, DictionaryInListsMatchTheValues) {
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
-    duckdb::Connection con;
-    const bool sorted = irs::codecs::Sorted(irs::codecs::LeafOf(codec));
     for (const auto& list : lists) {
-      for (const bool optional : {false, true}) {
-        if (optional && !sorted) {
-          continue;
-        }
-        SCOPED_TRACE(optional ? "optional" : "required");
+      {
         std::vector<duckdb::Value> constants;
         for (const auto& key : list) {
           constants.push_back(key
                                 ? duckdb::Value{*key}
                                 : duckdb::Value{duckdb::LogicalType::VARCHAR});
         }
-        auto in = duckdb::ExpressionFilter::CreateInExpression(
-          std::make_unique<duckdb::BoundReferenceExpression>(
-            duckdb::LogicalType::VARCHAR, 0),
-          std::move(constants));
-        const duckdb::ExpressionFilter filter{
-          optional ? duckdb::CreateOptionalFilterExpression(
-                       std::move(in), duckdb::LogicalType::VARCHAR)
-                   : std::move(in)};
-        auto filter_state =
-          duckdb::TableFilterState::Initialize(*con.context, filter);
+        const auto filter =
+          tests::AnyOf(duckdb::LogicalType::VARCHAR, std::move(constants));
+        const auto filter_state = filter.State();
         auto state = col->InitScan(r.Ctx());
         for (uint64_t anchor = 0; anchor < kRows;
              anchor += STANDARD_VECTOR_SIZE) {
@@ -6322,208 +6125,18 @@ TEST_F(ColCodecsTest, DictionaryInListsMatchTheValues) {
           duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                              STANDARD_VECTOR_SIZE};
           const auto kept =
-            col->GatherFilter(state, anchor, span, sel, span, filter,
-                              *filter_state, irs::NullCheckKind::None, out);
+            col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                              irs::NullCheckKind::None, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; i < span; ++i) {
             const auto v = value(anchor + i);
             const bool expected = v && absl::c_linear_search(list, v);
             const bool got = next < kept && sel.get_index(next) == i;
             next += got ? 1 : 0;
-            if (optional && list.size() > 4) {
-              ASSERT_TRUE(!expected || got) << "row " << anchor + i;
-            } else {
-              ASSERT_EQ(got, expected) << "row " << anchor + i;
-            }
+            ASSERT_EQ(got, expected) << "row " << anchor + i;
           }
         }
       }
-    }
-    std::vector<duckdb::Value> constants{duckdb::Value{"tenant-0/item"},
-                                         duckdb::Value{"missing"}};
-    const duckdb::ExpressionFilter over_a_constant{
-      duckdb::ExpressionFilter::CreateInExpression(
-        std::make_unique<duckdb::BoundConstantExpression>(
-          duckdb::Value{"tenant-0/item"}),
-        std::move(constants))};
-    auto filter_state =
-      duckdb::TableFilterState::Initialize(*con.context, over_a_constant);
-    auto state = col->InitScan(r.Ctx());
-    for (uint64_t anchor = 0; anchor < kRows; anchor += STANDARD_VECTOR_SIZE) {
-      const auto span =
-        std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
-      duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-      for (duckdb::idx_t i = 0; i < span; ++i) {
-        sel.set_index(i, i);
-      }
-      duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-      ASSERT_EQ(
-        col->GatherFilter(state, anchor, span, sel, span, over_a_constant,
-                          *filter_state, irs::NullCheckKind::None, out),
-        span);
-    }
-    const auto column = [] {
-      return std::make_unique<duckdb::BoundReferenceExpression>(
-        duckdb::LogicalType::VARCHAR, 0);
-    };
-    const auto expect_matches = [&](const duckdb::ExpressionFilter& filter,
-                                    const auto& passes) {
-      auto filter_state =
-        duckdb::TableFilterState::Initialize(*con.context, filter);
-      auto state = col->InitScan(r.Ctx());
-      for (uint64_t anchor = 0; anchor < kRows;
-           anchor += STANDARD_VECTOR_SIZE) {
-        const auto span =
-          std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
-        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-        for (duckdb::idx_t i = 0; i < span; ++i) {
-          sel.set_index(i, i);
-        }
-        duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-        const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span, filter,
-                            *filter_state, irs::NullCheckKind::None, out);
-        duckdb::idx_t next = 0;
-        for (duckdb::idx_t i = 0; i < span; ++i) {
-          const auto v = value(anchor + i);
-          const bool expected = v && passes(*v);
-          const bool got = next < kept && sel.get_index(next) == i;
-          next += got ? 1 : 0;
-          ASSERT_EQ(got, expected) << "row " << anchor + i;
-        }
-        ASSERT_EQ(next, kept);
-      }
-    };
-    {
-      SCOPED_TRACE("a member that is not a constant");
-      auto in = std::make_unique<duckdb::BoundOperatorExpression>(
-        duckdb::ExpressionType::COMPARE_IN, duckdb::LogicalType::BOOLEAN);
-      in->GetChildrenMutable().push_back(column());
-      in->GetChildrenMutable().push_back(
-        std::make_unique<duckdb::BoundConstantExpression>(
-          duckdb::Value{"missing"}));
-      in->GetChildrenMutable().push_back(column());
-      const duckdb::ExpressionFilter filter{std::move(in)};
-      expect_matches(filter, [](std::string_view) { return true; });
-    }
-    {
-      SCOPED_TRACE("a constant that is not text");
-      std::vector<duckdb::Value> constants{
-        duckdb::Value{"tenant-0/item"},
-        duckdb::Value::BLOB_RAW(std::string_view{"tenant-1/item"})};
-      const duckdb::ExpressionFilter filter{
-        duckdb::ExpressionFilter::CreateInExpression(column(),
-                                                     std::move(constants))};
-      expect_matches(filter, [](std::string_view v) {
-        return v == "tenant-0/item" || v == "tenant-1/item";
-      });
-    }
-  }
-}
-
-namespace {
-
-using Offered = std::function<bool(uint64_t)>;
-using Passes = std::function<bool(const std::optional<std::string>&)>;
-
-constexpr duckdb::CompressionType kDictionaryCodecs[] = {
-  COMPRESSION_DICT_LZ4,           COMPRESSION_DICT_ZSTD,
-  COMPRESSION_DICT_FSST,          COMPRESSION_COL_DICT_FSST12,
-  COMPRESSION_COL_DICT_FSST_PLUS, COMPRESSION_COL_DICT_ONPAIR,
-};
-
-constexpr duckdb::CompressionType kSortedDictionaryCodecs[] = {
-  COMPRESSION_DICT_FSST,
-  COMPRESSION_COL_DICT_FSST12,
-  COMPRESSION_COL_DICT_FSST_PLUS,
-  COMPRESSION_COL_DICT_ONPAIR,
-};
-
-bool EveryRow(uint64_t) { return true; }
-
-std::unique_ptr<duckdb::Expression> Compared(duckdb::ExpressionType cmp,
-                                             const duckdb::Value& key) {
-  return duckdb::BoundComparisonExpression::Create(
-    cmp, std::make_unique<duckdb::BoundReferenceExpression>(key.type(), 0),
-    std::make_unique<duckdb::BoundConstantExpression>(key));
-}
-
-std::unique_ptr<duckdb::Expression> NullChecked(
-  duckdb::ExpressionType check, const duckdb::LogicalType& type) {
-  auto expr = std::make_unique<duckdb::BoundOperatorExpression>(
-    check, duckdb::LogicalType::BOOLEAN);
-  expr->GetChildrenMutable().push_back(
-    std::make_unique<duckdb::BoundReferenceExpression>(type, 0));
-  return expr;
-}
-
-bool Satisfies(duckdb::ExpressionType cmp, std::string_view v,
-               std::string_view key) {
-  switch (cmp) {
-    case duckdb::ExpressionType::COMPARE_EQUAL:
-      return v == key;
-    case duckdb::ExpressionType::COMPARE_NOTEQUAL:
-      return v != key;
-    case duckdb::ExpressionType::COMPARE_LESSTHAN:
-      return v < key;
-    case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return v <= key;
-    case duckdb::ExpressionType::COMPARE_GREATERTHAN:
-      return v > key;
-    default:
-      return v >= key;
-  }
-}
-
-void ExpectFilteredSpan(const irs::ColumnReader& col,
-                        irs::ColumnReader::ScanState& state, uint64_t anchor,
-                        uint64_t span, const duckdb::TableFilter& filter,
-                        duckdb::TableFilterState& filter_state,
-                        const Offered& offered, const Value& value,
-                        const Passes& passes) {
-  duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-  duckdb::idx_t count = 0;
-  for (duckdb::idx_t i = 0; i < span; ++i) {
-    if (offered(anchor + i)) {
-      sel.set_index(count++, i);
-    }
-  }
-  duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
-  const auto kept =
-    col.GatherFilter(state, anchor, span, sel, count, filter, filter_state,
-                     irs::NullCheckKind::None, out);
-  duckdb::idx_t next = 0;
-  for (duckdb::idx_t i = 0; i < span; ++i) {
-    const auto g = anchor + i;
-    const auto v = value(g);
-    const bool expected = offered(g) && passes(v);
-    const bool got = next < kept && sel.get_index(next) == i;
-    ASSERT_EQ(got, expected) << "row " << g;
-    if (got) {
-      const auto held = out.GetValue(i);
-      ASSERT_EQ(held.IsNull(), !v) << "row " << g;
-      if (v) {
-        EXPECT_EQ(duckdb::StringValue::Get(held), *v) << "row " << g;
-      }
-      ++next;
-    }
-  }
-  EXPECT_EQ(next, kept);
-}
-
-void ExpectFilterKeeps(irs::SegmentReader& r, const irs::ColumnReader& col,
-                       duckdb::ClientContext& context,
-                       const duckdb::TableFilter& filter, uint64_t rows,
-                       const Offered& offered, const Value& value,
-                       const Passes& passes) {
-  auto filter_state = duckdb::TableFilterState::Initialize(context, filter);
-  auto state = col.InitScan(r.Ctx());
-  for (uint64_t anchor = 0; anchor < rows; anchor += STANDARD_VECTOR_SIZE) {
-    ExpectFilteredSpan(col, state, anchor,
-                       std::min<uint64_t>(rows - anchor, STANDARD_VECTOR_SIZE),
-                       filter, *filter_state, offered, value, passes);
-    if (::testing::Test::HasFatalFailure()) {
-      return;
     }
   }
 }
@@ -6619,8 +6232,6 @@ TEST_F(ColCodecsTest, AHeapReferenceWhoseTargetExpiredIsMadeAgain) {
   EXPECT_EQ(reference.source, source.GetBufferRef()->GetAuxiliaryData().get());
 }
 
-}  // namespace
-
 TEST_F(ColCodecsTest, DictionarySegmentsOfOnlyNullsReadAndFilter) {
   using Cmp = duckdb::ExpressionType;
   constexpr uint32_t kRowGroup = 320;
@@ -6631,7 +6242,6 @@ TEST_F(ColCodecsTest, DictionarySegmentsOfOnlyNullsReadAndFilter) {
     }
     return absl::StrCat("tenant-", (g * 7919) % 41, "/item");
   };
-  duckdb::Connection con;
   for (const auto codec : kDictionaryCodecs) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
@@ -6648,9 +6258,9 @@ TEST_F(ColCodecsTest, DictionarySegmentsOfOnlyNullsReadAndFilter) {
            {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL, Cmp::COMPARE_LESSTHAN,
             Cmp::COMPARE_GREATERTHANOREQUALTO}) {
         SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(cmp), " '", key, "'"));
-        const duckdb::ExpressionFilter filter{
-          Compared(cmp, duckdb::Value{std::string{key}})};
-        ExpectFilterKeeps(r, *col, *con.context, filter, kRows, EveryRow, value,
+        const auto filter =
+          tests::Compared(cmp, duckdb::Value{std::string{key}});
+        ExpectFilterKeeps(r, *col, *filter.State(), kRows, EveryRow, value,
                           [&](const std::optional<std::string>& v) {
                             return v && Satisfies(cmp, *v, key);
                           });
@@ -6659,9 +6269,8 @@ TEST_F(ColCodecsTest, DictionarySegmentsOfOnlyNullsReadAndFilter) {
     for (const auto check :
          {Cmp::OPERATOR_IS_NULL, Cmp::OPERATOR_IS_NOT_NULL}) {
       SCOPED_TRACE(magic_enum::enum_name(check));
-      const duckdb::ExpressionFilter filter{
-        NullChecked(check, duckdb::LogicalType::VARCHAR)};
-      ExpectFilterKeeps(r, *col, *con.context, filter, kRows, EveryRow, value,
+      const auto filter = tests::NullChecked(check == Cmp::OPERATOR_IS_NULL);
+      ExpectFilterKeeps(r, *col, *filter.State(), kRows, EveryRow, value,
                         [&](const std::optional<std::string>& v) {
                           return (check == Cmp::OPERATOR_IS_NULL) == !v;
                         });
@@ -6681,22 +6290,15 @@ TEST_F(ColCodecsTest, LazyFiltersOfEveryDictionaryCodecMatchTheValues) {
     return key % (key < STANDARD_VECTOR_SIZE ? 5 : 7) == 0;
   };
   static constexpr std::string_view kPiece = "catalog/1";
-  std::vector<std::unique_ptr<duckdb::Expression>> args;
-  args.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
-    duckdb::LogicalType::VARCHAR, 0));
-  args.push_back(std::make_unique<duckdb::BoundConstantExpression>(
-    duckdb::Value{std::string{kPiece}}));
-  const duckdb::ExpressionFilter contains{
-    std::make_unique<duckdb::BoundFunctionExpression>(
-      duckdb::BoundScalarFunction(
-        duckdb::ContainsFun::GetFunctions().GetFunctionByOffset(0)),
-      std::move(args), nullptr)};
+  const auto contains = tests::Rowwise([](const duckdb::Value& text) {
+    return !text.IsNull() &&
+           duckdb::StringValue::Get(text).find(kPiece) != std::string::npos;
+  });
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto room = cache.GetMaxMemory();
   const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
     cache.SetMaxMemory(previous);
   };
-  duckdb::Connection con;
   for (const auto codec : kDictionaryCodecs) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
@@ -6713,7 +6315,7 @@ TEST_F(ColCodecsTest, LazyFiltersOfEveryDictionaryCodecMatchTheValues) {
           irs::Runtime::Get().Objects(), key);
       }
       cache.SetMaxMemory(with_room ? room : cache.GetCurrentMemory());
-      ExpectFilterKeeps(r, *col, *con.context, contains, kRows, offered, value,
+      ExpectFilterKeeps(r, *col, *contains.State(), kRows, offered, value,
                         [](const std::optional<std::string>& v) {
                           return v && v->find(kPiece) != std::string::npos;
                         });
@@ -6735,7 +6337,6 @@ TEST_F(ColCodecsTest, RangeFiltersAfterAPartialScanMatchTheValues) {
   };
   const auto after = [&](uint64_t g) { return rows[g] + "~"; };
   auto& cache = duckdb::GlobalObjectCache::Get();
-  duckdb::Connection con;
   for (const auto codec : kSortedDictionaryCodecs) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
@@ -6778,14 +6379,12 @@ TEST_F(ColCodecsTest, RangeFiltersAfterAPartialScanMatchTheValues) {
           for (duckdb::idx_t k = 0; k < scanned; ++k) {
             ExpectRow(lead, k, k, value);
           }
-          const duckdb::ExpressionFilter filter{
-            Compared(cmp, duckdb::Value{key})};
-          auto filter_state =
-            duckdb::TableFilterState::Initialize(*con.context, filter);
+          const auto filter = tests::Compared(cmp, duckdb::Value{key});
+          const auto filter_state = filter.State();
           for (uint64_t anchor = STANDARD_VECTOR_SIZE; anchor < kRows;
                anchor += STANDARD_VECTOR_SIZE) {
             ExpectFilteredSpan(*col, state, anchor, STANDARD_VECTOR_SIZE,
-                               filter, *filter_state, EveryRow, value,
+                               *filter_state, EveryRow, value,
                                [&](const std::optional<std::string>& v) {
                                  return v && Satisfies(cmp, *v, key);
                                });
@@ -6874,7 +6473,6 @@ TEST_F(ColCodecsTest, DictionaryFiltersOnABlobColumnMatchTheBytes) {
     }
     return v;
   };
-  duckdb::Connection con;
   for (const auto codec : {COMPRESSION_DICT_FSST, COMPRESSION_DICT_LZ4}) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
@@ -6917,9 +6515,8 @@ TEST_F(ColCodecsTest, DictionaryFiltersOnABlobColumnMatchTheBytes) {
             Cmp::COMPARE_GREATERTHANOREQUALTO}) {
         SCOPED_TRACE(
           absl::StrCat(magic_enum::enum_name(cmp), " ", key.size(), " bytes"));
-        const duckdb::ExpressionFilter filter{
-          Compared(cmp, duckdb::Value::BLOB_RAW(key))};
-        ExpectFilterKeeps(r, *col, *con.context, filter, kRows, EveryRow, value,
+        const auto filter = tests::Compared(cmp, duckdb::Value::BLOB_RAW(key));
+        ExpectFilterKeeps(r, *col, *filter.State(), kRows, EveryRow, value,
                           [&](const std::optional<std::string>& v) {
                             return v && Satisfies(cmp, *v, key);
                           });
@@ -6942,24 +6539,18 @@ TEST_F(ColCodecsTest, ConjunctionsOfRangesOnASortedDictionaryKeepTheirOverlap) {
   };
   const auto lo = tenant(1000);
   const auto hi = tenant(2000);
-  const auto both = [](std::unique_ptr<duckdb::Expression> a,
-                       std::unique_ptr<duckdb::Expression> b) {
-    return std::make_unique<duckdb::BoundConjunctionExpression>(
-      Cmp::CONJUNCTION_AND, std::move(a), std::move(b));
-  };
-  const duckdb::ExpressionFilter from_lo{
-    both(Compared(Cmp::COMPARE_GREATERTHANOREQUALTO, duckdb::Value{lo}),
-         Compared(Cmp::COMPARE_LESSTHAN, duckdb::Value{hi}))};
-  const duckdb::ExpressionFilter below_hi{
-    both(Compared(Cmp::COMPARE_LESSTHAN, duckdb::Value{hi}),
-         Compared(Cmp::COMPARE_GREATERTHANOREQUALTO, duckdb::Value{lo}))};
-  const duckdb::ExpressionFilter apart{
-    both(Compared(Cmp::COMPARE_LESSTHAN, duckdb::Value{lo}),
-         Compared(Cmp::COMPARE_GREATERTHAN, duckdb::Value{hi}))};
+  const auto from_lo = tests::Both(
+    tests::Compared(Cmp::COMPARE_GREATERTHANOREQUALTO, duckdb::Value{lo}),
+    tests::Compared(Cmp::COMPARE_LESSTHAN, duckdb::Value{hi}));
+  const auto below_hi = tests::Both(
+    tests::Compared(Cmp::COMPARE_LESSTHAN, duckdb::Value{hi}),
+    tests::Compared(Cmp::COMPARE_GREATERTHANOREQUALTO, duckdb::Value{lo}));
+  const auto apart =
+    tests::Both(tests::Compared(Cmp::COMPARE_LESSTHAN, duckdb::Value{lo}),
+                tests::Compared(Cmp::COMPARE_GREATERTHAN, duckdb::Value{hi}));
   const Passes between = [&](const std::optional<std::string>& v) {
     return v && *v >= lo && *v < hi;
   };
-  duckdb::Connection con;
   for (const auto codec : kSortedDictionaryCodecs) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
@@ -6969,18 +6560,18 @@ TEST_F(ColCodecsTest, ConjunctionsOfRangesOnASortedDictionaryKeepTheirOverlap) {
     ASSERT_NE(col, nullptr);
     {
       SCOPED_TRACE("from the lower bound");
-      ExpectFilterKeeps(r, *col, *con.context, from_lo, kRows, EveryRow, value,
+      ExpectFilterKeeps(r, *col, *from_lo.State(), kRows, EveryRow, value,
                         between);
     }
     {
       SCOPED_TRACE("from the upper bound");
-      ExpectFilterKeeps(r, *col, *con.context, below_hi, kRows, EveryRow, value,
+      ExpectFilterKeeps(r, *col, *below_hi.State(), kRows, EveryRow, value,
                         between);
     }
     {
       SCOPED_TRACE("disjoint ranges");
       ExpectFilterKeeps(
-        r, *col, *con.context, apart, kRows, EveryRow, value,
+        r, *col, *apart.State(), kRows, EveryRow, value,
         [](const std::optional<std::string>&) { return false; });
     }
   }
@@ -7249,7 +6840,6 @@ TEST_F(ColCodecsTest, ZstdTextWithoutALevelCompressesAtLevelThree) {
 
 TEST_F(ColCodecsTest, RowFiltersOfEveryRowKeepTheSurvivorsInOrder) {
   constexpr duckdb::idx_t kCount = STANDARD_VECTOR_SIZE;
-  duckdb::Connection con;
   duckdb::Vector values{duckdb::LogicalType::BIGINT, kCount};
   auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(values);
   auto& validity = duckdb::FlatVector::ValidityMutable(values);
@@ -7262,21 +6852,14 @@ TEST_F(ColCodecsTest, RowFiltersOfEveryRowKeepTheSurvivorsInOrder) {
   duckdb::FlatVector::SetSize(values, kCount);
   using Cmp = duckdb::ExpressionType;
   const auto compare = [](Cmp cmp, int64_t key) {
-    return duckdb::BoundComparisonExpression::Create(
-      cmp,
-      std::make_unique<duckdb::BoundReferenceExpression>(
-        duckdb::LogicalType::BIGINT, 0),
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value::BIGINT(key)));
+    return tests::Compared(cmp, duckdb::Value::BIGINT(key));
   };
-  const auto check = [&](const duckdb::Expression& expression,
-                         const auto& holds) {
-    const duckdb::ExpressionFilter filter{expression.Copy()};
-    auto state = duckdb::TableFilterState::Initialize(*con.context, filter);
+  const auto check = [&](std::string_view name,
+                         const tests::ColumnFilter& filter, const auto& holds) {
+    const auto state = filter.State();
     for (const duckdb::idx_t count : {kCount, duckdb::idx_t{1000}}) {
       for (const duckdb::idx_t every : {duckdb::idx_t{1}, duckdb::idx_t{3}}) {
-        SCOPED_TRACE(absl::StrCat(expression.ToString(), ", ", count,
-                                  " rows, every ", every));
+        SCOPED_TRACE(absl::StrCat(name, ", ", count, " rows, every ", every));
         duckdb::SelectionVector sel{kCount};
         duckdb::idx_t offered = 0;
         for (duckdb::idx_t row = 0; row < count; row += every) {
@@ -7297,24 +6880,21 @@ TEST_F(ColCodecsTest, RowFiltersOfEveryRowKeepTheSurvivorsInOrder) {
       }
     }
   };
-  check(*compare(Cmp::COMPARE_EQUAL, 3), [](int64_t v) { return v == 3; });
-  check(*compare(Cmp::COMPARE_GREATERTHANOREQUALTO, 0),
+  check("= 3", compare(Cmp::COMPARE_EQUAL, 3),
+        [](int64_t v) { return v == 3; });
+  check(">= 0", compare(Cmp::COMPARE_GREATERTHANOREQUALTO, 0),
         [](int64_t v) { return v >= 0; });
-  check(*compare(Cmp::COMPARE_EQUAL, 99), [](int64_t v) { return v == 99; });
-  check(*compare(Cmp::COMPARE_NOTEQUAL, 3), [](int64_t v) { return v != 3; });
-  check(
-    duckdb::BoundConjunctionExpression{
-      Cmp::CONJUNCTION_AND, compare(Cmp::COMPARE_GREATERTHANOREQUALTO, 2),
-      compare(Cmp::COMPARE_LESSTHANOREQUALTO, 5)},
-    [](int64_t v) { return v >= 2 && v <= 5; });
-  check(duckdb::BoundConjunctionExpression{Cmp::CONJUNCTION_OR,
-                                           compare(Cmp::COMPARE_EQUAL, 1),
-                                           compare(Cmp::COMPARE_EQUAL, 7)},
+  check("= 99", compare(Cmp::COMPARE_EQUAL, 99),
+        [](int64_t v) { return v == 99; });
+  check("<> 3", compare(Cmp::COMPARE_NOTEQUAL, 3),
+        [](int64_t v) { return v != 3; });
+  check(">= 2 and <= 5",
+        tests::Both(compare(Cmp::COMPARE_GREATERTHANOREQUALTO, 2),
+                    compare(Cmp::COMPARE_LESSTHANOREQUALTO, 5)),
+        [](int64_t v) { return v >= 2 && v <= 5; });
+  check("= 1 or = 7",
+        tests::Either(compare(Cmp::COMPARE_EQUAL, 1),
+                      compare(Cmp::COMPARE_EQUAL, 7)),
         [](int64_t v) { return v == 1 || v == 7; });
-  duckdb::BoundOperatorExpression not_null{Cmp::OPERATOR_IS_NOT_NULL,
-                                           duckdb::LogicalType::BOOLEAN};
-  not_null.GetChildrenMutable().push_back(
-    std::make_unique<duckdb::BoundReferenceExpression>(
-      duckdb::LogicalType::BIGINT, 0));
-  check(not_null, [](int64_t) { return true; });
+  check("is not null", tests::NullChecked(false), [](int64_t) { return true; });
 }

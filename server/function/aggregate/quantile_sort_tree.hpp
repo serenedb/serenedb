@@ -429,7 +429,7 @@ class QuantileSortTree final : public WindowIndexSort {
     if (included.Size() == count) {
       included = {};
     }
-    const auto levels = count > 1 ? std::bit_width(count - 1) : 0;
+    const idx_t levels = count > 1 ? std::bit_width(count - 1) : 0;
     wavelet = irs::WaveletMatrix(count, levels);
     for (idx_t level = 0; level < levels; ++level) {
       const auto half = idx_t(1) << (levels - 1 - level);

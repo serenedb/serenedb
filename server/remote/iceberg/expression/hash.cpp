@@ -49,10 +49,10 @@ int32_t IcebergHash::Murmur3Hash32(const uint8_t* data, idx_t len,
   switch (len & 3) {
     case 3:
       k1 ^= tail[2] << 16;
-      // fallthrough
+      [[fallthrough]];
     case 2:
       k1 ^= tail[1] << 8;
-      // fallthrough
+      [[fallthrough]];
     case 1:
       k1 ^= tail[0];
       k1 *= C1;

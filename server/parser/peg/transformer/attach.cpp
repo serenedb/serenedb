@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/parser/info/attach.hpp"
+#include "server/parser/statement/attach.hpp"
 
 #include <absl/strings/ascii.h>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression/constant.hpp"
+#include "server/parser/info/attach.hpp"
 #include "server/parser/info/copy.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
-#include "server/parser/statement/attach.hpp"
 #include "server/parser/statement/export.hpp"
 #include "server/parser/statement/use.hpp"
 

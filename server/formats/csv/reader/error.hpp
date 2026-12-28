@@ -62,7 +62,7 @@ enum CSVErrorType : uint8_t {
 
 class CSVError {
  public:
-  CSVError() {};
+  CSVError() {}
   CSVError(std::string error_message, CSVErrorType type, idx_t column_idx,
            std::string csv_row, LinesPerBoundary error_info,
            idx_t row_byte_position, optional_idx byte_position,
@@ -202,7 +202,6 @@ class CSVErrorHandler {
   //! CSV Error Handler Mutex
   absl::Mutex main_mutex;
   RangeLines lines;
-  idx_t max_line_length = 0;
   bool ignore_errors = false;
   bool print_line = true;
   idx_t reject_tolerance = 0;

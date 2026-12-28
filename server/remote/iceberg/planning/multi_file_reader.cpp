@@ -16,7 +16,6 @@
 #include <cstdint>
 
 #include "iresearch/runtime/log/logger.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -39,6 +38,7 @@
 #include "server/remote/iceberg/planning/multi_file_list.hpp"
 #include "server/remote/iceberg/planning/predicate.hpp"
 #include "server/remote/iceberg/statistics/predicate_stats.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -156,6 +156,27 @@ std::shared_ptr<MultiFileList> IcebergMultiFileReader::CreateFileList(
   const FileGlobInput&) {
   return std::make_shared<IcebergMultiFileList>(
     context, downCast<IcebergScanInfo>(function_info));
+}
+
+std::unique_ptr<MultiFileList> IcebergMultiFileReader::ComplexFilterPushdown(
+  ClientContext& context, MultiFileList& files, const MultiFileOptions&,
+  MultiFilePushdownInfo& info,
+  std::vector<std::unique_ptr<Expression>>& filters) {
+  const auto* planned = dynamic_cast<const IcebergMultiFileList*>(&files);
+  return planned ? planned->ComplexFilterPushdown(context, info, filters)
+                 : nullptr;
+}
+
+std::unique_ptr<MultiFileList> IcebergMultiFileReader::DynamicFilterPushdown(
+  const MultiFileList& files, MultiFileDynamicPushdownInfo& pushdown_info) {
+  const auto* planned = dynamic_cast<const IcebergMultiFileList*>(&files);
+  return planned ? planned->DynamicFilterPushdown(pushdown_info) : nullptr;
+}
+
+std::unique_ptr<NodeStatistics> IcebergMultiFileReader::GetCardinality(
+  const MultiFileList& files) {
+  const auto* planned = dynamic_cast<const IcebergMultiFileList*>(&files);
+  return planned ? planned->GetScanPlanner().GetCardinality() : nullptr;
 }
 
 bool IcebergMultiFileReader::Bind(MultiFileOptions& options,

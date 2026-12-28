@@ -41,6 +41,7 @@
 #include "server/parser/tableref/base_table.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -110,7 +111,7 @@ std::string UnseenTables(Binder& binder, std::string_view script) {
       names.push_back(downCast<InsertQueryNode>(node).qualified_name);
     }
   };
-  Parser parser{binder.context.GetParserOptions()};
+  Parser parser{sdb::ConnectionContext::Get(binder.context).GetParserOptions()};
   parser.ParseQuery(std::string{script});
   for (const auto& statement : parser.statements) {
     if (const auto* node = QueryOf(*statement)) {
@@ -172,8 +173,9 @@ BoundStatement BindCreateJob(Binder& binder, CreateJobInfo& info) {
   definition->search_path = ToString(*scope.path);
   definition->suspended = info.suspended;
   definition->quoted = info.quoted;
-  definition->integer_division =
-    binder.context.GetParserOptions().integer_division;
+  definition->integer_division = sdb::ConnectionContext::Get(binder.context)
+                                   .GetParserOptions()
+                                   .integer_division;
   const Change change{binder.context, binder.GetRunScope().get()};
   return BindCreate(
     binder, kCommand,
@@ -216,7 +218,7 @@ BoundStatement Binder::Bind(ExecuteJobStatement& statement) {
                               })
                      .object->header.oid;
   return BindRun(*this, "EXECUTE_JOB", [job](ClientContext& context) {
-    const auto& object = context.View().Find(job);
+    const auto& object = sdb::ConnectionContext::Get(context).View().Find(job);
     if (!object) {
       sdb::catalog::ThrowConcurrentUpdate();
     }

@@ -21,6 +21,7 @@
 #include "server/catalog/names.hpp"
 #include "server/catalog/system/acl.hpp"
 #include "server/catalog/system/array_table.hpp"
+#include "server/session/connection_context.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
@@ -52,7 +53,8 @@ class PgForeignDataWrapper final
   static constexpr auto kWrapper = Shape<kSql, const Object>(
     Col<"oid">(kOid), Col<"fdwname">(kName), Col<"fdwowner">(kOwner),
     Col<"fdwacl">([](const auto& wrapper, SystemScan& scan) -> SystemAcl {
-      const auto& stored = scan.Context().View().Stored();
+      const auto& stored =
+        ConnectionContext::Get(scan.Context()).View().Stored();
       const auto name = catalog::WrapperGrantsName(wrapper.header.oid);
       const auto& grants = stored.Find(stored.Find(
         catalog::NameView{0, catalog::NameSet::WrapperGrants, name}));

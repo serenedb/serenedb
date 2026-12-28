@@ -21,6 +21,7 @@
 #include "server/function/scalar/json/functions.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/parser/parser.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/plan_verifier.hpp"
 #include "server/planner/planner.hpp"
 #include "server/session/connection.hpp"

@@ -15,6 +15,7 @@
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

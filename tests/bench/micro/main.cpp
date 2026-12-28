@@ -97,10 +97,7 @@ bool AddMain(std::string_view module, int (*main)()) {
 
 void InitEngine() { app::StartEmbedded(true); }
 
-void StopEngine() {
-  tests::CloseEngineContext();
-  app::StopEmbedded();
-}
+void StopEngine() { app::StopEmbedded(); }
 
 }  // namespace sdb::bench
 namespace benchmark::internal {

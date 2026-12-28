@@ -18,7 +18,7 @@ namespace duckdb {
 //! LogicalCrossProduct represents a cross product between two relations
 class LogicalCrossProduct : public LogicalUnconditionalJoin {
   LogicalCrossProduct()
-    : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {};
+    : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {}
 
  public:
   static constexpr const LogicalOperatorType TYPE =

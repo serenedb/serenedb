@@ -27,7 +27,6 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
-#include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -121,16 +120,16 @@ class PushedFilters {
       const auto column = columns[filter];
       decode(column, sel.IsSet() ? &sel : nullptr, approved);
       if constexpr (LAYOUT == Layout::SOURCE) {
-        irs::FilterSelection(sel, chunk.data[column], *states[filter], count,
-                             approved);
+        states[filter]->executor->FilterSelection(sel, chunk.data[column],
+                                                  count, approved);
         if (approved == count) {
           sel.Initialize(nullptr);
         }
       } else {
         passed.Initialize(nullptr);
         idx_t kept = approved;
-        irs::FilterSelection(passed, chunk.data[column], *states[filter],
-                             approved, kept);
+        states[filter]->executor->FilterSelection(passed, chunk.data[column],
+                                                  approved, kept);
         decoded.push_back(column);
         if (kept == approved) {
           levels.emplace_back();

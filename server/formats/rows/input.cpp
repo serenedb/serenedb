@@ -27,6 +27,7 @@
 
 #include "iresearch/io/cache/caching_file_system_wrapper.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
@@ -53,33 +54,6 @@ bool ExtendPrefix(std::atomic<idx_t>& prefix, idx_t& begin, idx_t end) {
 }
 
 }  // namespace
-
-std::unique_ptr<MemoryMappedFile> MapForReading(ClientContext& context,
-                                                const std::string& path,
-                                                bool on_disk, idx_t size,
-                                                idx_t tail) {
-  if (!on_disk || size < MAPPED_FILE_MIN_BYTES ||
-      Settings::Get<CacheLocalFilesSetting>(context) ||
-      FindRowStream(context, path)) {
-    return nullptr;
-  }
-  MMapOptions options;
-  options.tail = tail;
-  std::unique_ptr<MemoryMappedFile> mapping;
-  try {
-    mapping = FileSystem::GetFileSystem(context).MemoryMapFile(
-      OpenFileInfo(path), FileFlags::FILE_FLAGS_READ, options);
-  } catch (IOException&) {
-    return nullptr;
-  } catch (NotImplementedException&) {
-    return nullptr;
-  }
-  if (mapping->Size() != size || mapping->Tail() < tail) {
-    return nullptr;
-  }
-  mapping->Advise(MappedFileAccess::RANDOM);
-  return mapping;
-}
 
 MemoryRowSource::MemoryRowSource(std::shared_ptr<RowBuffer> buffer_p,
                                  const char* data_p, idx_t size_p)

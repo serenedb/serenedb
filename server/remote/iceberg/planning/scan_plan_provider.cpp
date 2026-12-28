@@ -15,7 +15,6 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/runtime/log/logger.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -27,6 +26,7 @@
 #include "server/remote/iceberg/planning/scan_order.hpp"
 #include "server/remote/iceberg/planning/table_filter.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {

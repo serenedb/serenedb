@@ -20,6 +20,7 @@
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/sample/reservoir_sample.hpp"
 #include "server/execution/sample/streaming_sample.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -41,7 +42,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSample& op) {
 
   auto& plan = CreatePlan(*op.children[0]);
   if (!op.sample_options->seed.IsValid()) {
-    op.sample_options->SetSeed(context.random_engine.NextRandomInteger());
+    op.sample_options->SetSeed(
+      sdb::ConnectionContext::Get(context).random_engine.NextRandomInteger());
   }
 
   switch (op.sample_options->method) {

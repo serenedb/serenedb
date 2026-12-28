@@ -24,7 +24,6 @@ namespace duckdb {
 struct RuntimeConfig;
 class Allocator;
 class ClientContext;
-class ExecutionContext;
 class VectorCache;
 class Serializer;
 class Deserializer;

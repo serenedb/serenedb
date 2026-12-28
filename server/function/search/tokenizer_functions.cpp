@@ -78,6 +78,7 @@
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/planner/index/expression.hpp"
 #include "server/planner/stored_definition.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/index_terms.hpp"
 
 namespace sdb::connector {
@@ -814,8 +815,9 @@ TokenizerValue ValueOf(duckdb::Binder& parent,
                        const catalog::Object& dictionary,
                        std::string_view operation) {
   const auto binder = StoredBinder(parent);
-  if (auto directory =
-        parent.context.Transaction().DirectoryHolding(dictionary)) {
+  if (auto directory = ConnectionContext::Get(parent.context)
+                         .Transaction()
+                         .DirectoryHolding(dictionary)) {
     binder->EnterDirectory(std::move(directory));
   }
   return BindTokenizer(
@@ -972,14 +974,14 @@ std::unique_ptr<duckdb::FunctionData> BindWrapperConstructor(
 
 void AppendStage(pg::TokenizerOptionsList& stages,
                  irs::analysis::TokenizerOptions options) {
-  if (auto* pipeline = std::get_if<irs::analysis::PipelineTokenizer::Options>(
-        &options.config)) {
+  if (auto* pipeline =
+        std::get_if<irs::analysis::PipelineConfig::Options>(&options.config)) {
     for (auto& child : pipeline->children) {
-      irs::analysis::PipelineTokenizer::AppendStage(stages, std::move(child));
+      irs::analysis::PipelineConfig::AppendStage(stages, std::move(child));
     }
     return;
   }
-  irs::analysis::PipelineTokenizer::AppendStage(
+  irs::analysis::PipelineConfig::AppendStage(
     stages,
     std::make_unique<irs::analysis::TokenizerOptions>(std::move(options)));
 }

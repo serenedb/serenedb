@@ -46,44 +46,6 @@ bool ForceQuote(const CsvEncoding& encoding, idx_t column) {
 
 }  // namespace
 
-idx_t CsvEscapes(std::string_view field, char quote, char escape) {
-  return escape == '\0' ? 0 : CountSpecials(field, MatchAny(quote, escape));
-}
-
-idx_t CsvWriteQuoted(char* out, std::string_view field, char quote,
-                     char escape) {
-  char* cursor = out;
-  *cursor++ = quote;
-  if (escape == '\0') {
-    memcpy(cursor, field.data(), field.size());
-    cursor += field.size();
-  } else {
-    cursor = WritePrefixed(cursor, field, MatchAny(quote, escape), escape);
-  }
-  *cursor++ = quote;
-  return NumericCast<idx_t>(cursor - out);
-}
-
-idx_t CsvQuoteInPlace(char* data, idx_t size, char quote, char escape) {
-  const idx_t escapes = CsvEscapes(std::string_view(data, size), quote, escape);
-  data[size + escapes + 1] = quote;
-  PrefixInPlace(data, size, escapes, 1, MatchAny(quote, escape), escape);
-  *data = quote;
-  return size + escapes + 2;
-}
-
-ByteSet CsvWriteSpecials(char delimiter, char quote, char comment) {
-  ByteSet specials;
-  specials.Add('\n');
-  specials.Add('\r');
-  if (comment != '\0') {
-    specials.Add(comment);
-  }
-  specials.Add(delimiter);
-  specials.Add(quote);
-  return specials;
-}
-
 struct CsvColumnState {
   const CsvEncoding* encoding = nullptr;
   UnifiedVectorFormat data;

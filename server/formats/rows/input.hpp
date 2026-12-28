@@ -84,7 +84,6 @@ class FileRowSource : public RowSource {
   TaskScheduler& scheduler;
   mutable absl::Mutex ahead_lock;
   mutable std::vector<StreamChunk> chunks ABSL_GUARDED_BY(ahead_lock);
-  mutable idx_t first_chunk ABSL_GUARDED_BY(ahead_lock) = 0;
   mutable idx_t produced_to ABSL_GUARDED_BY(ahead_lock) = 0;
   mutable idx_t wanted_to ABSL_GUARDED_BY(ahead_lock) = 0;
   mutable bool started ABSL_GUARDED_BY(ahead_lock) = false;
@@ -93,13 +92,6 @@ class FileRowSource : public RowSource {
   mutable ErrorData error ABSL_GUARDED_BY(ahead_lock);
   mutable std::unique_ptr<TaskExecutor> executor;
 };
-
-static constexpr idx_t MAPPED_FILE_MIN_BYTES = idx_t(1) << 21;
-
-std::unique_ptr<MemoryMappedFile> MapForReading(ClientContext& context,
-                                                const std::string& path,
-                                                bool on_disk, idx_t size,
-                                                idx_t tail);
 
 class MemoryRowSource : public RowSource {
  public:

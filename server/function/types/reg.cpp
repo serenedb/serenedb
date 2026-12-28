@@ -53,13 +53,16 @@ struct RegOutputState final : duckdb::FunctionLocalState {
 
 std::unique_ptr<duckdb::FunctionLocalState> InitRegInput(
   duckdb::CastLocalStateParameters& parameters) {
-  return std::make_unique<RegInputState>(*parameters.context, parameters.scope);
+  return std::make_unique<RegInputState>(
+    *parameters.context,
+    static_cast<const catalog::RunScope*>(parameters.scope));
 }
 
 std::unique_ptr<duckdb::FunctionLocalState> InitRegOutput(
   duckdb::CastLocalStateParameters& parameters) {
-  return std::make_unique<RegOutputState>(*parameters.context,
-                                          parameters.scope);
+  return std::make_unique<RegOutputState>(
+    *parameters.context,
+    static_cast<const catalog::RunScope*>(parameters.scope));
 }
 
 template<RegKind Kind>

@@ -25,6 +25,7 @@
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/zoned_timestamp.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -273,8 +274,9 @@ ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(
 
 timestamp_tz_t ICUDateFunc::CurrentMidnight(Calendar* calendar,
                                             ExpressionState& state) {
-  auto current_micros =
-    SetTime(calendar, state.GetContext().Transaction().Start());
+  auto current_micros = SetTime(
+    calendar,
+    sdb::ConnectionContext::Get(state.GetContext()).Transaction().Start());
   ICUDateTrunc::TruncDay(calendar, current_micros);
   return GetTime(calendar);
 }

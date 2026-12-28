@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "server/formats/csv/reader/state.hpp"
 #include "server/formats/csv/reader/state_machine.hpp"
 
@@ -48,11 +49,6 @@ struct CsvGrammar {
   bool unquoted_escape = false;
   bool distinct_delimiter = true;
   idx_t delimiter_size = 1;
-};
-
-enum CsvFieldFlags : uint8_t {
-  CSV_FIELD_QUOTED = 1,
-  CSV_FIELD_ESCAPED = 2,
 };
 
 struct CsvField {

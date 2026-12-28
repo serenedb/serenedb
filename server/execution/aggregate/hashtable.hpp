@@ -181,16 +181,18 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
   //! Get the layout of this HT
   std::shared_ptr<TupleDataLayout> GetLayoutPtr();
-  const TupleDataLayout& GetLayout() const;
+  const TupleDataLayout& GetLayout() const {
+    return partitioned_data->GetLayout();
+  }
   //! Number of groups in the HT
-  idx_t Count() const;
+  idx_t Count() const { return count; }
   //! Initial capacity of the HT
   static idx_t InitialCapacity();
   //! Capacity that can hold 'count' entries without resizing
   static idx_t GetCapacityForCount(idx_t count);
   static idx_t GetRoomyCapacity(idx_t count, idx_t cached_bytes);
   //! Current capacity of the HT
-  idx_t Capacity() const;
+  idx_t Capacity() const { return capacity; }
   //! Threshold at which to resize the HT
   idx_t ResizeThreshold() const;
   static idx_t ResizeThreshold(idx_t capacity);
@@ -350,10 +352,10 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Get the radix bits for this HT
   idx_t GetRadixBits() const;
   //! Get the total number of tuples sunk into this HT
-  idx_t GetSinkCount() const;
+  idx_t GetSinkCount() const { return sink_count; }
   idx_t GetLookupCount() const { return lookup_count; }
   //! Get the total number of tuples materialized currently in this HT
-  idx_t GetMaterializedCount() const;
+  idx_t GetMaterializedCount() const { return partitioned_data->Count(); }
   //! Skips lookups from here on out
   void SkipLookups();
   bool SkipsLookups() const { return skip_lookups; }

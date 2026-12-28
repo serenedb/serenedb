@@ -48,6 +48,7 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/index/expression.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -59,7 +60,8 @@ std::vector<std::string> NamesOfUniqueKey(duckdb::ClientContext& context,
                                           const search::KeySpec& spec) {
   std::vector<std::string> names;
   names.reserve(spec.names.size());
-  if (const auto& index = context.View().Find(spec.oid)) {
+  if (const auto& index =
+        ConnectionContext::Get(context).View().Find(spec.oid)) {
     const auto reader = catalog::SessionLookup(context);
     const catalog::Printer printer{reader, /*pretty=*/true};
     for (size_t i = 0; i != spec.names.size(); ++i) {
@@ -268,7 +270,7 @@ std::optional<std::string> ConstraintKeyText(
   if (values.empty()) {
     return std::nullopt;
   }
-  const auto& view = context.View();
+  const auto& view = ConnectionContext::Get(context).View();
   if (!catalog::Check(view, role, table, catalog::AclMode::Select)) {
     if (!spec.key.expressions.empty()) {
       return std::nullopt;

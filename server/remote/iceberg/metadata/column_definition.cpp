@@ -21,7 +21,6 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -30,6 +29,7 @@
 #include "server/formats/multi_file/data.hpp"
 #include "server/remote/iceberg/constants.hpp"
 #include "server/remote/iceberg/metadata/type.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

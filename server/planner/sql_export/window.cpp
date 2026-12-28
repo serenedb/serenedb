@@ -15,6 +15,7 @@
 #include "server/function/window_function.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/constant.hpp"
+#include "server/parser/unbound_type.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"

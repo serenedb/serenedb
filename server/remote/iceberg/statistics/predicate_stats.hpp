@@ -23,10 +23,6 @@ class ClientContext;
 
 struct IcebergPredicateStats {
  public:
-  IcebergPredicateStats() {}
-  IcebergPredicateStats(const IcebergPredicateStats& other) = default;
-
- public:
   static IcebergPredicateStats DeserializeBounds(ClientContext& context,
                                                  const Value& lower_bound,
                                                  const Value& upper_bound,

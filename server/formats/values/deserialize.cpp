@@ -96,6 +96,7 @@
 #include "server/function/types/range.hpp"
 #include "server/function/types/tid.hpp"
 #include "server/function/types/vector.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace irs::pg {
 
@@ -1023,7 +1024,9 @@ void FillDeserializeContext(duckdb::ClientContext& client,
     duckdb::timestamp_t{now_us - now_us % duckdb::Interval::MICROS_PER_DAY};
   context.xml_option.reset();
   duckdb::Value value;
-  if (!client.TryGetCurrentSetting("TimeZone", value) || value.IsNull()) {
+  if (!sdb::ConnectionContext::Get(client).TryGetCurrentSetting("TimeZone",
+                                                                value) ||
+      value.IsNull()) {
     context.session_calendar.reset();
     return;
   }
@@ -1338,10 +1341,13 @@ struct RegText {
       oid = *sdb::pg::RegIn(sdb::pg::MakeSession(context.client), Kind, data,
                             nullptr);
     };
-    if (context.client->Session().HasTransaction()) {
+    if (sdb::ConnectionContext::Get(*context.client)
+          .Session()
+          .HasTransaction()) {
       lookup();
     } else {
-      context.client->RunFunctionInTransaction(lookup);
+      sdb::ConnectionContext::Get(*context.client)
+        .RunFunctionInTransaction(lookup);
     }
     sink.Fixed(static_cast<int64_t>(oid));
     return true;

@@ -46,6 +46,7 @@
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/table_binding.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -171,12 +172,13 @@ const RoleAccess& Binder::Role() const {
 }
 
 const RoleAccess& Binder::OwnerOf(const Object& object) {
-  if (context.uses) {
-    context.uses->NoteOwner(View(), object);
+  if (auto* uses = sdb::ConnectionContext::Get(context).Uses()) {
+    uses->NoteOwner(View(), object);
   }
-  const auto database = sdb::catalog::IsSession(object.header.oid)
-                          ? context.Session().LoggedIn().database
-                          : View().PlaceOf(object);
+  const auto database =
+    sdb::catalog::IsSession(object.header.oid)
+      ? sdb::ConnectionContext::Get(context).Session().LoggedIn().database
+      : View().PlaceOf(object);
   const auto* role = View().Role(View().OwnerOf(object), database);
   SDB_ASSERT(role);
   return *role;
@@ -185,10 +187,11 @@ const RoleAccess& Binder::OwnerOf(const Object& object) {
 BodyScope& Binder::NewScope(sdb::catalog::Lookup lookup) {
   const auto& acting = lookup.ActsAs();
   const auto& role = *acting.current_user;
+  const bool is_session =
+    &role == &sdb::ConnectionContext::Get(context).Role() || role.IsSystem();
   auto run = std::make_shared<const sdb::catalog::RunScope>(
-    lookup.Scope(),
-    &role == &context.Role() || role.IsSystem() ? Oid{0} : role.role,
-    role.database, acting.security_definer);
+    CastScope{}, lookup.Scope(), is_session ? Oid{0} : role.role, role.database,
+    acting.security_definer);
   auto& created = NewBodyScope(std::move(lookup));
   created.runs_in = &created;
   created.run = std::move(run);
@@ -228,7 +231,9 @@ BodyScope& Binder::ScopeOf(const Object& function) {
     return *scope;
   }
   if (!scope->directory) {
-    if (auto directory = context.Transaction().DirectoryHolding(function)) {
+    if (auto directory =
+          sdb::ConnectionContext::Get(context).Transaction().DirectoryHolding(
+            function)) {
       auto*& known = scope->bodies[function.header.oid];
       if (!known) {
         const auto inside = Inside(*scope);
@@ -343,8 +348,9 @@ void Binder::EnterDirectory(
 PrivilegeCheck Binder::CheckRight(const RoleAccess& role, const Object& object,
                                   AclMode use) {
   auto check = sdb::catalog::Check(View(), role, object, use);
-  if (check && context.uses) {
-    context.uses->NoteRight(role, object, use);
+  if (auto* uses =
+        check ? sdb::ConnectionContext::Get(context).Uses() : nullptr) {
+    uses->NoteRight(role, object, use);
   }
   return check;
 }
@@ -353,8 +359,9 @@ PrivilegeCheck Binder::CheckRight(const RoleAccess& role,
                                   const Object& relation,
                                   std::span<const Oid> columns, AclMode use) {
   auto check = sdb::catalog::Check(View(), role, relation, columns, use);
-  if (check && context.uses) {
-    context.uses->NoteRight(role, relation, columns, use);
+  if (auto* uses =
+        check ? sdb::ConnectionContext::Get(context).Uses() : nullptr) {
+    uses->NoteRight(role, relation, columns, use);
   }
   return check;
 }
@@ -393,7 +400,8 @@ void Binder::Call(const Object& routine, uint32_t node) {
 
 RelationChecks Binder::NewRelationChecks() {
   const auto& role = CheckAs();
-  if (role.IsSystem() || (role.superuser && !context.uses)) {
+  if (role.IsSystem() ||
+      (role.superuser && !sdb::ConnectionContext::Get(context).Uses())) {
     return {};
   }
   return {&role, global_binder_state->relation_references++};

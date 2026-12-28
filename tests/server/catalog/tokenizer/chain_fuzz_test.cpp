@@ -29,6 +29,7 @@
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/analysis/tokenizers/pipeline.hpp"
 #include "iresearch/analysis/tokenizers/union.hpp"
+#include "server/catalog/tokenizer/composites.hpp"
 #include "server/catalog/tokenizer/config.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/session/connection.hpp"
@@ -42,16 +43,17 @@
 #include "tests/server/catalog/tokenizer/fuzz_corpus.hpp"
 #include "tests/server/catalog/tokenizer/fuzz_mutator.hpp"
 #include "tests/server/catalog/tokenizer/fuzz_specs.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace {
 
 using namespace tests::fuzz;
-using irs::analysis::PipelineTokenizer;
+using irs::analysis::PipelineConfig;
 using irs::analysis::Tokenizer;
 using irs::analysis::TokenizerOptions;
-using irs::analysis::UnionTokenizer;
+using irs::analysis::UnionConfig;
 
-duckdb::ClientContext& Context() { return tests::EngineContext(); }
+duckdb::ClientContext& Context() { return sdb::test::EngineContext(); }
 
 Tokenizer::ptr Build(const TokenizerOptions& config) {
   auto tokenizer = tests::MakeBound(config);
@@ -66,7 +68,7 @@ std::unique_ptr<TokenizerOptions> Child(const Spec& spec) {
 }
 
 TokenizerOptions Chain(std::span<const Spec* const> stages) {
-  PipelineTokenizer::Options opts;
+  PipelineConfig::Options opts;
   for (const auto* spec : stages) {
     opts.children.push_back(Child(*spec));
   }
@@ -74,7 +76,7 @@ TokenizerOptions Chain(std::span<const Spec* const> stages) {
 }
 
 TokenizerOptions Branches(std::span<const Spec* const> members) {
-  UnionTokenizer::Options opts;
+  UnionConfig::Options opts;
   for (const auto* spec : members) {
     opts.children.push_back(Child(*spec));
   }
@@ -252,7 +254,7 @@ TEST(TokenizerChainFuzz, NestedPipelineEqualsFlatPipeline) {
     SCOPED_TRACE(Describe(stages, " | "));
     std::uniform_int_distribution<size_t> cut{1, stages.size() - 1};
     const auto split = cut(rng);
-    PipelineTokenizer::Options nested;
+    PipelineConfig::Options nested;
     nested.children.push_back(std::make_unique<TokenizerOptions>(
       Chain(std::span{stages}.first(split))));
     for (const auto* spec : std::span{stages}.subspan(split)) {

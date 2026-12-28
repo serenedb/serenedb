@@ -39,6 +39,7 @@
 #include "server/catalog/running.hpp"
 #include "server/catalog/start.hpp"
 #include "server/catalog/statement/alter.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/backup/pg_control.hpp"
 #include "server/storage/backup/restore.hpp"
 #include "server/storage/store.hpp"
@@ -104,11 +105,11 @@ InstanceDirectory::InstanceDirectory(duckdb::ClientContext& context,
                                      std::string_view database,
                                      const Header& server) {
   const auto layout = LayoutOf(path);
-  const duckdb::ClientContext::AccessScope scope{
+  const ConnectionContext::AccessScope scope{
     .catalog = true,
     .during_execution = true,
   };
-  const duckdb::ClientContext::AccessScopeGuard guard{context, scope};
+  const ConnectionContext::AccessScopeGuard guard{context, scope};
   auto& files = duckdb::FileSystem::GetFileSystem(context);
   auto lock =
     FileLock::Take(files.JoinPath(layout.directory, backup::kPgVersionFile),

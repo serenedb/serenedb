@@ -71,8 +71,7 @@ Cfg TextChainCfg(const char* locale, irs::Case convert, bool stemming,
 
 std::vector<Ptr> ChainModel(Cfg cfg) {
   std::vector<Ptr> subs;
-  for (auto& child :
-       std::get<PipelineTokenizer::Options>(cfg.config).children) {
+  for (auto& child : std::get<PipelineConfig::Options>(cfg.config).children) {
     subs.push_back(MakeChild(std::move(*child)));
   }
   return subs;
@@ -704,7 +703,7 @@ void AddHtmlStrip(std::vector<Spec>& out) {
       {.name = "pipeline[strip_html,split_by_non_alpha]",
        .config =
          [] {
-           PipelineTokenizer::Options opts;
+           PipelineConfig::Options opts;
            opts.children.push_back(Child(Cfg{HtmlStripTokenizer::Options{}}));
            opts.children.push_back(Child(Cfg{SplitByNonAlphaTokenizer::Options{
              .case_convert = irs::Case::Lower}}));
@@ -760,7 +759,7 @@ void AddFilterTokens(std::vector<Spec>& out) {
       {.name = "pipeline[text,filter_tokens]",
        .config =
          [] {
-           PipelineTokenizer::Options opts;
+           PipelineConfig::Options opts;
            opts.children.push_back(
              Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
            opts.children.push_back(Child(Cfg{FilterTokensTokenizer::Options{
@@ -776,7 +775,7 @@ void AddFilterTokens(std::vector<Spec>& out) {
       {.name = "pipeline[text,filter_tokens,predicate]",
        .config =
          [] {
-           PipelineTokenizer::Options opts;
+           PipelineConfig::Options opts;
            opts.children.push_back(
              Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
            opts.children.push_back(Child(Cfg{FilterTokensTokenizer::Options{
@@ -852,7 +851,7 @@ void AddStopwords(std::vector<Spec>& out) {
 }
 
 Cfg TextStopwordsPathCfg() {
-  PipelineTokenizer::Options opts;
+  PipelineConfig::Options opts;
   opts.children.push_back(
     Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
   opts.children.push_back(Child(Cfg{StopwordsTokenizer::Options{
@@ -861,7 +860,7 @@ Cfg TextStopwordsPathCfg() {
 }
 
 Cfg TextEdgeNGramCfg() {
-  PipelineTokenizer::Options opts;
+  PipelineConfig::Options opts;
   opts.children.push_back(
     Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
   opts.children.push_back(Child(Cfg{NGramTokenizer::Options{
@@ -1119,34 +1118,32 @@ void AddGeo(std::vector<Spec>& out) {
 }
 
 void AddWildcard(std::vector<Spec>& out) {
-  Add(
-    out,
-    {.name = "wildcard[3]",
-     .config = [] { return Cfg{WildcardTokenizer::Options{.ngram_size = 3}}; },
-     .dict = {"%", "_", "%%", "a%b", "\\%"},
-     .model_children =
-       [] {
-         std::vector<Ptr> subs;
-         subs.push_back(MakeChild(Cfg{irs::KeywordTokenizer::Options{}}));
-         return subs;
-       },
-     .cost = 4});
-  Add(
-    out,
-    {.name = "wildcard[2]",
-     .config = [] { return Cfg{WildcardTokenizer::Options{.ngram_size = 2}}; },
-     .dict = {"%", "_", "%%", "a%b", "\\%"},
-     .model_children =
-       [] {
-         std::vector<Ptr> subs;
-         subs.push_back(MakeChild(Cfg{irs::KeywordTokenizer::Options{}}));
-         return subs;
-       },
-     .cost = 4});
+  Add(out,
+      {.name = "wildcard[3]",
+       .config = [] { return Cfg{WildcardConfig::Options{.ngram_size = 3}}; },
+       .dict = {"%", "_", "%%", "a%b", "\\%"},
+       .model_children =
+         [] {
+           std::vector<Ptr> subs;
+           subs.push_back(MakeChild(Cfg{irs::KeywordTokenizer::Options{}}));
+           return subs;
+         },
+       .cost = 4});
+  Add(out,
+      {.name = "wildcard[2]",
+       .config = [] { return Cfg{WildcardConfig::Options{.ngram_size = 2}}; },
+       .dict = {"%", "_", "%%", "a%b", "\\%"},
+       .model_children =
+         [] {
+           std::vector<Ptr> subs;
+           subs.push_back(MakeChild(Cfg{irs::KeywordTokenizer::Options{}}));
+           return subs;
+         },
+       .cost = 4});
   Add(out, {.name = "wildcard[3,delim]",
             .config =
               [] {
-                return Cfg{WildcardTokenizer::Options{
+                return Cfg{WildcardConfig::Options{
                   .base_analyzer =
                     Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}),
                   .ngram_size = 3}};
@@ -1167,10 +1164,9 @@ void AddShingle(std::vector<Spec>& out) {
   Add(out, {.name = "shingle[2,2]",
             .config =
               [] {
-                return Cfg{ShingleTokenizer::Options{
-                  .base_analyzer = Child(Cfg{TextTokenizer::Options{}}),
-                  .min_shingle_size = 2,
-                  .max_shingle_size = 2}};
+                return Cfg{ShingleConfig::Options{
+                  {.min_shingle_size = 2, .max_shingle_size = 2},
+                  Child(Cfg{TextTokenizer::Options{}})}};
               },
             .dict = Merge({WordDict(), BreakDict()}),
             .native = WordValues(),
@@ -1184,12 +1180,12 @@ void AddShingle(std::vector<Spec>& out) {
   Add(out, {.name = "shingle[2,3,no_unigrams]",
             .config =
               [] {
-                return Cfg{ShingleTokenizer::Options{
-                  .base_analyzer = Child(Cfg{TextTokenizer::Options{}}),
-                  .min_shingle_size = 2,
-                  .max_shingle_size = 3,
-                  .output_unigrams = false,
-                  .fallback_unigrams = true}};
+                return Cfg{
+                  ShingleConfig::Options{{.min_shingle_size = 2,
+                                          .max_shingle_size = 3,
+                                          .output_unigrams = false,
+                                          .fallback_unigrams = true},
+                                         Child(Cfg{TextTokenizer::Options{}})}};
               },
             .dict = WordDict(),
             .native = WordValues(),
@@ -1203,13 +1199,12 @@ void AddShingle(std::vector<Spec>& out) {
   Add(out, {.name = "shingle[1,4,separator]",
             .config =
               [] {
-                return Cfg{ShingleTokenizer::Options{
-                  .base_analyzer =
-                    Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}),
-                  .min_shingle_size = 1,
-                  .max_shingle_size = 4,
-                  .output_unigrams = true,
-                  .token_separator = Bytes("_")}};
+                return Cfg{ShingleConfig::Options{
+                  {.min_shingle_size = 1,
+                   .max_shingle_size = 4,
+                   .output_unigrams = true,
+                   .token_separator = Bytes("_")},
+                  Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}})}};
               },
             .dict = {",", "_", "\""},
             .native = CsvValues(),
@@ -1224,13 +1219,12 @@ void AddShingle(std::vector<Spec>& out) {
   Add(out, {.name = "shingle[1,3,concat]",
             .config =
               [] {
-                return Cfg{ShingleTokenizer::Options{
-                  .base_analyzer =
-                    Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}),
-                  .min_shingle_size = 1,
-                  .max_shingle_size = 3,
-                  .output_unigrams = true,
-                  .token_separator = {}}};
+                return Cfg{ShingleConfig::Options{
+                  {.min_shingle_size = 1,
+                   .max_shingle_size = 3,
+                   .output_unigrams = true,
+                   .token_separator = {}},
+                  Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}})}};
               },
             .dict = {",", "\""},
             .native = CsvValues(),
@@ -1245,12 +1239,12 @@ void AddShingle(std::vector<Spec>& out) {
   Add(out, {.name = "shingle[2,2,frequent]",
             .config =
               [] {
-                return Cfg{ShingleTokenizer::Options{
-                  .base_analyzer = Child(Cfg{TextTokenizer::Options{}}),
-                  .min_shingle_size = 2,
-                  .max_shingle_size = 2,
-                  .output_unigrams = false,
-                  .frequent_words = {Bytes("the"), Bytes("a"), Bytes("of")}}};
+                return Cfg{ShingleConfig::Options{
+                  {.min_shingle_size = 2,
+                   .max_shingle_size = 2,
+                   .output_unigrams = false,
+                   .frequent_words = {Bytes("the"), Bytes("a"), Bytes("of")}},
+                  Child(Cfg{TextTokenizer::Options{}})}};
               },
             .dict = Merge({WordDict(), StopwordDict()}),
             .native = WordValues(),
@@ -1267,7 +1261,7 @@ void AddPipeline(std::vector<Spec>& out) {
   Add(out, {.name = "pipeline[segmentation,stopwords]",
             .config =
               [] {
-                PipelineTokenizer::Options opts;
+                PipelineConfig::Options opts;
                 opts.children.push_back(Child(Cfg{TextTokenizer::Options{}}));
                 opts.children.push_back(Child(Cfg{StopwordsTokenizer::Options{
                   .mask = {"the", "a", "an", "of", "and"}}}));
@@ -1288,7 +1282,7 @@ void AddPipeline(std::vector<Spec>& out) {
   Add(out, {.name = "pipeline[delimiter,norm]",
             .config =
               [] {
-                PipelineTokenizer::Options opts;
+                PipelineConfig::Options opts;
                 opts.children.push_back(
                   Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
                 opts.children.push_back(Child(Cfg{NormalizingTokenizer::Options{
@@ -1311,7 +1305,7 @@ void AddPipeline(std::vector<Spec>& out) {
   Add(out, {.name = "pipeline[delimiter,ngram]",
             .config =
               [] {
-                PipelineTokenizer::Options opts;
+                PipelineConfig::Options opts;
                 opts.children.push_back(
                   Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
                 opts.children.push_back(Child(Cfg{NGramTokenizer::Options{
@@ -1335,7 +1329,7 @@ void AddPipeline(std::vector<Spec>& out) {
       {.name = "pipeline[text,stem,collation]",
        .config =
          [] {
-           PipelineTokenizer::Options opts;
+           PipelineConfig::Options opts;
            opts.children.push_back(
              Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
            opts.children.push_back(Child(
@@ -1351,7 +1345,7 @@ void AddPipeline(std::vector<Spec>& out) {
       {.name = "pipeline[segmentation,synonyms,stopwords]",
        .config =
          [] {
-           PipelineTokenizer::Options opts;
+           PipelineConfig::Options opts;
            opts.children.push_back(Child(Cfg{TextTokenizer::Options{}}));
            opts.children.push_back(Child(Cfg{SolrSynonymsTokenizer::Options{
              .synonyms_text = std::string{kSolrSynonyms}}}));
@@ -1374,7 +1368,7 @@ void AddPipeline(std::vector<Spec>& out) {
          },
        .cost = 4});
   Add(out, {.name = "pipeline[single]", .config = [] {
-              PipelineTokenizer::Options opts;
+              PipelineConfig::Options opts;
               opts.children.push_back(
                 Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
               return Cfg{std::move(opts)};
@@ -1385,7 +1379,7 @@ void AddUnion(std::vector<Spec>& out) {
   Add(out, {.name = "union[text,ngram]",
             .config =
               [] {
-                UnionTokenizer::Options opts;
+                UnionConfig::Options opts;
                 opts.children.push_back(Child(
                   Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
                 opts.children.push_back(Child(Cfg{NGramTokenizer::Options{
@@ -1398,7 +1392,7 @@ void AddUnion(std::vector<Spec>& out) {
   Add(out, {.name = "union[segmentation,collation]",
             .config =
               [] {
-                UnionTokenizer::Options opts;
+                UnionConfig::Options opts;
                 opts.children.push_back(Child(Cfg{TextTokenizer::Options{}}));
                 opts.children.push_back(Child(Cfg{
                   CollationTokenizer::Options{.locale = Loc("en_US.UTF-8")}}));
@@ -1410,7 +1404,7 @@ void AddUnion(std::vector<Spec>& out) {
   Add(out, {.name = "union[three_delims]",
             .config =
               [] {
-                UnionTokenizer::Options opts;
+                UnionConfig::Options opts;
                 for (const auto* d : {",", ";", "|"}) {
                   opts.children.push_back(
                     Child(Cfg{DelimitedTokenizer::Options{.delimiter = d}}));
@@ -1421,7 +1415,7 @@ void AddUnion(std::vector<Spec>& out) {
             .native = CsvValues(),
             .cost = 2});
   Add(out, {.name = "union[empty]",
-            .config = [] { return Cfg{UnionTokenizer::Options{}}; }});
+            .config = [] { return Cfg{UnionConfig::Options{}}; }});
 }
 
 void AddSql(std::vector<Spec>& out) {

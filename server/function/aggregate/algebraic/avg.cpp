@@ -74,7 +74,7 @@ struct AverageDecimalBindData : public FunctionData {
  public:
   std::unique_ptr<FunctionData> Copy() const override {
     return std::make_unique<AverageDecimalBindData>(scale);
-  };
+  }
 
   bool Equals(const FunctionData& other_p) const override {
     auto& other = downCast<AverageDecimalBindData>(other_p);

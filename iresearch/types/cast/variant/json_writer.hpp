@@ -22,13 +22,14 @@
 
 #include <optional>
 
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
-#include "server/formats/values/text.hpp"
 
 namespace duckdb {
 
@@ -44,20 +45,21 @@ class VariantJSONWriter {
                                     StringHeap& target, std::string& error);
 
   JSONStringWriter& Writer() { return writer; }
-  void WriteScalar(LogicalTypeId id, uint8_t width, uint8_t scale,
-                   const void* value, bool text);
+  template<typename WRITE>
+  void Scalar(idx_t max_bytes, bool quoted, WRITE&& write) {
+    char* out = writer.RawSpace(max_bytes + 2 + STRING_COPY_SLACK);
+    *out = '"';
+    out = write(out + quoted);
+    *out = '"';
+    writer.RawEnd(out + quoted);
+  }
+  const TimestampTzZone* Zone();
   char* ScalarBuffer(idx_t size);
   std::vector<std::pair<std::string_view, uint32_t>>& UnifiedMembers(
     idx_t depth);
   std::vector<VariantObjectEntry>& NodeMembers(idx_t depth);
 
  private:
-  struct ScalarText {
-    UnifiedVectorFormat format;
-    ValueTextColumn value_text;
-    TextColumn column;
-  };
-
   template<typename VISIT>
   std::optional<string_t> Into(StringHeap& target, idx_t blob_size,
                                std::string& error, VISIT&& visit);
@@ -66,8 +68,7 @@ class VariantJSONWriter {
   JSONStringWriter writer;
   optional_ptr<ClientContext> context;
   std::shared_ptr<const TimestampTzZone> zone;
-  std::unique_ptr<ScalarText> scalars[256];
-  irs::containers::FlatHashMap<uint32_t, std::unique_ptr<ScalarText>> decimals;
+  bool has_zone = false;
   std::vector<char> scalar_buffer;
   std::vector<
     std::unique_ptr<std::vector<std::pair<std::string_view, uint32_t>>>>

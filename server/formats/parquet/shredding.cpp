@@ -17,6 +17,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "server/planner/binder.hpp"
 
 namespace duckdb {
 
@@ -90,7 +91,7 @@ ShreddingType ShreddingType::GetShreddingTypes(const Value& val,
       "for the column");
   }
   auto type_str = val.GetValue<std::string>();
-  auto logical_type = TransformStringToLogicalType(type_str, context);
+  auto logical_type = Binder::CreateBinder(context)->GetNamedType(type_str);
 
   return ConvertShreddingTypeRecursive(logical_type);
 }

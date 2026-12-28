@@ -18,10 +18,6 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/string/util.hpp"
-#include "server/parser/parsed_expression.hpp"
-#include "server/parser/query_error_context.hpp"
-#include "server/parser/tableref.hpp"
-#include "server/planner/expression/expression.hpp"
 
 #ifdef DUCKDB_CRASH_ON_ASSERT
 #include <stdio.h>
@@ -167,26 +163,6 @@ ExceptionType Exception::StringToExceptionType(std::string_view type) {
 }
 
 irs::containers::FlatHashMap<std::string, std::string>
-Exception::InitializeExtraInfo(const Expression& expr) {
-  return InitializeExtraInfo(expr.GetQueryLocation());
-}
-
-irs::containers::FlatHashMap<std::string, std::string>
-Exception::InitializeExtraInfo(const ParsedExpression& expr) {
-  return InitializeExtraInfo(expr.GetQueryLocation());
-}
-
-irs::containers::FlatHashMap<std::string, std::string>
-Exception::InitializeExtraInfo(const QueryErrorContext& error_context) {
-  return InitializeExtraInfo(error_context.query_location);
-}
-
-irs::containers::FlatHashMap<std::string, std::string>
-Exception::InitializeExtraInfo(const TableRef& ref) {
-  return InitializeExtraInfo(ref.query_location);
-}
-
-irs::containers::FlatHashMap<std::string, std::string>
 Exception::InitializeExtraInfo(QueryLocation error_location) {
   irs::containers::FlatHashMap<std::string, std::string> result;
   SetQueryLocation(error_location, result);
@@ -265,6 +241,8 @@ NotImplementedException::NotImplementedException(std::string_view msg)
 
 OutOfRangeException::OutOfRangeException(std::string_view msg)
   : Exception(ExceptionType::OUT_OF_RANGE, msg) {}
+
+void ThrowOutOfRange(std::string_view msg) { throw OutOfRangeException(msg); }
 
 ObjectSizeException::ObjectSizeException(std::string_view msg)
   : Exception(ExceptionType::OBJECT_SIZE, msg) {}

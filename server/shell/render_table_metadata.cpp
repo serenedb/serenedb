@@ -203,7 +203,6 @@ void TableMetadataLine::RenderLine(
   }
   if (line_idx == 1) {
     // table name
-    std::string table_name;
     idx_t space_count = render_width - render_table.table_name_length - 2;
     idx_t lspace = space_count / 2;
     idx_t rspace = space_count - lspace;

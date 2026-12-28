@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
-#include <absl/strings/str_cat.h>
 #include <absl/synchronization/notification.h>
 
 #include <array>
@@ -29,7 +28,6 @@
 #include <cstring>
 #include <future>
 #include <memory>
-#include <optional>
 #include <utility>
 
 #include "iresearch/io/buffer/block.hpp"
@@ -54,7 +52,6 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/typedefs.hpp"
-#include "server/session/connection.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -165,8 +162,7 @@ class MappedBlocks final : public duckdb::InMemoryBlockManager {
 TEST_F(BufferManagerPinsTest, PinsRaceWithEvictionAndReload) {
   constexpr idx_t kBlocks = 64;
   constexpr idx_t kThreads = 8;
-  const tests::ScopedSetting threads{"threads",
-                                     duckdb::Value::BIGINT(kThreads)};
+  const tests::WorkerThreads threads{kThreads};
   tests::EvictEverything();
   auto& buffers = irs::Runtime::Get().Buffers();
   auto blocks = MakeBlocks<kBlocks>(buffers);
@@ -222,7 +218,9 @@ TEST_F(BufferManagerPinsTest, AppliesDestroyOnUnpinToAnExistingPin) {
 }
 
 TEST_F(BufferManagerPinsTest, WritesOneTemporaryCopyOnlyIfItFits) {
-  std::optional<tests::ScopedSetting> spill;
+  auto& spill =
+    irs::Runtime::Get().Config().options.external_file_cache_spill_size;
+  absl::Cleanup restore = [&spill, before = spill] { spill = before; };
   StandardBufferManager buffers{
     (test_dir() / "buffer_manager_room_tmp").string()};
   const auto writes = [&] {
@@ -232,8 +230,7 @@ TEST_F(BufferManagerPinsTest, WritesOneTemporaryCopyOnlyIfItFits) {
   };
   for (const bool room : {true, false}) {
     if (!room) {
-      spill.emplace("external_file_cache_spill_size",
-                    duckdb::Value{absl::StrCat(kBlockSize - 1, "B")});
+      spill = kBlockSize - 1;
     }
     const auto written = writes();
     auto block = MakeCopyBlock(buffers, 3);
@@ -309,8 +306,8 @@ TEST_F(BufferManagerPinsTest, DiscardDropsBufferAndCopyAndAllowsReload) {
 
 TEST_F(BufferManagerPinsTest,
        ClientDelegatesLoadsAllocationsAndDiscardsToRuntime) {
-  duckdb::Connection con;
-  auto& buffers = BufferManager::GetBufferManager(*con.context);
+  duckdb::ClientContext context;
+  auto& buffers = BufferManager::GetBufferManager(context);
   auto& runtime = irs::Runtime::Get().Buffers();
   ASSERT_NE(&buffers, &runtime);
   const auto swap = runtime.GetUsedSwap();
@@ -358,7 +355,7 @@ TEST_F(BufferManagerPinsTest, ClaimOnAnAlreadyLoadedBlockPinsTheSameBuffer) {
 
 TEST_F(BufferManagerPinsTest, OwnerReleaseRacesWithUnpinWithoutLeakingMemory) {
   constexpr idx_t kRounds = 2000;
-  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(2)};
+  const tests::WorkerThreads threads{2};
   auto& buffers = irs::Runtime::Get().Buffers();
   const auto used = buffers.GetUsedMemory();
   std::atomic<idx_t> wrong{0};
@@ -402,8 +399,7 @@ TEST_F(BufferManagerPinsTest, EvictionAtTheLimitFreesOwnedMemory) {
 TEST_F(BufferManagerPinsTest, ConcurrentPinsWaitForRepeatedReloads) {
   constexpr idx_t kBlocks = 2;
   constexpr idx_t kThreads = 32;
-  const tests::ScopedSetting threads{"threads",
-                                     duckdb::Value::BIGINT(kThreads)};
+  const tests::WorkerThreads threads{kThreads};
   auto& buffers = irs::Runtime::Get().Buffers();
   auto blocks = MakeBlocks<kBlocks>(buffers);
   std::atomic<bool> done{false};

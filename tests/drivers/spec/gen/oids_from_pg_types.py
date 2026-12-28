@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-PG_TYPES_H = (REPO_ROOT / "third_party" / "postgres-cmake" / "iresearch" / "pg" / "catalog" / "generated" /
+PG_TYPES_H = (REPO_ROOT / "third_party" / "postgres-cmake" / "server" / "catalog" / "types" / "generated" /
               "builtin_type_oids.gen.inc")
 TYPES_YAML = Path(__file__).resolve().parents[1] / "types.yaml"
 

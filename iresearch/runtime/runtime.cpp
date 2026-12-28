@@ -92,8 +92,9 @@ void OpenLog(duckdb::LogManager& logs) {
 
 }  // namespace
 
-Runtime::Runtime(void (*configure)(duckdb::RuntimeConfig&))
-  : _config{configure},
+Runtime::Runtime(std::vector<duckdb::ConfigurationOption> settings,
+                 void (*configure)(duckdb::RuntimeConfig&))
+  : _config{std::move(settings), configure},
     _memory_files{AddMemoryFiles(_config)},
     _buffers{_config.options.temporary_directory} {
   _file_cache.SetEnabled(
@@ -113,6 +114,13 @@ Runtime::~Runtime() {
   log::SetLogger(nullptr);
   _object_cache.Close();
   _memory_files.Clear();
+}
+
+void Runtime::SetThreads(size_t total, size_t external) {
+  if (gStarted) {
+    gStarted->_scheduler.SetThreads(total, external);
+    gStarted->_scheduler.RelaunchThreads();
+  }
 }
 
 void Runtime::StopScheduler() {

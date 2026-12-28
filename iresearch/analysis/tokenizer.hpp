@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <memory>
 #include <string_view>
 #include <tuple>
@@ -41,7 +39,6 @@
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/unified_format.hpp"
-#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
@@ -139,31 +136,10 @@ IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
   return true;
 }
 
-struct BindContext {
-  duckdb::ClientContext& client;
-  absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
-};
-
 struct MakeContext {
   duckdb::LogicalTypeId input;
   duckdb::SharedObjectCache& cache;
 };
-
-template<typename T, typename Config>
-struct ChildOptions {
-  using Owner = T;
-  std::vector<std::unique_ptr<Config>> children;
-};
-
-template<typename T, typename Config>
-auto SerdeFields(ChildOptions<T, Config>& options) {
-  return std::tie(options.children);
-}
-
-template<typename T, typename Config>
-auto SerdeFields(const ChildOptions<T, Config>& options) {
-  return std::tie(options.children);
-}
 
 duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
                                   const duckdb::LogicalType& input);

@@ -45,10 +45,6 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/mapping.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/result/query_result.hpp"
-#include "server/session/result/query_result_stream.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_param.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -849,7 +845,7 @@ TEST(ColFileWriterWriterTest,
   constexpr auto kChunks = irs::ColFileWriter::kMaxQueued / kChunk + 1;
   const tests::ScopedSetting external{"external_threads",
                                       duckdb::Value::UBIGINT(0)};
-  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(1)};
+  const tests::WorkerThreads threads{1};
   auto& scheduler = irs::Runtime::Get().Scheduler();
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::ColFileWriter file{Creates(dir)};

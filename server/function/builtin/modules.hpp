@@ -25,6 +25,8 @@
 #include <string_view>
 #include <vector>
 
+#include "server/parser/tree_delete.hpp"
+
 namespace duckdb {
 
 class BuiltinFunctions;
@@ -44,7 +46,6 @@ void RegisterAutocomplete(BuiltinFunctions& loader);
 void RegisterAvro(BuiltinFunctions& loader);
 void RegisterAzure(BuiltinFunctions& loader);
 void RegisterClickhouseScanner(BuiltinFunctions& loader);
-void RegisterCoreFunctions(BuiltinFunctions& loader);
 void RegisterHttpfs(BuiltinFunctions& loader);
 void RegisterIceberg(BuiltinFunctions& loader);
 void RegisterIcu(BuiltinFunctions& loader);

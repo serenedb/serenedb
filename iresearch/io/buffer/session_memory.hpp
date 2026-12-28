@@ -21,6 +21,7 @@
 #pragma once
 
 #include "iresearch/io/buffer/memory_budget.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -28,11 +29,18 @@
 namespace duckdb {
 
 struct SessionMemory {
-  explicit SessionMemory(SharedBudget& root)
-    : budget(root, SharedBudget::kUnlimited) {}
-  ~SessionMemory() { SDB_ASSERT(!budget.Used()); }
+  explicit SessionMemory(BufferPool& pool)
+    : budget(pool.Root(), SharedBudget::kUnlimited),
+      manager(pool.GetTemporaryMemoryManager()) {
+    manager.sessions.fetch_add(1, std::memory_order_relaxed);
+  }
+  ~SessionMemory() {
+    SDB_ASSERT(!budget.Used());
+    manager.sessions.fetch_sub(1, std::memory_order_relaxed);
+  }
 
   SharedBudget budget;
+  TemporaryMemoryManager& manager;
   Allocator allocator{&budget};
   Allocator sort_allocator{&budget, MemoryTag::ORDER_BY};
   TemporaryMemoryLevel temporary{budget};

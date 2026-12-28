@@ -26,6 +26,7 @@
 #include "server/formats/multi_file/states.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/formats/rows/input.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -473,7 +474,7 @@ static void StoreRejected(ReadSingleCSVFileGlobalState& gstate,
     return;
   }
   auto& context = gstate.context;
-  const auto scan = context.CurrentQueryNumber();
+  const auto scan = sdb::ConnectionContext::Get(context).CurrentQueryNumber();
   const auto files = gstate.files ? gstate.files->GetTotalFileCount() : 1;
   const auto number =
     RejectedFiles::Of(context).FirstNumber(scan, gstate.scan_op.get(), files) +

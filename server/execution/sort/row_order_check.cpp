@@ -100,6 +100,7 @@ bool RowOrderCheck::HasPeers() const {
 void RowOrderCheck::AddTextSteps(
   const irs::ordering::KeyPart<irs::KeyArrays::Source>& text,
   const int8_t step) {
+  const auto back = static_cast<int8_t>(-step);
   const auto texts = text.source.texts;
   const auto nulls = text.source.nulls;
   for (idx_t i = 0; i < pairs; ++i) {
@@ -110,14 +111,14 @@ void RowOrderCheck::AddTextSteps(
     const bool after_is_null = nulls && nulls[i + 1];
     if (before_is_null || after_is_null) {
       if (before_is_null != after_is_null) {
-        steps[i] = before_is_null == text.nulls_first ? -step : step;
+        steps[i] = before_is_null == text.nulls_first ? back : step;
       }
       continue;
     }
     const auto order =
       string_t::StringComparisonOperators::Compare(texts[i], texts[i + 1]);
     if (order) {
-      steps[i] = (order > 0) == (text.flip == 0) ? step : -step;
+      steps[i] = (order > 0) == (text.flip == 0) ? step : back;
     }
   }
 }

@@ -34,7 +34,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/interval.hpp"
@@ -56,6 +55,7 @@
 #include "server/parser/statement/reindex.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb {
 namespace {
@@ -67,7 +67,7 @@ class CallerScope final : public duckdb::InterruptListener {
   CallerScope(duckdb::ClientContext& context,
               const duckdb::ClientContext& caller)
     : _context{context}, _caller{caller.GetSchedulerAccount()} {
-    _context.caller_deadline = caller.query_deadline;
+    ConnectionContext::Get(_context).caller_deadline = caller.query_deadline;
     _caller->interrupts.Listen(*this);
   }
   ~CallerScope() { _caller->interrupts.Unlisten(*this); }
@@ -381,7 +381,8 @@ void JobState::Fire(uint64_t timer) {
 
 void JobState::Execute(duckdb::ClientContext& caller,
                        const catalog::Object& job) {
-  auto work = WorkOf(caller.View().VersionOf(_job), job);
+  auto work =
+    WorkOf(ConnectionContext::Get(caller).View().VersionOf(_job), job);
   {
     absl::MutexLock lock{_mutex};
     if (_status.running > 0 && !work.definition->schedule.concurrent) {
@@ -605,7 +606,7 @@ std::shared_ptr<catalog::Running> MakeJob(duckdb::ClientContext* context,
     return std::make_shared<JobState>(job, 0,
                                       std::weak_ptr<catalog::SessionObjects>{});
   }
-  const auto& session = context->Session();
+  const auto& session = ConnectionContext::Get(*context).Session();
   return std::make_shared<JobState>(job, session.LoggedIn().database,
                                     session.Objects());
 }

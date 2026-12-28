@@ -21,6 +21,7 @@
 #include <memory>
 
 #include "iresearch/io/files/async_write_queue.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -52,7 +53,8 @@ class UnreadableHalf final : public duckdb::AsyncWritePayload {
 
 TEST(AsyncWriteQueueTest, ARequestThatCannotBeMergedFailsTheStream) {
   RemoteTarget target;
-  duckdb::ManagedAsyncWriteStreamQueue queue{tests::EngineContext(), target};
+  duckdb::ClientContext context;
+  duckdb::ManagedAsyncWriteStreamQueue queue{context, target};
   queue.RegisterWrite(std::make_unique<UnreadableHalf>(), 0);
   EXPECT_THROW(queue.RegisterWrite(std::make_unique<UnreadableHalf>(),
                                    UnreadableHalf::kSize),

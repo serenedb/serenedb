@@ -15,7 +15,10 @@
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/function/aggregate_state.hpp"
 
 namespace duckdb {
 

@@ -91,12 +91,6 @@ struct compareInfo {
 #define Utf8Read(A) (A[0] < 0x80 ? *(A++) : ReadCodepoint(&A))
 
 static const struct compareInfo globInfo = {'*', '?', '[', 0};
-/* The correct SQL-92 behavior is for the LIKE operator to ignore
-** case.  Thus  'a' LIKE 'A' would be true. */
-static const struct compareInfo likeInfoNorm = {'%', '_', 0, 1};
-/* If SQLITE_CASE_SENSITIVE_LIKE is defined, then the LIKE operator
-** is case sensitive causing 'a' LIKE 'A' to be false */
-// static const struct compareInfo likeInfoAlt = { '%', '_',   0, 0 };
 
 /*
 ** Possible error returns from patternMatch()

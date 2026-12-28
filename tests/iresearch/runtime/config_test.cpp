@@ -24,13 +24,11 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/hash/checksum.hpp"
 #include "iresearch/utils/typedefs.hpp"
-#include "server/execution/cte/recursive_state.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
 using duckdb::idx_t;
-using duckdb::RecursiveCTEMetricDistribution;
 using duckdb::RuntimeConfig;
 
 TEST(ChecksumTest, RepeatedInputAndZeroPosition) {
@@ -53,24 +51,6 @@ TEST(ChecksumTest, RepeatedInputAndZeroPosition) {
   EXPECT_NE(first, second);
   EXPECT_NE(original, first);
   EXPECT_NE(original, second);
-}
-
-TEST(RecursiveCteMetricsTest, MedianUpperBoundAtEveryBucketBoundary) {
-  RecursiveCTEMetricDistribution empty;
-  EXPECT_EQ(empty.MedianUpperBound(), 0);
-  const auto upper_bound = [](idx_t value) {
-    RecursiveCTEMetricDistribution distribution;
-    distribution.Add(value);
-    return distribution.MedianUpperBound();
-  };
-  EXPECT_EQ(upper_bound(0), 0);
-  constexpr auto kLast = RecursiveCTEMetricDistribution::BIT_COUNT - 1;
-  for (idx_t bit = 0; bit < kLast; ++bit) {
-    EXPECT_EQ(upper_bound(idx_t{1} << bit), (idx_t{1} << (bit + 1)) - 1) << bit;
-  }
-  constexpr auto kMax = std::numeric_limits<idx_t>::max();
-  EXPECT_EQ(upper_bound(idx_t{1} << kLast), kMax);
-  EXPECT_EQ(upper_bound(kMax), kMax);
 }
 
 TEST(SlurmMemoryLimitTest, DecimalUnitsAndOverflow) {

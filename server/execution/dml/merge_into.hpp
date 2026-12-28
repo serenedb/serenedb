@@ -14,6 +14,7 @@
 #include "server/catalog/oid.hpp"
 #include "server/execution/operator.hpp"
 #include "server/parser/query_node/merge_action_type.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

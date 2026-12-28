@@ -16,7 +16,9 @@
 #include <absl/strings/str_cat.h>
 
 #include "absl/cleanup/cleanup.h"
+#include "iresearch/io/files/concurrent_read.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "server/formats/arrow/ipc/codecs.hpp"
 #include "server/formats/arrow/ipc/file_format.hpp"
@@ -615,10 +617,9 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
   // A remote stream is read in order, so the bytes after the current ones
   // download early
   if (!read_ahead) {
-    remote_rows = std::make_unique<RemoteRowSource>(
-      *file_reader.handle, file_reader.FileSize(), allocator, *scheduler,
-      context);
-    read_ahead = remote_rows->Cursor();
+    read_ahead.emplace(remote_file.emplace(*file_reader.handle,
+                                           file_reader.FileSize(), allocator,
+                                           *scheduler, context));
     read_offset = 0;
   }
   const auto got = read_ahead->Read(char_ptr_cast(target), size, read_offset);
@@ -1120,7 +1121,7 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
     } else if (message_prefix.continuation_token != kContinuationToken) {
       throw UnexpectedToken(message_prefix.continuation_token);
     }
-  } catch (SerializationException& e) {
+  } catch (const SerializationException&) {
     // A stream may stop at a message boundary, but a pipe has no size to
     // compare against
     if (SequentialOffset() > message_start ||
@@ -1134,7 +1135,7 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 
   try {
     return DecodeMessage();
-  } catch (SerializationException& e) {
+  } catch (const SerializationException&) {
     throw IOException(
       "Arrow IPC stream is truncated, it ends inside a message");
   }

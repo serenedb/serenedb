@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/struct/utils.hpp"
 #include "server/parser/expression/case.hpp"
@@ -37,7 +38,6 @@
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/operator.hpp"
-#include "server/parser/keyword_helper.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -383,7 +383,7 @@ class ConflictWriter {
 void AppendQuoted(std::string& out, std::string_view text, char quote,
                   Escape escape) {
   if (escape == Escape::Double) {
-    duckdb::KeywordHelper::AppendQuotedAndEscaped(&out, text, quote);
+    duckdb::AppendQuoted(&out, text, quote);
     return;
   }
   out += quote;

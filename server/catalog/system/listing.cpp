@@ -41,6 +41,7 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -110,8 +111,10 @@ void AddSchemas(const catalog::CatalogView& view, const catalog::Object* place,
 void AddServer(ClientContext& context, const catalog::Object& server,
                ListedCatalog& listed) {
   if (!catalog::SourceKindOf(server).make) {
-    const auto& directory =
-      context.Transaction().Directory(context, server)->Version();
+    const auto& directory = sdb::ConnectionContext::Get(context)
+                              .Transaction()
+                              .Directory(context, server)
+                              ->Version();
     AddSchemas(listed.directories.emplace_back(directory, directory, directory),
                &server, listed);
     return;
@@ -247,10 +250,10 @@ bool CatalogListingBindData::Names(ClientContext& context,
 ListedCatalog ListCatalog(ClientContext& context,
                           const TableFunctionInitInput& input) {
   const auto& filter = downCast<CatalogListingBindData>(*input.bind_data);
-  const auto& view = context.View();
+  const auto& view = sdb::ConnectionContext::Get(context).View();
   ListedCatalog listed{.role = &catalog::RunRole(context, input.scope)};
 
-  const auto current = context.Session().Place();
+  const auto current = sdb::ConnectionContext::Get(context).Session().Place();
   const auto* const current_place =
     current ? view.Find(current).get() : nullptr;
   const std::string_view current_name =

@@ -34,7 +34,6 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
-#include "server/session/profiler/query_profiler.hpp"
 
 namespace irs {
 namespace {
@@ -431,8 +430,8 @@ size_t RowSorter::MissingMemory(const Local& local) const {
 void RowSorter::AddPieces(Local& local) {
   const bool may_cut = _known && local.unit;
   const size_t bytes = BytesOf(local.pieces);
-  duckdb::QueryProfiler::Get(_context).TrackTotalMemoryAllocated(
-    bytes - std::min(bytes, local.pieces_bytes));
+  _context.counters.total_memory_allocated +=
+    bytes - std::min(bytes, local.pieces_bytes);
   const size_t missing = MissingMemory(local);
   const size_t used = _used += bytes - std::exchange(local.pieces_bytes, bytes);
   if (may_cut && missing == 0 && HasRoomFor(used)) {
@@ -717,7 +716,7 @@ void RowSorter::WritePart(Local& local, const SpillPart& part) {
   for (const auto& page : pages) {
     stored += page.range.stored_size;
   }
-  duckdb::QueryProfiler::Get(_context).TrackBytesSpilled(stored);
+  _context.counters.bytes_spilled += stored;
   const bool is_last = [&] {
     const absl::MutexLock lock{&_mutex};
     SpillJob& job = *part.job;

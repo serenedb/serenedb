@@ -19,6 +19,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {

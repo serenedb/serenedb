@@ -30,7 +30,6 @@
 #include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -54,6 +53,8 @@
 #include "server/catalog/types/mapping.hpp"
 #include "server/catalog/types/oids.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -186,8 +187,8 @@ bool IsHidden(const Object& function, std::span<const Object* const> earlier,
 
 class Search final {
  public:
-  Search(duckdb::ClientContext& context, const Lookup& names,
-         PathSchemas& on_path, const Asked& asked) noexcept
+  Search(ConnectionContext& context, const Lookup& names, PathSchemas& on_path,
+         const Asked& asked) noexcept
     : _context{context},
       _names{names},
       _view{names.View()},
@@ -285,7 +286,7 @@ class Search final {
   [[noreturn]] void Throw(NameSet set, std::string_view written,
                           const Reason& reason) const;
 
-  duckdb::ClientContext& _context;
+  ConnectionContext& _context;
   const Lookup& _names;
   const CatalogView& _view;
   const NameScope& _scope;
@@ -301,22 +302,22 @@ void Search::Use(const Object& object, AclMode use) const {
     return;
   }
   Check(_view, Privileges(), object, use).Require();
-  if (_context.uses) {
-    _context.uses->NoteRight(Privileges(), object, use);
+  if (auto* uses = _context.Uses()) {
+    uses->NoteRight(Privileges(), object, use);
   }
 }
 
 void Search::Took(const Object& object) const {
-  if (_context.uses) {
-    _context.uses->NoteObject(object);
+  if (auto* uses = _context.Uses()) {
+    uses->NoteObject(object);
   }
   Use(object, _asked.use);
 }
 
 bool Search::Sees(const Object& object) const {
   const bool sees = _names.Sees(object);
-  if (!sees && _context.uses) {
-    _context.uses->NoteMissing(Lookups(), object, AclMode::See);
+  if (auto* uses = !sees ? _context.Uses() : nullptr) {
+    uses->NoteMissing(Lookups(), object, AclMode::See);
   }
   return sees;
 }
@@ -375,8 +376,8 @@ const Object* Search::Probe(const CatalogVersion& version, const NameView& name,
       found = nullptr;
     }
   }
-  if (_context.uses) {
-    _context.uses->NoteName(version, name, oid);
+  if (auto* uses = _context.Uses()) {
+    uses->NoteName(version, name, oid);
   }
   return found;
 }
@@ -414,9 +415,9 @@ const Object* Search::CurrentPlace() const {
 }
 
 void Search::Entered(const Object& place) const {
-  if (_context.uses &&
-      place.header.oid != _context.Session().LoggedIn().database) {
-    _context.uses->NoteRight(Lookups(), place, RightToEnter(place));
+  if (auto* uses = _context.Uses();
+      uses && place.header.oid != _context.Session().LoggedIn().database) {
+    uses->NoteRight(Lookups(), place, RightToEnter(place));
   }
 }
 
@@ -433,8 +434,8 @@ std::optional<SchemaPlace> Search::Temporary() {
   const auto& session = _view.Session();
   const NameView key{0, NameSet::Schemas, kTemporarySchema};
   const auto oid = session.Find(key);
-  if (_context.uses) {
-    _context.uses->NoteName(session, key, oid);
+  if (auto* uses = _context.Uses()) {
+    uses->NoteName(session, key, oid);
   }
   if (oid == 0) {
     return std::nullopt;
@@ -481,8 +482,8 @@ std::optional<SchemaPlace> Search::SchemaIn(const Object& place,
   SchemaPlace found{.name = name, .place = oid};
   if (place.header.kind == Kind::Server) {
     found.server = &place;
-    if (_context.uses) {
-      _context.uses->NoteObject(place);
+    if (auto* uses = _context.Uses()) {
+      uses->NoteObject(place);
     }
     if (SourceKindOf(place).make) {
       return found;
@@ -520,11 +521,11 @@ PrivilegeCheck Search::Usable(const SchemaPlace& in) const {
     return {};
   }
   auto check = Check(_view, Lookups(), object, AclMode::Usage);
-  if (_context.uses) {
+  if (auto* uses = _context.Uses()) {
     if (check) {
-      _context.uses->NoteRight(Lookups(), object, AclMode::Usage);
+      uses->NoteRight(Lookups(), object, AclMode::Usage);
     } else {
-      _context.uses->NoteMissing(Lookups(), object, AclMode::Usage);
+      uses->NoteMissing(Lookups(), object, AclMode::Usage);
     }
   }
   return check;
@@ -916,8 +917,8 @@ Functions Search::FindFunctionsOnce(const ArgumentNames& arguments) {
         return false;
       }
     }
-    if (_context.uses) {
-      _context.uses->NoteFunctions(*in.version, schema, name);
+    if (auto* uses = _context.Uses()) {
+      uses->NoteFunctions(*in.version, schema, name);
     }
     bool sees = false;
     bool takes = false;
@@ -968,8 +969,8 @@ Functions Search::FindExactly(std::span<const duckdb::LogicalType> types) {
           }
         });
     } else {
-      if (_context.uses) {
-        _context.uses->NoteFunctions(*in.version, schema, _name.name);
+      if (auto* uses = _context.Uses()) {
+        uses->NoteFunctions(*in.version, schema, _name.name);
       }
       in.version->ForEachFunction(
         schema, _name.name, [&](const ObjectPtr& function) {
@@ -1412,7 +1413,7 @@ void Search::ThrowMissing(NameSet set) {
 
 Acting Complete(Acting acting, const duckdb::ClientContext& context) {
   if (!acting.current_user) {
-    acting.current_user = &context.Role();
+    acting.current_user = &ConnectionContext::Get(context).Role();
   }
   if (!acting.lookups) {
     acting.lookups = acting.current_user;
@@ -1478,7 +1479,7 @@ std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
 
 Lookup::Lookup(duckdb::ClientContext& context, const CatalogView& view,
                NameScope scope, Acting acting)
-  : _context{context},
+  : _context{ConnectionContext::Get(context)},
     _view{view},
     _scope{std::move(scope)},
     _acting{Complete(acting, context)},
@@ -1567,7 +1568,7 @@ bool Lookup::SeesPlaceOf(const Object& object) const {
 }
 
 bool Lookup::LeadsTo(Oid schema, NameSet set, std::string_view key) const {
-  const bool only_names = set != NameSet::Types && !_context.uses;
+  const bool only_names = set != NameSet::Types && !_context.Uses();
   if (only_names && _way.schema == schema && _way.set == set &&
       (!_way.leads ||
        absl::c_none_of(_way.before, [&](const WayToSchema::Before& before) {
@@ -1603,10 +1604,10 @@ std::string Lookup::NameFor(Oid schema, NameSet set,
 }
 
 Lookup SessionLookup(duckdb::ClientContext& context) {
-  const auto& session = context.Session();
+  const auto& session = ConnectionContext::Get(context).Session();
   return {
     context,
-    context.View(),
+    ConnectionContext::Get(context).View(),
     {
       .place = session.Place(),
       .path = session.Path(),
@@ -1618,8 +1619,9 @@ Lookup SessionLookup(duckdb::ClientContext& context) {
 
 const RoleAccess& RunRole(const duckdb::ClientContext& context,
                           const RunScope* scope) {
-  return scope ? context.Role(scope->role, scope->role_database)
-               : context.Role();
+  return scope ? ConnectionContext::Get(context).Role(scope->role,
+                                                      scope->role_database)
+               : ConnectionContext::Get(context).Role();
 }
 
 Lookup RunLookup(duckdb::ClientContext& context, const RunScope* scope) {
@@ -1629,7 +1631,7 @@ Lookup RunLookup(duckdb::ClientContext& context, const RunScope* scope) {
   const auto& role = RunRole(context, scope);
   return {
     context,
-    context.View(),
+    ConnectionContext::Get(context).View(),
     scope->names,
     {
       .lookups = &role,

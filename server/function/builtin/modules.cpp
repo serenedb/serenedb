@@ -32,13 +32,13 @@
 #include "server/function/builtin/register.hpp"
 #include "server/remote/register.hpp"
 #include "server/replication/change_batch.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 
 void RegisterBuiltins(bool shell) {
   BuiltinFunctions loader{sdb::catalog::Builtins::Get()};
   RegisterDefaultFunctions(loader);
-  RegisterCoreFunctions(loader);
   RegisterParquet(loader);
 #ifdef SDB_TPC_EXTENSIONS
   RegisterTpch(loader);
@@ -78,7 +78,9 @@ void RegisterBuiltins(bool shell) {
 void SetupModules() {
   SetupHttpfs();
   SetupAzure();
-  sdb::catalog::RegisterSourceLogs(irs::Runtime::Get().Logs());
+  auto& logs = irs::Runtime::Get().Logs();
+  RegisterLogTypes(logs);
+  sdb::catalog::RegisterSourceLogs(logs);
 }
 
 }  // namespace duckdb

@@ -20,36 +20,44 @@
 
 #include "server/session/file_opener.hpp"
 
-#include "iresearch/io/files/opener.hpp"
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "server/session/connection_context.hpp"
 
-namespace duckdb {
+namespace sdb {
 
-Logger& ClientContextFileOpener::GetLogger() const {
-  return context.GetLogger();
+void ConnectionFileOpener::CheckAccess(const std::string& path,
+                                       duckdb::FileUse use) {
+  const auto sufficient = [&] {
+    switch (use) {
+      case duckdb::FileUse::Read:
+        return duckdb::RoleCapability::ReadServerFiles;
+      case duckdb::FileUse::Write:
+        return duckdb::RoleCapability::WriteServerFiles;
+      case duckdb::FileUse::Find:
+        return duckdb::RoleCapability::ReadServerFiles |
+               duckdb::RoleCapability::WriteServerFiles;
+    }
+  }();
+  _connection.CheckFileAccess(path, sufficient);
 }
 
-SettingLookupResult ClientContextFileOpener::TryGetCurrentSetting(
-  const Identifier& key, Value& result) {
-  return context.TryGetFileSetting(key, result);
+duckdb::Logger& ConnectionFileOpener::GetLogger() const {
+  return _connection.GetLogger();
 }
 
-FileSystem& ClientFileSystem::GetFileSystem() const {
+duckdb::SettingLookupResult ConnectionFileOpener::TryGetCurrentSetting(
+  const duckdb::Identifier& key, duckdb::Value& result) {
+  return _connection.TryGetFileSetting(key, result);
+}
+
+duckdb::optional_ptr<duckdb::ClientContext>
+ConnectionFileOpener::TryGetClientContext() {
+  return _connection;
+}
+
+duckdb::FileSystem& ConnectionFileSystem::GetFileSystem() const {
   return *irs::Runtime::Get().Config().file_system;
 }
 
-optional_ptr<ClientContext> FileOpener::TryGetClientContext(
-  optional_ptr<FileOpener> opener) {
-  return opener ? opener->TryGetClientContext() : nullptr;
-}
-
-SettingLookupResult FileOpener::TryGetCurrentSetting(
-  optional_ptr<FileOpener> opener, const Identifier& key, Value& result) {
-  return opener ? opener->TryGetCurrentSetting(key, result)
-                : SettingLookupResult{};
-}
-
-}  // namespace duckdb
+}  // namespace sdb

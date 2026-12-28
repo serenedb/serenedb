@@ -12,19 +12,11 @@
 #pragma once
 
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/fidelity.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
-
-enum class CastFidelity : uint8_t {
-  Nothing,
-  Order,
-  Distinctness,
-  UnorderedValue,
-  ValueOrError,
-  Value,
-};
 
 //! The BoundCastExpression has been moved to a function expression (the __cast
 //! scalar function). This class exists only as a set of helper methods.
@@ -90,10 +82,6 @@ struct BoundCastExpression {
   static std::unique_ptr<Expression> AddArrayCastToList(
     ClientContext& context, std::unique_ptr<Expression> expr);
 
-  static CastFidelity GetCastFidelity(const LogicalType& source_type,
-                                      const LogicalType& target_type);
-  static bool CastKeepsOrder(const LogicalType& source_type,
-                             const LogicalType& target_type);
   static bool CanCompareSource(const BoundFunctionExpression& cast_expr,
                                ExpressionType comparison);
   static std::optional<Value> TryInvertConstant(const LogicalType& source_type,
@@ -110,7 +98,7 @@ struct BoundCastExpression {
                            const LogicalType& target_type, bool try_cast);
 
   //! Whether the expression can throw apart from its annotations
-  //! (BoundCastInfo::annotates_predicate), which only throw if no index claims
+  //! (sdb::connector::AnnotatesPredicate), which only throw if no index claims
   //! what they annotate
   static bool CanThrowBesidesAnnotations(const Expression& expr);
 };

@@ -20,10 +20,9 @@
 
 #include "tests/iresearch/index/merge/support/parallel_merge.hpp"
 
+#include "iresearch/index/merge/run.hpp"
 #include "iresearch/index/merge/work.hpp"
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "server/storage/maintenance/merge_executor.hpp"
 
 namespace tests::merge {
 namespace {
@@ -45,7 +44,7 @@ void DisarmShuffle() {
 }  // namespace
 
 MergeSession::MergeSession(size_t threads) {
-  _connection.context->config.threads = threads;
+  _context.config.threads = threads;
 }
 
 ShuffledUnits::ShuffledUnits(bool shuffled) : _armed{ArmShuffle(shuffled)} {}
@@ -86,8 +85,8 @@ bool RunUnit(irs::MergePlan& plan, size_t unit) {
 }
 
 bool ExecuteMerge(duckdb::ClientContext& context, irs::MergePlan& plan) {
-  irs::MergeStatement statement{context, plan};
-  return statement.Finish();
+  irs::RunMerge(context, plan);
+  return !plan.Aborted();
 }
 
 bool RunPrep(irs::MergePlan& plan) {

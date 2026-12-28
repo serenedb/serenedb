@@ -43,9 +43,9 @@ static bool IsObjectEqual(const VariantNode& haystack,
 
 static bool IsArrayEqual(const VariantNode& haystack,
                          const VariantNode& needle) {
-  for (const auto& needle_child : needle.GetArrayChildren()) {
+  for (const auto needle_child : needle.GetArrayChildren()) {
     auto found = false;
-    for (const auto& haystack_child : haystack.GetArrayChildren()) {
+    for (const auto haystack_child : haystack.GetArrayChildren()) {
       if (IsEqual(haystack_child, needle_child)) {
         found = true;
         break;
@@ -110,7 +110,7 @@ static bool RecursiveHaystackWalk(const VariantNode& haystack,
 
   switch (haystack.GetTypeId()) {
     case VariantLogicalType::ARRAY:
-      for (const auto& child : haystack.GetArrayChildren()) {
+      for (const auto child : haystack.GetArrayChildren()) {
         if (RecursiveHaystackWalk(child, needle)) {
           return true;
         }

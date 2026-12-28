@@ -16,7 +16,7 @@
 #include <span>
 
 #include "iresearch/io/files/file_system.hpp"
-#include "server/catalog/role_capability.hpp"
+#include "iresearch/io/files/opener.hpp"
 
 namespace duckdb {
 
@@ -33,9 +33,8 @@ class OpenerFileSystem : public FileSystem {
   virtual bool ChecksAccess() const { return true; }
 
   void VerifyNoOpener(optional_ptr<FileOpener> opener);
-  void VerifyCanAccessDirectory(const std::string& path,
-                                RoleCapability sufficient);
-  void VerifyCanAccessFile(const std::string& path, RoleCapability sufficient);
+  void VerifyCanAccessDirectory(const std::string& path, FileUse use);
+  void VerifyCanAccessFile(const std::string& path, FileUse use);
 
   //! Whether the path is the connection of the client that runs the statement,
   //! not a file
@@ -101,14 +100,14 @@ class OpenerFileSystem : public FileSystem {
   void SyncDirectory(const std::string& directory,
                      optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessDirectory(directory, RoleCapability::WriteServerFiles);
+    VerifyCanAccessDirectory(directory, FileUse::Write);
     GetFileSystem().SyncDirectory(directory, GetOpener());
   }
   void SyncFiles(std::span<const std::string> paths,
                  optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
     for (auto& path : paths) {
-      VerifyCanAccessFile(path, RoleCapability::WriteServerFiles);
+      VerifyCanAccessFile(path, FileUse::Write);
     }
     GetFileSystem().SyncFiles(paths, GetOpener());
   }
@@ -118,8 +117,7 @@ class OpenerFileSystem : public FileSystem {
                                    optional_ptr<ErrorData> error) override {
     VerifyNoOpener(opener);
     try {
-      VerifyCanAccessDirectory(directory, RoleCapability::ReadServerFiles |
-                                            RoleCapability::WriteServerFiles);
+      VerifyCanAccessDirectory(directory, FileUse::Find);
     } catch (std::exception& ex) {
       return ClassifyExistenceFailure(ex, error);
     }
@@ -136,7 +134,7 @@ class OpenerFileSystem : public FileSystem {
       return FileSystem::CreateDirectoryExtended(directory, options, opener);
     }
     VerifyNoOpener(opener);
-    VerifyCanAccessDirectory(directory, RoleCapability::WriteServerFiles);
+    VerifyCanAccessDirectory(directory, FileUse::Write);
     return GetFileSystem().CreateDirectoryExtended(directory, options,
                                                    GetOpener());
   }
@@ -155,7 +153,7 @@ class OpenerFileSystem : public FileSystem {
                                const RemoveDirectoryOptions& options,
                                optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessDirectory(directory, RoleCapability::WriteServerFiles);
+    VerifyCanAccessDirectory(directory, FileUse::Write);
     return GetFileSystem().RemoveDirectoryExtended(directory, options,
                                                    GetOpener());
   }
@@ -163,16 +161,16 @@ class OpenerFileSystem : public FileSystem {
   void MoveFile(const std::string& source, const std::string& target,
                 optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessFile(source, RoleCapability::WriteServerFiles);
-    VerifyCanAccessFile(target, RoleCapability::WriteServerFiles);
+    VerifyCanAccessFile(source, FileUse::Write);
+    VerifyCanAccessFile(target, FileUse::Write);
     GetFileSystem().MoveFile(source, target, GetOpener());
   }
 
   void CopyFile(const std::string& source, const std::string& target,
                 optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessFile(source, RoleCapability::ReadServerFiles);
-    VerifyCanAccessFile(target, RoleCapability::WriteServerFiles);
+    VerifyCanAccessFile(source, FileUse::Read);
+    VerifyCanAccessFile(target, FileUse::Write);
     GetFileSystem().CopyFile(source, target, GetOpener());
   }
 
@@ -223,8 +221,7 @@ class OpenerFileSystem : public FileSystem {
                               optional_ptr<ErrorData> error) override {
     VerifyNoOpener(opener);
     try {
-      VerifyCanAccessFile(filename, RoleCapability::ReadServerFiles |
-                                      RoleCapability::WriteServerFiles);
+      VerifyCanAccessFile(filename, FileUse::Find);
     } catch (std::exception& ex) {
       return ClassifyExistenceFailure(ex, error);
     }
@@ -234,8 +231,7 @@ class OpenerFileSystem : public FileSystem {
   std::optional<FileMetadata> GetStatsIfExists(
     const OpenFileInfo& file, optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessFile(file.path, RoleCapability::ReadServerFiles |
-                                     RoleCapability::WriteServerFiles);
+    VerifyCanAccessFile(file.path, FileUse::Find);
     return GetFileSystem().GetStatsIfExists(file, GetOpener());
   }
 
@@ -247,14 +243,14 @@ class OpenerFileSystem : public FileSystem {
   void RemoveFile(const std::string& filename,
                   optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessFile(filename, RoleCapability::WriteServerFiles);
+    VerifyCanAccessFile(filename, FileUse::Write);
     GetFileSystem().RemoveFile(filename, GetOpener());
   }
 
   bool TryRemoveFile(const std::string& filename,
                      optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessFile(filename, RoleCapability::WriteServerFiles);
+    VerifyCanAccessFile(filename, FileUse::Write);
     return GetFileSystem().TryRemoveFile(filename, GetOpener());
   }
 
@@ -262,7 +258,7 @@ class OpenerFileSystem : public FileSystem {
                    optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
     for (const auto& filename : filenames) {
-      VerifyCanAccessFile(filename, RoleCapability::WriteServerFiles);
+      VerifyCanAccessFile(filename, FileUse::Write);
     }
     GetFileSystem().RemoveFiles(filenames, GetOpener());
   }
@@ -274,7 +270,7 @@ class OpenerFileSystem : public FileSystem {
   std::vector<OpenFileInfo> Glob(const std::string& path,
                                  FileOpener* opener = nullptr) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessFile(path, RoleCapability::ReadServerFiles);
+    VerifyCanAccessFile(path, FileUse::Read);
     return GetFileSystem().Glob(path, GetOpener().get());
   }
 
@@ -311,9 +307,8 @@ class OpenerFileSystem : public FileSystem {
     const OpenFileInfo& file, FileOpenFlags flags,
     optional_ptr<FileOpener> opener = nullptr) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessFile(file.path, flags.OpenForWriting()
-                                     ? RoleCapability::WriteServerFiles
-                                     : RoleCapability::ReadServerFiles);
+    VerifyCanAccessFile(
+      file.path, flags.OpenForWriting() ? FileUse::Write : FileUse::Read);
     return GetFileSystem().OpenFile(file, flags, GetOpener());
   }
 
@@ -337,7 +332,7 @@ class OpenerFileSystem : public FileSystem {
     const std::function<void(OpenFileInfo& info)>& callback,
     optional_ptr<FileOpener> opener, const ListFilesOptions& options) override {
     VerifyNoOpener(opener);
-    VerifyCanAccessDirectory(directory, RoleCapability::ReadServerFiles);
+    VerifyCanAccessDirectory(directory, FileUse::Read);
     return GetFileSystem().ListFiles(directory, callback, GetOpener().get(),
                                      options);
   }
@@ -359,7 +354,7 @@ class OpenerFileSystem : public FileSystem {
 
  private:
   void VerifyCanAccessFileInternal(const std::string& path, FileType type,
-                                   RoleCapability sufficient);
+                                   FileUse use);
 };
 
 }  // namespace duckdb

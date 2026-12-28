@@ -33,6 +33,8 @@ class BuiltinFunctions;
 const sdb::catalog::BuiltinTypeDefinition* FindDefaultType(
   std::string_view name);
 
+LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
+
 LogicalType DefaultNumericType();
 
 void RegisterDefaultTypes(BuiltinFunctions& builtins);

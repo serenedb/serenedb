@@ -45,6 +45,7 @@
 #include "server/network/http/client.hpp"
 #include "server/network/http/client_settings.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/file_opener.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/server/network/http/test_server.hpp"
@@ -579,7 +580,7 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
     auto result = connection->Query(absl::StrCat("SET ", setting));
     ASSERT_FALSE(result->HasError()) << result->GetError();
   }
-  duckdb::ClientContextFileOpener opener{*connection->context};
+  sdb::ConnectionFileOpener opener{*connection->context};
   auto options = ReadOptions(&opener);
   for (auto setting : kSettings) {
     auto result = connection->Query(
@@ -627,7 +628,7 @@ TEST(HttpClientTest, TakesLimitsLongerThanTheClock) {
       absl::StrCat("SET ", setting, " = 18446744073709551615"));
     ASSERT_FALSE(result->HasError()) << result->GetError();
   }
-  duckdb::ClientContextFileOpener opener{*connection.context};
+  sdb::ConnectionFileOpener opener{*connection.context};
   const auto options = ReadOptions(&opener);
   static constexpr std::chrono::hours kYear{365 * 24};
   EXPECT_GT(options.timeout, kYear);

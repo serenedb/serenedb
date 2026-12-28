@@ -25,7 +25,7 @@
 
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
-#include "server/session/connection.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -36,8 +36,7 @@ TEST_F(MemoryReservationTest, UpdatesAfterEightyStatesAreForcedToSpill) {
   constexpr duckdb::idx_t kMiB = 1024 * 1024;
   constexpr auto kLimit = 1024 * kMiB;
   constexpr auto kMinimum = 10 * kMiB;
-  duckdb::Connection connection;
-  auto& context = *connection.context;
+  duckdb::ClientContext context;
   auto& pool = duckdb::BufferPool::Get();
   pool.SetLimit(kLimit, "temporary memory manager test");
   auto& manager = duckdb::TemporaryMemoryManager::Get(context);

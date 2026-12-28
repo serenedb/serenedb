@@ -33,6 +33,7 @@
 #include "server/catalog/system/sizes.hpp"
 #include "server/catalog/view.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/store_options.hpp"
 
 namespace duckdb {
@@ -101,7 +102,7 @@ void ForEachPlace(const catalog::CatalogView& view, Each&& each) {
 
 ListedRows<ListedPlace> ListPlaces(ClientContext& context,
                                    TableFunctionInitInput& input) {
-  const auto& view = context.View();
+  const auto& view = sdb::ConnectionContext::Get(context).View();
   catalog::Observer observer{view, catalog::RunRole(context, input.scope)};
   std::vector<ListedPlace> rows;
   ForEachPlace(view, [&](std::string_view, const catalog::ObjectPtr& place) {
@@ -168,7 +169,7 @@ ListedRows<ListedSize> ListSizes(ClientContext& context,
   const auto limit = max_memory == static_cast<idx_t>(-1)
                        ? std::string{"Unlimited"}
                        : StringUtil::BytesToHumanReadableString(max_memory);
-  const auto& view = context.View();
+  const auto& view = sdb::ConnectionContext::Get(context).View();
   std::vector<ListedSize> rows;
   ForEachPlace(view, [&](std::string_view name,
                          const catalog::ObjectPtr& place) {

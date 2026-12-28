@@ -44,7 +44,7 @@ const T* GetPrimitiveData(const ListSegment* segment) {
 
 struct LinkedList {
   LinkedList()
-    : total_capacity(0), first_segment(nullptr), last_segment(nullptr) {};
+    : total_capacity(0), first_segment(nullptr), last_segment(nullptr) {}
   LinkedList(idx_t total_capacity_p, ListSegment* first_segment_p,
              ListSegment* last_segment_p)
     : total_capacity(total_capacity_p),

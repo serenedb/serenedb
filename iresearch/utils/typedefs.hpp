@@ -31,8 +31,6 @@ typedef const data_t* const_data_ptr_t;
 
 //! Type used for the selection vector
 typedef uint32_t sel_t;
-//! Type used for transaction timestamps
-typedef idx_t transaction_t;
 
 //! Type used to identify connections
 typedef idx_t connection_t;

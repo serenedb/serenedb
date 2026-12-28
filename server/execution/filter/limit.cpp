@@ -30,8 +30,6 @@
 
 namespace duckdb {
 
-constexpr const idx_t PhysicalLimit::MAX_LIMIT_VALUE;
-
 PhysicalLimit::PhysicalLimit(PhysicalPlan& physical_plan,
                              std::vector<LogicalType> types,
                              BoundLimitNode limit_val_p,

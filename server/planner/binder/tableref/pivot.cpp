@@ -17,7 +17,6 @@
 #include <absl/strings/str_replace.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/value_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -55,7 +54,9 @@
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "server/planner/table_binding.hpp"
 #include "server/planner/tableref/pivot.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -812,8 +813,8 @@ std::vector<PivotColumnEntry> Binder::ValuesOfQuery(QueryNode& query) {
       auto labels = CastLogicalOperatorToTypes(
         values.types, {LogicalType::VARCHAR}, std::move(values.plan));
       labels = child_binder->WithOpenCTEs(std::move(labels));
-      context.RunBound(*child_binder,
-                       PlanCommand(std::make_unique<PivotLabels>(read.values),
+      sdb::ConnectionContext::Get(context).RunBound(
+        *child_binder, PlanCommand(std::make_unique<PivotLabels>(read.values),
                                    std::move(labels)));
       return read;
     }).values);
@@ -844,20 +845,22 @@ std::vector<PivotColumnEntry> Binder::ValuesInRows(
 
   const auto child_binder = CreateBinder(context, this);
   auto query = child_binder->BindNode(select);
-  return EntriesOf(
-    ReadNow([&] {
-      PlanningRead read;
-      query.plan = child_binder->WithOpenCTEs(std::move(query.plan));
-      const auto found =
-        context.RunBound(*child_binder, std::move(query))->TakeCollection();
-      read.values.reserve(found->Count());
-      for (auto& chunk : found->Chunks()) {
-        for (idx_t i = 0; i < chunk.size(); i++) {
-          read.values.push_back(chunk.GetValue(0, i));
-        }
-      }
-      return read;
-    }).values);
+  return EntriesOf(ReadNow([&] {
+                     PlanningRead read;
+                     query.plan =
+                       child_binder->WithOpenCTEs(std::move(query.plan));
+                     const auto found =
+                       sdb::ConnectionContext::Get(context)
+                         .RunBound(*child_binder, std::move(query))
+                         ->TakeCollection();
+                     read.values.reserve(found->Count());
+                     for (auto& chunk : found->Chunks()) {
+                       for (idx_t i = 0; i < chunk.size(); i++) {
+                         read.values.push_back(chunk.GetValue(0, i));
+                       }
+                     }
+                     return read;
+                   }).values);
 }
 
 static std::optional<Value> ValueOfType(ClientContext& context,

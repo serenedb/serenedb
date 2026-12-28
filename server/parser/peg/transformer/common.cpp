@@ -29,6 +29,7 @@
 #include "server/parser/expression/type.hpp"
 #include "server/parser/expression_depth_check.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/unbound_type.hpp"
 
 namespace duckdb {
 namespace {
@@ -102,7 +103,7 @@ LogicalType PEGTransformerFactory::TransformType(
     ExpressionDepthCheck check;
     check.Verify(*type);
   }
-  return LogicalType::UNBOUND(std::move(type));
+  return UnboundType::Of(std::move(type));
 }
 
 std::unique_ptr<ParsedExpression>

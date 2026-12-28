@@ -31,13 +31,16 @@
 #include "server/parser/sql_statement.hpp"
 #include "server/parser/token_iterator.hpp"
 
-namespace duckdb {
+namespace sdb {
 
-class ClientContext;
+class ConnectionContext;
+
+}  // namespace sdb
+namespace duckdb {
 
 class ParseIterator final {
  public:
-  ParseIterator(ClientContext& context, std::string_view sql);
+  ParseIterator(sdb::ConnectionContext& context, std::string_view sql);
 
   ParseIterator(const ParseIterator&) = delete;
   ParseIterator& operator=(const ParseIterator&) = delete;
@@ -49,7 +52,7 @@ class ParseIterator final {
   }
 
  private:
-  ClientContext& _context;
+  sdb::ConnectionContext& _context;
   std::string_view _sql;
   std::optional<Parser> _parser;
   std::vector<MatcherToken> _tokens;

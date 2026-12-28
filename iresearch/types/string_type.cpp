@@ -20,20 +20,11 @@
 
 namespace duckdb {
 
-constexpr idx_t string_t::MAX_STRING_SIZE;
-constexpr idx_t string_t::INLINE_LENGTH;
-
 void string_t::ThrowTooLarge(idx_t size) {
   throw ObjectSizeException(
     "Cannot create a string of size: '%d', the maximum supported string size "
     "is: '%d'",
     size, MAX_STRING_SIZE);
-}
-
-string_t string_t::CopyInlined(const char* data, uint32_t len) {
-  string_t result(len);
-  memcpy(result.value.inlined.inlined, data, len);
-  return result;
 }
 
 void string_t::Verify() const {

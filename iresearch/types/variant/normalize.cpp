@@ -12,15 +12,12 @@
 #include "iresearch/types/variant/normalize.hpp"
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/variant.hpp"
-#include "server/execution/expression/executor.hpp"
-#include "server/function/scalar/string/regexp.hpp"
-#include "server/function/scalar/variant/functions.hpp"
-#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 
@@ -307,29 +304,6 @@ void VariantNormalizer::Normalize(const Vector& variant_vec, Vector& result) {
   VariantUtils::FinalizeVariantKeys(result, dictionary, keys_selvec,
                                     ListVector::GetListSize(keys));
   keys_entry.Slice(keys_selvec, ListVector::GetListSize(keys));
-}
-
-static void VariantNormalizeFunction(DataChunk& input, ExpressionState& state,
-                                     Vector& result) {
-  D_ASSERT(input.ColumnCount() == 1);
-  const auto& variant_vec = input.data[0];
-  VariantNormalizer::Normalize(variant_vec, result);
-}
-
-static std::unique_ptr<BaseStatistics> VariantNormalizeStats(
-  ClientContext& context, FunctionStatisticsInput& input) {
-  // variant_normalize re-encodes the VARIANT in a canonical binary form, but
-  // does not change any values
-  return input.child_stats[0].ToUnique();
-}
-
-ScalarFunction VariantNormalizeFun::GetFunction() {
-  auto variant_type = LogicalType::VARIANT();
-  ScalarFunction fun("variant_normalize", {}, variant_type,
-                     VariantNormalizeFunction, nullptr, VariantNormalizeStats);
-  fun.GetSignature().AddParameter("input_variant", variant_type);
-  fun.SetFallible();
-  return fun;
 }
 
 }  // namespace duckdb

@@ -50,15 +50,6 @@ LogManager::LogManager()
     _storage{MakeLogStorage(kOff.storage, {})} {
   RegisterLogType<DefaultLogType>();
   RegisterLogType<FileSystemLogType>();
-  RegisterLogType<HTTPLogType>();
-  RegisterLogType<HTTPFSInfoLogType>();
-  RegisterLogType<QueryLogType>();
-  RegisterLogType<PhysicalOperatorLogType>();
-  RegisterLogType<MetricsLogType>();
-  RegisterLogType<AdaptiveFilterLogType>();
-  RegisterLogType<ParquetPrefetchLogType>();
-  RegisterLogType<AsyncTaskScheduleLogType>();
-  RegisterLogType<ProgressVerificationLogType>();
 }
 
 std::shared_ptr<Logger> LogManager::CreateLogger(
@@ -233,13 +224,13 @@ void LogManager::TruncateLogStorage() {
   ++_storage_number;
 }
 
-std::unique_ptr<TableRef> LogManager::ReadFile(LogTable table) {
+std::optional<LogFile> LogManager::FlushToFile(LogTable table) {
   absl::MutexLock lock{_lock};
   if (GetConfig().storage != LogConfig::FILE_STORAGE_NAME) {
-    return nullptr;
+    return std::nullopt;
   }
   FlushStorage();
-  return downCast<CsvLogStorage>(*_storage).Read(table);
+  return downCast<CsvLogStorage>(*_storage).FileOf(table);
 }
 
 LogScan LogManager::BeginScan(LogTable table) const {
@@ -247,17 +238,14 @@ LogScan LogManager::BeginScan(LogTable table) const {
   absl::MutexLock lock{_lock};
   if (GetConfig().storage == LogConfig::IN_MEMORY_STORAGE_NAME) {
     scan.log = std::static_pointer_cast<const MemoryLogStorage>(_storage);
-    const auto& rows = scan.log->Rows(table);
-    rows.InitializeScan(scan.state,
-                        ColumnDataScanProperties::DISALLOW_ZERO_COPY);
-    scan.rows = rows.Count();
+    scan.rows = scan.log->Rows(table);
   }
   return scan;
 }
 
 void LogManager::Scan(LogScan& scan, DataChunk& output) const {
   absl::MutexLock lock{_lock};
-  scan.log->Rows(scan.table).Scan(scan.state, output);
+  scan.log->Read(scan.table, scan.next, scan.rows, output);
 }
 
 }  // namespace duckdb

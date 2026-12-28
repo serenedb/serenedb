@@ -19,6 +19,7 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/json/functions.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

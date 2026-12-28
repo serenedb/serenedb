@@ -48,7 +48,9 @@
 #include "server/parser/info/create_table.hpp"
 #include "server/parser/info/create_type.hpp"
 #include "server/parser/statement/create.hpp"
+#include "server/parser/unbound_type.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -161,7 +163,7 @@ void MakeTable(ClientContext& context, std::string_view name,
     info->columns.push_back({
       .name = Identifier{column.name},
       .type = column.type == LogicalTypeId::ENUM
-                ? LogicalType::UNBOUND(std::make_unique<TypeExpression>(
+                ? UnboundType::Of(std::make_unique<TypeExpression>(
                     Temporary(kErrorType),
                     std::vector<std::unique_ptr<ParsedExpression>>{}))
                 : LogicalType{column.type},
@@ -267,7 +269,7 @@ void StoreRejects(ClientContext& context, const RejectsTables& tables,
                   std::span<const RejectedRow> errors,
                   std::span<const Identifier> names, CSVFileScan& file,
                   uint64_t scan, uint64_t number) {
-  const auto& view = context.View();
+  const auto& view = sdb::ConnectionContext::Get(context).View();
   sdb::connector::AppendRows(
     context, view.Get(tables.errors), [&](DataChunk& rows) {
       const auto count = std::min<size_t>(errors.size(), STANDARD_VECTOR_SIZE);
@@ -283,7 +285,7 @@ void StoreRejects(ClientContext& context, const RejectsTables& tables,
 }
 
 RejectedFiles& RejectedFiles::Of(ClientContext& context) {
-  return *context.rejected_files.Get(
+  return *sdb::ConnectionContext::Get(context).rejected_files.Get(
     [] { return std::make_shared<RejectedFiles>(); });
 }
 

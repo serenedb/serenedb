@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/analysis/tokenizers/split_by_non_alpha.hpp"
+#include "iresearch/utils/icu/segment/split_by_non_alpha.hpp"
 
 #include <absl/random/random.h>
 #include <absl/strings/ascii.h>
@@ -35,11 +35,11 @@
 #include "bench_token_sink.hpp"
 #include "iresearch/analysis/segment/fill.hpp"
 #include "iresearch/analysis/tokenizers/pattern.hpp"
+#include "iresearch/analysis/tokenizers/split_by_non_alpha.hpp"
 #include "iresearch/analysis/tokenizers/text.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "iresearch/utils/icu/segment/masks.hpp"
-#include "iresearch/utils/icu/segment/split_by_non_alpha.hpp"
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"

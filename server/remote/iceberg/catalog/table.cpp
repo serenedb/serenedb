@@ -31,7 +31,6 @@
 
 #include "iresearch/io/cache/caching_file_system_wrapper.hpp"
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -44,6 +43,8 @@
 #include "server/remote/iceberg/options.hpp"
 #include "server/remote/iceberg/planning/multi_file_reader.hpp"
 #include "server/remote/iceberg/planning/snapshot_lookup.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -156,7 +157,7 @@ const std::string* FileAtStart(duckdb::ClientContext& context,
     return nullptr;
   }
   const auto start = duckdb::Timestamp::GetEpochMs(
-    duckdb::timestamp_t{context.Transaction().Start()});
+    duckdb::timestamp_t{ConnectionContext::Get(context).Transaction().Start()});
   const auto last =
     start + duckdb::Settings::Get<duckdb::IcebergMetadataLogClockSkewMsSetting>(
               context);

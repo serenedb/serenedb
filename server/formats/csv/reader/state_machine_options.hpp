@@ -18,7 +18,7 @@ namespace duckdb {
 //! Struct that holds the configuration of a CSV State Machine
 //! Basically which char, quote and escape were used to generate it.
 struct CSVStateMachineOptions {
-  CSVStateMachineOptions() {};
+  CSVStateMachineOptions() {}
   CSVStateMachineOptions(std::string delimiter_p, char quote_p, char escape_p,
                          char comment_p, NewLineIdentifier new_line_p,
                          bool strict_mode_p)
@@ -27,7 +27,7 @@ struct CSVStateMachineOptions {
       escape(escape_p),
       comment(comment_p),
       new_line(new_line_p),
-      strict_mode(strict_mode_p) {};
+      strict_mode(strict_mode_p) {}
 
   //! Delimiter to separate columns within each line
   CSVOption<std::string> delimiter{","};

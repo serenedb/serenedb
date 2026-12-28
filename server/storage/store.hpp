@@ -56,6 +56,7 @@
 #include "server/storage/log/store_replay.hpp"
 #include "server/storage/maintenance/compaction_claims.hpp"
 #include "server/storage/maintenance/maintenance.hpp"
+#include "server/storage/maintenance/merge_executor.hpp"
 #include "server/storage/store_commit.hpp"
 #include "server/storage/store_stats.hpp"
 #include "server/storage/version_chain.hpp"

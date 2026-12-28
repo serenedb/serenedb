@@ -19,9 +19,6 @@
 #include "server/formats/csv/sniffer/sniffer.hpp"
 
 namespace duckdb {
-
-constexpr idx_t CSVReaderOptions::sniff_size;
-
 namespace {
 
 constexpr idx_t NEW_LINE_PIECE = 1 << 16;

@@ -51,8 +51,10 @@
 #include "server/parser/statement/create.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/parser/tableref/base_table.hpp"
+#include "server/parser/unbound_type.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -228,7 +230,9 @@ class ObjectsCopy final {
     }
     std::move(change).Apply();
     for (const auto index : _of_views) {
-      sdb::connector::FillIndex(_context, _context.View().Get(NewOidOf(index)));
+      sdb::connector::FillIndex(
+        _context,
+        sdb::ConnectionContext::Get(_context).View().Get(NewOidOf(index)));
     }
   }
 
@@ -422,7 +426,7 @@ class ServerCopy final {
 
   void NeedSchema(const Identifier& name) const {
     const auto to = _to.header.oid;
-    if (_context.View().VersionOf(to).Find(
+    if (sdb::ConnectionContext::Get(_context).View().VersionOf(to).Find(
           NameView{to, NameSet::Schemas, name}) == 0) {
       auto info = std::make_unique<CreateSchemaInfo>();
       info->name = Local({}, name);
@@ -450,7 +454,7 @@ class ServerCopy final {
       info->type = LocalType(type.WithoutName());
       Create(std::move(info));
     }
-    return LogicalType::UNBOUND(std::make_unique<TypeExpression>(
+    return UnboundType::Of(std::make_unique<TypeExpression>(
       local, std::vector<std::unique_ptr<ParsedExpression>>{}));
   }
 
@@ -515,8 +519,8 @@ BoundStatement Binder::Bind(CopyDatabaseStatement& statement) {
     [source = source.header.oid, target = target.header.oid,
      objects = statement.objects, rows = statement.rows,
      scope = GetRunScope()](ClientContext& client) {
-      const auto& from = client.View().Get(source);
-      const auto& to = client.View().Get(target);
+      const auto& from = sdb::ConnectionContext::Get(client).View().Get(source);
+      const auto& to = sdb::ConnectionContext::Get(client).View().Get(target);
       const auto copy_rows = [&](std::vector<CopiedRows> tables) {
         if (rows) {
           CopyRows(client, from.header.name, to.header.name, std::move(tables));
@@ -533,9 +537,13 @@ BoundStatement Binder::Bind(CopyDatabaseStatement& statement) {
       }
       const CopiedPlace copied{
         .place = from,
-        .version = of_server
-                     ? *client.Transaction().Directory(client, from)->Version()
-                     : client.View().VersionOf(source),
+        .version =
+          of_server
+            ? *sdb::ConnectionContext::Get(client)
+                 .Transaction()
+                 .Directory(client, from)
+                 ->Version()
+            : sdb::ConnectionContext::Get(client).View().VersionOf(source),
         .elsewhere = of_server,
       };
       std::optional<ObjectsCopy> copy;

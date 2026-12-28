@@ -22,6 +22,11 @@
 #include "iresearch/vector/size.hpp"
 #include "server/session/result/buffered_data.hpp"
 
+namespace sdb {
+
+class ConnectionContext;
+
+}  // namespace sdb
 namespace duckdb {
 
 class QueryResult;
@@ -31,7 +36,7 @@ class SimpleBufferedData : public BufferedData {
   static constexpr const BufferedData::Type TYPE = BufferedData::Type::SIMPLE;
 
  public:
-  SimpleBufferedData(ClientContext& context, ResultLifetime lifetime,
+  SimpleBufferedData(sdb::ConnectionContext& context, ResultLifetime lifetime,
                      ResultFormatContext format_context,
                      std::shared_ptr<ResultFormat> format);
   ~SimpleBufferedData() override;

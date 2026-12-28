@@ -84,14 +84,14 @@ class BuildIndex final : public duckdb::PhysicalOperator {
       _command->Begin(context);
     }
     auto state = std::make_unique<BuildState>();
-    const auto& made = context.View().Find(_index);
+    const auto& made = ConnectionContext::Get(context).View().Find(_index);
     if (!made) {
       return state;
     }
     const auto& index = *made;
     state->name = index.header.name;
     state->store = std::static_pointer_cast<search::Store>(index.running);
-    auto& writes = context.Transaction().Writes();
+    auto& writes = ConnectionContext::Get(context).Transaction().Writes();
     writes.RegisterWriter(state->store, index);
     state->layout = writes.LayoutToWrite(*state->store);
     state->progress = &ConnectionContext::Get(context).Progress();
@@ -167,9 +167,11 @@ class BuildIndex final : public duckdb::PhysicalOperator {
       irs::pg::ThrowWithContext(
         absl::StrCat("failed to flush index '", state.name, "'"), e);
     }
-    context.client.Transaction().Writes().AddOwnSegments(
-      context.client, state.store, std::move(part.trx), flushed,
-      state.layout->Holds(), false);
+    ConnectionContext::Get(context.client)
+      .Transaction()
+      .Writes()
+      .AddOwnSegments(context.client, state.store, std::move(part.trx), flushed,
+                      state.layout->Holds(), false);
     return duckdb::SinkCombineResultType::FINISHED;
   }
 

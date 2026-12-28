@@ -28,8 +28,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "server/catalog/system/array_table.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -52,7 +52,7 @@ std::optional<std::string> Display(duckdb::ClientContext& context,
   if (value.IsNull()) {
     return std::nullopt;
   }
-  return duckdb::Settings::FormatDisplayValue(context, value).ToString();
+  return SessionSettings::FormatDisplayValue(context, value).ToString();
 }
 
 SystemRows<duckdb::Identifier> LoadSettings(duckdb::ClientContext&) {
@@ -83,7 +83,7 @@ struct Setting {
 
   const duckdb::Value& Current() const {
     if (!current) {
-      duckdb::Settings::Read(context, scope, option, current.emplace());
+      SessionSettings::Read(context, scope, option, current.emplace());
     }
     return *current;
   }
@@ -105,20 +105,20 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
     Col<"short_desc">([](const auto& row) { return row.option.description; }),
     Col<"source">([](const auto& row) {
       return std::string_view{
-        duckdb::Settings::IsOfSession(row.context, row.option, row.Current())
+        SessionSettings::IsOfSession(row.context, row.option, row.Current())
           ? "session"
           : "default"};
     }),
     Col<"pending_restart">(kAlways<false>), Col<"setting">([](const auto& row) {
-      return duckdb::Settings::ShownText(row.context, row.name, row.Current());
+      return SessionSettings::ShownText(row.context, row.name, row.Current());
     }),
     Col<"boot_val">([](const auto& row) {
       return Display(row.context,
-                     duckdb::Settings::StartValue(row.context, row.option));
+                     SessionSettings::StartValue(row.context, row.option));
     }),
     Col<"reset_val">([](const auto& row) {
       return Display(row.context,
-                     duckdb::Settings::ResetValue(row.context, row.option));
+                     SessionSettings::ResetValue(row.context, row.option));
     }),
     Col<"category">(
       [](const auto&) { return std::string_view{"Customized Options"}; }),
@@ -138,7 +138,7 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
   void Row(const duckdb::Identifier& name) {
     const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
     if (!option || option->is_debug || option->is_deprecated ||
-        !duckdb::Settings::IsVisible(Role(), name)) {
+        !SessionSettings::IsVisible(Role(), name)) {
       return;
     }
     Emit<kSetting>({

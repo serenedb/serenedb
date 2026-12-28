@@ -25,6 +25,8 @@
 #include <optional>
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/scalar/date/bucket_batch.hpp"
 #include "server/function/scalar_function.hpp"

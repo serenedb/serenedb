@@ -242,8 +242,8 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(
   QueryContext context, const TemporaryFileIndex& index_in_file,
   std::unique_ptr<FileBuffer> buffer) const {
   auto block_index = index_in_file.block_index.GetIndex();
-  auto block_header_size = index_in_file.block_header_size.GetIndex();
-  D_ASSERT(buffer->GetHeaderSize() == block_header_size);
+  D_ASSERT(buffer->GetHeaderSize() ==
+           index_in_file.block_header_size.GetIndex());
   const auto stored_size = index_in_file.stored_size;
   const auto written_size = index_in_file.written_size;
   D_ASSERT(stored_size <= buffer->AllocSize());

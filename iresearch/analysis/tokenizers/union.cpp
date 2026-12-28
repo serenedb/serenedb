@@ -23,7 +23,6 @@
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "server/catalog/tokenizer/config.hpp"
 
 namespace irs::analysis {
 
@@ -39,32 +38,6 @@ UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
                               "union cannot deliver"));
     }
   }
-}
-
-TokenizerOptions UnionTokenizer::Bind(Options def,
-                                      const duckdb::LogicalType& input,
-                                      BindContext& ctx) {
-  if (def.children.empty()) {
-    return {.config = std::move(def),
-            .term_type = TextOrBytes(type_name(), input)};
-  }
-  auto term_type = duckdb::LogicalTypeId::VARCHAR;
-  for (auto& child : def.children) {
-    if (!child) {
-      THROW_SQL_ERROR(ERR_MSG("union: null child analyzer config"));
-    }
-    BindChild(child, input, ctx);
-    if (term_type != child->term_type) {
-      term_type = duckdb::LogicalTypeId::BLOB;
-    }
-  }
-  return {.config = std::move(def), .term_type = term_type};
-}
-
-Tokenizer::ptr UnionTokenizer::Make(const Options& options,
-                                    const MakeContext& ctx) {
-  return std::make_unique<UnionTokenizer>(
-    CreateTokenizers(options.children, ctx.cache));
 }
 
 struct UnionTokenizer::SubSink {

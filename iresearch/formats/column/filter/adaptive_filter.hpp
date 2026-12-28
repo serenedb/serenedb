@@ -12,19 +12,30 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "iresearch/runtime/filter_reorder.hpp"
+#include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/runtime/log/type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/system/time_point.hpp"
-#include "server/planner/filter/set.hpp"
 
 namespace duckdb {
 
-class Logger;
+struct AdaptiveFilterLogType {
+  static constexpr std::string_view NAME = "AdaptiveFilter";
+  static constexpr auto LEVEL = LogLevel::LOG_DEBUG;
+
+  static LogicalType GetLogType();
+  static std::string ConstructLogMessage(
+    std::string_view event, std::string_view file_path,
+    std::span<const idx_t> permutation,
+    std::span<const std::pair<std::string, std::string>> info);
+};
 
 struct AdaptiveFilterState {
   TimePoint monotonic_start;
@@ -35,26 +46,31 @@ enum class AdaptiveFilterSource : uint8_t {
   SEEDED,
 };
 
+struct FilterOrder {
+  static FilterOrder AsGiven(idx_t count);
+
+  std::vector<idx_t> permutation;
+  std::vector<bool> can_throw;
+  std::vector<idx_t> positions;
+  FilterReorder reorder = FilterReorder::ALWAYS;
+  bool fixed = false;
+};
+
 class AdaptiveFilter {
  public:
-  AdaptiveFilter(const Expression& expr, FilterReorder reorder);
-  explicit AdaptiveFilter(const TableFilterSet& table_filters,
-                          std::vector<idx_t> filter_global_pos = {});
-  //! An identity permutation over an externally owned filter list.
-  explicit AdaptiveFilter(idx_t filter_count);
+  explicit AdaptiveFilter(FilterOrder order);
 
  public:
   void AdaptRuntimeStatistics(double duration);
 
-  bool Remap(const TableFilterSet& new_filters,
-             const std::vector<idx_t>& new_ids);
+  bool Remap(const std::vector<idx_t>& new_ids);
 
   bool WasMeasured() const { return !warmup || iteration_count != 0; }
 
   AdaptiveFilterState BeginFilter() const;
   void EndFilter(AdaptiveFilterState state);
 
-  const std::vector<idx_t>& GetPermutation() const { return permutation; }
+  const std::vector<idx_t>& GetPermutation() const { return order.permutation; }
 
   void SetLogger(std::shared_ptr<Logger> logger, std::string file_path = "",
                  AdaptiveFilterSource source = AdaptiveFilterSource::INITIAL);
@@ -65,20 +81,16 @@ class AdaptiveFilter {
   bool CanSwap(idx_t idx) const;
 
  private:
-  std::vector<idx_t> permutation;
+  FilterOrder order;
   std::vector<idx_t> swap_likeliness;
-  bool disable_permutations = false;
-  FilterReorder reorder = FilterReorder::ALWAYS;
   bool observe = false;
-  bool warmup = false;
-  std::vector<bool> can_throw;
-  std::vector<idx_t> filter_global_pos;
+  bool warmup = true;
   //! used for adaptive expression reordering
   idx_t iteration_count = 0;
   idx_t swap_idx = 0;
   idx_t right_random_border = 0;
-  idx_t observe_interval = 0;
-  idx_t execute_interval = 0;
+  idx_t observe_interval = 10;
+  idx_t execute_interval = 20;
   double runtime_sum = 0;
   double prev_mean = 0;
   RandomEngine generator;

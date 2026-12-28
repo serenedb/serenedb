@@ -33,7 +33,7 @@
 namespace duckdb {
 
 PreparedStatement::PreparedStatement(
-  const std::shared_ptr<ClientContext>& context, std::string name,
+  const std::shared_ptr<sdb::ConnectionContext>& context, std::string name,
   std::shared_ptr<PreparedStatementData> plan)
   : _context{context}, _name{std::move(name)}, _plan{std::move(plan)} {
   D_ASSERT(_plan->unbound_statement);
@@ -109,7 +109,8 @@ void PreparedStatement::ThrowMissing(std::vector<Missing> parameters) {
                           })));
 }
 
-std::shared_ptr<ClientContext> PreparedStatement::RequireContext() const {
+std::shared_ptr<sdb::ConnectionContext> PreparedStatement::RequireContext()
+  const {
   if (HasError()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),

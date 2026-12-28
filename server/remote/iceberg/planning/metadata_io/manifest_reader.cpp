@@ -343,7 +343,7 @@ void ManifestReader::ReadChunk(
       auto field_id = it.first;
       auto& partition_vector = it.second.get();
       for (auto& field : partition_spec.fields) {
-        if (field_id == field.partition_field_id) {
+        if (static_cast<uint64_t>(field_id) == field.partition_field_id) {
           IcebergPartitionInfo info;
           info.field_id = static_cast<uint64_t>(field_id);
           info.value = partition_vector.GetValue(i);

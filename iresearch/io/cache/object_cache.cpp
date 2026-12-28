@@ -224,6 +224,7 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
     scope.reclaimed = true;
     Resize(Occupancy() - evicted);
     freed += evicted;
+    mutex.AssertHeld();
     ++evicting;
     lock.unlock();
     SDB_PARK_ONCE_ON_FAILURE("object_cache_before_destroy");

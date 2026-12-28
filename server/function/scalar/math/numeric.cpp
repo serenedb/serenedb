@@ -16,7 +16,6 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/operator/abs.hpp"
@@ -34,6 +33,7 @@
 #include "server/function/scalar/math/functions.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

@@ -29,7 +29,6 @@
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"
-#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
@@ -73,8 +72,6 @@ BoundCastInfo BoundCastInfo::Copy() const {
   auto result = BoundCastInfo(function, cast_data ? cast_data->Copy() : nullptr,
                               init_local_state);
   result.statistics = statistics;
-  result.bucket_rewrite = bucket_rewrite;
-  result.annotates_predicate = annotates_predicate;
   return result;
 }
 
@@ -98,20 +95,20 @@ bool DefaultCasts::NopCast(Vector& source, Vector& result, idx_t count,
 void HandleCastError::AssignError(std::string_view error_message,
                                   CastParameters& parameters,
                                   std::string_view error_subtype) {
-  AssignError(error_message, parameters.error_message, parameters.cast_source,
+  AssignError(error_message, parameters.error_message, parameters.source_name,
               parameters.query_location, error_subtype);
 }
 
 void HandleCastError::AssignError(std::string_view error_message,
                                   std::string* error_message_ptr,
-                                  optional_ptr<const Expression> cast_source,
+                                  optional_ptr<const Identifier> source_name,
                                   QueryLocation error_location,
                                   std::string_view error_subtype) {
   std::string_view column_prefix;
   std::string_view column;
-  if (cast_source && cast_source->HasAlias()) {
+  if (source_name && !source_name->empty()) {
     column_prefix = " when casting from source column ";
-    column = cast_source->GetAlias().GetIdentifierName();
+    column = source_name->GetIdentifierName();
   }
   if (!error_message_ptr) {
     if (error_subtype.empty()) {

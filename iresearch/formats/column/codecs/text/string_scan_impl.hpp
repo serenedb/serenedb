@@ -36,6 +36,7 @@
 #include "iresearch/formats/column/codecs/text/function.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -49,8 +50,6 @@
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "iresearch/vector/writer.hpp"
-#include "server/planner/filter/state.hpp"
-#include "server/planner/filter/table_filter.hpp"
 
 namespace irs::codecs::text {
 
@@ -408,11 +407,10 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
 template<typename Scan>
 void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, duckdb::SelectionVector& sel,
-            idx_t& sel_count, const duckdb::TableFilter& filter,
-            duckdb::TableFilterState& filter_state) {
+            idx_t& sel_count, duckdb::TableFilterState& filter_state) {
   utils::downCast<Scan>(*state.scan_state)
     .Filter(result, state.GetPositionInSegment(), vector_count, sel, sel_count,
-            filter, filter_state);
+            filter_state);
 }
 
 template<typename Scan>

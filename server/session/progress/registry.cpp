@@ -25,6 +25,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::pg {
 
@@ -325,7 +326,7 @@ std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
     s.application_name = source->application_name;
     s.status = source->status.Read();
     if (source->ctx && s.status.state == BackendState::Active) {
-      auto progress = source->ctx->GetQueryProgress();
+      auto progress = ConnectionContext::Get(*source->ctx).GetQueryProgress();
       s.percent = progress.GetPercentage();
       s.rows_processed = static_cast<int64_t>(progress.GetRowsProcessed());
       s.rows_total = static_cast<int64_t>(progress.GetTotalRowsToProcess());

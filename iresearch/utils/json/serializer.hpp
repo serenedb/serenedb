@@ -35,7 +35,7 @@ struct JsonSerializer final : Serializer {
   std::vector<bool> property_can_be_omitted;
 
   // Get the current json value
-  inline JSONBuildValue* Current() { return stack.back().val; };
+  inline JSONBuildValue* Current() { return stack.back().val; }
   inline bool CurrentPropertyCanBeOmitted() {
     return !property_can_be_omitted.empty() && property_can_be_omitted.back();
   }
@@ -83,7 +83,7 @@ struct JsonSerializer final : Serializer {
   JSONBuildValue* GetRootObject() {
     D_ASSERT(stack.size() == 1);  // or we forgot to pop somewhere
     return stack.front().val;
-  };
+  }
 
   //===--------------------------------------------------------------------===//
   // Nested Types Hooks

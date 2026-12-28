@@ -34,6 +34,7 @@
 #include "server/catalog/system/lookup.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/catalog/types/mapping.hpp"
+#include "server/session/connection_context.hpp"
 
 using sdb::catalog::AclMode;
 using sdb::catalog::Kind;
@@ -67,7 +68,7 @@ std::optional<int64_t> LastValue(const Session& session, uint64_t oid) {
 
 int64_t LastValueOfSession(const Session& session) {
   auto& context = *session.context;
-  const auto& sequences = context.Session().Sequences();
+  const auto& sequences = ConnectionContext::Get(context).Session().Sequences();
   const auto value = sequences.Last(context);
   Check(session.View(), session.Role(),
         session.View().Get(sequences.LastUsed()),

@@ -18,42 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "server/session/log_types.hpp"
+
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <utility>
 
-#include "iresearch/io/files/file_system.hpp"
-#include "iresearch/runtime/log/type.hpp"
-#include "iresearch/types/value.hpp"
-#include "iresearch/utils/json/document.hpp"
-#include "server/execution/operator.hpp"
+#include "iresearch/formats/column/filter/adaptive_filter.hpp"
+#include "iresearch/runtime/log/message.hpp"
 
 namespace duckdb {
 namespace {
 
-LogicalType TextMap() {
-  return LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-}
-
-Value MapOf(const auto& pairs) {
-  std::vector<Value> keys;
-  std::vector<Value> values;
-  for (const auto& [key, value] : pairs) {
-    keys.emplace_back(std::string_view{key});
-    values.emplace_back(std::string_view{value});
-  }
-  return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(keys),
-                    std::move(values));
-}
-
 Value ListOf(std::span<const std::string> names) {
   return Value::LIST(LogicalType::VARCHAR,
                      std::vector<Value>(names.begin(), names.end()));
-}
-
-std::string MessageOf(child_list_t<Value> fields) {
-  return Value::STRUCT(std::move(fields)).ToString();
 }
 
 std::string OperatorMessage(
@@ -69,39 +49,7 @@ std::string OperatorMessage(
   });
 }
 
-std::string FileMessage(const FileHandle& handle, std::string_view op,
-                        std::string_view position) {
-  return absl::StrCat(
-    "{\"fs\":\"", handle.file_system.GetName(),
-    "\",\"path\":", JSONStringWriter::EscapedString(handle.path), ",\"op\":\"",
-    op, "\"", position, "}");
-}
-
 }  // namespace
-
-LogicalType FileSystemLogType::GetLogType() {
-  return LogicalType::STRUCT({
-    {"fs", LogicalType::VARCHAR},
-    {"path", LogicalType::VARCHAR},
-    {"op", LogicalType::VARCHAR},
-    {"bytes", LogicalType::BIGINT},
-    {"pos", LogicalType::BIGINT},
-  });
-}
-
-std::string FileSystemLogType::ConstructLogMessage(const FileHandle& handle,
-                                                   std::string_view op) {
-  return FileMessage(handle, op, "");
-}
-
-std::string FileSystemLogType::ConstructLogMessage(const FileHandle& handle,
-                                                   std::string_view op,
-                                                   int64_t bytes,
-                                                   uint64_t pos) {
-  return FileMessage(
-    handle, op,
-    absl::StrCat(",\"bytes\":\"", bytes, "\",\"pos\":\"", pos, "\""));
-}
 
 LogicalType HTTPLogType::GetLogType() {
   return LogicalType::STRUCT({
@@ -157,27 +105,6 @@ std::string MetricsLogType::ConstructLogMessage(std::string_view metric,
   return MessageOf({
     {"metric", metric},
     {"value", value.ToString()},
-  });
-}
-
-LogicalType AdaptiveFilterLogType::GetLogType() {
-  return LogicalType::STRUCT({
-    {"event", LogicalType::VARCHAR},
-    {"file_path", LogicalType::VARCHAR},
-    {"permutation", LogicalType::VARCHAR},
-    {"info", TextMap()},
-  });
-}
-
-std::string AdaptiveFilterLogType::ConstructLogMessage(
-  std::string_view event, std::string_view file_path,
-  std::span<const idx_t> permutation,
-  std::span<const std::pair<std::string, std::string>> info) {
-  return MessageOf({
-    {"event", event},
-    {"file_path", file_path},
-    {"permutation", absl::StrCat("[", absl::StrJoin(permutation, ", "), "]")},
-    {"info", MapOf(info)},
   });
 }
 
@@ -248,6 +175,18 @@ std::string ProgressVerificationLogType::ConstructLogMessage(
     {"pipeline", pipeline},
     {"detail", detail},
   });
+}
+
+void RegisterLogTypes(LogManager& logs) {
+  logs.RegisterLogType<HTTPLogType>();
+  logs.RegisterLogType<HTTPFSInfoLogType>();
+  logs.RegisterLogType<QueryLogType>();
+  logs.RegisterLogType<PhysicalOperatorLogType>();
+  logs.RegisterLogType<MetricsLogType>();
+  logs.RegisterLogType<AdaptiveFilterLogType>();
+  logs.RegisterLogType<ParquetPrefetchLogType>();
+  logs.RegisterLogType<AsyncTaskScheduleLogType>();
+  logs.RegisterLogType<ProgressVerificationLogType>();
 }
 
 }  // namespace duckdb

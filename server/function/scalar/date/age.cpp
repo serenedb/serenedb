@@ -19,6 +19,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/timestamptz/casts.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -27,7 +28,7 @@ static void AgeFunctionStandard(DataChunk& input, ExpressionState& state,
   D_ASSERT(input.ColumnCount() == 1);
   // Subtract argument from current_date (at midnight)
   auto& context = state.GetContext();
-  const auto now = context.Transaction().Start();
+  const auto now = sdb::ConnectionContext::Get(context).Transaction().Start();
   const auto current_date =
     Timestamp::FromDatetime(ICUMakeDate::ToDate(context, now), dtime_t(0));
 

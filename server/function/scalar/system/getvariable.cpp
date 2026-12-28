@@ -13,7 +13,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
-#include "server/function/scalar/generic/functions.hpp"
+#include "server/function/scalar/system/functions.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {

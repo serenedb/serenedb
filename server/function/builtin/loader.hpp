@@ -65,8 +65,6 @@ class BuiltinFunctions final {
     return other;
   }
 
-  CastFunctionSet& Casts() const noexcept { return _state->builtins.Casts(); }
-
   sdb::catalog::ScalarFunctionDefinition& AddFunction(
     ScalarFunction function, std::string_view alias_of = {});
   sdb::catalog::ScalarFunctionDefinition& AddFunction(
@@ -116,16 +114,17 @@ class BuiltinFunctions final {
   void AddCastFunction(const LogicalType& source, const LogicalType& target,
                        bind_cast_function_t function,
                        int64_t implicit_cast_cost = -1) {
-    Casts().RegisterCastFunction(source, target, function, implicit_cast_cost);
+    CastFunctionSet::Get().RegisterCastFunction(source, target, function,
+                                                implicit_cast_cost);
   }
   void AddCastFunction(const LogicalType& source, const LogicalType& target,
                        BoundCastInfo function,
                        int64_t implicit_cast_cost = -1) {
-    Casts().RegisterCastFunction(source, target, std::move(function),
-                                 implicit_cast_cost);
+    CastFunctionSet::Get().RegisterCastFunction(
+      source, target, std::move(function), implicit_cast_cost);
   }
   void AddCombineTypesRule(CombineTypesRule rule) {
-    Casts().RegisterCombineTypesRule(rule);
+    CastFunctionSet::Get().RegisterCombineTypesRule(rule);
   }
   void Add(sdb::catalog::Kind kind, std::string_view name,
            std::shared_ptr<sdb::catalog::Definition> definition,

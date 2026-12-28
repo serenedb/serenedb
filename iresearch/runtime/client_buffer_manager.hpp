@@ -31,7 +31,6 @@
 #include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "server/session/profiler/query_profiler.hpp"
 
 namespace duckdb {
 
@@ -173,7 +172,7 @@ class ClientBufferManager final : public BufferManager {
  private:
   void Count(idx_t bytes) const {
     if (bytes != 0) {
-      _context.profiler->TrackTotalMemoryAllocated(bytes);
+      _context.counters.total_memory_allocated += bytes;
     }
   }
   BufferHandle Counted(BufferHandle buffer) const {

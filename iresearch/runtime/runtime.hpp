@@ -20,6 +20,9 @@
 
 #pragma once
 
+#include <cstddef>
+#include <vector>
+
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/standard_manager.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
@@ -30,7 +33,7 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/files.hpp"
 #include "iresearch/runtime/log/manager.hpp"
-#include "iresearch/runtime/metrics_manager.hpp"
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
@@ -43,7 +46,9 @@ class Runtime {
   }
   static Runtime* Find() noexcept { return gStarted; }
 
-  explicit Runtime(void (*configure)(duckdb::RuntimeConfig&) = nullptr);
+  explicit Runtime(std::vector<duckdb::ConfigurationOption> settings =
+                     duckdb::LibrarySettings(),
+                   void (*configure)(duckdb::RuntimeConfig&) = nullptr);
   ~Runtime();
 
   Runtime(const Runtime&) = delete;
@@ -58,7 +63,6 @@ class Runtime {
   duckdb::FileSystem& LocalFiles() noexcept { return _local_files; }
   duckdb::BufferManager& Buffers() noexcept { return _buffers; }
   duckdb::LogManager& Logs() noexcept { return _logs; }
-  duckdb::MetricsManager& Metrics() noexcept { return _metrics; }
   duckdb::ExternalFileCache& FileCache() noexcept { return _file_cache; }
   duckdb::SharedObjectCache& SharedObjects() noexcept {
     return _shared_objects;
@@ -66,6 +70,8 @@ class Runtime {
   duckdb::TaskScheduler& Scheduler() noexcept { return _scheduler; }
 
   void StopScheduler();
+
+  static void SetThreads(size_t total, size_t external);
 
  private:
   struct Registration {
@@ -97,7 +103,6 @@ class Runtime {
   PoolLimits _pool_limits{_config};
   duckdb::StandardBufferManager _buffers;
   duckdb::LogManager _logs;
-  duckdb::MetricsManager _metrics;
   duckdb::ExternalFileCache _file_cache;
   duckdb::SharedObjectCache _shared_objects;
   duckdb::TaskScheduler _scheduler;

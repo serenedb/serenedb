@@ -49,9 +49,11 @@
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/statement/alter.hpp"
 #include "server/parser/statement/create.hpp"
+#include "server/parser/unbound_type.hpp"
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/planner/operator/set_operation.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/settings/config_variable_names.hpp"
 
 namespace duckdb {
@@ -341,7 +343,8 @@ sdb::catalog::CreateTarget TargetFor(Binder& binder, const QualifiedName& name,
   auto target = binder.GetLookup().WhereToCreate(
     Asked{.name = name, .use = AclMode::Create}, temporary);
   if (target.temporary && target.schema == 0) {
-    target.schema = binder.context.Session().NextOid();
+    target.schema =
+      sdb::ConnectionContext::Get(binder.context).Session().NextOid();
   }
   return target;
 }
@@ -383,7 +386,7 @@ void RunTogether(Binder& binder, std::vector<BoundStatement> statements) {
       binder.GenerateTableIndex(), all.types.size(), std::move(plans),
       LogicalOperatorType::LOGICAL_UNION, true, false);
   }
-  binder.context.RunBound(binder, std::move(all));
+  sdb::ConnectionContext::Get(binder.context).RunBound(binder, std::move(all));
 }
 
 BoundStatement BindCommand(Binder& binder,
@@ -709,7 +712,10 @@ const Object& CurrentDatabase(Binder& binder, std::string_view statement) {
 
 void RequireInstance(Binder& binder, std::string_view statement,
                      std::string_view instead) {
-  if (binder.context.Session().LoggedIn().database == 0) {
+  if (sdb::ConnectionContext::Get(binder.context)
+        .Session()
+        .LoggedIn()
+        .database == 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG(statement, " needs a server"), ERR_HINT(instead));
   }
@@ -717,12 +723,13 @@ void RequireInstance(Binder& binder, std::string_view statement,
 
 void LogStatement(ClientContext& context, std::string_view statement,
                   std::string_view name) {
-  SDB_INFO(GENERAL, "process ", context.Session().LoggedIn().process, ": ",
-           statement, " \"", name, "\"");
+  SDB_INFO(GENERAL, "process ",
+           sdb::ConnectionContext::Get(context).Session().LoggedIn().process,
+           ": ", statement, " \"", name, "\"");
 }
 
 const Object* FindRole(Binder& binder, const RoleSpec& role, bool if_exists) {
-  const auto& session = binder.context.Session();
+  const auto& session = sdb::ConnectionContext::Get(binder.context).Session();
   const auto of_session = [&](Oid oid) {
     const auto* found = binder.View().Find(oid).get();
     if (!found && !if_exists) {

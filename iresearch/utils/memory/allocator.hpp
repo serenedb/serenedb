@@ -22,8 +22,6 @@ namespace duckdb {
 
 class Allocator;
 class ClientContext;
-class ExecutionContext;
-class ThreadContext;
 
 class AllocatedData {
  public:

@@ -25,7 +25,6 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -48,21 +47,23 @@
 #include "server/parser/statement/prepare.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/parser/statement/update.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/debug_statement_verification.hpp"
 
-namespace duckdb {
+namespace sdb {
 namespace {
 
-using Constants = identifier_map_t<std::unique_ptr<ParsedExpression>>;
+using Constants =
+  duckdb::identifier_map_t<std::unique_ptr<duckdb::ParsedExpression>>;
 
-const std::unique_ptr<ParsedExpression>* NavigationOffset(
-  ParsedExpression& expression) {
+const std::unique_ptr<duckdb::ParsedExpression>* NavigationOffset(
+  duckdb::ParsedExpression& expression) {
   static constexpr std::string_view kNavigation[] = {"first", "last", "next",
                                                      "prev"};
-  if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
+  if (expression.GetExpressionClass() != duckdb::ExpressionClass::FUNCTION) {
     return nullptr;
   }
-  auto& function = downCast<FunctionExpression>(expression);
+  auto& function = irs::utils::downCast<duckdb::FunctionExpression>(expression);
   auto& arguments = function.GetArgumentsMutable();
   if (arguments.size() != 2 || !function.GetQualifiedName().schema.empty() ||
       !absl::c_linear_search(kNavigation, function.FunctionName())) {
@@ -71,12 +72,13 @@ const std::unique_ptr<ParsedExpression>* NavigationOffset(
   return &arguments[1].GetExpressionMutable();
 }
 
-void TakeConstants(std::unique_ptr<ParsedExpression>& expression,
+void TakeConstants(std::unique_ptr<duckdb::ParsedExpression>& expression,
                    Constants& constants) {
-  if (expression->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+  if (expression->GetExpressionType() !=
+      duckdb::ExpressionType::VALUE_CONSTANT) {
     const auto* offset = NavigationOffset(*expression);
-    ParsedExpressionIterator::EnumerateChildren(
-      *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
+      *expression, [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
         if (&child != offset) {
           TakeConstants(child, constants);
         }
@@ -90,102 +92,109 @@ void TakeConstants(std::unique_ptr<ParsedExpression>& expression,
   });
   if (known == constants.end()) {
     known = constants
-              .emplace(Identifier{absl::StrCat(constants.size() + 1)},
+              .emplace(duckdb::Identifier{absl::StrCat(constants.size() + 1)},
                        std::move(expression))
               .first;
   }
-  auto parameter = std::make_unique<ParameterExpression>();
+  auto parameter = std::make_unique<duckdb::ParameterExpression>();
   parameter->IdentifierMutable() = known->first;
   parameter->SetAlias(alias);
   expression = std::move(parameter);
 }
 
-std::unique_ptr<SQLStatement> Reparsed(ClientContext& context,
-                                       SQLStatement& statement) {
-  Parser parser{context};
+std::unique_ptr<duckdb::SQLStatement> Reparsed(
+  ConnectionContext& context, duckdb::SQLStatement& statement) {
+  duckdb::Parser parser{context};
   parser.ParseQuery(statement.ToString());
   return std::move(parser.statements[0]);
 }
 
 template<typename Statement, typename Node>
-std::unique_ptr<SQLStatement> RoundTrip(SQLStatement& statement) {
-  Allocator allocator;
-  MemoryStream stream{allocator};
-  const QueryNode& node = *downCast<Statement>(statement).node;
-  BinarySerializer::Serialize(node, stream);
+std::unique_ptr<duckdb::SQLStatement> RoundTrip(
+  duckdb::SQLStatement& statement) {
+  duckdb::Allocator allocator;
+  duckdb::MemoryStream stream{allocator};
+  const duckdb::QueryNode& node =
+    *irs::utils::downCast<Statement>(statement).node;
+  duckdb::BinarySerializer::Serialize(node, stream);
   stream.Rewind();
   auto result = std::make_unique<Statement>();
-  result->node =
-    downCast<Node>(BinaryDeserializer::Deserialize<QueryNode>(stream));
+  result->node = irs::utils::downCast<Node>(
+    duckdb::BinaryDeserializer::Deserialize<duckdb::QueryNode>(stream));
   return result;
 }
 
-std::unique_ptr<SQLStatement> Stored(SQLStatement& statement) {
+std::unique_ptr<duckdb::SQLStatement> Stored(duckdb::SQLStatement& statement) {
   switch (statement.type) {
-    case StatementType::SELECT_STATEMENT:
-      return RoundTrip<SelectStatement, QueryNode>(statement);
-    case StatementType::INSERT_STATEMENT:
-      return RoundTrip<InsertStatement, InsertQueryNode>(statement);
-    case StatementType::DELETE_STATEMENT:
-      return RoundTrip<DeleteStatement, DeleteQueryNode>(statement);
-    case StatementType::UPDATE_STATEMENT:
-      return RoundTrip<UpdateStatement, UpdateQueryNode>(statement);
+    case duckdb::StatementType::SELECT_STATEMENT:
+      return RoundTrip<duckdb::SelectStatement, duckdb::QueryNode>(statement);
+    case duckdb::StatementType::INSERT_STATEMENT:
+      return RoundTrip<duckdb::InsertStatement, duckdb::InsertQueryNode>(
+        statement);
+    case duckdb::StatementType::DELETE_STATEMENT:
+      return RoundTrip<duckdb::DeleteStatement, duckdb::DeleteQueryNode>(
+        statement);
+    case duckdb::StatementType::UPDATE_STATEMENT:
+      return RoundTrip<duckdb::UpdateStatement, duckdb::UpdateQueryNode>(
+        statement);
     default:
       return nullptr;
   }
 }
 
-bool TakesArguments(const SQLStatement& statement,
-                    const QueryParameters& parameters) {
+bool TakesArguments(const duckdb::SQLStatement& statement,
+                    const duckdb::QueryParameters& parameters) {
   return !statement.named_param_map.empty() ||
          (parameters.statement_args && !parameters.statement_args->empty());
 }
 
 }  // namespace
 
-std::unique_ptr<SQLStatement> ClientContext::VerifyPrepared(
-  ClientContextLock& lock, SQLStatement& statement) {
+std::unique_ptr<duckdb::SQLStatement> ConnectionContext::VerifyPrepared(
+  ConnectionLock& lock, duckdb::SQLStatement& statement) {
   Constants constants;
-  auto select = std::make_unique<SelectStatement>(
-    downCast<SelectStatement>(statement).node->Copy());
-  ParsedExpressionIterator::EnumerateQueryNodeChildren(
-    *select->node, [&](std::unique_ptr<ParsedExpression>& child) {
+  auto select = std::make_unique<duckdb::SelectStatement>(
+    irs::utils::downCast<duckdb::SelectStatement>(statement).node->Copy());
+  duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
+    *select->node, [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
       TakeConstants(child, constants);
     });
   for (const auto& constant : constants) {
     select->named_param_map[constant.first] = 0;
   }
-  const Identifier name{
-    absl::StrCat("sdb_verified_", UUID::ToString(UUID::GenerateRandomUUID()))};
-  auto prepare = std::make_unique<PrepareStatement>();
+  const duckdb::Identifier name{
+    absl::StrCat("sdb_verified_",
+                 duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID()))};
+  auto prepare = std::make_unique<duckdb::PrepareStatement>();
   prepare->name = name;
   prepare->statement = std::move(select);
-  QueryParameters parameters;
-  parameters.result_eagerness = ResultEagerness::FORCED;
+  duckdb::QueryParameters parameters;
+  parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
   const auto prepared =
     RunStatement(lock, std::move(prepare), parameters, false);
   if (prepared->HasError()) {
-    if (prepared->GetErrorType() == ExceptionType::INTERNAL) {
+    if (prepared->GetErrorType() == duckdb::ExceptionType::INTERNAL) {
       prepared->ThrowError("Failed prepare during verify: ");
     }
     return nullptr;
   }
-  auto execute = std::make_unique<ExecuteStatement>();
+  auto execute = std::make_unique<duckdb::ExecuteStatement>();
   execute->name = name;
   execute->named_values = std::move(constants);
   return execute;
 }
 
-std::unique_ptr<SQLStatement> ClientContext::VerifyExplained(
-  ClientContextLock& lock, SQLStatement& statement, bool as_sql, bool strict) {
+std::unique_ptr<duckdb::SQLStatement> ConnectionContext::VerifyExplained(
+  ConnectionLock& lock, duckdb::SQLStatement& statement, bool as_sql,
+  bool strict) {
   const auto shared = as_sql && _session->AutoCommit();
   if (shared) {
     _session->SetAutoCommit(false);
   }
   const absl::Cleanup end = [&, profiles = config.enable_profiler,
-                             collector = config.get_result_collector] {
+                             collector = get_result_collector] {
     config.enable_profiler = profiles;
-    config.get_result_collector = collector;
+    get_result_collector = collector;
     if (shared && _session->Aborted()) {
       _session->Rollback(*this);
     } else if (shared) {
@@ -193,14 +202,14 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyExplained(
     }
   };
   config.enable_profiler = false;
-  config.get_result_collector = nullptr;
+  get_result_collector = nullptr;
 
-  auto explain = std::make_unique<ExplainStatement>(
-    statement.Copy(),
-    as_sql ? ExplainType::EXPLAIN_SQL : ExplainType::EXPLAIN_STANDARD);
+  auto explain = std::make_unique<duckdb::ExplainStatement>(
+    statement.Copy(), as_sql ? duckdb::ExplainType::EXPLAIN_SQL
+                             : duckdb::ExplainType::EXPLAIN_STANDARD);
   explain->allow_unsupported_sql = as_sql && !strict;
-  QueryParameters parameters;
-  parameters.result_eagerness = ResultEagerness::FORCED;
+  duckdb::QueryParameters parameters;
+  parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
   const auto explained =
     RunStatement(lock, std::move(explain), parameters, false);
   explained->ThrowIfError();
@@ -209,14 +218,14 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyExplained(
   }
   const auto chunk = explained->Fetch();
   if (!chunk || chunk->size() == 0) {
-    D_ASSERT(!strict);
+    SDB_ASSERT(!strict);
     return nullptr;
   }
-  Parser parser{*this};
+  duckdb::Parser parser{*this};
   parser.ParseQuery(
     chunk->GetValue(chunk->ColumnCount() - 1, 0).GetValue<std::string>());
   if (parser.statements.size() != 1 ||
-      parser.statements[0]->type != StatementType::SELECT_STATEMENT ||
+      parser.statements[0]->type != duckdb::StatementType::SELECT_STATEMENT ||
       !parser.statements[0]->named_param_map.empty()) {
     THROW_SQL_ERROR(
       ERR_MSG("SQL export verification did not produce one "
@@ -225,40 +234,41 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyExplained(
   return std::move(parser.statements[0]);
 }
 
-void ClientContext::StatementVerification(
-  ClientContextLock& lock, std::unique_ptr<SQLStatement>& statement,
-  const QueryParameters& parameters) {
-  if (statement->type == StatementType::LOGICAL_PLAN_STATEMENT) {
+void ConnectionContext::StatementVerification(
+  ConnectionLock& lock, std::unique_ptr<duckdb::SQLStatement>& statement,
+  const duckdb::QueryParameters& parameters) {
+  if (statement->type == duckdb::StatementType::LOGICAL_PLAN_STATEMENT) {
     return;
   }
-  const auto verification = ArmedDebugStatementVerification();
-  const auto selects = statement->type == StatementType::SELECT_STATEMENT;
-  auto verified = [&] -> std::unique_ptr<SQLStatement> {
+  const auto verification = duckdb::ArmedDebugStatementVerification();
+  const auto selects =
+    statement->type == duckdb::StatementType::SELECT_STATEMENT;
+  auto verified = [&] -> std::unique_ptr<duckdb::SQLStatement> {
     switch (verification) {
-      case DebugStatementVerification::NONE:
+      case duckdb::DebugStatementVerification::NONE:
         return nullptr;
-      case DebugStatementVerification::COPY_STATEMENT:
+      case duckdb::DebugStatementVerification::COPY_STATEMENT:
         return statement->Copy();
-      case DebugStatementVerification::REPARSE_STATEMENT:
+      case duckdb::DebugStatementVerification::REPARSE_STATEMENT:
         return Reparsed(*this, *statement);
-      case DebugStatementVerification::SERIALIZE_STATEMENT:
+      case duckdb::DebugStatementVerification::SERIALIZE_STATEMENT:
         return Stored(*statement);
-      case DebugStatementVerification::PREPARED_STATEMENT:
+      case duckdb::DebugStatementVerification::PREPARED_STATEMENT:
         return selects && !TakesArguments(*statement, parameters)
                  ? VerifyPrepared(lock, *statement)
                  : nullptr;
-      case DebugStatementVerification::EXPLAIN_STATEMENT:
-        return statement->type == StatementType::EXPLAIN_STATEMENT ||
+      case duckdb::DebugStatementVerification::EXPLAIN_STATEMENT:
+        return statement->type == duckdb::StatementType::EXPLAIN_STATEMENT ||
                    TakesArguments(*statement, parameters)
                  ? nullptr
                  : VerifyExplained(lock, *statement, false, false);
-      case DebugStatementVerification::EXPLAIN_SQL:
-      case DebugStatementVerification::EXPLAIN_SQL_STRICT:
+      case duckdb::DebugStatementVerification::EXPLAIN_SQL:
+      case duckdb::DebugStatementVerification::EXPLAIN_SQL_STRICT:
         return selects && !TakesArguments(*statement, parameters)
                  ? VerifyExplained(
                      lock, *statement, true,
                      verification ==
-                       DebugStatementVerification::EXPLAIN_SQL_STRICT)
+                       duckdb::DebugStatementVerification::EXPLAIN_SQL_STRICT)
                  : nullptr;
     }
   }();
@@ -268,4 +278,4 @@ void ClientContext::StatementVerification(
   }
 }
 
-}  // namespace duckdb
+}  // namespace sdb

@@ -26,13 +26,14 @@
 
 #include "iresearch/io/files/local_file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/network/http/client_settings.hpp"
 #include "server/remote/files/s3/config.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/file_opener.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -152,7 +153,7 @@ void CaCertFileSetting::OnSet(SettingCallbackInfo& info, Value& parameter) {
     parameter = Value{fs.CanonicalizePath(value, nullptr)};
     return;
   }
-  ClientContextFileOpener opener{*info.context};
+  sdb::ConnectionFileOpener opener{sdb::ConnectionContext::Get(*info.context)};
   parameter = Value{fs.CanonicalizePath(value, &opener)};
 }
 

@@ -32,8 +32,8 @@
 #include <vector>
 
 #include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/run.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "server/storage/maintenance/merge_executor.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index/merge/support/parallel_merge.hpp"
 #include "tests/iresearch/index/merge/support/segment_dump.hpp"

@@ -28,7 +28,6 @@ namespace duckdb {
 
 std::unique_ptr<BoundCastData> ListBoundCastData::BindListToListCast(
   BindCastInput& input, const LogicalType& source, const LogicalType& target) {
-  std::vector<BoundCastInfo> child_cast_info;
   auto& source_child_type = ListType::GetChildType(source);
   auto& result_child_type = ListType::GetChildType(target);
   auto child_cast = input.GetCastFunction(source_child_type, result_child_type);
@@ -37,7 +36,6 @@ std::unique_ptr<BoundCastData> ListBoundCastData::BindListToListCast(
 
 static std::unique_ptr<BoundCastData> BindListToArrayCast(
   BindCastInput& input, const LogicalType& source, const LogicalType& target) {
-  std::vector<BoundCastInfo> child_cast_info;
   auto& source_child_type = ListType::GetChildType(source);
   auto& result_child_type = ArrayType::GetChildType(target);
   auto child_cast = input.GetCastFunction(source_child_type, result_child_type);

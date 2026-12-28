@@ -207,7 +207,7 @@ TEST_F(SourceTest, TheServerCommitsWhileOurTransactionIsStillOpen) {
 
   bool open = false;
   remote.on_commit = [&](auto& context) {
-    open = context.Session().InTransactionBlock();
+    open = ConnectionContext::Get(context).Session().InTransactionBlock();
   };
   Run("COMMIT");
   EXPECT_TRUE(open);

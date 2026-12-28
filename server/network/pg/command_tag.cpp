@@ -43,6 +43,7 @@
 #include "server/parser/statement/set_type.hpp"
 #include "server/parser/statement/transaction.hpp"
 #include "server/parser/statement/vacuum.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
 namespace sdb::pg {
@@ -234,7 +235,7 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
 // SELECT-backed prepared statement yields "SELECT N").
 CommandTag ExecuteTag(const duckdb::ExecuteStatement& execute,
                       duckdb::ClientContext& context) {
-  const auto& statements = context.prepared_statements;
+  const auto& statements = ConnectionContext::Get(context).prepared_statements;
   const auto it = statements.find(execute.name);
   return it != statements.end() && it->second
            ? BuildCommandTag(*it->second->plan->unbound_statement, context)

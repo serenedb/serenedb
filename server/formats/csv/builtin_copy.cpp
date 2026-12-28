@@ -97,7 +97,7 @@ struct WriteCSVData final : public CopyRowsBindData {
 class CSVCopyEncoder final : public CopyRowsEncoder {
  public:
   CSVCopyEncoder(ClientContext& context, const WriteCSVData& bind)
-    : zone(TimestampTzZone::ForContext(context)),
+    : zone(context.TimeZone()),
       encoding(bind.Csv()),
       executor(context, bind.cast_expressions) {
     encoding.zone = zone.get();

@@ -25,12 +25,10 @@
 #include <utility>
 
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -60,6 +58,8 @@
 #include "server/remote/files/file_system.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/active_query_context.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/log_types.hpp"
 #include "server/session/parse_iterator.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
@@ -67,69 +67,73 @@
 #include "server/session/result/batched_buffered_data.hpp"
 #include "server/session/result/format.hpp"
 #include "server/session/result/simple_buffered_data.hpp"
+#include "server/session/settings/settings.hpp"
 
-namespace duckdb {
+namespace sdb {
 namespace {
 
-bool IsExplainAnalyze(const SQLStatement& statement) {
-  return statement.type == StatementType::EXPLAIN_STATEMENT &&
-         downCast<ExplainStatement>(statement).explain_type ==
-           ExplainType::EXPLAIN_ANALYZE;
+bool IsExplainAnalyze(const duckdb::SQLStatement& statement) {
+  return statement.type == duckdb::StatementType::EXPLAIN_STATEMENT &&
+         irs::utils::downCast<duckdb::ExplainStatement>(statement)
+             .explain_type == duckdb::ExplainType::EXPLAIN_ANALYZE;
 }
 
-bool ShowsSetting(const QueryNode& node) {
-  if (node.type != QueryNodeType::SELECT_NODE) {
+bool ShowsSetting(const duckdb::QueryNode& node) {
+  if (node.type != duckdb::QueryNodeType::SELECT_NODE) {
     return false;
   }
-  const auto& from = downCast<SelectNode>(node).from_table;
-  return from && from->type == TableReferenceType::SHOW_REF &&
-         downCast<ShowRef>(*from).show_type == ShowType::SHOW;
+  const auto& from = irs::utils::downCast<duckdb::SelectNode>(node).from_table;
+  return from && from->type == duckdb::TableReferenceType::SHOW_REF &&
+         irs::utils::downCast<duckdb::ShowRef>(*from).show_type ==
+           duckdb::ShowType::SHOW;
 }
 
-bool IsQuery(const SQLStatement& statement) {
+bool IsQuery(const duckdb::SQLStatement& statement) {
   switch (statement.type) {
-    case StatementType::SELECT_STATEMENT:
-      return !ShowsSetting(*downCast<SelectStatement>(statement).node);
-    case StatementType::SET_STATEMENT: {
-      const auto& set = downCast<SetStatement>(statement);
-      return set.scope == SetScope::VARIABLE && set.set_type == SetType::SET;
+    case duckdb::StatementType::SELECT_STATEMENT:
+      return !ShowsSetting(
+        *irs::utils::downCast<duckdb::SelectStatement>(statement).node);
+    case duckdb::StatementType::SET_STATEMENT: {
+      const auto& set = irs::utils::downCast<duckdb::SetStatement>(statement);
+      return set.scope == duckdb::SetScope::VARIABLE &&
+             set.set_type == duckdb::SetType::SET;
     }
-    case StatementType::VARIABLE_SET_STATEMENT:
-    case StatementType::PRAGMA_STATEMENT:
-    case StatementType::PREPARE_STATEMENT:
-    case StatementType::DEALLOCATE_STATEMENT:
-    case StatementType::DISCARD_STATEMENT:
-    case StatementType::USE_STATEMENT:
-    case StatementType::CHECKPOINT_STATEMENT:
+    case duckdb::StatementType::VARIABLE_SET_STATEMENT:
+    case duckdb::StatementType::PRAGMA_STATEMENT:
+    case duckdb::StatementType::PREPARE_STATEMENT:
+    case duckdb::StatementType::DEALLOCATE_STATEMENT:
+    case duckdb::StatementType::DISCARD_STATEMENT:
+    case duckdb::StatementType::USE_STATEMENT:
+    case duckdb::StatementType::CHECKPOINT_STATEMENT:
       return false;
     default:
       return true;
   }
 }
 
-bool PreparesTransaction(const SQLStatement& statement) {
-  return statement.type == StatementType::PREPARE_STATEMENT &&
-         downCast<PrepareStatement>(statement).statement->type ==
-           StatementType::TRANSACTION_STATEMENT;
+bool PreparesTransaction(const duckdb::SQLStatement& statement) {
+  return statement.type == duckdb::StatementType::PREPARE_STATEMENT &&
+         irs::utils::downCast<duckdb::PrepareStatement>(statement)
+             .statement->type == duckdb::StatementType::TRANSACTION_STATEMENT;
 }
 
-const identifier_map_t<BoundParameterData>& ArgumentsOf(
-  const QueryParameters& parameters) {
-  static const identifier_map_t<BoundParameterData> kNone;
+const duckdb::identifier_map_t<duckdb::BoundParameterData>& ArgumentsOf(
+  const duckdb::QueryParameters& parameters) {
+  static const duckdb::identifier_map_t<duckdb::BoundParameterData> kNone;
   return parameters.statement_args ? *parameters.statement_args : kNone;
 }
 
-void CheckFormat(const QueryParameters& parameters) {
+void CheckFormat(const duckdb::QueryParameters& parameters) {
   if (!parameters.format) {
     return;
   }
-  if (!parameters.format->Is<ChunkFormat>()) {
+  if (!parameters.format->Is<duckdb::ChunkFormat>()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("A result format cannot be combined with a custom "
                             "result collector"));
   }
-  if (downCast<ChunkFormat>(*parameters.format).MemoryType() ==
-      QueryResultMemoryType::BUFFER_MANAGED) {
+  if (irs::utils::downCast<duckdb::ChunkFormat>(*parameters.format)
+        .MemoryType() == duckdb::QueryResultMemoryType::BUFFER_MANAGED) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("A buffer-managed result cannot be combined with a "
                             "custom result collector"));
@@ -138,34 +142,34 @@ void CheckFormat(const QueryParameters& parameters) {
 
 }  // namespace
 
-void ClientContext::ThrowAborted() {
+void ConnectionContext::ThrowAborted() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION),
                   ERR_MSG("current transaction is aborted, commands ignored "
                           "until end of transaction block"));
 }
 
-void ClientContext::ThrowSeveralStatements() {
+void ConnectionContext::ThrowSeveralStatements() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                   ERR_MSG("cannot insert multiple commands into a prepared "
                           "statement"));
 }
 
-void ClientContext::ThrowPreparedExists(std::string_view name) {
+void ConnectionContext::ThrowPreparedExists(std::string_view name) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
                   ERR_MSG("prepared statement \"", name, "\" already exists"));
 }
 
-void ClientContext::ThrowPreparedMissing(std::string_view name) {
+void ConnectionContext::ThrowPreparedMissing(std::string_view name) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),
                   ERR_MSG("prepared statement \"", name, "\" does not exist"));
 }
 
-const SQLStatement& ClientContext::ExecutedBy(
-  const SQLStatement& statement) const {
+const duckdb::SQLStatement& ConnectionContext::ExecutedBy(
+  const duckdb::SQLStatement& statement) const {
   const auto* executed = &statement;
-  while (executed->type == StatementType::EXECUTE_STATEMENT) {
-    const auto entry =
-      prepared_statements.find(downCast<ExecuteStatement>(*executed).name);
+  while (executed->type == duckdb::StatementType::EXECUTE_STATEMENT) {
+    const auto entry = prepared_statements.find(
+      irs::utils::downCast<duckdb::ExecuteStatement>(*executed).name);
     if (entry == prepared_statements.end()) {
       break;
     }
@@ -174,15 +178,15 @@ const SQLStatement& ClientContext::ExecutedBy(
   return *executed;
 }
 
-sdb::catalog::Isolation ClientContext::SupportedIsolation(
-  TransactionIsolationLevel level) {
+catalog::Isolation ConnectionContext::SupportedIsolation(
+  duckdb::TransactionIsolationLevel level) {
   switch (level) {
-    case TransactionIsolationLevel::READ_UNCOMMITTED:
-      return sdb::catalog::Isolation::ReadUncommitted;
-    case TransactionIsolationLevel::READ_COMMITTED:
-      return sdb::catalog::Isolation::ReadCommitted;
-    case TransactionIsolationLevel::REPEATABLE_READ:
-      return sdb::catalog::Isolation::RepeatableRead;
+    case duckdb::TransactionIsolationLevel::READ_UNCOMMITTED:
+      return catalog::Isolation::ReadUncommitted;
+    case duckdb::TransactionIsolationLevel::READ_COMMITTED:
+      return catalog::Isolation::ReadCommitted;
+    case duckdb::TransactionIsolationLevel::REPEATABLE_READ:
+      return catalog::Isolation::RepeatableRead;
     default:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -193,18 +197,21 @@ sdb::catalog::Isolation ClientContext::SupportedIsolation(
   }
 }
 
-void ClientContext::EnsureTransaction() {
+void ConnectionContext::EnsureTransaction() {
   if (!_session->HasTransaction() && !_session->Aborted()) {
     _session
-      ->Begin(*this,
-              SupportedIsolation(
-                Settings::Get<DefaultTransactionIsolationSetting>(*this)),
-              Settings::Get<DefaultTransactionReadOnlySetting>(*this))
-      .SetDeferrable(Settings::Get<DefaultTransactionDeferrableSetting>(*this));
+      ->Begin(
+        SupportedIsolation(
+          duckdb::Settings::Get<duckdb::DefaultTransactionIsolationSetting>(
+            *this)),
+        duckdb::Settings::Get<duckdb::DefaultTransactionReadOnlySetting>(*this))
+      .SetDeferrable(
+        duckdb::Settings::Get<duckdb::DefaultTransactionDeferrableSetting>(
+          *this));
   }
 }
 
-void ClientContext::SetIsolation(sdb::catalog::Isolation isolation) {
+void ConnectionContext::SetIsolation(catalog::Isolation isolation) {
   auto& transaction = Transaction();
   if (transaction.HadQuery() && transaction.GetIsolation() != isolation) {
     THROW_SQL_ERROR(
@@ -215,7 +222,7 @@ void ClientContext::SetIsolation(sdb::catalog::Isolation isolation) {
   transaction.SetIsolation(isolation);
 }
 
-void ClientContext::SetReadOnly(bool on) {
+void ConnectionContext::SetReadOnly(bool on) {
   auto& transaction = Transaction();
   if (transaction.HadQuery() && transaction.ReadOnly() && !on) {
     THROW_SQL_ERROR(
@@ -225,7 +232,7 @@ void ClientContext::SetReadOnly(bool on) {
   transaction.SetReadOnly(on);
 }
 
-void ClientContext::SetDeferrable(bool on) {
+void ConnectionContext::SetDeferrable(bool on) {
   auto& transaction = Transaction();
   if (transaction.HadQuery()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
@@ -235,7 +242,7 @@ void ClientContext::SetDeferrable(bool on) {
   transaction.SetDeferrable(on);
 }
 
-void ClientContext::BeginBlock(const TransactionInfo& info) {
+void ConnectionContext::BeginBlock(const duckdb::TransactionInfo& info) {
   if (_session->Aborted()) {
     ThrowAborted();
   }
@@ -246,16 +253,17 @@ void ClientContext::BeginBlock(const TransactionInfo& info) {
   }
   const auto isolation =
     info.isolation_level ==
-        TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION
+        duckdb::TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION
       ? std::nullopt
       : std::optional{SupportedIsolation(info.isolation_level)};
   EnsureTransaction();
   if (isolation) {
     SetIsolation(*isolation);
   }
-  if (info.modifier != TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER) {
+  if (info.modifier !=
+      duckdb::TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER) {
     SetReadOnly(info.modifier ==
-                TransactionModifierType::TRANSACTION_READ_ONLY);
+                duckdb::TransactionModifierType::TRANSACTION_READ_ONLY);
   }
   if (info.deferrable) {
     SetDeferrable(*info.deferrable);
@@ -263,8 +271,8 @@ void ClientContext::BeginBlock(const TransactionInfo& info) {
   _session->SetAutoCommit(false);
 }
 
-void ClientContext::EndBlock(const TransactionInfo& info) {
-  const bool commit = info.type == TransactionType::COMMIT;
+void ConnectionContext::EndBlock(const duckdb::TransactionInfo& info) {
+  const bool commit = info.type == duckdb::TransactionType::COMMIT;
   if (_session->AutoCommit() || _session->InImplicitBlock()) {
     if (info.chain) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
@@ -282,23 +290,24 @@ void ClientContext::EndBlock(const TransactionInfo& info) {
     SuppressInterrupts();
   }
   if (info.chain) {
-    _session->Chain(*this);
+    _session->Chain();
   }
 }
 
-void ClientContext::ExecuteTransaction(const TransactionInfo& info) {
+void ConnectionContext::ExecuteTransaction(
+  const duckdb::TransactionInfo& info) {
   switch (info.type) {
-    case TransactionType::BEGIN_TRANSACTION:
+    case duckdb::TransactionType::BEGIN_TRANSACTION:
       return BeginBlock(info);
-    case TransactionType::COMMIT:
-    case TransactionType::ROLLBACK:
+    case duckdb::TransactionType::COMMIT:
+    case duckdb::TransactionType::ROLLBACK:
       return EndBlock(info);
-    case TransactionType::INVALID:
+    case duckdb::TransactionType::INVALID:
       SDB_UNREACHABLE();
   }
 }
 
-void ClientContext::EndTransaction(QueryEnd end) {
+void ConnectionContext::EndTransaction(QueryEnd end) {
   if (!_session->HasTransaction()) {
     return;
   }
@@ -313,9 +322,9 @@ void ClientContext::EndTransaction(QueryEnd end) {
   }
 }
 
-ErrorData ClientContext::Failed(const std::exception& ex,
-                                std::string_view query) {
-  ErrorData error{ex};
+duckdb::ErrorData ConnectionContext::Failed(const std::exception& ex,
+                                            std::string_view query) {
+  duckdb::ErrorData error{ex};
   if (!_active_query) {
     EndTransaction(QueryEnd::Failed);
   }
@@ -323,32 +332,35 @@ ErrorData ClientContext::Failed(const std::exception& ex,
   return error;
 }
 
-std::unique_ptr<QueryResult> ClientContext::EmptyResult(StatementType type) {
-  StatementProperties properties;
-  properties.return_type = StatementReturnType::NOTHING;
-  return std::make_unique<QueryResult>(
-    type, std::move(properties), std::vector<Identifier>{},
-    std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator()));
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::EmptyResult(
+  duckdb::StatementType type) {
+  duckdb::StatementProperties properties;
+  properties.return_type = duckdb::StatementReturnType::NOTHING;
+  return std::make_unique<duckdb::QueryResult>(
+    type, std::move(properties), std::vector<duckdb::Identifier>{},
+    std::make_unique<duckdb::ColumnDataCollection>(
+      duckdb::Allocator::DefaultAllocator()));
 }
 
-void ClientContext::StartDeadline() {
+void ConnectionContext::StartDeadline() {
   query_deadline = caller_deadline;
-  const auto max_execution_time = Settings::Get<MaxExecutionTimeSetting>(*this);
+  const auto max_execution_time =
+    duckdb::Settings::Get<duckdb::MaxExecutionTimeSetting>(*this);
   if (max_execution_time > 0) {
     const auto limit =
       irs::BoundedTimeout(absl::Milliseconds(max_execution_time));
-    const auto own = NumericCast<idx_t>(TimePoint::Now() +
-                                        TimePoint::FromNanos(limit.count()));
+    const auto own = duckdb::NumericCast<duckdb::idx_t>(
+      duckdb::TimePoint::Now() + duckdb::TimePoint::FromNanos(limit.count()));
     if (!query_deadline.IsValid() || own < query_deadline.GetIndex()) {
       query_deadline = own;
     }
   }
 }
 
-void ClientContext::StartQuery(std::string_view query,
-                               bool failure_keeps_block) {
-  D_ASSERT(!_active_query);
-  _active_query = std::make_unique<ActiveQueryContext>();
+void ConnectionContext::StartQuery(std::string_view query,
+                                   bool failure_keeps_block) {
+  SDB_ASSERT(!_active_query);
+  _active_query = std::make_unique<duckdb::ActiveQueryContext>();
   _active_query->query = query;
   _active_query->failure_keeps_block = failure_keeps_block;
   {
@@ -359,19 +371,19 @@ void ClientContext::StartQuery(std::string_view query,
   OnQueryBegin();
   InterruptCheck();
   logger->Flush();
-  _active_query->number = sdb::catalog::Transactions::Get().NextQuery();
+  _active_query->number = catalog::Transactions::Get().NextQuery();
   logger = irs::Runtime::Get().Logs().CreateLogger({
-    .scope = LogContextScope::CONNECTION,
-    .connection_id = GetConnectionId(),
+    .scope = duckdb::LogContextScope::CONNECTION,
+    .connection_id = _session->Number(),
     .transaction_id = _session->HasTransaction()
-                        ? optional_idx{_session->Active().Id()}
-                        : optional_idx{},
+                        ? duckdb::optional_idx{_session->Active().Id()}
+                        : duckdb::optional_idx{},
     .query_id = _active_query->number,
   });
-  DUCKDB_LOG(*this, QueryLogType, _active_query->query);
+  DUCKDB_LOG(*this, duckdb::QueryLogType, _active_query->query);
 }
 
-void ClientContext::ResumeQuery(bool failure_keeps_block) {
+void ConnectionContext::ResumeQuery(bool failure_keeps_block) {
   auto lock = LockContext();
   ClearInterrupt();
   if (_active_query) {
@@ -380,19 +392,19 @@ void ClientContext::ResumeQuery(bool failure_keeps_block) {
   }
 }
 
-ErrorData ClientContext::EndQuery(QueryEnd end) {
+duckdb::ErrorData ConnectionContext::EndQuery(QueryEnd end) {
   if (end == QueryEnd::Failed && _active_query->failure_keeps_block) {
     end = QueryEnd::Abandoned;
   }
   if (_active_query->executor) {
     _active_query->executor->CancelTasks();
   }
-  ErrorData error;
+  duckdb::ErrorData error;
   if (end != QueryEnd::Failed && _session->HasTransaction()) {
     try {
       _session->Active().EndStatement(*this);
     } catch (const std::exception& ex) {
-      error = ErrorData{ex};
+      error = duckdb::ErrorData{ex};
       ProcessError(error, _active_query->query);
       end = QueryEnd::Failed;
     }
@@ -404,13 +416,13 @@ ErrorData ClientContext::EndQuery(QueryEnd end) {
   try {
     EndTransaction(end);
   } catch (const std::exception& ex) {
-    error = ErrorData{ex};
+    error = duckdb::ErrorData{ex};
   }
   FinishQuery(error);
   return error;
 }
 
-void ClientContext::FinishQuery(ErrorData& error) {
+void ConnectionContext::FinishQuery(duckdb::ErrorData& error) {
   {
     absl::MutexLock lock{_query_progress_lock};
     _query_progress.Initialize();
@@ -419,7 +431,7 @@ void ClientContext::FinishQuery(ErrorData& error) {
     profiler->EndQuery();
   } catch (const std::exception& ex) {
     if (!error.HasError()) {
-      error = ErrorData{ex};
+      error = duckdb::ErrorData{ex};
     }
   }
   logger->Flush();
@@ -430,15 +442,14 @@ void ClientContext::FinishQuery(ErrorData& error) {
   OnQueryEnd();
 }
 
-void ClientContext::CleanupInternal(ClientContextLock& lock,
-                                    BaseQueryResult* result) {
+void ConnectionContext::CleanupInternal(ConnectionLock& lock,
+                                        duckdb::BaseQueryResult* result) {
   if (!_active_query) {
     return;
   }
   if (auto* executor = _active_query->executor.get()) {
     if (const auto buffer = executor->GetResultBuffer()) {
-      QueryProfiler::Get(*this).SetStreamingPeakBufferSize(
-        buffer->PeakStreamingBytes());
+      profiler->SetStreamingPeakBufferSize(buffer->PeakStreamingBytes());
     }
     executor->CancelTasks();
   }
@@ -451,52 +462,53 @@ void ClientContext::CleanupInternal(ClientContextLock& lock,
   }
 }
 
-void ClientContext::InitialCleanup(ClientContextLock& lock) {
+void ConnectionContext::InitialCleanup(ConnectionLock& lock) {
   CleanupInternal(lock);
   ClearInterrupt();
 }
 
-Executor& ClientContext::GetExecutor() {
-  D_ASSERT(_active_query && _active_query->executor);
+duckdb::Executor& ConnectionContext::GetExecutor() {
+  SDB_ASSERT(_active_query && _active_query->executor);
   return *_active_query->executor;
 }
 
-std::string_view ClientContext::GetCurrentQuery() const {
-  D_ASSERT(_active_query);
+std::string_view ConnectionContext::GetCurrentQuery() const {
+  SDB_ASSERT(_active_query);
   return _active_query->query;
 }
 
-uint64_t ClientContext::CurrentQueryNumber() const {
+uint64_t ConnectionContext::CurrentQueryNumber() const {
   return _active_query ? _active_query->number : 0;
 }
 
-optional_ptr<const StatementProperties>
-ClientContext::ActiveStatementProperties() const {
+duckdb::optional_ptr<const duckdb::StatementProperties>
+ConnectionContext::ActiveStatementProperties() const {
   return _active_query && _active_query->prepared
            ? &_active_query->prepared->properties
            : planned_properties;
 }
 
-bool ClientContext::IsActiveResult(ClientContextLock& lock,
-                                   BaseQueryResult& result) {
+bool ConnectionContext::IsActiveResult(ConnectionLock& lock,
+                                       duckdb::BaseQueryResult& result) {
   return _active_query && _active_query->IsOpenResult(result);
 }
 
-std::shared_ptr<PreparedStatementData> ClientContext::Plan(
-  std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters) {
-  auto prepared = std::make_shared<PreparedStatementData>(statement->type);
-  auto& profiler = QueryProfiler::Get(*this);
-  Planner planner{*this};
+std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
+  std::unique_ptr<duckdb::SQLStatement> statement,
+  const duckdb::QueryParameters& parameters) {
+  auto prepared =
+    std::make_shared<duckdb::PreparedStatementData>(statement->type);
+  duckdb::Planner planner{*this};
   for (const auto& [name, value] : ArgumentsOf(parameters)) {
     planner.parameter_data.emplace(name, value);
   }
   const absl::Cleanup restore = [&, properties = planned_properties,
-                                 outer = uses.Swap(nullptr)] {
+                                 outer = SwapUses(nullptr)] {
     planned_properties = properties;
-    uses.Swap(outer);
+    SwapUses(outer);
   };
   {
-    auto timer = profiler.StartTimer<MetricPlannerTotalTime>();
+    auto timer = profiler->StartTimer<duckdb::MetricPlannerTotalTime>();
     planner.CreatePlan(std::move(statement));
   }
   planned_properties = &planner.properties;
@@ -513,19 +525,21 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
                     ERR_MSG("Not all parameters were bound"));
   }
   {
-    auto timer = profiler.StartTimer<MetricPhysicalPlannerTotalTime>();
+    auto timer = profiler->StartTimer<duckdb::MetricPhysicalPlannerTotalTime>();
     prepared->physical_plan =
-      PhysicalPlanGenerator{*this}.Plan(std::move(planner.plan));
+      duckdb::PhysicalPlanGenerator{*this}.Plan(std::move(planner.plan));
   }
-  uses.Swap(nullptr);
-  ReleaseShellResult(*this);
+  SwapUses(nullptr);
+  duckdb::ReleaseShellResult(*this);
   return prepared;
 }
 
-std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatement(
-  std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters) {
-  if (statement->type == StatementType::LOGICAL_PLAN_STATEMENT ||
-      !sdb::catalog::Sources::Get().Any()) {
+std::shared_ptr<duckdb::PreparedStatementData>
+ConnectionContext::CreatePreparedStatement(
+  std::unique_ptr<duckdb::SQLStatement> statement,
+  const duckdb::QueryParameters& parameters) {
+  if (statement->type == duckdb::StatementType::LOGICAL_PLAN_STATEMENT ||
+      !catalog::Sources::Get().Any()) {
     return Plan(std::move(statement), parameters);
   }
   try {
@@ -538,8 +552,8 @@ std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatement(
   return Plan(std::move(statement), parameters);
 }
 
-void ClientContext::CheckWrites(const StatementProperties& properties,
-                                std::string_view command) {
+void ConnectionContext::CheckWrites(
+  const duckdb::StatementProperties& properties, std::string_view command) {
   if (!properties.writes) {
     return;
   }
@@ -552,44 +566,49 @@ void ClientContext::CheckWrites(const StatementProperties& properties,
   transaction.WriteTo(*properties.writes);
 }
 
-std::shared_ptr<BufferedData> ClientContext::StartExecutor(
-  std::shared_ptr<PreparedStatementData> prepared,
-  const QueryParameters& parameters,
-  std::unique_ptr<PhysicalOperator> collector) {
+std::shared_ptr<duckdb::BufferedData> ConnectionContext::StartExecutor(
+  std::shared_ptr<duckdb::PreparedStatementData> prepared,
+  const duckdb::QueryParameters& parameters,
+  std::unique_ptr<duckdb::PhysicalOperator> collector) {
   _active_query->prepared = std::move(prepared);
   const auto& statement = *_active_query->prepared;
   StopReadingProgress();
-  _active_query->executor = std::make_unique<Executor>(*this);
+  _active_query->executor = std::make_unique<duckdb::Executor>(*this);
   auto& executor = *_active_query->executor;
 
   if (config.enable_progress_bar) {
-    progress_bar_display_create_func_t display = nullptr;
+    duckdb::progress_bar_display_create_func_t display = nullptr;
     if (config.print_progress_bar) {
-      display = config.display_create_func
-                  ? config.display_create_func
-                  : ProgressBar::DefaultProgressBarDisplay;
+      display = display_create_func
+                  ? display_create_func
+                  : duckdb::ProgressBar::DefaultProgressBarDisplay;
     }
-    _active_query->progress_bar = std::make_unique<ProgressBar>(
-      executor, NumericCast<idx_t>(config.wait_time), display);
+    _active_query->progress_bar = std::make_unique<duckdb::ProgressBar>(
+      executor, duckdb::NumericCast<duckdb::idx_t>(config.wait_time), display);
     _active_query->progress_bar->Start();
     absl::MutexLock lock{_query_progress_lock};
     _query_progress.Restart();
   }
 
-  std::shared_ptr<BufferedData> buffer;
-  if (!downCast<PhysicalResultCollector>(*collector).BuildsOwnResult()) {
-    auto& sink = downCast<PhysicalResultSink>(*collector);
-    ResultFormatContext format{statement.types, statement.names, sink.ordering};
-    if (sink.ordering == ResultOrdering::BATCH_INDEX_ORDERED) {
-      buffer = std::make_shared<BatchedBufferedData>(
-        *this, ResultLifetime::UNDECIDED, std::move(format), parameters.format);
+  std::shared_ptr<duckdb::BufferedData> buffer;
+  if (!irs::utils::downCast<duckdb::PhysicalResultCollector>(*collector)
+         .BuildsOwnResult()) {
+    auto& sink = irs::utils::downCast<duckdb::PhysicalResultSink>(*collector);
+    duckdb::ResultFormatContext format{statement.types, statement.names,
+                                       sink.ordering};
+    if (sink.ordering == duckdb::ResultOrdering::BATCH_INDEX_ORDERED) {
+      buffer = std::make_shared<duckdb::BatchedBufferedData>(
+        *this, duckdb::ResultLifetime::UNDECIDED, std::move(format),
+        parameters.format);
     } else {
-      buffer = std::make_shared<SimpleBufferedData>(
-        *this, ResultLifetime::UNDECIDED, std::move(format), parameters.format);
+      buffer = std::make_shared<duckdb::SimpleBufferedData>(
+        *this, duckdb::ResultLifetime::UNDECIDED, std::move(format),
+        parameters.format);
     }
-    if (parameters.result_eagerness == ResultEagerness::FORCED ||
-        statement.properties.result_eagerness == ResultEagerness::FORCED) {
-      buffer->Decide(ResultLifetime::RETAINED);
+    if (parameters.result_eagerness == duckdb::ResultEagerness::FORCED ||
+        statement.properties.result_eagerness ==
+          duckdb::ResultEagerness::FORCED) {
+      buffer->Decide(duckdb::ResultLifetime::RETAINED);
     }
     sink.SetResultBuffer(buffer);
   }
@@ -597,7 +616,7 @@ std::shared_ptr<BufferedData> ClientContext::StartExecutor(
   executor.SetCallerDrives(parameters.caller_drives);
   executor.SetDriverOnly(statement.properties.parallel_unsafe);
   executor.Initialize(std::move(collector));
-  D_ASSERT(executor.GetTypes() == statement.types);
+  SDB_ASSERT(executor.GetTypes() == statement.types);
 
   if (_active_query->progress_bar &&
       !_active_query->progress_bar->PrintEnabled()) {
@@ -607,16 +626,17 @@ std::shared_ptr<BufferedData> ClientContext::StartExecutor(
   return buffer;
 }
 
-std::unique_ptr<QueryResult> ClientContext::SubmitPlan(
-  ClientContextLock& lock, std::shared_ptr<PreparedStatementData> prepared,
-  const QueryParameters& parameters) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitPlan(
+  ConnectionLock& lock, std::shared_ptr<duckdb::PreparedStatementData> prepared,
+  const duckdb::QueryParameters& parameters) {
   prepared->Bind(*this, ArgumentsOf(parameters));
   auto collector =
-    config.get_result_collector
-      ? config.get_result_collector(*this, *prepared)
-      : PhysicalResultCollector::GetResultCollector(*this, *prepared);
+    get_result_collector
+      ? get_result_collector(*this, *prepared)
+      : duckdb::PhysicalResultCollector::GetResultCollector(*this, *prepared);
   const auto delegating =
-    downCast<PhysicalResultCollector>(*collector).BuildsOwnResult();
+    irs::utils::downCast<duckdb::PhysicalResultCollector>(*collector)
+      .BuildsOwnResult();
   if (delegating) {
     CheckFormat(parameters);
   }
@@ -624,7 +644,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitPlan(
   auto types = statement.types;
   auto buffer =
     StartExecutor(std::move(prepared), parameters, std::move(collector));
-  auto result = std::make_unique<QueryResult>(
+  auto result = std::make_unique<duckdb::QueryResult>(
     shared_from_this(), statement, std::move(types), std::move(buffer));
   _active_query->SetOpenResult(*result);
   if (delegating && !parameters.caller_drives) {
@@ -636,21 +656,21 @@ std::unique_ptr<QueryResult> ClientContext::SubmitPlan(
   return result;
 }
 
-std::unique_ptr<QueryResult> ClientContext::SubmitTransaction(
-  const SQLStatement& statement, const TransactionInfo& info) {
-  std::unique_ptr<QueryResult> result;
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitTransaction(
+  const duckdb::SQLStatement& statement, const duckdb::TransactionInfo& info) {
+  std::unique_ptr<duckdb::QueryResult> result;
   try {
     EnsureTransaction();
     StartQuery(statement.query);
     ExecuteTransaction(info);
-    result = EmptyResult(StatementType::TRANSACTION_STATEMENT);
+    result = EmptyResult(duckdb::StatementType::TRANSACTION_STATEMENT);
   } catch (const std::exception& ex) {
     _active_query.reset();
-    result = std::make_unique<QueryResult>(Failed(ex, statement.query));
+    result = std::make_unique<duckdb::QueryResult>(Failed(ex, statement.query));
   }
   _active_query.reset();
   query_deadline.SetInvalid();
-  ErrorData error;
+  duckdb::ErrorData error;
   FinishQuery(error);
   if (error.HasError() && !result->HasError()) {
     result->SetError(std::move(error));
@@ -658,17 +678,18 @@ std::unique_ptr<QueryResult> ClientContext::SubmitTransaction(
   return result;
 }
 
-std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
-  ClientContextLock& lock, std::unique_ptr<SQLStatement> statement,
-  const QueryParameters& parameters) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
+  ConnectionLock& lock, std::unique_ptr<duckdb::SQLStatement> statement,
+  const duckdb::QueryParameters& parameters) {
   const auto& executed = ExecutedBy(*statement);
   const auto type = executed.type;
-  if (type == StatementType::TRANSACTION_STATEMENT) {
-    return SubmitTransaction(*statement,
-                             downCast<TransactionStatement>(executed).info);
+  if (type == duckdb::StatementType::TRANSACTION_STATEMENT) {
+    return SubmitTransaction(
+      *statement,
+      irs::utils::downCast<duckdb::TransactionStatement>(executed).info);
   }
   const auto query = statement->query;
-  std::unique_ptr<QueryResult> result;
+  std::unique_ptr<duckdb::QueryResult> result;
   try {
     const bool prepares_transaction = PreparesTransaction(*statement);
     if (_session->Aborted() && !prepares_transaction) {
@@ -681,29 +702,29 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
     EnsureTransaction();
     StartQuery(query, parameters.failure_keeps_block);
     if (prepares_transaction) {
-      auto& prepare = downCast<PrepareStatement>(*statement);
+      auto& prepare =
+        irs::utils::downCast<duckdb::PrepareStatement>(*statement);
       AddUnplanned(prepare.name, std::move(prepare.statement))->from_sql = true;
       result = EmptyResult(type);
       result->SetError(EndQuery(QueryEnd::Finished));
       return result;
     }
-    auto& profiler = QueryProfiler::Get(*this);
-    profiler.StartQuery(query, IsExplainAnalyze(executed));
-    profiler.AddParserTime(parser_timer);
+    profiler->StartQuery(query, IsExplainAnalyze(executed));
+    profiler->AddParserTime(parser_timer);
     parser_timer.Reset();
     Transaction().BeginStatement();
     Transaction().CountStatement();
     if (is_query) {
       Transaction().Queried();
     }
-    PreparedStatement::VerifyParameters(ArgumentsOf(parameters),
-                                        statement->named_param_map, this);
-    const auto command = sdb::pg::BuildCommandTag(executed, *this).tag;
+    duckdb::PreparedStatement::VerifyParameters(
+      ArgumentsOf(parameters), statement->named_param_map, this);
+    const auto command = pg::BuildCommandTag(executed, *this).tag;
     auto prepared = CreatePreparedStatement(std::move(statement), parameters);
     CheckWrites(prepared->properties, command);
     result = SubmitPlan(lock, std::move(prepared), parameters);
   } catch (const std::exception& ex) {
-    result = std::make_unique<QueryResult>(Failed(ex, query));
+    result = std::make_unique<duckdb::QueryResult>(Failed(ex, query));
   }
   if (result->HasError() && _active_query) {
     EndQuery(QueryEnd::Failed);
@@ -711,22 +732,23 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
   return result;
 }
 
-std::unique_ptr<QueryResult> ClientContext::SubmitInternal(
-  ClientContextLock& lock, std::unique_ptr<SQLStatement> statement,
-  const QueryParameters& parameters, bool verify) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitInternal(
+  ConnectionLock& lock, std::unique_ptr<duckdb::SQLStatement> statement,
+  const duckdb::QueryParameters& parameters, bool verify) {
   if (verify) {
     try {
       StatementVerification(lock, statement, parameters);
     } catch (const std::exception& ex) {
-      return std::make_unique<QueryResult>(Failed(ex, statement->query));
+      return std::make_unique<duckdb::QueryResult>(
+        Failed(ex, statement->query));
     }
   }
   return SubmitStatement(lock, std::move(statement), parameters);
 }
 
-std::unique_ptr<QueryResult> ClientContext::RunStatement(
-  ClientContextLock& lock, std::unique_ptr<SQLStatement> statement,
-  const QueryParameters& parameters, bool verify) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::RunStatement(
+  ConnectionLock& lock, std::unique_ptr<duckdb::SQLStatement> statement,
+  const duckdb::QueryParameters& parameters, bool verify) {
   auto result = SubmitInternal(lock, std::move(statement), parameters, verify);
   if (!result->HasError()) {
     result->CompleteInternal(lock);
@@ -734,33 +756,34 @@ std::unique_ptr<QueryResult> ClientContext::RunStatement(
   return result;
 }
 
-std::unique_ptr<QueryResult> ClientContext::Query(
-  std::unique_ptr<SQLStatement> statement, QueryParameters parameters) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::Query(
+  std::unique_ptr<duckdb::SQLStatement> statement,
+  duckdb::QueryParameters parameters) {
   auto lock = LockContext();
   InitialCleanup(lock);
-  parameters.result_eagerness = ResultEagerness::FORCED;
+  parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
   return RunStatement(lock, std::move(statement), parameters, true);
 }
 
-std::unique_ptr<QueryResult> ClientContext::Query(
-  std::unique_ptr<SQLStatement> statement,
-  std::shared_ptr<ResultFormat> format) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::Query(
+  std::unique_ptr<duckdb::SQLStatement> statement,
+  std::shared_ptr<duckdb::ResultFormat> format) {
   return Query(std::move(statement),
-               QueryParameters{.format = std::move(format)});
+               duckdb::QueryParameters{.format = std::move(format)});
 }
 
-std::unique_ptr<QueryResult> ClientContext::Query(std::string_view query,
-                                                  QueryParameters parameters) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::Query(
+  std::string_view query, duckdb::QueryParameters parameters) {
   auto lock = LockContext();
   InitialCleanup(lock);
-  QueryProfiler::Get(*this).StartQuery(query);
-  parameters.result_eagerness = ResultEagerness::FORCED;
-  std::unique_ptr<QueryResult> first;
-  QueryResult* last = nullptr;
+  profiler->StartQuery(query);
+  parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
+  std::unique_ptr<duckdb::QueryResult> first;
+  duckdb::QueryResult* last = nullptr;
   try {
-    ParseIterator parser{*this, query};
+    duckdb::ParseIterator parser{*this, query};
     if (!parser.Peek()) {
-      return EmptyResult(StatementType::INVALID_STATEMENT);
+      return EmptyResult(duckdb::StatementType::INVALID_STATEMENT);
     }
     bool more = true;
     while (more) {
@@ -775,9 +798,9 @@ std::unique_ptr<QueryResult> ClientContext::Query(std::string_view query,
         ClearInterrupt();
         return result;
       }
-      const auto has_rows = [](const QueryResult& rows) {
+      const auto has_rows = [](const duckdb::QueryResult& rows) {
         return rows.GetStatementProperties().return_type ==
-               StatementReturnType::QUERY_RESULT;
+               duckdb::StatementReturnType::QUERY_RESULT;
       };
       if (!last || !has_rows(*last)) {
         first = std::move(result);
@@ -788,53 +811,56 @@ std::unique_ptr<QueryResult> ClientContext::Query(std::string_view query,
       }
     }
   } catch (const std::exception& ex) {
-    return std::make_unique<QueryResult>(Failed(ex, query));
+    return std::make_unique<duckdb::QueryResult>(Failed(ex, query));
   }
   return first;
 }
 
-std::unique_ptr<QueryResult> ClientContext::Submit(
-  std::string_view query, const QueryParameters& parameters) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::Submit(
+  std::string_view query, const duckdb::QueryParameters& parameters) {
   auto lock = LockContext();
   InitialCleanup(lock);
-  std::unique_ptr<SQLStatement> statement;
+  std::unique_ptr<duckdb::SQLStatement> statement;
   try {
     statement = ParseStatement(query);
   } catch (const std::exception& ex) {
-    return std::make_unique<QueryResult>(Failed(ex, query));
+    return std::make_unique<duckdb::QueryResult>(Failed(ex, query));
   }
   return SubmitInternal(lock, std::move(statement), parameters, true);
 }
 
-std::unique_ptr<QueryResult> ClientContext::Submit(
-  std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::Submit(
+  std::unique_ptr<duckdb::SQLStatement> statement,
+  const duckdb::QueryParameters& parameters) {
   auto lock = LockContext();
   InitialCleanup(lock);
   return SubmitInternal(lock, std::move(statement), parameters, true);
 }
 
-std::unique_ptr<QueryResult> ClientContext::RunInternalStatement(
-  std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::RunInternalStatement(
+  std::unique_ptr<duckdb::SQLStatement> statement,
+  const duckdb::QueryParameters& parameters) {
   auto lock = LockContext();
   InitialCleanup(lock);
   auto eager = parameters;
-  eager.result_eagerness = ResultEagerness::FORCED;
+  eager.result_eagerness = duckdb::ResultEagerness::FORCED;
   return RunStatement(lock, std::move(statement), eager, false);
 }
 
-std::unique_ptr<QueryResult> ClientContext::SubmitInternalStatement(
-  std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitInternalStatement(
+  std::unique_ptr<duckdb::SQLStatement> statement,
+  const duckdb::QueryParameters& parameters) {
   auto lock = LockContext();
   InitialCleanup(lock);
   return SubmitStatement(lock, std::move(statement), parameters);
 }
 
-class ClientContext::NestedQuery final {
+class ConnectionContext::NestedQuery final {
  public:
-  NestedQuery(ClientContext& context, std::string query)
+  NestedQuery(ConnectionContext& context, std::string query)
     : _context{context},
-      _query{std::make_unique<ActiveQueryContext>()},
-      _profiler{std::make_shared<QueryProfiler>(context)} {
+      _query{std::make_unique<duckdb::ActiveQueryContext>()},
+      _profiler{std::make_shared<duckdb::QueryProfiler>(context)} {
     _query->query = std::move(query);
     _query->number = context.CurrentQueryNumber();
     Swap();
@@ -858,69 +884,72 @@ class ClientContext::NestedQuery final {
     std::swap(_context.profiler, _profiler);
   }
 
-  ClientContext& _context;
-  std::unique_ptr<ActiveQueryContext> _query;
-  std::shared_ptr<QueryProfiler> _profiler;
-  optional_ptr<ProgressBar> _progress_bar;
+  ConnectionContext& _context;
+  std::unique_ptr<duckdb::ActiveQueryContext> _query;
+  std::shared_ptr<duckdb::QueryProfiler> _profiler;
+  duckdb::optional_ptr<duckdb::ProgressBar> _progress_bar;
 };
 
-void ClientContext::RunNested(std::unique_ptr<SQLStatement> statement) {
+void ConnectionContext::RunNested(
+  std::unique_ptr<duckdb::SQLStatement> statement) {
   const NestedQuery nested{*this, statement->query};
-  const auto command = sdb::pg::BuildCommandTag(*statement, *this).tag;
+  const auto command = pg::BuildCommandTag(*statement, *this).tag;
   auto prepared = CreatePreparedStatement(std::move(statement), {});
   CheckWrites(prepared->properties, command);
   RunToEnd(std::move(prepared));
   Transaction().EndStatement(*this);
 }
 
-std::unique_ptr<QueryResult> ClientContext::RunBound(Binder& binder,
-                                                     BoundStatement statement) {
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::RunBound(
+  duckdb::Binder& binder, duckdb::BoundStatement statement) {
   binder.CheckPrivileges();
   const NestedQuery nested{*this, _active_query->query};
   const absl::Cleanup restore = [&, properties = planned_properties] {
     planned_properties = properties;
   };
   planned_properties = &binder.GetStatementProperties();
-  auto plan = Planner::Decorrelate(binder, std::move(statement.plan));
-  Optimizer optimizer{binder, *this};
-  plan = Settings::Get<EnableOptimizerSetting>(*this)
+  auto plan = duckdb::Planner::Decorrelate(binder, std::move(statement.plan));
+  duckdb::Optimizer optimizer{binder, *this};
+  plan = duckdb::Settings::Get<duckdb::EnableOptimizerSetting>(*this)
            ? optimizer.Optimize(std::move(plan))
            : optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
-  auto prepared =
-    std::make_shared<PreparedStatementData>(StatementType::SELECT_STATEMENT);
+  auto prepared = std::make_shared<duckdb::PreparedStatementData>(
+    duckdb::StatementType::SELECT_STATEMENT);
   prepared->names = std::move(statement.names);
   prepared->types = std::move(statement.types);
   prepared->properties = binder.GetStatementProperties();
-  prepared->physical_plan = PhysicalPlanGenerator{*this}.Plan(std::move(plan));
+  prepared->physical_plan =
+    duckdb::PhysicalPlanGenerator{*this}.Plan(std::move(plan));
   RunToEnd(std::move(prepared));
   return GetExecutor().GetResult();
 }
 
-void ClientContext::RunToEnd(std::shared_ptr<PreparedStatementData> prepared) {
-  QueryParameters parameters;
-  parameters.format = ChunkFormat::BufferManaged();
-  parameters.result_eagerness = ResultEagerness::FORCED;
+void ConnectionContext::RunToEnd(
+  std::shared_ptr<duckdb::PreparedStatementData> prepared) {
+  duckdb::QueryParameters parameters;
+  parameters.format = duckdb::ChunkFormat::BufferManaged();
+  parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
   prepared->Bind(*this, ArgumentsOf(parameters));
   auto collector =
-    PhysicalResultCollector::GetResultCollector(*this, *prepared);
+    duckdb::PhysicalResultCollector::GetResultCollector(*this, *prepared);
   StartExecutor(std::move(prepared), parameters, std::move(collector));
   auto& executor = GetExecutor();
-  for (auto state = executor.ExecuteTask(); !IsTerminal(state);
+  for (auto state = executor.ExecuteTask(); !duckdb::IsTerminal(state);
        state = executor.ExecuteTask()) {
-    if (state == QueryResultState::BLOCKED ||
-        state == QueryResultState::NO_TASKS_AVAILABLE) {
+    if (state == duckdb::QueryResultState::BLOCKED ||
+        state == duckdb::QueryResultState::NO_TASKS_AVAILABLE) {
       executor.WaitForTask();
     }
   }
 }
 
-void ClientContext::RunTransaction(const TransactionInfo& info) {
+void ConnectionContext::RunTransaction(const duckdb::TransactionInfo& info) {
   auto lock = LockContext();
   InitialCleanup(lock);
   ExecuteTransaction(info);
 }
 
-void ClientContext::CommitImplicitBlock() {
+void ConnectionContext::CommitImplicitBlock() {
   auto lock = LockContext();
   InitialCleanup(lock);
   if (_session->InImplicitBlock()) {
@@ -928,7 +957,7 @@ void ClientContext::CommitImplicitBlock() {
   }
 }
 
-void ClientContext::FailBlock() {
+void ConnectionContext::FailBlock() {
   auto lock = LockContext();
   CleanupInternal(lock);
   if (_session->InImplicitBlock()) {
@@ -938,7 +967,7 @@ void ClientContext::FailBlock() {
   }
 }
 
-void ClientContext::RunFunctionInTransaction(
+void ConnectionContext::RunFunctionInTransaction(
   absl::FunctionRef<void()> function) {
   auto lock = LockContext();
   if (_session->Aborted()) {
@@ -958,12 +987,13 @@ void ClientContext::RunFunctionInTransaction(
   EndTransaction(QueryEnd::Finished);
 }
 
-std::unique_ptr<QueryResult> ClientContext::CompleteDelegated(
-  ClientContextLock& lock, QueryResult& result) {
-  for (auto state = ExecuteTaskInternal(lock, result); !IsObservable(state);
+std::unique_ptr<duckdb::QueryResult> ConnectionContext::CompleteDelegated(
+  ConnectionLock& lock, duckdb::QueryResult& result) {
+  for (auto state = ExecuteTaskInternal(lock, result);
+       !duckdb::IsObservable(state);
        state = ExecuteTaskInternal(lock, result)) {
-    if (state == QueryResultState::BLOCKED ||
-        state == QueryResultState::NO_TASKS_AVAILABLE) {
+    if (state == duckdb::QueryResultState::BLOCKED ||
+        state == duckdb::QueryResultState::NO_TASKS_AVAILABLE) {
       WaitForTask(lock, result);
     }
   }
@@ -980,60 +1010,61 @@ std::unique_ptr<QueryResult> ClientContext::CompleteDelegated(
   return produced;
 }
 
-void ClientContext::WaitForTask(ClientContextLock& lock,
-                                BaseQueryResult& result) {
+void ConnectionContext::WaitForTask(ConnectionLock& lock,
+                                    duckdb::BaseQueryResult& result) {
   auto& executor = GetExecutor();
   if (!executor.HasTaskInProgress()) {
     executor.WaitForTask();
   }
 }
 
-QueryResultState ClientContext::ExecuteTaskInternal(
-  ClientContextLock& lock, BaseQueryResult& result,
+duckdb::QueryResultState ConnectionContext::ExecuteTaskInternal(
+  ConnectionLock& lock, duckdb::BaseQueryResult& result,
   std::function<void()> on_reschedule) {
-  D_ASSERT(IsActiveResult(lock, result));
+  SDB_ASSERT(IsActiveResult(lock, result));
   auto& executor = GetExecutor();
+  if (IsInterrupted() && !executor.HasError()) {
+    return FailQuery(result, duckdb::ErrorData{duckdb::InterruptException()});
+  }
   try {
-    if (IsInterrupted() && !executor.HasError()) {
-      throw InterruptException();
-    }
     const auto state = executor.ExecuteTask(std::move(on_reschedule));
-    if (state == QueryResultState::BLOCKED ||
-        state == QueryResultState::NO_TASKS_AVAILABLE) {
+    if (state == duckdb::QueryResultState::BLOCKED ||
+        state == duckdb::QueryResultState::NO_TASKS_AVAILABLE) {
       InterruptCheck();
     }
     UpdateProgress(state);
     return state;
   } catch (const std::exception& ex) {
-    return FailQuery(result, ErrorData{ex});
+    return FailQuery(result, duckdb::ErrorData{ex});
   }
 }
 
-QueryResultState ClientContext::FailQuery(BaseQueryResult& result,
-                                          ErrorData error) {
-  if (error.Type() == ExceptionType::INTERRUPT && GetExecutor().HasError()) {
+duckdb::QueryResultState ConnectionContext::FailQuery(
+  duckdb::BaseQueryResult& result, duckdb::ErrorData error) {
+  if (error.Type() == duckdb::ExceptionType::INTERRUPT &&
+      GetExecutor().HasError()) {
     error = GetExecutor().GetError();
   }
   ProcessError(error, _active_query->query);
   result.SetError(std::move(error));
   EndQuery(QueryEnd::Failed);
-  return QueryResultState::EXECUTION_ERROR;
+  return duckdb::QueryResultState::EXECUTION_ERROR;
 }
 
-void ClientContext::UpdateProgress(QueryResultState state) {
+void ConnectionContext::UpdateProgress(duckdb::QueryResultState state) {
   auto* bar = _active_query->progress_bar.get();
   if (!bar || !bar->PrintEnabled()) {
     return;
   }
-  bar->Update(IsObservable(state));
+  bar->Update(duckdb::IsObservable(state));
   const auto progress = bar->GetDetailedQueryProgress();
   absl::MutexLock lock{_query_progress_lock};
   _query_progress = progress;
 }
 
-void ClientContext::StopReadingProgress() {
+void ConnectionContext::StopReadingProgress() {
   absl::MutexLock lock{_query_progress_lock};
   _read_progress_bar = nullptr;
 }
 
-}  // namespace duckdb
+}  // namespace sdb

@@ -76,10 +76,6 @@ void ByteSet::Build(const Members& next) {
   memcpy(high, next_high, sizeof(high));
 }
 
-idx_t ByteSet::Find(std::string_view field, idx_t from) const {
-  return FindSpecial(field, from, *this);
-}
-
 static std::string_view EntityText(char byte, std::string_view apostrophe) {
   switch (byte) {
     case '&':

@@ -242,8 +242,8 @@ FilterPropagateResult ExpressionFilter::CheckStatistics(
 
 FilterPropagateResult ExpressionFilter::CheckStatistics(
   const BaseStatistics& stats, TableFilterState& state) const {
-  auto& expr_state = downCast<ExpressionFilterState>(state);
-  return expr_state.zonemap_checker->Check(stats, &expr_state.GetContext());
+  return state.zonemap_checker->Check(
+    stats, &downCast<ExpressionFilterState>(state).context);
 }
 
 bool ExpressionFilter::HoldsForAllButNull(const BaseStatistics& stats,
@@ -253,8 +253,9 @@ bool ExpressionFilter::HoldsForAllButNull(const BaseStatistics& stats,
   return CheckStatistics(valid_stats, state) ==
            FilterPropagateResult::FILTER_ALWAYS_TRUE &&
          !expr->CanThrow() &&
-         !EvaluateWithConstant(*downCast<ExpressionFilterState>(state).executor,
-                               Value(stats.GetType()));
+         !EvaluateWithConstant(
+           downCast<ExpressionFilterState>(state).Evaluator(),
+           Value(stats.GetType()));
 }
 
 static FilterPropagateResult CheckZonemapAgainstConstants(

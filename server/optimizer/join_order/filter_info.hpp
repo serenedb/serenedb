@@ -18,6 +18,7 @@
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/optimizer/join_order/join_relation_set.hpp"
+#include "server/parser/tree_delete.hpp"
 #include "server/planner/column_binding.hpp"
 #include "server/planner/operator/join_type.hpp"
 

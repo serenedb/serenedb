@@ -81,8 +81,7 @@ class SchedulerAccount : public std::enable_shared_from_this<SchedulerAccount> {
 
 struct ProducerToken {
  public:
-  ProducerToken(TaskScheduler& scheduler,
-                std::shared_ptr<SchedulerAccount> account);
+  explicit ProducerToken(std::shared_ptr<SchedulerAccount> account);
   ~ProducerToken();
 
  public:
@@ -94,7 +93,6 @@ struct ProducerToken {
   friend class TaskSchedulerQueue;
   friend class TaskScheduler;
 
-  TaskScheduler& scheduler;
   std::shared_ptr<SchedulerAccount> account;
   std::unique_ptr<SchedulerProducerTasks> tasks;
 };

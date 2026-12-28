@@ -33,7 +33,8 @@ class IcebergScanPlanProvider {
   static std::unique_ptr<IcebergScanPlanProvider> Create(
     IcebergScanPlanState& shared_state, IcebergScanPlanContext context,
     const IcebergTableFilters& table_filters,
-    const IcebergScanOrder& scan_order);
+    const IcebergScanOrder& scan_order)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state.lock);
 
   virtual void LoadManifestList() = 0;
   virtual void StartDataManifestScan(

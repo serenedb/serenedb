@@ -1,7 +1,31 @@
 add_library(
     serenedb-tests
     OBJECT
+    app/docs/search_test.cpp
+    app/docs/shell_backend_test.cpp
+    app/init_test.cpp
+    app/lifecycle_test.cpp
+    app/metrics_test.cpp
+    app/thread_stacks_test.cpp
+    catalog/builtin_test.cpp
+    catalog/definition/print_test.cpp
+    catalog/definition/references_test.cpp
+    catalog/directory_test.cpp
+    catalog/drain_gate_test.cpp
+    catalog/every_kind.cpp
+    catalog/log/definition_io_test.cpp
+    catalog/log/log_test.cpp
+    catalog/log/record_test.cpp
+    catalog/lookup_test.cpp
+    catalog/names_test.cpp
+    catalog/rights/rights_test.cpp
+    catalog/search_path_test.cpp
+    catalog/sequence_test.cpp
+    catalog/shared_array_test.cpp
+    catalog/shared_map_test.cpp
+    catalog/subscription_progress_test.cpp
     catalog/tokenizer/chain_fuzz_test.cpp
+    catalog/tokenizer/composites_test.cpp
     catalog/tokenizer/config_test.cpp
     catalog/tokenizer/filter_tokens_tokenizer_test.cpp
     catalog/tokenizer/fuzz_checks.cpp
@@ -16,155 +40,154 @@ add_library(
     catalog/tokenizer/sql_fuzz_test.cpp
     catalog/tokenizer/sql_tokenizer_test.cpp
     catalog/tokenizer/store_test.cpp
+    catalog/tokenizer/tsdictionary_test.cpp
+    catalog/transaction_test.cpp
+    catalog/version_test.cpp
+    execution/aggregate/group_limits_test.cpp
+    execution/aggregate/group_pruning_test.cpp
+    execution/collection/column_data_collection_test.cpp
     execution/collection/tuple_data_collection_test.cpp
+    execution/cte/recursive_state_test.cpp
+    execution/explain/tree_renderer/text_test.cpp
+    execution/index/reindex_removes_test.cpp
+    execution/index/sink_writer_test.cpp
     execution/index_scan/col_filter_leaf_test.cpp
+    execution/index_scan/col_filter_share_test.cpp
+    execution/index_scan/distance_explanation_test.cpp
+    execution/index_scan/profile_test.cpp
+    execution/index_scan/score_filter_test.cpp
+    execution/index_scan/units_test.cpp
+    execution/join/ie_join_test.cpp
     execution/pipeline/progress_verifier_test.cpp
+    execution/scan/row_group_order_keys_test.cpp
+    execution/sort/presorted_merge_test.cpp
+    execution/sort/rank_selection_test.cpp
+    execution/sort/row_order_check_test.cpp
+    execution/sort/rows_test.cpp
+    execution/sort/top_n_rows_test.cpp
+    formats/arrow/scan_test.cpp
     formats/copy/from_test.cpp
+    formats/copy/in_batches_test.cpp
     formats/csv/copy_fields_test.cpp
     formats/csv/encoder_test.cpp
     formats/parquet/decoder_test.cpp
+    formats/parquet/metadata_cache_test.cpp
     formats/protobuf_test.cpp
     formats/rows/boundary_test.cpp
     formats/rows/input_test.cpp
+    formats/rows/json_chain_test.cpp
     formats/rows/lexer_test.cpp
     formats/rows/ranges_test.cpp
     formats/rows/stream_test.cpp
     formats/shapefile_test.cpp
+    formats/values/serialize_array_test.cpp
+    formats/values/serialize_chunk_test.cpp
+    formats/values/serialize_record_test.cpp
     formats/wire_format_test.cpp
+    function/ai/ai_test.cpp
+    function/scalar/date/strftime_format_test.cpp
     function/scalar/string/utf8_test.cpp
+    function/scalar/variant/cast_test.cpp
     function/search/minhash_utils_test.cpp
+    function/search/ts_query_codec_test.cpp
     function/spatial/geometry_vertices_test.cpp
+    function/sql_functions_test.cpp
     function/table_function_test.cpp
+    function/types/pg_lsn_test.cpp
+    function/window/merge_sort_tree_test.cpp
+    network/acceptor_test.cpp
+    network/auth/hba_test.cpp
+    network/auth/oauth_test.cpp
     network/auth/scram_test.cpp
+    network/cpu_resumer_test.cpp
     network/http/client_test.cpp
+    network/http/compression_test.cpp
+    network/http/h1_codec_test.cpp
+    network/http/header_test.cpp
+    network/http/http_test.cpp
+    network/http/router_test.cpp
     network/io/thread_pool_test.cpp
+    network/listen_spec_test.cpp
+    network/pg/bind_decoder_test.cpp
     network/pg/client_test.cpp
     network/pg/conninfo_test.cpp
     network/pg/frame_reader_test.cpp
+    network/pg/frames_test.cpp
     network/pg/handshake_test.cpp
+    network/pg/protocol_state_test.cpp
+    network/pg/scram_messages_test.cpp
+    network/pg/startup_test.cpp
     network/pg/wire_test.cpp
+    network/proxy_protocol_test.cpp
     network/stream_test.cpp
     network/stream_tls_test.cpp
+    optimizer/search/filter_builder_test.cpp
+    optimizer/search/filter_printer_test.cpp
+    optimizer/search/scorer_options_test.cpp
     parser/literal_test.cpp
     parser/owner_role_test.cpp
     parser/peg_grammar_test.cpp
     parser/query_completeness_test.cpp
+    parser/quoted_name_test.cpp
     parser/statement_test.cpp
+    planner/filter/codec_filter_test.cpp
+    planner/filter/optional_filter_test.cpp
+    planner/filter/text_filter_test.cpp
     remote/cloud/aws/credentials_test.cpp
     remote/cloud/aws/sigv4_test.cpp
     remote/cloud/azure_test.cpp
     remote/cloud/gcp/credentials_test.cpp
     remote/files/files_test.cpp
     remote/iceberg/deletes/delete_data_test.cpp
-    tests_main.cpp
+    remote/source_test.cpp
+    remote/sql/writer_test.cpp
+    remote/test_source.cpp
+    replication/pgoutput_test.cpp
+    session/file_opener_test.cpp
+    session/prepared_cache_test.cpp
+    session/progress/registry_test.cpp
+    session/progress/striped_counters_test.cpp
+    session/result/on_finished_test.cpp
+    session/settings/memory_settings_test.cpp
+    session/threads_test.cpp
     storage/backup/label_test.cpp
     storage/backup/pg_control_test.cpp
-    storage/backup/restore_test.cpp
-    catalog/drain_gate_test.cpp
-    app/docs/search_test.cpp
-    app/docs/shell_backend_test.cpp
-    app/init_test.cpp
-    session/threads_test.cpp
-    storage/log/frame_stream_test.cpp
-    execution/aggregate/group_limits_test.cpp
-    execution/aggregate/group_pruning_test.cpp
-    execution/join/ie_join_test.cpp
-    function/window/merge_sort_tree_test.cpp
-    execution/sort/presorted_merge_test.cpp
-    execution/sort/rows_test.cpp
-    execution/sort/rank_selection_test.cpp
-    execution/scan/row_group_order_keys_test.cpp
-    execution/sort/top_n_rows_test.cpp
-    app/lifecycle_test.cpp
-    app/metrics_test.cpp
-    network/acceptor_test.cpp
-    network/cpu_resumer_test.cpp
-    network/http/h1_codec_test.cpp
-    network/http/header_test.cpp
-    network/http/compression_test.cpp
-    network/http/http_test.cpp
-    network/listen_spec_test.cpp
-    network/pg/bind_decoder_test.cpp
-    network/pg/frames_test.cpp
-    network/auth/hba_test.cpp
-    network/auth/oauth_test.cpp
-    network/pg/protocol_state_test.cpp
-    network/pg/scram_messages_test.cpp
-    network/pg/startup_test.cpp
-    network/proxy_protocol_test.cpp
-    network/http/router_test.cpp
-    session/prepared_cache_test.cpp
-    session/result/on_finished_test.cpp
-    optimizer/search/scorer_options_test.cpp
-    storage/maintenance/compaction_claims_test.cpp
-    storage/engine_test.cpp
-    storage/log/log_entry_test.cpp
-    storage/store_version_test.cpp
-    storage/table_changes_test.cpp
-    function/sql_functions_test.cpp
-    app/thread_stacks_test.cpp
-    session/progress/striped_counters_test.cpp
-    execution/explain/tree_renderer/text_test.cpp
-    catalog/tokenizer/tsdictionary_test.cpp
-    catalog/builtin_test.cpp
-    catalog/log/definition_io_test.cpp
-    catalog/directory_test.cpp
-    catalog/every_kind.cpp
-    catalog/log/log_test.cpp
-    catalog/lookup_test.cpp
-    catalog/names_test.cpp
     storage/backup/pins_test.cpp
-    catalog/definition/print_test.cpp
-    catalog/subscription_progress_test.cpp
-    catalog/log/record_test.cpp
-    catalog/definition/references_test.cpp
-    catalog/rights/rights_test.cpp
-    catalog/search_path_test.cpp
-    catalog/sequence_test.cpp
-    catalog/shared_array_test.cpp
-    catalog/shared_map_test.cpp
-    remote/source_test.cpp
-    remote/test_source.cpp
-    catalog/transaction_test.cpp
-    catalog/version_test.cpp
-    function/ai/ai_test.cpp
-    execution/index_scan/col_filter_share_test.cpp
-    formats/copy/in_batches_test.cpp
-    optimizer/search/filter_builder_test.cpp
-    execution/index/sink_writer_test.cpp
+    storage/backup/restore_test.cpp
+    storage/column_values_test.cpp
+    storage/engine_test.cpp
+    storage/index_form_test.cpp
     storage/inet_terms_test.cpp
-    remote/sql/writer_test.cpp
-    session/progress/registry_test.cpp
-    formats/values/serialize_array_test.cpp
-    formats/values/serialize_chunk_test.cpp
-    formats/values/serialize_record_test.cpp
-    replication/pgoutput_test.cpp
-    execution/index/reindex_removes_test.cpp
+    storage/log/frame_stream_test.cpp
+    storage/log/log_entry_test.cpp
+    storage/maintenance/compaction_claims_test.cpp
+    storage/maintenance/merge_executor_test.cpp
     storage/row_batches_test.cpp
     storage/row_position_deduplicator_test.cpp
     storage/row_position_test.cpp
-    execution/index_scan/profile_test.cpp
-    execution/index_scan/units_test.cpp
-    optimizer/search/filter_printer_test.cpp
-    function/types/pg_lsn_test.cpp
-    function/search/ts_query_codec_test.cpp
-    execution/index_scan/distance_explanation_test.cpp
-    storage/maintenance/merge_executor_test.cpp
-    storage/index_form_test.cpp
+    storage/store_version_test.cpp
+    storage/table_changes_test.cpp
+    test_functions.cpp
+    tests_main.cpp
 )
-
 target_link_libraries(
     serenedb-tests
     PUBLIC
         sereneserver
-        serene_listeners
         gtest
-        serene_docs_corpus
         iresearch-merge-support
-        serene_docs_shell
         iresearch-test-object-store
         iresearch-test-writer
-        serenedb-gtest-command
+        serene_docs_corpus
+        serene_listeners
+        iresearch-test-support
+)
+target_include_directories(
+    serenedb-tests
+    PRIVATE
+        ${CMAKE_SOURCE_DIR}/third_party/dbgen/include
+        ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
+        ${CMAKE_SOURCE_DIR}/third_party/linenoise/include
 )
 
 if(SDB_EMBEDDED_DOCS)

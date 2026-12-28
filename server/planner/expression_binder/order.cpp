@@ -15,7 +15,6 @@
 #include <utility>
 
 #include "iresearch/runtime/client_config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/collate.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -30,6 +29,7 @@
 #include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/expression_binder/select_bind_state.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

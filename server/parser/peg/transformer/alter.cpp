@@ -30,6 +30,7 @@
 #include "server/parser/info/alter_object.hpp"
 #include "server/parser/info/alter_table.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/unbound_type.hpp"
 
 namespace duckdb {
 namespace {

@@ -67,6 +67,7 @@
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/layout.hpp"
 #include "server/storage/writes.hpp"
 
@@ -958,9 +959,10 @@ class TableAlteration final {
 
   void VerifyKeys(const Object& after, std::span<const Oid> wanted) {
     const auto oid = after.header.oid;
-    auto& writes = _context.Transaction().Writes();
+    auto& writes = sdb::ConnectionContext::Get(_context).Transaction().Writes();
     for (const auto& spec : sdb::search::KeysOf(
-           _context.View().VersionOf(oid), after.As<TableDefinition>(), oid)) {
+           sdb::ConnectionContext::Get(_context).View().VersionOf(oid),
+           after.As<TableDefinition>(), oid)) {
       if (!absl::c_linear_search(wanted, spec.oid)) {
         continue;
       }
@@ -973,7 +975,7 @@ class TableAlteration final {
   }
 
   void Verify(const Object& after, bool claimed) {
-    auto& transaction = _context.Transaction();
+    auto& transaction = sdb::ConnectionContext::Get(_context).Transaction();
     std::vector<Oid> keys;
     for (const auto& constraint : Definition().constraints) {
       if (!IsOld(constraint.oid)
@@ -1043,11 +1045,12 @@ class AddRules final : public Command {
   bool TakesInOrder() const noexcept final { return false; }
 
   std::unique_ptr<GlobalSinkState> Begin(ClientContext& context) const final {
-    const auto& table = context.View().Find(_after.header.oid);
+    const auto& table =
+      sdb::ConnectionContext::Get(context).View().Find(_after.header.oid);
     if (!table || table->definition != _before) {
       sdb::catalog::ThrowConcurrentUpdate(_after.header.name);
     }
-    context.Transaction().ClaimLayout(*table, {});
+    sdb::ConnectionContext::Get(context).Transaction().ClaimLayout(*table, {});
     return std::make_unique<ViolationState>();
   }
 
@@ -1059,7 +1062,8 @@ class AddRules final : public Command {
   void Run(ClientContext& context, GlobalSinkState* taken) const final {
     const bool found =
       downCast<ViolationState>(*taken).found.load(std::memory_order_relaxed);
-    context.Transaction().Writes().VerifyRules(context, _after, _rules, !found);
+    sdb::ConnectionContext::Get(context).Transaction().Writes().VerifyRules(
+      context, _after, _rules, !found);
     Change change{context, _scope.get()};
     change.Put(change.Get(_after.header.oid), _after.definition);
     std::move(change).Apply();

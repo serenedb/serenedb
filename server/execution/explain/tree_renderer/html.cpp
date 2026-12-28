@@ -288,8 +288,8 @@ void HTMLTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
   auto& qm = profiler.GetQueryMetrics();
   query_real_time = qm.GetStringMetricInSeconds("query.total_time");
   query_cpu_time = qm.GetStringMetricInSeconds("query.cpu_time");
-  query_bytes_read = qm.GetBytesRead();
-  query_bytes_written = qm.GetBytesWritten();
+  query_bytes_read = profiler.Counters().bytes_read;
+  query_bytes_written = profiler.Counters().bytes_written;
   query_sql = HighlightSQL(FormatSQL(profiler.GetQuerySQL()));
   query_timings.clear();
   for (auto& entry : qm.GetMetricTimings()) {

@@ -104,19 +104,20 @@ BoundStatement BindConnected(Binder& binder, std::string_view name,
                              NewObject created) {
   const auto oid = created.object.header.oid;
   Writes(binder, oid);
-  return BindRun(binder, name,
-                 [created = std::move(created), oid](ClientContext& context) {
-                   Change change{context};
-                   if (sdb::catalog::IsSession(oid)) {
-                     LogStatement(context, kAttach, created.object.header.name);
-                   }
-                   const auto* server = Create(change, created);
-                   const auto made = server ? server->header.oid : 0;
-                   std::move(change).Apply();
-                   if (made != 0) {
-                     ConnectServer(context, *context.View().Find(made));
-                   }
-                 });
+  return BindRun(
+    binder, name, [created = std::move(created), oid](ClientContext& context) {
+      Change change{context};
+      if (sdb::catalog::IsSession(oid)) {
+        LogStatement(context, kAttach, created.object.header.name);
+      }
+      const auto* server = Create(change, created);
+      const auto made = server ? server->header.oid : 0;
+      std::move(change).Apply();
+      if (made != 0) {
+        ConnectServer(context,
+                      *sdb::ConnectionContext::Get(context).View().Find(made));
+      }
+    });
 }
 
 void NoticeHidden(Binder& binder, NewObject& created) {
@@ -134,7 +135,7 @@ void NoticeHidden(Binder& binder, NewObject& created) {
 
 void RequireLeft(ClientContext& context, const Object& place,
                  std::string_view action) {
-  const auto& session = context.Session();
+  const auto& session = sdb::ConnectionContext::Get(context).Session();
   const auto oid = place.header.oid;
   if (session.Place() == oid || session.LoggedIn().database == oid) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
@@ -151,7 +152,7 @@ void AwaitLeft(ClientContext& context, const Object& place,
   if (sdb::catalog::IsSession(oid)) {
     return;
   }
-  context.Transaction().ClaimPlace(place);
+  sdb::ConnectionContext::Get(context).Transaction().ClaimPlace(place);
   auto& transactions = sdb::catalog::Transactions::Get();
   if (force) {
     for (const auto process :
@@ -175,7 +176,9 @@ void AwaitLeft(ClientContext& context, const Object& place,
 }
 
 BoundStatement BindCreateDatabase(Binder& binder, CreateDatabaseInfo& info) {
-  const bool temporary = binder.context.Session().LoggedIn().database == 0;
+  const bool temporary =
+    sdb::ConnectionContext::Get(binder.context).Session().LoggedIn().database ==
+    0;
   const auto* owner =
     info.owner.empty() ? nullptr : FindRole(binder, info.owner);
   Check(binder.CheckAs(), StatementRule::CreateDatabase).Require();
@@ -342,7 +345,7 @@ BoundStatement Binder::Bind(UseStatement& statement) {
   return BindRun(
     *this, "USE",
     [oid = place.header.oid, path = std::move(path)](ClientContext& context) {
-      auto& session = context.Session();
+      auto& session = sdb::ConnectionContext::Get(context).Session();
       session.Use({
         .place = oid,
         .path = path ? path : sdb::PathAt(context, oid),

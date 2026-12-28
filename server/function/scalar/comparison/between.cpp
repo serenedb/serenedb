@@ -33,7 +33,7 @@ struct BetweenFunctionData : public FunctionData {
   std::unique_ptr<FunctionData> Copy() const override {
     return std::make_unique<BetweenFunctionData>(lower_inclusive,
                                                  upper_inclusive);
-  };
+  }
 
   bool Equals(const FunctionData& other_p) const override {
     auto& other = downCast<BetweenFunctionData>(other_p);

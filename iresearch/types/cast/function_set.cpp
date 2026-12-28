@@ -11,6 +11,8 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 
+#include <absl/base/no_destructor.h>
+
 #include <array>
 #include <bitset>
 #include <utility>
@@ -22,7 +24,6 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/catalog/builtin.hpp"
 
 namespace duckdb {
 
@@ -34,7 +35,7 @@ BindCastInput::BindCastInput(CastFunctionSet& function_set,
 BoundCastInfo BindCastInput::GetCastFunction(const LogicalType& source,
                                              const LogicalType& target) {
   GetCastFunctionInput input(context);
-  input.binder = binder;
+  input.scope = scope;
   input.query_location = query_location;
   return function_set.GetCastFunction(source, target, input);
 }
@@ -49,7 +50,8 @@ CastFunctionSet::CastFunctionSet()
     map_info(nullptr) {}
 
 CastFunctionSet& CastFunctionSet::Get() {
-  return sdb::catalog::Builtins::Get().Casts();
+  static absl::NoDestructor<CastFunctionSet> set;
+  return *set;
 }
 
 BoundCastInfo CastFunctionSet::GetCastFunction(
@@ -75,7 +77,7 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
   }
   auto bind_cast = [&](BindCastFunction& bind_function) {
     BindCastInput input(*this, bind_function.info.get(), get_input.context);
-    input.binder = get_input.binder;
+    input.scope = get_input.scope;
     input.query_location = get_input.query_location;
     return bind_function.function(input, source, target);
   };

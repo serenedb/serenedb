@@ -40,6 +40,8 @@
 #include "server/function/binder.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "server/function/scalar/operator/operators.hpp"
+#include "server/function/scalar/timestamptz/bucket.hpp"
+#include "server/function/scalar/timestamptz/casts.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -77,11 +79,10 @@ std::unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext& context,
   }
   auto& function = downCast<BoundFunctionExpression>(group);
   if (BoundCastExpression::IsCast(function)) {
-    auto& bound_cast = BoundCastExpression::GetBoundCast(function);
-    if (!bound_cast.bucket_rewrite) {
-      return nullptr;
-    }
-    return bound_cast.bucket_rewrite(context, function);
+    return BoundCastExpression::GetBoundCast(function).UsesFunction(
+             ICUMakeDate::CastToDate)
+             ? ICUDateCastBucketRewrite(context, function)
+             : nullptr;
   }
   if (!function.Function().HasBucketRewriteCallback()) {
     return nullptr;

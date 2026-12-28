@@ -33,16 +33,22 @@
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/logging.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
 #include "server/parser/parser.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/result_modifier.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/parser/tableref/subquery.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -92,21 +98,59 @@ std::unique_ptr<FunctionData> BindLogs(ClientContext&, TableFunctionBindInput&,
   return nullptr;
 }
 
+std::unique_ptr<TableRef> ReadLogFile(LogTable table) {
+  const auto log = irs::Runtime::Get().Logs().FlushToFile(table);
+  if (!log) {
+    return nullptr;
+  }
+  child_list_t<Value> columns;
+  for (const auto& column : LogColumns(log->table)) {
+    columns.emplace_back(Identifier{column.name},
+                         Value{LogicalType{column.type}.ToString()});
+  }
+  std::vector<FunctionArgument> arguments;
+  arguments.emplace_back(ConstantExpression::String(log->path));
+  arguments.emplace_back("columns", ConstantExpression::FromValue(
+                                      Value::STRUCT(std::move(columns))));
+  arguments.emplace_back("auto_detect", ConstantExpression::Boolean(false));
+  arguments.emplace_back("header", ConstantExpression::Boolean(true));
+  arguments.emplace_back(
+    "delim", ConstantExpression::String(std::string(1, log->delimiter)));
+  arguments.emplace_back("quote", ConstantExpression::String("\""));
+  arguments.emplace_back("escape", ConstantExpression::String("\""));
+  arguments.emplace_back("allow_quoted_nulls",
+                         ConstantExpression::Boolean(false));
+  auto file = std::make_unique<TableFunctionRef>();
+  file->function = FunctionExpression::Builtin(
+    "read_csv", std::move(arguments), sdb::catalog::Kind::TableFunction);
+
+  auto node = std::make_unique<SelectNode>();
+  for (const auto& column : LogColumns(table)) {
+    node->select_list.push_back(
+      std::make_unique<ColumnRefExpression>(Identifier{column.name}));
+  }
+  node->from_table = std::move(file);
+  if (log->table != table && table == LogTable::Contexts) {
+    node->modifiers.push_back(std::make_unique<DistinctModifier>());
+  }
+  return std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(node)));
+}
+
 std::unique_ptr<TableRef> ReplaceLogs(ClientContext&,
                                       TableFunctionBindInput& input) {
-  auto& logs = irs::Runtime::Get().Logs();
   const auto option = input.named_parameters.find("denormalized_table");
   if (option == input.named_parameters.end()) {
-    return logs.ReadFile(LogTable::Entries);
+    return ReadLogFile(LogTable::Entries);
   }
   if (option->second.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("denormalized_table cannot be NULL"));
   }
   if (!option->second.GetValue<bool>()) {
-    return logs.ReadFile(LogTable::Entries);
+    return ReadLogFile(LogTable::Entries);
   }
-  if (auto all = logs.ReadFile(LogTable::All)) {
+  if (auto all = ReadLogFile(LogTable::All)) {
     return all;
   }
   static const auto kJoined = Parser::GetBuiltinParser().ParseSelectNode(
@@ -121,7 +165,7 @@ std::unique_ptr<TableRef> ReplaceLogs(ClientContext&,
 
 std::unique_ptr<TableRef> ReplaceLogContexts(ClientContext&,
                                              TableFunctionBindInput&) {
-  return irs::Runtime::Get().Logs().ReadFile(LogTable::Contexts);
+  return ReadLogFile(LogTable::Contexts);
 }
 
 struct LoggingChange final : TableFunctionData {
@@ -239,7 +283,7 @@ void ChangeLogging(ClientContext& context, TableFunctionInput& data,
   for (const auto name :
        {EnableLogging::Name, EnabledLogTypes::Name, DisabledLogTypes::Name,
         LoggingLevel::Name, LoggingMode::Name, LoggingStorage::Name}) {
-    Settings::CheckLock(context, name);
+    sdb::SessionSettings::CheckLock(context, name);
   }
   const auto& change = downCast<LoggingChange>(*data.bind_data);
   DUCKDB_LOG_DEBUG(context,
@@ -250,7 +294,7 @@ void ChangeLogging(ClientContext& context, TableFunctionInput& data,
 }
 
 void DisableLogging(ClientContext& context, TableFunctionInput&, DataChunk&) {
-  Settings::CheckLock(context, EnableLogging::Name);
+  sdb::SessionSettings::CheckLock(context, EnableLogging::Name);
   irs::Runtime::Get().Logs().SetEnableLogging(false);
 }
 

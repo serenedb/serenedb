@@ -37,6 +37,7 @@
 #include "server/execution/pipeline/schedule.hpp"
 #include "server/execution/result/collector.hpp"
 #include "server/execution/thread_context.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/result/buffered_data.hpp"
 
 namespace duckdb {
@@ -98,7 +99,7 @@ Executor::~Executor() {
 }
 
 Executor& Executor::Get(ClientContext& context) {
-  return context.GetExecutor();
+  return sdb::ConnectionContext::Get(context).GetExecutor();
 }
 
 void Executor::AddEvent(std::shared_ptr<Event> event) {
@@ -310,7 +311,7 @@ void Executor::InitializeInternal(PhysicalOperator& plan) {
     absl::MutexLock elock(executor_lock);
     physical_plan = &plan;
 
-    this->profiler = context.profiler;
+    this->profiler = sdb::ConnectionContext::Get(context).profiler;
     this->producer = scheduler.CreateProducer(
       driver_only ? scheduler.CreateAccount(SchedulerClass::DRIVER)
                   : context.GetSchedulerAccount());

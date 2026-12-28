@@ -461,11 +461,12 @@ void SystemScan::Compile(duckdb::column_t column,
   if (const auto& type = info.types[column];
       optional && !compiled.numbers.keys && type.IsIntegral()) {
     _pruned |= uint64_t{1} << column;
-    _prunes.emplace_back(static_cast<uint32_t>(column), &filter,
-                         duckdb::TableFilterState::Initialize(_context, filter),
-                         duckdb::BaseStatistics::FromConstant(
-                           duckdb::Value::BIGINT(0).DefaultCastAs(type))
-                           .ToUnique());
+    _prunes.emplace_back(
+      static_cast<uint32_t>(column), &filter,
+      duckdb::ExpressionFilterState::Initialize(_context, filter),
+      duckdb::BaseStatistics::FromConstant(
+        duckdb::Value::BIGINT(0).DefaultCastAs(type))
+        .ToUnique());
   }
   if (compiled.texts.Empty() && compiled.numbers.Empty()) {
     return;

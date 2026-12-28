@@ -14,7 +14,6 @@
 #include <ranges>
 
 #include "iresearch/runtime/filter_reorder.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/lambda_functions.hpp"
@@ -26,6 +25,7 @@
 #include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/set.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {

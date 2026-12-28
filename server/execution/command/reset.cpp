@@ -21,9 +21,9 @@
 #include "server/execution/command/reset.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "server/execution/command/set.hpp"
 #include "server/execution/plan/generator.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -45,9 +45,9 @@ SourceResultType PhysicalReset::GetDataInternal(ExecutionContext& context,
   if (_scope == SetScope::VARIABLE) {
     client.config.user_variables.erase(name);
   } else if (name.empty()) {
-    Settings::ResetAll(client, _scope, false);
+    sdb::SessionSettings::ResetAll(client, _scope, false);
   } else {
-    Settings::Reset(client, name, _scope);
+    sdb::SessionSettings::Reset(client, name, _scope);
   }
   return SourceResultType::FINISHED;
 }

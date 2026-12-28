@@ -5,7 +5,7 @@ import os
 
 from python_helpers import codegen_args, write_if_changed
 
-RELATIVE = os.path.join("iresearch", "common", "tree_renderer")
+RELATIVE = os.path.join("server", "execution", "explain", "tree_renderer")
 
 
 def to_byte_array(data):

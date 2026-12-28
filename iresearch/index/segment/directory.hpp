@@ -35,10 +35,10 @@
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/files.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/oid.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
-#include "server/catalog/oid.hpp"
 
 namespace irs {
 

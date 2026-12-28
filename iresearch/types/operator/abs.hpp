@@ -23,7 +23,7 @@ namespace duckdb {
 struct AbsOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
-    return input < 0 ? -input : input;
+    return static_cast<TR>(input < 0 ? -input : input);
   }
 };
 

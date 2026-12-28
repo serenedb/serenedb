@@ -35,6 +35,8 @@
 #include "server/execution/copy/output_lifecycle.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/log_types.hpp"
 #include "server/session/result/batched_data_collection.hpp"
 
 namespace duckdb {
@@ -276,7 +278,8 @@ SinkResultType PhysicalBatchCopyToFile::Sink(ExecutionContext& context,
     state.batch_index = batch_index;
   }
   state.rows_copied += chunk.size();
-  auto& progress_callback = context.client.config.sink_progress_callback;
+  auto& progress_callback =
+    sdb::ConnectionContext::Get(context.client).sink_progress_callback;
   if (progress_callback) {
     progress_callback(chunk.size(), chunk.GetAllocationSize());
   }
@@ -830,7 +833,8 @@ std::unique_ptr<GlobalSinkState> PhysicalBatchCopyToFile::GetGlobalSinkState(
     children[0].get().GetTypes().size();
   auto result = std::make_unique<FixedBatchCopyGlobalState>(
     context, minimum_memory_per_thread);
-  result->output_gate = context.GetCopyOutputGate(file_path);
+  result->output_gate =
+    sdb::ConnectionContext::Get(context).GetCopyOutputGate(file_path);
   if (write_empty_file) {
     // if we are writing the file also if it is empty - initialize now
     result->Initialize(context, *this);

@@ -43,8 +43,10 @@
 #include <vector>
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/cache/read_ahead.hpp"
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/io/files/local_file_system.hpp"
+#include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
@@ -57,6 +59,7 @@
 #include "server/session/result/query_result_stream.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
+#include "tests/server/engine_context.hpp"
 #include "tests/server/formats/rows/stream_test_utils.hpp"
 
 namespace {
@@ -150,7 +153,7 @@ TEST_F(RowInputTest, StreamViewsReadAheadAndRestartAfterBackwardSeek) {
     absl::StrAppend(&expected, i % 1000, "\n");
   }
   ASSERT_GT(expected.size(), 3 * FileRowSource::STREAM_CHUNK_BYTES);
-  tests::BeginStatement(*con.context);
+  sdb::test::BeginStatement(*con.context);
   CSVReaderOptions options;
   auto manager =
     CSVBufferManager::Open(*con.context, options, OpenFileInfo{path});
@@ -197,7 +200,7 @@ TEST_F(RowInputTest, SequentialBuffersReleaseAfterEarlierBuffersReturn) {
   duckdb::Connection con;
   const auto path = (test_dir() / "release_out_of_order.csv.gz").string();
   WriteCsv(con, path, 1000000);
-  tests::BeginStatement(*con.context);
+  sdb::test::BeginStatement(*con.context);
   CSVReaderOptions options;
   options.buffer_size_option.Set(1048576);
   auto manager = CSVBufferManager::Open(*con.context, options,
@@ -252,7 +255,7 @@ TEST_F(RowInputTest, NextPinRetriesFailedCsvBufferLoad) {
   const absl::Cleanup unregister = [&] {
     files.UnregisterSubSystem(source.GetName());
   };
-  tests::BeginStatement(*con.context);
+  sdb::test::BeginStatement(*con.context);
   CSVReaderOptions options;
   options.buffer_size_option.Set(262144);
   auto manager = CSVBufferManager::Open(*con.context, options,
@@ -391,13 +394,13 @@ void CheckCursor(duckdb::RowSourceCursor& cursor, std::span<char> step,
 
 TEST_F(RowInputTest, RemoteCursorReadsSequentiallyAndPastExpectedSpans) {
   duckdb::Connection con;
-  tests::BeginStatement(*con.context);
+  sdb::test::BeginStatement(*con.context);
   auto& context = *con.context;
   auto& fs = FileSystem::GetFileSystem(context);
   const auto path = (test_dir() / "remote_cursor.bin").string();
   std::mt19937 random{7};
   std::string bytes;
-  constexpr idx_t kSize = 3 * RemoteRowSource::CHUNK_BYTES + 12345;
+  constexpr idx_t kSize = 3 * duckdb::ReadAhead::CHUNK_BYTES + 12345;
   bytes.resize_and_overwrite(kSize, [&](char* out, size_t) {
     for (idx_t i = 0; i < kSize; ++i) {
       out[i] = static_cast<char>(random());
@@ -419,12 +422,12 @@ TEST_F(RowInputTest, RemoteCursorReadsSequentiallyAndPastExpectedSpans) {
   CheckCursor(*cursor, step, 0, bytes);
   for (idx_t jump = 0; jump < 50; ++jump) {
     const auto begin = random() % bytes.size();
-    const auto span = random() % (2 * RemoteRowSource::FIRST_BATCH_BYTES);
+    const auto span = random() % (2 * duckdb::ReadAhead::FIRST_BATCH_BYTES);
     SCOPED_TRACE(begin);
     SCOPED_TRACE(span);
     cursor->Expect(begin, begin + span);
     const auto count = std::min<idx_t>(
-      span + RemoteRowSource::FIRST_BATCH_BYTES + 77, bytes.size() - begin);
+      span + duckdb::ReadAhead::FIRST_BATCH_BYTES + 77, bytes.size() - begin);
     // Keep each destination at the requested size so an overrun cannot hide
     // in the buffer for the whole file.
     auto out = std::make_unique_for_overwrite<char[]>(count);
@@ -722,7 +725,7 @@ TEST_F(RowInputTest, MappedSourcePrefetchesOnlyMissingBytes) {
 
 TEST_F(RowInputTest, SmallRemovedAndGrownFilesAreNotMapped) {
   duckdb::Connection con;
-  tests::BeginStatement(*con.context);
+  sdb::test::BeginStatement(*con.context);
   auto& context = *con.context;
   auto& fs = FileSystem::GetFileSystem(context);
   CSVReaderOptions options;
@@ -772,7 +775,7 @@ TEST_F(RowInputTest, SmallRemovedAndGrownFilesAreNotMapped) {
 
 TEST_F(RowInputTest, WholeFileHolderKeepsReadAndMappedBytesAlive) {
   duckdb::Connection con;
-  tests::BeginStatement(*con.context);
+  sdb::test::BeginStatement(*con.context);
   auto& context = *con.context;
   auto& fs = FileSystem::GetFileSystem(context);
   constexpr idx_t kSizes[]{0, 100, MAPPED_FILE_MIN_BYTES - 1,
@@ -830,7 +833,7 @@ TEST_F(RowInputTest, DecompressedWholeFileHasLexerPadding) {
   for (idx_t i = 0; i < 300000; ++i) {
     absl::StrAppend(&expected, i, "\n");
   }
-  tests::BeginStatement(*con.context);
+  sdb::test::BeginStatement(*con.context);
   auto handle = fs.OpenFile(
     path, FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT);
   auto file = duckdb::ReadWholeFile(context, *handle, path);

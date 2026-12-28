@@ -13,6 +13,7 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
+#include "server/parser/parsed_expression.hpp"
 #include "server/remote/iceberg/math.hpp"
 #include "server/remote/iceberg/statistics/predicate_stats.hpp"
 

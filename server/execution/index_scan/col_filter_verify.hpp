@@ -43,11 +43,9 @@ class ColFilterVerify : public irs::detail::TableFilter {
              std::span<const irs::ColFilterSpec> active,
              duckdb::ClientContext& context, irs::ColFilterStateCache& states);
 
-  bool Empty() const noexcept {
-    return _chain.Empty() && _score_filter == nullptr;
-  }
+  bool Empty() const noexcept { return _chain.Empty() && !_score_state; }
 
-  bool Foldable() const noexcept final { return !_score_filter; }
+  bool Foldable() const noexcept final { return !_score_state; }
 
   irs::doc_id_t Live(irs::doc_id_t doc) final {
     if (_chain.Empty()) {
@@ -72,7 +70,7 @@ class ColFilterVerify : public irs::detail::TableFilter {
   }
 
   irs::detail::PointRead PointReads() const noexcept final {
-    if (_score_filter || _chain.Empty()) {
+    if (_score_state || _chain.Empty()) {
       return irs::detail::PointRead::None;
     }
     return _chain.PointReads();
@@ -91,7 +89,6 @@ class ColFilterVerify : public irs::detail::TableFilter {
   std::unique_ptr<irs::ReadContext> _ctx;
   irs::ColFilterChain _chain;
   std::span<const irs::ColFilterSpec> _active;
-  const duckdb::TableFilter* _score_filter = nullptr;
   duckdb::TableFilterState* _score_state = nullptr;
 };
 

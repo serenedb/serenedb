@@ -17,11 +17,16 @@
 
 #include <functional>
 #include <memory>
+#include <ranges>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/types/oid.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -32,8 +37,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/utils/serializer/serialization_traits.hpp"
-#include "server/catalog/oid.hpp"
-#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
@@ -235,7 +238,11 @@ class Deserializer {
   //! Set a serialization property
   template<typename T>
   void Set(T entry) {
-    Given<T>().push_back(entry);
+    if constexpr (kIsOutside<T>) {
+      outside.push_back({&kKind<std::remove_cvref_t<T>>, &entry});
+    } else {
+      Given<T>().push_back(entry);
+    }
   }
 
   template<typename T>
@@ -246,16 +253,30 @@ class Deserializer {
   //! Retrieve the last set serialization property of this type
   template<typename T>
   T Get() {
-    const auto& given = Given<T>();
-    SDB_ENSURE(!given.empty(),
-               "what is read needs a value from outside that isn't there");
-    return given.back();
+    constexpr std::string_view kMissing =
+      "what is read needs a value from outside that isn't there";
+    if constexpr (kIsOutside<T>) {
+      using Kind = std::remove_cvref_t<T>;
+      const auto given =
+        std::ranges::find_last(outside, &kKind<Kind>, &Outside::kind);
+      SDB_ENSURE(!given.empty(), kMissing);
+      return *static_cast<const Kind*>(given.front().value);
+    } else {
+      const auto& given = Given<T>();
+      SDB_ENSURE(!given.empty(), kMissing);
+      return given.back();
+    }
   }
 
   //! Unset a serialization property
   template<typename T>
   void Unset() {
-    Given<T>().pop_back();
+    if constexpr (kIsOutside<T>) {
+      SDB_ASSERT(outside.back().kind == &kKind<std::remove_cvref_t<T>>);
+      outside.pop_back();
+    } else {
+      Given<T>().pop_back();
+    }
   }
 
   template<typename SELF, typename FUNC>
@@ -691,7 +712,18 @@ class Deserializer {
   virtual void ReadDataPtr(data_ptr_t& ptr, idx_t count) = 0;
 
  private:
-  using Arguments = std::vector<std::unique_ptr<Expression>>;
+  struct Outside {
+    const void* kind;
+    const void* value;
+  };
+
+  template<typename Kind>
+  static constexpr char kKind = 0;
+  template<typename T>
+  static constexpr bool kIsOutside =
+    std::is_class_v<std::remove_cvref_t<T>> && std::is_reference_v<T> &&
+    !std::is_same_v<std::remove_cvref_t<T>, ClientContext> &&
+    !std::is_same_v<std::remove_cvref_t<T>, LogicalType>;
 
   template<typename T>
   auto& Given() noexcept {
@@ -700,8 +732,6 @@ class Deserializer {
       return contexts;
     } else if constexpr (std::is_same_v<Kind, LogicalType>) {
       return types;
-    } else if constexpr (std::is_same_v<Kind, Arguments>) {
-      return function_arguments;
     } else if constexpr (std::is_same_v<Kind, RenumberType>) {
       return renumber_types;
     } else if constexpr (std::is_same_v<Kind, FindType>) {
@@ -714,10 +744,10 @@ class Deserializer {
 
   std::vector<std::reference_wrapper<ClientContext>> contexts;
   std::vector<std::reference_wrapper<const LogicalType>> types;
-  std::vector<std::reference_wrapper<const Arguments>> function_arguments;
   std::vector<RenumberType> renumber_types;
   std::vector<FindType> find_types;
   std::vector<ExpressionType> expression_types;
+  std::vector<Outside> outside;
 };
 
 template<typename FUNC>

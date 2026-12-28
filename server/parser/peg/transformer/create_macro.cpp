@@ -34,6 +34,7 @@
 #include "server/parser/peg/matcher/token.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
 #include "server/parser/statement/select.hpp"
+#include "server/parser/unbound_type.hpp"
 
 namespace duckdb {
 namespace {
@@ -43,7 +44,7 @@ using Volatility = sdb::catalog::FunctionDefinition::Volatility;
 using Queries = std::vector<std::shared_ptr<const QueryNode>>;
 
 LogicalType TypeNamed(const Identifier& name) {
-  return LogicalType::UNBOUND(std::make_unique<TypeExpression>(
+  return UnboundType::Of(std::make_unique<TypeExpression>(
     name, std::vector<std::unique_ptr<ParsedExpression>>{}));
 }
 

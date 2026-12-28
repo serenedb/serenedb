@@ -18,7 +18,7 @@ namespace duckdb {
 //! LogicalPositionalJoin represents a row-wise join between two relations
 class LogicalPositionalJoin : public LogicalUnconditionalJoin {
   LogicalPositionalJoin()
-    : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_POSITIONAL_JOIN) {};
+    : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_POSITIONAL_JOIN) {}
 
  public:
   static constexpr const LogicalOperatorType TYPE =

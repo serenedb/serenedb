@@ -51,6 +51,7 @@
 #include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/routine.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -106,7 +107,8 @@ void Execute(ClientContext& context, optional_ptr<Binder> binder,
     binder->Execute(function);
     return;
   }
-  catalog::Check(context.View(), context.Role(), function,
+  catalog::Check(sdb::ConnectionContext::Get(context).View(),
+                 sdb::ConnectionContext::Get(context).Role(), function,
                  catalog::AclMode::Execute)
     .Require();
 }

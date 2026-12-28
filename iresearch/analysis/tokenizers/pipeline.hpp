@@ -32,27 +32,37 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 
-namespace duckdb {
-
-class SharedObjectCache;
-
-}  // namespace duckdb
 namespace irs::analysis {
 
 struct TokenStage;
-struct TokenizerOptions;
+
+// Fan-out alone keeps the ramp: a child emitting dense positions has its
+// increments rebased onto the parent stream, and a parent that emits
+// nothing simply never commits. Only explicit child positions (stacked
+// synonyms, ngrams) break it.
+constexpr TokenTraits Chain(TokenTraits chain,
+                            const TokenTraits& stage) noexcept {
+  chain.keyword &= stage.keyword;
+  chain.unique &= stage.unique;
+  chain.offsets &= stage.offsets;
+  chain.stable &= stage.stable;
+  chain.keeps_ascii &= stage.keeps_ascii;
+  chain.explicit_pos |= stage.explicit_pos;
+  return chain;
+}
+
+template<typename Stages, typename TraitsOfStage>
+TokenTraits ChainTraits(const Stages& stages, TraitsOfStage traits_of) {
+  SDB_ASSERT(!stages.empty());
+  auto traits = traits_of(stages.front());
+  for (const auto& stage : std::span{stages}.subspan(1)) {
+    traits = Chain(traits, traits_of(stage));
+  }
+  return traits;
+}
 
 class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
-  using Options = ChildOptions<PipelineTokenizer, TokenizerOptions>;
-  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
-  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
-                               BindContext& ctx);
-  static TokenTraits ResolveTraits(const Options& options);
-  static void AppendStage(
-    std::vector<std::unique_ptr<TokenizerOptions>>& stages,
-    std::unique_ptr<TokenizerOptions> stage);
-
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 
   explicit PipelineTokenizer(std::vector<Tokenizer::ptr> children);

@@ -63,8 +63,6 @@ using duckdb_parquet::PageType;
 using ParquetRowGroup = duckdb_parquet::RowGroup;
 using duckdb_parquet::Type;
 
-constexpr uint16_t ColumnWriter::PARQUET_DEFINE_VALID;
-
 //===--------------------------------------------------------------------===//
 // ColumnWriterStatistics
 //===--------------------------------------------------------------------===//
@@ -617,20 +615,16 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
 
 template<>
 struct NumericLimits<float_na_equal> {
-  static constexpr float Minimum() { return NumericLimits<float>::Minimum(); };
-  static constexpr float Maximum() { return NumericLimits<float>::Maximum(); };
+  static constexpr float Minimum() { return NumericLimits<float>::Minimum(); }
+  static constexpr float Maximum() { return NumericLimits<float>::Maximum(); }
   static constexpr bool IsSigned() { return std::is_signed<float>::value; }
   static constexpr bool IsIntegral() { return std::is_integral<float>::value; }
 };
 
 template<>
 struct NumericLimits<double_na_equal> {
-  static constexpr double Minimum() {
-    return NumericLimits<double>::Minimum();
-  };
-  static constexpr double Maximum() {
-    return NumericLimits<double>::Maximum();
-  };
+  static constexpr double Minimum() { return NumericLimits<double>::Minimum(); }
+  static constexpr double Maximum() { return NumericLimits<double>::Maximum(); }
   static constexpr bool IsSigned() { return std::is_signed<double>::value; }
   static constexpr bool IsIntegral() { return std::is_integral<double>::value; }
 };

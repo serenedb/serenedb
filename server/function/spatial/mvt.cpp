@@ -679,7 +679,7 @@ class MVTFeatureBuilder {
         throw InvalidInputException(
           "ST_AsMVT: Geometries of type \"GEOMETRYCOLLECTION\" are not "
           "supported");
-      } break;
+      }
       default:
         throw InvalidInputException("ST_AsMVT: unsupported geometry type %d",
                                     static_cast<int>(type));
@@ -1073,7 +1073,7 @@ struct ST_AsMVT {
               auto& fid_val =
                 UnifiedVectorFormat::GetData<int16_t>(fid_format)[fid_idx];
               feature.SetId(fid_val);
-            }
+            } break;
             case LogicalTypeId::INTEGER: {
               auto& fid_val =
                 UnifiedVectorFormat::GetData<int32_t>(fid_format)[fid_idx];

@@ -115,7 +115,8 @@ bool IsRestricted(duckdb::ClientContext& context, const Object& server) {
   if (server.header.owner == 0 || IsSession(server.header.oid)) {
     return false;
   }
-  const auto* owner = context.View().Role(server.header.owner, 0);
+  const auto* owner =
+    ConnectionContext::Get(context).View().Role(server.header.owner, 0);
   return !owner || !owner->superuser;
 }
 
@@ -132,7 +133,7 @@ ObjectPtr SecretFor(RemoteCall& call, const SourceKind& kind) {
   const auto& server = call.server.As<ServerDefinition>();
   auto secret =
     server.secret != 0
-      ? call.session.View().Find(server.secret)
+      ? ConnectionContext::Get(call.session).View().Find(server.secret)
       : FindSecretByName(call.session, call.secrets,
                          absl::StrCat("__default_", kind.secret_type));
   if (secret && !kind.complete &&
@@ -273,7 +274,8 @@ Described* FindDescribed(duckdb::ClientContext& context, const Object& server,
                          const RemotePath& path,
                          const duckdb::BoundAtClause* at, NameSet set,
                          bool fresh) {
-  auto& session = context.Transaction().Remote(context, server);
+  auto& session =
+    ConnectionContext::Get(context).Transaction().Remote(context, server);
   auto& state = session.State();
   const auto time = at ? absl::StrCat(std::string_view{at->Unit()}, " ",
                                       at->GetValue().ToString())
@@ -308,8 +310,8 @@ Described* FindDescribed(duckdb::ClientContext& context, const Object& server,
     }
     return &state.seen.try_emplace(name, std::move(described)).first->second;
   }();
-  if (found && context.uses) {
-    context.uses->NoteRemote(server.header.oid, found->object->number);
+  if (auto* uses = found ? ConnectionContext::Get(context).Uses() : nullptr) {
+    uses->NoteRemote(server.header.oid, found->object->number);
   }
   return found;
 }
@@ -957,7 +959,8 @@ void SetServerOption(duckdb::ClientContext& context, SecretsOf secrets,
   }
   const auto& kind = SourceKindOf(server);
   if (name == kSecret && !kind.secret_type.empty()) {
-    if (secrets == SecretsOf::InstanceOnly && !context.Role().superuser) {
+    if (secrets == SecretsOf::InstanceOnly &&
+        !ConnectionContext::Get(context).Role().superuser) {
       ThrowForSuperusers(kSecret);
     }
     server.secret =
@@ -1059,7 +1062,8 @@ void RollbackRemote(RemoteSession& session) noexcept {
 void ChangeRemote(duckdb::ClientContext& context, const Object& server,
                   const duckdb::SQLStatement& statement,
                   const RemotePath& target) {
-  auto& session = context.Transaction().Remote(context, server);
+  auto& session =
+    ConnectionContext::Get(context).Transaction().Remote(context, server);
   RequireWritable(session);
   const absl::Cleanup changed = [&] { RemoteChanged(session, target); };
   auto call = CallOf(context, server);
@@ -1086,7 +1090,7 @@ void RemoteChanged(RemoteSession& session, const RemotePath& path) {
 
 void ForgetRemote(duckdb::ClientContext& context, Source& source,
                   const RemoteObject& object) noexcept {
-  context.OutdatePlan();
+  ConnectionContext::Get(context).OutdatePlan();
   if (object.path.empty()) {
     source.Known().ForgetQuery(object.text);
   } else {
@@ -1137,7 +1141,10 @@ const Object* FindRemoteObject(duckdb::ClientContext& context,
   if (!found) {
     return nullptr;
   }
-  auto& state = context.Transaction().Remote(context, server).State();
+  auto& state = ConnectionContext::Get(context)
+                  .Transaction()
+                  .Remote(context, server)
+                  .State();
   absl::MutexLock lock{&state.mutex};
   if (!found->as_object) {
     found->as_object = AsObject(server, *found->object, set);
@@ -1147,7 +1154,8 @@ const Object* FindRemoteObject(duckdb::ClientContext& context,
 
 bool SpellRemote(duckdb::ClientContext& context, const Object& server,
                  NameSet set, RemotePath& path) {
-  auto& session = context.Transaction().Remote(context, server);
+  auto& session =
+    ConnectionContext::Get(context).Transaction().Remote(context, server);
   const auto spell = [&](std::string& part, const RemoteList& known,
                          NameSet set) {
     const auto match = duckdb::FindName(
@@ -1174,7 +1182,8 @@ void ListRemote(
   duckdb::ClientContext& context, const Object& server,
   const RemotePath& parent,
   absl::FunctionRef<void(std::shared_ptr<const RemoteObject>)> found) {
-  auto& session = context.Transaction().Remote(context, server);
+  auto& session =
+    ConnectionContext::Get(context).Transaction().Remote(context, server);
   const auto list = ListOnce(context, server, session, parent);
   for (const auto& object : *list) {
     auto last = LastDescribed(session.State(),
@@ -1201,7 +1210,8 @@ void ForEachKnownRemote(const RemoteState& state, NameSet set,
 std::shared_ptr<const RemoteObject> DescribeRemoteQuery(
   duckdb::ClientContext& context, const Object& server, std::string_view text,
   bool in_transaction) {
-  auto& session = context.Transaction().Remote(context, server);
+  auto& session =
+    ConnectionContext::Get(context).Transaction().Remote(context, server);
   auto& state = session.State();
   auto call = CallOf(context, server);
   return state.Unchanged()
@@ -1213,7 +1223,8 @@ std::shared_ptr<const RemoteObject> DescribeRemoteQuery(
 
 bool HoldsRemote(duckdb::ClientContext& context, const Object& server,
                  uint64_t number) {
-  auto& session = context.Transaction().Remote(context, server);
+  auto& session =
+    ConnectionContext::Get(context).Transaction().Remote(context, server);
   auto& state = session.State();
   {
     absl::MutexLock lock{&state.mutex};
@@ -1244,11 +1255,12 @@ bool AskRemoteAgain(RemoteSession& session) {
 
 FoundKeys FindRemoteKeys(duckdb::ClientContext& context, std::string_view type,
                          std::string_view path) {
-  if (!Sources::Get().Any() || !context.Session().HasTransaction()) {
+  if (!Sources::Get().Any() ||
+      !ConnectionContext::Get(context).Session().HasTransaction()) {
     return {};
   }
   absl::InlinedVector<RemoteSession*, 4> sessions;
-  context.Transaction().ForEachRemote(
+  ConnectionContext::Get(context).Transaction().ForEachRemote(
     [&](RemoteSession& session) { sessions.push_back(&session); });
   for (auto* session : sessions) {
     const auto& server = *session->State().server;
@@ -1269,11 +1281,12 @@ FoundKeys FindRemoteKeys(duckdb::ClientContext& context, std::string_view type,
 RemoteKeys RenewRemoteKeys(duckdb::ClientContext& context, Oid server,
                            const duckdb::KeyValueSecret& seen) {
   RemoteSession* holder = nullptr;
-  context.Transaction().ForEachRemote([&](RemoteSession& session) {
-    if (session.State().server->header.oid == server) {
-      holder = &session;
-    }
-  });
+  ConnectionContext::Get(context).Transaction().ForEachRemote(
+    [&](RemoteSession& session) {
+      if (session.State().server->header.oid == server) {
+        holder = &session;
+      }
+    });
   if (!holder) {
     return nullptr;
   }
@@ -1319,13 +1332,15 @@ void ThrowNotEmpty(std::string_view schema, std::string_view hint) {
 }
 
 bool MadeRemoteFile(duckdb::ClientContext& context, std::string_view path) {
-  if (!Sources::Get().Any() || !context.Session().HasTransaction()) {
+  if (!Sources::Get().Any() ||
+      !ConnectionContext::Get(context).Session().HasTransaction()) {
     return false;
   }
   bool made = false;
-  context.Transaction().ForEachRemote([&](const RemoteSession& session) {
-    made = made || session.MadeFile(path);
-  });
+  ConnectionContext::Get(context).Transaction().ForEachRemote(
+    [&](const RemoteSession& session) {
+      made = made || session.MadeFile(path);
+    });
   return made;
 }
 

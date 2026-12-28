@@ -43,36 +43,36 @@ struct dtime_base_t {  // NOLINT
   // arithmetic operators
   inline dtime_base_t operator+(const int64_t& value) const {
     return dtime_base_t(this->value + value);
-  };
+  }
   inline dtime_base_t operator+(const double& value) const {
     return dtime_base_t(this->value + int64_t(value));
-  };
+  }
   inline dtime_base_t operator-(const int64_t& value) const {
     return dtime_base_t(this->value - value);
-  };
+  }
   inline dtime_base_t operator*(const idx_t& copies) const {
     return dtime_base_t(this->value * UnsafeNumericCast<int64_t>(copies));
-  };
+  }
   inline dtime_base_t operator/(const idx_t& copies) const {
     return dtime_base_t(this->value / UnsafeNumericCast<int64_t>(copies));
-  };
+  }
   inline int64_t operator-(const dtime_base_t& other) const {
     return this->value - other.value;
-  };
+  }
 
   // in-place operators
   inline dtime_base_t& operator+=(const int64_t& value) {
     this->value += value;
     return *this;
-  };
+  }
   inline dtime_base_t& operator-=(const int64_t& value) {
     this->value -= value;
     return *this;
-  };
+  }
   inline dtime_base_t& operator+=(const dtime_base_t& other) {
     this->value += other.value;
     return *this;
-  };
+  }
 
   // special values
   static inline dtime_base_t allballs() {  // NOLINT

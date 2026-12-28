@@ -19,9 +19,6 @@
 
 namespace duckdb {
 
-class ParsedExpression;
-class TableRef;
-
 class ErrorData {
  public:
   //! Not initialized, default constructor
@@ -57,9 +54,9 @@ class ErrorData {
   void ConvertErrorToJSON();
 
   void AddQueryLocation(QueryLocation query_location);
-  void AddQueryLocation(QueryErrorContext error_context);
-  void AddQueryLocation(const ParsedExpression& ref);
-  void AddQueryLocation(const TableRef& ref);
+  void AddQueryLocation(const Located auto& at) {
+    AddQueryLocation(at.GetQueryLocation());
+  }
 
  private:
   //! Whether this ErrorData contains an exception or not

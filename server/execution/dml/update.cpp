@@ -38,6 +38,7 @@
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/view.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/table_changes.hpp"
 
@@ -143,7 +144,7 @@ SereneDBSearchUpdate::ParamsToString() const {
 std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchUpdate::GetGlobalSinkState(duckdb::ClientContext& context) const {
   auto state = std::make_unique<SearchUpdateGlobalState>(
-    context, context.View().Get(_table));
+    context, ConnectionContext::Get(context).View().Get(_table));
   state->removed.Start(context, *state->table.store, _row_id_handling);
   Start(context, state->written);
   return state;
@@ -196,7 +197,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
     }
     search::PatchSegmentRows(
       lstate.patches, _patched,
-      context.client.Transaction()
+      ConnectionContext::Get(context.client)
+        .Transaction()
         .Writes()
         .PinnedVersion(context.client, *gstate.table.store)
         .Segments(),
@@ -205,9 +207,12 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
     gstate.removed.Add(chunk.data[_row_id], lstate.positions);
     lstate.checker->Check(new_row);
     if (_keeps_references) {
-      context.client.Transaction().Writes().KeepReferences(
-        context.client, gstate.table.store, new_row, gstate.table.column_ids,
-        chunk.data[_row_id], _assigned);
+      ConnectionContext::Get(context.client)
+        .Transaction()
+        .Writes()
+        .KeepReferences(context.client, gstate.table.store, new_row,
+                        gstate.table.column_ids, chunk.data[_row_id],
+                        _assigned);
     }
     lstate.rows.Append(context.client, gstate.table, new_row);
   }
@@ -238,8 +243,10 @@ duckdb::SinkCombineResultType SereneDBSearchUpdate::Combine(
   auto& lstate =
     irs::utils::downCast<SearchUpdateLocalState>(input.local_state);
   if (lstate.patches && !lstate.patches->Empty()) {
-    context.client.Transaction().Writes().AddPatches(
-      gstate.table.store, std::move(*lstate.patches).Finish());
+    ConnectionContext::Get(context.client)
+      .Transaction()
+      .Writes()
+      .AddPatches(gstate.table.store, std::move(*lstate.patches).Finish());
   }
   lstate.rows.Combine(context.client, gstate.table);
   absl::MutexLock lock{&gstate.mutex};
@@ -253,7 +260,7 @@ duckdb::SinkFinalizeType SereneDBSearchUpdate::Finalize(
   duckdb::OperatorSinkFinalizeInput& input) const {
   auto& gstate =
     irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
-  auto& writes = context.Transaction().Writes();
+  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
   FinishSearchSink(context, gstate.table);
   if (!_patch) {
     gstate.removed.Remove(context, gstate.table.store);

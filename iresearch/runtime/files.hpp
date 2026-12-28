@@ -28,6 +28,7 @@ namespace duckdb {
 
 class RuntimeFileOpener final : public FileOpener {
  public:
+  void CheckAccess(const std::string& path, FileUse use) override {}
   Logger& GetLogger() const override;
   SettingLookupResult TryGetCurrentSetting(const Identifier& key,
                                            Value& result) override;

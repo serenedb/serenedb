@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/analysis/tokenizers/geo.hpp"
+#include "iresearch/search/filters/geo.hpp"
 
 #include <simdjson.h>
 
@@ -32,11 +32,11 @@
 #include "examples.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/formats/column/writer.hpp"
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/search/filters/geo.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
 #include "iresearch/vector/string.hpp"
 #include "s2/s2latlng.h"

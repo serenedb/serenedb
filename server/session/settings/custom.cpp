@@ -43,7 +43,6 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -58,21 +57,17 @@
 #include "server/network/http/client.hpp"
 #include "server/optimizer/type.hpp"
 #include "server/planner/expression_binder.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/profiler/query_profiler.hpp"
 #include "server/session/settings/config.hpp"
 #include "server/session/settings/login.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
 
 constexpr std::string_view kNoProfilerOutput = "no_output";
 constexpr std::string_view kSwapOfDisk = "90% of available disk space";
-
-template<typename... Parts>
-[[noreturn]] void ThrowInvalid(const Parts&... message) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG(message...));
-}
 
 Value Size(idx_t bytes) {
   return Value{StringUtil::BytesToHumanReadableString(bytes)};
@@ -97,7 +92,8 @@ idx_t ParseSizeOrShare(const Value& input, absl::FunctionRef<idx_t()> whole) {
   const auto parsed = fast_float::from_chars(number.data(), end, percentage);
   if (parsed.ec != std::errc{} || parsed.ptr != end ||
       !(percentage >= 0 && percentage <= 100)) {
-    ThrowInvalid("Unable to parse valid percentage (input: ", text, ")");
+    Settings::ThrowInvalid("Unable to parse valid percentage (input: ", text,
+                           ")");
   }
   const auto bytes = percentage * static_cast<double>(whole()) / 100;
   return bytes >= 0x1p64 ? std::numeric_limits<idx_t>::max()
@@ -122,8 +118,8 @@ LogManager& Logs() { return irs::Runtime::Get().Logs(); }
 
 void RequireExternalAccess(const RuntimeConfig& config, std::string_view name) {
   if (!Settings::Get<EnableExternalAccessSetting>(config)) {
-    ThrowInvalid("Cannot change ", name,
-                 " when enable_external_access is disabled");
+    Settings::ThrowInvalid("Cannot change ", name,
+                           " when enable_external_access is disabled");
   }
 }
 
@@ -146,7 +142,8 @@ irs::containers::FlatHashMap<std::string, Value> RendererSettings(
     const auto& pair = StructValue::GetChildren(entry);
     auto name = absl::AsciiStrToLower(StringValue::Get(pair[0]));
     if (pair[1].IsNull()) {
-      ThrowInvalid("Renderer setting \"", name, "\" must not be NULL");
+      Settings::ThrowInvalid("Renderer setting \"", name,
+                             "\" must not be NULL");
     }
     settings.insert_or_assign(std::move(name), pair[1]);
   }
@@ -156,43 +153,19 @@ irs::containers::FlatHashMap<std::string, Value> RendererSettings(
 idx_t PositiveThreads(const Value& input) {
   const auto threads = BigIntValue::Get(input);
   if (threads < 1) {
-    ThrowInvalid("Must have at least 1 thread!");
+    Settings::ThrowInvalid("Must have at least 1 thread!");
   }
   return static_cast<idx_t>(threads);
 }
 
-void SetWorkers(idx_t total, idx_t external) {
-  if (auto* runtime = irs::Runtime::Find()) {
-    auto& scheduler = runtime->Scheduler();
-    scheduler.SetThreads(total, external);
-    scheduler.RelaunchThreads();
-  }
-}
-
-void CheckBlockSize(std::string_view name, const Value& input) {
-  const auto bytes = UBigIntValue::Get(input);
-  if (bytes == 0) {
-    ThrowInvalid("Invalid option for ", name, ": value must be positive");
-  }
-  if (!std::has_single_bit(bytes)) {
-    ThrowInvalid("Invalid option for ", name,
-                 ": block size must be a power of two, got ", bytes);
-  }
-}
-
 void UsePath(ClientContext& context, sdb::catalog::SearchPathPtr path,
              SetScope scope) {
-  auto& session = context.Session();
+  auto& session = sdb::ConnectionContext::Get(context).Session();
   session.ReturnAfterCommit(scope == SetScope::LOCAL);
   session.Use({.place = session.Place(), .path = std::move(path)});
 }
 
 }  // namespace
-
-void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo&,
-                                              Value& input) {
-  Heap::SetBackgroundThreads(BooleanValue::Get(input));
-}
 
 Value AllocatorBulkDeallocationFlushThresholdSetting::GetGlobal(
   const RuntimeConfig&) {
@@ -206,14 +179,9 @@ void AllocatorBulkDeallocationFlushThresholdSetting::SetGlobal(
   BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(bytes);
 }
 
-uint64_t AllocatorFlushThresholdSetting::Number(std::string_view,
-                                                const Value& value) {
-  return StringUtil::ParseFormattedBytes(StringValue::Get(value));
-}
-
 void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo&, Value& input) {
   if (irs::Runtime::Find() && BooleanValue::Get(input)) {
-    ThrowInvalid(
+    Settings::ThrowInvalid(
       "Cannot change allow_unredacted_secrets setting while the server is "
       "running");
   }
@@ -235,16 +203,18 @@ void AllowedConfigsSetting::SetGlobal(RuntimeConfig& config,
   for (const auto& child : ListValue::GetChildren(input)) {
     const auto name = child.ToString();
     if (name.empty()) {
-      ThrowInvalid("Cannot provide an empty string for allowed_configs");
+      Settings::ThrowInvalid(
+        "Cannot provide an empty string for allowed_configs");
     }
     const auto* option = RuntimeConfig::GetOptionByName(name);
     if (!option) {
-      ThrowInvalid("Unknown configuration option \"", name,
-                   "\" in allowed_configs");
+      Settings::ThrowInvalid("Unknown configuration option \"", name,
+                             "\" in allowed_configs");
     }
     if (option->name == Name ||
         option->name == LockConfigurationSetting::Name) {
-      ThrowInvalid("Cannot include \"", name, "\" in allowed_configs");
+      Settings::ThrowInvalid("Cannot include \"", name,
+                             "\" in allowed_configs");
     }
     allowed.insert(option->index);
   }
@@ -268,17 +238,6 @@ Value AllowedPathsSetting::GetGlobal(const RuntimeConfig& config) {
 void AllowedPathsSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   RequireExternalAccess(config, Name);
   config.SetAllowedPaths(ListValue::GetChildren(input));
-}
-
-void AsyncThreadsSetting::OnSet(SettingCallbackInfo& info, Value& input) {
-  const auto threads = BigIntValue::Get(input);
-  if (threads < -1) {
-    ThrowInvalid(
-      "async_threads must be -1 (automatic), 0 or a positive number");
-  }
-  if (info.scope == SetScope::GLOBAL && irs::Runtime::Find()) {
-    irs::http::SetPoolCapacity(info.config.GetHTTPPoolCapacity(threads));
-  }
 }
 
 Value BlockAllocatorMemorySetting::GetGlobal(const RuntimeConfig&) {
@@ -341,7 +300,7 @@ void DefaultNullOrderSetting::OnSet(SettingCallbackInfo&, Value& input) {
                        : magic_enum::enum_cast<DefaultOrderByNullType>(
                            text, magic_enum::case_insensitive);
   if (!order) {
-    ThrowInvalid(
+    Settings::ThrowInvalid(
       "Unrecognized parameter for option NULL_ORDER \"",
       absl::AsciiStrToLower(text),
       "\", expected either NULLS FIRST, NULLS LAST, SQLite, MySQL or "
@@ -356,15 +315,16 @@ void DefaultOrderSetting::OnSet(SettingCallbackInfo&, Value& input) {
                          absl::EqualsIgnoreCase(text, "ascending");
   if (!ascending && !absl::EqualsIgnoreCase(text, "desc") &&
       !absl::EqualsIgnoreCase(text, "descending")) {
-    ThrowInvalid("Unrecognized parameter for option DEFAULT_ORDER \"",
-                 absl::AsciiStrToLower(text), "\". Expected ASC or DESC.");
+    Settings::ThrowInvalid("Unrecognized parameter for option DEFAULT_ORDER \"",
+                           absl::AsciiStrToLower(text),
+                           "\". Expected ASC or DESC.");
   }
   input = Value{ascending ? "ASC" : "DESC"};
 }
 
 void DefaultTransactionIsolationSetting::OnSet(SettingCallbackInfo&,
                                                Value& input) {
-  ClientContext::SupportedIsolation(
+  sdb::ConnectionContext::SupportedIsolation(
     SettingEnum<TransactionIsolationLevel>(Name, StringValue::Get(input)));
 }
 
@@ -392,8 +352,9 @@ void DisabledCompressionMethodsSetting::SetGlobal(RuntimeConfig& config,
       case CompressionType::COMPRESSION_EMPTY:
       case CompressionType::COMPRESSION_UNCOMPRESSED:
       case CompressionType::ENUM_SIZE:
-        ThrowInvalid("Compression method ", absl::AsciiStrToLower(name),
-                     " cannot be disabled");
+        Settings::ThrowInvalid("Compression method ",
+                               absl::AsciiStrToLower(name),
+                               " cannot be disabled");
       default:
         disabled.push_back(type);
     }
@@ -429,26 +390,6 @@ void DisabledOptimizersSetting::OnSet(SettingCallbackInfo&, Value& input) {
       static_cast<OptimizerType>(std::countr_zero(disabled))));
   }
   input = Value{absl::StrJoin(names, ",")};
-}
-
-void EnableExternalAccessSetting::OnSet(SettingCallbackInfo& info,
-                                        Value& input) {
-  if (!irs::Runtime::Find()) {
-    return;
-  }
-  if (BooleanValue::Get(input)) {
-    ThrowInvalid("Cannot enable external access while the server is running");
-  }
-  const auto& options = info.config.options;
-  if (options.use_temporary_directory && !options.temporary_directory.empty()) {
-    info.config.AddAllowedDirectory(options.temporary_directory);
-  }
-}
-
-void EnableExternalFileCacheSetting::OnSet(SettingCallbackInfo&, Value& input) {
-  if (auto* runtime = irs::Runtime::Find()) {
-    runtime->FileCache().SetEnabled(BooleanValue::Get(input));
-  }
 }
 
 Value EnableLogging::GetGlobal(const RuntimeConfig&) {
@@ -523,28 +464,6 @@ void EnabledLogTypes::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetEnabledLogTypes(SplitList(input));
 }
 
-void ExternalFileCacheLocalMaxBlockSizeSetting::OnSet(SettingCallbackInfo&,
-                                                      Value& input) {
-  CheckBlockSize(Name, input);
-}
-
-void ExternalFileCacheRemoteMaxBlockSizeSetting::OnSet(SettingCallbackInfo&,
-                                                       Value& input) {
-  CheckBlockSize(Name, input);
-}
-
-void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo&,
-                                                       Value& input) {
-  CheckBlockSize(Name, input);
-  const auto bytes = UBigIntValue::Get(input);
-  if (bytes < ExternalFileCache::MIN_BLOCK_SIZE ||
-      bytes > ExternalFileCache::MAX_BLOCK_SIZE) {
-    ThrowInvalid("Invalid option for ", Name, ": block size must be between ",
-                 ExternalFileCache::MIN_BLOCK_SIZE, " and ",
-                 ExternalFileCache::MAX_BLOCK_SIZE, " bytes, got ", bytes);
-  }
-}
-
 Value ExternalFileCacheMinMemorySetting::GetGlobal(const RuntimeConfig&) {
   return Size(BufferPool::Get().GetExternalFileCacheMinMemory());
 }
@@ -580,29 +499,11 @@ void ExternalFileCacheSpillSizeSetting::SetGlobal(RuntimeConfig& config,
       : ParseSizeOrZero(input);
 }
 
-void ExternalThreadsSetting::OnSet(SettingCallbackInfo& info, Value& input) {
-  SetWorkers(info.config.options.maximum_threads, UBigIntValue::Get(input));
-}
-
-void ForceCompressionSetting::OnSet(SettingCallbackInfo&, Value& input) {
-  const auto& text = StringValue::Get(input);
-  if (absl::EqualsIgnoreCase(text, "none") ||
-      absl::EqualsIgnoreCase(text, "auto")) {
-    input = Value{"auto"};
-    return;
-  }
-  const auto type = SettingEnum<CompressionType>(Name, text);
-  if (type == CompressionType::COMPRESSION_CONSTANT ||
-      type == CompressionType::COMPRESSION_EMPTY) {
-    ThrowInvalid("auto / constant cannot be used for force_compression");
-  }
-}
-
 void HomeDirectorySetting::OnSet(SettingCallbackInfo& info, Value& input) {
   auto& files = info.context ? FileSystem::GetFileSystem(*info.context)
                              : *info.config.file_system;
   if (files.IsRemoteFile(StringValue::Get(input))) {
-    ThrowInvalid("Cannot set the home directory to a remote path");
+    Settings::ThrowInvalid("Cannot set the home directory to a remote path");
   }
 }
 
@@ -610,22 +511,19 @@ Value HTTPClientPoolCapacitySetting::GetGlobal(const RuntimeConfig&) {
   return Value::BIGINT(static_cast<int64_t>(irs::http::PoolCapacity()));
 }
 
-void HTTPClientPoolCapacitySetting::SetGlobal(RuntimeConfig& config,
+void HTTPClientPoolCapacitySetting::SetGlobal(RuntimeConfig&,
                                               const Value& input) {
   const auto capacity = BigIntValue::Get(input);
   if (capacity <= 0) {
-    ThrowInvalid(
+    Settings::ThrowInvalid(
       "http_client_pool_capacity must be a positive integer, RESET it to "
       "return to the automatic value");
   }
-  config.options.http_client_pool_capacity = static_cast<idx_t>(capacity);
   irs::http::SetPoolCapacity(static_cast<size_t>(capacity));
 }
 
-void HTTPClientPoolCapacitySetting::ResetGlobal(RuntimeConfig& config) {
-  config.options.http_client_pool_capacity = DConstants::INVALID_INDEX;
-  irs::http::SetPoolCapacity(
-    config.GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(config)));
+void HTTPClientPoolCapacitySetting::ResetGlobal(RuntimeConfig&) {
+  irs::http::SetPoolCapacity(std::nullopt);
 }
 
 Value HTTPProxySetting::GetDefault() {
@@ -681,10 +579,11 @@ void MemoryLimitSetting::SetLocal(ClientContext& context, const Value& input,
   const auto bytes =
     ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
   if (bytes < kMinimum) {
-    ThrowInvalid(StringUtil::BytesToHumanReadableString(bytes),
-                 " is outside the valid range for parameter \"memory_limit\" "
-                 "of a session: it must be at least ",
-                 StringUtil::BytesToHumanReadableString(kMinimum));
+    Settings::ThrowInvalid(
+      StringUtil::BytesToHumanReadableString(bytes),
+      " is outside the valid range for parameter \"memory_limit\" "
+      "of a session: it must be at least ",
+      StringUtil::BytesToHumanReadableString(kMinimum));
   }
   context.memory->budget.SetLimit(bytes);
 }
@@ -740,7 +639,7 @@ void OperatorMemoryLimitSetting::SetLocal(ClientContext& context,
 void OrderedAggregateThresholdSetting::OnSet(SettingCallbackInfo&,
                                              Value& input) {
   if (UBigIntValue::Get(input) == 0) {
-    ThrowInvalid(
+    Settings::ThrowInvalid(
       "Invalid option for PRAGMA ordered_aggregate_threshold, value must be "
       "positive");
   }
@@ -748,7 +647,7 @@ void OrderedAggregateThresholdSetting::OnSet(SettingCallbackInfo&,
 
 void PerfectHtThresholdSetting::OnSet(SettingCallbackInfo&, Value& input) {
   if (UBigIntValue::Get(input) > 32) {
-    ThrowInvalid(
+    Settings::ThrowInvalid(
       "Perfect HT threshold out of range: should be within range 0 - 32");
   }
 }
@@ -780,7 +679,7 @@ void ProfilingOutputSetting::OnSet(SettingCallbackInfo& info, Value& input) {
     try {
       QueryProfiler::Get(context).CreateProfiler(type);
     } catch (const std::exception&) {
-      ThrowInvalid("Invalid output file type: ", type);
+      Settings::ThrowInvalid("Invalid output file type: ", type);
     }
   }
   CheckProfilerFile(location, type, format,
@@ -834,14 +733,15 @@ Value ProgressBarTimeSetting::GetLocal(const ClientContext& context) {
 
 void ProgressBarTimeSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   if (info.is_reset) {
-    Settings::Reset(*info.context, EnableProgressBarSetting::Name, info.scope);
+    sdb::SessionSettings::Reset(*info.context, EnableProgressBarSetting::Name,
+                                info.scope);
     return;
   }
   if (BigIntValue::Get(input) < 0) {
-    ThrowInvalid("progress_bar_time must not be negative");
+    Settings::ThrowInvalid("progress_bar_time must not be negative");
   }
-  Settings::Change(*info.context, EnableProgressBarSetting::Name, info.scope,
-                   Value::BOOLEAN(true));
+  sdb::SessionSettings::Change(*info.context, EnableProgressBarSetting::Name,
+                               info.scope, Value::BOOLEAN(true));
 }
 
 void ProgressBarTimeSetting::SetLocal(ClientContext& context,
@@ -851,7 +751,7 @@ void ProgressBarTimeSetting::SetLocal(ClientContext& context,
 
 void ReadAheadDepthSetting::OnSet(SettingCallbackInfo&, Value& input) {
   if (BigIntValue::Get(input) < -1) {
-    ThrowInvalid(
+    Settings::ThrowInvalid(
       "read_ahead_depth must be -1 (automatic), 0 (disabled) or a positive "
       "number");
   }
@@ -885,7 +785,8 @@ void SchemaSetting::ResetLocal(ClientContext& context, SetScope scope) {
 }
 
 Value SearchPathSetting::GetLocal(const ClientContext& context) {
-  return Value{sdb::catalog::ToString(*context.Session().Path())};
+  return Value{sdb::catalog::ToString(
+    *sdb::ConnectionContext::Get(context).Session().Path())};
 }
 
 void SearchPathSetting::SetLocal(ClientContext& context, const Value& input,
@@ -897,7 +798,10 @@ void SearchPathSetting::SetLocal(ClientContext& context, const Value& input,
 }
 
 void SearchPathSetting::ResetLocal(ClientContext& context, SetScope scope) {
-  UsePath(context, sdb::PathAt(context, context.Session().Place()), scope);
+  UsePath(context,
+          sdb::PathAt(context,
+                      sdb::ConnectionContext::Get(context).Session().Place()),
+          scope);
 }
 
 Value StandardVectorSizeSetting::GetDefault() {
@@ -938,7 +842,8 @@ Value ThreadsSetting::GetGlobal(const RuntimeConfig& config) {
 
 void ThreadsSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   const auto threads = PositiveThreads(input);
-  SetWorkers(threads, Settings::Get<ExternalThreadsSetting>(config));
+  irs::Runtime::SetThreads(threads,
+                           Settings::Get<ExternalThreadsSetting>(config));
   config.options.maximum_threads = threads;
 }
 
@@ -973,28 +878,30 @@ void TrackedMetricsSetting::SetLocal(ClientContext& context, const Value& input,
 
 Value TransactionDeferrableSetting::GetLocal(const ClientContext& context) {
   return Value::BOOLEAN(
-    context.Session().HasTransaction()
-      ? context.Transaction().Deferrable()
+    sdb::ConnectionContext::Get(context).Session().HasTransaction()
+      ? sdb::ConnectionContext::Get(context).Transaction().Deferrable()
       : Settings::Get<DefaultTransactionDeferrableSetting>(context));
 }
 
 void TransactionDeferrableSetting::SetLocal(ClientContext& context,
                                             const Value& input, SetScope) {
-  if (context.Session().InTransactionBlock()) {
-    context.SetDeferrable(BooleanValue::Get(input));
+  if (sdb::ConnectionContext::Get(context).Session().InTransactionBlock()) {
+    sdb::ConnectionContext::Get(context).SetDeferrable(
+      BooleanValue::Get(input));
   }
 }
 
 void TransactionDeferrableSetting::ResetLocal(ClientContext&, SetScope) {
-  ThrowInvalid("parameter \"transaction_deferrable\" cannot be reset");
+  Settings::ThrowInvalid(
+    "parameter \"transaction_deferrable\" cannot be reset");
 }
 
 Value TransactionIsolationSetting::GetLocal(const ClientContext& context) {
   const auto level = [&] {
-    if (!context.Session().HasTransaction()) {
+    if (!sdb::ConnectionContext::Get(context).Session().HasTransaction()) {
       return Settings::Get<DefaultTransactionIsolationSetting>(context);
     }
-    switch (context.Transaction().GetIsolation()) {
+    switch (sdb::ConnectionContext::Get(context).Transaction().GetIsolation()) {
       case sdb::catalog::Isolation::ReadUncommitted:
         return TransactionIsolationLevel::READ_UNCOMMITTED;
       case sdb::catalog::Isolation::ReadCommitted:
@@ -1010,39 +917,38 @@ void TransactionIsolationSetting::SetLocal(ClientContext& context,
                                            const Value& input, SetScope) {
   const auto level =
     SettingEnum<TransactionIsolationLevel>(Name, StringValue::Get(input));
-  if (context.Session().InTransactionBlock()) {
-    context.SetIsolation(ClientContext::SupportedIsolation(level));
+  if (sdb::ConnectionContext::Get(context).Session().InTransactionBlock()) {
+    sdb::ConnectionContext::Get(context).SetIsolation(
+      sdb::ConnectionContext::SupportedIsolation(level));
   }
 }
 
 void TransactionIsolationSetting::ResetLocal(ClientContext&, SetScope) {
-  ThrowInvalid("parameter \"transaction_isolation\" cannot be reset");
+  Settings::ThrowInvalid("parameter \"transaction_isolation\" cannot be reset");
 }
 
 Value TransactionReadOnlySetting::GetLocal(const ClientContext& context) {
   return Value::BOOLEAN(
-    context.Session().HasTransaction()
-      ? context.Transaction().ReadOnly()
+    sdb::ConnectionContext::Get(context).Session().HasTransaction()
+      ? sdb::ConnectionContext::Get(context).Transaction().ReadOnly()
       : Settings::Get<DefaultTransactionReadOnlySetting>(context));
 }
 
 void TransactionReadOnlySetting::SetLocal(ClientContext& context,
                                           const Value& input, SetScope) {
-  if (context.Session().InTransactionBlock()) {
-    context.SetReadOnly(BooleanValue::Get(input));
+  if (sdb::ConnectionContext::Get(context).Session().InTransactionBlock()) {
+    sdb::ConnectionContext::Get(context).SetReadOnly(BooleanValue::Get(input));
   }
 }
 
 void TransactionReadOnlySetting::ResetLocal(ClientContext&, SetScope) {
-  ThrowInvalid("parameter \"transaction_read_only\" cannot be reset");
+  Settings::ThrowInvalid("parameter \"transaction_read_only\" cannot be reset");
 }
 
-void WarningsAsErrorsSetting::OnSet(SettingCallbackInfo&, Value& input) {
-  if (BooleanValue::Get(input) && !Logs().GetConfig().enabled) {
-    ThrowInvalid(
-      "Can not set 'warnings_as_errors=true'; no logger is available. To "
-      "solve, run: 'SET enable_logging=true;'");
-  }
+std::vector<ConfigurationOption> GeneratedSettings() {
+  return {
+#include "server/session/settings/config_options.gen.inc"
+  };
 }
 
 }  // namespace duckdb

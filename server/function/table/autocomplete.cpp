@@ -63,6 +63,7 @@
 #include "server/parser/peg/tokenizer/parser.hpp"
 #include "server/parser/peg/transformer/parse_result.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -91,7 +92,9 @@ class SessionCatalogProvider final : public AutoCompleteCatalogProvider {
  public:
   SessionCatalogProvider(ClientContext& context,
                          const catalog::RoleAccess& role)
-    : _context{context}, _view{context.View()}, _observer{_view, role} {}
+    : _context{context},
+      _view{sdb::ConnectionContext::Get(context).View()},
+      _observer{_view, role} {}
 
   Candidates SuggestCatalogName() final {
     Candidates found;
@@ -249,7 +252,8 @@ class SessionCatalogProvider final : public AutoCompleteCatalogProvider {
       }
     };
     _view.ForEachIn(0, catalog::NameSet::Schemas, visit);
-    if (const auto place = _context.Session().Place()) {
+    if (const auto place =
+          sdb::ConnectionContext::Get(_context).Session().Place()) {
       _view.ForEachIn(place, catalog::NameSet::Schemas, visit);
     }
     if (const auto temporary = _view.TemporarySchema()) {

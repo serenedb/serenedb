@@ -19,6 +19,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/random/functions.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -53,7 +54,7 @@ void SetSeedFunction(DataChunk& args, ExpressionState& state, Vector& result) {
     }
     auto norm_seed =
       LossyNumericCast<uint32_t>((input_seeds[i] + 1.0) * half_max);
-    info.context.random_engine.SetSeed(norm_seed);
+    sdb::ConnectionContext::Get(info.context).random_engine.SetSeed(norm_seed);
   }
 
   ConstantVector::SetNull(result, count_t(args.size()));

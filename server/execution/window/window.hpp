@@ -13,6 +13,7 @@
 
 #include "server/execution/operator.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

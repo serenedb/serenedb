@@ -183,6 +183,10 @@ class MergePlan {
 
   void Abort() noexcept { _aborted.store(true, std::memory_order_relaxed); }
 
+  bool Aborted() const noexcept {
+    return _aborted.load(std::memory_order_relaxed);
+  }
+
   MergeMemory& Memory() noexcept { return _memory; }
 
   const MergeProfile& Profile() const noexcept { return _profile; }
@@ -234,10 +238,6 @@ class MergePlan {
     }
     return _key_order->Permuted() ? MergedDocOrder::Permuted
                                   : MergedDocOrder::Interleaved;
-  }
-
-  bool Aborted() const noexcept {
-    return _aborted.load(std::memory_order_relaxed);
   }
 
   void FinishSetup(uint64_t live_docs);

@@ -47,8 +47,9 @@ uint32_t IoThreads() {
 
 }  // namespace
 
-AsyncRuntime::AsyncRuntime(void (*configure)(duckdb::RuntimeConfig&))
-  : Runtime{configure},
+AsyncRuntime::AsyncRuntime(std::vector<duckdb::ConfigurationOption> settings,
+                           void (*configure)(duckdb::RuntimeConfig&))
+  : Runtime{std::move(settings), configure},
     _io{IoThreads()},
     _background{Scheduler(), duckdb::SchedulerClass::BACKGROUND} {
   _io.Start();

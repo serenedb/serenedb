@@ -361,8 +361,6 @@ DeserializeResult IcebergValue::DeserializeValue(
   return DeserializeError(blob, type);
 }
 
-const idx_t IcebergValue::MAX_STRING_UPPERBOUND_LENGTH;
-
 // Largest length <= max_length that doesn't split a multi-byte UTF-8 character
 // (INVALID_INDEX = no truncation), so a truncated bound stays valid UTF-8.
 static idx_t TruncateToCodePointBoundary(std::string_view input,
@@ -586,7 +584,7 @@ SerializeResult IcebergValue::SerializeValue(
       std::vector<uint8_t> big_endian_bytes;
       bool needs_positive_padding = false;
       bool needs_negative_padding = false;
-      auto huge_int_bytes = sizeof(hugeint_t);
+      constexpr int huge_int_bytes = sizeof(hugeint_t);
       bool first_val = false;
       bool is_negative = unscaled_hugeint < 0;
       for (int i = 0; i < huge_int_bytes; i++) {

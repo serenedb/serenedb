@@ -22,6 +22,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/operator/functions.hpp"
 #include "server/function/scalar_function.hpp"
+#include "server/function/search/ts_query.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/subquery_value.hpp"
@@ -123,8 +124,9 @@ void CastFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   if (state.HasContext()) {
     parameters.context = &state.GetContext();
   }
-  parameters.cast_source = &BoundCastExpression::Child(cast_expr);
-  parameters.cast_target = cast_expr;
+  const auto& child = BoundCastExpression::Child(cast_expr);
+  parameters.source_name = child.GetAlias();
+  parameters.source_location = child.GetQueryLocation();
   if (!cast_data.bound_cast.Cast(source, result, count, parameters) &&
       !cast_data.try_cast) {
     throw InternalException("Casting %s to %s failed without an error",
@@ -274,9 +276,8 @@ bool BoundCastExpression::IsCast(const Expression& expr) {
 
 static bool AnnotatesPredicate(const Expression& expr) {
   return BoundCastExpression::IsCast(expr) &&
-         BoundCastExpression::GetBoundCast(
-           downCast<BoundFunctionExpression>(expr))
-           .annotates_predicate;
+         sdb::connector::AnnotatesPredicate(BoundCastExpression::GetBoundCast(
+           downCast<BoundFunctionExpression>(expr)));
 }
 
 bool BoundCastExpression::CanThrowBesidesAnnotations(const Expression& expr) {

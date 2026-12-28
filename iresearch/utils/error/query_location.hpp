@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <string>
+#include <string_view>
+
 #include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
@@ -94,5 +97,9 @@ struct QueryLocation {
 
   bool operator==(const QueryLocation& rhs) const = default;
 };
+
+std::string MessageAt(std::string_view query, std::string_view error_message,
+                      optional_idx error_loc, idx_t error_length = 0,
+                      bool add_line_indicator = true);
 
 }  // namespace duckdb

@@ -506,10 +506,11 @@ NewObject MakeIndex(Binder& binder, const CreateIndexInfo& info,
 
 void KeepSources(ClientContext& context, const Object& view,
                  const IndexDefinition& index) {
-  auto& transaction = context.Transaction();
+  auto& transaction = sdb::ConnectionContext::Get(context).Transaction();
   transaction.ComputedFrom(view);
   for (const auto oid : index.used) {
-    if (const auto& source = context.View().Find(oid)) {
+    if (const auto& source =
+          sdb::ConnectionContext::Get(context).View().Find(oid)) {
       transaction.ComputedFrom(*source);
     }
   }
@@ -526,9 +527,12 @@ void BuildOnTable(ClientContext& context, const Object& table,
   sdb::connector::RewriteTable(context, table, layout, {}, &progress);
   for (const auto& index : layout.indexes) {
     if (index->As<IndexDefinition>().unique) {
-      context.Transaction().Writes().VerifyUniqueKey(
-        context, table,
-        sdb::search::UniqueKeyOf(*index, table.As<TableDefinition>()));
+      sdb::ConnectionContext::Get(context)
+        .Transaction()
+        .Writes()
+        .VerifyUniqueKey(
+          context, table,
+          sdb::search::UniqueKeyOf(*index, table.As<TableDefinition>()));
     }
   }
 }
@@ -590,12 +594,13 @@ class CreateOnView final : public Command {
   }
 
   void Run(ClientContext& context, GlobalSinkState*) const final {
-    const auto& index = context.View().Find(_created.object.header.oid);
+    const auto& index = sdb::ConnectionContext::Get(context).View().Find(
+      _created.object.header.oid);
     if (!index) {
       return;
     }
     if (_manifest) {
-      context.Transaction().Writes().SetManifest(
+      sdb::ConnectionContext::Get(context).Transaction().Writes().SetManifest(
         std::static_pointer_cast<sdb::search::Store>(index->running),
         _manifest);
     }

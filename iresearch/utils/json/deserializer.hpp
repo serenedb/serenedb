@@ -44,7 +44,7 @@ class JsonDeserializer final : public Deserializer {
   std::vector<StackFrame> stack;
 
   // Get the current json value
-  inline StackFrame& Current() { return stack.back(); };
+  inline StackFrame& Current() { return stack.back(); }
 
   inline void Push(const JSONNode* val) { stack.emplace_back(val); }
   inline void Pop() { stack.pop_back(); }

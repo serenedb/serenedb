@@ -40,7 +40,6 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -64,7 +63,9 @@
 #include "server/catalog/version.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/index/sink_writer.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
 #include "server/storage/keys/row_rules.hpp"
 #include "server/storage/log/log_entry.hpp"
@@ -104,8 +105,8 @@ namespace {
                                  const KeySpec& spec,
                                  std::string_view constraint,
                                  std::span<const duckdb::Value> values) {
-  const auto text =
-    connector::ConstraintKeyText(context, context.Role(), table, spec, values);
+  const auto text = connector::ConstraintKeyText(
+    context, ConnectionContext::Get(context).Role(), table, spec, values);
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
     ERR_MSG("could not create unique index \"", constraint, "\""),
@@ -147,7 +148,8 @@ std::span<const catalog::Oid> ColumnsOf(const catalog::Object& table,
             "\" violates foreign key constraint \"", spec.constraint, "\""),
     ERR_DETAIL("Key ", text ? absl::StrCat(*text, " ") : std::string{},
                "is not present in ",
-               parent && catalog::Sees(context.View(), role, *parent)
+               parent && catalog::Sees(ConnectionContext::Get(context).View(),
+                                       role, *parent)
                  ? absl::StrCat("table \"", parent->header.name, "\"")
                  : std::string{"another table"},
                "."),
@@ -165,7 +167,8 @@ std::span<const catalog::Oid> ColumnsOf(const catalog::Object& table,
     connector::ConstraintKeyText(context, role, table, unique, values,
                                  referencing.constraint->referenced_columns);
   const auto key_text = text ? absl::StrCat(*text, " ") : std::string{};
-  if (!catalog::Sees(context.View(), role, *referencing.table)) {
+  if (!catalog::Sees(ConnectionContext::Get(context).View(), role,
+                     *referencing.table)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FOREIGN_KEY_VIOLATION),
       ERR_MSG("update or delete on table \"", table.header.name,
@@ -186,12 +189,13 @@ std::span<const catalog::Oid> ColumnsOf(const catalog::Object& table,
 
 const catalog::RoleAccess& WriterAccess(duckdb::ClientContext& context,
                                         std::optional<catalog::Oid> writer) {
-  const auto& role = context.Role();
+  const auto& role = ConnectionContext::Get(context).Role();
   if (!writer || *writer == role.role) {
     return role;
   }
-  return *writer == catalog::kPublic ? catalog::RoleAccess::Nobody()
-                                     : context.Role(*writer);
+  return *writer == catalog::kPublic
+           ? catalog::RoleAccess::Nobody()
+           : ConnectionContext::Get(context).Role(*writer);
 }
 
 bool HasUniqueKeys(const StoreWrites& w) noexcept {
@@ -1856,7 +1860,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     }
   }
   const LockedWrites locked{_writes, w};
-  const auto& role = context.Role();
+  const auto& role = ConnectionContext::Get(context).Role();
   w.writer = !w.writer || *w.writer == role.role ? role.role : catalog::kPublic;
   if (w.keyed_generation != w.rows_generation) {
     w.buffered_keys.Clear();
@@ -2009,7 +2013,7 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
   absl::MutexLock all{&_mutex};
   for (auto& [store_id, w] : _writes) {
     const LockedWrites locked{_writes, w};
-    const auto& role = context.Role();
+    const auto& role = ConnectionContext::Get(context).Role();
     for (size_t spec = 0; spec != w.statement_references.size(); ++spec) {
       auto& keys = w.statement_references[spec];
       if (keys.empty()) {
@@ -2443,8 +2447,9 @@ void Writes::VerifyReferences(duckdb::ClientContext& context,
   auto& w = EnsureStoreWrites(std::static_pointer_cast<Store>(table.running));
   absl::MutexLock all{&_mutex};
   const LockedWrites locked{_writes, w};
-  auto& verified = w.verified_references.emplace_back(
-    StoreWrites::VerifiedReference{.spec = spec, .role = context.Role().role});
+  auto& verified =
+    w.verified_references.emplace_back(StoreWrites::VerifiedReference{
+      .spec = spec, .role = ConnectionContext::Get(context).Role().role});
   CatchUpReference(context, w, verified, &table, true);
 }
 

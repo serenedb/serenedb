@@ -28,6 +28,7 @@
 #include "server/catalog/system/session.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/function/type_constructor.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::pg {
 
@@ -88,7 +89,7 @@ duckdb::LogicalType Oid2Type(uint64_t oid, duckdb::ClientContext& context) {
                     ERR_MSG("type ", builtin->name, " is not supported"));
   }
   duckdb::LogicalType type;
-  context.RunFunctionInTransaction([&] {
+  ConnectionContext::Get(context).RunFunctionInTransaction([&] {
     const auto own = FindOwnType(MakeSession(&context), oid);
     if (!own.object) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),

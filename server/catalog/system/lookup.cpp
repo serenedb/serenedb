@@ -41,6 +41,7 @@
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::NameSet;
@@ -53,13 +54,15 @@ namespace sdb::pg {
 
 std::optional<catalog::CatalogView> DirectoryView(
   duckdb::ClientContext& context, Oid place) {
-  const auto& object = context.View().Find(place);
+  const auto& object = ConnectionContext::Get(context).View().Find(place);
   if (!object || object->header.kind != Kind::Server ||
       catalog::SourceKindOf(*object).make) {
     return std::nullopt;
   }
-  const auto& version =
-    context.Transaction().Directory(context, *object)->Version();
+  const auto& version = ConnectionContext::Get(context)
+                          .Transaction()
+                          .Directory(context, *object)
+                          ->Version();
   return catalog::CatalogView{version, version, version};
 }
 
@@ -129,7 +132,7 @@ const Object* FindTemporarySchema(const Session& session,
         objects.Find(NameView{0, NameSet::Schemas, catalog::kTemporarySchema}))
       .get();
   };
-  if (number == session.context->Session().Number()) {
+  if (number == ConnectionContext::Get(*session.context).Session().Number()) {
     return schema_in(session.View().Session());
   }
   const auto& others = OtherSessions(session);
@@ -281,14 +284,15 @@ SystemText ArrayTypeNames::Of(const catalog::CatalogVersion& version,
 
 catalog::ProgressValue ProgressOf(duckdb::ClientContext& context,
                                   const Object& object) {
-  return object.running ? context.Transaction().ProgressOf(object)
-                        : catalog::ProgressValue{};
+  return object.running
+           ? ConnectionContext::Get(context).Transaction().ProgressOf(object)
+           : catalog::ProgressValue{};
 }
 
 std::vector<ReplicationOrigin> ReplicationOrigins(
   duckdb::ClientContext& context) {
   std::vector<ReplicationOrigin> origins;
-  const auto& stored = context.View().Stored();
+  const auto& stored = ConnectionContext::Get(context).View().Stored();
   const auto position = [&](const Object& object) {
     return ProgressOf(context, object).position;
   };

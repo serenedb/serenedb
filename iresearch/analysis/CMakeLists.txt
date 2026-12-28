@@ -1,4 +1,4 @@
-target_sources(iresearch PRIVATE tokenizers/text.cpp)
+target_sources(iresearch PRIVATE tokenizers/text.cpp tokenizer.cpp)
 
 if(IRESEARCH_BENCH)
     return()

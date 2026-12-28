@@ -26,9 +26,8 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
-#include "iresearch/types/operator/cast.hpp"
-#include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
@@ -216,8 +215,8 @@ struct DateTrunc {
   }
 
   static inline bool TryFromDays(int64_t days, timestamp_t& result) {
-    return TryMultiplyOperator::Operation(days, Interval::MICROS_PER_DAY,
-                                          result.value);
+    return !__builtin_mul_overflow(days, Interval::MICROS_PER_DAY,
+                                   &result.value);
   }
 
   static inline timestamp_t FromDays(int64_t days) {
@@ -230,8 +229,8 @@ struct DateTrunc {
 
   static inline bool TryTruncFixed(timestamp_t input, int64_t interval_us,
                                    timestamp_t& result) {
-    return TryMultiplyOperator::Operation(FloorDiv(input.value, interval_us),
-                                          interval_us, result.value);
+    return !__builtin_mul_overflow(FloorDiv(input.value, interval_us),
+                                   interval_us, &result.value);
   }
 
   static inline bool TryTruncFixed(date_t input, int64_t, timestamp_t& result) {
@@ -560,16 +559,6 @@ struct DateTrunc {
         throw NotImplementedException(
           "Specifier type not implemented for DATETRUNC");
     }
-  }
-
-  template<typename TA, typename TR>
-  static inline TR Element(DatePartSpecifier type, TA element) {
-    if (!Value::IsFinite(element)) {
-      return Cast::template Operation<TA, TR>(element);
-    }
-    return Dispatch(type, [&](auto op) {
-      return decltype(op)::template Operation<TA, TR>(element);
-    });
   }
 };
 

@@ -115,8 +115,8 @@ std::unique_ptr<MultiFileList> IcebergMultiFileList::DynamicFilterPushdown(
 }
 
 std::unique_ptr<MultiFileList> IcebergMultiFileList::ComplexFilterPushdown(
-  ClientContext& context, const MultiFileOptions&, MultiFilePushdownInfo& info,
-  std::vector<std::unique_ptr<Expression>>& filters) const {
+  ClientContext& context, MultiFilePushdownInfo& info,
+  std::span<const std::unique_ptr<Expression>> filters) const {
   planner->NoteReadColumns(info.column_indexes);
   if (filters.empty()) {
     return nullptr;
@@ -152,11 +152,6 @@ FileExpandResult IcebergMultiFileList::GetExpandResult() const {
 
 idx_t IcebergMultiFileList::GetTotalFileCount() const {
   return planner->GetTotalFileCount();
-}
-
-std::unique_ptr<NodeStatistics> IcebergMultiFileList::GetCardinality(
-  ClientContext&) const {
-  return planner->GetCardinality();
 }
 
 OpenFileInfo IcebergMultiFileList::GetFile(idx_t file_id) const {

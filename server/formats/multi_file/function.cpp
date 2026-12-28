@@ -21,7 +21,6 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -43,6 +42,7 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/session/profiler/profiling_node.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -2526,7 +2526,7 @@ class MultiFileFunction : public TableFunction {
       return std::make_unique<NodeStatistics>(idx_t(0));
     }
     auto file_list_cardinality_estimate =
-      data.file_list->GetCardinality(context);
+      data.multi_file_reader->GetCardinality(*data.file_list);
     if (file_list_cardinality_estimate) {
       return file_list_cardinality_estimate;
     }

@@ -299,7 +299,7 @@ class MarkdownCopyEncoder final : public CopyRowsEncoder {
                       const WriteMarkdownBindData& bind_data)
     : bind_data(bind_data) {
     MarkdownCopyFunction::InitializeLocalState(bind_data, lstate);
-    lstate.zone = TimestampTzZone::ForContext(context);
+    lstate.zone = context.TimeZone();
   }
 
   void Encode(DataChunk& chunk, message::Buffer& out) final {

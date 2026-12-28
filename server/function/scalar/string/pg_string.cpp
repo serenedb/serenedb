@@ -42,6 +42,7 @@
 
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/blob.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -64,7 +65,6 @@
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/types/bytea.hpp"
-#include "server/parser/keyword_helper.hpp"
 #include "server/parser/sql_utils.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/function.hpp"
@@ -361,8 +361,7 @@ void QuoteIdentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (!pg::RequiresQuotes(str)) {
         return input;
       }
-      return duckdb::StringVector::AddString(
-        result, duckdb::KeywordHelper::WriteQuotedAndEscaped(str, '"'));
+      return duckdb::StringVector::AddString(result, duckdb::Quoted(str, '"'));
     });
   duckdb::StringVector::AddHeapReference(result, args.data[0]);
 }
@@ -904,7 +903,7 @@ std::unique_ptr<duckdb::FunctionData> RegexpBind(
 size_t SearchStart(re2::StringPiece input, int64_t start) {
   const auto skipped = static_cast<size_t>(start - 1);
   const auto position =
-    duckdb::CharacterOffset(input.data(), input.size(), skipped);
+    duckdb::Utf8CharacterOffset(input.data(), input.size(), skipped);
   const bool behind_end =
     position == input.size() &&
     duckdb::Utf8CharacterCount(input.data(), position) < skipped;

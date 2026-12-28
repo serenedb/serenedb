@@ -16,10 +16,11 @@
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/execution/expression/filter_order.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -49,12 +50,13 @@ struct ConjunctionState : public ExpressionState {
     : ExpressionState(expr, root), undecided(expr) {
     if (HasContext()) {
       adaptive_filter = std::make_unique<AdaptiveFilter>(
-        expr, Settings::Get<FilterReorderSetting>(GetContext()));
+        OrderOf(expr, Settings::Get<FilterReorderSetting>(GetContext())));
       adaptive_filter->SetLogger(GetContext().logger);
     } else {
       static constexpr auto kDefaultReorder =
         EnumFromString<FilterReorder>(FilterReorderSetting::DefaultValue);
-      adaptive_filter = std::make_unique<AdaptiveFilter>(expr, kDefaultReorder);
+      adaptive_filter =
+        std::make_unique<AdaptiveFilter>(OrderOf(expr, kDefaultReorder));
     }
   }
   SelectionVector& TempTrue() {

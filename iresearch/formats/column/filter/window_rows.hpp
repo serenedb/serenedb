@@ -20,18 +20,9 @@
 
 #pragma once
 
-#include "iresearch/types/logical_type.hpp"
 #include "iresearch/vector/selection.hpp"
-#include "iresearch/vector/vector.hpp"
-#include "server/planner/filter/state.hpp"
 
 namespace irs {
-
-duckdb::idx_t FilterSelection(duckdb::SelectionVector& sel,
-                              duckdb::Vector& vector,
-                              duckdb::TableFilterState& filter_state,
-                              duckdb::idx_t scan_count,
-                              duckdb::idx_t& approved_tuple_count);
 
 bool ListsWindowRows(const duckdb::SelectionVector& sel, duckdb::idx_t count,
                      duckdb::idx_t span);

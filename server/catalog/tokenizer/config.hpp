@@ -41,20 +41,18 @@
 #include "iresearch/analysis/tokenizers/normalizing.hpp"
 #include "iresearch/analysis/tokenizers/path_hierarchy.hpp"
 #include "iresearch/analysis/tokenizers/pattern.hpp"
-#include "iresearch/analysis/tokenizers/pipeline.hpp"
-#include "iresearch/analysis/tokenizers/shingle.hpp"
 #include "iresearch/analysis/tokenizers/solr_synonyms.hpp"
 #include "iresearch/analysis/tokenizers/sparse_ngram.hpp"
 #include "iresearch/analysis/tokenizers/split_by_non_alpha.hpp"
 #include "iresearch/analysis/tokenizers/stemming.hpp"
 #include "iresearch/analysis/tokenizers/stopwords.hpp"
 #include "iresearch/analysis/tokenizers/text.hpp"
-#include "iresearch/analysis/tokenizers/union.hpp"
-#include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/analysis/tokenizers/wordnet_synonyms.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
+#include "server/catalog/tokenizer/bind_context.hpp"
+#include "server/catalog/tokenizer/composites.hpp"
 #include "server/catalog/tokenizer/filter_tokens_tokenizer.hpp"
 #include "server/catalog/tokenizer/sql.hpp"
 
@@ -76,10 +74,9 @@ using AllTemplates = TokenizerTemplates<
   NGramTokenizer, NormalizingTokenizer, TextTokenizer, StopwordsTokenizer,
   ClassificationTokenizer, CollationTokenizer, SolrSynonymsTokenizer,
   WordnetSynonymsTokenizer, NearestNeighborsTokenizer, GeoPointTokenizer,
-  GeoJsonTokenizer, WildcardTokenizer, PipelineTokenizer, UnionTokenizer,
-  SparseNGramTokenizer, SplitByNonAlphaTokenizer, SqlTokenizer,
-  ShingleTokenizer, IcuTextTokenizer, HtmlStripTokenizer,
-  FilterTokensTokenizer>;
+  GeoJsonTokenizer, WildcardConfig, PipelineConfig, UnionConfig,
+  SparseNGramTokenizer, SplitByNonAlphaTokenizer, SqlTokenizer, ShingleConfig,
+  IcuTextTokenizer, HtmlStripTokenizer, FilterTokensTokenizer>;
 
 struct TokenizerOptions {
   AllTemplates::Definition config;

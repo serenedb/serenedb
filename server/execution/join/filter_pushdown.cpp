@@ -18,7 +18,6 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/log/manager.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -35,6 +34,8 @@
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/set.hpp"
 #include "server/planner/filter/state.hpp"
+#include "server/session/log_types.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -634,8 +635,8 @@ bool JoinFilterPushdownInfo::PushInFilter(
     RetainRuntimeFilterNulls(std::move(in_expr), std::move(null_check_input));
   if (mode == InFilterMode::ADAPTIVE_ROW_FILTERING &&
       column.mode == JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION &&
-      ExpressionFilterExecutor::TryCreate(
-        *in_expr, Settings::Get<FilterReorderSetting>(context))) {
+      TryCreateFilterExecutor(*in_expr,
+                              Settings::Get<FilterReorderSetting>(context))) {
     auto filter = CreateSelectivityOptionalExpressionFilter(
       std::move(in_expr), column.storage_type,
       SelectivityOptionalFilterType::IN_FILTER);

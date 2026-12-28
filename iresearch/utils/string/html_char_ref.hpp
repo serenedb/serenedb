@@ -83,13 +83,13 @@ inline HtmlCharRef ParseHtmlNamedRef(const char* p, const char* end) noexcept {
   }
   auto size = static_cast<size_t>(p - name);
   if (p != end && *p == ';') {
-    if (const auto* entity = inet_html_entity_lookup(name, size + 1)) {
-      return {p + 1, {entity->codepoints[0], entity->codepoints[1]}};
+    if (const auto* entity = FindHtmlEntity({name, size + 1})) {
+      return {p + 1, {(*entity)[0], (*entity)[1]}};
     }
   }
   for (; size >= HtmlCharRef::kMinLegacyName; --size) {
-    if (const auto* entity = inet_html_entity_lookup(name, size)) {
-      return {name + size, {entity->codepoints[0], entity->codepoints[1]}};
+    if (const auto* entity = FindHtmlEntity({name, size})) {
+      return {name + size, {(*entity)[0], (*entity)[1]}};
     }
   }
   return {};

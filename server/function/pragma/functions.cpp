@@ -24,11 +24,12 @@
 #include <string_view>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/pragma/show_queries.hpp"
 #include "server/function/pragma_function.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -40,23 +41,24 @@ std::string Replace(ClientContext&, const FunctionParameters&) {
 
 template<typename Setting, bool On>
 void Set(ClientContext& context, const FunctionParameters&) {
-  Settings::Change(context, Setting::Name, SetScope::SESSION,
-                   Value::BOOLEAN(On), &context.Role());
+  sdb::SessionSettings::Change(context, Setting::Name, SetScope::SESSION,
+                               Value::BOOLEAN(On),
+                               &sdb::ConnectionContext::Get(context).Role());
 }
 
 void EnableProfiling(ClientContext& context, const FunctionParameters&) {
-  Settings::SetAgain(context, EnableProfilingSetting::Name,
-                     Value{context.config.profiler_print_format});
+  sdb::SessionSettings::SetAgain(context, EnableProfilingSetting::Name,
+                                 Value{context.config.profiler_print_format});
 }
 
 void DisableProfiling(ClientContext& context, const FunctionParameters&) {
-  Settings::Change(context, EnableProfilingSetting::Name, SetScope::SESSION,
-                   Value{});
+  sdb::SessionSettings::Change(context, EnableProfilingSetting::Name,
+                               SetScope::SESSION, Value{});
 }
 
 template<bool On>
 void VerifyParallelism(ClientContext& context, const FunctionParameters&) {
-  Settings::CheckLock(context, "verify_parallelism");
+  sdb::SessionSettings::CheckLock(context, "verify_parallelism");
   context.config.verify_parallelism = On;
 }
 

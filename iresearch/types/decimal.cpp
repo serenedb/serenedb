@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-constexpr uint8_t Decimal::MAX_WIDTH_DECIMAL;
-
 template<typename SIGNED>
 std::string TemplatedDecimalToString(SIGNED value, uint8_t width,
                                      uint8_t scale) {

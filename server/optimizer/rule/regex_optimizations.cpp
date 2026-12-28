@@ -14,6 +14,7 @@
 #include <memory>
 #include <span>
 
+#include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/re2.h"
@@ -27,18 +28,6 @@
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
-
-struct ReleaseRegexp {
-  void operator()(re2::Regexp* regexp) const { regexp->Decref(); }
-};
-
-static std::unique_ptr<re2::Regexp, ReleaseRegexp> ParseRegexp(
-  const std::string& pattern, const re2::RE2::Options& options) {
-  re2::RegexpStatus status;
-  return std::unique_ptr<re2::Regexp, ReleaseRegexp>{re2::Regexp::Parse(
-    pattern, static_cast<re2::Regexp::ParseFlags>(options.ParseFlags()),
-    &status)};
-}
 
 struct LikeString {
   bool exists = true;
@@ -188,8 +177,8 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
       Value(root.GetReturnType()));
   }
   const auto regexp =
-    ParseRegexp(StringValue::Get(constant_expr.GetValue()),
-                downCast<RegexpMatchesBindData>(*root.BindInfo()).options);
+    irs::ParseRegexp(StringValue::Get(constant_expr.GetValue()),
+                     downCast<RegexpMatchesBindData>(*root.BindInfo()).options);
   if (!regexp) {
     return nullptr;  // this should fail somewhere else
   }
@@ -294,7 +283,7 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   group_index = replace_str[1] - '0';
 
   const auto& pattern = bind_data.constant_string;
-  const auto regexp = ParseRegexp(pattern, bind_data.options);
+  const auto regexp = irs::ParseRegexp(pattern, bind_data.options);
   if (!regexp || !RegexpHasWholeTextAnchors(regexp.get())) {
     return nullptr;
   }

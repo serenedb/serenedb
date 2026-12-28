@@ -65,10 +65,25 @@ overlap	cover	common	uniques	total
 2347	336	21360	99802	2854916
 
 query
-SELECT count(*) FILTER (WHERE a && b) AS overlap, count(*) FILTER (WHERE a @> b) AS cover FROM (SELECT list_transform(a, lambda x: to_days(x)) AS a, list_transform(b, lambda x: to_hours(x * 24)) AS b FROM pairs) t;
+SELECT count(*) FILTER (WHERE a && b) AS overlap, count(*) FILTER (WHERE a @> b) AS cover, sum(list_unique(a)) AS uniques FROM (SELECT list_transform(a, lambda x: to_days(x)) AS a, list_transform(b, lambda x: to_hours(x * 24)) AS b FROM pairs) t;
 ----
-overlap	cover
-2342	336
+overlap	cover	uniques
+2342	336	97203
+
+# a day and 24 hours are equal, as they are for = and count(DISTINCT)
+onlyif duckdb
+query
+SELECT sum(len(list_intersect(a, b))) AS common, sum(len(list_distinct(list_concat(a, b)))) AS kept FROM (SELECT list_transform(a, lambda x: to_days(x)) AS a, list_transform(b, lambda x: to_hours(x * 24)) AS b FROM pairs) t;
+----
+common	kept
+326	130633
+
+skipif duckdb
+query
+SELECT sum(len(list_intersect(a, b))) AS common, sum(len(list_distinct(list_concat(a, b)))) AS kept FROM (SELECT list_transform(a, lambda x: to_days(x)) AS a, list_transform(b, lambda x: to_hours(x * 24)) AS b FROM pairs) t;
+----
+common	kept
+20940	110019
 
 query
 SELECT count(*) FILTER (WHERE a && b) AS overlap, sum(len(list_intersect(a, b))) AS common, sum(list_unique(a)) AS uniques, min(list_min(list_distinct(a))) AS first, max(list_max(list_distinct(a))) AS last FROM (SELECT list_transform(a, lambda x: DATE '2020-01-01' + x) AS a, list_transform(b, lambda x: DATE '2020-01-01' + x) AS b FROM pairs) t;

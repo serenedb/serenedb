@@ -33,7 +33,7 @@ void VisitDistinctElements(std::span<const T> elements, ElementSet<T>& seen,
   if (elements.size() <= kFewElements<T>) {
     interrupts.Spend(elements.size());
     for (size_t i = 0; i < elements.size(); ++i) {
-      keep(i, !HasElement(elements.first(i), elements[i]));
+      keep(i, !IsAmongFew(elements.first(i), elements[i]));
     }
     return;
   }

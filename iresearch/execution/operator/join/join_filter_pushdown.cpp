@@ -75,13 +75,12 @@ static bool JoinIsLikelyExternal(ClientContext& context,
   for (auto& type : op.children[1].get().GetTypes()) {
     row_width += GetTypeIdSize(type.InternalType());
   }
-  const auto build_size =
-    op.children[1].get().estimated_cardinality * row_width;
   const auto memory_budget =
     BufferManager::GetBufferManager(context).GetMaxMemory();
-  return build_size >
+  return op.children[1].get().estimated_cardinality >
          memory_budget /
-           JoinFilterPushdownConfig::LIKELY_IN_MEMORY_BUILD_MEMORY_FRACTION;
+           JoinFilterPushdownConfig::LIKELY_IN_MEMORY_BUILD_MEMORY_FRACTION /
+           row_width;
 }
 
 //! Whether to accumulate bloom filters during Sink. Only an external join needs
@@ -129,14 +128,18 @@ JoinFilterGlobalState::~JoinFilterGlobalState() = default;
 
 JoinFilterLocalState::~JoinFilterLocalState() = default;
 
+void JoinFilterPushdownInfo::ClearFilters(const PhysicalOperator& op) const {
+  for (auto& info : probe_info) {
+    info.dynamic_filters->ClearFilters(op);
+  }
+}
+
 std::unique_ptr<JoinFilterGlobalState> JoinFilterPushdownInfo::GetGlobalState(
   ClientContext& context, const PhysicalOperator& op) const {
   // clear any previously set filters
   // we can have previous filters for this operator in case of e.g. recursive
   // CTEs
-  for (auto& info : probe_info) {
-    info.dynamic_filters->ClearFilters(op);
-  }
+  ClearFilters(op);
   auto result = std::make_unique<JoinFilterGlobalState>();
   result->global_aggregate_state =
     std::make_unique<GlobalUngroupedAggregateState>(

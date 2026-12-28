@@ -205,6 +205,17 @@ bool Exception::IsExecutionError(ExceptionType type) {
   }
 }
 
+bool Exception::IsSystemError(ExceptionType type) {
+  switch (type) {
+    case ExceptionType::INTERRUPT:
+    case ExceptionType::FATAL:
+    case ExceptionType::OUT_OF_MEMORY:
+      return true;
+    default:
+      return false;
+  }
+}
+
 irs::containers::FlatHashMap<std::string, std::string>
 Exception::InitializeExtraInfo(std::string_view subtype,
                                QueryLocation error_location) {

@@ -147,6 +147,7 @@ class PhysicalRecursiveCTE : public PhysicalOperator {
 
  public:
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
+  void ClearStates() override;
 
   std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources()
     const override;

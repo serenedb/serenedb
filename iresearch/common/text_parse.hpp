@@ -1323,9 +1323,6 @@ struct TextParse {
                                 parsed.ec != std::errc::result_out_of_range)) {
         return Failed(TextFailure::SYNTAX, parsed.ptr - value);
       }
-      if (parsed.ec == std::errc::result_out_of_range) {
-        return Failed(TextFailure::RANGE, size);
-      }
       return Parsed(size);
     } else if constexpr (POSTGRES_FORM<FORM>) {
       const fast_float::parse_options options(

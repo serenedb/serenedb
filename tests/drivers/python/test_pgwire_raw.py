@@ -5016,6 +5016,129 @@ def test_statement_that_needs_a_value_reshaped_without_redescribe(conn):
     _drop(conn, "ddl_fv")
 
 
+@pytest.fixture
+def unresolved_write(conn, tmp_path):
+    for relation in ("unresolved_new", "unresolved_write"):
+        _drop(conn, relation)
+    path = tmp_path / "rows.parquet"
+    conn.run_ok(f"COPY (SELECT i::int8 AS id FROM range(3) t(i)) TO '{path}'")
+    conn.run_ok("CREATE TABLE unresolved_write AS SELECT 2::int8 AS id")
+    yield str(path).encode()
+    for relation in ("unresolved_new", "unresolved_write"):
+        _drop(conn, relation)
+
+
+@pytest.mark.parametrize("describe", ["S", "P", None])
+@pytest.mark.parametrize(
+    "query, tag",
+    [
+        ("INSERT INTO unresolved_write SELECT id FROM read_parquet($1)", b"INSERT 0 3"),
+        (
+            "WITH w AS (INSERT INTO unresolved_write VALUES (9) RETURNING id) "
+            "INSERT INTO unresolved_write SELECT p.id + w.id FROM read_parquet($1) p, w",
+            b"INSERT 0 3",
+        ),
+        (
+            "UPDATE unresolved_write t SET id = 7 FROM read_parquet($1) p WHERE p.id = t.id",
+            b"UPDATE 1",
+        ),
+        (
+            "DELETE FROM unresolved_write t USING read_parquet($1) p WHERE p.id = t.id",
+            b"DELETE 1",
+        ),
+        (
+            "MERGE INTO unresolved_write t USING read_parquet($1) p ON p.id = t.id "
+            "WHEN NOT MATCHED THEN INSERT VALUES (p.id)",
+            b"MERGE 2",
+        ),
+        ("CREATE TABLE unresolved_new AS SELECT id FROM read_parquet($1)", b"SELECT 3"),
+        (
+            "CREATE TABLE unresolved_new AS SELECT id FROM read_parquet($1) WITH NO DATA",
+            b"CREATE TABLE AS",
+        ),
+        (
+            "SET VARIABLE unresolved_rows = (SELECT count(*) FROM read_parquet($1))",
+            b"SET",
+        ),
+        ("COPY unresolved_write FROM $1 (FORMAT parquet)", b"COPY 3"),
+        ("COPY unresolved_write TO $1 (FORMAT parquet)", b"COPY 1"),
+        (
+            "COPY (SELECT id FROM read_parquet($1)) TO '{out}' (FORMAT parquet, RETURN_STATS false)",
+            b"COPY 3",
+        ),
+    ],
+)
+def test_a_write_that_needs_a_value_returns_no_rows(
+    conn, unresolved_write, tmp_path, query, tag, describe
+):
+    conn.parse("uw", query.replace("{out}", str(tmp_path / "out")))
+    if describe == "S":
+        conn.describe("S", "uw")
+    conn.bind("uwp", "uw", params=[unresolved_write])
+    if describe == "P":
+        conn.describe("P", "uwp")
+    conn.execute("uwp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert types(m).count("n") == (describe is not None)
+    assert "T" not in types(m) and rows(m) == []
+    assert tags(m) == [tag + b"\0"]
+
+
+@pytest.mark.parametrize("describe", ["S", "P", None])
+@pytest.mark.parametrize(
+    "query, count",
+    [
+        (
+            "INSERT INTO unresolved_write SELECT id FROM read_parquet($1) RETURNING id",
+            3,
+        ),
+        ("EXPLAIN INSERT INTO unresolved_write SELECT id FROM read_parquet($1)", None),
+        ("COPY unresolved_write TO $1 (FORMAT parquet, RETURN_STATS)", 1),
+        ("COPY (SELECT id FROM read_parquet($1)) TO '{out}' (FORMAT parquet, RETURN_STATS)", 1),
+        (
+            "COPY (SELECT id FROM read_parquet($1)) TO '{out}' "
+            "(FORMAT json, RETURN_FILES)",
+            1,
+        ),
+    ],
+)
+def test_a_write_that_needs_a_value_returns_the_rows_asked_for(
+    conn, unresolved_write, tmp_path, query, count, describe
+):
+    conn.parse("ur", query.replace("{out}", str(tmp_path / "out")))
+    if describe == "S":
+        conn.describe("S", "ur")
+    conn.bind("urp", "ur", params=[unresolved_write])
+    if describe == "P":
+        conn.describe("P", "urp")
+    conn.execute("urp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert types(m).count("T") == (describe is not None)
+    if describe == "S" and query.startswith("COPY"):
+        assert rows(m) == [] and sqlstates(m) == ["0A000"], errors(m)
+        return
+    assert not errors(m), errors(m)
+    assert len(rows(m)) == count if count else rows(m)
+
+
+def test_a_call_that_returns_nothing_runs_after_its_portal_is_described(conn):
+    conn.run_ok("DROP SCHEMA IF EXISTS unresolved_call CASCADE")
+    conn.run_ok("CREATE SCHEMA unresolved_call")
+    conn.parse("uc", "CALL dbgen(sf => $1::float8, schema => $2)")
+    conn.bind("ucp", "uc", params=[b"0", b"unresolved_call"])
+    conn.describe("P", "ucp")
+    conn.execute("ucp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert types(m).count("n") == 1 and "T" not in types(m)
+    assert tags(m) == [b"CALL\0"]
+    conn.run_ok("DROP SCHEMA unresolved_call CASCADE")
+
+
 def test_every_execution_of_a_statement_starts_anew(conn):
     probe = "SELECT query_start_us FROM sdb_progress WHERE pid = pg_backend_pid()"
 

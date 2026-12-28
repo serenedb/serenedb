@@ -2013,6 +2013,11 @@ void PgWireSession::DescribePortal(Portal& portal) {
   // The client now knows this portal's shape, so rows from this plan are no
   // longer ones it would decode against a descriptor it never saw.
   portal.stmt->MarkDescribed(*shape);
+  if (shape->properties.return_type !=
+      duckdb::StatementReturnType::QUERY_RESULT) {
+    WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
+    return;
+  }
   WriteRowDescription(this->_send, shape->types, shape->names, shape->origins,
                       portal.bind_info.output_formats);
 }

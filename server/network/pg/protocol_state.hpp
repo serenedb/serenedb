@@ -165,13 +165,13 @@ class Statement {
     return _described ? &*_described : nullptr;
   }
   bool DescribedShapeMatches(const duckdb::PreparedStatementData& plan) const {
-    if (!_described || (!_described->returns_rows && !ReturnsRows(plan))) {
+    if (!_described || !plan.properties.bound_all_parameters ||
+        (!_described->returns_rows && !ReturnsRows(plan))) {
       return true;
     }
     return _described->returns_rows == ReturnsRows(plan) &&
-           (!plan.properties.bound_all_parameters ||
-            (absl::c_equal(plan.types, _described->types, SameColumnType) &&
-             plan.names == _described->names));
+           absl::c_equal(plan.types, _described->types, SameColumnType) &&
+           plan.names == _described->names;
   }
 
  private:

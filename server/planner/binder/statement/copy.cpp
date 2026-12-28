@@ -801,19 +801,6 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
 
   copy->AddChild(std::move(select_node.plan));
 
-  auto& properties = GetStatementProperties();
-  switch (copy->return_type) {
-    case CopyFunctionReturnType::CHANGED_ROWS:
-      properties.return_type = StatementReturnType::CHANGED_ROWS;
-      break;
-    case CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST:
-    case CopyFunctionReturnType::WRITTEN_FILE_STATISTICS:
-      properties.return_type = StatementReturnType::QUERY_RESULT;
-      break;
-    default:
-      throw NotImplementedException("Unknown CopyFunctionReturnType");
-  }
-
   // This must be set
   if (!copy->batch_size.IsValid() && copy->function.desired_batch_size) {
     copy->batch_size =
@@ -982,6 +969,26 @@ const CopyFunction& FormatOf(const sdb::catalog::Lookup& lookup,
                     .function;
 }
 
+StatementReturnType CopyReturnType(ClientContext& context, Binder& binder,
+                                   CopyInfo& info) {
+  TableFunctionBinder option_binder{binder, context, "Copy", "Copy options",
+                                    true};
+  for (const auto* option : {"return_files", "return_stats"}) {
+    const Identifier name{option};
+    if (const auto it = info.parsed_options.find(name);
+        it != info.parsed_options.end()) {
+      info.options[name] =
+        BindCopyOption(context, option_binder, name, it->second);
+      info.parsed_options.erase(it);
+    }
+    if (const auto it = info.options.find(name);
+        it != info.options.end() && GetBooleanArg(context, name, it->second)) {
+      return StatementReturnType::QUERY_RESULT;
+    }
+  }
+  return StatementReturnType::CHANGED_ROWS;
+}
+
 }  // namespace
 
 void Binder::BindCopyOptions(CopyInfo& info) {
@@ -1061,10 +1068,12 @@ void Binder::BindCopyOptions(CopyInfo& info) {
 
 BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
   auto& info = *statement.info;
+  auto& properties = GetStatementProperties();
+  properties.return_type = CopyReturnType(context, *this, info);
   BindCopyOptions(info);
   const sdb::ConnectionContext::AccessScope scope{
     .role = &ActsAs(),
-    .properties = &GetStatementProperties(),
+    .properties = &properties,
   };
   const sdb::ConnectionContext::AccessScopeGuard guard{context, scope};
   sdb::ConnectionContext::Get(context).CheckFileAccess(
@@ -1085,9 +1094,7 @@ BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
     CheckCopyOptions(
       GetFullCopyOptionsList(function, CopyOptionMode::READ_WRITE), info);
   }
-  auto& properties = GetStatementProperties();
   properties.result_eagerness = ResultEagerness::FORCED;
-  properties.return_type = StatementReturnType::CHANGED_ROWS;
   return info.is_from ? BindCopyFrom(statement, function)
                       : BindCopyTo(statement, function, type);
 }

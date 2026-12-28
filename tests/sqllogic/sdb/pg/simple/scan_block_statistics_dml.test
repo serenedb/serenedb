@@ -604,3 +604,107 @@ NULL	1	321	321	321
 
 statement ok
 DROP TABLE sbd_owned;
+
+
+# A merge puts the rows of the first and of the third insert side by side, those of the second lie between them in the order of the table. list() needs that order and row_number() counts in it, so both scan a row group in two parts. The first block of the texts holds rows of both parts, so it is read.
+statement ok
+SET preserve_insertion_order = true;
+
+
+statement ok
+CREATE TABLE sbd_parts (id INTEGER, part INTEGER, body TEXT) WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384);
+
+
+statement ok
+INSERT INTO sbd_parts SELECT i, 0, left(md5(i::TEXT), 5 + i % 3) FROM range(5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbd_parts;
+
+
+statement ok
+INSERT INTO sbd_parts SELECT i, 10 + i % 2, md5(i::TEXT) FROM range(5000, 45960) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbd_parts;
+
+
+statement ok
+INSERT INTO sbd_parts SELECT i, (i - 40960) // 7000, md5(i::TEXT) || left(md5(i::TEXT), i % 9) FROM range(45960, 50960) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbd_parts;
+
+
+statement ok
+SET sdb_compact_target_segments = 2;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) sbd_parts;
+
+
+statement ok
+RESET sdb_compact_target_segments;
+
+
+query
+SELECT start, count FROM pragma_storage_info('sbd_parts') WHERE column_name = 'body' AND row_group_id = 1 ORDER BY start LIMIT 1;
+----
+start	count
+40960	5113
+
+
+query
+SELECT part, sum(octet_length(body)) AS bytes, count(body) AS texts, (list(id))[1] AS first, (list(id))[-1] AS last FROM sbd_parts GROUP BY part ORDER BY part;
+----
+part	bytes	texts	first	last
+0	102004	7000	0	47959
+1	107997	3000	47960	50959
+10	655360	20480	5000	45958
+11	655360	20480	5001	45959
+
+
+query
+SELECT part, sum(octet_length(body)) AS bytes, count(body) AS texts, max(number) AS last FROM (SELECT part, body, row_number() OVER () AS number FROM sbd_parts) GROUP BY part ORDER BY part;
+----
+part	bytes	texts	last
+0	102004	7000	47960
+1	107997	3000	50960
+10	655360	20480	45959
+11	655360	20480	45960
+
+
+statement ok
+SET threads = 4;
+
+
+query
+SELECT part, sum(octet_length(body)) AS bytes, count(body) AS texts, (list(id))[1] AS first, (list(id))[-1] AS last FROM sbd_parts GROUP BY part ORDER BY part;
+----
+part	bytes	texts	first	last
+0	102004	7000	0	47959
+1	107997	3000	47960	50959
+10	655360	20480	5000	45958
+11	655360	20480	5001	45959
+
+
+query
+SELECT part, sum(octet_length(body)) AS bytes, count(body) AS texts, max(number) AS last FROM (SELECT part, body, row_number() OVER () AS number FROM sbd_parts) GROUP BY part ORDER BY part;
+----
+part	bytes	texts	last
+0	102004	7000	47960
+1	107997	3000	50960
+10	655360	20480	45959
+11	655360	20480	45960
+
+
+statement ok
+DROP TABLE sbd_parts;
+
+
+statement ok
+RESET preserve_insertion_order;

@@ -115,6 +115,8 @@ enum class ParquetPrefetchStrategyOption : uint8_t {
 ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(
   const std::string& value);
 
+enum class RowGroupFilters : uint8_t { ALL, DYNAMIC };
+
 struct ParquetScanFilter {
   ParquetScanFilter(ClientContext& context, ProjectionIndex filter_idx,
                     TableFilter& filter);
@@ -124,7 +126,7 @@ struct ParquetScanFilter {
   ProjectionIndex filter_idx;
   TableFilter& filter;
   std::unique_ptr<TableFilterState> filter_state;
-  bool always_true = false;
+  FilterPropagateResult verdict = FilterPropagateResult::NO_PRUNING_POSSIBLE;
 };
 
 struct ParquetPrefetchColumn {
@@ -261,7 +263,7 @@ struct ParquetReaderScanState {
   idx_t row_groups_skipped = 0;
   //! Row groups whose decoding started, surfaced as row_groups_scanned - a row
   //! group whose data was read can still be skipped before its decoding
-  //! (DynamicFiltersExclude)
+  //! (StatisticsExclude)
   idx_t row_groups_decoded = 0;
 
   //! Prefetch cost model
@@ -439,10 +441,10 @@ class ParquetReader : public BaseFileReader {
   FilterPropagateResult CheckRowGroupStatistics(ParquetReaderScanState& state,
                                                 ColumnReader& column_reader,
                                                 ParquetScanFilter& scan_filter);
-  //! Whether the bounds of the dynamic filters rule out the row group being
-  //! scanned. They tighten while the scan runs, after the reads of a row group
-  //! were scheduled - well before its decoding, when it was read ahead
-  bool DynamicFiltersExclude(ParquetReaderScanState& state);
+  //! Whether the statistics rule out the row group being scanned. The bounds of
+  //! the dynamic filters tighten while the scan runs, after the reads of a row
+  //! group were scheduled - well before its decoding, when it was read ahead
+  bool StatisticsExclude(ParquetReaderScanState& state, RowGroupFilters which);
   //! Whole-group prefetch strategy.
   ParquetPrefetchStrategy WholeGroupPrefetch(
     ParquetReaderScanState& state, ThriftFileTransport& trans,

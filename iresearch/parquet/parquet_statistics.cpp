@@ -11,6 +11,8 @@
 
 #include "iresearch/parquet/parquet_statistics.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <bit>
 #include <cmath>
 #include <memory>
@@ -860,13 +862,14 @@ static bool HasFilterConstants(const Expression& expr,
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
     return false;
   }
-  bool child_has_constant = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (!child_has_constant) {
-      child_has_constant = HasFilterConstants(child, hash_strategy);
-    }
-  });
-  return child_has_constant;
+  const auto has_constant = [&](const auto& child) {
+    return HasFilterConstants(*child, hash_strategy);
+  };
+  const auto& children =
+    downCast<BoundConjunctionExpression>(expr).GetChildren();
+  return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND
+           ? absl::c_any_of(children, has_constant)
+           : absl::c_all_of(children, has_constant);
 }
 
 static bool HasFilterConstants(const TableFilter& duckdb_filter,

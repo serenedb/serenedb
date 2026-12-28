@@ -45,6 +45,7 @@
 #include "iresearch/parquet/thrift_tools.hpp"
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -143,7 +144,8 @@ class ColumnReader {
   }
 
   virtual idx_t FileOffset() const;
-  virtual uint64_t TotalCompressedSize();
+  virtual void GatherColumnChunks(
+    irs::containers::FlatHashSet<idx_t>& column_chunks) const;
   virtual idx_t GroupRowsAvailable();
 
   // register the range this reader will touch for prefetching

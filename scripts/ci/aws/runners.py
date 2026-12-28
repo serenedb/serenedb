@@ -68,10 +68,10 @@ def served(config, labels):
 
 def serve(config, cloud, now, everywhere=False):
     boxes = config["boxes"]
+    runners = cloud.runners()
     jobs = sorted(cloud.jobs(everywhere), key=lambda job: job["since"])
     if not jobs and not everywhere and cloud.settled:
         return 0
-    runners = cloud.runners()
     vms = cloud.vms()
     dead = {vm["id"] for vm in vms if now - vm["since"] > LONGEST_JOB or never_came_up(runners, vm, now)}
     if dead:

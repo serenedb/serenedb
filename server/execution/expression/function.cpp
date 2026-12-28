@@ -12,7 +12,6 @@
 #include "server/planner/expression/function.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
@@ -72,6 +71,16 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
   return input_col_idx.IsValid() &&
          args.data[input_col_idx.GetIndex()].GetVectorType() ==
            VectorType::DICTIONARY_VECTOR;
+}
+
+static void SetRowCount(DataChunk& arguments, idx_t count) {
+  for (auto& argument : arguments.data) {
+    if (argument.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+        argument.size() != count) {
+      argument.Slice(*ConstantVector::ZeroSelectionVector(), count);
+    }
+  }
+  arguments.SetChildCardinality(count);
 }
 
 bool DictionaryResult::TryEvaluate(const Vector& input, idx_t row_count,
@@ -181,10 +190,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         entry_args.data[col_idx].Reference(
           col_idx == input_idx ? entries : args.data[col_idx]);
       }
-      const absl::Cleanup restore_cardinality = [&] {
-        args.SetChildCardinality(args.size());
-      };
-      entry_args.SetChildCardinality(count);
+      SetRowCount(entry_args, count);
       expr.Function().Execute(entry_args, state, output);
     });
 }
@@ -311,12 +317,7 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
       }
     }
   }
-  if (all_constant) {
-    // if all arguments are constant temporarily set the child cardinality to 1
-    arguments.SetChildCardinality(1ULL);
-  } else {
-    arguments.SetChildCardinality(count);
-  }
+  SetRowCount(arguments, all_constant ? 1 : count);
   arguments.Verify();
 
   auto& execute_function_state = downCast<ExecuteFunctionState>(*state);
@@ -337,11 +338,6 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
     }
   }
   if (all_constant) {
-    // restore the input cardinality
-    for (auto& arg : arguments.data) {
-      arg.SetVectorType(VectorType::CONSTANT_VECTOR);
-    }
-    arguments.SetChildCardinality(count);
     // ensure the result type is constant
     result.FlattenAndSetConstant();
   }
@@ -378,15 +374,10 @@ RowMask ExpressionExecutor::Match(const BoundFunctionExpression& expr,
       return RowMask(count, false);
     }
   }
-  arguments.SetChildCardinality(all_constant ? 1 : count);
+  SetRowCount(arguments, all_constant ? 1 : count);
   arguments.Verify();
   if (all_constant) {
-    const bool matches = expr.Function().Match(arguments, state).Any();
-    for (auto& argument : arguments.data) {
-      argument.SetVectorType(VectorType::CONSTANT_VECTOR);
-    }
-    arguments.SetChildCardinality(count);
-    return RowMask(count, matches);
+    return RowMask(count, expr.Function().Match(arguments, state).Any());
   }
   if (expr.Function().HasFunctionCallback() &&
       function_state.MayExecuteDictionaryExpression(arguments)) {

@@ -93,16 +93,17 @@ class InFilterExecutor final : public FilterExecutor {
     } else {
       const uint64_t size = lookup.lookup_size;
       if (!lookup.sorted ||
-          (!literals.empty() &&
-           literals.front().type().id() != LogicalTypeId::VARCHAR) ||
           literals.size() * PROBE_COST * std::bit_width(size) > size) {
         return false;
       }
       irs::codecs::text::EntryRanges ranges;
       ranges.reserve(literals.size());
       for (const auto& literal : literals) {
-        const std::string_view key = StringValue::Get(literal);
-        ranges.emplace_back(lookup.Lower(key), lookup.Upper(key));
+        const auto key = lookup.KeyOf(literal);
+        if (!key) {
+          return false;
+        }
+        ranges.push_back(lookup.Equal(*key));
       }
       out = Normalize(std::move(ranges));
       return true;

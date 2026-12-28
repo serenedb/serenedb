@@ -98,12 +98,12 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 }
 
 bool HasLateFilter(const ScanBindData& bind, const duckdb::LogicalGet& get) {
-  const bool reads_several_columns = !bind.search.row_filters.empty();
-  const bool reads_unstored_column =
+  const bool has_multi_column_filter = !bind.search.row_filters.empty();
+  const bool has_unstored_column_filter =
     absl::c_any_of(get.table_filters, [&](const auto& filter) {
       return !IsStoreServed(bind, get.GetColumnIds()[filter.GetIndex()]);
     });
-  return reads_several_columns || reads_unstored_column;
+  return has_multi_column_filter || has_unstored_column_filter;
 }
 
 }  // namespace

@@ -55,6 +55,14 @@ CREATE SECURE VIEW esvs_nested AS SELECT id, body FROM esvs_own WHERE id < 100;
 
 
 statement ok
+CREATE SECURE VIEW esvs_except AS SELECT id, body FROM esvs_idx WHERE owner = current_user EXCEPT ALL SELECT id, body FROM esvs_idx WHERE id = 3;
+
+
+statement ok
+CREATE SECURE VIEW esvs_intersect AS SELECT id, body FROM esvs_idx WHERE owner = current_user INTERSECT SELECT id, body FROM esvs_idx WHERE id < 100;
+
+
+statement ok
 CREATE SECURE VIEW esvs_scored AS SELECT id, body, setting, bm25(i.tableoid) AS score FROM esvs_idx i WHERE owner = current_user::TEXT;
 
 
@@ -75,7 +83,7 @@ CREATE SECURE VIEW esvs_series AS SELECT i AS id, i::TEXT AS body FROM range(3) 
 
 
 statement ok
-GRANT SELECT ON esvs_all, esvs_own, esvs_joined, esvs_nested, esvs_scored, esvs_plain, esvs_first, esvs_distance, esvs_series TO esvs_reader;
+GRANT SELECT ON esvs_all, esvs_own, esvs_joined, esvs_nested, esvs_except, esvs_intersect, esvs_scored, esvs_plain, esvs_first, esvs_distance, esvs_series TO esvs_reader;
 
 
 connection c_esvs user=esvs_reader password=esvs_pw
@@ -107,6 +115,22 @@ id
 connection c_esvs user=esvs_reader password=esvs_pw
 query
 SELECT id FROM esvs_nested WHERE body @@ ts_phrase('alpha') ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_except WHERE body @@ ts_phrase('alpha') ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_intersect WHERE body @@ ts_phrase('alpha') ORDER BY id;
 ----
 id
 1
@@ -550,6 +574,14 @@ DROP VIEW esvs_scored;
 
 statement ok
 DROP VIEW esvs_nested;
+
+
+statement ok
+DROP VIEW esvs_except;
+
+
+statement ok
+DROP VIEW esvs_intersect;
 
 
 statement ok

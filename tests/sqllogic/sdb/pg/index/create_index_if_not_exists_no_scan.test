@@ -67,6 +67,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -74,6 +77,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -81,6 +87,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE UNIQUE INDEX IF NOT EXISTS cinx_t_u ON 
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -88,6 +97,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_part ON cinx
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -95,6 +107,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_tmp_art ON cin
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -102,6 +117,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_tv_inv ON cinx
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -109,6 +127,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_s_inv ON cinx_
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -116,6 +137,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -123,6 +147,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -130,6 +157,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t (i
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -137,6 +167,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t US
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -144,6 +177,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_seq ON cinx_t 
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -151,6 +187,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_v ON cinx_t (i
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 query
@@ -158,6 +197,9 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_s ON cinx_s US
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    COMMAND (rows=0, time=0.000000s)
 
 
 statement ok

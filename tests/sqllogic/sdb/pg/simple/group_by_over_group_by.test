@@ -146,6 +146,15 @@ a text that is too long to stay in its row, 0	20
 a text that is too long to stay in its row, 1	20
 a text that is too long to stay in its row, 10	20
 
+
+query
+SELECT t, count(DISTINCT n) AS numbers FROM gog GROUP BY t ORDER BY t LIMIT 3;
+----
+t	numbers
+a text that is too long to stay in its row, 0	20
+a text that is too long to stay in its row, 1	20
+a text that is too long to stay in its row, 10	20
+
 endloop
 
 endloop
@@ -174,3 +183,31 @@ groups	numbers
 50000	1000000
 
 endloop
+
+
+# A DISTINCT aggregate that stays in the upper GROUP BY hands it rows of its own, without a hash.
+
+statement ok
+RESET memory_limit;
+
+
+statement ok
+SET disabled_optimizers = 'distinct_aggregate_rewrite';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT t, count(DISTINCT most) AS c, sum(most) AS s FROM (SELECT t, n, max(g) AS most FROM gog GROUP BY t, n) GROUP BY t;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=49798) Groups: #0; Aggregates: count(DISTINCT #1), sum_no_overflow(#1)
+  PROJECTION (est=77931) Projections: t, most
+    HASH_GROUP_BY (est=77931) Groups: #0, #1; Aggregates: max(#2)
+      PROJECTION (est=80000) Projections: t, CAST(n AS TINYINT), g
+        IRESEARCH_SCAN (est=80000) Table: gog; Projections: t, n, g
+
+
+query
+SELECT count(*) AS groups, sum(c) AS c, sum(s) AS s FROM (SELECT t, count(DISTINCT most) AS c, sum(most) AS s FROM (SELECT t, n, max(g) AS most FROM gog GROUP BY t, n) GROUP BY t);
+----
+groups	c	s
+1000	1000	9990000

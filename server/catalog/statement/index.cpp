@@ -18,23 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/index.hpp"
+#include "server/catalog/statement/index.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <iresearch/common/types/interval.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <utility>
 
-#include "catalog/statement/alter.hpp"
-#include "catalog/statement/create.hpp"
-#include "catalog/statement/table.hpp"
-#include "query/config.hpp"
-#include "query/config_variable_names.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/statement/alter.hpp"
+#include "server/catalog/statement/create.hpp"
+#include "server/catalog/statement/table.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/session/settings/config_variable_names.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -159,7 +160,8 @@ uint32_t RefreshInterval(duckdb::ClientContext& context,
     value =
       connector::ValidateSetting(context, kReindexIntervalSetting, *given);
   } else {
-    context.TryGetCurrentSetting(kReindexIntervalSetting, value);
+    ConnectionContext::Get(context).TryGetCurrentSetting(
+      kReindexIntervalSetting, value);
   }
   return value.IsNull() ? 0 : value.GetValue<uint32_t>();
 }

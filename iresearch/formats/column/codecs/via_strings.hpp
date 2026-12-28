@@ -20,16 +20,15 @@
 
 #pragma once
 
-#include <iresearch/common/enums/scan_vector_type.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/column_output.hpp"
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/scan_type.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs {
 

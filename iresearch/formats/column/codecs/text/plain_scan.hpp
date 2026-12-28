@@ -22,17 +22,17 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan_impl.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/selection.hpp"
 
 namespace irs::codecs::text {
 

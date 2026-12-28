@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <span>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace irs {
 

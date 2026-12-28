@@ -23,19 +23,19 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/page_residency.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/row/key_type_axis.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/execution/group_runs.hpp>
-#include <iresearch/optimizer/statistics_propagator.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
 #include <limits>
 
 #include "iresearch/formats/column/covering_blocks.hpp"
+#include "iresearch/io/files/page_residency.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/collection/key_type_axis.hpp"
+#include "server/execution/group_runs.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace irs {
 namespace {

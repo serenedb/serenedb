@@ -20,18 +20,18 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/function/scalar/variant_utils.hpp>
-#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

@@ -20,11 +20,10 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/column_output.hpp"
+#include "iresearch/formats/column/output.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace irs::codecs {
 

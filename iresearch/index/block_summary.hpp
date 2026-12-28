@@ -21,16 +21,16 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <optional>
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/group_keys.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/index/table_filter_iterator.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "server/execution/index_scan/table_filter_iterator.hpp"
 
 namespace irs {
 

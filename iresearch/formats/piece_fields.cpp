@@ -28,14 +28,14 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/formats/posting/reader.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/conjunction_acceptor.hpp"
-#include "iresearch/utils/levenshtein_acceptor.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/regexp_acceptor.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/formats/term_dict/reader.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/automaton/conjunction_acceptor.hpp"
+#include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 namespace {

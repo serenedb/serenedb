@@ -23,14 +23,14 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
 
 #include "iresearch/formats/column/codecs/statistics_rows.hpp"
 #include "iresearch/formats/column/covering_blocks.hpp"
-#include "iresearch/index/document_mask.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/state.hpp"
 
 namespace irs {
 namespace {

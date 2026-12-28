@@ -24,13 +24,6 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/common/types/hugeint.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/vector/constant_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/storage/statistics/numeric_sum.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
 #include <limits>
 #include <optional>
 #include <type_traits>
@@ -39,8 +32,15 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/numeric_sum.hpp"
+#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace irs::codecs {
 namespace {

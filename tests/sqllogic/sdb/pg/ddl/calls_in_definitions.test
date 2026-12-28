@@ -36,4 +36,3 @@ SELECT * FROM ordered_sets;
 ----
 m	c	d	q
 1	1	7	1
-

@@ -241,14 +241,14 @@ optional_idx Pipeline::GetScheduledThreads() const {
 void Pipeline::NoteThreadMemory(const idx_t bytes) {
   most_noted_memory.fetch_max(bytes);
   ++noted_threads;
-  thread_memory.Set(most_noted_memory *
-                    std::max<idx_t>(noted_threads, scheduled_threads));
+  thread_memory.RaiseTo(most_noted_memory *
+                        std::max<idx_t>(noted_threads, scheduled_threads));
 }
 
 void Pipeline::ReleaseThreadMemory() {
   most_noted_memory = 0;
   noted_threads = 0;
-  thread_memory.Set(0);
+  thread_memory.Release();
 }
 
 bool Pipeline::IsOrderDependent() const {

@@ -123,10 +123,20 @@ UnreservedMemory::UnreservedMemory(ClientContext& context)
   : levels{TemporaryMemoryManager::Get(context).process.unreserved,
            context.memory->temporary.unreserved} {}
 
-void UnreservedMemory::Set(const idx_t new_bytes) {
-  const auto old_bytes = bytes.exchange(new_bytes, std::memory_order_relaxed);
+void UnreservedMemory::RaiseTo(const idx_t new_bytes) {
+  const auto old_bytes = bytes.fetch_max(new_bytes, std::memory_order_relaxed);
+  if (old_bytes >= new_bytes) {
+    return;
+  }
   for (auto& level : levels) {
     level.get().fetch_add(new_bytes - old_bytes, std::memory_order_relaxed);
+  }
+}
+
+void UnreservedMemory::Release() {
+  const auto old_bytes = bytes.exchange(0, std::memory_order_relaxed);
+  for (auto& level : levels) {
+    level.get().fetch_sub(old_bytes, std::memory_order_relaxed);
   }
 }
 

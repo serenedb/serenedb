@@ -196,9 +196,10 @@ class UnreservedMemory {
     ABSL_NO_THREAD_SAFETY_ANALYSIS;
   UnreservedMemory(const UnreservedMemory&) = delete;
   UnreservedMemory& operator=(const UnreservedMemory&) = delete;
-  ~UnreservedMemory() { Set(0); }
+  ~UnreservedMemory() { Release(); }
 
-  void Set(idx_t new_bytes);
+  void RaiseTo(idx_t new_bytes);
+  void Release();
 
  private:
   std::array<std::reference_wrapper<std::atomic<idx_t>>, 2> levels;

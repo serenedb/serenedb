@@ -19,10 +19,10 @@ SET threads = 4;
 
 # Claims go out in file order, so the table keeps the insertion order
 statement ok
-CREATE TABLE t AS SELECT *, row_number() OVER () - 1 AS scan_pos FROM read_arrow('${__TEST_DIR__}/claims.arrow');
+CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/claims.arrow');
 
 query
-SELECT count(*) AS count, count(*) FILTER (WHERE i != scan_pos) AS count, sum(i) AS sum FROM t;
+SELECT count(*) AS count, count(*) FILTER (WHERE i != rowid) AS count, sum(i) AS sum FROM t;
 ----
 count	count	sum
 300000	0	44999850000
@@ -51,10 +51,10 @@ count	max
 
 # Each claim decodes the footer's dictionaries first, the fixture comes from pyarrow in two claims
 statement ok
-CREATE TABLE dict AS SELECT *, row_number() OVER () - 1 AS scan_pos FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow');
+CREATE TABLE dict AS FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow');
 
 query
-SELECT count(*) AS count, count(*) FILTER (WHERE v != scan_pos) AS count, count(DISTINCT d) AS count FROM dict;
+SELECT count(*) AS count, count(*) FILTER (WHERE v != rowid) AS count, count(DISTINCT d) AS count FROM dict;
 ----
 count	count	count
 140000	0	5

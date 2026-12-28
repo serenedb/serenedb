@@ -583,7 +583,7 @@ bool PassPlainRows(ScanGlobalState& g, ColScanLocalState& l,
 
 void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
   const auto& spec = g.Bind().value_counts;
-  SDB_ASSERT(!g.Bind().partitions_to_scan);
+  SDB_ASSERT(!g.in_order && !g.Bind().partitions_to_scan);
   uint64_t rows = 0;
   uint64_t plain = 0;
   bool shares_rows = false;

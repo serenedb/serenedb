@@ -55,6 +55,7 @@ class Binder;
 class BoundTableFunction;
 class LogicalGet;
 class LogicalOperator;
+class MultiFileList;
 class SampleOptions;
 class Serializer;
 class TableFilter;
@@ -125,6 +126,8 @@ struct TableFunctionBindInput {
   optional_ptr<std::unique_ptr<LogicalOperator>> input_plan;
   optional_ptr<const TableFunctionFileBindInput> multi_file_input;
   optional_ptr<TableFunctionFileBindInfo> file_info;
+  std::shared_ptr<MultiFileList> file_list;
+  bool add_generated_columns = true;
   TableIndex table_index;
 };
 

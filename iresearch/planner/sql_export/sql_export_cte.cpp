@@ -65,14 +65,6 @@ LogicalPlanSQLExportResult LogicalMaterializedCTE::ToSQL(
   for (idx_t i = 0; i < producer.GetValue().relation.fields.size(); i++) {
     info->aliases.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
   }
-  if (producer.GetValue().relation.query->type ==
-      QueryNodeType::RECURSIVE_CTE_NODE) {
-    for (auto& key :
-         downCast<RecursiveCTENode>(*producer.GetValue().relation.query)
-           .key_targets) {
-      info->key_targets.push_back(key->Copy());
-    }
-  }
   info->query_node = std::move(producer.GetValue().relation.query);
   info->materialized = CTEMaterialize::CTE_MATERIALIZE_ALWAYS;
   auto select =
@@ -295,10 +287,6 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ToSQL(
   auto info = std::make_unique<CommonTableExpressionInfo>();
   info->aliases =
     downCast<RecursiveCTENode>(*recursive.GetValue().query).aliases;
-  for (auto& key :
-       downCast<RecursiveCTENode>(*recursive.GetValue().query).key_targets) {
-    info->key_targets.push_back(key->Copy());
-  }
   info->query_node = std::move(recursive.GetValue().query);
   info->materialized = CTEMaterialize::CTE_MATERIALIZE_NEVER;
   auto select =

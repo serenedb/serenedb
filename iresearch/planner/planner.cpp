@@ -224,13 +224,18 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
     auto bound = binder->Bind(*statement);
     binder->CheckPrivileges();
     timer.EndTimer();
-    PlannerPassInput input{context, *binder};
-    sdb::optimizer::WrapVariantOutputs(input, bound);
+    resolved = !parameters.assumes_result_types;
+    if (resolved) {
+      PlannerPassInput input{context, *binder};
+      sdb::optimizer::WrapVariantOutputs(input, bound);
+      plan = std::move(bound.plan);
+    }
     names = std::move(bound.names);
     types = std::move(bound.types);
-    plan = std::move(bound.plan);
   } catch (const std::exception& ex) {
-    if (ErrorData{ex}.Type() != ExceptionType::PARAMETER_NOT_RESOLVED) {
+    const auto type = ErrorData{ex}.Type();
+    if (type != ExceptionType::PARAMETER_NOT_RESOLVED &&
+        (!parameters.assumes_result_types || Exception::IsSystemError(type))) {
       throw;
     }
     names = {"unknown"};

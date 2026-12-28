@@ -259,6 +259,7 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportInternal(
     case ExpressionClass::COLLATE:
     case ExpressionClass::LAMBDA:
     case ExpressionClass::POSITIONAL_REFERENCE:
+    case ExpressionClass::ARRAY_OPERATOR:
     case ExpressionClass::BETWEEN:
     case ExpressionClass::LAMBDA_REF:
     case ExpressionClass::PATTERN:

@@ -549,6 +549,7 @@ void BindContext::AddUsingBinding(UsingColumnSet& set) {
   for (const auto& column : set.columns) {
     using_columns[column.name].insert(set);
   }
+  output.push_back({.merged = &set});
 }
 
 void BindContext::RemoveUsingBinding(UsingColumnSet& set) {
@@ -562,6 +563,8 @@ void BindContext::RemoveUsingBinding(UsingColumnSet& set) {
       using_columns.erase(column.name);
     }
   }
+  std::erase_if(output,
+                [&](const OutputItem& item) { return item.merged == &set; });
 }
 
 optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(
@@ -987,24 +990,11 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
   };
   if (star.RelationName().empty()) {
     require_from();
-    irs::containers::FlatHashSet<const UsingColumnSet*> merged;
-    const std::span<const std::unique_ptr<Binding>> tables{bindings_list};
-    for (size_t begin = 0, end = 0; begin < tables.size(); begin = end) {
-      while (end < tables.size() &&
-             tables[end]->from_item == tables[begin]->from_item) {
-        ++end;
-      }
-      const auto item = tables.subspan(begin, end - begin);
-      for (const auto& [column, sets] : using_columns) {
-        for (const auto& table : item) {
-          const auto set = SetWith(sets, column, table->GetBindingAlias());
-          if (set && merged.insert(set.get()).second) {
-            add_merged(*set);
-          }
-        }
-      }
-      for (const auto& table : item) {
-        add_table(*table, true);
+    for (const auto& item : output) {
+      if (item.merged) {
+        add_merged(*item.merged);
+      } else {
+        add_table(*item.table, true);
       }
     }
     return ApplyLists(star, items, {});
@@ -1064,7 +1054,7 @@ void BindContext::GetTypesAndNames(
 }
 
 Binding& BindContext::AddBinding(std::unique_ptr<Binding> binding) {
-  binding->from_item = from_item_counter;
+  output.push_back({.table = binding.get()});
   return *bindings_list.emplace_back(std::move(binding));
 }
 
@@ -1191,9 +1181,8 @@ void BindContext::AddCTEBinding(TableIndex index, const Identifier& name,
 }
 
 void BindContext::AddContext(BindContext other) {
-  for (auto& binding : other.bindings_list) {
-    AddBinding(std::move(binding));
-  }
+  absl::c_move(other.bindings_list, std::back_inserter(bindings_list));
+  output.append_range(other.output);
   for (auto& [column, sets] : other.using_columns) {
     using_columns[column].insert(sets.begin(), sets.end());
   }
@@ -1257,21 +1246,25 @@ std::vector<QualifiedName> BindContext::GetBindingAliases() const {
 
 void BindContext::RemoveContext(const std::vector<QualifiedName>& aliases) {
   for (const auto& alias : aliases) {
-    std::vector<Identifier> unused;
-    for (auto& [column, sets] : using_columns) {
-      for (const auto& entry : sets) {
-        auto& set = entry.get();
-        std::erase_if(set.columns, [&](const UsingColumnSet::Column& merged) {
-          return merged.table == alias;
-        });
-        if (set.columns.empty() || set.primary.table == alias) {
-          unused.push_back(column);
-        }
+    const auto of_alias = [&](const UsingColumnSet::Column& column) {
+      return column.table == alias;
+    };
+    std::vector<std::reference_wrapper<UsingColumnSet>> sets;
+    for (const auto& item : output) {
+      if (item.merged) {
+        sets.push_back(*item.merged);
       }
     }
-    for (const auto& column : unused) {
-      using_columns.erase(column);
+    for (UsingColumnSet& set : sets) {
+      if (of_alias(set.primary) || absl::c_all_of(set.columns, of_alias)) {
+        RemoveUsingBinding(set);
+      } else {
+        std::erase_if(set.columns, of_alias);
+      }
     }
+    std::erase_if(output, [&](const OutputItem& item) {
+      return item.table && item.table->GetBindingAlias() == alias;
+    });
     std::erase_if(bindings_list, [&](const auto& binding) {
       return binding->GetBindingAlias() == alias;
     });

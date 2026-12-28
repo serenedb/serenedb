@@ -105,7 +105,7 @@ Averages hide which queries a change helps and which it hurts. Put the per-query
 
 Each retriever wins where the others lose: BM25 on the error code, the vector run on the paraphrase. Hybrid wins both, and loses a little on `reset password`, where the BM25 branch lifts "Password rules" (a keyword match that does not answer the query) to rank 2.
 
-Every variant you want to compare is one more run under its own `system` name: BM25 with other `k1` and `b` values, another scorer from [Scoring](../../../reference/sql/functions/search/scoring.md) such as `lm_dirichlet` or `dfi`, a different RRF `k` or window, or a [reranker](./reranking.md). Prepare it, execute it for every query, and the view scores it with the others. `ai_rerank` reads the query text from a [session setting](./reranking.md#pass-the-search-text-from-an-application), so set it before `PREPARE` and before each `EXECUTE`. This run uses another scorer:
+Every variant you want to compare is one more run under its own `system` name: BM25 with other `k1` and `b` values, another scorer from [Scoring](../../../reference/sql/functions/search/scoring.md) such as `lm_dirichlet` or `dfi`, a different RRF `k` or window, or a [reranker](./reranking.md). Prepare it, execute it for every query, and the view scores it with the others. `ai_rerank` takes the query text as a [parameter](./reranking.md#pass-the-search-text-from-an-application) too. This run uses another scorer:
 
 <SqlLogicTest id="search/recipes/ranking/rag-evaluation/scorer_variant" />
 

@@ -873,24 +873,6 @@ void Pipeline::ClearSource() {
   ResetBatchIndexes();
 }
 
-void Pipeline::ClearStates() {
-  for (auto& op_ref : operators) {
-    auto& op = op_ref.get();
-    std::unique_ptr<GlobalOperatorState> state;
-    {
-      absl::MutexLock guard(op.lock);
-      std::swap(op.op_state, state);
-    }
-  }
-  if (sink) {
-    std::unique_ptr<GlobalSinkState> state;
-    {
-      absl::MutexLock guard(sink->lock);
-      std::swap(sink->sink_state, state);
-    }
-  }
-}
-
 void Pipeline::ResetBatchIndexes() {
   absl::MutexLock batch_guard(batch_lock);
   batch_indexes.clear();

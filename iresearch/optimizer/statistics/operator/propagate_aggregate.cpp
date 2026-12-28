@@ -683,8 +683,8 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
 
   // handle the groups: simply propagate statistics and assign the stats to the
   // group binding
-  const bool annotate = mode == StatisticsPropagationMode::FULL;
-  if (annotate) {
+  const bool is_final = mode == StatisticsPropagationMode::FULL;
+  if (is_final) {
     aggr.group_stats.resize(aggr.groups.size());
   }
   for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
@@ -692,7 +692,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     if (stats && GroupingSetCanIntroduceNull(aggr, group_idx)) {
       stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
     }
-    if (annotate) {
+    if (is_final) {
       aggr.group_stats[group_idx] = stats ? stats->ToUnique() : nullptr;
     }
     if (!stats) {
@@ -768,7 +768,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
       }
     }
   }
-  if (annotate) {
+  if (is_final) {
     aggr.distinct_validity = distinct_validity;
   }
 

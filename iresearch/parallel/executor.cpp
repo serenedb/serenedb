@@ -422,14 +422,8 @@ void Executor::CancelTasks() {
   }
   // Now safe to destroy pipelines, events and states -- no tasks reference them
   std::vector<std::shared_ptr<Pipeline>> finished;
-  std::vector<std::reference_wrapper<PhysicalOperator>> finished_ctes;
   {
     absl::MutexLock elock(executor_lock);
-    finished_ctes = recursive_ctes;
-    for (auto& rec_cte_ref : recursive_ctes) {
-      auto& rec_cte = downCast<PhysicalRecursiveCTE>(rec_cte_ref.get());
-      rec_cte.recursive_meta_pipeline.reset();
-    }
     finished = std::move(pipelines);
     pipelines.clear();
     root_pipelines.clear();
@@ -437,14 +431,12 @@ void Executor::CancelTasks() {
     rescheduled_early.clear();
     events.clear();
   }
+  root_executor.reset();
   for (auto& pipeline : finished) {
     pipeline->ClearSource();
   }
-  for (auto& pipeline : finished) {
-    pipeline->ClearStates();
-  }
-  for (auto& rec_cte : finished_ctes) {
-    downCast<PhysicalRecursiveCTE>(rec_cte.get()).ClearExecutorPool();
+  if (owned_plan) {
+    owned_plan->ClearStates();
   }
   if (wake) {
     wake();

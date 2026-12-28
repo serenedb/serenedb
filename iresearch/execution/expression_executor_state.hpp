@@ -91,6 +91,17 @@ struct ExecuteFunctionState : public ExpressionState {
   idx_t previous_sparse_rows = 0;
 };
 
+struct UndecidedRows {
+  explicit UndecidedRows(const Expression& expr);
+
+  idx_t Select(const Vector& decided, const SelectionVector* sel, idx_t count);
+
+  const bool deciding_value;
+  std::vector<bool> guarded;
+  SelectionVector input;
+  SelectionVector positions;
+};
+
 struct ExpressionExecutorState {
   ExpressionExecutorState();
 

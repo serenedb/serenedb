@@ -298,6 +298,16 @@ std::optional<uint32_t> TryGetMinMatchModifier(
   return mod->GetValue<uint32_t>();
 }
 
+bool TermsAreValues(const SearchColumnInfo& info) {
+  const auto element = irs::analysis::ElementType(info.logical_type).id();
+  if (element != duckdb::LogicalTypeId::VARCHAR &&
+      element != duckdb::LogicalTypeId::BLOB) {
+    return true;
+  }
+  return !info.tokenizer.analyzer || info.tokenizer.analyzer->type() ==
+                                       irs::Type<irs::KeywordTokenizer>::id();
+}
+
 namespace {
 
 bool IsComparisonExpr(const duckdb::Expression& expr) {
@@ -307,9 +317,7 @@ bool IsComparisonExpr(const duckdb::Expression& expr) {
 
 absl::Status RequireKeywordAnalyzed(const SearchColumnInfo& info,
                                     std::string_view hint) {
-  if (info.logical_type.id() == duckdb::LogicalTypeId::VARCHAR &&
-      info.tokenizer.analyzer->type() !=
-        irs::Type<irs::KeywordTokenizer>::id()) {
+  if (!TermsAreValues(info)) {
     return absl::InvalidArgumentError(
       absl::StrCat("Field is not indexed by keyword analyzer. ", hint));
   }
@@ -1743,7 +1751,7 @@ absl::Status FromFunctionExpression(
       }
       const auto& analyzer = *column_info->tokenizer.analyzer;
       StringBuiltinBuilder builder = nullptr;
-      if (analyzer.type() == irs::Type<irs::KeywordTokenizer>::id()) {
+      if (TermsAreValues(*column_info)) {
         builder = builtin->second.keyword;
       } else if (analyzer.type() ==
                    irs::Type<irs::analysis::WildcardTokenizer>::id() &&
@@ -1882,7 +1890,7 @@ void FromTSQueryBoost(BoolTarget parent, const FilterContext& ctx,
   SDB_ASSERT(func.GetChildren().size() == 2);
   double factor_d;
   GetDoubleArg(*func.GetChildren()[1], factor_d, {"boost factor", kSyntaxHint});
-  const auto factor = static_cast<irs::score_t>(factor_d);
+  const auto factor = ClampedBoost(factor_d);
   if (factor < 0.0f) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("boost factor must be >= 0, got ", factor),
@@ -1907,7 +1915,7 @@ const duckdb::Expression* TryPeelBoostCast(const duckdb::Expression& peeled,
   if (!boost) {
     return nullptr;
   }
-  factor = static_cast<irs::score_t>(*boost);
+  factor = ClampedBoost(*boost);
   return &duckdb::BoundCastExpression::Child(cast_expr);
 }
 

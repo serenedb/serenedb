@@ -70,6 +70,8 @@ BindResult ExpressionBinder::BindExpression(
   };
   auto& expr_ref = *expr;
   switch (expr_ref.GetExpressionClass()) {
+    case ExpressionClass::ARRAY_OPERATOR:
+      return BindExpression(downCast<ArrayOperatorExpression>(expr_ref), depth);
     case ExpressionClass::BETWEEN:
       return BindExpression(downCast<BetweenExpression>(expr_ref), depth);
     case ExpressionClass::CASE:
@@ -251,7 +253,8 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
     result = BoundCastExpression::AddCastToType(binder, std::move(result),
                                                 target_type);
   } else {
-    if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+    if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
+        !KeepsUnknownType()) {
       throw ParameterNotResolvedException();
     }
   }

@@ -1264,7 +1264,8 @@ bool TsDictFacetPushdown::ResolveKey(TsDictFacetKey& key) const {
     key.nullable = !_found->Bind().IsColumnNotNull(key.col_id);
     return !key.nullable || index.FindColumnInfo(key.col_id);
   }
-  if (!index.HasTermExpressions() || !SingleReferencedTableIndex(source) ||
+  if (!index.HasTermExpressions() ||
+      SingleReferencedTableIndex(source) != _found->Get().table_index ||
       !connector::ComputedFromRowAlone(source)) {
     return false;
   }
@@ -2297,8 +2298,7 @@ class TsDictFilterClaim {
     if (acceptor) {
       info->nullable = false;
     }
-    if (info->tokenizer.analyzer && info->tokenizer.analyzer->type() !=
-                                      irs::Type<irs::KeywordTokenizer>::id()) {
+    if (!connector::TermsAreValues(*info)) {
       info->tokenizer.analyzer =
         irs::analysis::TokenizerPool::Lease{new irs::KeywordTokenizer(), {}};
     }

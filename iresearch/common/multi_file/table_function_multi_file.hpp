@@ -308,6 +308,7 @@ struct TableFunctionMultiFileSettings {
   //! them - see TableFunctionFileInitInput::cast_map. The function then reports
   //! the schema of its own file, and still produces the types of the scan
   bool supports_cast_map = false;
+  bool supports_expression_map = false;
   //! Whether the function reads the partitions it is given in
   //! TableFunctionFileInitInput::partitions, in that order - together with the
   //! per-partition get_partition_stats of the function, this lets the scan
@@ -391,6 +392,7 @@ class TableFunctionFileReader : public BaseFileReader {
  public:
   std::string GetReaderType() const override;
   bool UseCastMap() const override;
+  bool UseExpressionMap() const override;
   std::shared_ptr<BaseUnionData> GetUnionData(idx_t file_idx) override;
   std::unique_ptr<BaseStatistics> GetStatistics(
     ClientContext& context, const Identifier& name) override;
@@ -571,11 +573,6 @@ class TableFunctionMultiFileWrapper {
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
     TableFunction single_file_function,
     TableFunctionMultiFileSettings settings);
-  static std::unique_ptr<FunctionData> MultiFileBindWith(
-    ClientContext& context, TableFunctionBindInput& input,
-    std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
-    TableFunction single_file_function, TableFunctionMultiFileSettings settings,
-    std::vector<OpenFileInfo> expanded);
 
   //! Binds a COPY ... FROM over the wrapped function - assign this to
   //! CopyFunction::copy_from_bind, together with the wrapped multi-file
@@ -606,6 +603,9 @@ class TableFunctionMultiFileWrapper {
   //! opened at this point, so their row groups are unknown
   static std::vector<PartitionStatistics> GetPartitionStats(
     ClientContext& context, GetPartitionStatsInput& input);
+
+  static void SetColumnType(MultiFileBindData& bind_data, idx_t column,
+                            const LogicalType& type);
 
  public:
   void InitializeFileOptions(MultiFileOptions& file_options) const;

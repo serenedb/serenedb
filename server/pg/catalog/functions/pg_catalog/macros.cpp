@@ -273,10 +273,8 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
    "array_length(arr, dim) - sdb_vector_shift(arr)"},
 
   // PG datetime functions missing from DuckDB
-  {"clock_timestamp", {}, "now()"},
-  // timeofday: wall clock as formatted text
   {"timeofday", {},
-   "strftime(now()::timestamp, '%a %b %d %H:%M:%S %Y UTC')"},
+   "to_char(clock_timestamp(), 'Dy Mon DD HH24:MI:SS.US YYYY TZ')"},
 
   // PG math functions missing from DuckDB
 

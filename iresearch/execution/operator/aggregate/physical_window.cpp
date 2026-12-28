@@ -26,6 +26,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -61,7 +63,7 @@ struct WindowSourceTask {
 class WindowHashGroup {
  public:
   using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
-  using OrderMasks = irs::containers::NodeHashMap<idx_t, ValidityMask>;
+  using OrderMasks = irs::containers::FlatHashMap<idx_t, ValidityMask>;
   using ExecutorGlobalStatePtr = std::unique_ptr<GlobalSinkState>;
   using ExecutorGlobalStates = std::vector<ExecutorGlobalStatePtr>;
   using ExecutorLocalStatePtr = std::unique_ptr<LocalSinkState>;
@@ -454,6 +456,8 @@ class WindowGlobalSourceState : public GlobalSourceState {
   SourceResultType AssignTask(TaskPtr& task, Task& task_local,
                               const InterruptState& interrupt);
 
+  //! Stop producing tasks
+  std::atomic<bool> stopped;
   //! Context for executing computations
   ClientContext& client;
   //! All the sunk data
@@ -479,8 +483,6 @@ class WindowGlobalSourceState : public GlobalSourceState {
   std::atomic<idx_t> started;
   //! The number of finished tasks
   std::atomic<idx_t> finished;
-  //! Stop producing tasks
-  std::atomic<bool> stopped;
   //! The number of tasks completed. This will combine both build and evaluate.
   std::atomic<idx_t> completed;
 
@@ -502,13 +504,13 @@ class WindowGlobalSourceState : public GlobalSourceState {
 
 WindowGlobalSourceState::WindowGlobalSourceState(ClientContext& client,
                                                  WindowGlobalSinkState& gsink_p)
-  : client(client),
+  : stopped(false),
+    client(client),
     gsink(gsink_p),
     next_group(0),
     locals(0),
     started(0),
     finished(0),
-    stopped(false),
     completed(0) {
   auto& sort_strategy = *gsink.sort_strategy;
 
@@ -699,11 +701,10 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin,
     D_ASSERT(order_mask.first >= order_begin);
     auto order_type =
       scanner.PrefixStructType(order_mask.first - scan_begin, key_count);
-    std::vector<LogicalType> types(2, order_type);
     auto& keys = prefixes[order_mask.first];
     // We can't use InitializeEmpty here because it doesn't set up all of the
     // STRUCT internals...
-    keys.Initialize(collection.GetAllocator(), types);
+    keys.Initialize(collection.GetAllocator(), {order_type, order_type});
   }
 
   WindowDeltaScanner(

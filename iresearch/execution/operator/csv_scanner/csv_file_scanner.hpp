@@ -11,12 +11,15 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_state_machine.hpp"
 #include "iresearch/execution/progress_data.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -30,14 +33,14 @@ class CSVFileScan {
   //! the state machine Path to this file
   CSVFileScan(ClientContext& context, const OpenFileInfo& file,
               CSVReaderOptions options, const MultiFileOptions& file_options,
-              const std::vector<Identifier>& names,
+              std::span<const Identifier> names,
               const std::vector<LogicalType>& types, CSVSchema& file_schema,
               bool per_file_single_threaded,
               std::shared_ptr<CSVBufferManager> buffer_manager = nullptr,
               bool fixed_schema = false);
 
  public:
-  void SetNamesAndTypes(const std::vector<Identifier>& names,
+  void SetNamesAndTypes(std::span<const Identifier> names,
                         const std::vector<LogicalType>& types);
 
  public:
@@ -67,7 +70,7 @@ class CSVFileScan {
   MultiFileLocalColumnIds<MultiFileLocalColumnId> column_ids;
   //! The types the columns must be read as, when they differ from the types
   //! this file has
-  irs::containers::NodeHashMap<column_t, LogicalType> cast_map;
+  irs::containers::FlatHashMap<column_t, LogicalType> cast_map;
   //! Buffer Manager for the CSV File
   std::shared_ptr<CSVBufferManager> buffer_manager;
   //! State Machine for this file

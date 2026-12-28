@@ -2021,3 +2021,57 @@ def test_search_over_another_serenedb_server():
             c.execute(f'DROP SCHEMA IF EXISTS "{name}" CASCADE')
             c.execute(f'DROP SERVER IF EXISTS "{name}_server" CASCADE')
             c.execute(f'DROP DATABASE IF EXISTS "{name}"')
+
+
+def test_call_with_parameters_for_out_arguments():
+    name = f"{schema_name(DRIVER_KEY)}_out"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute(f"DROP PROCEDURE IF EXISTS {name}")
+        c.execute(
+            f"CREATE PROCEDURE {name}(a int, OUT b int, INOUT c text) "
+            "LANGUAGE sql AS 'SELECT a + 1, c || ''!'''"
+        )
+        try:
+            for unused in (None, 7):
+                assert c.execute(f"CALL {name}(%s, %s, %s)", (1, unused, "x")).fetchone() == (2, "x!")
+        finally:
+            c.execute(f"DROP PROCEDURE {name}")
+
+
+def test_an_own_parameter_returns_to_the_option_of_the_connection():
+    def color(c):
+        return c.execute("SELECT current_setting('my.color')").fetchone()[0]
+
+    with psycopg.connect(**conn_kwargs(), options="-c my.color=red", autocommit=True) as c:
+        c.execute("SET my.color = 'blue'")
+        with c.transaction(force_rollback=True):
+            c.execute("RESET my.color")
+            assert color(c) == "red"
+        assert color(c) == "blue"
+        c.execute("RESET my.color")
+        assert color(c) == "red"
+        c.execute("SET my.color = 'red'")
+        with c.transaction(force_rollback=True):
+            c.execute("RESET my.color")
+            c.execute("SET LOCAL my.color = 'green'")
+        assert color(c) == "red"
+
+
+def test_reset_all_returns_to_the_options_of_the_connection():
+    def zone(c):
+        return c.execute("SHOW TimeZone").fetchone()[0]
+
+    with psycopg.connect(**conn_kwargs(), options="-c TimeZone=UTC", autocommit=True) as c:
+        c.execute("SET TimeZone = 'Asia/Tokyo'")
+        with c.transaction():
+            c.execute("SET LOCAL TimeZone TO DEFAULT")
+            assert zone(c) == "UTC"
+            c.execute("RESET ALL")
+        assert zone(c) == "Asia/Tokyo"
+        with c.transaction():
+            c.execute("SET LOCAL TimeZone = 'UTC'")
+            c.execute("RESET ALL")
+        assert zone(c) == "UTC"
+        c.execute("SET TimeZone = 'Asia/Tokyo'")
+        c.execute("RESET ALL")
+        assert zone(c) == "UTC"

@@ -33,6 +33,7 @@
 #include "iresearch/parallel/pipeline_prepare_finish_event.hpp"
 #include "iresearch/parallel/pipeline_schedule.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -423,7 +424,7 @@ static bool IsDirectRecursiveKeyProbe(const PhysicalOperator& op,
 
 static std::unique_ptr<RecursiveCTEPipelineSchedulePlan>
 BuildRecursivePipelineSchedulePlan(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   const PhysicalRecursiveCTE& recursive_cte) {
   // The generic schedule is the single source of truth for pipeline lifecycle
   // and dependencies. Recursive execution projects out initialize/complete
@@ -522,8 +523,8 @@ BuildRecursivePipelineSchedulePlan(
     if (recursive_stage_idx == DConstants::INVALID_INDEX) {
       continue;
     }
-    irs::containers::NodeHashSet<idx_t> visited_dependencies;
-    irs::containers::NodeHashSet<idx_t> resolved_dependencies;
+    irs::containers::FlatHashSet<idx_t> visited_dependencies;
+    irs::containers::FlatHashSet<idx_t> resolved_dependencies;
     std::vector<idx_t> pending_dependencies =
       schedule->stages[stage_idx].dependencies;
     while (!pending_dependencies.empty()) {
@@ -671,7 +672,7 @@ static bool PipelineIsRepeatable(
 }
 
 static reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   TableIndex cte_index,
   const reference_set_t<const PhysicalOperator>& non_repeatable_operators) {
   // By default the recursive executor reruns every meta-pipeline in the
@@ -864,8 +865,8 @@ static void ProcessRecursiveExecutorTasks(Executor& executor,
   executor.context.InterruptCheck();
 }
 
-static void WaitForRecursiveEvents(
-  Executor& executor, std::vector<std::shared_ptr<Event>>& events) {
+static void WaitForRecursiveEvents(Executor& executor,
+                                   std::span<std::shared_ptr<Event>> events) {
   const auto finished = [&events] {
     for (auto& event : events) {
       if (!event->IsFinished()) {

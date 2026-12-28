@@ -97,7 +97,7 @@ struct FunctionToStringInput {
 
   const BoundScalarFunction& bound_function;
   optional_ptr<FunctionData> bind_data;
-  const std::vector<std::unique_ptr<Expression>>& children;
+  std::span<const std::unique_ptr<Expression>> children;
 };
 
 class BindScalarFunctionInput;
@@ -114,7 +114,7 @@ using scalar_function_match_t = RowMask (*)(DataChunk& args,
 using function_statistics_t = std::unique_ptr<BaseStatistics> (*)(
   ClientContext& context, FunctionStatisticsInput& input);
 using bind_lambda_function_t = LogicalType (*)(
-  ClientContext& context, const std::vector<LogicalType>& child_types,
+  ClientContext& context, std::span<const LogicalType> child_types,
   idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
 using function_serialize_t =
   void (*)(Serializer& serializer, const optional_ptr<FunctionData> bind_data,

@@ -102,7 +102,7 @@ void PhysicalRangeJoin::LocalSortedTable::Sink(ExecutionContext& context,
 }
 
 PhysicalRangeJoin::GlobalSortedTable::GlobalSortedTable(
-  ClientContext& client, const std::vector<BoundOrderByNode>& order_bys,
+  ClientContext& client, std::span<const BoundOrderByNode> order_bys,
   const std::vector<LogicalType>& payload_types,
   const PhysicalComparisonJoin& op, const idx_t expected_rows)
   : op(op),

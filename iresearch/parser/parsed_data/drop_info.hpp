@@ -31,14 +31,13 @@ namespace duckdb {
 
 struct DropInfo {
   std::string ToString() const;
-
-  ObjectType type = ObjectType::Table;
   std::vector<ObjectName> objects;
   QualifiedName table;
   std::optional<bool> persistent;
   bool if_exists = false;
   bool cascade = false;
   bool force = false;
+  ObjectType type = ObjectType::Table;
 };
 
 }  // namespace duckdb

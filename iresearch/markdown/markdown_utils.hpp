@@ -15,6 +15,7 @@
 #include <absl/container/btree_map.h>
 
 #include <array>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -172,10 +173,10 @@ struct MarkdownBlock {
   std::string
     content;  // Primary content ("" for containers with structured children)
   int32_t level;         // Heading level (1-6), nesting depth, or 0
+  int32_t block_order;   // Optional ordering for table storage
   std::string encoding;  // text, json, yaml, base64
   absl::btree_map<std::string, std::string>
-    attributes;         // language, id, class, etc.
-  int32_t block_order;  // Optional ordering for table storage
+    attributes;  // language, id, class, etc.
 };
 
 // Parse document into blocks (block-level AST). Formatted paragraphs/headings
@@ -302,10 +303,10 @@ const ByteSet& TableCellSpecials();
 idx_t TableCellSize(std::string_view value, const ByteSet& specials);
 char* WriteTableCell(char* out, std::string_view value,
                      const ByteSet& specials);
-void AppendTableRow(std::string& out, const std::vector<std::string>& cells,
+void AppendTableRow(std::string& out, std::span<const std::string> cells,
                     const ByteSet& specials);
 void AppendTableSeparator(std::string& out, idx_t columns,
-                          const std::vector<std::string>& alignments);
+                          std::span<const std::string> alignments);
 
 struct CmarkExtensions {
   std::array<cmark_syntax_extension*, 5> gfm;

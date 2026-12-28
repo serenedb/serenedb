@@ -31,6 +31,7 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -57,15 +58,15 @@ struct PartialAggregatePushdownInfo {
   TableIndex upper_group_index;
   TableIndex upper_aggregate_index;
   idx_t join_key_count;
-  irs::containers::NodeHashSet<TableIndex> side_bindings[2];
+  irs::containers::FlatHashSet<TableIndex> side_bindings[2];
   std::vector<std::unique_ptr<Expression>> lower_groups;
   column_binding_map_t<ColumnBinding> lower_group_map;
   column_binding_map_t<LogicalType> lower_group_types;
 };
 
 static bool IsSubset(
-  const irs::containers::NodeHashSet<TableIndex>& bindings,
-  const irs::containers::NodeHashSet<TableIndex>& side_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& bindings,
+  const irs::containers::FlatHashSet<TableIndex>& side_bindings) {
   for (auto& binding : bindings) {
     if (side_bindings.find(binding) == side_bindings.end()) {
       return false;
@@ -74,9 +75,9 @@ static bool IsSubset(
   return true;
 }
 
-static irs::containers::NodeHashSet<TableIndex> GetExpressionBindings(
+static irs::containers::FlatHashSet<TableIndex> GetExpressionBindings(
   const Expression& expr) {
-  irs::containers::NodeHashSet<TableIndex> bindings;
+  irs::containers::FlatHashSet<TableIndex> bindings;
   LogicalJoin::GetExpressionBindings(expr, bindings);
   return bindings;
 }
@@ -189,7 +190,7 @@ static bool GetPushdownOperators(LogicalOperator& op, LogicalAggregate*& aggr,
 
 static bool GetExpressionSide(
   const Expression& expr,
-  const irs::containers::NodeHashSet<TableIndex> (&side_bindings)[2],
+  const irs::containers::FlatHashSet<TableIndex> (&side_bindings)[2],
   idx_t& side) {
   auto bindings = GetExpressionBindings(expr);
   if (bindings.empty()) {
@@ -211,7 +212,7 @@ static idx_t CollectLowerSideGroups(
   TableIndex group_index, const std::vector<ColumnBinding>& join_keys,
   const std::vector<LogicalType>& join_key_types,
   const std::vector<std::unique_ptr<Expression>>& aggr_groups, idx_t side,
-  const irs::containers::NodeHashSet<TableIndex> (&side_bindings)[2],
+  const irs::containers::FlatHashSet<TableIndex> (&side_bindings)[2],
   std::vector<std::unique_ptr<Expression>>& out_groups,
   column_binding_map_t<ColumnBinding>& out_map,
   column_binding_map_t<LogicalType>& out_types) {
@@ -687,7 +688,7 @@ static bool DEEstimateCollapse(const LogicalComparisonJoin& join,
 }
 
 static bool DECanRepeatAggregateState(const BoundAggregateExpression& aggr) {
-  auto& name = aggr.Function().GetName();
+  const auto name = aggr.Function().GetPrimaryName();
   if (name == "decimal_average") {
     return false;
   }
@@ -706,7 +707,7 @@ static bool DECanRepeatAggregateState(const BoundAggregateExpression& aggr) {
 
 static bool DEClassifyAggregates(
   const LogicalAggregate& aggr,
-  const irs::containers::NodeHashSet<TableIndex> (&side_bindings)[2],
+  const irs::containers::FlatHashSet<TableIndex> (&side_bindings)[2],
   std::vector<DoubleEagerAggregate>& aggregates) {
   for (idx_t i = 0; i < aggr.expressions.size(); i++) {
     auto& expr = aggr.expressions[i];
@@ -735,7 +736,7 @@ static bool DEClassifyAggregates(
 
 static bool DECollectJoinKeys(
   LogicalComparisonJoin& join,
-  const irs::containers::NodeHashSet<TableIndex> (&side_bindings)[2],
+  const irs::containers::FlatHashSet<TableIndex> (&side_bindings)[2],
   std::vector<ColumnBinding> (&join_keys)[2],
   std::vector<LogicalType> (&join_key_types)[2]) {
   for (auto& cond : join.conditions) {
@@ -766,7 +767,7 @@ static bool DECollectJoinKeys(
 
 static bool DEValidateGroups(
   const LogicalAggregate& aggr,
-  const irs::containers::NodeHashSet<TableIndex> (&side_bindings)[2]) {
+  const irs::containers::FlatHashSet<TableIndex> (&side_bindings)[2]) {
   for (auto& group : aggr.groups) {
     ColumnBinding b;
     idx_t s;
@@ -781,7 +782,7 @@ static bool DEValidateGroups(
 static bool DEBuildLowerSides(
   Optimizer& optimizer, const LogicalAggregate& aggr,
   std::vector<DoubleEagerAggregate>& aggregates,
-  const irs::containers::NodeHashSet<TableIndex> (&side_bindings)[2],
+  const irs::containers::FlatHashSet<TableIndex> (&side_bindings)[2],
   const std::vector<ColumnBinding> (&join_keys)[2],
   const std::vector<LogicalType> (&join_key_types)[2],
   DoubleEagerSide (&sides)[2]) {
@@ -897,7 +898,7 @@ static bool DECreateUpperAggregates(
 static std::unique_ptr<LogicalAggregate> DECreateUpperAggregate(
   Optimizer& optimizer, LogicalAggregate& aggr,
   std::unique_ptr<LogicalComparisonJoin> new_join,
-  const irs::containers::NodeHashSet<TableIndex> (&side_bindings)[2],
+  const irs::containers::FlatHashSet<TableIndex> (&side_bindings)[2],
   const DoubleEagerSide (&sides)[2],
   std::vector<std::unique_ptr<Expression>> upper_aggregates) {
   auto upper_group_index = optimizer.binder.GenerateTableIndex();
@@ -945,7 +946,7 @@ bool PartialAggregatePushdown::TryDoubleEagerPushdown(
     return false;
   }
 
-  irs::containers::NodeHashSet<TableIndex> side_bindings[2];
+  irs::containers::FlatHashSet<TableIndex> side_bindings[2];
   LogicalJoin::GetTableReferences(*join.children[0], side_bindings[0]);
   LogicalJoin::GetTableReferences(*join.children[1], side_bindings[1]);
 

@@ -21,7 +21,6 @@
 #include "iresearch/common/string_format.hpp"
 
 #include <absl/base/attributes.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
 #include <iterator>
@@ -101,10 +100,6 @@ native_uint128_t Truncate(native_uint128_t bits, idx_t size) {
 }
 
 bool IsFormatDigit(char c) { return c >= '0' && c <= '9'; }
-
-bool IsFormatNameStart(char c) {
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
-}
 
 bool IsFloatPresentation(char type) {
   switch (type) {
@@ -546,7 +541,7 @@ void ParsePrintfFlags(std::string_view format, idx_t& pos, PrintfSpecs& specs) {
 
 int64_t ParsePrintfHeader(std::string_view format, idx_t& pos,
                           PrintfSpecs& specs,
-                          const std::vector<FormatArgument>& args,
+                          std::span<const FormatArgument> args,
                           FormatArgumentIds& ids) {
   int64_t arg_index = -1;
   auto c = format[pos];
@@ -661,237 +656,17 @@ void AppendPrintfArgument(std::string& out, const FormatArgument& arg,
   AppendPrintfInteger(out, value, specs);
 }
 
-fmt::basic_format_arg<fmt::format_context> ToFmtArgument(
-  const FormatArgument& arg) {
-  switch (arg.type) {
-    case FormatArgumentType::BOOLEAN:
-      return fmt::basic_format_arg<fmt::format_context>(arg.boolean);
-    case FormatArgumentType::BIGINT:
-      return fmt::basic_format_arg<fmt::format_context>(
-        static_cast<long long>(arg.bigint));
-    case FormatArgumentType::UBIGINT:
-      return fmt::basic_format_arg<fmt::format_context>(
-        static_cast<unsigned long long>(arg.ubigint));
-    case FormatArgumentType::HUGEINT:
-      return fmt::basic_format_arg<fmt::format_context>(
-        static_cast<native_int128_t>(HugeintBits(arg.hugeint)));
-    case FormatArgumentType::UHUGEINT:
-      return fmt::basic_format_arg<fmt::format_context>(
-        UhugeintBits(arg.uhugeint));
-    case FormatArgumentType::DOUBLE:
-      return fmt::basic_format_arg<fmt::format_context>(arg.floating);
-    default:
-      return fmt::basic_format_arg<fmt::format_context>(
-        fmt::string_view(arg.string.data(), arg.string.size()));
-  }
-}
-
-idx_t ParseFormatArgId(std::string_view format, idx_t& pos,
-                       FormatArgumentIds& ids) {
-  auto c = format[pos];
-  if (c == '}' || c == ':') {
-    return ids.Next();
-  }
-  if (IsFormatDigit(c)) {
-    auto index = ParseFormatInt(format, pos);
-    if (pos == format.size() || (format[pos] != '}' && format[pos] != ':')) {
-      throw InvalidInputException("invalid format string");
-    }
-    return ids.Manual(static_cast<idx_t>(index));
-  }
-  if (!IsFormatNameStart(c)) {
-    throw InvalidInputException("invalid format string");
-  }
-  auto start = pos;
-  do {
-    pos++;
-  } while (pos < format.size() &&
-           (IsFormatNameStart(format[pos]) || IsFormatDigit(format[pos])));
-  auto name = format.substr(start, pos - start);
-  throw InvalidInputException(absl::StrCat(
-    "Argument with name \"", name,
-    "\" not found, did you mean to use it as a format specifier (e.g. {:", name,
-    "})"));
-}
-
-void ParseFormatDynamicSpec(std::string_view format, idx_t& pos,
-                            FormatArgumentIds& ids, std::string& spec) {
-  pos++;
-  if (pos == format.size()) {
-    throw InvalidInputException("invalid format string");
-  }
-  auto id = ParseFormatArgId(format, pos, ids);
-  if (pos == format.size() || format[pos] != '}') {
-    throw InvalidInputException("invalid format string");
-  }
-  pos++;
-  absl::StrAppend(&spec, "{", id, "}");
-}
-
-void AppendFormatField(std::string& out, std::string_view format, idx_t& pos,
-                       const std::vector<FormatArgument>& args,
-                       fmt::format_args fmt_args, FormatArgumentIds& ids) {
-  auto arg_index = ParseFormatArgId(format, pos, ids);
-  auto& arg = args[arg_index];
-  if (pos == format.size() || (format[pos] != '}' && format[pos] != ':')) {
-    throw InvalidInputException("missing '}' in format string");
-  }
-  std::string spec;
-  char separator = '\0';
-  char type = '\0';
-  if (format[pos] == ':') {
-    pos++;
-    if (pos < format.size() && format[pos] != '}') {
-      for (idx_t i = pos + 1 < format.size() ? 1 : 0;; i--) {
-        auto c = format[pos + i];
-        if (c == '<' || c == '>' || c == '=' || c == '^') {
-          if (i > 0 && format[pos] == '{') {
-            throw InvalidInputException("invalid fill character '{'");
-          }
-          spec += format.substr(pos, i + 1);
-          pos += i + 1;
-          break;
-        }
-        if (i == 0) {
-          break;
-        }
-      }
-      if (pos < format.size()) {
-        switch (format[pos]) {
-          case '+':
-          case '-':
-          case ' ':
-            spec += format[pos++];
-            break;
-          case ',':
-          case '_':
-          case '\'':
-            separator = format[pos++];
-            break;
-          case 't':
-            pos++;
-            if (pos == format.size()) {
-              throw InvalidInputException("unknown format specifier");
-            }
-            separator = format[pos++];
-            break;
-          default:
-            break;
-        }
-      }
-      if (pos < format.size() && format[pos] == '#') {
-        spec += format[pos++];
-      }
-      if (pos < format.size() && format[pos] == '0') {
-        spec += format[pos++];
-      }
-      if (pos < format.size()) {
-        if (IsFormatDigit(format[pos])) {
-          auto start = pos;
-          ParseFormatInt(format, pos);
-          spec += format.substr(start, pos - start);
-        } else if (format[pos] == '{') {
-          ParseFormatDynamicSpec(format, pos, ids, spec);
-        }
-      }
-      if (pos < format.size() && format[pos] == '.') {
-        pos++;
-        spec += '.';
-        if (pos < format.size() && IsFormatDigit(format[pos])) {
-          auto start = pos;
-          ParseFormatInt(format, pos);
-          spec += format.substr(start, pos - start);
-        } else if (pos < format.size() && format[pos] == '{') {
-          ParseFormatDynamicSpec(format, pos, ids, spec);
-        } else {
-          throw InvalidInputException("missing precision specifier");
-        }
-      }
-      if (pos < format.size() && format[pos] != '}') {
-        type = format[pos++];
-      }
-    }
-    if (pos == format.size() || format[pos] != '}') {
-      throw InvalidInputException("unknown format specifier");
-    }
-  }
-  pos++;
-  auto localized = false;
-  auto is_integer = IsIntegerArgument(arg) &&
-                    (arg.type != FormatArgumentType::BOOLEAN || type != '\0');
-  if (is_integer) {
-    if (separator != '\0') {
-      localized = true;
-      type = '\0';
-    } else {
-      switch (type) {
-        case '\0':
-        case 'd':
-        case 'x':
-        case 'X':
-        case 'b':
-        case 'B':
-        case 'o':
-          break;
-        case 'n':
-        case 'l':
-        case 'L':
-          localized = true;
-          type = '\0';
-          break;
-        default:
-          throw InvalidInputException(absl::StrCat(
-            "Invalid type specifier \"", std::string_view(&type, 1),
-            "\" for formatting a value of type int"));
-      }
-    }
-  } else if (arg.type == FormatArgumentType::DOUBLE) {
-    localized = separator != '\0';
-    if (type == 'n' || type == 'l' || type == 'L') {
-      localized = true;
-      type = '\0';
-    } else if (type != '\0' && !IsFloatPresentation(type)) {
-      throw InvalidInputException(
-        absl::StrCat("Invalid type specifier \"", std::string_view(&type, 1),
-                     "\" for formatting a value of type float"));
-    }
-  } else {
-    separator = '\0';
-    if (arg.type == FormatArgumentType::STRING && type != '\0' && type != 's') {
-      throw InvalidInputException(
-        absl::StrCat("Invalid type specifier \"", std::string_view(&type, 1),
-                     "\" for formatting a value of type string"));
-    }
-  }
-  const bool has_spec = !spec.empty() || localized || type != '\0';
-  auto field = absl::StrCat(
-    "{", arg_index, has_spec ? ":" : "", spec, localized ? "L" : "",
-    type != '\0' ? std::string_view(&type, 1) : std::string_view(), "}");
-  WithFmtErrors([&] {
-    fmt::vformat_to(std::back_inserter(out),
-                    GroupingLocale(localized ? separator : '\0'),
-                    fmt::string_view(field), fmt_args);
-  });
-}
-
 }  // namespace
 
 std::string StringFormat::Printf(std::string_view format,
-                                 const std::vector<FormatArgument>& args) {
+                                 std::span<const FormatArgument> args) {
   std::string result;
   Printf(result, format, args);
   return result;
 }
 
-std::string StringFormat::Format(std::string_view format,
-                                 const std::vector<FormatArgument>& args) {
-  std::string result;
-  Format(result, format, args);
-  return result;
-}
-
 void StringFormat::Printf(std::string& result, std::string_view format,
-                          const std::vector<FormatArgument>& args) {
+                          std::span<const FormatArgument> args) {
   result.clear();
   FormatArgumentIds ids(args.size());
   idx_t start = 0;
@@ -950,47 +725,6 @@ void StringFormat::Printf(std::string& result, std::string_view format,
     AppendPrintfArgument(result, arg, length, empty_precision, specs);
   }
   result.append(format.substr(start));
-}
-
-void StringFormat::Format(std::string& result, std::string_view format,
-                          const std::vector<FormatArgument>& args) {
-  absl::InlinedVector<fmt::basic_format_arg<fmt::format_context>, 8>
-    fmt_arg_values;
-  fmt_arg_values.reserve(args.size());
-  for (auto& arg : args) {
-    fmt_arg_values.push_back(ToFmtArgument(arg));
-  }
-  fmt::format_args fmt_args(fmt_arg_values.data(),
-                            static_cast<int>(fmt_arg_values.size()));
-  result.clear();
-  FormatArgumentIds ids(args.size());
-  idx_t pos = 0;
-  while (pos < format.size()) {
-    auto next = format.find_first_of("{}", pos);
-    if (next == std::string_view::npos) {
-      result.append(format.substr(pos));
-      break;
-    }
-    result.append(format.substr(pos, next - pos));
-    pos = next + 1;
-    if (format[next] == '}') {
-      if (pos == format.size() || format[pos] != '}') {
-        throw InvalidInputException("unmatched '}' in format string");
-      }
-      result += '}';
-      pos++;
-      continue;
-    }
-    if (pos == format.size()) {
-      throw InvalidInputException("invalid format string");
-    }
-    if (format[pos] == '{') {
-      result += '{';
-      pos++;
-      continue;
-    }
-    AppendFormatField(result, format, pos, args, fmt_args, ids);
-  }
 }
 
 }  // namespace duckdb

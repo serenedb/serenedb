@@ -96,7 +96,7 @@ namespace sdb::optimizer {
 
 std::optional<duckdb::TableIndex> SingleReferencedTableIndex(
   const duckdb::Expression& expr) {
-  irs::containers::NodeHashSet<duckdb::TableIndex> bindings;
+  irs::containers::FlatHashSet<duckdb::TableIndex> bindings;
   duckdb::LogicalJoin::GetExpressionBindings(expr, bindings);
   if (bindings.size() != 1) {
     return std::nullopt;
@@ -404,7 +404,7 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
 
   connector::ExpressionGetter expr_getter = [&](const duckdb::Expression& expr)
     -> std::optional<connector::SearchColumnInfo> {
-    if (!config.HasExpressionKeys() ||
+    if (!config.HasTermExpressions() ||
         SingleReferencedTableIndex(expr) != table_index) {
       return std::nullopt;
     }
@@ -791,8 +791,8 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
       .metric = info.metric,
       .score_emit = info.score_emit,
       .natural_order = info.order,
-      .ann_id = ann_info->index_id,
       .quant = ann_info->quant.kind,
+      .ann_id = ann_info->index_id,
       .nb_bits = ann_info->quant.nb_bits,
       .kind = ann_info->kind,
       .ef_construction = ann_info->ef_construction,
@@ -973,7 +973,8 @@ bool PushdownStoredExpression(std::unique_ptr<duckdb::Expression>& expr,
   }
   auto& bind_data = scan->Bind();
   const auto& config = *bind_data.relation.config;
-  if (bind_data.ts_dict.Active() || !config.StoresExpressions() ||
+  if (bind_data.ts_dict.Active() ||
+      !config.StoresExpressionOf(expr->GetReturnType()) ||
       index.NullPadded(op, *scan)) {
     return false;
   }

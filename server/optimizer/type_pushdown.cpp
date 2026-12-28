@@ -11,20 +11,34 @@
 
 #include "server/optimizer/type_pushdown.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <memory>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/projection_index.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
+#include "server/execution/join/filter_pushdown.hpp"
+#include "server/function/builtin/lookup.hpp"
+#include "server/function/scalar/string/functions.hpp"
 #include "server/function/table_function.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -43,6 +57,60 @@
  */
 
 namespace duckdb {
+namespace {
+
+bool TakesPushdown(const LogicalGet& get, bool casts) {
+  if (casts) {
+    return get.function.TakesPushedCasts();
+  }
+  return get.function.projection_expression_pushdown;
+}
+
+bool AppliesColumnFunction(const Expression& expr) {
+  if (ExpressionFilter::GetColumnFunction(expr) ||
+      ExpressionFilter::GetLengthComparison(expr)) {
+    return true;
+  }
+  bool applies = false;
+  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
+    applies = applies || AppliesColumnFunction(child);
+  });
+  return applies;
+}
+
+void EmptinessAsLength(ClientContext& context,
+                       std::unique_ptr<Expression>& expr) {
+  const auto emptiness = ExpressionFilter::GetLengthComparison(*expr);
+  if (!emptiness || !emptiness->IsEmptiness() ||
+      emptiness->function.input->GetExpressionClass() !=
+        ExpressionClass::BOUND_REF) {
+    return;
+  }
+  std::vector<std::unique_ptr<Expression>> arguments;
+  arguments.push_back(emptiness->function.input->Copy());
+  expr = BoundComparisonExpression::Create(
+    emptiness->comparison,
+    BindBuiltinScalarFunction(context, OctetLengthFun::Name,
+                              std::move(arguments)),
+    std::make_unique<BoundConstantExpression>(
+      Value::BIGINT(emptiness->constant)));
+}
+
+void KeepFilterTargets(const LogicalComparisonJoin& join, Analyses& analyses) {
+  if (!join.filter_pushdown) {
+    return;
+  }
+  for (const auto& target : join.filter_pushdown->probe_info) {
+    for (const auto& column : target.columns) {
+      const auto [table_index, column_index] = column.probe_column_index;
+      if (const auto it = analyses.find(table_index); it != analyses.end()) {
+        it->second.col_to_expr[column_index] = nullptr;
+      }
+    }
+  }
+}
+
+}  // namespace
 
 // A passthrough projection only forwards its child columns, e.g. a VIEW's
 // "SELECT col".
@@ -59,11 +127,22 @@ static bool IsPassthrough(const LogicalProjection& projection) {
 }
 
 void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
-                            Projections& projections) {
+                            Projections& projections, bool casts,
+                            optional_ptr<const LogicalOperator> parent) {
   switch (op.type) {
+    case LogicalOperatorType::LOGICAL_BUILD_INDEX:
+      if (!casts) {
+        return;
+      }
+      break;
+    case LogicalOperatorType::LOGICAL_EXPLAIN:
+      if (downCast<LogicalExplain>(op).explain_type ==
+          ExplainType::EXPLAIN_SQL) {
+        return;
+      }
+      break;
     case LogicalOperatorType::LOGICAL_GET: {
-      if (auto& get = downCast<LogicalGet>(op);
-          get.function.projection_expression_pushdown != nullptr) {
+      if (auto& get = downCast<LogicalGet>(op); TakesPushdown(get, casts)) {
         analyses.emplace(get.table_index, GetAnalysis{get, {}});
       }
       break;
@@ -72,7 +151,11 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
       LogicalProjection& projection = downCast<LogicalProjection>(op);
       D_ASSERT(projection.children.size() == 1);
       auto& child = *projection.children[0];
-      if (!IsPassthrough(projection)) {
+      const bool computes =
+        !casts && parent &&
+        (parent->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
+         parent->type == LogicalOperatorType::LOGICAL_PROJECTION);
+      if (!computes && !IsPassthrough(projection)) {
         break;
       }
 
@@ -90,8 +173,7 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
         get = &downCast<LogicalGet>(child);
       }
 
-      if (get != nullptr &&
-          get->function.projection_expression_pushdown != nullptr) {
+      if (get && TakesPushdown(*get, casts)) {
         projections.emplace(projection.table_index, &projection);
       }
       break;
@@ -101,41 +183,39 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
   }
 
   for (auto& child : op.children) {
-    FindGetsAndProjections(*child, analyses, projections);
+    FindGetsAndProjections(*child, analyses, projections, casts, &op);
+  }
+  if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    KeepFilterTargets(downCast<LogicalComparisonJoin>(op), analyses);
   }
 }
 
 std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses& analyses,
                                   const Projections& projections) {
-  if (IsVirtualColumn(binding.column_index)) {
+  const auto projection_column_index = binding.column_index;
+  LogicalProjection* projection = nullptr;
+  auto it = analyses.find(binding.table_index);
+  if (it == analyses.end()) {
+    const auto projection_it = projections.find(binding.table_index);
+    if (projection_it == projections.end()) {
+      return std::nullopt;
+    }
+    projection = projection_it->second;
+    const auto& inner = projection->expressions[binding.column_index];
+    if (inner->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+      return std::nullopt;
+    }
+    binding = downCast<BoundColumnRefExpression>(*inner).Binding();
+    it = analyses.find(binding.table_index);
+    if (it == analyses.end()) {
+      return std::nullopt;
+    }
+  }
+  if (it->second.get.GetColumnIds()[binding.column_index].IsVirtualColumn()) {
     return std::nullopt;
   }
-  if (const auto it = analyses.find(binding.table_index);
-      it != analyses.end()) {
-    return {{it->second, binding.column_index, nullptr, binding.column_index}};
-  }
-
-  const auto projection_it = projections.find(binding.table_index);
-  if (projection_it == projections.end()) {
-    return std::nullopt;
-  }
-
-  LogicalProjection& projection = *projection_it->second;
-  const auto& inner = projection.expressions[binding.column_index];
-  if (inner->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-    return std::nullopt;
-  }
-  const ColumnBinding get_binding =
-    downCast<BoundColumnRefExpression>(*inner).Binding();
-  if (IsVirtualColumn(get_binding.column_index)) {
-    return std::nullopt;
-  }
-  if (const auto it = analyses.find(get_binding.table_index);
-      it != analyses.end()) {
-    return {{it->second, get_binding.column_index, &projection,
-             binding.column_index}};
-  }
-  return std::nullopt;
+  return {
+    {it->second, binding.column_index, projection, projection_column_index}};
 }
 
 void CastCollect::VisitOperator(LogicalOperator& op) {
@@ -160,7 +240,7 @@ void CastCollect::VisitOperator(LogicalOperator& op) {
   // See test/sql/copy/csv/test_csv_error_message_type.test (top-level cast
   // to VARCHAR must still push) and test_large_integer_detection.test (a
   // nested cast to VARCHAR must not).
-  bool clean = projection.ReachesExpressionPushdown();
+  bool clean = projection.ReachesCastPushdown();
   for (const auto& e : projection.expressions) {
     if (e->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF ||
         BoundCastExpression::IsCast(*e)) {
@@ -218,6 +298,7 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
     // Only a top-level projection cast starts a candidate.
     if (top_level_casts.count(&expr)) {
       col_to_cast.emplace(binding->column_index, &expr);
+      binding->analysis.worth_pushing.insert(binding->column_index);
     }
   } else if (it->second == nullptr ||
              it->second->GetReturnType() != expr.GetReturnType() ||
@@ -297,6 +378,77 @@ CastReplace::CastReplace(Analyses& analyses, const Projections& projections)
 bool CanPushdownColumn(const GetAnalysis& analysis, ProjectionIndex idx) {
   const auto it = analysis.col_to_expr.find(idx);
   return it != analysis.col_to_expr.end() && it->second != nullptr;
+}
+
+void KeepColumns(LogicalOperator& op, Analyses& analyses,
+                 const Projections& projections) {
+  for (const auto& column : op.GetColumnBindings()) {
+    if (const auto binding = Resolve(column, analyses, projections)) {
+      binding->analysis.col_to_expr[binding->column_index] = nullptr;
+    }
+  }
+}
+
+void CollectGetFilters(LogicalOperatorVisitor& collect, GetAnalysis& analysis,
+                       ClientContext& context, bool casts) {
+  auto& get = analysis.get;
+  if (!get.table_filters.HasFilters()) {
+    return;
+  }
+  D_ASSERT(get.table_filters.GetMultiColumnFilters().empty());
+  const irs::containers::FlatHashSet<ProjectionIndex> projected(
+    get.projection_ids.begin(), get.projection_ids.end());
+  for (auto& entry : get.table_filters) {
+    const auto column = entry.GetIndex();
+    auto& filter = ExpressionFilter::GetExpressionFilter(entry.Filter(),
+                                                         "CollectGetFilters");
+    const auto seen = analysis.col_to_expr.find(column);
+    const bool only_filtered =
+      !projected.empty() && !projected.contains(column);
+    const bool stays =
+      seen != analysis.col_to_expr.end()
+        ? !seen->second
+        : casts || !only_filtered || !AppliesColumnFunction(*filter.expr);
+    if (stays) {
+      continue;
+    }
+    auto expr = filter.expr->Copy();
+    if (!casts) {
+      EmptinessAsLength(context, expr);
+    }
+    ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
+      expr, [&](BoundReferenceExpression& reference,
+                std::unique_ptr<Expression>& child) {
+        child = std::make_unique<BoundColumnRefExpression>(
+          reference.GetAlias(), reference.GetReturnType(),
+          ColumnBinding(get.table_index, column));
+      });
+    collect.VisitExpression(&expr);
+    analysis.filters.push_back(GetFilter{filter, column, std::move(expr)});
+  }
+}
+
+void ReplaceGetFilters(LogicalOperatorVisitor& replace, GetAnalysis& analysis) {
+  for (auto& filter : analysis.filters) {
+    if (!CanPushdownColumn(analysis, filter.column)) {
+      continue;
+    }
+    replace.VisitExpression(&filter.expr);
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      filter.expr, [&](BoundColumnRefExpression& column,
+                       std::unique_ptr<Expression>& child) {
+        child = std::make_unique<BoundReferenceExpression>(
+          column.GetAlias(), column.GetReturnType(), idx_t(0));
+      });
+    filter.filter.expr = std::move(filter.expr);
+  }
+}
+
+std::string PushedColumnName(const Expression& expr, const Identifier& column) {
+  auto pushed = expr.Copy();
+  downCast<BoundFunctionExpression>(*pushed).GetChildrenMutable()[0]->SetAlias(
+    column);
+  return pushed->ToString();
 }
 
 idx_t GetAnalysis::StorageIndex(ProjectionIndex idx) const {

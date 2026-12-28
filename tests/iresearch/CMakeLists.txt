@@ -66,6 +66,7 @@ add_library(
     analysis/tokenizers/union_test.cpp
     analysis/tokenizers/wildcard_test.cpp
     analysis/tokenizers/wordnet_synonyms_test.cpp
+    formats/array_tokenizer_test.cpp
     formats/column/codecs/byte_codecs_test.cpp
     formats/column/codecs/codecs_test.cpp
     formats/column/codecs/compression_function_test.cpp

@@ -525,6 +525,7 @@ sdb_ai_throw_on_quota_exceeded
 sdb_ann_force_exact
 sdb_ann_rescore_width
 sdb_compact_target_segments
+sdb_curve_max_intervals
 sdb_disable_top_k_optimization
 sdb_hnsw_column_filter
 sdb_hnsw_ef_search

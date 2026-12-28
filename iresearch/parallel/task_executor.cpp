@@ -71,7 +71,7 @@ class TaskExecutorTask : public Task {
       "Tasks scheduled on a TaskExecutor cannot be descheduled");
   }
 
-  void Reschedule() override {
+  void Reschedule(std::shared_ptr<Task>) override {
     throw InternalException(
       "Tasks scheduled on a TaskExecutor cannot be rescheduled");
   }

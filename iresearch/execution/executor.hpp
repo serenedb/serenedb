@@ -94,7 +94,7 @@ class Executor {
   void Flush(ThreadContext& context);
 
   //! Reschedules a task that was blocked
-  void RescheduleTask(std::shared_ptr<Task>& task);
+  void RescheduleTask(std::shared_ptr<Task> task);
 
   //! Add the task to be rescheduled
   void AddToBeRescheduled(std::shared_ptr<Task>& task);
@@ -253,6 +253,7 @@ class Executor {
   //! Task that have been descheduled
   reference_map_t<Task, std::shared_ptr<Task>> to_be_rescheduled_tasks;
   reference_map_t<Task, std::shared_ptr<Task>> rescheduled_early;
+  std::vector<std::shared_ptr<Task>> woken_after_cancel;
 
   //! Currently alive executor tasks
   std::atomic<idx_t> executor_tasks;

@@ -401,11 +401,17 @@ void Executor::CancelTasks() {
   if (producer) {
     auto& scheduler = TaskScheduler::GetScheduler(context);
     std::shared_ptr<Task> task_from_producer;
+    std::vector<std::shared_ptr<Task>> woken;
     while (true) {
+      woken.clear();
       {
         absl::MutexLock lk(producer->producer_lock);
         if (executor_tasks == 0) {
           break;
+        }
+        woken.swap(woken_after_cancel);
+        if (!woken.empty()) {
+          continue;
         }
         if (!scheduler.GetTaskFromProducerLocked(*producer,
                                                  task_from_producer)) {
@@ -506,22 +512,27 @@ void Executor::WaitForTask() {
     NumericCast<idx_t>(TimePoint::ElapsedMicros(wait_begin, TimePoint::Tick()));
 }
 
-void Executor::RescheduleTask(std::shared_ptr<Task>& task_p) {
+void Executor::RescheduleTask(std::shared_ptr<Task> task_p) {
+  SDB_PARK_ONCE_ON_FAILURE("pause_woken_task");
   std::function<void()> wake;
   {
     absl::MutexLock l(executor_lock);
     if (cancelled) {
+      const absl::MutexLock producer_lock(producer->producer_lock);
+      woken_after_cancel.push_back(std::move(task_p));
+      producer->epoch++;
+      producer->producer_cv.SignalAll();
       return;
     }
     auto entry = to_be_rescheduled_tasks.find(*task_p);
     if (entry == to_be_rescheduled_tasks.end()) {
       auto& task_ref = *task_p;
-      rescheduled_early.emplace(task_ref, task_p);
+      rescheduled_early.emplace(task_ref, std::move(task_p));
       return;
     }
     to_be_rescheduled_tasks.erase(entry);
-    TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(),
-                                                                task_p);
+    TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(
+      GetToken(), std::move(task_p));
     wake = TakeListener(Listener::Driver);
   }
   if (wake) {

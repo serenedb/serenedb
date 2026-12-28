@@ -100,6 +100,19 @@ statement maybe .*stack depth limit exceeded.*
 COPY (SELECT id, v FROM t) TO '${__TEST_DIR__}/deep_variant.parquet' (FORMAT parquet);
 
 
+# values nested about as deep as fields get a Parquet column of their own
+foreach n 30 31 32 33 40
+
+statement ok
+COPY (SELECT (repeat('[', ${n}) || '{"a": [1, 2.5]}' || repeat(']', ${n}))::JSON::VARIANT AS v) TO '${__TEST_DIR__}/nested_${n}.parquet' (FORMAT parquet);
+
+query
+SELECT v::JSON::VARCHAR = repeat('[', ${n}) || '{"a":[1,2.5]}' || repeat(']', ${n}) FROM '${__TEST_DIR__}/nested_${n}.parquet';
+----
+t
+
+endloop
+
 # wide arrays and their elements in order
 query
 SELECT count(DISTINCT v), list(n ORDER BY v, n) FROM (VALUES (1, range(100000)), (2, range(100000)), (3, range(99999)),

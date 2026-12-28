@@ -18,17 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/router.hpp"
+#include "server/network/http/router.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace sdb::network {
 namespace {

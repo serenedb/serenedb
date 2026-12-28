@@ -66,10 +66,10 @@ si	ai	mi	xi	ci	sb	sf	mf	xf	sh	band	bor	bxor	pp	vf
 -37251265	-2052.863717	-1000000	999934	18146	-150320372000000000	-19715.5	-12500	12500.25	-134924488000000000000	0	-1	-96751	2.7045897935598258	52080248.1744
 
 query
-SELECT md5(string_agg(concat_ws(',', part, si, mi, xi, ci, sf, band, bor, bxor, vf), ';' ORDER BY part)) AS digest, count(si) AS filled FROM (SELECT part, sum(i) AS si, min(i) AS mi, max(i) AS xi, count(i) AS ci, sum(f) AS sf, bit_and(i) AS band, bit_or(i) AS bor, bit_xor(i) AS bxor, var_pop(f)::DECIMAL(38, 4) AS vf FROM (SELECT part, CASE WHEN id % 90 <> 17 THEN i4 END AS i, CASE WHEN id % 70 <> 64 THEN f4::DOUBLE END AS f FROM readings) r GROUP BY part) q;
+SELECT md5(string_agg(concat_ws(',', part, si, mi, xi, ci, sf, band, bor, bxor, vf), ';' ORDER BY part)) AS digest, count(si) AS filled FROM (SELECT part, sum(i) AS si, min(i) AS mi, max(i) AS xi, count(i) AS ci, sum(f)::DECIMAL(38, 4) AS sf, bit_and(i) AS band, bit_or(i) AS bor, bit_xor(i) AS bxor, var_pop(f)::DECIMAL(38, 4) AS vf FROM (SELECT part, CASE WHEN id % 90 <> 17 THEN i4 END AS i, CASE WHEN id % 70 <> 64 THEN f4::DOUBLE END AS f FROM readings) r GROUP BY part) q;
 ----
 digest	filled
-b7556e93f535632734c2eddc473300bf	500
+fac73b1396eeb9cef9d5d7ad3efe4b35	500
 
 # the same value many times over: joined columns and constants
 

@@ -199,19 +199,26 @@ def test_a_box_benchmark_gets_a_box_and_one_of_an_older_branch_borrows_it():
 
 
 def test_a_benchmark_vm_is_on_demand_only_when_aws_has_no_spot_and_two_of_a_type_run_at_once():
-    job = ({"bench", "c6a.metal"}, T0)
+    job = ({"bench", "c6a.4xlarge"}, T0)
     cloud = FakeCloud([job] * 3)
-    assert runners.serve(CONFIG, cloud, T0) == 1 and cloud.started == [("bench-c6a.metal", "spot")] * 2
+    assert runners.serve(CONFIG, cloud, T0) == 1 and cloud.started == [("bench-c6a.4xlarge", "spot")] * 2
     over_quota = FakeCloud([job], spot=0)
     assert runners.serve(CONFIG, over_quota, T0) == 1 and over_quota.started == []
     none = FakeCloud([job], no_capacity=True)
-    assert runners.serve(CONFIG, none, T0) == 0 and none.started == [("bench-c6a.metal", "on-demand")]
-    running = vm("bench-c6a.metal")
+    assert runners.serve(CONFIG, none, T0) == 0 and none.started == [("bench-c6a.4xlarge", "on-demand")]
+    running = vm("bench-c6a.4xlarge")
     second = FakeCloud([job] * 2, boxes() | runner_of(running, online=True, busy=True), [running])
     assert runners.serve(CONFIG, second, T0) == 1 and len(second.started) == 1
 
 
-@pytest.mark.parametrize("kind, boot", [("test", runners.BOOT), ("bench-c6a.metal", runners.BENCH_BOOT)])
+@pytest.mark.parametrize("machine", ["c6a.metal", "c7a.metal-48xl", "c8g.metal-48xl"])
+def test_a_bare_metal_benchmark_vm_leaves_spot_to_the_other_jobs(machine):
+    cloud = FakeCloud([({"bench", machine}, T0)] * 3 + [(TEST, T0)])
+    assert runners.serve(CONFIG, cloud, T0) == 1
+    assert sorted(cloud.started) == [(f"bench-{machine}", "on-demand")] * 2 + [("test", "spot")]
+
+
+@pytest.mark.parametrize("kind, boot", [("test", runners.BOOT), ("bench-c6a.4xlarge", runners.BENCH_BOOT)])
 def test_a_vm_that_never_comes_up_is_replaced(kind, boot):
     machine = vm(kind)
     job = [(CONFIG["vms"][kind]["labels"] - {"self-hosted", "linux", "x64"}, T0)]

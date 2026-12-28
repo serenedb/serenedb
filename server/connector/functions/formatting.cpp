@@ -3898,7 +3898,7 @@ void ToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   std::array<int64_t, civil::kMaxRows> offsets{};
   std::array<duckdb::string_t, civil::kMaxRows> group_texts;
   for (size_t begin = 0; begin < args.size(); begin += civil::kMaxRows) {
-    const size_t count = std::min(civil::kMaxRows, args.size() - begin);
+    const auto count = std::min<size_t>(civil::kMaxRows, args.size() - begin);
     const auto value_of = [&](size_t row) -> const T& {
       return values[inputs[0].sel->get_index(begin + row)];
     };
@@ -4246,7 +4246,7 @@ void ReadDateTimes(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
   ReadColumns columns;
   for (size_t begin = 0; begin < args.size(); begin += civil::kMaxRows) {
-    const size_t count = std::min(civil::kMaxRows, args.size() - begin);
+    const auto count = std::min<size_t>(civil::kMaxRows, args.size() - begin);
     ReadTexts(*format.plan,
               GatherTexts(*format.plan, input, begin, count, columns), count,
               columns);
@@ -4958,7 +4958,7 @@ std::unique_ptr<duckdb::FunctionData> BindExtract(
     input.GetBoundFunction().SetFallible();
   }
   if constexpr (kSource == ExtractSource::kTimestampTz) {
-    return duckdb::ICUDateFunc::Bind(input);
+    return duckdb::ICUDateFunc::BindGregorian(input);
   } else {
     return nullptr;
   }
@@ -5040,8 +5040,8 @@ void RegisterPgFormattingFunctions(duckdb::BuiltinFunctions& loader) {
         {LogicalType::TIMESTAMP, LogicalType::VARCHAR,
          ToCharFunction<duckdb::timestamp_t>, nullptr, InitFormattingState},
         {LogicalType::TIMESTAMP_TZ, LogicalType::VARCHAR,
-         ToCharFunction<duckdb::timestamp_tz_t>, duckdb::ICUDateFunc::Bind,
-         InitZonedFormattingState},
+         ToCharFunction<duckdb::timestamp_tz_t>,
+         duckdb::ICUDateFunc::BindGregorian, InitZonedFormattingState},
         {LogicalType::INTERVAL, LogicalType::VARCHAR,
          ToCharFunction<duckdb::interval_t>, nullptr, InitFormattingState},
         {LogicalType::TIME, LogicalType::VARCHAR,
@@ -5068,7 +5068,7 @@ void RegisterPgFormattingFunctions(duckdb::BuiltinFunctions& loader) {
                    nullptr, InitFormattingState}});
   add("to_timestamp",
       {{LogicalType::VARCHAR, LogicalType::TIMESTAMP_TZ, ToTimestampFunction,
-        duckdb::ICUDateFunc::Bind, InitZonedFormattingState}});
+        duckdb::ICUDateFunc::BindGregorian, InitZonedFormattingState}});
 
   using enum duckdb::FunctionStability;
   {

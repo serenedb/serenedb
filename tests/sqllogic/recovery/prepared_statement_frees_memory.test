@@ -1,4 +1,4 @@
-# description: a prepared statement that has run keeps no rows in memory, even if it stopped before its last row
+# description: a prepared statement that has run keeps no rows in memory, even if it stopped before its last row, and its next run doesn't see the rows of the one before
 
 control substitution on
 
@@ -12,7 +12,7 @@ SET disabled_optimizers = 'join_order,build_side_probe_side';
 
 
 statement ok
-CREATE TABLE psfm AS SELECT i, 'group ' || i % 300000 AS t FROM range(600000) r(i);
+CREATE TABLE psfm AS SELECT i, i * 1000000007 AS k, 'group ' || i % 300000 AS t FROM range(600000) r(i);
 
 
 statement ok
@@ -43,16 +43,50 @@ statement ok
 PREPARE psfm_twice AS WITH g AS MATERIALIZED (SELECT t, max(i) AS m FROM psfm GROUP BY t) SELECT count(*) FROM g a JOIN g b ON a.m = b.m + 1;
 
 
-foreach kind having exists joined full right window twice
+statement ok
+PREPARE psfm_filter AS SELECT count(*) FROM psfm a JOIN (SELECT k FROM psfm WHERE i % 3 > 0) b ON a.k = b.k;
+
+
+statement ok
+PREPARE psfm_recursive AS WITH RECURSIVE r(i, t) AS (SELECT 0::BIGINT, NULL::TEXT UNION ALL SELECT b.i, b.t FROM r JOIN psfm b ON b.i = r.i + 1 WHERE r.i < 5) SELECT count(*), max(t) FROM r;
+
+
+statement ok
+PREPARE psfm_stopped AS WITH RECURSIVE r(i, t) AS (SELECT i, t FROM psfm UNION ALL SELECT i + 1, t FROM r) SELECT i FROM r LIMIT 1 OFFSET 700000;
+
+
+statement ok
+PREPARE psfm_subquery AS SELECT count(*) FROM psfm a WHERE a.i < 100000 AND (SELECT count(*) FROM (SELECT 1 FROM psfm b WHERE b.i < 10 AND b.t < a.t UNION ALL SELECT 1 FROM psfm c WHERE c.i < 10 AND c.t < a.t)) > 0;
+
+
+foreach kind having exists joined full right window twice filter recursive stopped subquery
 
 statement ok
 EXECUTE psfm_${kind};
 
 
 query
-SELECT coalesce(sum(memory_usage_bytes), 0) < 1000000 AS freed FROM sdb_memory() WHERE tag = 'HASH_TABLE';
+SELECT coalesce(sum(memory_usage_bytes), 0) < 500000 AS freed FROM sdb_memory() WHERE tag IN ('HASH_TABLE', 'COLUMN_DATA', 'ALLOCATOR');
 ----
 freed
 t
+
+endloop
+
+
+statement ok
+PREPARE psfm_recurring AS WITH RECURSIVE r(i, c) AS (SELECT 1, 0::BIGINT UNION ALL SELECT i + 1, (SELECT count(*) FROM recurring.r) FROM r WHERE i < 4) SELECT i, c FROM r ORDER BY i;
+
+
+loop run 0 2
+
+query
+EXECUTE psfm_recurring;
+----
+i	c
+1	0
+2	1
+3	2
+4	3
 
 endloop

@@ -85,6 +85,14 @@ static std::string CastExceptionText(SRC input) {
     return CastStringExceptionText(ConvertToString::Operation<SRC>(input),
                                    magic_enum::enum_name(GetTypeId<DST>()));
   }
+  if constexpr (std::is_same_v<SRC, bignum_t> && std::is_same_v<DST, double>) {
+    return absl::StrCat("Could not convert bignum '",
+                        ConvertToString::Operation(input), "' to Double");
+  } else if constexpr (std::is_same_v<SRC, bignum_t>) {
+    return absl::StrCat("BIGNUM value ", ConvertToString::Operation(input),
+                        " is out of range for type ",
+                        magic_enum::enum_name(GetTypeId<DST>()));
+  }
   if (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
     return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()),
                         " with value ", ConvertToString::Operation<SRC>(input),
@@ -696,7 +704,10 @@ bool CastFromBitToNumeric::Operation(string_t input, uhugeint_t& result,
 struct CastFromBitToBlob {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    return heap.AddBlob(Bit::BitToBlob(input));
+    string_t result = heap.EmptyString(input.GetSize() - 1);
+    Bit::BitToBlob(input, result);
+    result.Finalize();
+    return result;
   }
 };
 

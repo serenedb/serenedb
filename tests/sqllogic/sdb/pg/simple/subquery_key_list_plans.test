@@ -773,26 +773,26 @@ EXPLAIN (FORMAT compact) WITH c AS NOT MATERIALIZED (SELECT o.id FROM skl_float 
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   HASH_JOIN (est=120) Join Type: INNER; Conditions: id = (id + 1)
-    CTE (est=120) CTE Name: __correlated_rows_27; Table Index: 42; Execution Mode: PIPELINE_DEPENDENT
+    CTE (est=120) CTE Name: __correlated_rows_28; Table Index: 43; Execution Mode: PIPELINE_DEPENDENT
       IRESEARCH_SCAN (est=600) Table: skl_float; Projections: id, d, x; Column Filter: (id >= 100)
       HASH_JOIN (est=120) Join Type: ANTI; Conditions: x IS NOT DISTINCT FROM x, d IS NOT DISTINCT FROM d
-        CTE_SCAN (est=600) CTE Index: 42
+        CTE_SCAN (est=600) CTE Index: 43
         PROJECTION (est=10000) Projections: x, d
           HASH_JOIN (est=10000) Join Type: INNER; Conditions: d = d, v != x
             IRESEARCH_SCAN (est=20000) Table: skl_floats; Projections: d, v
             HASH_GROUP_BY (est=300) Groups: #0, #1
               PROJECTION (est=600) Projections: #[1.2], #[1.1]
-                CTE_SCAN (est=600) CTE Index: 42
-    CTE (est=120) CTE Name: __correlated_rows_27; Table Index: 54; Execution Mode: PIPELINE_DEPENDENT
+                CTE_SCAN (est=600) CTE Index: 43
+    CTE (est=120) CTE Name: __correlated_rows_28; Table Index: 55; Execution Mode: PIPELINE_DEPENDENT
       IRESEARCH_SCAN (est=600) Table: skl_float; Projections: id, d, x; Column Filter: (id >= 100)
       HASH_JOIN (est=120) Join Type: ANTI; Conditions: x IS NOT DISTINCT FROM x, d IS NOT DISTINCT FROM d
-        CTE_SCAN (est=600) CTE Index: 54
+        CTE_SCAN (est=600) CTE Index: 55
         PROJECTION (est=10000) Projections: x, d
           HASH_JOIN (est=10000) Join Type: INNER; Conditions: d = d, v != x
             IRESEARCH_SCAN (est=20000) Table: skl_floats; Projections: d, v
             HASH_GROUP_BY (est=300) Groups: #0, #1
               PROJECTION (est=600) Projections: #[1.2], #[1.1]
-                CTE_SCAN (est=600) CTE Index: 54
+                CTE_SCAN (est=600) CTE Index: 55
 
 
 # An uncorrelated subquery beside it changes nothing about that.

@@ -994,7 +994,7 @@ void FlattenDependentJoins::KeyByRepresentation(LogicalDependentJoin& op,
                                                 UnnestingState& outer_state) {
   auto& columns = op.correlated_columns;
   const auto is_ambiguous = [](const CorrelatedColumnInfo& column) {
-    return HasSeveralRepresentations(column.type);
+    return HasSeveralRepresentations(column.type) || column.type.IsFloating();
   };
   if (!op.deduplicate || absl::c_none_of(columns, is_ambiguous)) {
     return;
@@ -1049,6 +1049,10 @@ void FlattenDependentJoins::KeyByRepresentation(LogicalDependentJoin& op,
     const auto type = columns[i].type;
     const auto depth = columns[i].depth;
     auto value = std::make_unique<BoundColumnRefExpression>(type, sources[i]);
+    if (type.IsFloating()) {
+      add_key(call("signbit", std::move(value)), depth);
+      continue;
+    }
     if (type.id() == LogicalTypeId::INTERVAL) {
       add_key(call(IntervalPartsFun::Name, std::move(value)), depth);
       continue;

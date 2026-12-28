@@ -1,0 +1,92 @@
+# 0 and -0 are equal, but each outer row reads its own in a correlated subquery.
+
+statement ok
+CREATE TABLE czm_zeros (id INTEGER, v DOUBLE PRECISION, r REAL);
+
+
+statement ok
+INSERT INTO czm_zeros VALUES (1, 0, '-0'), (2, '-0', 0), (3, 1.5, 'NaN'), (4, NULL, NULL);
+
+
+statement ok
+CREATE TABLE czm_ones (x INTEGER);
+
+
+statement ok
+INSERT INTO czm_ones VALUES (1), (2);
+
+
+query
+SELECT id, (SELECT max(x::TEXT || ' ' || v::TEXT) FROM czm_ones) AS joined FROM czm_zeros ORDER BY id;
+----
+id	joined
+1	2 0
+2	2 -0
+3	2 1.5
+4	NULL
+
+
+query
+SELECT id FROM czm_zeros WHERE EXISTS (SELECT 1 FROM czm_ones WHERE x = 1 AND v::TEXT = '-0') ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT id, '-0' IN (SELECT v::TEXT FROM czm_ones) AS minus_zero FROM czm_zeros ORDER BY id;
+----
+id	minus_zero
+1	f
+2	t
+3	f
+4	NULL
+
+
+query
+SELECT id, l.t FROM czm_zeros, LATERAL (SELECT count(*) || ' ' || v::TEXT AS t FROM czm_ones) l ORDER BY id;
+----
+id	t
+1	2 0
+2	2 -0
+3	2 1.5
+4	NULL
+
+
+query
+SELECT id, (SELECT sum(x) FROM czm_ones WHERE x > v) AS compared, (SELECT max(x * v)::TEXT FROM czm_ones) AS product, (SELECT max(x::TEXT || ' ' || r::TEXT) FROM czm_ones) AS real FROM czm_zeros ORDER BY id;
+----
+id	compared	product	real
+1	3	0	2 -0
+2	3	-0	2 0
+3	2	3	2 NaN
+4	NULL	NULL	NULL
+
+
+query
+SELECT o.id, (SELECT max(i.id || ' ' || i.v::TEXT || ' ' || o.v::TEXT) FROM czm_zeros i WHERE i.v = o.v) AS both_values FROM czm_zeros o ORDER BY id;
+----
+id	both_values
+1	2 -0 0
+2	2 -0 -0
+3	3 1.5 1.5
+4	NULL
+
+
+query
+SELECT o.id FROM czm_zeros o WHERE EXISTS (SELECT 1 FROM czm_zeros i WHERE i.v = o.v AND o.v::TEXT = '-0') ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT o.id, o.v::TEXT AS outer_value, l.w::TEXT AS inner_value FROM czm_zeros o, LATERAL (SELECT o.v AS w FROM czm_zeros i WHERE i.v = o.v AND i.id = 1) l ORDER BY o.id;
+----
+id	outer_value	inner_value
+1	0	0
+2	-0	-0
+
+
+statement ok
+DROP TABLE czm_zeros, czm_ones;

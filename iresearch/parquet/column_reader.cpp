@@ -12,6 +12,7 @@
 #include "iresearch/parquet/column_reader.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -519,6 +520,7 @@ void ColumnReader::AllocateBlock(idx_t size) {
   if (!block || block.use_count() > 1) {
     block = std::make_shared<ResizeableBuffer>(GetAllocator(), size + 1);
   } else {
+    std::atomic_thread_fence(std::memory_order_acquire);
     block->reset();
     block->resize(GetAllocator(), size + 1);
   }

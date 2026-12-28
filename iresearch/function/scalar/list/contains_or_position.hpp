@@ -55,12 +55,12 @@ class ListSearch : public FunctionLocalState {
         [&](const auto&, const T& value) { return constant->Find(value); });
       return;
     }
-    Search<RETURN_TYPE, FIND_NULLS>(
-      constant->elements, wanted, result, count,
-      [&](const auto& list, const T& value) {
-        return Find<RETURN_TYPE>(constant->elements, list, constant->values,
-                                 value);
-      });
+    Search<RETURN_TYPE, FIND_NULLS>(constant->elements, wanted, result, count,
+                                    [&](const auto& list, const T& value) {
+                                      return Find<RETURN_TYPE>(
+                                        constant->elements, list,
+                                        constant->values, value);
+                                    });
   }
 
  private:

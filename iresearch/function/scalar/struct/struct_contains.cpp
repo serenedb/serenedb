@@ -65,8 +65,8 @@ static void StructSearchFunction(DataChunk& args, ExpressionState& state,
         const auto index = values.IndexOf(row);
         const bool matches =
           values.IsValid(index)
-            ? !is_null && Equals::Operation(values.Data()[index],
-                                            wanted.Data()[target])
+            ? !is_null &&
+                Equals::Operation(values.Data()[index], wanted.Data()[target])
             : is_null;
         if (matches) {
           found = position;

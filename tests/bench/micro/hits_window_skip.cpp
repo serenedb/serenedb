@@ -24,27 +24,27 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/column_collector.hpp>
-#include <iresearch/search/detail/stats_arena.hpp>
-#include <iresearch/search/detail/window.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/search/hits/root.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/string.hpp>
-#include <iresearch/utils/type_limits.hpp>
 #include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "index_dir.hpp"
-#include "insert_field.hpp"
+#include "iresearch/analysis/tokenizers/delimited.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/hits/root.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/scorers/stats_arena.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
 
 namespace {
 

@@ -33,7 +33,7 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

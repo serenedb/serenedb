@@ -1,0 +1,38 @@
+[
+  {
+    "class": "TableFilter",
+    "class_type": "filter_type",
+    "write_only": true,
+    "includes": [
+      "server/planner/filter/table_filter.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "filter_type",
+        "type": "TableFilterType"
+      }
+    ]
+  },
+  {
+    "class": "ExpressionFilter",
+    "base": "TableFilter",
+    "includes": [
+      "server/planner/filter/expression_filter.hpp"
+    ],
+    "enum": "EXPRESSION_FILTER",
+    "members": [
+      {
+        "id": 200,
+        "name": "expr",
+        "type": "Expression*"
+      },
+      {
+        "id": 201,
+        "name": "column_indexes",
+        "type": "std::vector<ProjectionIndex>",
+        "default": "std::vector<ProjectionIndex>()"
+      }
+    ]
+  }
+]

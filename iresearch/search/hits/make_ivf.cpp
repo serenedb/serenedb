@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/detail/vector_of.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/make.hpp"
+#include "iresearch/search/match/vector_of.hpp"
 
 namespace irs::hits {
 

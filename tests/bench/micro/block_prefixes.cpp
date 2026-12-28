@@ -24,11 +24,12 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <iresearch/formats/index/term_dict_prefixes.hpp>
-#include <iresearch/utils/string.hpp>
 #include <random>
 #include <string>
 #include <vector>
+
+#include "iresearch/formats/term_dict/prefixes.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace {
 

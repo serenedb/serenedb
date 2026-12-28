@@ -13,7 +13,10 @@
 
 #include <absl/random/internal/pcg_engine.h>
 
+#include <array>
+
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/vector_size.hpp"
 
 #ifdef __linux__
 #include <sys/syscall.h>
@@ -70,9 +73,26 @@ double RandomEngine::NextRandom(double min, double max) {
   return min + (NextRandom() * (max - min));
 }
 
+static double ToUnitInterval(uint64_t bits) {
+  return std::min(static_cast<double>(bits) * 0x1p-64, 0x1.fffffffffffffp-1);
+}
+
 double RandomEngine::NextRandom() {
-  auto uint64 = NextRandomInteger64();
-  return std::ldexp(uint64, -64);
+  return ToUnitInterval(NextRandomInteger64());
+}
+
+void RandomEngine::NextRandom(double* numbers, idx_t count) {
+  std::array<uint32_t, STANDARD_VECTOR_SIZE> integers;
+  while (count != 0) {
+    const auto step = std::min<idx_t>(count, integers.size() / 2);
+    NextRandomIntegers(integers.data(), 2 * step);
+    for (idx_t i = 0; i < step; i++) {
+      numbers[i] = ToUnitInterval(static_cast<uint64_t>(integers[2 * i]) << 32 |
+                                  integers[2 * i + 1]);
+    }
+    numbers += step;
+    count -= step;
+  }
 }
 
 double RandomEngine::NextRandom32(double min, double max) {
@@ -80,12 +100,32 @@ double RandomEngine::NextRandom32(double min, double max) {
   return min + (NextRandom32() * (max - min));
 }
 
-double RandomEngine::NextRandom32() {
-  auto uint32 = NextRandomInteger();
-  return std::ldexp(uint32, -32);
-}
+double RandomEngine::NextRandom32() { return NextRandomInteger() * 0x1p-32; }
 
 uint32_t RandomEngine::NextRandomInteger() { return GetState().pcg(); }
+
+void RandomEngine::NextRandomIntegers(uint32_t* integers, idx_t count) {
+  constexpr idx_t kLanes = 16;
+  auto& pcg = GetState().pcg;
+  idx_t done = 0;
+  if (count >= kLanes) {
+    std::array<absl::random_internal::pcg32_oneseq_engine, kLanes> lanes;
+    for (auto& lane : lanes) {
+      lane = pcg;
+      pcg.discard(1);
+    }
+    for (; done + kLanes <= count; done += kLanes) {
+      for (idx_t lane = 0; lane < kLanes; lane++) {
+        integers[done + lane] = lanes[lane]();
+        lanes[lane].discard(kLanes - 1);
+      }
+    }
+    pcg = lanes[0];
+  }
+  for (; done < count; done++) {
+    integers[done] = pcg();
+  }
+}
 
 uint64_t RandomEngine::NextRandomInteger64() {
   return (static_cast<uint64_t>(NextRandomInteger()) << UINT64_C(32)) |
@@ -93,11 +133,16 @@ uint64_t RandomEngine::NextRandomInteger64() {
 }
 
 uint32_t RandomEngine::NextRandomInteger(uint32_t min, uint32_t max) {
-  return min + static_cast<uint32_t>(NextRandom() * double(max - min));
+  return min + static_cast<uint32_t>(
+                 (static_cast<unsigned __int128>(NextRandomInteger64()) *
+                  (max - min)) >>
+                 64);
 }
 
 uint32_t RandomEngine::NextRandomInteger32(uint32_t min, uint32_t max) {
-  return min + static_cast<uint32_t>(NextRandom32() * double(max - min));
+  return min +
+         static_cast<uint32_t>(
+           (static_cast<uint64_t>(NextRandomInteger()) * (max - min)) >> 32);
 }
 
 void RandomEngine::SetSeed(uint64_t seed) {

@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
+#include <array>
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/common/helper.hpp"
@@ -157,11 +158,10 @@ void PhysicalStreamingSample::BernoulliSample(DataChunk& input,
   auto& state = downCast<StreamingSampleOperatorState>(state_p);
   idx_t result_count = 0;
   SelectionVector sel(STANDARD_VECTOR_SIZE);
+  std::array<double, STANDARD_VECTOR_SIZE> dice;
+  state.random.NextRandom(dice.data(), input.size());
   for (idx_t i = 0; i < input.size(); i++) {
-    double rand = state.random.NextRandom();
-    if (rand <= percentage) {
-      sel.set_index(result_count++, i);
-    }
+    sel.AppendIf(result_count, i, dice[i] <= percentage);
   }
   if (result_count > 0) {
     result.Slice(input, sel, result_count);

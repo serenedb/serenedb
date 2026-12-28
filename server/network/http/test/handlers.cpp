@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/main/parse_iterator.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
@@ -158,8 +159,11 @@ class CopyHandler final : public HttpHandler {
     };
     std::unique_ptr<duckdb::QueryResult> result;
     try {
-      for (auto& statement : sql.ExtractStatements(FlattenBody(request.body))) {
-        result = co_await context.RunStatement(std::move(statement));
+      const auto text = FlattenBody(request.body);
+      duckdb::ParseIterator statements{*sql.context, text};
+      statements.ParseAhead();
+      while (statements.Peek()) {
+        result = co_await context.RunStatement(statements.GetStatement());
         if (result->HasError()) {
           break;
         }

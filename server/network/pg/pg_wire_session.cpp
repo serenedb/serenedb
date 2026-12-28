@@ -1143,30 +1143,26 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
       throw;
     }
   };
-  auto options = _conn->context->GetParserOptions();
-  auto statements = refusable([&] { return _conn->ExtractStatements(query); });
-  if (statements.empty()) {
+  std::optional<duckdb::ParseIterator> statements;
+  const auto count = refusable(
+    [&] { return statements.emplace(*_conn->context, query).ParseAhead(); });
+  if (count == 0) {
     WriteEmptyFrame(this->_send, PQ_MSG_EMPTY_QUERY_RESPONSE);
     co_return {};
   }
   if (_proto.portals.Anon().stmt) {
     _proto.portals.Drop({});
   }
-  for (auto& statement : statements) {
-    if (&statement != &statements.front()) {
+  for (auto left = count; statements->Peek(); --left) {
+    auto statement = statements->GetStatement();
+    if (left != count) {
       SDB_PARK_ONCE_ON_FAILURE("pause_between_statements");
-      if (const auto now = _conn->context->GetParserOptions(); now != options) {
-        options = now;
-        auto parsed = _conn->ExtractStatements(query);
-        const auto next = &statement - statements.data();
-        absl::c_move(std::span{parsed}.subspan(next), &statement);
-      }
     }
     refusable([&] { RequireNotAborted(statement.get()); });
     if (_conn->context->HasActiveQuery() && !EndsBlock(statement.get())) {
       co_await LeaveSuspended();
     }
-    if (statements.size() > 1 && !IsTransaction(statement.get())) {
+    if (count > 1 && !IsTransaction(statement.get())) {
       Session().OpenImplicitBlock();
       Session().ContinueBlock();
     }
@@ -1181,7 +1177,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
     ClosingPending pending;
     auto result =
       co_await DriveStatementToResult(std::move(statement), pending, wire);
-    if (&statement == &statements.back()) {
+    if (left == 1) {
       if (auto err = CommitImplicitBlock()) {
         throw irs::SqlException{std::move(*err),
                                 std::source_location::current()};

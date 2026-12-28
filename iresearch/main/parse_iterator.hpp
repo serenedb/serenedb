@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/common/profiler.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/matcher_token.hpp"
 #include "iresearch/parser/sql_statement.hpp"
@@ -42,20 +43,37 @@ class ParseIterator final {
   ParseIterator(const ParseIterator&) = delete;
   ParseIterator& operator=(const ParseIterator&) = delete;
 
+  //! Parses what is left, so that a syntax error in it shows before the first
+  //! statement runs, and returns the number of statements
+  size_t ParseAhead();
   bool Peek();
-  bool HasMore() const { return _statement || !_next.AtEnd(); }
+  bool HasMore() const {
+    return _statement || _taken < _ahead.size() || !_next.AtEnd();
+  }
   std::unique_ptr<SQLStatement> GetStatement() {
     return std::exchange(_statement, nullptr);
   }
 
  private:
+  struct Parsed {
+    std::unique_ptr<SQLStatement> statement;
+    Profiler timer;
+    idx_t position;
+    idx_t offset;
+  };
+
+  Parsed Parse();
+
   ClientContext& _context;
   std::string_view _sql;
+  ParserOptions _options;
   std::optional<Parser> _parser;
   std::vector<MatcherToken> _tokens;
   TokenIterator _next;
   idx_t _next_offset = 0;
   std::unique_ptr<SQLStatement> _statement;
+  std::vector<Parsed> _ahead;
+  size_t _taken = 0;
 };
 
 }  // namespace duckdb

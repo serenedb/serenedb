@@ -168,7 +168,8 @@ class BuildIndex final : public duckdb::PhysicalOperator {
         absl::StrCat("failed to flush index '", state.name, "'"), e);
     }
     context.client.Transaction().Writes().AddOwnSegments(
-      state.store, std::move(part.trx), flushed, state.layout->Holds());
+      context.client, state.store, std::move(part.trx), flushed,
+      state.layout->Holds(), false);
     return duckdb::SinkCombineResultType::FINISHED;
   }
 

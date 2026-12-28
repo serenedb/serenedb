@@ -12,8 +12,11 @@
 #include "iresearch/planner/expression_nullability.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -26,27 +29,67 @@
 
 namespace duckdb {
 
+static bool BecomesNull(const Expression& expr,
+                        absl::FunctionRef<bool(const Expression&)> is_null) {
+  if (is_null(expr)) {
+    return true;
+  }
+  if (expr.GetExpressionType() == ExpressionType::COMPARE_IN ||
+      expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN) {
+    bool is_operand = true;
+    bool operand_is_null = false;
+    bool items_are_null = true;
+    ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
+      const bool child_is_null = BecomesNull(child, is_null);
+      if (is_operand) {
+        operand_is_null = child_is_null;
+      } else {
+        items_are_null = items_are_null && child_is_null;
+      }
+      is_operand = false;
+    });
+    return operand_is_null || items_are_null;
+  }
+  return expr.PropagatesNullValues() &&
+         ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
+           return BecomesNull(child, is_null);
+         });
+}
+
 bool ExpressionBecomesNull(
   const Expression& expr,
   const std::function<bool(const BoundColumnRefExpression&)>&
     column_becomes_null) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& column = downCast<BoundColumnRefExpression>(expr);
-    return column_becomes_null(column);
-  }
-  if (!expr.PropagatesNullValues()) {
+  return BecomesNull(expr, [&](const Expression& child) {
+    return child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+           column_becomes_null(downCast<BoundColumnRefExpression>(child));
+  });
+}
+
+bool ExpressionCanThrow(
+  ClientContext& context, const Expression& expr,
+  const std::function<bool(const BoundColumnRefExpression&)>&
+    column_becomes_null) {
+  if (!expr.CanThrow()) {
     return false;
   }
-  bool child_becomes_null = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    child_becomes_null |= ExpressionBecomesNull(child, column_becomes_null);
-  });
-  return child_becomes_null;
+  Value constant;
+  if (expr.IsConsistent() && expr.IsFoldable() &&
+      ExpressionExecutor::TryEvaluateFoldable(context, expr, constant)) {
+    return false;
+  }
+  return !ExpressionBecomesNull(expr, column_becomes_null) ||
+         ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
+           return ExpressionCanThrow(context, child, column_becomes_null);
+         });
 }
 
 NotNullExpressionAnalyzer::NotNullExpressionAnalyzer(
-  ClientContext& context_p, optional_ptr<LogicalOperator> plan_root_p)
-  : context(context_p), plan_root(plan_root_p) {}
+  ClientContext& context_p, optional_ptr<LogicalOperator> plan_root_p,
+  bool through_expressions)
+  : context(context_p),
+    plan_root(plan_root_p),
+    through_expressions(through_expressions) {}
 
 static bool GetColumnRefBinding(const Expression& expr,
                                 ColumnBinding& binding) {
@@ -61,12 +104,22 @@ static bool GetColumnRefBinding(const Expression& expr,
   return true;
 }
 
-static bool FilterRejectsNull(const Expression& filter,
-                              const Expression& expr) {
+static bool IsNullWith(const Expression& expr, const Expression& operand,
+                       bool through_expressions) {
+  if (!through_expressions) {
+    return Expression::Equals(expr, operand);
+  }
+  return BecomesNull(expr, [&](const Expression& child) {
+    return Expression::Equals(child, operand);
+  });
+}
+
+static bool FilterRejectsNull(const Expression& filter, const Expression& expr,
+                              bool through_expressions) {
   if (filter.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     auto& conjunction = downCast<BoundConjunctionExpression>(filter);
     for (auto& child : conjunction.GetChildren()) {
-      if (FilterRejectsNull(*child, expr)) {
+      if (FilterRejectsNull(*child, expr, through_expressions)) {
         return true;
       }
     }
@@ -78,7 +131,7 @@ static bool FilterRejectsNull(const Expression& filter,
       return false;
     }
     for (auto& child : conjunction.GetChildren()) {
-      if (!FilterRejectsNull(*child, expr)) {
+      if (!FilterRejectsNull(*child, expr, through_expressions)) {
         return false;
       }
     }
@@ -87,16 +140,17 @@ static bool FilterRejectsNull(const Expression& filter,
   if (filter.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
     auto& op = downCast<BoundOperatorExpression>(filter);
     return !op.GetChildren().empty() &&
-           Expression::Equals(*op.GetChildren()[0], expr);
+           IsNullWith(*op.GetChildren()[0], expr, through_expressions);
   }
   if (!BoundComparisonExpression::IsComparison(filter) ||
       ComparisonAcceptsNulls(filter.GetExpressionType())) {
     return false;
   }
   auto& comparison = downCast<BoundFunctionExpression>(filter);
-  return Expression::Equals(BoundComparisonExpression::Left(comparison),
-                            expr) ||
-         Expression::Equals(BoundComparisonExpression::Right(comparison), expr);
+  return IsNullWith(BoundComparisonExpression::Left(comparison), expr,
+                    through_expressions) ||
+         IsNullWith(BoundComparisonExpression::Right(comparison), expr,
+                    through_expressions);
 }
 
 static bool JoinOutputPreservesChildNonNullability(JoinType join_type,
@@ -145,6 +199,14 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(
 bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
                                           const Expression& expr,
                                           std::vector<TableIndex>& seen_ctes) {
+  if (through_expressions && BoundCastExpression::IsCast(expr) &&
+      !expr.CanThrow()) {
+    auto& cast = downCast<BoundFunctionExpression>(expr);
+    if (!BoundCastExpression::IsTryCast(cast) &&
+        IsNotNull(op, BoundCastExpression::Child(cast), seen_ctes)) {
+      return true;
+    }
+  }
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_PROJECTION: {
       auto& projection = downCast<LogicalProjection>(op);
@@ -167,7 +229,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
     case LogicalOperatorType::LOGICAL_FILTER: {
       auto& filter = downCast<LogicalFilter>(op);
       for (auto& filter_expr : filter.expressions) {
-        if (FilterRejectsNull(*filter_expr, expr)) {
+        if (FilterRejectsNull(*filter_expr, expr, through_expressions)) {
           return true;
         }
       }
@@ -221,7 +283,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
         auto filter_expr =
           get.table_filters.GetFilterByColumnIndex(binding.column_index)
             .ToExpression(*column_expr);
-        if (FilterRejectsNull(*filter_expr, expr)) {
+        if (FilterRejectsNull(*filter_expr, expr, through_expressions)) {
           return true;
         }
       }

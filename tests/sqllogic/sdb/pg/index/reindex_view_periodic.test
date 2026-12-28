@@ -6,6 +6,8 @@ control substitution on
 # remove, change, masks, equality roads, broken source), index shapes
 # (pk_term, store_pk=none rebuild road, partial, LIMIT view) and lifecycle
 # (WITH at create, ALTER SET start/retune/stop, drops, races, two loops).
+# A file is written beside the folder and moved into it, because a run that lists
+# it half written indexes its rows but calls it changed until the next run.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY rvp_en AS
@@ -55,7 +57,10 @@ count
 # B2: file added -> the loop picks it up without a manual REINDEX.
 statement count 1
 COPY (SELECT 3 AS id, 'vedernikoff ships cron' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f2.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f2.parquet
 
 query ok retry 400 backoff 250ms
 SELECT count(*) FROM rvp_idx;
@@ -73,7 +78,10 @@ id
 statement count 2
 COPY (SELECT 1 AS id, 'pudge farms jungle' AS body
       UNION ALL SELECT 2, 'anchin binges manga')
-TO '${__TEST_DIR__}/rvp_glob/f1.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f1.parquet
 
 query ok retry 400 backoff 250ms
 SELECT count(*) FROM rvp_idx WHERE body @@ ts_phrase('farms');
@@ -100,7 +108,10 @@ count
 # D8 (light): reads during background activity stay row-consistent.
 statement count 1
 COPY (SELECT 4 AS id, 'techies plants mines' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f3.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f3.parquet
 
 query ok retry 400 backoff 250ms
 SELECT count(*) FROM rvp_idx;
@@ -121,7 +132,10 @@ id	body
 # manual statement waits for the tick -- content must converge regardless.
 statement count 1
 COPY (SELECT 5 AS id, 'pudge races the cron' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f4.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f4.parquet
 
 statement ok
 REINDEX INDEX rvp_idx;
@@ -150,7 +164,10 @@ ALTER INDEX rvp_idx SET (reindex_interval=200);
 
 statement count 1
 COPY (SELECT 6 AS id, 'retuned interval works' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f5.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f5.parquet
 
 query ok retry 400 backoff 250ms
 SELECT count(*) FROM rvp_idx;
@@ -180,7 +197,10 @@ jobs
 
 statement count 1
 COPY (SELECT 7 AS id, 'silent after stop' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f6.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f6.parquet
 
 query
 SELECT count(*) FROM rvp_idx;
@@ -214,7 +234,10 @@ ALTER INDEX rvp_idx2 SET (reindex_interval=100);
 
 statement count 1
 COPY (SELECT 8 AS id, 'late loop catches up' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f7.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f7.parquet
 
 query ok retry 400 backoff 250ms
 SELECT count(*) FROM rvp_idx2;
@@ -237,7 +260,10 @@ DROP INDEX rvp_idx2;
 
 statement count 1
 COPY (SELECT 9 AS id, 'sibling still ticks' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f8.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f8.parquet
 
 query ok retry 400 backoff 250ms
 SELECT count(*) FROM rvp_idx;
@@ -296,7 +322,10 @@ CREATE INDEX rvp_c2_idx ON rvp_c2_v USING inverted(id, body rvp_en) WITH (store_
 
 statement count 1
 COPY (SELECT 20 AS id, 'rebuild road every tick' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f20.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f20.parquet
 
 query ok retry 400 backoff 250ms
 SELECT count(*) FROM rvp_c2_idx WHERE body @@ ts_phrase('rebuild');
@@ -326,7 +355,10 @@ count
 statement count 2
 COPY (SELECT 30 AS id, 'partial in' AS body
       UNION ALL SELECT 2, 'partial out' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f21.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f21.parquet
 
 query ok retry 400 backoff 250ms
 SELECT count(*) FROM rvp_c3_idx WHERE body @@ ts_phrase('partial');
@@ -350,7 +382,10 @@ CREATE INDEX rvp_c4_idx ON rvp_c4_v USING inverted(id, body rvp_en) WITH (reinde
 
 statement count 1
 COPY (SELECT 40 AS id, 'limit view rebuilds' AS body)
-TO '${__TEST_DIR__}/rvp_glob/f22.parquet' (FORMAT PARQUET);
+TO '${__TEST_DIR__}/rvp_new.parquet' (FORMAT PARQUET);
+
+system ok
+mv $__TEST_DIR__/rvp_new.parquet $__TEST_DIR__/rvp_glob/f22.parquet
 
 query ok retry 400 backoff 250ms
 SELECT count(*) FROM rvp_c4_idx WHERE body @@ ts_phrase('rebuilds');

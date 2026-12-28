@@ -386,20 +386,10 @@ def cmd_shards(args):
     print(f"{total:.0f}s of work, biggest unit {biggest:.0f}s, {count} shard(s)", file=sys.stderr)
 
 
-def plan_runs(main, *extra, remote=False):
-    runs = [*main, *(r for shards in extra for r in shards)]
-    return {"inline": not remote and len(main) <= 1, "names": [r["name"] for r in runs],
-            "runs": {r["name"]: {k: v for k, v in r.items() if k != "name"} for r in runs}}
-
-
 def cmd_runs(args):
-    planned = plan_runs(*(json.loads(s) for s in args.shards), remote=args.remote)
-    if args.tsv:
-        Path(args.tsv).write_text("".join(
-            f"{name}\t{r['spec']}\t{r['plan']}\t{r['check']}\n" for name, r in planned["runs"].items()))
-    print(f"remote={str(not planned['inline']).lower()}")
-    print(f"shards={json.dumps(planned['names'])}")
-    print(f"runs={json.dumps(planned['runs'])}")
+    runs = {r.pop("name"): r for shards in args.shards for r in json.loads(shards)}
+    print(f"shards={json.dumps(list(runs))}")
+    print(f"runs={json.dumps(runs)}")
 
 
 def timing_key(config, arch):
@@ -786,12 +776,8 @@ def main(argv):
     p.add_argument("test_args", nargs=argparse.REMAINDER,
                    help="test.py selection arguments after --")
     p.set_defaults(fn=cmd_shards)
-    p = sub.add_parser("runs", help="join a build's shard lists (main first) into the runs of its "
-                                    "tests, and say whether the build job runs them itself")
+    p = sub.add_parser("runs", help="join a build's shard lists into the runs of its test jobs")
     p.add_argument("shards", nargs="+", help="shard lists `shards` printed")
-    p.add_argument("--tsv", default="", help="also write the runs here, one per line")
-    p.add_argument("--remote", action="store_true",
-                   help="test jobs run even a single shard: the build's machine runs no tests")
     p.set_defaults(fn=cmd_runs)
     p = sub.add_parser("timing", help="write the store's timing snapshot for a config as JSON")
     p.add_argument("--config", required=True)

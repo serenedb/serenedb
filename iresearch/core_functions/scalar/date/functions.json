@@ -285,6 +285,14 @@
         "type": "scalar_function"
     },
     {
+        "struct": "IntervalPartsFun",
+        "name": "__internal_interval_parts",
+        "parameters": "interval",
+        "description": "",
+        "example": "",
+        "type": "scalar_function"
+    },
+    {
         "name": "quarter",
         "parameters": "ts",
         "description": "Extract the quarter component from a date or timestamp",

@@ -26,16 +26,16 @@
 #include <cstdint>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <utility>
 
 namespace sdb::query {
 
 template<typename Key,
          typename Hash =
-           typename irs::containers::NodeHashMap<Key, int>::hasher,
+           typename irs::containers::FlatHashMap<Key, int>::hasher,
          typename Eq =
-           typename irs::containers::NodeHashMap<Key, int, Hash>::key_equal>
+           typename irs::containers::FlatHashMap<Key, int, Hash>::key_equal>
 class PreparedCache {
  public:
   template<typename Lookup>
@@ -80,7 +80,7 @@ class PreparedCache {
     uint64_t last_use = 0;
   };
 
-  irs::containers::NodeHashMap<Key, Entry, Hash, Eq> _entries;
+  irs::containers::FlatHashMap<Key, Entry, Hash, Eq> _entries;
   uint64_t _tick = 0;
 };
 

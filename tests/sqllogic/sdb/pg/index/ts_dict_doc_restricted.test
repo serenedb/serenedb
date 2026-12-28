@@ -81,12 +81,11 @@ WHERE category @@ ts_starts_with('news')
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: list_sort(ts_dict_agg(body))
-  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-    PROJECTION (est=4) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
-      HASH_GROUP_BY (est=4) Groups: #0
-        IRESEARCH_SCAN (est=8) Index: dr_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
-          Index Filter:
-            Starts With {Field: category(string); Prefix: news}
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+    HASH_GROUP_BY (est=4) Groups: #0
+      IRESEARCH_SCAN (est=8) Index: dr_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+        Index Filter:
+          Starts With {Field: category(string); Prefix: news}
 
 # Document-level negation: NOT over a tokenized-field or cross-field @@
 # lowers into the document filter (exclusion), same-field and cross-field.

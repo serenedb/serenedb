@@ -18,7 +18,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/vector_size.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -127,7 +127,7 @@ struct ClusteredAggrState {
   idx_t skipped_opportunities = 0;
   idx_t retry_backoff = 1;
 
-  mutable irs::containers::NodeHashMap<std::string, DictProps> dict_props;
+  mutable irs::containers::FlatHashMap<std::string, DictProps> dict_props;
 
   void Initialize();
   bool TryBuild(ClusteredAggr& clustered, const uint64_t* group_ids,

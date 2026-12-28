@@ -27,6 +27,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
@@ -292,12 +293,12 @@ struct ExplainDetail {
   std::vector<std::string> values;
   bool timing = false;
   bool section = false;
+  mutable bool subtree_rendered = false;
   std::unique_ptr<ExplainTreeNode> subtree;
   //! subtree lines are rendered lazily by the box renderer and cached here
   //! (width incl.)
   mutable std::vector<ExplainLine> subtree_lines;
   mutable idx_t subtree_width = 0;
-  mutable bool subtree_rendered = false;
 };
 
 struct ExplainTreeNode {
@@ -789,10 +790,10 @@ class ExplainBoxRenderer {
                      double total_time, bool flatten, bool merge,
                      bool upper_case, bool expand_all)
     : max_width(std::max<idx_t>(max_width, MINIMUM_RENDER_WIDTH)),
-      thousand_separator(thousand_separator),
       total_time(total_time),
       layout_width(std::max<idx_t>(
         std::max<idx_t>(max_width, MINIMUM_RENDER_WIDTH), MAX_TREE_WIDTH)),
+      thousand_separator(thousand_separator),
       flatten(flatten),
       merge(merge),
       upper_case(upper_case),
@@ -1536,16 +1537,16 @@ class ExplainBoxRenderer {
 
  private:
   idx_t max_width;
-  char thousand_separator;
   double total_time;
   idx_t layout_width;
+  char thousand_separator;
   bool flatten;
   bool merge;
   bool upper_case;
   bool expand_all;
+  bool hid_content = false;
   double flatten_threshold;
   double significant_threshold;
-  bool hid_content = false;
   //! The plan's peak operator row count, used to scale connector line weights
   idx_t max_edge_rows = 0;
 };
@@ -1615,7 +1616,7 @@ void TextTreeRenderer::ToStreamInternal(RenderTree& root,
 }
 
 void TextTreeRenderer::Configure(
-  const irs::containers::NodeHashMap<std::string, Value>& settings) {
+  const irs::containers::FlatHashMap<std::string, Value>& settings) {
   for (auto& entry : settings) {
     auto name = absl::AsciiStrToLower(entry.first);
     auto& value = entry.second;

@@ -47,17 +47,15 @@ class InsertQueryNode : public QueryNode {
   SeenRelation seen;
   uint32_t node = 0;
 
-  //! keep track of optional returningList if statement contains a RETURNING
-  //! keyword
-  std::vector<std::unique_ptr<ParsedExpression>> returning_list;
-
-  std::unique_ptr<OnConflictInfo> on_conflict_info;
-
   //! Whether or not this a DEFAULT VALUES
   bool default_values = false;
 
   //! INSERT BY POSITION or INSERT BY NAME
   InsertColumnOrder column_order;
+  //! keep track of optional returningList if statement contains a RETURNING
+  //! keyword
+  std::vector<std::unique_ptr<ParsedExpression>> returning_list;
+  std::unique_ptr<OnConflictInfo> on_conflict_info;
 
  public:
   std::string ToString() const override;

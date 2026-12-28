@@ -283,9 +283,9 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(
 
 struct LocalState final : LocalTableFunctionState {
   BlockDecompressor decompressor;
+  int32_t granularity;
   std::unique_ptr<FileBlock> block;
   std::vector<std::string> string_table;
-  int32_t granularity;
   int64_t lat_offset;
   int64_t lon_offset;
 

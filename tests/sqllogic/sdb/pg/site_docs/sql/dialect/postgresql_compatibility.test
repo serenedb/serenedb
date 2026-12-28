@@ -203,6 +203,22 @@ SELECT with_tax(1000) AS cents;
 cents
 1200
 
+# DOCS_TEST: closest_overload
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE FUNCTION ends(day DATE) RETURNS TEXT LANGUAGE sql RETURN 'on ' || day;
+
+statement ok
+CREATE FUNCTION ends(days INTEGER) RETURNS TEXT LANGUAGE sql RETURN 'in ' || days || ' days';
+
+query
+SELECT ends('3') AS closest, ends(DATE '2026-12-24') AS exact;
+----
+closest	exact
+in 3 days	on 2026-12-24
+
 # DOCS_TEST: example_009
 
 # DOCS_TEST_BODY

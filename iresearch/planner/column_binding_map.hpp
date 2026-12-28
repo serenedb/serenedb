@@ -13,8 +13,8 @@
 
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/planner/column_binding.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -26,9 +26,9 @@ struct ColumnBindingHashFunction {
 
 template<typename T>
 using column_binding_map_t =
-  irs::containers::NodeHashMap<ColumnBinding, T, ColumnBindingHashFunction>;
+  irs::containers::FlatHashMap<ColumnBinding, T, ColumnBindingHashFunction>;
 
 using column_binding_set_t =
-  irs::containers::NodeHashSet<ColumnBinding, ColumnBindingHashFunction>;
+  irs::containers::FlatHashSet<ColumnBinding, ColumnBindingHashFunction>;
 
 }  // namespace duckdb

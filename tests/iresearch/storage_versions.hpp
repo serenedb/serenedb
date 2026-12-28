@@ -21,11 +21,11 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/versions/storage_version.hpp>
 #include <string_view>
 #include <utility>
 
 #include "iresearch/index/storage_versions.hpp"
+#include "iresearch/utils/serializer/storage_version.hpp"
 
 namespace tests {
 

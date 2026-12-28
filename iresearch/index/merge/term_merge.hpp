@@ -29,9 +29,9 @@
 #include <optional>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/ordering/loser_tree.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/sort/loser_tree.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

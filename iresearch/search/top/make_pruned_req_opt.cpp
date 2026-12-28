@@ -20,8 +20,8 @@
 
 #include <span>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/posting_pruned_clause.hpp"
 #include "iresearch/search/top/posting_pruned_lead.hpp"

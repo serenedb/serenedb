@@ -130,7 +130,7 @@ class ColCodecCorruptionTest : public TestBase {
       ASSERT_TRUE(w.Commit(0));
       dir.Seal(kSeg, *w.TakeReader());
     }
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     const irs::ColumnReader* target = col;
@@ -161,7 +161,7 @@ class ColCodecCorruptionTest : public TestBase {
   void Read(const std::filesystem::path& path, const Case& c,
             const Value& probe, std::set<std::string>& messages) {
     tests::IndexDir dir{path.string()};
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     Guarded(messages, [&] {
@@ -958,7 +958,7 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsRejectALargerFieldAtTheirLastEntry) {
         RewritePacked(path / irs::FileName(kSeg, irs::kColFile), offset, size,
                       lengths, change));
       tests::IndexDir dir{path.string()};
-      irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+      irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
       std::set<std::string> messages;
@@ -1056,7 +1056,7 @@ TEST_F(ColCodecCorruptionTest,
   std::set<std::string> messages;
   ASSERT_NO_FATAL_FAILURE(Read(path, c, c.value(3), messages));
   tests::IndexDir dir{path.string()};
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+  irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
   Guarded(messages, [&] {
@@ -1205,7 +1205,7 @@ TEST_F(ColCodecCorruptionTest,
       io.write(reinterpret_cast<const char*>(&h), sizeof(h));
     }
     tests::IndexDir dir{path.string()};
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     std::set<std::string> messages;
@@ -1257,7 +1257,7 @@ TEST_F(ColCodecCorruptionTest,
       io.write(reinterpret_cast<const char*>(&value), sizeof(value));
     }
     tests::IndexDir dir{path.string()};
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     std::set<std::string> messages;
@@ -1304,7 +1304,7 @@ TEST_F(ColCodecCorruptionTest, OnpairFramesShorterThanTheirPaddingAreRefused) {
     io.write(reinterpret_cast<const char*>(&frame), sizeof(frame));
   }
   tests::IndexDir dir{path.string()};
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+  irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
   std::set<std::string> messages;

@@ -1,7 +1,21 @@
 target_sources(
     sereneserver
     PRIVATE
+        aggregate/algebraic/decimal_avg.cpp
+        aggregate/algebraic/kurtosis.cpp
         aggregate/algebraic/pair_moments.cpp
+        aggregate/algebraic/skew.cpp
+        aggregate/distributive/approx_count.cpp
+        aggregate/distributive/arg_min_max.cpp
+        aggregate/distributive/bitagg.cpp
+        aggregate/distributive/bitstring_agg.cpp
+        aggregate/distributive/bool.cpp
+        aggregate/distributive/count.cpp
+        aggregate/distributive/first_last_any.cpp
+        aggregate/distributive/minmax.cpp
+        aggregate/distributive/product.cpp
+        aggregate/distributive/string_agg.cpp
+        aggregate/distributive/sum.cpp
         ai/aggregate_functions.cpp
         ai/ai.cpp
         ai/chat.cpp
@@ -179,25 +193,6 @@ sdb_unity_sources(
     aggregate/algebraic/corr.cpp
     aggregate/algebraic/covar.cpp
     aggregate/algebraic/stddev.cpp
-)
-
-sdb_unity_sources(
-    sereneserver
-    function_aggregate_distributive
-    aggregate/algebraic/decimal_avg.cpp
-    aggregate/algebraic/kurtosis.cpp
-    aggregate/algebraic/skew.cpp
-    aggregate/distributive/approx_count.cpp
-    aggregate/distributive/arg_min_max.cpp
-    aggregate/distributive/bitagg.cpp
-    aggregate/distributive/bitstring_agg.cpp
-    aggregate/distributive/bool.cpp
-    aggregate/distributive/count.cpp
-    aggregate/distributive/first_last_any.cpp
-    aggregate/distributive/minmax.cpp
-    aggregate/distributive/product.cpp
-    aggregate/distributive/string_agg.cpp
-    aggregate/distributive/sum.cpp
 )
 
 sdb_unity_sources(

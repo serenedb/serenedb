@@ -884,6 +884,8 @@ LogicalType CreateSortedAggregateStateType(
   // per key: the buffered column it sorts on and the modifier string (the
   // argument count is re-derived on re-bind)
   std::vector<Value> order_values;
+  std::vector<Value> key_types;
+  const auto& columns = StructType::GetChildTypes(buffer_struct);
   for (auto& order : orders) {
     child_list_t<Value> children;
     children.emplace_back(
@@ -891,9 +893,12 @@ LogicalType CreateSortedAggregateStateType(
     children.emplace_back("order", Value(OrderModifierToString(
                                      order.order_type, order.null_order)));
     order_values.push_back(Value::STRUCT(std::move(children)));
+    key_types.push_back(Value::TYPE(columns[order.column].second));
   }
   ext_info->properties.emplace(
     "order_bys", Value::LIST(OrderByEntryType(), std::move(order_values)));
+  ext_info->properties.emplace(
+    "key_types", Value::LIST(LogicalType::TYPE(), std::move(key_types)));
   return state_layout.WithOid(irs::pg::kSdbAggregateState, "AGGREGATE_STATE")
     .WithExtensionInfo(std::move(ext_info));
 }

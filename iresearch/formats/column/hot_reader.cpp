@@ -231,9 +231,8 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
         duckdb::VectorOperations::Copy(*source, chunk.data, from + take, from,
                                        chunk.count);
       } else {
-        for (duckdb::idx_t i = 0; i < take; ++i) {
-          duckdb::FlatVector::SetNull(chunk.data, chunk.count + i, true);
-        }
+        duckdb::FlatVector::SetNulls(chunk.data, chunk.count,
+                                     chunk.count + take);
       }
       chunk.count += take;
       from += take;
@@ -403,9 +402,7 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
                                bool share_strings) const {
   while (count != 0) {
     if (row >= _row_count) {
-      for (duckdb::idx_t i = 0; i < count; ++i) {
-        duckdb::FlatVector::SetNull(out, out_offset + i, true);
-      }
+      duckdb::FlatVector::SetNulls(out, out_offset, out_offset + count);
       return;
     }
     const auto chunk = ChunkOf(row);

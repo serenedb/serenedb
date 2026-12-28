@@ -281,11 +281,7 @@ static bool ConvertVariantToList(FromVariantConversionData& conversion_data,
   //! already set to invalid, we need to respect that)
   auto& result_validity = FlatVector::ValidityMutable(result);
   ValidityMask validity(count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!result_validity.RowIsValid(offset + i)) {
-      validity.SetInvalid(i);
-    }
-  }
+  validity.SliceInPlace(result_validity, 0, offset, count);
 
   const auto collection_result = VariantUtils::CollectNestedData(
     conversion_data.variant, VariantLogicalType::ARRAY, sel, count, row, offset,
@@ -360,11 +356,7 @@ static bool ConvertVariantToArray(FromVariantConversionData& conversion_data,
   //! already set to invalid, we need to respect that)
   auto& result_validity = FlatVector::ValidityMutable(result);
   ValidityMask validity(count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!result_validity.RowIsValid(offset + i)) {
-      validity.SetInvalid(i);
-    }
-  }
+  validity.SliceInPlace(result_validity, 0, offset, count);
 
   auto collection_result = VariantUtils::CollectNestedData(
     conversion_data.variant, VariantLogicalType::ARRAY, sel, count, row, offset,
@@ -429,11 +421,7 @@ static bool ConvertVariantToStruct(FromVariantConversionData& conversion_data,
   //! already set to invalid, we need to respect that)
   auto& result_validity = FlatVector::ValidityMutable(result);
   ValidityMask validity(count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!result_validity.RowIsValid(offset + i)) {
-      validity.SetInvalid(i);
-    }
-  }
+  validity.SliceInPlace(result_validity, 0, offset, count);
 
   auto collection_result = VariantUtils::CollectNestedData(
     conversion_data.variant, VariantLogicalType::OBJECT, sel, count, row,
@@ -446,11 +434,7 @@ static bool ConvertVariantToStruct(FromVariantConversionData& conversion_data,
     return false;
   }
 
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.RowIsValid(i)) {
-      FlatVector::SetNull(result, offset + i, true);
-    }
-  }
+  FlatVector::SetNulls(result, validity, count, offset);
 
   auto& children = StructVector::GetEntries(result);
   auto& child_types = StructType::GetChildTypes(target_type);
@@ -520,11 +504,7 @@ static bool ConvertVariantToTuple(FromVariantConversionData& conversion_data,
 
   auto& result_validity = FlatVector::ValidityMutable(result);
   ValidityMask validity(count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!result_validity.RowIsValid(offset + i)) {
-      validity.SetInvalid(i);
-    }
-  }
+  validity.SliceInPlace(result_validity, 0, offset, count);
 
   auto collection_result = VariantUtils::CollectNestedData(
     conversion_data.variant, VariantLogicalType::ARRAY, sel, count, row, offset,
@@ -537,11 +517,7 @@ static bool ConvertVariantToTuple(FromVariantConversionData& conversion_data,
     return false;
   }
 
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.RowIsValid(i)) {
-      FlatVector::SetNull(result, offset + i, true);
-    }
-  }
+  FlatVector::SetNulls(result, validity, count, offset);
 
   auto& children = StructVector::GetEntries(result);
   auto& child_types = StructType::GetChildTypes(target_type);
@@ -658,17 +634,13 @@ static bool CastVariant(FromVariantConversionData& conversion_data,
       }
       case LogicalTypeId::UNION: {
         error = "Can't convert VARIANT";
-        for (idx_t i = 0; i < count; i++) {
-          FlatVector::SetNull(result, offset + i, true);
-        }
+        FlatVector::SetNulls(result, offset, offset + count);
         return false;
       }
       default: {
         error = absl::StrCat("Nested type: '", target_type.ToString(),
                              "' not handled, can't convert VARIANT");
-        for (idx_t i = 0; i < count; i++) {
-          FlatVector::SetNull(result, offset + i, true);
-        }
+        FlatVector::SetNulls(result, offset, offset + count);
         return false;
       }
     };
@@ -859,9 +831,7 @@ static bool CastVariant(FromVariantConversionData& conversion_data,
       }
       default:
         error = "Can't convert VARIANT";
-        for (idx_t i = 0; i < count; i++) {
-          FlatVector::SetNull(result, offset + i, true);
-        }
+        FlatVector::SetNulls(result, offset, offset + count);
         return false;
     }
   }

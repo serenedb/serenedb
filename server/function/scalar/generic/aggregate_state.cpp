@@ -168,12 +168,9 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
   bind_data.aggr.GetStateFinalizeCallback()(local_state.addresses,
                                             aggr_input_data, result, count, 0);
 
-  auto validity = input.data[0].Validity();
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.IsValid(i)) {
-      FlatVector::SetNull(result, i, true);
-    }
-  }
+  ValidityMask valid(count);
+  valid.Combine(input.data[0], count);
+  FlatVector::SetNulls(result, valid, count);
 }
 
 void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,

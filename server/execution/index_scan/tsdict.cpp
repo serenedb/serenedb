@@ -633,11 +633,8 @@ duckdb::idx_t TsDictLocalState::EmitField(duckdb::DataChunk& output,
   }
 
   for (const auto slot : field.foreign_slots) {
-    auto& validity = duckdb::FlatVector::ValidityMutable(output.data[slot]);
-    validity.EnsureWritable();
-    for (auto row = output_start, end = output_start + n; row != end; ++row) {
-      validity.SetInvalidUnsafe(row);
-    }
+    duckdb::FlatVector::ValidityMutable(output.data[slot])
+      .SetInvalidRange(output_start, output_start + n);
   }
   return n;
 }

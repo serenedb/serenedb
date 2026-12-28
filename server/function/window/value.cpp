@@ -895,10 +895,10 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
         i += width;
         row_idx += width;
       } else {
-        for (idx_t nulls = std::min(delta, target_limit); nulls--;
-             ++i, ++row_idx) {
-          FlatVector::SetNull(result, i, true);
-        }
+        const auto width = std::min(delta, target_limit);
+        FlatVector::SetNulls(result, i, i + width);
+        i += width;
+        row_idx += width;
       }
     } else {
       if (!delta) {

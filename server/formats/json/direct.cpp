@@ -54,18 +54,6 @@ namespace ondemand = simdjson::ondemand;
 
 namespace {
 
-void InvalidateRows(ValidityMask& validity, idx_t from, idx_t capacity) {
-  const idx_t aligned =
-    std::min(AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(from), capacity);
-  for (idx_t row = from; row < aligned; row++) {
-    validity.SetInvalid(row);
-  }
-  if (aligned < capacity) {
-    validity.SetRangeInvalid(capacity, aligned / ValidityMask::BITS_PER_VALUE,
-                             ValidityMask::EntryCount(capacity));
-  }
-}
-
 JsonDirectFast DirectFast(JsonDirectKind kind, LogicalTypeId id) {
   if (kind == JsonDirectKind::STRING ||
       (kind == JsonDirectKind::VALUE && id == LogicalTypeId::VARCHAR)) {
@@ -422,8 +410,8 @@ void JsonDirectDecoder::Own(idx_t id, idx_t from, idx_t capacity) {
       break;
     case JsonDirectKind::GEOMETRY:
       state.strings->Reserve(capacity);
-      InvalidateRows(FlatVector::ValidityMutable(*state.strings), from,
-                     capacity);
+      FlatVector::ValidityMutable(*state.strings)
+        .SetInvalidRange(from, capacity);
       state.data = FlatVector::GetDataMutable(*state.target);
       state.validity = &FlatVector::ValidityMutable(*state.target);
       break;
@@ -439,7 +427,7 @@ void JsonDirectDecoder::Own(idx_t id, idx_t from, idx_t capacity) {
       state.data = FlatVector::GetDataMutable(tags);
       state.tags = &FlatVector::ValidityMutable(tags);
       state.validity = &FlatVector::ValidityMutable(*state.target);
-      InvalidateRows(*state.tags, from, capacity);
+      state.tags->SetInvalidRange(from, capacity);
       break;
     }
     case JsonDirectKind::MAP:
@@ -455,7 +443,7 @@ void JsonDirectDecoder::Own(idx_t id, idx_t from, idx_t capacity) {
       state.validity = &FlatVector::ValidityMutable(*state.target);
       break;
   }
-  InvalidateRows(*state.validity, from, capacity);
+  state.validity->SetInvalidRange(from, capacity);
 }
 
 void JsonDirectDecoder::Refresh(idx_t id, idx_t from, idx_t capacity) {

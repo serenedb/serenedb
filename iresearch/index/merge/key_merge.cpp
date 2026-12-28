@@ -120,9 +120,7 @@ class SegmentKeyReader final : public PresortedMergeReader {
       duckdb::Vector padded{column.type, count};
       duckdb::VectorOperations::Copy(batch, padded, stored, 0, 0);
       duckdb::FlatVector::SetSize(padded, count);
-      for (auto row = stored; row != count; ++row) {
-        duckdb::FlatVector::SetNull(padded, row, true);
-      }
+      duckdb::FlatVector::SetNulls(padded, stored, count);
       out.Reference(padded);
     }
     keys.SetCardinalityUnsafe(count);

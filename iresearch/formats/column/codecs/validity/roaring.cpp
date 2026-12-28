@@ -95,45 +95,6 @@ constexpr validity_t UpperMask(idx_t bits) noexcept {
   return bits == 0 ? 0 : kAllValid << (ValidityMask::BITS_PER_VALUE - bits);
 }
 
-}  // namespace
-
-void SetInvalidRange(ValidityMask& result, idx_t start, idx_t end) {
-  SDB_ASSERT(end > start);
-  SDB_ASSERT(result.Capacity() >= end);
-  result.EnsureWritable();
-  auto* result_data = result.GetData();
-  idx_t index = start;
-  if (index % ValidityMask::BITS_PER_VALUE != 0) {
-    const idx_t right_bits = index % ValidityMask::BITS_PER_VALUE;
-    idx_t bits_to_set = ValidityMask::BITS_PER_VALUE - right_bits;
-    idx_t left_bits = 0;
-    if (index + bits_to_set > end) {
-      left_bits = (index + bits_to_set) - end;
-      bits_to_set = end - index;
-    }
-    validity_t mask = LowerMask(right_bits);
-    if (left_bits) {
-      mask |= UpperMask(left_bits);
-    }
-    const idx_t entry_idx = index / ValidityMask::BITS_PER_VALUE;
-    index += bits_to_set;
-    result_data[entry_idx] &= mask;
-  }
-  const idx_t remaining_bits = end - index;
-  const idx_t full_entries = remaining_bits / ValidityMask::BITS_PER_VALUE;
-  const idx_t entry_idx = index / ValidityMask::BITS_PER_VALUE;
-  for (idx_t i = 0; i < full_entries; ++i) {
-    result_data[entry_idx + i] = 0;
-  }
-  if (remaining_bits % ValidityMask::BITS_PER_VALUE != 0) {
-    const idx_t bits_to_set = end % ValidityMask::BITS_PER_VALUE;
-    result_data[end / ValidityMask::BITS_PER_VALUE] &=
-      UpperMask(ValidityMask::BITS_PER_VALUE - bits_to_set);
-  }
-}
-
-namespace {
-
 struct RunContainerRLEPair {
   uint16_t start = 0;
   uint16_t length = 0;
@@ -576,7 +537,7 @@ void AppendBitset(ContainerCompressionState& state, bool null,
   SDB_ASSERT(state.uncompressed);
   if (null) {
     ValidityMask mask{state.uncompressed, state.uncompressed_size};
-    SetInvalidRange(mask, state.appended_count, state.appended_count + amount);
+    mask.SetInvalidRange(state.appended_count, state.appended_count + amount);
   }
 }
 
@@ -1069,74 +1030,6 @@ class ContainerSegmentScan {
 };
 
 }  // namespace
-
-void UnalignedScan(const validity_t* input, idx_t input_size, idx_t input_start,
-                   ValidityMask& result_mask, idx_t result_offset,
-                   idx_t scan_count) {
-  SDB_ASSERT(input_start < input_size);
-  SDB_ASSERT(scan_count <= input_size - input_start);
-  auto* result_data = result_mask.GetData();
-  idx_t result_entry = result_offset / ValidityMask::BITS_PER_VALUE;
-  idx_t result_idx =
-    result_offset - result_entry * ValidityMask::BITS_PER_VALUE;
-  idx_t input_entry = input_start / ValidityMask::BITS_PER_VALUE;
-  idx_t input_idx = input_start - input_entry * ValidityMask::BITS_PER_VALUE;
-  idx_t pos = 0;
-  while (pos < scan_count) {
-    validity_t input_mask = input[input_entry];
-    const idx_t bits_left = scan_count - pos;
-    const idx_t input_window_size =
-      std::min(bits_left, ValidityMask::BITS_PER_VALUE - input_idx);
-    const idx_t result_window_size =
-      std::min(bits_left, ValidityMask::BITS_PER_VALUE - result_idx);
-    const idx_t window_size = std::min(input_window_size, result_window_size);
-    if (result_idx < input_idx) {
-      input_mask >>= input_idx - result_idx;
-    } else {
-      const idx_t shift_amount = result_idx - input_idx;
-      input_mask = (input_mask & ~UpperMask(shift_amount)) << shift_amount;
-    }
-    input_mask |=
-      UpperMask(ValidityMask::BITS_PER_VALUE - result_idx - window_size);
-    input_mask |= LowerMask(result_idx);
-    if (input_mask != kAllValid) {
-      if (!result_data) {
-        result_mask.Initialize();
-        result_data = result_mask.GetData();
-      }
-      result_data[result_entry] &= input_mask;
-    }
-    pos += window_size;
-    input_idx = (input_idx + window_size) % ValidityMask::BITS_PER_VALUE;
-    result_idx = (result_idx + window_size) % ValidityMask::BITS_PER_VALUE;
-    if (input_idx == 0) {
-      ++input_entry;
-    }
-    if (result_idx == 0) {
-      ++result_entry;
-    }
-  }
-}
-
-void AlignedScan(const validity_t* input, idx_t input_start,
-                 ValidityMask& result_mask, idx_t scan_count) {
-  SDB_ASSERT(input_start % ValidityMask::BITS_PER_VALUE == 0);
-  auto* result_data = result_mask.GetData();
-  const idx_t start_offset = input_start / ValidityMask::BITS_PER_VALUE;
-  const idx_t entry_scan_count = ValidityMask::EntryCount(scan_count);
-  for (idx_t i = 0; i < entry_scan_count; ++i) {
-    const auto input_entry = input[start_offset + i];
-    if (!result_data && input_entry == kAllValid) {
-      continue;
-    }
-    if (!result_data) {
-      result_mask.Initialize();
-      result_data = result_mask.GetData();
-    }
-    result_data[i] = input_entry;
-  }
-}
-
 namespace {
 
 struct ContainerScanState {
@@ -1178,7 +1071,7 @@ struct RunContainerScanState : ContainerScanState {
       if (run_or_scan_end > start_of_run) {
         const idx_t amount = run_or_scan_end - start_of_run;
         const idx_t start = result_offset + result_idx;
-        SetInvalidRange(result_mask, start, start + amount);
+        result_mask.SetInvalidRange(start, start + amount);
       }
 
       result_idx += run_or_scan_end - start_of_run;
@@ -1266,7 +1159,7 @@ struct ArrayContainerScanState : ContainerScanState {
   void ScanPartial(ValidityMask& result_mask, idx_t result_offset,
                    idx_t to_scan) {
     if constexpr (!kInverted) {
-      SetInvalidRange(result_mask, result_offset, result_offset + to_scan);
+      result_mask.SetInvalidRange(result_offset, result_offset + to_scan);
     }
     if (!array_index) {
       LoadNextValue();
@@ -1316,13 +1209,10 @@ struct BitsetContainerScanState : ContainerScanState {
 
   void ScanPartial(ValidityMask& result_mask, idx_t result_offset,
                    idx_t to_scan) {
-    if (!result_offset && to_scan % ValidityMask::BITS_PER_VALUE == 0 &&
-        scanned_count % ValidityMask::BITS_PER_VALUE == 0) {
-      AlignedScan(bitset, scanned_count, result_mask, to_scan);
-    } else {
-      UnalignedScan(bitset, container_size, scanned_count, result_mask,
-                    result_offset, to_scan);
-    }
+    SDB_ASSERT(to_scan <= container_size - scanned_count);
+    result_mask.SliceInPlace(
+      ValidityMask{const_cast<validity_t*>(bitset), container_size},
+      result_offset, scanned_count, to_scan);
     scanned_count += to_scan;
   }
 

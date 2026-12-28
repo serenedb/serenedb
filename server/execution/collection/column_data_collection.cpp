@@ -954,9 +954,8 @@ void ColumnDataCopyArray(ColumnDataMetaData& meta_data,
     for (idx_t i = 0; i < copy_count; i++) {
       auto source_idx = source_data.sel->get_index(offset + i);
       if (!source_data.validity.RowIsValid(source_idx)) {
-        for (idx_t j = 0; j < array_size; j++) {
-          child_vector_data.validity.SetInvalid(source_idx * array_size + j);
-        }
+        child_vector_data.validity.SetInvalidRange(
+          source_idx * array_size, (source_idx + 1) * array_size);
       }
     }
   }

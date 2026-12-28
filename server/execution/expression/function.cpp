@@ -224,15 +224,7 @@ static void VerifyNullHandling(const BoundFunctionExpression& expr,
   idx_t count = args.size();
   ValidityMask combined_mask(count);
   for (const auto& arg : args.data) {
-    auto entries = arg.Validity();
-    if (!entries.CanHaveNull()) {
-      continue;
-    }
-    for (idx_t i = 0; i < count; i++) {
-      if (!entries.IsValid(i)) {
-        combined_mask.SetInvalid(i);
-      }
-    }
+    combined_mask.Combine(arg, count);
   }
 
   // Default is that if any of the arguments are NULL, the result is also NULL

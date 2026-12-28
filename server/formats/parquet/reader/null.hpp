@@ -31,10 +31,8 @@ class NullColumnReader : public ColumnReader {
     (void)defines;
     (void)plain_data;
 
-    auto& result_mask = FlatVector::ValidityMutable(result);
-    for (idx_t row_idx = 0; row_idx < num_values; row_idx++) {
-      result_mask.SetInvalid(row_idx + result_offset);
-    }
+    FlatVector::ValidityMutable(result).SetInvalidRange(
+      result_offset, result_offset + num_values);
   }
 };
 

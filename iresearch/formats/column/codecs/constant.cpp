@@ -75,8 +75,8 @@ void FillValidity(const ColumnSegment& segment, duckdb::Vector& result,
                   idx_t start, idx_t count) {
   SDB_ASSERT(segment.stats.CanHaveNull());
   SDB_ASSERT(count != 0);
-  SetInvalidRange(duckdb::FlatVector::ValidityMutable(result), start,
-                  start + count);
+  duckdb::FlatVector::ValidityMutable(result).SetInvalidRange(start,
+                                                              start + count);
 }
 
 void ScanValidity(const ColumnSegment& segment, ColumnScanState&,

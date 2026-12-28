@@ -212,15 +212,9 @@ static void ToParquetVariantWriteFunction(DataChunk& input,
                                           Vector& result) {
   ToParquetVariantFunction(input, state, result);
   // Preserve SQL NULL at the VARIANT group.
-  auto validity = input.data[0].Validity();
-  if (validity.CannotHaveNull()) {
-    return;
-  }
-  for (idx_t i = 0; i < input.size(); i++) {
-    if (!validity.IsValid(i)) {
-      FlatVector::SetNull(result, i, true);
-    }
-  }
+  ValidityMask valid(input.size());
+  valid.Combine(input.data[0], input.size());
+  FlatVector::SetNulls(result, valid, input.size());
 }
 
 ScalarFunction VariantColumnWriter::GetTransformFunction(bool preserve_nulls) {

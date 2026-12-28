@@ -732,8 +732,9 @@ class ColumnMerger::PermutedCursor final : public Cursor {
 
  private:
   void FillNulls(uint64_t end) {
-    for (; _filled < end; ++_filled) {
-      duckdb::FlatVector::SetNull(_all, _filled, true);
+    if (_filled < end) {
+      duckdb::FlatVector::SetNulls(_all, _filled, end);
+      _filled = end;
     }
   }
 

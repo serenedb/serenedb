@@ -226,11 +226,7 @@ void VariantUtils::VariantExtract(
     VectorOperations::Copy(result, other, count, 0, 0);
     result.Reference(other);
 
-    for (idx_t i = 0; i < count; i++) {
-      if (!validity.RowIsValid(i)) {
-        FlatVector::SetNull(result, i, true);
-      }
-    }
+    FlatVector::SetNulls(result, validity, count);
   }
   FlatVector::SetSize(result, count_t(count));
 }

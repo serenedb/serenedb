@@ -283,7 +283,7 @@ class Values final : public State {
     for (size_t row = 0; row < count;) {
       const size_t stop =
         std::min(count, row + kBlockValues - (at + row) % kBlockValues);
-      if (duckdb::CountValid(validity, row, stop) != stop - row) {
+      if (!validity.CheckAllValid(stop, row)) {
         MarkNulls(at + row, at + stop);
       }
       row = stop;

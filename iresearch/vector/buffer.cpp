@@ -414,9 +414,11 @@ void VectorBuffer::Copy(const Vector& source_p,
            source_type == VectorType::FLAT_VECTOR);
   auto& validity = GetValidityMask();
   if (source_type == VectorType::CONSTANT_VECTOR) {
-    const bool valid = !ConstantVector::IsNull(source);
-    for (idx_t i = 0; i < copy_count; i++) {
-      validity.Set(target_offset + i, valid);
+    if (ConstantVector::IsNull(source)) {
+      validity.SetInvalidRange(target_offset, target_offset + copy_count);
+    } else {
+      validity.SliceInPlace(ValidityMask(copy_count), target_offset, 0,
+                            copy_count);
     }
   } else {
     auto& smask = FlatVector::Validity(source);

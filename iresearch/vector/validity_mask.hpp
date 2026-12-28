@@ -100,7 +100,7 @@ struct TemplatedValidityMask {
   inline bool CannotHaveNull() const { return !validity_mask; }
   inline bool CanHaveNull() const { return validity_mask; }
   inline bool CheckAllValid(idx_t count) const {
-    return CountValid(count) == count;
+    return CheckAllValid(count, 0);
   }
   inline bool CheckAllInvalid(idx_t count) const {
     return CountValid(count) == 0;
@@ -123,31 +123,25 @@ struct TemplatedValidityMask {
     return !(~validity_mask[last] & checked);
   }
 
-  idx_t CountValid(const idx_t count) const {
-    if (CannotHaveNull() || count == 0) {
-      return count;
-    }
+  idx_t CountValid(idx_t count) const { return CountValid(0, count); }
 
+  idx_t CountValid(idx_t from, idx_t to) const {
+    D_ASSERT(from <= to);
+    if (CannotHaveNull() || from == to) {
+      return to - from;
+    }
+    const auto last = (to - 1) / BITS_PER_VALUE;
+    auto entry = from / BITS_PER_VALUE;
+    V word = validity_mask[entry] &
+             V(ValidityBuffer::MAX_ENTRY << (from % BITS_PER_VALUE));
     idx_t valid = 0;
-    const auto entry_count = EntryCount(count);
-    for (idx_t entry_idx = 0; entry_idx < entry_count;) {
-      auto entry = GetValidityEntry(entry_idx++);
-      // Handle ragged end (if not exactly multiple of BITS_PER_VALUE)
-      if (entry_idx == entry_count && count % BITS_PER_VALUE != 0) {
-        const auto shift = BITS_PER_VALUE - (count % BITS_PER_VALUE);
-        const auto mask = ValidityBuffer::MAX_ENTRY >> shift;
-        entry &= mask;
-      } else if (AllValid(entry)) {
-        // Handle all set
-        valid += BITS_PER_VALUE;
-        continue;
-      }
-
-      // Count partial entry
-      valid += static_cast<idx_t>(std::popcount(entry));
+    while (entry != last) {
+      valid += static_cast<idx_t>(std::popcount(word));
+      word = validity_mask[++entry];
     }
-
-    return valid;
+    word &= V(ValidityBuffer::MAX_ENTRY >>
+              (BITS_PER_VALUE - 1 - (to - 1) % BITS_PER_VALUE));
+    return valid + static_cast<idx_t>(std::popcount(word));
   }
 
   inline V* GetData() const { return validity_mask; }
@@ -416,6 +410,8 @@ struct ValidityMask : public TemplatedValidityMask<validity_t> {
   void SliceInPlace(const ValidityMask& other, idx_t target_offset,
                     idx_t source_offset, idx_t count);
   void Slice(const ValidityMask& other, idx_t source_offset, idx_t count);
+  void SetInvalidRange(idx_t from, idx_t to);
+  void IntersectWith(const ValidityMask& other, idx_t count);
   void CopySel(const ValidityMask& other, const SelectionVector& sel,
                idx_t source_offset, idx_t target_offset, idx_t count);
   void Combine(const ValidityMask& other, idx_t count);

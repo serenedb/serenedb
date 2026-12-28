@@ -189,6 +189,9 @@ struct FlatVector {
   }
   static void CopyValidity(Vector& vector, const Vector& source, idx_t count);
   static void SetNull(Vector& vector, idx_t idx, bool is_null);
+  static void SetNulls(Vector& vector, idx_t from, idx_t to);
+  static void SetNulls(Vector& vector, const ValidityMask& valid, idx_t count,
+                       idx_t offset = 0);
   static inline bool IsNull(const Vector& vector, idx_t idx) {
     D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
     auto& validity = vector.Buffer().GetValidityMask();

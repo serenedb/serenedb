@@ -1240,9 +1240,7 @@ class RecordWriter {
       const auto capacity = std::max(row + 1, 2 * node.stage_capacity);
       node.stage->Reserve(capacity);
       auto& validity = duckdb::FlatVector::ValidityMutable(*node.stage);
-      for (auto i = node.stage_capacity; i < capacity; ++i) {
-        validity.SetInvalid(i);
-      }
+      validity.SetInvalidRange(node.stage_capacity, capacity);
       node.stage_capacity = capacity;
     }
     node.size = std::max(node.size, row + 1);

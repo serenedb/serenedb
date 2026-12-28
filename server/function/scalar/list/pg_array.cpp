@@ -669,9 +669,7 @@ void ForEachRun(duckdb::DataChunk& args, duckdb::Vector& result, Join&& join) {
     const auto end = begin + step;
     const auto delimiter_row = delimiters.sel->get_index(begin);
     if (!delimiters.validity.RowIsValid(delimiter_row)) {
-      for (auto row = begin; row < end; ++row) {
-        validity.SetInvalid(row);
-      }
+      validity.SetInvalidRange(begin, end);
       continue;
     }
     const duckdb::string_t* null_string = nullptr;

@@ -129,29 +129,6 @@ void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
   sink.push_back(std::move(m));
 }
 
-void SetInvalidRows(duckdb::Vector& vec, duckdb::idx_t begin,
-                    duckdb::idx_t count) {
-  auto& validity = duckdb::FlatVector::ValidityMutable(vec);
-  validity.EnsureWritable();
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    validity.SetInvalidUnsafe(begin + i);
-  }
-  switch (vec.GetType().InternalType()) {
-    case duckdb::PhysicalType::STRUCT:
-      for (auto& field : duckdb::StructVector::GetEntries(vec)) {
-        SetInvalidRows(field, begin, count);
-      }
-      break;
-    case duckdb::PhysicalType::ARRAY: {
-      const auto size = duckdb::ArrayType::GetSize(vec.GetType());
-      SetInvalidRows(duckdb::ArrayVector::GetChildMutable(vec), begin * size,
-                     count * size);
-    } break;
-    default:
-      break;
-  }
-}
-
 duckdb::CompressionType CodesCodec(const ListParts& parts,
                                    uint64_t rows) noexcept {
   uint64_t runs = 0;
@@ -781,15 +758,15 @@ void ColumnWriter::PadNullsTo(uint64_t target_row) {
     return;
   }
   if (_type.IsNested()) {
-    Stage(target_row - current,
-          [&](WriteChunk& back, duckdb::idx_t, duckdb::idx_t take) {
-            SetInvalidRows(back.data, back.count, take);
-            for (auto& ingest : _ingest) {
-              if (ingest) {
-                ingest->AddNulls(take);
-              }
-            }
-          });
+    Stage(target_row - current, [&](WriteChunk& back, duckdb::idx_t,
+                                    duckdb::idx_t take) {
+      duckdb::FlatVector::SetNulls(back.data, back.count, back.count + take);
+      for (auto& ingest : _ingest) {
+        if (ingest) {
+          ingest->AddNulls(take);
+        }
+      }
+    });
     return;
   }
   if (!_null_pad) {

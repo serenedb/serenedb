@@ -13,12 +13,14 @@
 
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/validity_range.hpp"
 
 namespace duckdb {
 
@@ -491,10 +493,34 @@ void FlatVector::SetNull(Vector& vector, idx_t idx, bool is_null) {
   if (internal_type == PhysicalType::ARRAY) {
     auto& child = ArrayVector::GetChildMutable(vector);
     auto array_size = ArrayType::GetSize(type);
-    auto child_offset = idx * array_size;
-    for (idx_t i = 0; i < array_size; i++) {
-      FlatVector::SetNull(child, child_offset + i, is_null);
+    SetNulls(child, idx * array_size, (idx + 1) * array_size);
+  }
+}
+
+void FlatVector::SetNulls(Vector& vector, idx_t from, idx_t to) {
+  D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
+  vector.BufferMutable().GetValidityMask().SetInvalidRange(from, to);
+  const auto& type = vector.GetType();
+  if (type.InternalType() == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      SetNulls(entry, from, to);
     }
+  } else if (type.InternalType() == PhysicalType::ARRAY) {
+    const auto array_size = ArrayType::GetSize(type);
+    SetNulls(ArrayVector::GetChildMutable(vector), from * array_size,
+             to * array_size);
+  }
+}
+
+void FlatVector::SetNulls(Vector& vector, const ValidityMask& valid,
+                          idx_t count, idx_t offset) {
+  if (valid.CannotHaveNull()) {
+    return;
+  }
+  for (const auto [row, rows, word] : ValidityWords(valid, 0, count)) {
+    irs::ForEachSetBit(
+      ~word & ValidityMask::EntryWithValidBits(rows),
+      [&](uint32_t bit) { SetNull(vector, offset + row + bit, true); });
   }
 }
 
@@ -518,11 +544,7 @@ void FlatVector::CopyValidity(Vector& target, const Vector& source,
     result_validity.Reset(count);
     return;
   }
-  for (idx_t r = 0; r < count; r++) {
-    if (!validity.IsValid(r)) {
-      result_validity.SetInvalid(r);
-    }
-  }
+  result_validity.Combine(source, count);
 }
 
 }  // namespace duckdb

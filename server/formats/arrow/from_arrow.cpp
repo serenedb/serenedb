@@ -328,13 +328,7 @@ static void ArrowToDuckDBList(Vector& vector, ArrowArray& array,
   if (parent_mask) {
     //! Since this List is owned by a struct we must guarantee their validity
     //! map matches on Null
-    if (parent_mask->CanHaveNull()) {
-      for (idx_t i = 0; i < size; i++) {
-        if (!parent_mask->RowIsValid(i)) {
-          list_mask.SetInvalid(i);
-        }
-      }
-    }
+    list_mask.IntersectWith(*parent_mask, size);
   }
   auto& child_state = array_state.GetChild(0);
   auto& child_array = *array.children[0];
@@ -397,13 +391,7 @@ static void ArrowToDuckDBArray(Vector& vector, ArrowArray& array,
   if (parent_mask) {
     //! Since this List is owned by a struct we must guarantee their validity
     //! map matches on Null
-    if (parent_mask->CanHaveNull()) {
-      for (idx_t i = 0; i < size; i++) {
-        if (!parent_mask->RowIsValid(i)) {
-          array_mask.SetInvalid(i);
-        }
-      }
-    }
+    array_mask.IntersectWith(*parent_mask, size);
   }
 
   // Broadcast the validity mask to the child vector
@@ -411,9 +399,8 @@ static void ArrowToDuckDBArray(Vector& vector, ArrowArray& array,
     auto& child_validity_mask = FlatVector::ValidityMutable(child_vector);
     for (idx_t i = 0; i < size; i++) {
       if (!array_mask.RowIsValid(i)) {
-        for (idx_t j = 0; j < array_size; j++) {
-          child_validity_mask.SetInvalid(i * array_size + j);
-        }
+        child_validity_mask.SetInvalidRange(i * array_size,
+                                            (i + 1) * array_size);
       }
     }
   }
@@ -844,9 +831,7 @@ static void FlattenRunEnds(Vector& result,
           validity.SetValid(index + i);
         }
       } else {
-        for (idx_t i = 0; i < to_scan; i++) {
-          validity.SetInvalid(index + i);
-        }
+        validity.SetInvalidRange(index, index + to_scan);
       }
       index += to_scan;
       if (index >= count) {
@@ -1424,15 +1409,7 @@ static void ArrowChildToDuckDB(Vector& child, ArrowArray& array,
   auto& child_state = array_state.GetChild(child_idx);
   const auto parent_offset = NumericCast<uint64_t>(array.offset);
   const auto set_nulls_of_parent = [&] {
-    if (parent_mask.CannotHaveNull()) {
-      return;
-    }
-    auto& child_mask = FlatVector::ValidityMutable(child);
-    for (idx_t i = 0; i < size; ++i) {
-      if (!parent_mask.RowIsValid(i)) {
-        child_mask.SetInvalid(i);
-      }
-    }
+    FlatVector::ValidityMutable(child).IntersectWith(parent_mask, size);
   };
   ArrowToDuckDBConversion::SetValidityMask(child, child_array, chunk_offset,
                                            size, array.offset, nested_offset);
@@ -1787,12 +1764,8 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
                   GetTypeIdSize(offset_type.InternalType()) * offset;
   ValidityMask indices_validity(size);
   CopyArrowValidity(indices_validity, array, offset, size);
-  if (parent_mask && parent_mask->CanHaveNull()) {
-    for (idx_t i = 0; i < size; ++i) {
-      if (!parent_mask->RowIsValid(i)) {
-        indices_validity.SetInvalid(i);
-      }
-    }
+  if (parent_mask) {
+    indices_validity.IntersectWith(*parent_mask, size);
   }
   SelectionVector sel;
   SetSelectionVector(
@@ -1909,14 +1882,7 @@ static bool GatherDictionaryRows(Vector& vector, ArrowArray& array,
                                -1, 0, selected, array_state.utf8_validation)) {
     return false;
   }
-  if (!index_validity.CannotHaveNull()) {
-    auto& mask = FlatVector::ValidityMutable(vector);
-    for (idx_t i = 0; i < count; i++) {
-      if (!index_validity.RowIsValid(i)) {
-        mask.SetInvalid(i);
-      }
-    }
-  }
+  FlatVector::ValidityMutable(vector).IntersectWith(index_validity, count);
   if (vector.GetBufferRef()) {
     vector.BufferMutable().AddAuxiliaryData(
       std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));

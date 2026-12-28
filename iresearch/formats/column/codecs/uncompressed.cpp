@@ -260,8 +260,7 @@ struct ValidityAppender {
     if (!data.sel->IsSet()) {
       duckdb::ValidityMask{entries, kMaxRows}.SliceInPlace(
         data.validity, segment.count, offset, append);
-      const auto valid =
-        duckdb::CountValid(data.validity, offset, offset + append);
+      const auto valid = data.validity.CountValid(offset, offset + append);
       stats.AddCounts(append - valid, valid);
       segment.count += append;
       return append;
@@ -321,12 +320,9 @@ void ValidityScan(const ColumnSegment& segment, ColumnScanState& state,
   const auto* input =
     ValidityEntries(segment, ScanBase(state), start, scan_count);
   auto& result_mask = duckdb::FlatVector::ValidityMutable(result);
-  if (entire && start % duckdb::ValidityMask::BITS_PER_VALUE == 0) {
-    AlignedScan(input, start, result_mask, scan_count);
-    return;
-  }
-  UnalignedScan(input, segment.count, start, result_mask, result_offset,
-                scan_count);
+  result_mask.SliceInPlace(
+    duckdb::ValidityMask{const_cast<validity_t*>(input), segment.count},
+    entire ? 0 : result_offset, start, scan_count);
 }
 
 void ValiditySelect(const ColumnSegment& segment, ColumnScanState& state,

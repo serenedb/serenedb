@@ -753,10 +753,8 @@ void ColumnReader::ReadData(idx_t read_now, data_ptr_t define_out,
   }
   if (page_is_filtered_out) {
     // page is filtered out - emit NULL for any rows
-    auto& validity = FlatVector::ValidityMutable(result);
-    for (idx_t i = 0; i < read_now; i++) {
-      validity.SetInvalid(result_offset + i);
-    }
+    FlatVector::ValidityMutable(result).SetInvalidRange(
+      result_offset, result_offset + read_now);
     page_rows_available -= read_now;
     return;
   }
@@ -771,9 +769,7 @@ void ColumnReader::ReadData(idx_t read_now, data_ptr_t define_out,
       // we own the entire vector - emit a constant NULL
       ConstantVector::SetNull(result, count_t(read_now));
     } else {
-      for (idx_t i = 0; i < read_now; i++) {
-        FlatVector::SetNull(result, result_offset + i, true);
-      }
+      FlatVector::SetNulls(result, result_offset, result_offset + read_now);
     }
     page_rows_available -= read_now;
     return;

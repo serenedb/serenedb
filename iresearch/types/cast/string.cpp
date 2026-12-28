@@ -507,9 +507,8 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
     }
     if (elements != array_size || !source_mask.RowIsValid(idx)) {
       result_mask.SetInvalid(i);
-      for (idx_t j = 0; j < array_size; j++) {
-        FlatVector::SetNull(varchar_vector, child_begin + j, true);
-      }
+      FlatVector::SetNulls(varchar_vector, child_begin,
+                           child_begin + array_size);
     } else if (!split) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)

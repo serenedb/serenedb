@@ -552,15 +552,14 @@ class DynamicListAppender {
 
   //! Append `count` NULL elements to the list under construction. Used to pad a
   //! list to a target length when no source value is available. Goes through
-  //! FlatVector::SetNull so NULL propagates correctly to struct/array children.
+  //! FlatVector::SetNulls so NULL propagates correctly to struct/array
+  //! children.
   void AppendNulls(idx_t count) {
     const idx_t target_offset = base_offset + current_length;
     VectorWriterReserveList(parent.list_vec, target_offset + count);
     VectorWriterSetListSize(parent.list_vec, target_offset + count);
     Vector& child_vec = VectorWriterGetListChild(parent.list_vec);
-    for (idx_t i = 0; i < count; i++) {
-      FlatVector::SetNull(child_vec, target_offset + i, true);
-    }
+    FlatVector::SetNulls(child_vec, target_offset, target_offset + count);
     current_length += count;
   }
 

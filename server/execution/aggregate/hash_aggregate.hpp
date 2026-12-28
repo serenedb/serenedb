@@ -23,7 +23,7 @@
 
 namespace irs {
 
-struct CountedScan;
+class TopGroups;
 
 }  // namespace irs
 namespace duckdb {
@@ -133,7 +133,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
   std::vector<idx_t> distinct_filter;
 
   reference_map_t<const Expression, size_t> filter_indexes;
-  std::shared_ptr<irs::CountedScan> counted_scan;
+  std::shared_ptr<irs::TopGroups> top_groups;
 
  public:
   // Source interface
@@ -206,7 +206,6 @@ class PhysicalHashAggregate : public PhysicalOperator {
   static AggregateColumnSource AggregateColumn(PhysicalOperator& plan,
                                                idx_t column);
   bool TryFuseTopN(ClientContext& context, idx_t offset);
-  void TryCountFirst();
 
  private:
   //! When we only have distinct aggregates, we can delay adding groups to the

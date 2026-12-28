@@ -94,6 +94,7 @@ sdb_unity_sources(
     aggregate/pruned_merge.cpp
     aggregate/radix_partitioned_hashtable.cpp
     aggregate/state_spilling.cpp
+    aggregate/top_groups.cpp
     aggregate/ungrouped_aggregate.cpp
     sort/top_n_rows.cpp
 )

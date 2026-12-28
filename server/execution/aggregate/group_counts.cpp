@@ -367,8 +367,7 @@ size_t GroupCounts::NextLive(size_t window) const {
   return word * 64 + static_cast<size_t>(std::countr_zero(bits));
 }
 
-void GroupCounts::Search() {
-  const size_t thread = _searching.fetch_add(1, std::memory_order_relaxed);
+void GroupCounts::Search(size_t thread) {
   _steps.Run(0, 1, [&](size_t) { CollectRuns(); });
   _steps.Run(1, kLoadRanges, [&](size_t range) { SumLoads(range); });
   _steps.Run(2, 1, [&](size_t) { ChooseFirstBins(); });

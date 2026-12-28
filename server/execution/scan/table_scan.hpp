@@ -23,7 +23,7 @@
 
 namespace irs {
 
-struct CountedScan;
+class TopGroups;
 
 }  // namespace irs
 namespace duckdb {
@@ -74,7 +74,7 @@ class PhysicalTableScan : public PhysicalOperator {
   std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
   optional_idx row_limit;
-  std::shared_ptr<irs::CountedScan> counted_scan;
+  std::shared_ptr<irs::TopGroups> top_groups;
   //! Virtual columns
   virtual_column_map_t virtual_columns;
 

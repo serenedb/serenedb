@@ -11,41 +11,30 @@
 
 #include "server/execution/aggregate/hash_aggregate.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-
-#include <array>
 
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/distinct_aggregate_data.hpp"
-#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/aggregate/group_top_n_table.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
-#include "server/execution/index_scan/function.hpp"
+#include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
-#include "server/execution/pipeline/finish_event.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
-#include "server/execution/pipeline/pipeline_event.hpp"
 #include "server/execution/projection/projection.hpp"
 #include "server/execution/scan/table_scan.hpp"
 #include "server/execution/thread_context.hpp"
-#include "server/function/aggregate/algebraic/functions.hpp"
-#include "server/function/aggregate/distributive/functions.hpp"
-#include "server/function/aggregate/nested/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
@@ -263,8 +252,6 @@ static bool KnowsRows(ClientContext& context, const PhysicalOperator& op) {
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
-static constexpr idx_t FIRST_JUDGED_ROWS = 4 * STANDARD_VECTOR_SIZE;
-
 class HashAggregateGlobalSinkState : public GlobalSinkState {
  public:
   HashAggregateGlobalSinkState(const PhysicalHashAggregate& op,
@@ -295,34 +282,16 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
     payload_types.reserve(payload_types.size() + filter_types.size());
     payload_types.insert(payload_types.end(), filter_types.begin(),
                          filter_types.end());
-    if (op.counted_scan) {
-      read = Read::TRIAL;
-      op.counted_scan->live_windows = 0;
+    if (op.top_groups) {
+      op.top_groups->Start();
     }
   }
   ~HashAggregateGlobalSinkState() override {
-    if (op.counted_scan) {
-      op.counted_scan->counts.reset();
+    if (op.top_groups) {
+      op.top_groups->Stop();
     }
   }
 
-  enum class Read : uint8_t {
-    TRIAL,
-    COUNTS,
-    WINNERS,
-    EVERYTHING,
-  };
-
-  bool StopsTrial() const {
-    return read == Read::TRIAL &&
-           has_many_groups.load(std::memory_order_relaxed);
-  }
-
-  Read read = Read::EVERYTHING;
-  std::atomic<bool> has_many_groups{false};
-  std::atomic<idx_t> judged_rows{0};
-  std::atomic<idx_t> judged_groups{0};
-  std::atomic<idx_t> judged_rows_in_top{0};
   //! Whether or not the aggregate is finished
   bool finished = false;
   const PhysicalHashAggregate& op;
@@ -404,10 +373,7 @@ class HashAggregateLocalSinkState : public LocalSinkState {
   DataChunk aggregate_input_chunk;
   std::vector<HashAggregateGroupingLocalState> grouping_states;
   AggregateFilterDataSet filter_set;
-  idx_t trial_chunks = 0;
-  idx_t trial_rows = 0;
-  idx_t next_judgement = FIRST_JUDGED_ROWS;
-  RowsOfTop judged;
+  irs::TopGroups::Trial trial;
 
   bool SupportsReuse() const override { return true; }
 
@@ -486,120 +452,6 @@ optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(
     return nullptr;
   }
   return &aggregate;
-}
-
-static void CollectColumns(const Expression& expr,
-                           std::vector<idx_t>& columns) {
-  if (expr.GetExpressionType() == ExpressionType::BOUND_REF) {
-    const auto column = downCast<BoundReferenceExpression>(expr).Index();
-    if (!absl::c_linear_search(columns, column)) {
-      columns.push_back(column);
-    }
-    return;
-  }
-  ExpressionIterator::EnumerateChildren(
-    expr, [&](const Expression& child) { CollectColumns(child, columns); });
-}
-
-static void ReplaceColumns(
-  std::unique_ptr<Expression>& expr,
-  absl::FunctionRef<std::unique_ptr<Expression>(BoundReferenceExpression&)>
-    replacement) {
-  if (expr->GetExpressionType() == ExpressionType::BOUND_REF) {
-    expr = replacement(downCast<BoundReferenceExpression>(*expr));
-    return;
-  }
-  ExpressionIterator::EnumerateChildren(
-    *expr, [&](std::unique_ptr<Expression>& child) {
-      ReplaceColumns(child, replacement);
-    });
-}
-
-static bool NeverFails(const BoundAggregateExpression& aggregate) {
-  static constexpr std::array NAMES{
-    CountStarFun::Name, CountFun::Name,  SumNoOverflowFun::Name,
-    AnyValueFun::Name,  FirstFun::Name,  LastFun::Name,
-    BoolAndFun::Name,   BoolOrFun::Name, ApproxCountDistinctFun::Name,
-    StringAggFun::Name, ListFun::Name,
-  };
-  const auto& name = aggregate.Function().GetName();
-  const auto& arguments = aggregate.GetChildren();
-  if (name == MinFun::Name || name == MaxFun::Name) {
-    return arguments.size() == 1;
-  }
-  if (name == SumFun::Name || name == AvgFun::Name) {
-    const auto type = arguments[0]->GetReturnType().InternalType();
-    return TypeIsNumeric(type) && GetTypeIdSize(type) <= sizeof(int64_t);
-  }
-  return absl::c_any_of(NAMES, [&](const auto* sure) { return name == sure; });
-}
-
-void PhysicalHashAggregate::TryCountFirst() {
-  const auto& data = grouped_aggregate_data;
-  const auto& limit = data.group_limit;
-  if (limit.columns.size() != 1 || limit.columns[0] < data.groups.size() ||
-      limit.order[0].order_type != OrderType::DESCENDING) {
-    return;
-  }
-  const auto& ranked = downCast<BoundAggregateExpression>(
-    *data.aggregates[limit.columns[0] - data.groups.size()]);
-  if (ranked.Function().GetName() != CountStarFun::Name ||
-      !ranked.GetChildren().empty() || ranked.GetFilter() ||
-      !absl::c_all_of(data.aggregates, [](const auto& aggregate) {
-        return NeverFails(downCast<BoundAggregateExpression>(*aggregate));
-      })) {
-    return;
-  }
-  irs::GroupKeys keys;
-  for (const auto& group : data.groups) {
-    keys.expressions.push_back(group->Copy());
-    keys.types.push_back(group->GetReturnType());
-  }
-  const auto columns_of_keys = [&] {
-    std::vector<idx_t> columns;
-    for (const auto& group : keys.expressions) {
-      CollectColumns(*group, columns);
-    }
-    return columns;
-  };
-  std::reference_wrapper<PhysicalOperator> input = children[0];
-  while (input.get().type == PhysicalOperatorType::PROJECTION) {
-    const auto& columns = downCast<PhysicalProjection>(input.get()).select_list;
-    const auto read_by_keys = columns_of_keys();
-    for (idx_t i = 0; i < columns.size(); i++) {
-      if (columns[i]->IsVolatile() ||
-          (columns[i]->CanThrow() && !absl::c_linear_search(read_by_keys, i))) {
-        return;
-      }
-    }
-    for (auto& group : keys.expressions) {
-      ReplaceColumns(group, [&](BoundReferenceExpression& ref) {
-        return columns[ref.Index()]->Copy();
-      });
-    }
-    input = input.get().children[0];
-  }
-  if (input.get().type != PhysicalOperatorType::TABLE_SCAN) {
-    return;
-  }
-  auto& scan = downCast<PhysicalTableScan>(input.get());
-  if (scan.function.function != &sdb::connector::IResearchScanFunction) {
-    return;
-  }
-  if (!scan.projection_ids.empty()) {
-    for (auto& group : keys.expressions) {
-      ReplaceColumns(group, [&](BoundReferenceExpression& ref) {
-        return std::make_unique<BoundReferenceExpression>(
-          ref.GetReturnType(), scan.projection_ids[ref.Index()]);
-      });
-    }
-  }
-  keys.columns = columns_of_keys();
-  if (keys.columns.empty()) {
-    return;
-  }
-  counted_scan = std::make_shared<irs::CountedScan>(std::move(keys));
-  scan.counted_scan = counted_scan;
 }
 
 static optional_idx RecodedColumn(const Expression& expr) {
@@ -753,48 +605,24 @@ void PhysicalHashAggregate::SinkDistinct(ExecutionContext& context,
   }
 }
 
-static bool IsColumn(const std::unique_ptr<Expression>& expr) {
-  const auto recoded = CMUtils::GetWrappedInput(*expr);
-  return (recoded ? *recoded : *expr).GetExpressionType() ==
-         ExpressionType::BOUND_REF;
-}
-
 static bool CountsFirst(ExecutionContext& context,
                         const PhysicalHashAggregate& op,
                         HashAggregateGlobalSinkState& gstate,
                         HashAggregateLocalSinkState& lstate) {
-  static constexpr double MOST_READ = 0.25;
-  static constexpr double ROWS_READ_FOR_ONE_GROUPED = 4;
   const auto& table =
     std::get<RadixPartitionedHashTable>(op.groupings[0].table_data);
   const auto& table_gstate = *gstate.grouping_states[0].table_state;
   const auto& table_lstate = *lstate.grouping_states[0].table_state;
-  const auto threads = context.pipeline->GetScheduledThreads().GetIndex();
-  const auto rows = static_cast<double>(lstate.trial_rows);
-  const auto rows_read =
-    static_cast<double>(lstate.trial_chunks * STANDARD_VECTOR_SIZE);
-  const auto part_of_thread =
-    static_cast<double>(lstate.trial_chunks) /
-    static_cast<double>(op.counted_scan->live_windows);
-  const auto part_read = static_cast<double>(threads) * part_of_thread;
-  if (part_read >= MOST_READ ||
-      part_read * rows_read > ROWS_READ_FOR_ONE_GROUPED * rows ||
-      !table.HasManyRareGroups(table_gstate, table_lstate,
-                               rows / part_of_thread)) {
-    return false;
-  }
-  const auto top = table.CountRowsOfTop(table_gstate, table_lstate);
-  auto before = std::exchange(lstate.judged, top);
-  if (before.rows_before != top.rows_before) {
-    before = {};
-  }
-  const auto judged = gstate.judged_rows += top.rows - before.rows;
-  const auto groups = gstate.judged_groups += top.groups - before.groups;
-  const auto in_top = gstate.judged_rows_in_top += top.in_top - before.in_top;
-  const auto most_in_top =
-    absl::c_all_of(op.counted_scan->keys.expressions, IsColumn) ? judged / 2
-                                                                : groups;
-  return 2 * judged >= threads * FIRST_JUDGED_ROWS && in_top <= most_in_top;
+  return op.top_groups->Judge(
+    lstate.trial, context.pipeline->GetScheduledThreads().GetIndex(),
+    {
+      .are_many_and_rare =
+        [&](const double rows) {
+          return table.HasManyRareGroups(table_gstate, table_lstate, rows);
+        },
+      .count_rows_of_top =
+        [&] { return table.CountRowsOfTop(table_gstate, table_lstate); },
+    });
 }
 
 SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
@@ -803,7 +631,7 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
   auto& local_state = downCast<HashAggregateLocalSinkState>(input.local_state);
   auto& global_state =
     downCast<HashAggregateGlobalSinkState>(input.global_state);
-  if (global_state.StopsTrial()) {
+  if (top_groups && top_groups->EndsTrial()) {
     return SinkResultType::FINISHED;
   }
 
@@ -864,16 +692,10 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
     }
   }
 
-  if (global_state.read == HashAggregateGlobalSinkState::Read::TRIAL) {
-    local_state.trial_chunks++;
-    local_state.trial_rows += chunk.size();
-    if (local_state.trial_rows >= local_state.next_judgement) {
-      local_state.next_judgement = 2 * local_state.trial_rows;
-      if (CountsFirst(context, *this, global_state, local_state)) {
-        global_state.has_many_groups.store(true, std::memory_order_relaxed);
-        context.pipeline->StopClaiming();
-      }
-    }
+  if (top_groups && top_groups->IsTrial() &&
+      local_state.trial.Add(chunk.size()) &&
+      CountsFirst(context, *this, global_state, local_state)) {
+    context.pipeline->StopClaiming();
   }
   return result;
 }
@@ -915,12 +737,11 @@ SinkCombineResultType PhysicalHashAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
   auto& gstate = downCast<HashAggregateGlobalSinkState>(input.global_state);
   auto& llstate = downCast<HashAggregateLocalSinkState>(input.local_state);
-  if (gstate.StopsTrial() ||
-      gstate.read == HashAggregateGlobalSinkState::Read::COUNTS) {
+  if (top_groups && !top_groups->KeepsGroups()) {
     return SinkCombineResultType::FINISHED;
   }
-  if (gstate.read == HashAggregateGlobalSinkState::Read::WINNERS) {
-    counted_scan->counts->AddGroups(RadixPartitionedHashTable::AddedGroups(
+  if (top_groups && top_groups->ReadsWinners()) {
+    top_groups->Counts()->AddGroups(RadixPartitionedHashTable::AddedGroups(
       *llstate.grouping_states[0].table_state));
   }
 
@@ -1353,102 +1174,15 @@ SinkFinalizeType PhysicalHashAggregate::FinalizeInternal(
   return SinkFinalizeType::READY;
 }
 
-class SearchWinnersTask final : public ExecutorTask {
- public:
-  SearchWinnersTask(Pipeline& pipeline, std::shared_ptr<Event> event_p,
-                    irs::GroupCounts& counts)
-    : ExecutorTask(pipeline.executor, std::move(event_p)), counts(counts) {}
-
-  TaskExecutionResult ExecuteTask(TaskExecutionMode mode) final {
-    counts.Search();
-    event->FinishTask();
-    return TaskExecutionResult::TASK_FINISHED;
-  }
-
-  std::string TaskType() const final { return "SearchWinnersTask"; }
-
- private:
-  irs::GroupCounts& counts;
-};
-
-class SearchWinnersEvent final : public BasePipelineEvent {
- public:
-  SearchWinnersEvent(Pipeline& pipeline_p, irs::GroupCounts& counts)
-    : BasePipelineEvent(pipeline_p), counts(counts) {}
-
-  void Schedule() final {
-    std::vector<std::shared_ptr<Task>> tasks;
-    tasks.reserve(counts.Threads());
-    for (idx_t i = 0; i < counts.Threads(); i++) {
-      tasks.push_back(std::make_shared<SearchWinnersTask>(
-        *pipeline, shared_from_this(), counts));
-    }
-    SetTasks(std::move(tasks));
-  }
-
- private:
-  irs::GroupCounts& counts;
-};
-
-static void ReadAgain(Pipeline& pipeline, Event& after) {
-  pipeline.ClearSource();
-  auto read = std::make_shared<PipelineEvent>(pipeline.shared_from_this());
-  after.InsertEvent(read);
-  read->InsertEvent(
-    std::make_shared<PipelineFinishEvent>(pipeline.shared_from_this()));
-}
-
-static bool ReadsAgain(Pipeline& pipeline, Event& event, ClientContext& context,
-                       const PhysicalHashAggregate& op,
-                       HashAggregateGlobalSinkState& gstate) {
-  using Read = HashAggregateGlobalSinkState::Read;
-  const auto threads = TaskScheduler::QueryThreads(context);
-  switch (gstate.read) {
-    case Read::TRIAL: {
-      auto& scan = *op.counted_scan;
-      scan.is_counted = gstate.has_many_groups;
-      if (!scan.is_counted) {
-        return false;
-      }
-      gstate.ResetForThreads(context, threads);
-      scan.counts = std::make_unique<irs::GroupCounts>(
-        context, scan.keys,
-        op.grouped_aggregate_data.group_limit.limit.GetIndex(), scan.windows,
-        threads);
-      gstate.read = Read::COUNTS;
-      ReadAgain(pipeline, event);
-      return true;
-    }
-    case Read::COUNTS: {
-      SDB_PARK_ONCE_ON_FAILURE("pause_between_group_reads");
-      const auto search = std::make_shared<SearchWinnersEvent>(
-        pipeline, *op.counted_scan->counts);
-      event.InsertEvent(search);
-      gstate.read = Read::WINNERS;
-      ReadAgain(pipeline, *search);
-      return true;
-    }
-    case Read::WINNERS: {
-      const auto is_proven = op.counted_scan->counts->IsProven();
-      op.counted_scan->counts.reset();
-      if (is_proven) {
-        return false;
-      }
-      gstate.ResetForThreads(context, threads);
-      gstate.read = Read::EVERYTHING;
-      ReadAgain(pipeline, event);
-      return true;
-    }
-    case Read::EVERYTHING:
-      return false;
-  }
-}
-
 SinkFinalizeType PhysicalHashAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  if (ReadsAgain(pipeline, event, context, *this,
-                 downCast<HashAggregateGlobalSinkState>(input.global_state))) {
+  if (top_groups &&
+      top_groups->ReadsAgain(
+        pipeline, event, context, [&](const idx_t threads) {
+          downCast<HashAggregateGlobalSinkState>(input.global_state)
+            .ResetForThreads(context, threads);
+        })) {
     return SinkFinalizeType::READY;
   }
   return FinalizeInternal(pipeline, event, context, input.global_state, true);
@@ -1663,8 +1397,8 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   for (auto& grouping : groupings) {
     grouping.Visit([&](const auto& table) { table.AddParams(result); });
   }
-  if (counted_scan) {
-    result["Counts First"] = counted_scan->is_counted ? "true" : "false";
+  if (top_groups) {
+    result["Top Groups"] = top_groups->Way();
   }
   SetEstimatedCardinality(result, estimated_cardinality);
   return result;

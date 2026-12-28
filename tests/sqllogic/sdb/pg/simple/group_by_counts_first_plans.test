@@ -13,7 +13,7 @@ EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM visits GROUP BY visitor O
 ----
 QUERY PLAN
 TOP_N (est=0) Top: 10; Order By: count DESC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(); Group Limit: 10; Counts First: true
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(); Group Limit: 10; Top Groups: chosen while reading
     IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
 
 query
@@ -22,7 +22,7 @@ EXPLAIN (FORMAT compact) SELECT visitor, count(*) AS c, sum(duration), avg(durat
 QUERY PLAN
 PROJECTION (est=0) Projections: "visitor, c, sum(duration), \\"/\\"(CAST(#2 AS DOUBLE), CAST(#4 AS DOUBLE)), min(url)"
   TOP_N (est=0) Top: 10; Offset: 5; Order By: c DESC
-    HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#1), min(#2), count(#1); Group Limit: 15; Counts First: true
+    HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#1), min(#2), count(#1); Group Limit: 15; Top Groups: chosen while reading
       PROJECTION (est=0) Projections: visitor, duration, url
         IRESEARCH_SCAN (est=0) Table: visits; Projections: url, visitor, duration; Column Filter: (url != '')
 
@@ -31,7 +31,7 @@ EXPLAIN (FORMAT compact) SELECT visitor / 10 AS tens, upper(url) AS name, count(
 ----
 QUERY PLAN
 TOP_N (est=0) Top: 10; Order By: count DESC
-  HASH_GROUP_BY (est=0) Groups: #0, #1; Aggregates: count_star(); Group Limit: 10; Counts First: true
+  HASH_GROUP_BY (est=0) Groups: #0, #1; Aggregates: count_star(); Group Limit: 10; Top Groups: chosen while reading
     PROJECTION (est=0) Projections: tens, name
       PROJECTION (est=0) Projections: visitor, url
         IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
@@ -114,7 +114,7 @@ EXPLAIN (FORMAT compact) SELECT visitor, count(*), sum(visitor), max(url), strin
 ----
 QUERY PLAN
 TOP_N (est=0) Top: 10; Order By: count DESC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#0), max(#1), string_agg(#1, #2), any_value(#3), bool_or(#4); Group Limit: 10; Counts First: true
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#0), max(#1), string_agg(#1, #2), any_value(#3), bool_or(#4); Group Limit: 10; Top Groups: chosen while reading
     PROJECTION (est=0) Projections: visitor, url, ',', duration, (duration > 5)
       IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url, duration
 
@@ -209,7 +209,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: count DESC
       PROJECTION (est=316060, rows=26, time=0.000000s) Projections: CAST(#0 AS BIGINT), count_star(), sum(duration)
-        HASH_GROUP_BY (est=316060, rows=26, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Counts First: true
+        HASH_GROUP_BY (est=316060, rows=26, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
           PROJECTION (est=500000, rows=24932, time=0.000000s) Projections: CAST(visitor AS INTEGER), duration
             TABLE_SCAN (est=500000, rows=24932, time=0.000000s) Table: clicks; Projections: visitor, duration
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
@@ -222,6 +222,6 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: count DESC
-      HASH_GROUP_BY (est=316060, rows=10, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Counts First: false
+      HASH_GROUP_BY (est=316060, rows=10, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: pruned while combining
         TABLE_SCAN (est=500000, rows=500000, time=0.000000s) Table: clicks; Projections: url, duration
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

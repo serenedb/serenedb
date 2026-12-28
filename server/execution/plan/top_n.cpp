@@ -16,6 +16,7 @@
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/perfect_hash_aggregate.hpp"
 #include "server/execution/aggregate/state_spilling.hpp"
+#include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/join/join.hpp"
 #include "server/execution/order/order.hpp"
 #include "server/execution/plan/generator.hpp"
@@ -94,7 +95,8 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
   }
   data.group_limit = std::move(group_limit);
   if (runs_once) {
-    aggregate->TryCountFirst();
+    aggregate->top_groups =
+      irs::TopGroups::TryCreate(data, aggregate->children[0]);
   }
   const auto orders_all_groups =
     data.group_limit.columns.size() == data.groups.size();

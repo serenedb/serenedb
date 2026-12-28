@@ -42,7 +42,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/view.hpp"
-#include "server/execution/aggregate/group_counts.hpp"
+#include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/filter/limit.hpp"
 #include "server/execution/index_scan/state.hpp"
@@ -295,15 +295,15 @@ size_t EstimateLiveWindows(ScanGlobalState& g, duckdb::ClientContext& context,
 }
 
 void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
-                 irs::CountedScan& counted) {
+                 irs::TopGroups& top) {
   const auto is_key = [&](const irs::ColumnstoreProjection& projection) {
     return !projection.IsExtract() &&
-           absl::c_linear_search(counted.keys.columns, projection.output_slot);
+           absl::c_linear_search(top.Keys().columns, projection.output_slot);
   };
   if (g.shape != ScanShape::ColScan || g.in_order ||
       g.sampling.do_system_sample || g.NumbersRows() ||
       static_cast<size_t>(absl::c_count_if(g.cs_projections, is_key)) !=
-        counted.keys.columns.size()) {
+        top.Keys().columns.size()) {
     return;
   }
   size_t windows = 0;
@@ -321,15 +321,14 @@ void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
     }
     first_windows.push_back(windows);
   }
-  g.counts = counted.counts.get();
+  g.counts = top.Counts();
   if (!g.counts) {
     g.may_stop_early = true;
-    counted.windows = windows;
-    counted.live_windows = EstimateLiveWindows(g, context, row_groups);
-    counted.version = g.view.version;
+    top.SetScan(windows, EstimateLiveWindows(g, context, row_groups),
+                g.view.version);
     return;
   }
-  SDB_ENSURE(counted.version == g.view.version,
+  SDB_ENSURE(top.Reads(g.view.version),
              "both reads of a scan that counts groups see the same rows");
   if (g.counts->HasWinners()) {
     g.col_filters.clear();
@@ -405,10 +404,10 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->in_order = EmitsUnits(state->shape) && input.partition_info &&
                     input.partition_info->RequiresOrder();
   if (input.op && input.op->type == duckdb::PhysicalOperatorType::TABLE_SCAN) {
-    if (const auto& counted =
+    if (const auto& top =
           irs::utils::downCast<duckdb::PhysicalTableScan>(*input.op)
-            .counted_scan) {
-      CountGroups(*state, context, *counted);
+            .top_groups) {
+      CountGroups(*state, context, *top);
     }
   }
 

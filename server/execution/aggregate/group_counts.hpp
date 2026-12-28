@@ -191,7 +191,7 @@ class GroupCounts {
 
   size_t Threads() const { return _threads; }
   HashRunWriter& NewWriter();
-  void Search();
+  void Search(size_t thread);
   bool HasWinners() const { return static_cast<bool>(_winners); }
   size_t NextLive(size_t window) const;
   WinnerReader& NewReader();
@@ -236,7 +236,6 @@ class GroupCounts {
   std::atomic<size_t> _reading{0};
 
   duckdb::SharedSteps _steps{4};
-  std::atomic<size_t> _searching{0};
   std::vector<HashRunBlock*> _blocks;
   size_t _runs = 0;
   size_t _spare_ties = 0;
@@ -258,17 +257,6 @@ class GroupCounts {
   std::unique_ptr<Winners> _winners;
   std::vector<uint64_t> _live;
   std::atomic<size_t> _groups{0};
-};
-
-struct CountedScan {
-  explicit CountedScan(GroupKeys keys) : keys{std::move(keys)} {}
-
-  const GroupKeys keys;
-  size_t windows = 0;
-  size_t live_windows = 0;
-  bool is_counted = true;
-  const void* version = nullptr;
-  std::unique_ptr<GroupCounts> counts;
 };
 
 }  // namespace irs

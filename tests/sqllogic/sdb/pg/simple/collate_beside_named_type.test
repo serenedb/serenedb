@@ -1,0 +1,28 @@
+# An explicit COLLATE decides a comparison, also when the other side is JSON or name.
+statement ok
+SET SESSION default_collation = 'nocase';
+
+
+query
+SELECT '"a"'::JSON = '"A"'::JSON AS without, '"a"'::JSON = '"A"'::JSON COLLATE "binary" AS right_side, '"a"'::JSON COLLATE "binary" = '"A"'::JSON AS left_side, '"a"'::JSON <> '"A"' COLLATE "binary" AS literal, '"a"'::JSON IN ('"A"'::JSON COLLATE "binary") AS listed;
+----
+without	right_side	left_side	literal	listed
+t	f	f	t	f
+
+
+query
+SELECT 'a'::name = 'A'::name AS without, 'a'::name = 'A'::name COLLATE "binary" AS right_side, 'a'::name > 'B'::text COLLATE "binary" AS above;
+----
+without	right_side	above
+t	f	t
+
+
+statement ok
+RESET SESSION default_collation;
+
+
+query
+SELECT '"a"'::JSON = '"A"'::JSON AS without, '"a"'::JSON = '"A"'::JSON COLLATE nocase AS right_side, 'a'::name = 'A' COLLATE nocase AS name;
+----
+without	right_side	name
+f	t	t

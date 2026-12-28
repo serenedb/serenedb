@@ -29,14 +29,14 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/norm_column_reader.hpp"
-#include "iresearch/formats/column/norm_writer.hpp"
-#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/norm/column_reader.hpp"
+#include "iresearch/formats/norm/column_writer.hpp"
+#include "iresearch/formats/norm/segment_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/merge/merge_order.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/index/merge/order.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {
@@ -192,11 +192,11 @@ class OrderedNormInput {
   const NormColumnReader* _reader;
   GenericDocsMask _mask;
   bool _has_mask;
+  doc_id_t _doc = doc_limits::kMin;
   std::vector<uint32_t> _values;
   size_t _at = 0;
   size_t _end = 0;
   size_t _region = 0;
-  doc_id_t _doc = doc_limits::kMin;
 };
 
 class ConcatNormItem final : public MergeItem {

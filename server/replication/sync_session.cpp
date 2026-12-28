@@ -18,45 +18,46 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/sync_session.hpp"
+#include "server/replication/sync_session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/statement/copy_statement.hpp>
-#include <iresearch/pg/copy_batch_builder.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
-#include <iresearch/pg/copy_in_stream.hpp>
-#include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <utility>
 
-#include "catalog/definition.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/session.hpp"
-#include "catalog/statement/table.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/view.hpp"
-#include "pg/sql_utils.hpp"
-#include "replication/repl_source.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/statement/table.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/view.hpp"
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/formats/copy/in_batches.hpp"
+#include "server/formats/copy/in_stream.hpp"
+#include "server/function/types/pg_lsn.hpp"
+#include "server/parser/sql_utils.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/replication/change_batch.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::replication {
 
 void CheckTargetColumns(const catalog::PublishedTable& table,
-                        const std::vector<std::string>& missing,
-                        const std::vector<std::string>& generated) {
-  const auto report = [&](const std::vector<std::string>& columns,
+                        std::span<const std::string> missing,
+                        std::span<const std::string> generated) {
+  const auto report = [&](std::span<const std::string> columns,
                           std::string_view what) {
     if (columns.empty()) {
       return;

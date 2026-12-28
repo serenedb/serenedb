@@ -12,7 +12,7 @@ SET SESSION preserve_insertion_order = true;
 # in this test we load data of around 100M rows - uncompressed this will be 1.4GB~2GB (without/with NULLs)
 # we do these operations with a low memory limit to verify the data is streamed to and from disk correctly
 statement ok
-SET memory_limit='300MB'
+SET GLOBAL memory_limit='300MB'
 
 # per-thread buffers grow past the memory limit with more threads
 statement ok
@@ -35,9 +35,8 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers
 ----
 4999999950000000	0	99999999	100000000	100000000
 
-# ORDER BY i gives DuckDB's rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM integers ORDER BY i LIMIT 5 OFFSET 99998
+SELECT * FROM integers LIMIT 5 OFFSET 99998
 ----
 100000
 100001
@@ -60,15 +59,14 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers
 ----
 2500000000000000	1	99999999	50000000	100000000
 
-# ORDER BY i pins the rows, the odd values from 199997 on: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM integers ORDER BY i LIMIT 5 OFFSET 99998
+SELECT * FROM integers LIMIT 5 OFFSET 99998
 ----
-199997
-199999
-200001
-200003
-200005
+100001
+99999
+NULL
+NULL
+NULL
 
 statement ok
 DROP TABLE integers

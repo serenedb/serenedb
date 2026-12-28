@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/session.hpp"
+#include "server/catalog/session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "catalog/object.hpp"
-#include "catalog/operation.hpp"
-#include "jobs/scheduler.hpp"
-#include "pg/connection_context.hpp"
-#include "search/version_chain_impl.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/app/job_scheduler.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/operation.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/version_chain_impl.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -147,12 +147,8 @@ void Session::Discard(duckdb::ClientContext& context) {
   Active().Apply(context, std::move(drops));
 }
 
-Transaction& Session::Begin(duckdb::ClientContext& context, Isolation isolation,
-                            bool read_only) {
+Transaction& Session::Begin(Isolation isolation, bool read_only) {
   SDB_ASSERT(!_transaction);
-  if (!std::exchange(_has_context, true)) {
-    Transactions::Get().SetContext(_slot, context);
-  }
   return _transaction.emplace(*this, isolation, read_only);
 }
 
@@ -175,6 +171,11 @@ void Session::Rollback(duckdb::ClientContext& context) noexcept {
   _aborted = false;
 }
 
+void Session::Chain() {
+  Begin(_ended.isolation, _ended.read_only).SetDeferrable(_ended.deferrable);
+  SetAutoCommit(false);
+}
+
 void Session::Abort(duckdb::ClientContext& context) noexcept {
   EndTransaction(context, false);
   _aborted = !_auto_commit;
@@ -185,6 +186,7 @@ void Session::EndTransaction(duckdb::ClientContext& context,
   if (!_transaction) {
     return;
   }
+  _ended = _transaction->Modes();
   _transaction->Rollback();
   _transaction.reset();
   auto back = committed ? std::exchange(_after_commit, std::nullopt)

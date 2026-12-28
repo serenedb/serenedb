@@ -23,11 +23,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <limits>
 #include <optional>
 #include <span>
@@ -36,10 +31,15 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/internal/write_chunk.hpp"
+#include "iresearch/formats/column/write_chunk.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs {
 
@@ -216,6 +216,8 @@ class ListIngest {
   duckdb::LogicalType _child_type;
   bool _borrow;
   bool _dedup = true;
+  bool _sequence = true;
+  uint32_t _prev = kNoRep;
   uint64_t _code_base = 0;
   uint64_t _next_code = 0;
   uint64_t _last_code = 0;
@@ -224,8 +226,6 @@ class ListIngest {
   uint64_t _window_rows = 0;
   uint64_t _window_lists = 0;
   uint64_t _off_chunks = 0;
-  bool _sequence = true;
-  uint32_t _prev = kNoRep;
   std::vector<uint64_t> _codes;
   std::vector<uint64_t> _ends;
   std::vector<WriteChunk> _elems;

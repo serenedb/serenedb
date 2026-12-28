@@ -20,26 +20,26 @@
 
 #pragma once
 
-#include <iresearch/common/enums/role_capability.hpp>
-#include <iresearch/function/cast/cast_function_set.hpp>
-#include <iresearch/function/copy_function.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/function/type_constructor.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
-#include <iresearch/utils/assert.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/definition.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/source.hpp"
-#include "catalog/version.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/role_capability.hpp"
+#include "server/catalog/types/oids.hpp"
+#include "server/catalog/version.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/set.hpp"
+#include "server/function/table_function.hpp"
+#include "server/function/type_constructor.hpp"
+#include "server/remote/source.hpp"
 
 namespace sdb::catalog {
 
@@ -56,7 +56,6 @@ struct BuiltinFunction : Definition {
 
   Set functions;
   std::vector<FunctionDescription> descriptions;
-  std::string alias_of;
   duckdb::RoleCapability required = duckdb::RoleCapability::None;
 };
 
@@ -150,8 +149,6 @@ class Builtins final {
     return Find(SetOf(kind), kind, name, kPgCatalog);
   }
 
-  duckdb::CastFunctionSet& Casts() noexcept { return _casts; }
-
   template<typename D>
   const D& Get(std::string_view name) const {
     const auto* object = Find(D::kKind, name);
@@ -168,7 +165,6 @@ class Builtins final {
 
   Operations _added;
   VersionPtr _version;
-  duckdb::CastFunctionSet _casts;
   Oid _next;
 };
 

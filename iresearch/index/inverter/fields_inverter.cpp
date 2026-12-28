@@ -23,12 +23,12 @@
 #include <algorithm>
 #include <span>
 
+#include "iresearch/formats/field_writer.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/field_writer.hpp"
 #include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/inverter/columnar_readers.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs {
 namespace {
@@ -37,7 +37,7 @@ bool HasTerms(const FieldInverter* field) noexcept {
   return field && field->Log().Size() != 0;
 }
 
-std::span<const doc_id_t> SlotDocs(const std::vector<doc_id_t>& docs,
+std::span<const doc_id_t> SlotDocs(std::span<const doc_id_t> docs,
                                    const DocOrder& order,
                                    std::vector<doc_id_t>& remapped) {
   if (order.Empty()) {

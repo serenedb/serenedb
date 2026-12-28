@@ -24,17 +24,16 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/storage/buffer/buffer_handle.hpp>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
-#include "iresearch/utils/enum_name.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/enum_name.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/string.hpp"
 
 namespace irs::codecs::text {
 
@@ -79,51 +78,6 @@ Header SegmentHeader(duckdb::const_data_ptr_t base,
     ThrowCorrupted("text", "header is inconsistent");
   }
   return h;
-}
-
-EntryRanges Normalize(EntryRanges ranges) {
-  absl::c_sort(ranges);
-  size_t kept = 0;
-  for (const auto [lo, hi] : ranges) {
-    if (lo >= hi) {
-      continue;
-    }
-    if (kept != 0 && lo <= ranges[kept - 1].hi) {
-      ranges[kept - 1].hi = std::max(ranges[kept - 1].hi, hi);
-    } else {
-      ranges[kept++] = {lo, hi};
-    }
-  }
-  ranges.resize(kept);
-  return ranges;
-}
-
-EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b) {
-  EntryRanges out;
-  size_t i = 0;
-  size_t j = 0;
-  while (i < a.size() && j < b.size()) {
-    const auto lo = std::max(a[i].lo, b[j].lo);
-    const auto hi = std::min(a[i].hi, b[j].hi);
-    if (lo < hi) {
-      out.emplace_back(lo, hi);
-    }
-    if (a[i].hi < b[j].hi) {
-      ++i;
-    } else {
-      ++j;
-    }
-  }
-  return out;
-}
-
-const duckdb::Value* StringConstant(
-  const duckdb::BoundConstantExpression& constant) noexcept {
-  const auto& value = constant.GetValue();
-  if (value.type().id() != duckdb::LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
-  return &value;
 }
 
 uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,

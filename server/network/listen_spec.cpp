@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/listen_spec.hpp"
+#include "server/network/listen_spec.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -29,12 +29,12 @@
 
 #include <algorithm>
 #include <charconv>
-#include <iresearch/common/operator/cast_operators.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
 
-#include "network/listen_protocol.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/network/listen_protocol.hpp"
 
 namespace sdb::network {
 namespace {
@@ -276,8 +276,7 @@ uint32_t ParseUintParam(std::string_view value, std::string_view key,
   return parsed;
 }
 
-std::vector<ListenSpec> ParseListenSpecs(
-  const std::vector<std::string>& urls_in) {
+std::vector<ListenSpec> ParseListenSpecs(std::span<const std::string> urls_in) {
   std::vector<std::string> urls;
   for (const auto& u : urls_in) {
     for (std::string_view part : absl::StrSplit(u, ',', absl::SkipEmpty())) {

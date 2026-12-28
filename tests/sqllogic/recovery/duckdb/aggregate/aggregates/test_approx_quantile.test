@@ -314,12 +314,12 @@ CREATE OR REPLACE TABLE tdigest_memory_test AS
 statement error
 SELECT grp, APPROX_QUANTILE(r, 0.5) FROM tdigest_memory_test GROUP BY grp;
 ----
-db error: ERROR: <slt:ignore> of size <slt:ignore> used)
+db error: ERROR: <slt:ignore> of size <slt:ignore> used by this session)
 
 Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
-* Increasing the memory limit (SET memory_limit='...GB')
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
 
 
 statement ok

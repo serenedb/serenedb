@@ -22,9 +22,12 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
+#include <vector>
+
 #include "iresearch/parallel/interrupt_listeners.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 
@@ -55,7 +58,6 @@ class SchedulerAccount : public std::enable_shared_from_this<SchedulerAccount> {
   friend struct ProducerToken;
 
   TaskSchedulerQueue& queue;
-  const SchedulerClass scheduler_class;
   std::unique_ptr<SchedulerAccountTasks> tasks;
   std::atomic<int64_t> queued_tasks{0};
   std::atomic<int64_t> queued_blocking{0};
@@ -64,6 +66,7 @@ class SchedulerAccount : public std::enable_shared_from_this<SchedulerAccount> {
   std::atomic<bool> claimed{false};
   std::atomic<bool> rekey_pending{false};
   std::atomic<bool> arriving{false};
+  const SchedulerClass scheduler_class;
   std::shared_ptr<SchedulerAccount> inbox_self;
   SchedulerAccount* inbox_next = nullptr;
   std::shared_ptr<SchedulerAccount> rekey_self;
@@ -78,8 +81,7 @@ class SchedulerAccount : public std::enable_shared_from_this<SchedulerAccount> {
 
 struct ProducerToken {
  public:
-  ProducerToken(TaskScheduler& scheduler,
-                std::shared_ptr<SchedulerAccount> account);
+  explicit ProducerToken(std::shared_ptr<SchedulerAccount> account);
   ~ProducerToken();
 
  public:
@@ -91,7 +93,6 @@ struct ProducerToken {
   friend class TaskSchedulerQueue;
   friend class TaskScheduler;
 
-  TaskScheduler& scheduler;
   std::shared_ptr<SchedulerAccount> account;
   std::unique_ptr<SchedulerProducerTasks> tasks;
 };

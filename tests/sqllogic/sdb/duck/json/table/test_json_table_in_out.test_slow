@@ -413,6 +413,9 @@ INSERT INTO big(json) VALUES('{
 ]
 }');
 
+statement ok
+VACUUM (COMPACT_TABLE) big;
+
 query nosort q0
 SELECT big.rowid, fullkey, value
   FROM big, json_tree(big.json)

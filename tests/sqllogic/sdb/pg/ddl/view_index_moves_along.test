@@ -1,0 +1,186 @@
+control substitution on
+show-column-names false
+
+system ok
+mkdir -p $__TEST_DIR__/vima
+
+
+statement count 1
+COPY (SELECT 1 AS id, 'pudge goes mid' AS body) TO '${__TEST_DIR__}/vima/f1.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE SCHEMA vima_a;
+
+
+statement ok
+CREATE SCHEMA vima_b;
+
+
+statement ok
+CREATE VIEW vima_a.v AS SELECT * FROM read_parquet('${__TEST_DIR__}/vima/f*.parquet');
+
+
+statement ok
+CREATE INDEX vima_idx ON vima_a.v USING inverted(id, body) WITH (reindex_interval = 100);
+
+
+statement ok
+CREATE VIEW vima_a.reader AS SELECT id FROM vima_a.vima_idx WHERE body = 'pudge goes mid';
+
+
+statement ok
+CREATE TABLE vima_b.vima_idx (x INT);
+
+
+statement error
+ALTER VIEW vima_a.v SET SCHEMA vima_b;
+----
+db error: ERROR: relation "vima_idx" already exists in schema "vima_b"
+
+
+statement ok
+DROP TABLE vima_b.vima_idx;
+
+
+query
+SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('vima_a', 'vima_b') ORDER BY 1, 2;
+----
+vima_a	reader
+vima_a	v
+vima_a	vima_idx
+
+
+statement ok
+ALTER VIEW vima_a.v SET SCHEMA vima_b;
+
+
+query
+SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('vima_a', 'vima_b') ORDER BY 1, 2;
+----
+vima_a	reader
+vima_b	v
+vima_b	vima_idx
+
+
+query
+SELECT schema_name, job_name, body FROM sdb_jobs() WHERE database_name = current_database();
+----
+vima_b	vima_idx	REINDEX INDEX vima_b.vima_idx
+
+
+query
+SELECT id FROM vima_b.vima_idx WHERE body = 'pudge goes mid';
+----
+1
+
+
+query
+SELECT id FROM vima_a.reader;
+----
+1
+
+
+statement count 1
+COPY (SELECT 2 AS id, 'arrives after the move' AS body) TO '${__TEST_DIR__}/vima/f2.parquet' (FORMAT parquet);
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) FROM vima_b.vima_idx;
+----
+2
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER VIEW vima_b.v SET SCHEMA vima_a;
+
+
+query
+SELECT schema_name, body FROM sdb_jobs() WHERE database_name = current_database();
+----
+vima_a	REINDEX INDEX vima_a.vima_idx
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT schema_name, body FROM sdb_jobs() WHERE database_name = current_database();
+----
+vima_b	REINDEX INDEX vima_b.vima_idx
+
+
+statement ok
+CREATE ROLE vima_owner;
+
+
+statement ok
+ALTER VIEW vima_b.v OWNER TO vima_owner;
+
+
+query
+SELECT c.relname, r.rolname FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relname IN ('v', 'vima_idx') ORDER BY 1;
+----
+v	vima_owner
+vima_idx	vima_owner
+
+
+statement ok
+ALTER VIEW vima_b.v OWNER TO CURRENT_USER;
+
+
+statement ok
+DROP ROLE vima_owner;
+
+
+statement ok
+CREATE TABLE vima_a.t (id INT, body TEXT);
+
+
+statement ok
+INSERT INTO vima_a.t VALUES (7, 'anchin reads manga');
+
+
+statement ok
+CREATE INDEX vima_table_idx ON vima_a.t USING inverted(id, body);
+
+
+statement ok
+CREATE VIEW vima_b.table_reader AS SELECT id FROM vima_a.vima_table_idx WHERE body = 'anchin reads manga';
+
+
+statement ok
+ALTER TABLE vima_a.t SET SCHEMA vima_b;
+
+
+query
+SELECT id FROM vima_b.table_reader;
+----
+7
+
+
+statement ok
+DROP VIEW vima_a.reader;
+
+
+statement ok
+DROP SCHEMA vima_a;
+
+
+statement ok
+DROP VIEW vima_b.v CASCADE;
+
+
+query
+SELECT count(*) FROM sdb_jobs() WHERE database_name = current_database();
+----
+0
+
+
+statement ok
+DROP SCHEMA vima_b CASCADE;

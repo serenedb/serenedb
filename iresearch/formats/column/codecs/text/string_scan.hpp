@@ -24,16 +24,6 @@
 #include <compare>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/insertion_order_preserving_map.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -45,12 +35,22 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
+#include "iresearch/formats/column/codecs/numeric/layout.hpp"
+#include "iresearch/formats/column/codecs/text/entry_ranges.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs::text {
 
@@ -267,22 +267,6 @@ Header SegmentHeader(duckdb::const_data_ptr_t base,
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
                              duckdb::const_data_ptr_t base, std::string& copy);
-
-struct EntryRange {
-  uint32_t lo;
-  uint32_t hi;
-
-  auto operator<=>(const EntryRange&) const noexcept = default;
-};
-
-using EntryRanges = std::vector<EntryRange>;
-
-EntryRanges Normalize(EntryRanges ranges);
-
-EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b);
-
-const duckdb::Value* StringConstant(
-  const duckdb::BoundConstantExpression& constant) noexcept;
 
 inline uint64_t DictionaryBytes(const Header& h) noexcept {
   return h.raw_bytes + uint64_t{h.entry_count} * (sizeof(duckdb::string_t) + 1);

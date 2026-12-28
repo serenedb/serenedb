@@ -28,12 +28,12 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
-#include "iresearch/utils/ordering/unstable_sort.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace duckdb_tdigest {
 

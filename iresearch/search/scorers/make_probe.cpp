@@ -26,10 +26,10 @@
 #include <bit>
 
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::detail {
 namespace {
@@ -132,7 +132,7 @@ class ProbeScore : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
   ABSL_CACHELINE_ALIGNED mutable score_t _scratch[kScoreBlock];
 };
 
-bool AnyProbed(const std::vector<ScoreFunction>& probed) noexcept {
+bool AnyProbed(std::span<const ScoreFunction> probed) noexcept {
   return absl::c_any_of(probed,
                         [](const ScoreFunction& s) { return !s.IsDefault(); });
 }

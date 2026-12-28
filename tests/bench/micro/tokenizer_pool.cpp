@@ -22,16 +22,20 @@
 #include <benchmark/benchmark.h>
 
 #include <atomic>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
-#include <iresearch/utils/object_pool.hpp>
 #include <memory>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizers/keyword.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
+#include "iresearch/utils/containers/object_pool.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 

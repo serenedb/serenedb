@@ -1,10 +1,8 @@
 name: serenedb | nightly
 
-run-name: "serenedb | nightly [${{ (github.event_name == 'schedule' || inputs.PUBLISH) && 'publish' || 'no publish' }}]"
+run-name: "serenedb | nightly [${{ inputs.PUBLISH && 'publish' || 'no publish' }}]"
 
 on:
-  schedule:
-    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       PUBLISH:
@@ -20,7 +18,7 @@ on:
         type: boolean
         default: false
       ES_REGRESS:
-        description: "Compare serened with Elasticsearch on the same bulk requests"
+        description: "Compare the answers of serened and Elasticsearch to the same requests"
         type: boolean
         default: false
 
@@ -102,7 +100,7 @@ jobs:
   coverage:
     name: coverage dev (linux-amd64)
     needs: dev
-    if: ${{ !cancelled() && needs.dev.outputs.remote == 'true' }}
+    if: ${{ !cancelled() && needs.dev.outputs.runs != '' }}
     runs-on:
       - linux-amd64
       - test-s3
@@ -120,7 +118,8 @@ jobs:
           mask-aws-account-id: true
 
       - name: Remove the test output left on this runner
-        run: docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+        run: |
+          [ ! -d out ] || docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -154,9 +153,9 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       RTA: required
-      PUSH_IMAGES_2_REGISTRY: ${{ github.event_name == 'schedule' || inputs.PUBLISH }}
-      CREATE_GITHUB_RELEASE: ${{ github.event_name == 'schedule' || inputs.PUBLISH }}
-      DOCKER_EXTRA_TAGS: ${{ (github.event_name == 'schedule' || inputs.PUBLISH) && 'nightly' || '' }}
+      PUSH_IMAGES_2_REGISTRY: ${{ inputs.PUBLISH }}
+      CREATE_GITHUB_RELEASE: ${{ inputs.PUBLISH }}
+      DOCKER_EXTRA_TAGS: ${{ inputs.PUBLISH && 'nightly' || '' }}
     secrets: inherit
 
   timing:
@@ -245,7 +244,7 @@ jobs:
           TG_USER_MAP: ${{ secrets.TG_USER_MAP }}
           BRANCH: ${{ github.ref_name }}
           JOB_STATUS: ${{ steps.report.outputs.tests }}
-          ACTOR: ${{ github.event_name == 'schedule' && 'scheduled' || github.actor }}
+          ACTOR: ${{ endsWith(github.actor, '[bot]') && 'scheduled' || github.actor }}
           RUN_NAME: "serenedb | nightly"
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

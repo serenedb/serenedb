@@ -20,14 +20,15 @@
 
 #pragma once
 
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/formats/posting/reader.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/iterators.hpp>
-#include <iresearch/utils/type_limits.hpp>
 #include <memory>
 #include <vector>
+
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/formats/posting/reader.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/iterators.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace tests {
 

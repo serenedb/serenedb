@@ -26,15 +26,6 @@
 #include <array>
 #include <bit>
 #include <cstddef>
-#include <iresearch/common/type_visitor.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -42,17 +33,26 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/formats/column/col_writer.hpp"
-#include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/column_writer.hpp"
-#include "iresearch/formats/column/hot_column_reader.hpp"
+#include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/formats/column/hot_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/merge/merge_order.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/merge/order.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs {
 namespace {
@@ -405,6 +405,7 @@ struct ColumnMerger::OrderedInput {
   ColumnReader::VectorScratch scratch;
   std::optional<duckdb::Vector> owned;
   bool fresh;
+  bool masked = false;
   uint32_t step;
   const duckdb::Vector* batch = nullptr;
   const duckdb::sel_t* rows = nullptr;
@@ -419,7 +420,6 @@ struct ColumnMerger::OrderedInput {
   uint32_t size = 0;
   uint32_t pending = 0;
   uint32_t base = 0;
-  bool masked = false;
 };
 
 void ColumnMerger::OpenOrdered(OrderedInput& in, size_t si, field_id column,

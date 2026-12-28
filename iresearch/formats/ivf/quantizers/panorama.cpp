@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
 
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -224,9 +224,9 @@ template<VectorMetric M>
 size_t PanoramaFilter(const PanoramaLayout& p, const uint8_t* codes,
                       const float* cums, const float* query,
                       const float* query_cums, size_t len,
-                      std::vector<uint32_t>& active,
-                      std::vector<uint8_t>& byteset, std::vector<float>& exact,
-                      std::vector<float>& dots, float threshold) {
+                      std::span<uint32_t> active, std::span<uint8_t> byteset,
+                      std::span<float> exact, std::span<float> dots,
+                      float threshold) {
   const size_t count = std::min(len, p.batch_size);
   const float* level_cums = cums + p.batch_size;
   const float q_norm = query_cums[0] * query_cums[0];

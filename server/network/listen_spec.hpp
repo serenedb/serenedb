@@ -21,15 +21,16 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "network/pg/hba.hpp"
-#include "network/proxy_protocol.hpp"
+#include "server/network/auth/hba.hpp"
+#include "server/network/io/asio_ns.hpp"
+#include "server/network/proxy_protocol.hpp"
 
 namespace sdb::network {
 
@@ -53,12 +54,10 @@ struct ListenSpec {
   std::string url;
   const ListenProtocol* protocol = nullptr;
   ListenTransport transport = ListenTransport::Tcp;
-
-  asio_ns::ip::tcp::endpoint endpoint;
   bool v6_only = false;
-
-  std::string unix_path;
   bool unix_abstract = false;
+  asio_ns::ip::tcp::endpoint endpoint;
+  std::string unix_path;
   std::optional<uint32_t> unix_mode;
   std::string unix_group;
 
@@ -83,7 +82,7 @@ struct ListenSpec {
 // parse (strict; fatal on any malformed/inapplicable input), DNS/wildcard
 // resolution into one spec per bound address, and the historical default when
 // empty. Fatal (SDB_FATAL) on any error -- this runs once at startup.
-std::vector<ListenSpec> ParseListenSpecs(const std::vector<std::string>& urls);
+std::vector<ListenSpec> ParseListenSpecs(std::span<const std::string> urls);
 
 std::string PercentDecode(std::string_view value);
 

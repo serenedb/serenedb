@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/api.hpp"
+#include "server/network/http/api.hpp"
 
 #include <array>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <memory>
 #include <string_view>
 
-#include "network/http/common.hpp"
-#include "network/http/listen.hpp"
-#include "network/http/otel/handlers.hpp"
-#include "network/http/otel/schema.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/listen.hpp"
+#include "server/network/http/otel/handlers.hpp"
+#include "server/network/http/otel/schema.hpp"
 
 namespace sdb::otel {
 namespace {

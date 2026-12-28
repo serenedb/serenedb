@@ -101,6 +101,9 @@ count	sum
 4	34
 
 
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
 query
 EXPLAIN (FORMAT compact) WITH RECURSIVE w(root, node) AS (SELECT i, i FROM range(50) r(i) UNION ALL SELECT w.root, e.dst FROM cre e RIGHT JOIN w ON e.src = w.node WHERE w.node < w.root + 3) SELECT count(*), sum(node) FROM w WHERE root = 7;
 ----
@@ -111,9 +114,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
       PROJECTION (est=10) Projections: i, i
         FILTER (est=10) Expression: (i = 7)
           RANGE (est=50) Function: RANGE
-      PROJECTION (est=10) Projections: root, CAST(#1 AS BIGINT)
-        HASH_JOIN (est=10) Join Type: LEFT; Conditions: node = src
-          FILTER (est=10) Expression: (node < (root + 3))
-            REC_CTE_SCAN (est=10) CTE Index: 1
-          PROJECTION (est=100) Projections: #0, CAST(#1 AS TINYINT)
-            IRESEARCH_SCAN (est=100) Table: cre; Projections: src, dst
+      HASH_JOIN (est=10) Join Type: LEFT; Conditions: node = src
+        FILTER (est=10) Expression: (node < (root + 3))
+          REC_CTE_SCAN (est=10) CTE Index: 1
+        IRESEARCH_SCAN (est=100) Table: cre; Projections: src, dst

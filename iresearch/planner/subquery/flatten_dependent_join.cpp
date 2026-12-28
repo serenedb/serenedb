@@ -1993,10 +1993,13 @@ bool FlattenDependentJoins::TryLiftProjectionAboveLimit(
   const bool can_fail = absl::c_any_of(
     projection.expressions,
     [](const std::unique_ptr<Expression>& expr) { return expr->CanThrow(); });
-  if ((!can_fail && !runs_once &&
-       ReadsMoreThanItReturns(
-         projection,
-         BecomesAggregate(downCast<LogicalLimit>(*plan), orders))) ||
+  const auto costs_more = [&] {
+    return !runs_once &&
+           ReadsMoreThanItReturns(
+             projection,
+             BecomesAggregate(downCast<LogicalLimit>(*plan), orders));
+  };
+  if ((can_fail ? is_sorted : costs_more()) ||
       !projection.TryLiftAboveSort(orders)) {
     return false;
   }

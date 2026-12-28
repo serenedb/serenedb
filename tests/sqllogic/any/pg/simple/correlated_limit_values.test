@@ -1,4 +1,4 @@
-# description: The select list of a correlated subquery with a LIMIT is evaluated only for the rows the LIMIT keeps
+# description: The select list of a correlated subquery with a LIMIT is evaluated only for the rows the LIMIT keeps, and before the sort when there is an ORDER BY
 
 query
 SELECT t.x, (SELECT 1 / (g.i - g.i) FROM generate_series(1, 10) AS g (i) WHERE g.i <> t.x LIMIT 0) AS r FROM generate_series(1, 2) AS t (x) ORDER BY t.x;
@@ -12,6 +12,16 @@ SELECT count(*) AS n FROM generate_series(1, 2) AS t (x) LEFT JOIN LATERAL (SELE
 ----
 n
 2
+
+statement error (22012)
+SELECT t.x, (SELECT 100 / (g.i - 3) FROM generate_series(1, 10) AS g (i) WHERE g.i > t.x ORDER BY g.i DESC LIMIT 1) AS r FROM generate_series(1, 2) AS t (x) ORDER BY t.x;
+
+query
+SELECT t.x, (SELECT 100 / (g.i - 3) FROM generate_series(1, 10) AS g (i) WHERE g.i > t.x + 3 ORDER BY g.i DESC LIMIT 1) AS r FROM generate_series(1, 2) AS t (x) ORDER BY t.x;
+----
+x	r
+1	14
+2	14
 
 statement ok
 CREATE TABLE clv_w AS SELECT i AS a, (i * 7919) % 100003 AS v FROM generate_series(1, 20000) i;

@@ -379,10 +379,10 @@ EXPLAIN (FORMAT compact) SELECT f.id, (SELECT p.id * 2 FROM sj_plain p WHERE p.g
 QUERY PLAN
 HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
   IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
-  PROJECTION (est=40000) Projections: (id * 2), grp
-    PROJECTION (est=40000) Projections: #0, #1
-      FILTER (est=40000) Expression: (limit_rownum <= 1)
-        WINDOW (est=200000) Projections: limit_rownum
+  PROJECTION (est=40000) Projections: #0, #3
+    FILTER (est=40000) Expression: (limit_rownum <= 1)
+      WINDOW (est=200000) Projections: limit_rownum
+        PROJECTION (est=200000) Projections: (id * 2), v, id, grp
           IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id, v
 
 

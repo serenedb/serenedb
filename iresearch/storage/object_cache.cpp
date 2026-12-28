@@ -30,6 +30,7 @@
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/lru_cache.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
@@ -373,13 +374,23 @@ bool GlobalObjectCache::HasRoom(const idx_t bytes) const {
   return GetCurrentMemory() + bytes <= ShareOfMemory();
 }
 
-bool GlobalObjectCache::TryHold(const idx_t bytes) {
-  if (held_memory.fetch_add(bytes, std::memory_order_relaxed) + bytes <=
-      ShareOfMemory()) {
+bool GlobalObjectCache::TryHold(const idx_t bytes, SessionMemory& session) {
+  const auto held =
+    held_memory.fetch_add(bytes, std::memory_order_relaxed) + bytes;
+  const auto held_by_session =
+    session.held_dictionaries.fetch_add(bytes, std::memory_order_relaxed) +
+    bytes;
+  if (held <= ShareOfMemory() &&
+      held_by_session <= session.budget.Limit() / MEMORY_LIMIT_DIVISOR) {
     return true;
   }
-  Release(bytes);
+  Release(bytes, session);
   return false;
+}
+
+void GlobalObjectCache::Release(const idx_t bytes, SessionMemory& session) {
+  held_memory.fetch_sub(bytes, std::memory_order_relaxed);
+  session.held_dictionaries.fetch_sub(bytes, std::memory_order_relaxed);
 }
 
 std::optional<idx_t> GlobalObjectCache::ExplicitMaxMemory() const {

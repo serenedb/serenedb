@@ -44,6 +44,7 @@
 namespace duckdb {
 
 class ObjectCache;
+struct SessionMemory;
 
 namespace object_cache {
 
@@ -150,10 +151,8 @@ class GlobalObjectCache final {
   bool CanAdmit(const Handle& target, idx_t bytes, bool scan = false) const;
 
   bool HasRoom(idx_t bytes) const;
-  bool TryHold(idx_t bytes);
-  void Release(idx_t bytes) {
-    held_memory.fetch_sub(bytes, std::memory_order_relaxed);
-  }
+  bool TryHold(idx_t bytes, SessionMemory& session);
+  void Release(idx_t bytes, SessionMemory& session);
 
   idx_t EvictToReduceMemory(idx_t target_bytes, const Handle& requester = {});
   size_t GetEntryCount(const Handle& target) const;

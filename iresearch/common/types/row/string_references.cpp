@@ -30,6 +30,7 @@
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
@@ -92,6 +93,7 @@ void StringReferences::Enable(TupleDataChunkState& chunk_state,
   }
   limits = limits_p;
   pipeline = pipeline_p;
+  session = pipeline->GetClientContext().memory;
   row_width = layout.GetRowWidth();
   chunk_state.string_references = this;
 }
@@ -149,7 +151,7 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
     if (!EnterBlock(chunk) || held_size + added_size > 2 * expected_size) {
       return false;
     }
-    may_refer = GlobalObjectCache::Get().TryHold(added_size);
+    may_refer = GlobalObjectCache::Get().TryHold(added_size, *session);
     if (!may_refer) {
       return false;
     }
@@ -162,6 +164,9 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
 }
 
 void StringReferences::Combine(StringReferences& other) {
+  if (!session) {
+    session = other.session;
+  }
   dictionaries.merge(other.dictionaries);
   held_size += std::exchange(other.held_size, 0);
   referred_size += other.referred_size;
@@ -170,7 +175,9 @@ void StringReferences::Combine(StringReferences& other) {
 
 void StringReferences::Clear() {
   dictionaries.clear();
-  GlobalObjectCache::Get().Release(std::exchange(held_size, 0));
+  if (held_size != 0) {
+    GlobalObjectCache::Get().Release(std::exchange(held_size, 0), *session);
+  }
   referred_size = 0;
 }
 

@@ -71,6 +71,7 @@ async def test_open_portals_hold_a_bounded_part_of_the_memory(tmp_path: Path) ->
             "SELECT count(*) FROM (SELECT i, count(*) FROM range(3000000) r(i) GROUP BY i)") == 3_000_000
 
         for reader, transaction, portal in readers:
+            await reader.execute("SET memory_limit = '64MB'")
             rest = await portal.fetch(GROUPS)
             assert len(rest) == GROUPS - READ_FIRST
             assert {row["c"] for row in rest} == {2}

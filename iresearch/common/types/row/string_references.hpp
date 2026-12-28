@@ -35,6 +35,7 @@ class Pipeline;
 class TemporaryMemoryState;
 class TupleDataLayout;
 struct CachedTexts;
+struct SessionMemory;
 struct TupleDataChunkState;
 
 class StringReferenceLimits {
@@ -75,6 +76,7 @@ class StringReferences {
 
  private:
   irs::containers::FlatHashSet<std::shared_ptr<const CachedTexts>> dictionaries;
+  std::shared_ptr<SessionMemory> session;
   idx_t held_size = 0;
   idx_t referred_size = 0;
 

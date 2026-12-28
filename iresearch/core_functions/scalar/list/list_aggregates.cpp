@@ -336,10 +336,9 @@ void ListAggregateFunction(DataChunk& args, ExpressionState& state,
   SetStateAddresses(state_vector, state_buffer.get(), size, count);
   const AggregateStates owned_states(aggr.Function(), aggr.BindInfo().get(),
                                      state_vector, count, allocator);
-  local_state.elements.Update(lists_data,
-                              FlatVector::GetData<data_ptr_t>(state_vector),
-                              count, elements, aggr_input_data,
-                              result_validity);
+  local_state.elements.Update(
+    lists_data, FlatVector::GetData<data_ptr_t>(state_vector), count, elements,
+    aggr_input_data, result_validity);
 
   // finalize all the aggregate states
   aggr.Function().GetStateFinalizeCallback()(state_vector, aggr_input_data,

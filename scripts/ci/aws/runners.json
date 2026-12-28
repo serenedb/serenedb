@@ -2,7 +2,7 @@
   "org": "serenedb",
   "runner_group": 1,
   "boxes": {
-    "labels": ["build", "test", "test-s3"],
+    "labels": ["build"],
     "before_spot": ["bulavka-1", "stiralka-1"],
     "after_spot": ["ranetka-1", "sushilka-1", "parilka-1"]
   },

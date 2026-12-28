@@ -30,7 +30,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/count/disjoint.hpp"
 #include "iresearch/search/count/make.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 
 namespace irs::count {

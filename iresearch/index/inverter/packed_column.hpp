@@ -23,13 +23,13 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <span>
 
 #include "iresearch/formats/posting/block_codec.hpp"
-#include "iresearch/utils/math_utils.hpp"
-#include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {
 

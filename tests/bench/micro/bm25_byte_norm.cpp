@@ -69,11 +69,12 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/search/scorers/score_function.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/utils/shared.hpp>
 #include <random>
+
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace {
 

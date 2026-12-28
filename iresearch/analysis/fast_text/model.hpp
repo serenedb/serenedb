@@ -27,10 +27,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/storage/object_cache.hpp"
-#include "iresearch/storage/shared_object_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/ordering/top_k.hpp"
+#include "iresearch/utils/sort/top_k.hpp"
 
 namespace irs::fast_text {
 

@@ -23,8 +23,8 @@
 #include <string_view>
 
 #include "benchmark/benchmark.h"
-#include "network/http/router.hpp"
-#include "network/http/routes.hpp"
+#include "server/network/http/router.hpp"
+#include "server/network/http/routes.hpp"
 
 namespace {
 

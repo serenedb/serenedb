@@ -20,9 +20,10 @@
 
 #pragma once
 
-#include <iresearch/pg/serialize.hpp>
 #include <string_view>
 #include <vector>
+
+#include "server/formats/values/serialize.hpp"
 
 namespace sdb::network::pg {
 

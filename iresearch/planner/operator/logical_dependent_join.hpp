@@ -11,19 +11,17 @@
 
 #pragma once
 
-// logical_dependent_join represents a logical operator for lateral joins that
-// is planned but not yet flattened
-// This construct only exists during planning and should not exist in the plan
-// once flattening is complete. Although the same information can be kept in the
-// join itself, creating a new construct makes the code cleaner and easier to
-// understand.
+// logical_dependent_join represents a logical operator for lateral joins and
+// correlated subqueries. It only exists during planning: flattening
+// decorrelates its right side, and the rewrite to CTEs turns the flattened
+// join into a comparison join
 
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_join.hpp"
+#include "iresearch/planner/operator/logical_comparison_join.hpp"
 
 namespace duckdb {
 
-class LogicalDependentJoin : public LogicalJoin {
+class LogicalDependentJoin : public LogicalComparisonJoin {
  public:
   static constexpr const LogicalOperatorType TYPE =
     LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
@@ -35,11 +33,21 @@ class LogicalDependentJoin : public LogicalJoin {
   std::unique_ptr<Expression> condition;
   //! The list of columns that have correlations with the right
   CorrelatedColumns correlated_columns;
+  std::unique_ptr<Expression> value;
 
-  bool perform_delim = true;
+  bool deduplicate = true;
   bool any_join = false;
-  bool propagate_null_values = true;
+  bool reads_unkeyed_columns = false;
   bool left_per_outer_row = false;
+  bool right_per_outer_row = false;
+
+  TableIndex domain_index;
+  std::vector<std::unique_ptr<Expression>> domain_columns;
+
+ public:
+  bool IsFlattened() const { return domain_index.IsValid(); }
+  static std::unique_ptr<LogicalComparisonJoin> ToComparisonJoin(
+    std::unique_ptr<LogicalDependentJoin> join);
 };
 
 }  // namespace duckdb

@@ -58,21 +58,20 @@ endloop
 
 # One or two threads would keep these texts in memory if they returned the groups in order themselves
 
+statement ok
+CREATE TABLE pairs AS SELECT i * 7919 % 30000 AS g, i * 7919 % 30000 * 10 + i // 30000 AS v FROM range(60000) t(i);
+
 foreach threads 1 2
 
 statement ok
 SET threads = ${threads};
 
-foreach limit 20000 40000
-
 query
-SELECT max(g) + 1 = ${limit} AS are_first, count(*) FILTER (WHERE c <> 4 OR least_text <> repeat((10 * g)::VARCHAR, 500)) AS wrong
-FROM (SELECT g, count(*) AS c, min(repeat(v::VARCHAR, 500)) AS least_text FROM numbers GROUP BY g ORDER BY g LIMIT ${limit}) q;
+SELECT max(g) + 1 = 20000 AS are_first, count(*) FILTER (WHERE c <> 2 OR least_text <> repeat((10 * g)::VARCHAR, 1000)) AS wrong
+FROM (SELECT g, count(*) AS c, min(repeat(v::VARCHAR, 1000)) AS least_text FROM pairs GROUP BY g ORDER BY g LIMIT 20000) q;
 ----
 are_first	wrong
 t	0
-
-endloop
 
 endloop
 

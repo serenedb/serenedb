@@ -4,7 +4,7 @@ control substitution on
 
 
 statement ok
-CREATE TABLE csl (i INTEGER, t TEXT USING COMPRESSION dict_fsst);
+CREATE TABLE csl (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
 
 
 statement ok
@@ -12,7 +12,7 @@ INSERT INTO csl SELECT i, 'a text that is too long to stay in its row, number ' 
 
 
 statement ok
-CREATE TABLE csl_repeated (i INTEGER, t TEXT USING COMPRESSION dict_fsst);
+CREATE TABLE csl_repeated (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
 
 
 statement ok
@@ -20,7 +20,7 @@ INSERT INTO csl_repeated SELECT i, 'a text that is too long to stay in its row, 
 
 
 statement ok
-CREATE TABLE csl_growing (i INTEGER, t TEXT USING COMPRESSION dict_fsst);
+CREATE TABLE csl_growing (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
 
 
 statement ok

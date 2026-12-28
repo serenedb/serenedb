@@ -12,11 +12,23 @@ SET disabled_optimizers = 'join_order,build_side_probe_side';
 
 
 statement ok
-CREATE TABLE jch AS SELECT i, 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011 AS t FROM range(250000) r(i);
+CREATE TABLE jch (i BIGINT, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
 
 
 statement ok
-CREATE TABLE jch_mixed AS SELECT i, CASE WHEN i % 5 < 3 THEN 'a short text, ' || i % 100 ELSE repeat(md5(i::TEXT), 16) END AS t FROM range(100000) r(i);
+INSERT INTO jch SELECT i, 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011 FROM range(250000) r(i);
+
+
+statement ok
+CREATE TABLE jch_mixed (i BIGINT, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO jch_mixed SELECT i, CASE WHEN i % 5 < 3 THEN 'a short text, ' || i % 100 ELSE repeat(md5(i::TEXT), 16) END FROM range(100000) r(i);
+
+
+statement ok
+CHECKPOINT;
 
 
 statement ok

@@ -12,9 +12,17 @@ SET disabled_optimizers = 'join_order,build_side_probe_side';
 
 
 statement ok
-CREATE TABLE ccf AS
-SELECT i, CASE WHEN i % 1000 = 0 THEN NULL ELSE 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011 END AS t
+CREATE TABLE ccf (i BIGINT, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ccf
+SELECT i, CASE WHEN i % 1000 = 0 THEN NULL ELSE 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011 END
 FROM range(250000) r(i);
+
+
+statement ok
+CHECKPOINT;
 
 
 statement ok

@@ -12,7 +12,15 @@ SET disabled_optimizers = 'join_order,build_side_probe_side';
 
 
 statement ok
-CREATE TABLE ctd AS SELECT i, i % 97 AS n, 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011 AS t FROM range(250000) r(i);
+CREATE TABLE ctd (i BIGINT, n BIGINT, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ctd SELECT i, i % 97, 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011 FROM range(250000) r(i);
+
+
+statement ok
+CHECKPOINT;
 
 
 statement ok

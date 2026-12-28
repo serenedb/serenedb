@@ -12,7 +12,7 @@ SET threads = 1;
 
 
 statement ok
-CREATE TABLE csc (i INTEGER, t TEXT USING COMPRESSION dict_fsst);
+CREATE TABLE csc (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
 
 
 statement ok

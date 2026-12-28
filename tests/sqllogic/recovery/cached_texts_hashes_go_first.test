@@ -14,7 +14,7 @@ SET threads = 1;
 foreach table grouped read
 
 statement ok
-CREATE TABLE chf_${table} (i INTEGER USING COMPRESSION bitpacking, t TEXT USING COMPRESSION dict_fsst);
+CREATE TABLE chf_${table} (i INTEGER USING COMPRESSION bitpacking, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
 
 
 statement ok

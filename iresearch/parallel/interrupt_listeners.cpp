@@ -28,10 +28,10 @@
 #include <optional>
 #include <vector>
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/time_point.hpp"
-#include "iresearch/network/asio_ns.hpp"
-#include "iresearch/runtime/async_runtime.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/network/io/asio_ns.hpp"
 
 namespace duckdb {
 

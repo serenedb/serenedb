@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/free_memory.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

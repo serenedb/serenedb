@@ -23,25 +23,25 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/parser/statement/statement_of.hpp>
-#include <iresearch/parser/statement/transaction_statement.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "network/pg/wire_collector.hpp"
-#include "pg/command_tag.hpp"
+#include "iresearch/types/name/identifier.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/network/pg/command_tag.hpp"
+#include "server/network/pg/wire_collector.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/parser/statement/statement_of.hpp"
+#include "server/parser/statement/transaction.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::network::pg {
 

@@ -18,23 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/listen.hpp"
+#include "server/network/pg/listen.hpp"
 
 #include <absl/flags/flag.h>
 #include <absl/strings/str_cat.h>
 #include <sys/un.h>
 
 #include <algorithm>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 
-#include "network/listen_protocol.hpp"
-#include "network/pg/pg_wire_session.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/network/listen_protocol.hpp"
+#include "server/network/pg/wire_session.hpp"
 
 ABSL_FLAG(uint64_t, pg_max_message_bytes, sdb::network::kDefaultMaxMessageBytes,
           "Maximum size of a single pg-wire message (statement text / bound "

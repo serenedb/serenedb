@@ -1241,7 +1241,7 @@ bool TsDictFacetPushdown::ResolveExpressionKey(const duckdb::Expression& expr,
   const auto expr_ti = SingleReferencedTableIndex(expr);
   if (!expr_ti || !connector::ComputedFromRowAlone(expr) ||
       !AdoptScan(_plan_index.Scan(*expr_ti)) ||
-      !ColumnIndex()->HasExpressionKeys()) {
+      !ColumnIndex()->HasTermExpressions()) {
     return false;
   }
   const auto& index = *ColumnIndex();
@@ -1656,7 +1656,7 @@ bool TrySplitMixedTsDictAggregates(
 // @@ document predicates (where level). Otherwise the conversion is dropped
 // and the aggregates stay on the document scan.
 bool KeywordAggsConvertible(
-  const std::vector<std::pair<size_t, KeywordDictAgg>>& keyword_aggs,
+  std::span<const std::pair<size_t, KeywordDictAgg>> keyword_aggs,
   const PlannedScan& target, duckdb::LogicalFilter* filter) {
   if (!filter) {
     return true;

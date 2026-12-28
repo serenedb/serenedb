@@ -667,6 +667,30 @@ void MemoryLimitSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   config.options.maximum_memory = bytes;
 }
 
+Value MemoryLimitSetting::GetLocal(const ClientContext& context) {
+  const auto limit = context.memory->budget.Limit();
+  return limit == SharedBudget::kUnlimited ? Value{LogicalType::VARCHAR}
+                                           : Size(limit);
+}
+
+void MemoryLimitSetting::SetLocal(ClientContext& context, const Value& input,
+                                  SetScope) {
+  constexpr idx_t kMinimum = 64 * 1024;
+  const auto bytes =
+    ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
+  if (bytes < kMinimum) {
+    ThrowInvalid(StringUtil::BytesToHumanReadableString(bytes),
+                 " is outside the valid range for parameter \"memory_limit\" "
+                 "of a session: it must be at least ",
+                 StringUtil::BytesToHumanReadableString(kMinimum));
+  }
+  context.memory->budget.SetLimit(bytes);
+}
+
+void MemoryLimitSetting::ResetLocal(ClientContext& context, SetScope) {
+  context.memory->budget.SetLimit(SharedBudget::kUnlimited);
+}
+
 Value MaxStreamingBufferSizeSetting::GetLocal(const ClientContext& context) {
   return Size(context.config.max_streaming_buffer_size);
 }
@@ -705,8 +729,10 @@ Value OperatorMemoryLimitSetting::GetLocal(const ClientContext& context) {
 
 void OperatorMemoryLimitSetting::SetLocal(ClientContext& context,
                                           const Value& input, SetScope) {
+  const auto limit =
+    input.IsNull() ? DConstants::INVALID_INDEX : ParseSize(input);
   context.config.operator_memory_limit =
-    input.IsNull() ? optional_idx{} : optional_idx{ParseSize(input)};
+    limit == DConstants::INVALID_INDEX ? optional_idx{} : optional_idx{limit};
 }
 
 void OrderedAggregateThresholdSetting::OnSet(SettingCallbackInfo&,

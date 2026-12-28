@@ -22,7 +22,7 @@ namespace duckdb {
 CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
                          CSVReaderOptions options_p,
                          const MultiFileOptions& file_options,
-                         const std::vector<Identifier>& names,
+                         std::span<const Identifier> names,
                          const std::vector<LogicalType>& types,
                          CSVSchema& file_schema, bool per_file_single_threaded,
                          std::shared_ptr<CSVBufferManager> buffer_manager_p,
@@ -69,7 +69,7 @@ CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
   state_machine = std::make_shared<CSVStateMachine>(options);
 }
 
-void CSVFileScan::SetNamesAndTypes(const std::vector<Identifier>& names_p,
+void CSVFileScan::SetNamesAndTypes(std::span<const Identifier> names_p,
                                    const std::vector<LogicalType>& types_p) {
   names = IdentifiersToStrings(names_p);
   types = types_p;

@@ -1,0 +1,45 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY sorted_words AS (lambda x: list_sort(string_split(x, ' ')));
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY reversed_words AS (lambda x: list_reverse_sort(string_split(x, ' ')));
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY word_ranks AS (lambda x: list_grade_up(string_split(x, ' ')));
+
+query
+SELECT ts_lexize('sorted_words', 'pear apple fig') AS sorted,
+       ts_lexize('reversed_words', 'pear apple fig') AS reversed,
+       ts_lexize('word_ranks', 'pear apple fig') AS ranks;
+----
+sorted	reversed	ranks
+{apple,fig,pear}	{pear,fig,apple}	{2,3,1}
+
+connection other
+query
+SELECT ts_lexize('sorted_words', 'pear apple fig') AS sorted,
+       ts_lexize('reversed_words', 'pear apple fig') AS reversed,
+       ts_lexize('word_ranks', 'pear apple fig') AS ranks;
+----
+sorted	reversed	ranks
+{apple,fig,pear}	{pear,fig,apple}	{2,3,1}
+
+query
+SELECT cardinality(t) AS words, t[1:2] AS first_words, t[100001:100002] AS middle_words, t[200000] AS last_word
+FROM (SELECT ts_lexize('sorted_words', repeat('b a ', 99999) || 'b a') AS t);
+----
+words	first_words	middle_words	last_word
+200000	{a,a}	{b,b}	b
+
+query
+SELECT cardinality(t) AS words, t[1:2] AS first_ranks, t[200000] AS last_rank
+FROM (SELECT ts_lexize('word_ranks', repeat('b a ', 99999) || 'b a') AS t);
+----
+words	first_ranks	last_rank
+200000	{2,4}	199999
+
+query
+SELECT ts_lexize('sorted_words', 'pear apple fig') AS sorted;
+----
+sorted
+{apple,fig,pear}

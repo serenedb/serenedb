@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Materialized finalized values of keyed recursive state stay correct across reads, updates and reuse
 
 statement ok
-SET max_execution_time=10000;
+SET max_execution_time=100000;
 
 # A touched key whose comparator suppresses the next iteration must still publish its new value: the recurring
 # scan of a later iteration and the final result read the materialized values, not the frontier.

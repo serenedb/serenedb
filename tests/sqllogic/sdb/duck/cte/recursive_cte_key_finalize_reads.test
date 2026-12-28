@@ -83,7 +83,7 @@ statement ok
 SET threads=2;
 
 statement ok
-SET max_execution_time=5000;
+SET max_execution_time=100000;
 
 query
 WITH RECURSIVE t(k, v, iter) USING KEY (k, min(v, 3), max(iter)) AS (

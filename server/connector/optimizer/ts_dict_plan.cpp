@@ -1242,7 +1242,7 @@ bool TsDictFacetPushdown::ResolveExpressionKey(const duckdb::Expression& expr,
   if (!expr_ti || !connector::ComputedFromRowAlone(expr) ||
       !AdoptScan(_plan_index.Scan(*expr_ti)) ||
       _found->Get().table_index != *expr_ti ||
-      !ColumnIndex()->HasExpressionKeys()) {
+      !ColumnIndex()->HasTermExpressions()) {
     return false;
   }
   const auto& index = *ColumnIndex();

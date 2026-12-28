@@ -198,14 +198,30 @@ static idx_t GetRecursiveStageWorkerLimit(
 static void ResetRecursiveSinks(const RecursiveCTEPipelineSchedulePlan& plan,
                                 const RecursiveCTEParallelism& parallelism,
                                 idx_t configured_threads) {
+  const auto worker_limit = [&](idx_t stage_idx) {
+    return GetRecursiveStageWorkerLimit(plan.stages[stage_idx], parallelism,
+                                        configured_threads);
+  };
   for (auto& sink : plan.sinks) {
     idx_t thread_count = 0;
-    for (auto stage_idx : sink.execute_stages) {
-      thread_count += GetRecursiveStageWorkerLimit(
-        plan.stages[stage_idx], parallelism, configured_threads);
+    for (idx_t i = 0; i < sink.execute_stages.size(); i++) {
+      auto concurrent_threads = worker_limit(sink.execute_stages[i]);
+      for (auto stage_idx : sink.concurrent_stages[i]) {
+        concurrent_threads += worker_limit(stage_idx);
+      }
+      thread_count = std::max(thread_count, concurrent_threads);
     }
     sink.pipeline.get().ResetSinkForReschedule(
       std::min(thread_count, configured_threads));
+  }
+}
+
+static void FitSinkToScheduledWorkers(Pipeline& pipeline,
+                                      bool sole_sink_producer,
+                                      idx_t worker_limit, idx_t max_threads) {
+  if (sole_sink_producer && max_threads < worker_limit) {
+    pipeline.GetSink()->sink_state->AdjustRescheduledWorkers(
+      pipeline.GetClientContext(), max_threads);
   }
 }
 
@@ -300,15 +316,18 @@ class RecursiveCTEPipelineEvent : public BasePipelineEvent {
  public:
   RecursiveCTEPipelineEvent(std::shared_ptr<Pipeline> pipeline_p,
                             RecursiveCTEState& state_p, idx_t worker_limit_p,
-                            RecursiveCTEPipelineMetricType metric_type_p)
+                            RecursiveCTEPipelineMetricType metric_type_p,
+                            bool sole_sink_producer_p)
     : BasePipelineEvent(std::move(pipeline_p)),
       state(state_p),
       worker_limit(worker_limit_p),
-      metric_type(metric_type_p) {}
+      metric_type(metric_type_p),
+      sole_sink_producer(sole_sink_producer_p) {}
 
   RecursiveCTEState& state;
   idx_t worker_limit;
   RecursiveCTEPipelineMetricType metric_type;
+  bool sole_sink_producer;
   bool prepared_for_schedule = false;
 
   void Schedule() override {
@@ -329,6 +348,8 @@ class RecursiveCTEPipelineEvent : public BasePipelineEvent {
       state.GetMetrics().RecordTasks(max_threads);
       state.GetEpochMetrics().RecordPipelineWorkers(max_threads);
     }
+    FitSinkToScheduledWorkers(*pipeline, sole_sink_producer, worker_limit,
+                              max_threads);
     state.GetScheduler().PrepareExecutors(*pipeline, max_threads);
     auto& executors = state.GetScheduler().GetExecutors(*pipeline);
     D_ASSERT(executors.size() >= max_threads);
@@ -419,6 +440,42 @@ static bool IsDirectRecursiveKeyProbe(const PhysicalOperator& op,
   }
   auto& key_join = downCast<PhysicalRecursiveCTEKeyJoin>(op);
   return key_join.StateScan().cte_index == cte_index;
+}
+
+static bool RunsAfter(const RecursiveCTEPipelineSchedulePlan& plan,
+                      idx_t stage_idx, idx_t earlier_idx) {
+  std::vector<bool> visited(plan.stages.size(), false);
+  std::vector<idx_t> pending = plan.stages[earlier_idx].dependents;
+  while (!pending.empty()) {
+    const auto current = pending.back();
+    pending.pop_back();
+    if (current == stage_idx) {
+      return true;
+    }
+    if (!visited[current]) {
+      visited[current] = true;
+      pending.insert(pending.end(), plan.stages[current].dependents.begin(),
+                     plan.stages[current].dependents.end());
+    }
+  }
+  return false;
+}
+
+static void CollectSinkProducers(RecursiveCTEPipelineSchedulePlan& plan) {
+  for (auto& sink : plan.sinks) {
+    if (sink.execute_stages.size() == 1) {
+      plan.stages[sink.execute_stages[0]].sole_sink_producer = true;
+    }
+    for (auto stage_idx : sink.execute_stages) {
+      auto& concurrent = sink.concurrent_stages.emplace_back();
+      for (auto other_idx : sink.execute_stages) {
+        if (other_idx != stage_idx && !RunsAfter(plan, stage_idx, other_idx) &&
+            !RunsAfter(plan, other_idx, stage_idx)) {
+          concurrent.push_back(other_idx);
+        }
+      }
+    }
+  }
 }
 
 static std::unique_ptr<RecursiveCTEPipelineSchedulePlan>
@@ -551,6 +608,7 @@ BuildRecursivePipelineSchedulePlan(
   for (auto& pipeline : schedule->initialize_on_schedule_pipelines) {
     plan->initialize_on_schedule_pipelines.push_back(pipeline);
   }
+  CollectSinkProducers(*plan);
   return plan;
 }
 
@@ -904,7 +962,7 @@ static void ScheduleRecursivePlan(const RecursiveCTEPipelineSchedulePlan& plan,
         events.push_back(std::make_shared<RecursiveCTEPipelineEvent>(
           std::move(pipeline), state,
           GetRecursiveStageWorkerLimit(stage, parallelism, configured_threads),
-          stage.metric_type));
+          stage.metric_type, stage.sole_sink_producer));
         break;
       case PipelineScheduleStageType::PREPARE_FINISH:
         events.push_back(
@@ -978,13 +1036,15 @@ static void ExecuteRecursiveInlinePlan(
           GetRecursivePipelineMaxThreads(pipeline, worker_limit);
         if (max_threads > 1) {
           auto event = std::make_shared<RecursiveCTEPipelineEvent>(
-            pipeline.shared_from_this(), state, worker_limit,
-            stage.metric_type);
+            pipeline.shared_from_this(), state, worker_limit, stage.metric_type,
+            stage.sole_sink_producer);
           event->SchedulePrepared(max_threads);
           WaitForRecursiveEvent(executor, *event);
           break;
         }
         D_ASSERT(max_threads == 1);
+        FitSinkToScheduledWorkers(pipeline, stage.sole_sink_producer,
+                                  worker_limit, max_threads);
         state.GetScheduler().PrepareExecutors(pipeline, max_threads);
         auto& executors = state.GetScheduler().GetExecutors(pipeline);
         D_ASSERT(executors.size() >= max_threads);

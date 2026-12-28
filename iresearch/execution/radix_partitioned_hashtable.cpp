@@ -366,6 +366,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
            (group_bound && group_bound->boundary.Key().HasValue());
   }
   idx_t MinimumReservation() const;
+  void SizeForThreads(ClientContext& context_p, idx_t thread_count);
   std::unique_ptr<PartitionedTupleData> TakeSpareData(idx_t radix_bits);
   void RecycleData() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   optional_ptr<GroupPruning> Pruning() const {
@@ -560,6 +561,16 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
   auto ht_size = num_partitions * blocks_per_partition * block_alloc_size +
                  config.sink_capacity * sizeof(ht_entry_t);
   return number_of_threads * ht_size;
+}
+
+void RadixHTGlobalSinkState::SizeForThreads(ClientContext& context_p,
+                                            idx_t thread_count) {
+  number_of_threads = thread_count;
+  config.Reset();
+  minimum_reservation = MinimumReservation();
+  temporary_memory_state->SetMinimumReservation(minimum_reservation);
+  temporary_memory_state->SetRemainingSizeAndUpdateReservation(
+    context_p, minimum_reservation);
 }
 
 std::unique_ptr<PartitionedTupleData> RadixHTGlobalSinkState::TakeSpareData(
@@ -968,13 +979,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
   D_ASSERT(thread_count > 0);
   auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   gstate.Destroy();
-  gstate.number_of_threads = thread_count;
-  gstate.config.Reset();
-  gstate.minimum_reservation = gstate.MinimumReservation();
-  gstate.temporary_memory_state->SetMinimumReservation(
-    gstate.minimum_reservation);
-  gstate.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
-    context, gstate.minimum_reservation);
+  gstate.SizeForThreads(context, thread_count);
   gstate.finalized = false;
   gstate.external = false;
   gstate.any_combined = false;
@@ -1005,6 +1010,16 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
   if (gstate.pruning) {
     gstate.pruning->Reset();
   }
+}
+
+void RadixPartitionedHashTable::AdjustScheduledWorkers(
+  ClientContext& context, GlobalSinkState& gstate_p,
+  idx_t scheduled_workers) const {
+  D_ASSERT(scheduled_workers > 0);
+  auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  D_ASSERT(gstate.active_threads == 0 && !gstate.any_combined &&
+           !gstate.uncombined_data && !gstate.external);
+  gstate.SizeForThreads(context, scheduled_workers);
 }
 
 void RadixPartitionedHashTable::ResetLocalSinkState(

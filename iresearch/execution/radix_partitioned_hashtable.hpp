@@ -38,6 +38,8 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
     ExecutionContext& context) const;
   void ResetGlobalSinkState(ClientContext& context, GlobalSinkState& gstate,
                             idx_t thread_count) const;
+  void AdjustScheduledWorkers(ClientContext& context, GlobalSinkState& gstate,
+                              idx_t scheduled_workers) const;
   void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
                            LocalSinkState& lstate) const;
 

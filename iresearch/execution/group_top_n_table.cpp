@@ -554,6 +554,8 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   }
 
   void Reserve(ClientContext& context, const GroupTopNTable& top_n);
+  void SizeForThreads(ClientContext& context, const GroupTopNTable& top_n,
+                      idx_t thread_count);
   void Clear(ClientContext& context, const GroupTopNTable& top_n,
              idx_t thread_count);
   void Release();
@@ -896,12 +898,18 @@ void GroupTopNGlobalSinkState::Clear(ClientContext& context,
   may_exceed_bound = false;
   shares_runs.store(false, std::memory_order_relaxed);
   sinking.store(0, std::memory_order_relaxed);
-  threads = thread_count;
-  radix_bits = RadixBitsFor(threads);
   bound.Reset();
   partitioned.reset();
   has_left_memory = false;
   used_bytes.store(0, std::memory_order_relaxed);
+  SizeForThreads(context, top_n, thread_count);
+}
+
+void GroupTopNGlobalSinkState::SizeForThreads(ClientContext& context,
+                                              const GroupTopNTable& top_n,
+                                              const idx_t thread_count) {
+  threads = thread_count;
+  radix_bits = RadixBitsFor(threads);
   StartJudging(top_n);
   Reserve(context, top_n);
 }
@@ -1520,6 +1528,13 @@ void GroupTopNTable::ResetGlobalSinkState(ClientContext& context,
                                           idx_t thread_count) const {
   downCast<GroupTopNGlobalSinkState>(gstate).Clear(context, *this,
                                                    thread_count);
+}
+
+void GroupTopNTable::AdjustScheduledWorkers(ClientContext& context,
+                                            GlobalSinkState& gstate,
+                                            idx_t scheduled_workers) const {
+  downCast<GroupTopNGlobalSinkState>(gstate).SizeForThreads(context, *this,
+                                                            scheduled_workers);
 }
 
 void GroupTopNTable::ResetLocalSinkState(ExecutionContext&, GlobalSinkState&,

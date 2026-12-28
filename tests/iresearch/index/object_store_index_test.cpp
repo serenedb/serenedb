@@ -26,11 +26,14 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <future>
+#include <new>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <tuple>
 #include <vector>
+#include <yaclib/algo/wait_group.hpp>
 
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/gather.hpp"
@@ -61,6 +64,7 @@
 #include "tests/iresearch/index/merge/support/parallel_merge.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/io/files/simulated_object_store.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_param.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/write_helpers.hpp"
@@ -241,11 +245,12 @@ constexpr uint64_t kBlock = duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE;
 constexpr uint64_t kPieceSize = 4 * 1024 * 1024;
 constexpr uint64_t kBlocks = 16;
 
-std::shared_ptr<duckdb::InputFile> WriteUncached(const tests::IndexDir& dir) {
+std::shared_ptr<duckdb::InputFile> WriteUncached(const tests::IndexDir& dir,
+                                                 uint64_t blocks = kBlocks) {
   const std::vector<irs::byte_type> block(kBlock, 0x5A);
   {
     auto out = dir.Create("blocks");
-    for (uint64_t i = 0; i != kBlocks; ++i) {
+    for (uint64_t i = 0; i != blocks; ++i) {
       out->WriteData(block.data(), block.size());
     }
     out->Close();
@@ -275,6 +280,187 @@ TEST(ObjectStoreIndexTest, large_reads_fetch_their_range_at_once) {
   irs::bstring buf(kBlocks * kBlock, 0);
   in.ReadData(buf.data(), buf.size());
   EXPECT_EQ(1, tests::ObjectStore().Requests().get);
+}
+
+TEST(ObjectStoreIndexTest, concurrent_readers_fetch_their_range_at_once) {
+  constexpr uint64_t kCachedBlock = 1;
+  constexpr uint64_t kFileBlocks = kCachedBlock + 1 + kPieceSize / kBlock;
+  constexpr size_t kReaders = 4;
+  constexpr size_t kRounds = 100;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir, kFileBlocks);
+  irs::bstring buf(file->GetSize(), 0);
+  for (size_t round = 0; round != kRounds; ++round) {
+    DropCachedBlocks(irs::Runtime::Get().FileCache());
+    std::ignore = file->Pin(kCachedBlock * kBlock, kBlock);
+    store.ResetRequests();
+    yaclib::WaitGroup<> start{1};
+    std::vector<std::thread> readers;
+    readers.reserve(kReaders);
+    for (size_t i = 0; i != kReaders; ++i) {
+      readers.emplace_back([&] {
+        duckdb::FileRange range{.offset = 0, .size = file->GetSize()};
+        start.Wait();
+        file->Prefetch({&range, 1});
+      });
+    }
+    start.Done();
+    for (auto& reader : readers) {
+      reader.join();
+    }
+    duckdb::InputFileReader in{*file};
+    in.ReadData(buf.data(), buf.size());
+    ASSERT_EQ(2, store.Requests().get) << "round " << round;
+  }
+}
+
+#ifdef SDB_FAULT_INJECTION
+TEST(ObjectStoreIndexTest, readers_leave_a_run_that_is_being_claimed_alone) {
+  constexpr std::string_view kPause = "pause_claiming_run";
+  constexpr uint64_t kInside = 3;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir);
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
+  store.ResetRequests();
+  std::future<void> claimer;
+  std::future<void> reader;
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(kPause));
+  claimer = std::async(std::launch::async, [&] {
+    duckdb::FileRange range{.offset = 0, .size = file->GetSize()};
+    file->Prefetch({&range, 1});
+  });
+  while (!duckdb::FaultPoints::Armed(absl::StrCat(kPause, ":parked"))) {
+    ASSERT_EQ(std::future_status::timeout,
+              claimer.wait_for(std::chrono::milliseconds{1}));
+  }
+  EXPECT_TRUE(file->IsResident(kInside * kBlock, kBlock));
+  EXPECT_TRUE(file->IsResident(0, file->GetSize()));
+  duckdb::FileRange behind{.offset = (kInside + 1) * kBlock,
+                           .size = file->GetSize() - (kInside + 1) * kBlock};
+  file->Prefetch({&behind, 1});
+  reader = std::async(std::launch::async, [&] {
+    std::ignore = file->Pin(kInside * kBlock, kBlock);
+  });
+  EXPECT_EQ(std::future_status::timeout,
+            reader.wait_for(std::chrono::milliseconds{200}));
+  EXPECT_EQ(0, store.Requests().get);
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(absl::StrCat(kPause, ":release")));
+  claimer.get();
+  reader.get();
+  irs::bstring buf(file->GetSize(), 0);
+  duckdb::InputFileReader in{*file};
+  in.ReadData(buf.data(), buf.size());
+  EXPECT_EQ(irs::bstring(buf.size(), 0x5A), buf);
+  EXPECT_EQ(1, store.Requests().get);
+}
+
+TEST(ObjectStoreIndexTest, a_run_leaves_out_a_piece_another_reader_took) {
+  constexpr std::string_view kPause = "pause_counted_run";
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir, 3 * kPieceSize / kBlock);
+  std::future<void> counter;
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(kPause));
+  counter =
+    std::async(std::launch::async, [&] { file->Prefetch(0, file->GetSize()); });
+  while (!duckdb::FaultPoints::Armed(absl::StrCat(kPause, ":parked"))) {
+    ASSERT_EQ(std::future_status::timeout,
+              counter.wait_for(std::chrono::milliseconds{1}));
+  }
+  file->Prefetch(kPieceSize, kPieceSize);
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(absl::StrCat(kPause, ":release")));
+  counter.get();
+  irs::bstring buf(file->GetSize(), 0);
+  duckdb::InputFileReader in{*file};
+  in.ReadData(buf.data(), buf.size());
+  EXPECT_EQ(irs::bstring(buf.size(), 0x5A), buf);
+  EXPECT_EQ(3, store.Requests().get);
+  EXPECT_EQ(file->GetSize(), store.Requests().bytes_read);
+}
+
+TEST(ObjectStoreIndexTest, a_run_that_fails_to_claim_lets_its_blocks_go) {
+  auto& store = tests::ObjectStore();
+  auto& cache = irs::Runtime::Get().FileCache();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir);
+  {
+    absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+    ASSERT_TRUE(duckdb::FaultPoints::Arm("fail_claiming_run"));
+    EXPECT_THROW(cache.Prefetch(*file, 0, file->GetSize()), std::bad_alloc);
+    EXPECT_FALSE(file->IsResident(0, kBlock));
+    EXPECT_THROW(cache.PinRange(*file, 0, file->GetSize()), std::bad_alloc);
+    EXPECT_FALSE(file->IsResident(0, kBlock));
+  }
+  irs::bstring buf(file->GetSize(), 0);
+  duckdb::InputFileReader in{*file};
+  in.ReadData(buf.data(), buf.size());
+  EXPECT_EQ(irs::bstring(buf.size(), 0x5A), buf);
+  EXPECT_EQ(1, store.Requests().get);
+}
+#endif
+
+TEST(ObjectStoreIndexTest, a_reader_of_one_block_does_not_split_a_prefetch) {
+  constexpr size_t kRounds = 100;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir);
+  irs::bstring buf(file->GetSize(), 0);
+  for (size_t round = 0; round != kRounds; ++round) {
+    DropCachedBlocks(irs::Runtime::Get().FileCache());
+    store.ResetRequests();
+    yaclib::WaitGroup<> start{1};
+    std::thread reader{[&] {
+      start.Wait();
+      std::ignore = file->Pin(round % kBlocks * kBlock, kBlock);
+    }};
+    duckdb::FileRange range{.offset = 0, .size = file->GetSize()};
+    start.Done();
+    file->Prefetch({&range, 1});
+    reader.join();
+    duckdb::InputFileReader in{*file};
+    in.ReadData(buf.data(), buf.size());
+    ASSERT_GE(2, store.Requests().get) << "round " << round;
+    ASSERT_EQ(irs::bstring(buf.size(), 0x5A), buf);
+  }
+}
+
+TEST(ObjectStoreIndexTest,
+     requests_leave_the_copies_of_an_earlier_cache_alone) {
+  constexpr uint64_t kFirstCopy = 2;
+  constexpr uint64_t kCopies =
+    2 * duckdb::ExternalFileCache::MERGE_GAP / kBlock;
+  static_assert(kFirstCopy + kCopies < kBlocks);
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto written = WriteUncached(dir);
+  const auto open = [&](duckdb::ExternalFileCache& cache) {
+    const auto path = dir.Fs().JoinPath(dir.Root(), "blocks");
+    return cache.OpenFile(
+      path, written->Info(), true,
+      dir.Fs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ));
+  };
+  {
+    duckdb::ExternalFileCache earlier;
+    const auto file = open(earlier);
+    std::ignore =
+      earlier.PinRange(*file, kFirstCopy * kBlock, kCopies * kBlock);
+    tests::EvictEverything();
+  }
+  store.ResetRequests();
+  duckdb::ExternalFileCache cache;
+  const auto file = open(cache);
+  duckdb::FileRange range{.offset = 0, .size = file->GetSize()};
+  file->Prefetch({&range, 1});
+  irs::bstring buf(file->GetSize(), 0);
+  duckdb::InputFileReader in{*file};
+  in.ReadData(buf.data(), buf.size());
+  EXPECT_EQ(irs::bstring(buf.size(), 0x5A), buf);
+  EXPECT_EQ(2, store.Requests().get);
+  EXPECT_EQ((kBlocks - kCopies) * kBlock, store.Requests().bytes_read);
 }
 
 TEST(ObjectStoreIndexTest, large_reads_fetch_their_range_past_capped_hints) {
@@ -308,6 +494,27 @@ TEST(ObjectStoreIndexTest, large_reads_fetch_their_range_past_capped_hints) {
   in.Seek(0);
   in.ReadData(hinted.data(), hinted.size());
   EXPECT_EQ(kHinted / kPieceSize + 1, store.Requests().get);
+}
+
+TEST(ObjectStoreIndexTest, a_read_ahead_ends_with_the_bytes_in_flight) {
+  constexpr uint64_t kInFlight = duckdb::ExternalFileCache::MAX_FILE_IN_FLIGHT;
+  constexpr uint64_t kSize = kInFlight + kPieceSize;
+  constexpr uint64_t kAsked = kInFlight - kBlock;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir, kSize / kBlock);
+  {
+    const absl::MutexLock held{&store.Gate()};
+    file->Prefetch(kSize - kBlock, kBlock);
+    EXPECT_EQ(kAsked, file->ReadAhead(0, kSize, kBlock));
+    EXPECT_EQ(kAsked, file->ReadAhead(kAsked, kSize - kAsked, 0));
+    EXPECT_FALSE(file->IsResident(kAsked, kBlock));
+  }
+  irs::bstring buf(kSize, 0);
+  duckdb::InputFileReader in{*file};
+  in.ReadData(buf.data(), buf.size());
+  EXPECT_EQ(irs::bstring(kSize, 0x5A), buf);
+  EXPECT_EQ(kSize, store.Requests().bytes_read);
 }
 
 struct Rows {

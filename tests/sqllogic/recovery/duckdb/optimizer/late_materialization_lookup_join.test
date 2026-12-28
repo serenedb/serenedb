@@ -10,10 +10,6 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
-# serened stores the rows of a parallel CTAS in the order its threads finish (https://github.com/serenedb/serenedb/issues/2105): one thread stores them in the order of id, which the rowid then follows
-statement ok
-SET threads = 1;
-
 statement ok
 CREATE TABLE lj AS SELECT
     i AS id,
@@ -22,9 +18,6 @@ CREATE TABLE lj AS SELECT
     {'a': i, 'b': 'v' || i::VARCHAR} AS s,
     [i, i + 1, i + 2] AS l
 FROM range(20000) t(i);
-
-statement ok
-RESET threads;
 
 statement ok
 CHECKPOINT;

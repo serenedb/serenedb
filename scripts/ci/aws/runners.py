@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 API = "https://api.github.com"
 TAG = "ci-vm"
 QUOTA_ERRORS = {"MaxSpotInstanceCountExceeded", "VcpuLimitExceeded"}
-HANDOVER = 20
+JOB_LABELS = {"build", "test", "test-s3"}
 PAUSE = 15
 LONGEST_PASS = 40
 NEWS = 120
@@ -73,13 +73,9 @@ def serve(config, cloud, now, everywhere=False):
     if dead:
         cloud.terminate(sorted(dead))
     vms = [vm for vm in vms if vm["id"] not in dead]
-
-    def idle(names):
-        found = [runners[name] for name in names if name in runners]
-        return [box for box in found if box["online"] and not box["busy"]]
-
     coming = collections.Counter(vm["kind"] for vm in vms if not runners.get(vm["runner"], {"busy": True})["busy"])
-    first, spare = idle(boxes["before_spot"]), idle(boxes["after_spot"])
+    ours = [runners[name] for name in boxes["names"] if name in runners]
+    spare = [box for box in ours if box["online"] and not box["busy"]]
     lent, need, left = set(), collections.defaultdict(list), 0
 
     def lend(job):
@@ -92,11 +88,7 @@ def serve(config, cloud, now, everywhere=False):
 
     for job in jobs:
         kind = kind_of(config, job["labels"])
-        box = next((box for box in first if job["labels"] <= box["labels"]), None)
-        if box and now - job["since"] < HANDOVER:
-            first.remove(box)
-            left += 1
-        elif kind and coming[kind]:
+        if kind and coming[kind]:
             coming[kind] -= 1
         elif kind:
             need[kind].append(job)
@@ -106,8 +98,12 @@ def serve(config, cloud, now, everywhere=False):
     on_demand = config["on_demand_vms"] - sum(vm["on_demand"] and not is_bench(vm["kind"]) for vm in vms)
     wanted = {kind: max(0, min(len(waiting), config["vms"][kind].get("max", len(waiting))
                                - sum(vm["kind"] == kind for vm in vms if is_bench(kind)))) for kind, waiting in need.items()}
+
+    def start_on_spot(kind):
+        return (0, False) if config["vms"][kind].get("on_demand") else cloud.start(kind, wanted[kind], "spot")
+
     with ThreadPoolExecutor(8) as pool:
-        spot = dict(zip(wanted, pool.map(lambda kind: cloud.start(kind, wanted[kind], "spot"), wanted)))
+        spot = dict(zip(wanted, pool.map(start_on_spot, wanted)))
     for kind, waiting in need.items():
         count, over_quota = spot[kind]
         if is_bench(kind):
@@ -121,13 +117,10 @@ def serve(config, cloud, now, everywhere=False):
         on_demand -= count
         left += len(waiting) - count
 
-    for name in [*boxes["before_spot"], *boxes["after_spot"]]:
-        if name in runners:
-            box = runners[name]
-            wanted = name in boxes["before_spot"] or name in lent
-            labels = box["custom"] | boxes["labels"] if wanted else box["custom"] - boxes["labels"]
-            if labels != box["custom"]:
-                cloud.label(box, labels)
+    for box in ours:
+        labels = box["custom"] - JOB_LABELS | (boxes["labels"] if box["name"] in lent else frozenset())
+        if labels != box["custom"]:
+            cloud.label(box, labels)
     cloud.forget([r for r in runners.values() if r["name"].startswith("aws-") and not r["online"] and not r["busy"]],
                  {vm["runner"] for vm in vms}, now)
     cloud.settled = not lent
@@ -341,7 +334,7 @@ class Cloud:
                 Name=f"/{self.name}/runners/{instance}", Type="SecureString", Tier="Advanced",
                 Tags=[{"Key": "InstanceId", "Value": instance}],
                 Policies=json.dumps([{"Type": "Expiration", "Version": "1.0", "Attributes": {"Timestamp": until}}]),
-                Value=json.dumps({"jit": jit, "setup": vm.get("setup", ""), "runner": self.github.downloads()[vm["arch"]]}))
+                Value=json.dumps({"jit": jit, "setup": vm.get("setup", ""), "pull": vm.get("pull", ""), "runner": self.github.downloads()[vm["arch"]]}))
         except Exception:
             traceback.print_exc()
             self.terminate([instance])
@@ -375,7 +368,7 @@ def webhook(config, event, secret, wake):
     if headers.get("x-github-event") == "workflow_job":
         note = json.loads(body)
         job = note["workflow_job"]
-        freed = note["action"] == "completed" and job.get("runner_name") in config["boxes"]["after_spot"]
+        freed = note["action"] == "completed" and job.get("runner_name") in config["boxes"]["names"]
         waits = note["action"] == "queued" and served(config, frozenset(label.lower() for label in job["labels"]))
         if freed or waits:
             told = {"id": job["id"], "labels": job["labels"], "created_at": job["created_at"],

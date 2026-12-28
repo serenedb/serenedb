@@ -1,0 +1,77 @@
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE rsw_dim AS SELECT range AS k, range * 7 AS w FROM range(32)
+
+query
+WITH RECURSIVE r(i, k, v) AS (
+  SELECT 0, k, w FROM rsw_dim
+  UNION ALL
+  SELECT a.i + 1, a.k, a.v + b.v + c.w
+  FROM (SELECT any_value(r.i) AS i, r.k, sum(r.v) AS v FROM r JOIN rsw_dim d ON d.k = r.k GROUP BY r.k) a
+  JOIN (SELECT k, max(w) AS v FROM rsw_dim GROUP BY k) b ON b.k = a.k
+  JOIN rsw_dim c ON c.k = a.k
+  WHERE a.i < 20
+)
+SELECT count(*) AS c, sum(v) AS s FROM r
+----
+c	s
+672	1531152
+
+query
+WITH RECURSIVE r(i, k, v) AS (
+  SELECT 0, k, w FROM rsw_dim
+  UNION ALL
+  SELECT max(u.i) + 1, u.k, sum(u.v) FROM (
+    SELECT r.i, r.k, r.v FROM r
+    UNION ALL
+    SELECT NULL, d.k, d.w FROM rsw_dim d
+  ) u GROUP BY u.k HAVING max(u.i) < 10
+)
+SELECT count(*) AS c, sum(v) AS s FROM r
+----
+c	s
+352	229152
+
+query
+WITH RECURSIVE r(i, k, v) AS (
+  SELECT 0, k, w FROM rsw_dim
+  UNION ALL
+  SELECT r.i + 1, r.k, r.v + b.m
+  FROM r JOIN (SELECT k::VARCHAR AS s, max(w) AS m FROM rsw_dim GROUP BY k::VARCHAR) b ON b.s = r.k::VARCHAR
+  WHERE r.i < 50
+)
+SELECT count(*) AS c, sum(v) AS s FROM r
+----
+c	s
+1632	4603872
+
+query
+WITH RECURSIVE r(i, k, v) AS (
+  SELECT 0, range % 32, range FROM range(100000)
+  UNION ALL
+  SELECT r.i + 1, r.k, r.v + b.m
+  FROM r JOIN (SELECT k::VARCHAR AS s, max(w) AS m FROM rsw_dim GROUP BY k::VARCHAR) b ON b.s = r.k::VARCHAR
+  WHERE r.i < 3
+)
+SELECT count(*) AS c, sum(v) AS s FROM r
+----
+c	s
+400000	20064900000
+
+query
+WITH RECURSIVE r(i, k, v) AS (
+  SELECT 0, k, w FROM rsw_dim
+  UNION ALL
+  SELECT r.i + 1, r.k, r.v + b.m
+  FROM r JOIN (SELECT k::VARCHAR AS s, count(DISTINCT w % 5) AS m FROM rsw_dim GROUP BY k::VARCHAR) b ON b.s = r.k::VARCHAR
+  WHERE r.i < 10
+)
+SELECT count(*) AS c, sum(v) AS s FROM r
+----
+c	s
+352	39952
+
+statement ok
+DROP TABLE rsw_dim

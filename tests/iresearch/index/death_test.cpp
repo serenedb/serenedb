@@ -68,7 +68,7 @@ bool InsertWithName(irs::SegmentSession& writer, const tests::Document& doc) {
     dynamic_cast<const tests::StringField*>(doc.indexed.get_by_id(kNameId));
   if (name != nullptr) {
     if (auto* cs = d.Columns(); cs != nullptr) {
-      irs::tests::StoreFieldAt(*cs, kNameId, d.DocId(), *name);
+      tests::StoreFieldAt(*cs, kNameId, d.DocId(), *name);
     }
   }
   return true;
@@ -202,7 +202,7 @@ void IndexDeathTest::OpenReader(
   auto& segment = reader[0];
   const auto* column = segment.Column(kNameId);
   ASSERT_NE(nullptr, column);
-  irs::tests::BlobPointReader values{segment, *column};
+  tests::BlobPointReader values{segment, *column};
   ASSERT_EQ(std::size(kNames), segment.Docs());
   ASSERT_EQ(std::size(kNames) - 1, segment.LiveDocs());
   auto terms = segment.Field(kSameId);
@@ -213,8 +213,8 @@ void IndexDeathTest::OpenReader(
     tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
   for (const auto name : kNames) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ(name, irs::tests::ReadStoredStr<std::string_view>(
-                      values, docs_itr->Value()));
+    ASSERT_EQ(
+      name, tests::ReadStoredStr<std::string_view>(values, docs_itr->Value()));
   }
   ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
 

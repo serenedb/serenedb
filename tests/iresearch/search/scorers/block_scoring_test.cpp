@@ -85,7 +85,7 @@ void StoreScoringFields(irs::SegmentWriter::Batch& doc,
     auto* field =
       dynamic_cast<const tests::StringField*>(src.indexed.get_by_id(id));
     if (field != nullptr) {
-      irs::tests::StoreFieldAt(*cs, id, doc.DocId(), *field);
+      tests::StoreFieldAt(*cs, id, doc.DocId(), *field);
     }
   }
 }
@@ -214,11 +214,11 @@ class BlockScoringTestCase : public IndexTestBase {
     if (column == nullptr) {
       return {};
     }
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
     if (values.IsNull(doc.doc)) {
       return {};
     }
-    return irs::tests::ReadStoredStr<std::string>(values, doc.doc);
+    return tests::ReadStoredStr<std::string>(values, doc.doc);
   }
 
   // Helper to verify a doc has expected value in any segment (for multi-seg)

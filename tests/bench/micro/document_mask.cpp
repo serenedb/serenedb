@@ -249,7 +249,7 @@ class BitsetProbeMask {
  public:
   explicit BitsetProbeMask(std::span<const doc_id_t> deleted)
     : _bytes{size_t{(kDocs + kBits - 1) / kBits} * sizeof(uint64_t)},
-      _docs{MakeStorage(deleted)} {}
+      _docs{irs::detail::BitsetStorage::Share(MakeStorage(deleted), false)} {}
 
   class Cursor {
    public:

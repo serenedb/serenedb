@@ -25,9 +25,9 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/bitset_storage.hpp"
+#include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -36,13 +36,12 @@ namespace irs::docs {
 
 class BooleanBitset : public Root {
  public:
-  explicit BooleanBitset(detail::BitsetStorage&& set) noexcept
-    : _set{std::move(set)} {}
+  explicit BooleanBitset(detail::FoldPtr set) noexcept : _set{std::move(set)} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
     constexpr auto kBits = detail::BitsetStorage::kBits;
-    const auto* const words = _set.Words();
-    const uint64_t total = uint64_t{_set.WordCount()} * kBits;
+    const auto* const words = _set->Words();
+    const uint64_t total = uint64_t{_set->WordCount()} * kBits;
     const uint32_t lo = min;
     const uint64_t hi = std::min<uint64_t>(
       doc_limits::eof(max) ? total : static_cast<uint32_t>(max), total);
@@ -66,7 +65,7 @@ class BooleanBitset : public Root {
   }
 
  private:
-  detail::BitsetStorage _set;
+  detail::FoldPtr _set;
 };
 
 }  // namespace irs::docs
@@ -79,11 +78,8 @@ inline constexpr FoldEmit kFoldEmit<docs::Root::ptr>{0.0, 1.0, true};
 
 template<>
 struct BitsetNode<docs::Root::ptr> {
-  static docs::Root::ptr Make(BitsetBuckets&& buckets,
-                              const duckdb::InputFile* doc, doc_id_t docs_count,
-                              TableFilter*) {
-    return std::make_unique<docs::BooleanBitset>(
-      BuildBitset(buckets, doc, docs_count));
+  static docs::Root::ptr Make(FoldPtr set, TableFilter*) {
+    return std::make_unique<docs::BooleanBitset>(std::move(set));
   }
 };
 

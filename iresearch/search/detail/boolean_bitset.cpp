@@ -129,7 +129,7 @@ bool TakeExclusionFold(const BitsetBuckets& buckets, bool fills,
   for (const auto& clause : buckets.must) {
     terms += clause.size();
   }
-  return TakeFold(cost < walk, terms, doc, docs_count);
+  return TakeWholeFold(cost < walk, terms, doc, docs_count);
 }
 
 }  // namespace

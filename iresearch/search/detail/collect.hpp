@@ -92,6 +92,19 @@ uint64_t IncludeCandidates(std::span<const Term> terms,
 }
 
 template<typename Term>
+uint64_t RowsKept(std::span<const Term> terms,
+                  std::span<const QueryBuilder::ptr> filters, uint64_t rows,
+                  const SegmentView& segment) noexcept {
+  for (const auto& term : terms) {
+    rows = RowsLeft(rows, CookieOf(term).docs_count, segment.Docs());
+  }
+  for (const auto& child : filters) {
+    rows = RowsLeft(rows, ChildCandidates(*child), segment.Docs());
+  }
+  return rows;
+}
+
+template<typename Term>
 uint64_t LeadCandidates(std::span<const Term> terms,
                         std::span<const QueryBuilder::ptr> filters) noexcept {
   uint64_t candidates = 0;

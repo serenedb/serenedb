@@ -161,10 +161,6 @@ struct Family {
     return nullptr;
   }
 
-  static doc_id_t BitsetSpan(const DocsContext&, doc_id_t docs_count) noexcept {
-    return docs_count;
-  }
-
   static Result WrapMerge(ScoreMergeType merge, Result child) {
     return Resolve(merge, [&]<ScoreMergeType Merge> -> Result {
       return std::make_unique<ByWindowScored<Erased, Merge>>(

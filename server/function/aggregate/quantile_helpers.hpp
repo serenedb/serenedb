@@ -27,7 +27,7 @@ struct QuantileValue {
     switch (type.id()) {
       case LogicalTypeId::DECIMAL: {
         integral = IntegralValue::Get(v);
-        scaling = Hugeint::POWERS_OF_TEN[DecimalType::GetScale(type)];
+        scaling = kPowersOfTen<hugeint_t>[DecimalType::GetScale(type)];
         break;
       }
       default:

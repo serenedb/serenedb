@@ -35,6 +35,7 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/form.hpp"
 #include "iresearch/types/text/to_string.hpp"
@@ -45,10 +46,6 @@
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
-
-inline uint64_t PowerOfTen(idx_t exponent) {
-  return NumberText::POW10[exponent];
-}
 
 inline bool DigitsAreValid(uint64_t chunk) {
   const uint64_t high = chunk & 0xF0F0F0F0F0F0F0F0ULL;
@@ -223,7 +220,7 @@ struct SplitNumber {
                                 split.fraction_digits, limit, fraction)) {
     return false;
   }
-  out = integer * PowerOfTen(split.fraction_digits) + fraction;
+  out = integer * kPowersOfTen<uint64_t>[split.fraction_digits] + fraction;
   return true;
 }
 
@@ -242,8 +239,8 @@ template<typename T>
   if (!JoinedDigits(split, limit, joined)) {
     return false;
   }
-  const auto result =
-    static_cast<int64_t>(joined * PowerOfTen(scale - split.fraction_digits));
+  const auto result = static_cast<int64_t>(
+    joined * kPowersOfTen<uint64_t>[scale - split.fraction_digits]);
   out = static_cast<T>(split.negative ? -result : result);
   return true;
 }
@@ -261,8 +258,7 @@ template<typename T>
     return false;
   }
   const double magnitude =
-    static_cast<double>(mantissa) /
-    NumericHelper::DOUBLE_POWERS_OF_TEN[split.fraction_digits];
+    static_cast<double>(mantissa) / kPowersOfTen<double>[split.fraction_digits];
   out = split.negative ? -magnitude : magnitude;
   return true;
 }
@@ -1412,7 +1408,7 @@ struct TextParse {
     DecimalState<T> state;
     state.width = width;
     state.scale = scale;
-    state.limit = UnsafeNumericCast<T>(PowersOfTen<T>::POWERS_OF_TEN[width]);
+    state.limit = kPowersOfTen<T>[width];
     if (ScanNumberText<DecimalDigits>(value, size, separator, true, state)) {
       out = state.result;
       return Parsed(size);

@@ -20,6 +20,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/value.hpp"
 
@@ -30,11 +31,6 @@ enum class ExponentType : uint8_t {
   POSITIVE,
   NEGATIVE,
 };
-
-template<typename T>
-using PowersOfTen = std::conditional_t<
-  std::is_same_v<T, hugeint_t>, Hugeint,
-  std::conditional_t<std::is_same_v<T, uhugeint_t>, Uhugeint, NumericHelper>>;
 
 //===--------------------------------------------------------------------===//
 // Numeric -> Decimal Cast
@@ -49,8 +45,7 @@ bool TryCastBoolToDecimal(bool input, DST& result, CastParameters& parameters,
       parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
-  result =
-    UnsafeNumericCast<DST>(input ? PowersOfTen<DST>::POWERS_OF_TEN[scale] : 0);
+  result = input ? kPowersOfTen<DST>[scale] : DST{0};
   return true;
 }
 
@@ -59,7 +54,7 @@ bool StandardNumericToDecimalCast(SRC input, DST& result,
                                   CastParameters& parameters, uint8_t width,
                                   uint8_t scale) {
   // check for overflow
-  const auto max_width = NumericHelper::POWERS_OF_TEN[width - scale];
+  const auto max_width = kPowersOfTen<int64_t>[width - scale];
   if (std::cmp_greater_equal(input, max_width) ||
       std::cmp_less_equal(input, -max_width)) {
     std::string error = absl::StrCat("Could not cast value ", input,
@@ -68,8 +63,7 @@ bool StandardNumericToDecimalCast(SRC input, DST& result,
                                  HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
-  result =
-    UnsafeNumericCast<DST>(DST(input) * NumericHelper::POWERS_OF_TEN[scale]);
+  result = UnsafeNumericCast<DST>(DST(input) * kPowersOfTen<int64_t>[scale]);
   return true;
 }
 
@@ -77,9 +71,8 @@ template<typename SRC, typename DST>
 bool WideNumericToDecimalCast(SRC input, DST& result,
                               CastParameters& parameters, uint8_t width,
                               uint8_t scale) {
-  using POWERS = PowersOfTen<SRC>;
   // check for overflow
-  const auto max_width = POWERS::POWERS_OF_TEN[width - scale];
+  const auto max_width = kPowersOfTen<SRC>[width - scale];
   bool overflows = input >= max_width;
   if constexpr (std::is_same_v<SRC, hugeint_t>) {
     overflows = overflows || input <= -max_width;
@@ -91,17 +84,19 @@ bool WideNumericToDecimalCast(SRC input, DST& result,
                                  HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
-  result = POWERS::template Cast<DST>(input * POWERS::POWERS_OF_TEN[scale]);
+  using Convert =
+    std::conditional_t<std::is_same_v<SRC, hugeint_t>, Hugeint, Uhugeint>;
+  result = Convert::template Cast<DST>(input * kPowersOfTen<SRC>[scale]);
   return true;
 }
 
 template<typename SRC, typename DST>
 bool DoubleToDecimalCast(SRC input, DST& result, CastParameters& parameters,
                          uint8_t width, uint8_t scale) {
-  double value = input * NumericHelper::DOUBLE_POWERS_OF_TEN[scale];
+  double value = input * kPowersOfTen<double>[scale];
   double roundedValue = round(value);
-  if (roundedValue <= -NumericHelper::DOUBLE_POWERS_OF_TEN[width] ||
-      roundedValue >= NumericHelper::DOUBLE_POWERS_OF_TEN[width] ||
+  if (roundedValue <= -kPowersOfTen<double>[width] ||
+      roundedValue >= kPowersOfTen<double>[width] ||
       !Value::IsFinite(roundedValue)) {
     std::string error = StringUtil::Format(
       "Could not cast value %f to DECIMAL(%d,%d)", input, width, scale);
@@ -141,9 +136,8 @@ struct TryCastToDecimal {
   template<std::floating_point SRC, irs::casts::Integer DST>
   static bool Batch(const SRC* input, idx_t count, DST* result, uint8_t width,
                     uint8_t scale) {
-    return irs::casts::ScaleRows(
-      input, count, NumericHelper::DOUBLE_POWERS_OF_TEN[scale],
-      NumericHelper::DOUBLE_POWERS_OF_TEN[width], result);
+    return irs::casts::ScaleRows(input, count, kPowersOfTen<double>[scale],
+                                 kPowersOfTen<double>[width], result);
   }
 };
 
@@ -163,7 +157,9 @@ template<typename SRC, typename DST>
 bool TryCastDecimalToNumeric(SRC input, DST& result, CastParameters& parameters,
                              uint8_t scale) {
   // Round away from 0.
-  const auto power = PowersOfTen<SRC>::POWERS_OF_TEN[scale];
+  using Wide =
+    std::conditional_t<std::is_same_v<SRC, hugeint_t>, hugeint_t, int64_t>;
+  const auto power = kPowersOfTen<Wide>[scale];
   const auto rounding = (input < 0 ? -power : power) / 2;
   const auto scaled_value = (input + rounding) / power;
   if (!TryCast::Operation<SRC, DST>(static_cast<SRC>(scaled_value), result)) {
@@ -193,18 +189,14 @@ bool TryCastDecimalToFloatingPoint(SRC input, DST& result, uint8_t width,
       CanUseDecimalFloatingPointFastPath<SRC, DST>(input, scale)) {
     // Fast path, integer and decimal exponent are representable exactly as a
     // float/double
-    result = Cast::Operation<SRC, DST>(input) /
-             DST(NumericHelper::DOUBLE_POWERS_OF_TEN[scale]);
+    result =
+      Cast::Operation<SRC, DST>(input) / DST(kPowersOfTen<double>[scale]);
     return true;
   }
-  char decimal_buffer[DecimalWidth<hugeint_t>::max + 3];
-  auto len = DecimalToString::DecimalLength<SRC>(input, width, scale);
-  D_ASSERT(len <= static_cast<int>(sizeof(decimal_buffer)));
-  DecimalToString::FormatDecimal<SRC>(input, width, scale, decimal_buffer,
-                                      UnsafeNumericCast<idx_t>(len));
-  auto parse_result = fast_float::from_chars(
-    decimal_buffer, decimal_buffer + UnsafeNumericCast<idx_t>(len), result);
-  return parse_result.ec == std::errc();
+  char buffer[NumberText::SLACK];
+  const auto* const end =
+    NumberText::WriteDecimalWith<NumberText::Default>(input, scale, buffer);
+  return fast_float::from_chars(buffer, end, result).ec == std::errc{};
 }
 
 struct TryCastFromDecimal {
@@ -228,11 +220,10 @@ struct TryCastFromDecimal {
                     uint8_t scale) {
     if constexpr (std::is_floating_point_v<DST>) {
       return CanUseDecimalFloatingPointFastPath<SRC, DST>(0, scale) &&
-             irs::casts::DivideRows(
-               input, count, DST(NumericHelper::DOUBLE_POWERS_OF_TEN[scale]),
-               result);
+             irs::casts::DivideRows(input, count,
+                                    DST(kPowersOfTen<double>[scale]), result);
     } else {
-      const auto divisor = NumericHelper::POWERS_OF_TEN[scale];
+      const auto divisor = kPowersOfTen<int64_t>[scale];
       return irs::casts::DivideRows(
         input, count, divisor, irs::casts::QuotientLimit<DST>(divisor), result);
     }
@@ -275,26 +266,5 @@ bool TryCastToDecimalCommaSeparated::Operation(string_t input,
                                                hugeint_t& result,
                                                CastParameters& parameters,
                                                uint8_t width, uint8_t scale);
-
-struct StringCastFromDecimal {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, uint8_t width, uint8_t scale,
-                                   StringHeap& heap) {
-    throw NotImplementedException("Unimplemented type for string cast!");
-  }
-};
-
-template<>
-string_t StringCastFromDecimal::Operation(int16_t input, uint8_t width,
-                                          uint8_t scale, StringHeap& heap);
-template<>
-string_t StringCastFromDecimal::Operation(int32_t input, uint8_t width,
-                                          uint8_t scale, StringHeap& heap);
-template<>
-string_t StringCastFromDecimal::Operation(int64_t input, uint8_t width,
-                                          uint8_t scale, StringHeap& heap);
-template<>
-string_t StringCastFromDecimal::Operation(hugeint_t input, uint8_t width,
-                                          uint8_t scale, StringHeap& heap);
 
 }  // namespace duckdb

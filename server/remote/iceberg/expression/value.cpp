@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/date.hpp"
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -86,55 +87,6 @@ static DeserializeResult DeserializeError(const string_t& blob,
     ", attempting to produce value of type '", type.ToString(), "'"));
 }
 
-template<typename VALUE_TYPE>
-static Value DeserializeDecimalTemplated(const string_t& blob, uint8_t width,
-                                         uint8_t scale) {
-  VALUE_TYPE ret = 0;
-  //! The blob has to be smaller or equal to the size of the type
-  D_ASSERT(blob.GetSize() <= sizeof(VALUE_TYPE));
-
-  // Convert from big-endian to host byte order
-  const uint8_t* src = reinterpret_cast<const uint8_t*>(blob.GetData());
-  for (idx_t i = 0; i < blob.GetSize(); i++) {
-    ret = (ret << 8) | src[i];
-  }
-
-  // Handle sign extension for negative numbers (if high bit is set)
-  if (blob.GetSize() > 0 && (src[0] & 0x80)) {
-    // Fill remaining bytes with 1s for negative numbers
-    idx_t shift_amount = (sizeof(VALUE_TYPE) - blob.GetSize()) * 8;
-    if (shift_amount > 0) {
-      // Create a mask with 1s in the upper bits that need to be filled
-      VALUE_TYPE mask = ((VALUE_TYPE)1 << shift_amount) - 1;
-      mask = mask << (blob.GetSize() * 8);
-      ret |= mask;
-    }
-  }
-
-  return Value::DECIMAL(ret, width, scale);
-}
-
-static Value DeserializeHugeintDecimal(const string_t& blob, uint8_t width,
-                                       uint8_t scale) {
-  //! The blob has to be smaller or equal to the size of the type
-  D_ASSERT(blob.GetSize() <= sizeof(hugeint_t));
-
-  const uint8_t* src = reinterpret_cast<const uint8_t*>(blob.GetData());
-  bool is_negative = blob.GetSize() > 0 && (src[0] & 0x80);
-
-  // use unsigned integers for shifting
-  uint64_t upper_val = is_negative ? ~uint64_t(0) : 0;
-  uint64_t lower_val = is_negative ? ~uint64_t(0) : 0;
-
-  for (idx_t i = 0; i < blob.GetSize(); i++) {
-    upper_val = (upper_val << 8) | (lower_val >> 56);
-    lower_val = (lower_val << 8) | src[i];
-  }
-
-  hugeint_t ret(static_cast<int64_t>(upper_val), lower_val);
-  return Value::DECIMAL(ret, width, scale);
-}
-
 static DeserializeResult DeserializeDecimal(const string_t& blob,
                                             const LogicalType& type) {
   D_ASSERT(type.id() == LogicalTypeId::DECIMAL);
@@ -150,11 +102,10 @@ static DeserializeResult DeserializeDecimal(const string_t& blob,
     return DeserializeError(blob, type);
   }
   return irs::Resolve<DecimalTypes>(physical_type, [&]<typename T> {
-    if constexpr (std::is_same_v<T, hugeint_t>) {
-      return DeserializeHugeintDecimal(blob, width, scale);
-    } else {
-      return DeserializeDecimalTemplated<T>(blob, width, scale);
-    }
+    T value;
+    Decimal::TryDecodeBigEndian(const_data_ptr_cast(blob.GetData()),
+                                blob.GetSize(), value);
+    return Value::DECIMAL(value, width, scale);
   });
 }
 

@@ -25,6 +25,7 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/compiler.hpp"
 
@@ -36,7 +37,7 @@ template<typename T>
 class JsonDecimalWriter {
  public:
   JsonDecimalWriter(uint8_t width, uint8_t scale)
-    : _fixed_min{scale > 4 ? int64_t(NumberText::POW10[scale - 4]) : 0},
+    : _fixed_min{scale > 4 ? kPowersOfTen<int64_t>[scale - 4] : 0},
       _width{width},
       _scale{scale} {}
 

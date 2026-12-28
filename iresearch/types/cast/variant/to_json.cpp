@@ -221,7 +221,7 @@ struct JSONConverterBase {
     const auto fraction = static_cast<uint8_t>(scale);
     json.Scalar(NumberText::SLACK, false, [&](char* out) {
       if constexpr (std::is_same_v<T, hugeint_t>) {
-        return NumberText::WriteDecimal<hugeint_t>(val, digits, fraction, out);
+        return NumberText::WriteDecimal(val, fraction, out);
       } else {
         return digits <= kJsonDecimalWidth
                  ? JsonDecimalWriter<T>{digits, fraction}(out, val)

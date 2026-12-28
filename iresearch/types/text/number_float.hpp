@@ -60,14 +60,6 @@ constexpr Tables MakeTables() {
 
 alignas(64) inline constexpr Tables TABLES = MakeTables();
 
-constexpr uint64_t Pow10(int exponent) {
-  uint64_t result = 1;
-  for (int i = 0; i < exponent; i++) {
-    result *= 10;
-  }
-  return result;
-}
-
 template<typename T>
 struct Traits;
 
@@ -293,7 +285,7 @@ template<typename FORM, typename ARCH, typename T>
   const uint64_t significand =
     (bits & significand_mask) | (uint64_t(1) << TRAITS::SIG_BITS);
   constexpr uint64_t INTEGER_LIMIT =
-    Pow10(LAYOUT::MAX_POINT < 16 ? LAYOUT::MAX_POINT : 16);
+    kPowersOfTen<uint64_t>[LAYOUT::MAX_POINT < 16 ? LAYOUT::MAX_POINT : 16];
   if constexpr (std::is_same_v<T, float>) {
     const uint64_t integer = significand >> (fraction_bits & 63);
     if (fraction_bits <= static_cast<unsigned>(TRAITS::SIG_BITS) &&

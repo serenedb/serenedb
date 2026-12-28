@@ -29,6 +29,7 @@
 
 #include "fmt/format.h"
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/form.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/constants.hpp"
@@ -109,22 +110,6 @@ inline uint64_t EightDigitsText(uint64_t value) {
   y += ((uint64_t(1) << 8) - 10) * (((y * 103) >> 10) & 0xf000f000f000full);
   return absl::big_endian::FromHost64(y) | 0x3030303030303030ull;
 }
-
-struct WidePowers {
-  unsigned __int128 value[39];
-};
-
-constexpr WidePowers MakeWidePowers() {
-  WidePowers powers{};
-  unsigned __int128 power = 1;
-  for (int i = 0; i < 39; i++) {
-    powers.value[i] = power;
-    power *= 10;
-  }
-  return powers;
-}
-
-constexpr WidePowers WIDE_POWERS = MakeWidePowers();
 
 inline Text16 SixteenDigitsText(uint64_t high, uint64_t low) {
   const uint64_t halves[2] = {EightDigitsText(high), EightDigitsText(low)};
@@ -547,26 +532,6 @@ inline char* WriteExact(uint64_t value, uint32_t digits, char* out) {
 struct NumberText {
   static constexpr idx_t SLACK = 64;
   static constexpr idx_t SHAPE_SAMPLE = 64;
-  static constexpr uint64_t POW10[20] = {1ULL,
-                                         10ULL,
-                                         100ULL,
-                                         1000ULL,
-                                         10000ULL,
-                                         100000ULL,
-                                         1000000ULL,
-                                         10000000ULL,
-                                         100000000ULL,
-                                         1000000000ULL,
-                                         10000000000ULL,
-                                         100000000000ULL,
-                                         1000000000000ULL,
-                                         10000000000000ULL,
-                                         100000000000000ULL,
-                                         1000000000000000ULL,
-                                         10000000000000000ULL,
-                                         100000000000000000ULL,
-                                         1000000000000000000ULL,
-                                         10000000000000000000ULL};
   using Text16 = number_text_digits::Text16;
   using Postgres = TextForm::Postgres;
   using DuckDB = TextForm::DuckDB;
@@ -852,8 +817,7 @@ struct NumberText {
   static char* WriteUnsigned(uhugeint_t value, char* out);
   static char* WriteSigned(hugeint_t value, char* out);
 
-  template<typename T>
-  static char* WriteDecimal(T value, uint8_t width, uint8_t scale, char* out);
+  static char* WriteDecimal(hugeint_t value, uint8_t scale, char* out);
 
   struct Wide {
     uint64_t upper;
@@ -877,7 +841,7 @@ struct NumberText {
     const uint32_t estimate = (bits * 1233) >> 12;
     const unsigned __int128 wide =
       static_cast<unsigned __int128>(value.upper) << 64 | value.lower;
-    return estimate + (wide >= number_text_digits::WIDE_POWERS.value[estimate]);
+    return estimate + (wide >= kPowersOfTen<unsigned __int128>[estimate]);
   }
 
   struct DecimalPieces {
@@ -965,7 +929,7 @@ struct NumberText {
     if (scale == 0) {
       return ARCH::WriteUnsignedExact(magnitude, Digits(magnitude), out);
     }
-    const uint64_t power = POW10[scale];
+    const uint64_t power = kPowersOfTen<uint64_t>[scale];
     const uint64_t integer = magnitude / power;
     out = ARCH::WriteUnsignedExact(integer, Digits(integer), out);
     char* end = ARCH::WriteUnsignedExact(power + magnitude % power,

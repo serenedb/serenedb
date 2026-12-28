@@ -57,6 +57,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
@@ -473,7 +474,6 @@ constexpr uint16_t kNumericPositiveInfinity = 0xD000;
 constexpr uint16_t kNumericNegativeInfinity = 0xF000;
 constexpr uint16_t kNumericDscaleMask = 0x3FFF;
 constexpr uint16_t kNumericBase = 10000;
-constexpr int kNumericDigitPow10[] = {1, 10, 100, 1000};
 
 struct PgNumeric {
   int16_t weight;
@@ -533,16 +533,17 @@ uint64_t SmallNumericMagnitude(const PgNumeric& value, int32_t scale) {
     if (below >= 4) {
       group = 0;
     } else if (below > 0) {
-      group = static_cast<uint32_t>(group / duckdb::PowerOfTen(below) *
-                                    duckdb::PowerOfTen(below));
+      group =
+        static_cast<uint32_t>(group / duckdb::kPowersOfTen<uint64_t>[below] *
+                              duckdb::kPowersOfTen<uint64_t>[below]);
     }
     const int32_t target = exponent + scale;
     if (target >= 0) {
-      acc += group * duckdb::PowerOfTen(target);
+      acc += group * duckdb::kPowersOfTen<uint64_t>[target];
     } else if (target > -4) {
-      acc += group / duckdb::PowerOfTen(-target);
-      round_digit =
-        static_cast<uint32_t>(group / duckdb::PowerOfTen(-target - 1) % 10);
+      acc += group / duckdb::kPowersOfTen<uint64_t>[-target];
+      round_digit = static_cast<uint32_t>(
+        group / duckdb::kPowersOfTen<uint64_t>[-target - 1] % 10);
     } else if (target == -4) {
       round_digit = group / 1000;
     }
@@ -583,7 +584,7 @@ bool PgNumericMagnitude(const PgNumeric& value, int32_t scale,
       const int exponent = 4 * (weight - i) + k;
       const int target = exponent + scale;
       const int digit =
-        exponent < -dscale ? 0 : (group / kNumericDigitPow10[k]) % 10;
+        exponent < -dscale ? 0 : (group / duckdb::kPowersOfTen<int>[k]) % 10;
       if (target >= 0) {
         if (checked && (acc > kMaxTenth || (acc == kMaxTenth && digit > 5))) {
           return false;
@@ -688,11 +689,9 @@ PgDecimalRead PgDecimalMagnitude(const DeserializeContext& context,
   }
   const auto& decimal =
     irs::utils::downCast<duckdb::DecimalTypeInfo>(type.GetTypeInfo());
-  const auto& limit = duckdb::Hugeint::POWERS_OF_TEN[decimal.width];
   if (!IsFinite(value) ||
       !PgNumericMagnitude(value, decimal.scale, magnitude) ||
-      magnitude >=
-        absl::MakeUint128(static_cast<uint64_t>(limit.upper), limit.lower)) {
+      magnitude >= duckdb::kPowersOfTen<absl::uint128>[decimal.width]) {
     THROW_SQL_ERROR(
       ERR_CODE(value.sign == kNumericNaN ? ERRCODE_FEATURE_NOT_SUPPORTED
                                          : ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
@@ -2758,7 +2757,7 @@ bool BinaryNumericShape(std::string_view data, NumericShape& shape) {
       if (exponent < -shape.scale) {
         return true;
       }
-      if ((group / kNumericDigitPow10[k]) % 10 != 0) {
+      if ((group / duckdb::kPowersOfTen<int>[k]) % 10 != 0) {
         shape.integral = std::max(exponent + 1, 0);
         return true;
       }

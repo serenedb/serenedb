@@ -275,8 +275,7 @@ Value Value::MinimumValue(const LogicalType& type) {
       auto width = DecimalType::GetWidth(type);
       auto scale = DecimalType::GetScale(type);
       return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
-        return Value::DECIMAL(T(-PowersOfTen<T>::POWERS_OF_TEN[width] + 1),
-                              width, scale);
+        return Value::DECIMAL(T(-kPowersOfTen<T>[width] + 1), width, scale);
       });
     }
     case LogicalTypeId::ENUM:
@@ -371,8 +370,7 @@ Value Value::MaximumValue(const LogicalType& type) {
       auto width = DecimalType::GetWidth(type);
       auto scale = DecimalType::GetScale(type);
       return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
-        return Value::DECIMAL(T(PowersOfTen<T>::POWERS_OF_TEN[width] - 1),
-                              width, scale);
+        return Value::DECIMAL(T(kPowersOfTen<T>[width] - 1), width, scale);
       });
     }
     case LogicalTypeId::ENUM: {

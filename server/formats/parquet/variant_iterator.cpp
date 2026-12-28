@@ -21,6 +21,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/variant/builder.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -624,7 +625,7 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
       hugeint_t value;
       value.lower = Load<uint64_t>(value_data);
       value.upper = Load<int64_t>(value_data + sizeof(uint64_t));
-      auto& limit = Hugeint::POWERS_OF_TEN[Decimal::MAX_WIDTH_DECIMAL];
+      auto& limit = kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL];
       if (value >= limit || value <= -limit) {
         throw IOException(
           "Corrupted VARIANT 'value' buffer, DECIMAL16 value exceeds the "

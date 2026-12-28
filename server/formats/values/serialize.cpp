@@ -39,6 +39,7 @@
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -159,7 +160,7 @@ using duckdb::NumberText;
 
 constexpr uint32_t kNumericHeader = 8;
 constexpr uint64_t kNumericBase = 10'000;
-constexpr uint64_t kFourNumericDigits = NumberText::POW10[16];
+constexpr uint64_t kFourNumericDigits = duckdb::kPowersOfTen<uint64_t>[16];
 
 template<typename T>
 inline constexpr uint32_t kNumericBinaryMaxBytes =
@@ -186,11 +187,11 @@ IRS_FORCE_INLINE size_t RenderNumericBinary(uint8_t* data, uint64_t magnitude,
   auto* out = PutNumericHeader(data, decimal_digits, negative, scale);
   const auto size = static_cast<size_t>(out - data);
   if (extra_digits != 0 && magnitude != 0) {
-    const auto base = NumberText::POW10[4 - extra_digits];
+    const auto base = duckdb::kPowersOfTen<uint64_t>[4 - extra_digits];
     out -= 2;
     absl::big_endian::Store16(
       out, static_cast<uint16_t>(magnitude % base *
-                                 NumberText::POW10[extra_digits]));
+                                 duckdb::kPowersOfTen<uint64_t>[extra_digits]));
     magnitude /= base;
   }
   for (; magnitude != 0; magnitude /= kNumericBase) {
@@ -215,7 +216,7 @@ IRS_FORCE_INLINE size_t RenderNumericBinary(uint8_t* data,
   const auto pieces = NumberText::SplitDecimal(magnitude);
   uint64_t carry = 0;
   for (auto piece : {pieces.low, pieces.middle, pieces.top}) {
-    piece = piece * NumberText::POW10[extra_digits] + carry;
+    piece = piece * duckdb::kPowersOfTen<uint64_t>[extra_digits] + carry;
     carry = piece / kFourNumericDigits;
     piece %= kFourNumericDigits;
     for (int i = 0; i < 4 && out != data + kNumericHeader; ++i) {

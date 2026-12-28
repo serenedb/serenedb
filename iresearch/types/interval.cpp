@@ -615,8 +615,7 @@ class IntervalReader {
           next.fraction_digits <= MICROSECOND_DIGITS &&
           absl::SimpleAtoi(fraction.substr(1), &next.exact_fraction)) {
         next.exact_fraction *=
-          NumericHelper::POWERS_OF_TEN[MICROSECOND_DIGITS -
-                                       next.fraction_digits];
+          kPowersOfTen<int64_t>[MICROSECOND_DIGITS - next.fraction_digits];
       }
     }
     if (next.whole_digits + next.fraction_digits == 0) {

@@ -278,11 +278,10 @@ std::optional<uint64_t> RoundedMagnitude(const SizeNumber& number,
     if (place == -1) {
       round = digit;
     } else if (place >= 0 && digit != 0) {
-      if (place >= duckdb::NumericHelper::CACHED_POWERS_OF_TEN) {
+      if (place >= std::ssize(duckdb::kPowersOfTen<uint64_t>)) {
         overflow = true;
       } else {
-        magnitude += digit * static_cast<uint64_t>(
-                               duckdb::NumericHelper::POWERS_OF_TEN[place]);
+        magnitude += digit * duckdb::kPowersOfTen<uint64_t>[place];
       }
     }
     ++place;
@@ -421,13 +420,8 @@ std::string PrettyBytes(int64_t size) { return PrettySize(size); }
 template<typename T>
 void PrettyDecimalFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                            duckdb::Vector& result) {
-  uint8_t width;
-  uint8_t scale;
-  args.data[0].GetType().GetDecimalProperties(width, scale);
-  absl::int128 factor = 1;
-  for (uint8_t i = 0; i < scale; ++i) {
-    factor *= 10;
-  }
+  const auto scale = duckdb::DecimalType::GetScale(args.data[0].GetType());
+  const auto factor = duckdb::kPowersOfTen<absl::int128>[scale];
   duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
     args.data[0], result, args.size(), [&](T value) {
       absl::int128 raw;
@@ -439,8 +433,8 @@ void PrettyDecimalFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       const auto integral = raw / factor;
       if (Magnitude(integral) < kSizeUnits[0].limit) {
         return duckdb::StringVector::AddString(
-          result, absl::StrCat(duckdb::Decimal::ToString(value, width, scale),
-                               " ", kSizeUnits[0].name));
+          result, absl::StrCat(duckdb::Decimal::ToString(value, scale), " ",
+                               kSizeUnits[0].name));
       }
       return duckdb::StringVector::AddString(result, PrettySize(integral));
     });

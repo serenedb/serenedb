@@ -40,6 +40,7 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -728,8 +729,7 @@ void ReadReaches(const DataChunk& args, const irs::DistanceBatch& batch,
                        [&](double bound) { return condition.Reach(bound); });
     return;
   }
-  const uint64_t unit =
-    Hugeint::POWERS_OF_TEN[DecimalType::GetScale(type)].lower;
+  const uint64_t unit = kPowersOfTen<uint64_t>[DecimalType::GetScale(type)];
   const auto reach = [&](auto scaled) {
     const auto floor = scaled / unit;
     return floor < static_cast<uint64_t>(Condition::kUnreached)

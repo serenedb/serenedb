@@ -44,19 +44,16 @@ struct DecimalScaleInput {
       vector_cast_data(result, parameters),
       factor(factor_p) {}
   DecimalScaleInput(Vector& result_p, LIMIT_TYPE limit_p, FACTOR_TYPE factor_p,
-                    CastParameters& parameters, uint8_t source_width_p,
-                    uint8_t source_scale_p)
+                    CastParameters& parameters, uint8_t source_scale_p)
     : result(result_p),
       vector_cast_data(result, parameters),
       limit(limit_p),
-      source_width(source_width_p),
       source_scale(source_scale_p),
       factor(factor_p) {}
 
   Vector& result;
   VectorTryCastData vector_cast_data;
   LIMIT_TYPE limit;
-  uint8_t source_width;
   uint8_t source_scale;
   FACTOR_TYPE factor;
   FACTOR_TYPE half_factor = 0;
@@ -69,8 +66,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE, typename DATA>
                                                             DATA& data) {
   auto error = HandleVectorCastError::NeedsMessage(data.vector_cast_data)
                  ? absl::StrCat("Casting value \"",
-                                Decimal::ToString(input, data.source_width,
-                                                  data.source_scale),
+                                Decimal::ToString(input, data.source_scale),
                                 "\" to type ", data.result.GetType().ToString(),
                                 " failed: value is out of range!")
                  : std::string();
@@ -115,8 +111,7 @@ static bool TemplatedDecimalScaleUp(Vector& source, Vector& result, idx_t count,
   auto result_width = DecimalType::GetWidth(result.GetType());
   D_ASSERT(result_scale >= source_scale);
   idx_t scale_difference = result_scale - source_scale;
-  DEST multiply_factor =
-    UnsafeNumericCast<DEST>(PowersOfTen<DEST>::POWERS_OF_TEN[scale_difference]);
+  DEST multiply_factor = kPowersOfTen<DEST>[scale_difference];
   idx_t target_width = result_width - scale_difference;
   if (source_width < target_width) {
     DecimalScaleInput<SOURCE, DEST> input(result, multiply_factor, parameters);
@@ -126,10 +121,9 @@ static bool TemplatedDecimalScaleUp(Vector& source, Vector& result, idx_t count,
     return true;
   } else {
     // type might not fit: check limit
-    auto limit = UnsafeNumericCast<SOURCE>(
-      PowersOfTen<SOURCE>::POWERS_OF_TEN[target_width]);
-    DecimalScaleInput<SOURCE, DEST> input(
-      result, limit, multiply_factor, parameters, source_width, source_scale);
+    auto limit = kPowersOfTen<SOURCE>[target_width];
+    DecimalScaleInput<SOURCE, DEST> input(result, limit, multiply_factor,
+                                          parameters, source_scale);
     UnaryExecutor::GenericExecute<SOURCE, DEST, DecimalScaleUpCheckOperator>(
       source, result, count, input, parameters.error_message);
     return input.vector_cast_data.all_converted;
@@ -188,16 +182,14 @@ static bool TemplatedDecimalScaleDown(Vector& source, Vector& result,
   D_ASSERT(result_scale < source_scale);
   idx_t scale_difference = source_scale - result_scale;
   idx_t target_width = result_width + scale_difference;
-  auto divide_factor = UnsafeNumericCast<SOURCE>(
-    PowersOfTen<SOURCE>::POWERS_OF_TEN[scale_difference]);
+  auto divide_factor = kPowersOfTen<SOURCE>[scale_difference];
   auto half_factor = UnsafeNumericCast<SOURCE>(divide_factor / 2);
   if constexpr (sizeof(DEST) <= sizeof(SOURCE)) {
     if (source_width >= target_width) {
       // type might not fit: check limit
-      auto limit = UnsafeNumericCast<SOURCE>(
-        PowersOfTen<SOURCE>::POWERS_OF_TEN[target_width]);
+      auto limit = kPowersOfTen<SOURCE>[target_width];
       DecimalScaleInput<SOURCE> input(result, limit, divide_factor, parameters,
-                                      source_width, source_scale);
+                                      source_scale);
       input.half_factor = half_factor;
       UnaryExecutor::GenericExecute<SOURCE, DEST,
                                     DecimalScaleDownCheckOperator>(
@@ -250,36 +242,18 @@ static bool DecimalDecimalCastSwitch(Vector& source, Vector& result,
   }
 }
 
-struct DecimalStringCastInput {
-  DecimalStringCastInput(Vector& result_p, uint8_t width_p, uint8_t scale_p)
-    : heap(StringVector::GetStringHeap(result_p)),
-      width(width_p),
-      scale(scale_p) {}
-
-  StringHeap& heap;
-  uint8_t width;
-  uint8_t scale;
-};
-
-struct StringCastFromDecimalOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
-                               DecimalStringCastInput& data) {
-    return StringCastFromDecimal::Operation<INPUT_TYPE>(input, data.width,
-                                                        data.scale, data.heap);
-  }
-};
-
 template<typename SRC>
 static bool DecimalToStringCast(Vector& source, Vector& result, idx_t count,
-                                CastParameters& parameters) {
-  auto& source_type = source.GetType();
-  auto width = DecimalType::GetWidth(source_type);
-  auto scale = DecimalType::GetScale(source_type);
-  DecimalStringCastInput input(result, width, scale);
-
-  UnaryExecutor::GenericExecute<SRC, string_t, StringCastFromDecimalOperator>(
-    source, result, count, input);
+                                CastParameters&) {
+  const auto scale = DecimalType::GetScale(source.GetType());
+  auto& heap = StringVector::GetStringHeap(result);
+  UnaryExecutor::Execute<SRC, string_t>(source, result, count, [&](SRC input) {
+    auto text = heap.EmptyString(NumberText::DecimalSize(input, scale));
+    NumberText::WriteDecimalWith<NumberText::Default>(input, scale,
+                                                      text.GetDataWriteable());
+    text.Finalize();
+    return text;
+  });
   return true;
 }
 

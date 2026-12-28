@@ -250,8 +250,8 @@ template<>
 inline bool TryDecimalMultiply::Operation(hugeint_t left, hugeint_t right,
                                           hugeint_t& result) {
   return TryMultiplyOperator::Operation(left, right, result) &&
-         result > -Hugeint::POWERS_OF_TEN[38] &&
-         result < Hugeint::POWERS_OF_TEN[38];
+         result > -kPowersOfTen<hugeint_t>[38] &&
+         result < kPowersOfTen<hugeint_t>[38];
 }
 
 struct DecimalMultiplyOverflowCheck {

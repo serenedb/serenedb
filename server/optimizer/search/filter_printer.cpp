@@ -106,11 +106,7 @@ std::string NumericTermValue(bytes_view term, const LogicalType& type) {
   namespace nu = irs::numeric_utils;
   namespace td = sdb::connector::term_dict;
   const bool decimal = type.id() == LogicalTypeId::DECIMAL;
-  uint8_t width = 0;
-  uint8_t scale = 0;
-  if (decimal) {
-    type.GetDecimalProperties(width, scale);
-  }
+  const auto scale = decimal ? duckdb::DecimalType::GetScale(type) : uint8_t{0};
   std::string out;
   td::DispatchNumericKind(td::IndexedKind(type), [&]<LogicalTypeId K>() {
     using T = td::PromotedNumeric<K>;
@@ -120,14 +116,14 @@ std::string NumericTermValue(bytes_view term, const LogicalType& type) {
     const auto value = nu::DecodeNumericTerm<T>(term);
     if constexpr (std::is_same_v<T, duckdb::hugeint_t>) {
       out = K == LogicalTypeId::UUID ? duckdb::UUID::ToString(value)
-            : decimal ? duckdb::Decimal::ToString(value, width, scale)
-                      : value.ToString();
+            : decimal                ? duckdb::Decimal::ToString(value, scale)
+                                     : value.ToString();
     } else if constexpr (std::is_same_v<T, duckdb::uhugeint_t>) {
       out = value.ToString();
     } else if constexpr (std::is_same_v<T, int32_t> ||
                          std::is_same_v<T, int64_t>) {
-      out = decimal ? duckdb::Decimal::ToString(value, width, scale)
-                    : absl::StrCat(value);
+      out =
+        decimal ? duckdb::Decimal::ToString(value, scale) : absl::StrCat(value);
     } else {
       out = absl::StrCat(value);
     }

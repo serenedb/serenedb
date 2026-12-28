@@ -192,10 +192,9 @@ struct HugeDecimalText : Unprepared<hugeint_t> {
   template<typename FN>
   [[gnu::always_inline]] static inline void With(const ValueTextState& state,
                                                  FN&& fn) {
-    const uint8_t width = state.width;
     const uint8_t scale = state.scale;
     fn([=](char* out, const hugeint_t& value) {
-      return NumberText::WriteDecimal<hugeint_t>(value, width, scale, out);
+      return NumberText::WriteDecimal(value, scale, out);
     });
   }
 };

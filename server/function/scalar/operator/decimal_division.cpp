@@ -50,7 +50,7 @@ struct DecimalDivBindData : public FunctionData {
 // Execute functions
 //
 // COMPUTE_TYPE controls intermediate arithmetic:
-//   int64_t   -- when input_max_width + |scale_exp| < CACHED_POWERS_OF_TEN
+//   int64_t   -- when input_max_width + |scale_exp| < 19
 //   (product fits in int64_t) hugeint_t -- otherwise
 //===--------------------------------------------------------------------===//
 
@@ -63,13 +63,9 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
   bool scale_divisor = bind_data.scale_exp < 0;
   uint8_t abs_exp = UnsafeNumericCast<uint8_t>(std::abs(bind_data.scale_exp));
 
-  COMPUTE_TYPE scale_factor;
-  if constexpr (std::is_same_v<COMPUTE_TYPE, int64_t>) {
-    scale_factor = NumericHelper::POWERS_OF_TEN[abs_exp];
-  } else {
-    scale_factor = Hugeint::POWERS_OF_TEN[abs_exp];
-  }
-  auto result_width = DecimalType::GetWidth(result.GetType());
+  const auto scale_factor = kPowersOfTen<COMPUTE_TYPE>[abs_exp];
+  const auto result_limit =
+    kPowersOfTen<COMPUTE_TYPE>[DecimalType::GetWidth(result.GetType())];
 
   BinaryExecutor::Execute<INPUT_TYPE, INPUT_TYPE, RESULT_TYPE>(
     args.data[0], args.data[1], result, args.size(),
@@ -138,13 +134,7 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
         }
       }
 
-      bool result_out_of_range;
-      if constexpr (std::is_same_v<COMPUTE_TYPE, int64_t>) {
-        result_out_of_range = q >= NumericHelper::POWERS_OF_TEN[result_width];
-      } else {
-        result_out_of_range = q >= Hugeint::POWERS_OF_TEN[result_width];
-      }
-      if (result_out_of_range) {
+      if (q >= result_limit) {
         throw OutOfRangeException(
           "decimal_division: result out of range for result type");
       }
@@ -266,7 +256,7 @@ static std::unique_ptr<FunctionData> DecimalDivisionBind(
     irs::Resolve<DecimalTypes>(wider, [&]<typename T> {
       if constexpr (!std::is_same_v<T, hugeint_t>) {
         if (DecimalWidth<T>::max + abs_scale_exp <
-            NumericHelper::CACHED_POWERS_OF_TEN) {
+            std::ssize(kPowersOfTen<int64_t>)) {
           return GetDecimalDivExecuteFunction<T, int64_t>(result_physical);
         }
       }

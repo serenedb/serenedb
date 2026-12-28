@@ -37,11 +37,6 @@ namespace duckdb {
 //! integers/doubles
 class NumericHelper {
  public:
-  static constexpr uint8_t CACHED_POWERS_OF_TEN = 19;
-  static const int64_t POWERS_OF_TEN[CACHED_POWERS_OF_TEN];
-  static const double DOUBLE_POWERS_OF_TEN[40];
-
- public:
   template<typename T>
   static int UnsignedLength(T value) {
     static_assert(std::is_integral<T>::value && sizeof(T) <= sizeof(uint64_t),
@@ -101,36 +96,6 @@ std::string NumericHelper::ToString(hugeint_t value);
 
 template<>
 std::string NumericHelper::ToString(uhugeint_t value);
-
-struct DecimalToString {
-  template<typename SIGNED>
-  static int DecimalLength(SIGNED value, uint8_t width, uint8_t scale) {
-    return static_cast<int>(NumberText::DecimalSize(value, scale));
-  }
-
-  template<typename SIGNED>
-  static void FormatDecimal(SIGNED value, uint8_t width, uint8_t scale,
-                            char* dst, idx_t len) {
-    NumberText::WriteDecimalWith<NumberText::Default>(value, scale, dst);
-  }
-
-  template<typename SIGNED>
-  static string_t Format(SIGNED value, uint8_t width, uint8_t scale,
-                         StringHeap& heap) {
-    int len = DecimalLength<SIGNED>(value, width, scale);
-    string_t result = heap.EmptyString(NumericCast<size_t>(len));
-    FormatDecimal<SIGNED>(value, width, scale, result.GetDataWriteable(),
-                          UnsafeNumericCast<idx_t>(len));
-    result.Finalize();
-    return result;
-  }
-};
-
-struct UhugeintToStringCast {
-  static string_t Format(uhugeint_t value, StringHeap& heap) {
-    return NumericHelper::FormatSigned(value, heap);
-  }
-};
 
 struct DateToStringCast {
   static idx_t YearLength(int32_t& year, idx_t& year_length, bool& add_bc) {

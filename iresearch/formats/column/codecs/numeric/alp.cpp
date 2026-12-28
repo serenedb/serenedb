@@ -42,6 +42,7 @@
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -80,28 +81,6 @@ constexpr double kEncodingUpperLimit = 9223372036854774784.0;
 constexpr double kEncodingLowerLimit = -9223372036854774784.0;
 constexpr auto kEncodedUpperLimit = static_cast<int64_t>(kEncodingUpperLimit);
 constexpr size_t kMaxCombinations = 5;
-
-constexpr int64_t kFactArr[] = {
-  1,
-  10,
-  100,
-  1000,
-  10000,
-  100000,
-  1000000,
-  10000000,
-  100000000,
-  1000000000,
-  10000000000,
-  100000000000,
-  1000000000000,
-  10000000000000,
-  100000000000000,
-  1000000000000000,
-  10000000000000000,
-  100000000000000000,
-  1000000000000000000,
-};
 
 template<typename T>
 struct AlpTypedConstants;
@@ -292,7 +271,8 @@ int64_t EncodeValue(T value, AlpEncodingIndices encoding_indices) {
 template<typename T>
 T DecodeValue(int64_t encoded_value, AlpEncodingIndices encoding_indices) {
   return static_cast<T>(encoded_value) *
-         static_cast<T>(kFactArr[encoding_indices.factor]) *
+         static_cast<T>(
+           duckdb::kPowersOfTen<int64_t>[encoding_indices.factor]) *
          AlpTypedConstants<T>::kFracArr[encoding_indices.exponent];
 }
 
@@ -562,7 +542,8 @@ void Decompress(duckdb::const_data_ptr_t for_encoded, T* output, idx_t count,
       reinterpret_cast<duckdb::data_ptr_t>(narrow), for_encoded, count,
       bit_width);
     const auto first = static_cast<uint32_t>(base);
-    const auto factor = static_cast<T>(kFactArr[vector_factor]);
+    const auto factor =
+      static_cast<T>(duckdb::kPowersOfTen<int64_t>[vector_factor]);
     const auto fraction = AlpTypedConstants<T>::kFracArr[vector_exponent];
 #pragma clang loop vectorize_width(2)
     for (idx_t i = 0; i < count; ++i) {

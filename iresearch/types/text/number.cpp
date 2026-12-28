@@ -69,21 +69,9 @@ char* NumberText::WriteSigned(hugeint_t value, char* out) {
   return WriteSignedWith<WideWriter>(value, out);
 }
 
-template<typename T>
-char* NumberText::WriteDecimal(T value, uint8_t width, uint8_t scale,
-                               char* out) {
+char* NumberText::WriteDecimal(hugeint_t value, uint8_t scale, char* out) {
   return WriteDecimalWith<Default>(value, scale, out);
 }
-
-template char* NumberText::WriteDecimal<int16_t>(int16_t value, uint8_t width,
-                                                 uint8_t scale, char* out);
-template char* NumberText::WriteDecimal<int32_t>(int32_t value, uint8_t width,
-                                                 uint8_t scale, char* out);
-template char* NumberText::WriteDecimal<int64_t>(int64_t value, uint8_t width,
-                                                 uint8_t scale, char* out);
-template char* NumberText::WriteDecimal<hugeint_t>(hugeint_t value,
-                                                   uint8_t width, uint8_t scale,
-                                                   char* out);
 
 #if defined(__x86_64__)
 template<typename FORM, typename T>

@@ -163,16 +163,8 @@ struct IntegerToDecimalData {
   IntegerToDecimalData(Vector& result, CastParameters& parameters,
                        uint8_t width, uint8_t scale)
     : cast_data(result, parameters, width, scale),
-      limit(PowerOfTen(width - scale)),
-      factor(PowerOfTen(scale)) {}
-
-  static NATIVE PowerOfTen(idx_t exponent) {
-    if constexpr (std::is_same_v<NATIVE, int64_t>) {
-      return NumericHelper::POWERS_OF_TEN[exponent];
-    } else {
-      return Hugeint::POWERS_OF_TEN[exponent].ToInt128();
-    }
-  }
+      limit(kPowersOfTen<NATIVE>[width - scale]),
+      factor(kPowersOfTen<NATIVE>[scale]) {}
 
   VectorDecimalCastData cast_data;
   NATIVE limit;

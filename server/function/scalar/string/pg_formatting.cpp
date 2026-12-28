@@ -4025,12 +4025,10 @@ template<typename T>
 void DecimalToCharFunction(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
-  const auto& type = args.data[0].GetType();
-  const auto width = duckdb::DecimalType::GetWidth(type);
-  const auto scale = duckdb::DecimalType::GetScale(type);
+  const auto scale = duckdb::DecimalType::GetScale(args.data[0].GetType());
   NumberToChar<T>(args, state, result, [&](T value, NumDesc& num) {
     return PrepareDecimal(
-      DecimalFromText(duckdb::Decimal::ToString(value, width, scale)), num);
+      DecimalFromText(duckdb::Decimal::ToString(value, scale)), num);
   });
 }
 
@@ -4775,7 +4773,7 @@ std::optional<Extracted> TimestampField(DateUnit unit, const TmToChar& tm) {
     return field;
   }
   if (unit == DateUnit::kJulian) {
-    const auto& powers = duckdb::Hugeint::POWERS_OF_TEN;
+    const auto& powers = duckdb::kPowersOfTen<duckdb::hugeint_t>;
     const int64_t time =
       ((tm.tm_hour * kMinsPerHour + tm.tm_min) * kSecsPerMinute + tm.tm_sec) *
         kUsecsPerSec +
@@ -4964,7 +4962,7 @@ std::unique_ptr<duckdb::FunctionData> BindExtract(
 }
 
 duckdb::hugeint_t ToScale(const Extracted& value, uint8_t scale) {
-  const auto& powers = duckdb::Hugeint::POWERS_OF_TEN;
+  const auto& powers = duckdb::kPowersOfTen<duckdb::hugeint_t>;
   if (value.scale <= scale) {
     return value.digits * powers[scale - value.scale];
   }

@@ -214,9 +214,11 @@ add_library(
     search/top/score_prune_test.cpp
     types/bignum_test.cpp
     types/cast/variant_test.cpp
+    types/hugeint_test.cpp
     types/logical_type_test.cpp
     types/operator/cast_test.cpp
     types/operator/checked_arithmetic_test.cpp
+    types/physical_type_axis_test.cpp
     types/statistics/hyperloglog_test.cpp
     types/string_type_test.cpp
     types/string_view_test.cpp
@@ -261,6 +263,7 @@ add_library(
     utils/icu/segment/case_test.cpp
     utils/icu/segment/sentences_test.cpp
     utils/icu/segment/words_test.cpp
+    utils/icu/text_wrap_test.cpp
     utils/icu/unicode_text_test.cpp
     utils/icu/utf8_grapheme_test.cpp
     utils/icu/utf8_utils_test.cpp
@@ -286,7 +289,9 @@ add_library(
     utils/sort/ordering_test.cpp
     utils/sort/pairwise_merge_test.cpp
     utils/string/byte_escaper_test.cpp
+    utils/string/parse_number_test.cpp
     utils/string/string_test.cpp
+    utils/string/url_test.cpp
     utils/sync/blocking_once_test.cpp
     utils/sync/group_commit_test.cpp
     utils/sync/lazy_test.cpp

@@ -351,8 +351,8 @@ std::unique_ptr<FunctionData> BindDecimalAvg(
   function.SetName("avg");
   function.GetArguments()[0] = decimal_type;
   function.SetReturnType(LogicalType::DOUBLE);
-  return std::make_unique<AverageDecimalBindData>(Hugeint::Cast<double>(
-    Hugeint::POWERS_OF_TEN[DecimalType::GetScale(decimal_type)]));
+  return std::make_unique<AverageDecimalBindData>(
+    kPowersOfTen<double>[DecimalType::GetScale(decimal_type)]);
 }
 
 }  // namespace

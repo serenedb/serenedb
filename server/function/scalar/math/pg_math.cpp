@@ -208,8 +208,8 @@ duckdb::hugeint_t DecimalLcm(duckdb::hugeint_t a, duckdb::hugeint_t b) {
   if (!duckdb::Hugeint::TryMultiply(
         duckdb::Hugeint::Abs(a) / duckdb::GreatestCommonDivisor(a, b),
         duckdb::Hugeint::Abs(b), lcm) ||
-      lcm >=
-        duckdb::Hugeint::POWERS_OF_TEN[duckdb::Decimal::MAX_WIDTH_DECIMAL]) {
+      lcm >= duckdb::kPowersOfTen<
+               duckdb::hugeint_t>[duckdb::Decimal::MAX_WIDTH_DECIMAL]) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("numeric field overflow"));
   }
@@ -495,7 +495,7 @@ absl::uint128 Magnitude(duckdb::hugeint_t value) {
 
 absl::uint128 TruncatedQuotient(absl::uint128 dividend, absl::uint128 divisor,
                                 int32_t shift) {
-  const auto& powers = duckdb::Hugeint::POWERS_OF_TEN;
+  const auto& powers = duckdb::kPowersOfTen<duckdb::hugeint_t>;
   if (shift <= 0) {
     const auto scale = powers[-shift].ToUint128();
     return divisor > absl::Uint128Max() / scale ? 0

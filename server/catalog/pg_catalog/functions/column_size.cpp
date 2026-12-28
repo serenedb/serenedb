@@ -198,24 +198,20 @@ int64_t DatumSize(const duckdb::Value& value) {
 
 template<typename T>
 int64_t DecimalDatumSize(const duckdb::UnifiedVectorFormat& format,
-                         duckdb::idx_t index, uint8_t width, uint8_t scale) {
+                         duckdb::idx_t index, uint8_t scale) {
   const auto value = duckdb::UnifiedVectorFormat::GetData<T>(format)[index];
-  char buffer[64];
-  const auto length =
-    duckdb::DecimalToString::DecimalLength<T>(value, width, scale);
-  duckdb::DecimalToString::FormatDecimal<T>(value, width, scale, buffer,
-                                            static_cast<duckdb::idx_t>(length));
-  return NumericDatumSize({buffer, static_cast<size_t>(length)});
+  char buffer[duckdb::NumberText::SLACK];
+  return NumericDatumSize(
+    {buffer, duckdb::NumberText::WriteDecimal(value, scale, buffer)});
 }
 
 int64_t DecimalDatumSize(const duckdb::LogicalType& type,
                          const duckdb::UnifiedVectorFormat& format,
                          duckdb::idx_t index) {
-  const auto width = duckdb::DecimalType::GetWidth(type);
   const auto scale = duckdb::DecimalType::GetScale(type);
   return irs::Resolve<duckdb::DecimalTypes>(
     type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
-      return DecimalDatumSize<T>(format, index, width, scale);
+      return DecimalDatumSize<T>(format, index, scale);
     });
 }
 

@@ -1409,30 +1409,6 @@ bool TryCastToDecimalCommaSeparated::Operation(string_t input,
 }
 
 template<>
-string_t StringCastFromDecimal::Operation(int16_t input, uint8_t width,
-                                          uint8_t scale, StringHeap& heap) {
-  return DecimalToString::Format<int16_t>(input, width, scale, heap);
-}
-
-template<>
-string_t StringCastFromDecimal::Operation(int32_t input, uint8_t width,
-                                          uint8_t scale, StringHeap& heap) {
-  return DecimalToString::Format<int32_t>(input, width, scale, heap);
-}
-
-template<>
-string_t StringCastFromDecimal::Operation(int64_t input, uint8_t width,
-                                          uint8_t scale, StringHeap& heap) {
-  return DecimalToString::Format<int64_t>(input, width, scale, heap);
-}
-
-template<>
-string_t StringCastFromDecimal::Operation(hugeint_t input, uint8_t width,
-                                          uint8_t scale, StringHeap& heap) {
-  return DecimalToString::Format<hugeint_t>(input, width, scale, heap);
-}
-
-template<>
 bool TryCast::Operation(dtime_ns_t input, dtime_tz_t& result, bool strict) {
   dtime_t micros;
   return TryCast::Operation(input, micros, strict) &&

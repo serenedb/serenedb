@@ -102,7 +102,7 @@ string_t StringCast::Operation(interval_t input, StringHeap& heap) {
 
 template<>
 duckdb::string_t StringCast::Operation(uhugeint_t input, StringHeap& heap) {
-  return UhugeintToStringCast::Format(input, heap);
+  return NumericHelper::FormatSigned(input, heap);
 }
 
 idx_t DateToStringCast::Write(date_t input, char* data) {

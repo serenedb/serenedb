@@ -25,7 +25,7 @@
 #include <memory>
 
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/scorers/root_window.hpp"
 
 namespace irs::top {

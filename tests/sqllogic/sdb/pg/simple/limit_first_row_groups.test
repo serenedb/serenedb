@@ -22,6 +22,14 @@ statement ok
 VACUUM (FLUSH_TABLE) spread;
 
 
+# The query that compares the results has many subqueries of one row, and the best order to join them takes longer to find than the
+# rest of the test
+
+
+statement ok
+SET approximate_join_order_threshold = 2;
+
+
 control substitution on
 
 
@@ -106,6 +114,10 @@ endloop
 
 
 control substitution off
+
+
+statement ok
+RESET approximate_join_order_threshold;
 
 
 statement ok

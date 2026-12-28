@@ -313,7 +313,7 @@ static void ReuseHashes(PhysicalOperator& child,
   };
   if (group_by.distinct_collection_info || !has_one_set(group_by) ||
       !has_one_set(below) || below.groupings[0].ReturnsTopGroups() ||
-      from.GroupCount() < count ||
+      from.GroupCount() < count || from.GroupCount() > 2 * count ||
       absl::c_all_of(to.group_types, is_constant_size) ||
       !absl::c_all_of(std::span(from.group_types).subspan(count),
                       is_constant_size)) {

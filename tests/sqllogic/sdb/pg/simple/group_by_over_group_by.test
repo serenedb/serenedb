@@ -36,7 +36,8 @@ HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: count_star()
         IRESEARCH_SCAN (est=80000) Table: gog; Projections: t, n
 
 
-# The hash of a number is as cheap as taking it out of the row, and that of a second text isn't cheap to take out.
+# The hash of a number is as cheap as taking it out of the row, that of a second text isn't cheap to take out, and
+# neither are those of more columns than there are keys.
 
 query
 EXPLAIN (FORMAT compact) SELECT d, count(DISTINCT n) AS c FROM gog GROUP BY d;
@@ -57,6 +58,28 @@ HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: count_star()
   PROJECTION (est=40000) Projections: #0
     HASH_GROUP_BY (est=40000) Groups: #0, #1
       IRESEARCH_SCAN (est=80000) Table: gog; Projections: d, t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT t, count(*) AS c FROM (SELECT DISTINCT t, n, b FROM gog) GROUP BY t;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=49875) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=78902) Projections: #0
+    HASH_GROUP_BY (est=78902) Groups: #0, #1, #2
+      PROJECTION (est=80000) Projections: t, CAST(n AS TINYINT), b
+        IRESEARCH_SCAN (est=80000) Table: gog; Projections: t, n, b
+
+
+query
+EXPLAIN (FORMAT compact) SELECT t, d, count(*) AS c FROM (SELECT DISTINCT t, d, n, b FROM gog) GROUP BY t, d;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=79998) Groups: #0, #1; Aggregates: count_star()
+  PROJECTION (est=79999) Projections: #0, #1, #4
+    HASH_GROUP_BY (est=79999) Groups: #0, #1, #2, #3
+      PROJECTION (est=80000) Projections: t, d, CAST(n AS TINYINT), b
+        IRESEARCH_SCAN (est=80000) Table: gog; Projections: t, d, n, b
 
 
 # Equal numbers that are stored differently, NULL, texts that are equal by their collation or up to a length, texts whose

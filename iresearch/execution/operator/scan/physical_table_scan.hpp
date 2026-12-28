@@ -58,6 +58,7 @@ class PhysicalTableScan : public PhysicalOperator {
   std::vector<std::string> names;
   //! The table filters
   std::unique_ptr<TableFilterSet> table_filters;
+  bool filters_implied_by_join = false;
   //! Currently stores info related to filters pushed down into MultiFileLists
   //! and sample rate pushed down into the table scan
   ExtraOperatorInfo extra_info;

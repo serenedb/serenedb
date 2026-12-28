@@ -637,12 +637,23 @@ idx_t ExpressionExecutor::DefaultSelect(const Expression& expr,
                       STANDARD_VECTOR_SIZE);
   Execute(expr, state, sel, count, intermediate);
 
-  UnifiedVectorFormat idata;
-  intermediate.ToUnifiedFormat(idata);
-
   if (!sel) {
     sel = FlatVector::IncrementalSelectionVector();
   }
+  if (intermediate.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    const bool selected = !ConstantVector::IsNull(intermediate) &&
+                          *ConstantVector::GetData<bool>(intermediate);
+    if (auto* target = selected ? true_sel : false_sel) {
+      for (idx_t i = 0; i < count; i++) {
+        target->set_index(i, sel->get_index(i));
+      }
+    }
+    return selected ? count : 0;
+  }
+
+  UnifiedVectorFormat idata;
+  intermediate.ToUnifiedFormat(idata);
+
   if (idata.validity.CanHaveNull()) {
     return DefaultSelectSwitch<false>(idata, sel, count, true_sel, false_sel);
   } else {

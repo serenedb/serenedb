@@ -55,7 +55,7 @@ class PhysicalHashJoin : public PhysicalComparisonJoin {
                    std::vector<JoinCondition> conds, JoinType join_type,
                    std::span<const ProjectionIndex> left_projection_map,
                    std::span<const ProjectionIndex> right_projection_map,
-                   std::vector<LogicalType> delim_types,
+                   std::vector<LogicalType> mark_types,
                    idx_t estimated_cardinality,
                    std::unique_ptr<JoinFilterPushdownInfo> pushdown_info);
   PhysicalHashJoin(PhysicalPlan& physical_plan, LogicalOperator& op,
@@ -77,9 +77,8 @@ class PhysicalHashJoin : public PhysicalComparisonJoin {
   //! The indices/types of the rhs columns that need to be output
   JoinProjectionColumns rhs_output_columns;
 
-  //! Duplicate eliminated types; only used for delim_joins (i.e. correlated
-  //! subqueries)
-  std::vector<LogicalType> delim_types;
+  //! The types of the correlation keys of a MARK join
+  std::vector<LogicalType> mark_types;
 
   std::unique_ptr<ResidualPredicateInfo> residual_info;
   //! For probe phase (includes predicate columns)

@@ -71,6 +71,12 @@ In the common case — highlighting the same column you searched — pass the in
 
 The sugar form takes the same `options` string. It requires an inverted-index scan with an FTS predicate on the column (`WHERE body @@ ...`); calling it on a plain scan or on a literal raises an error.
 
+The column may also come from a subquery, a `WITH` query, `DISTINCT` or a join, also next to correlated subqueries, as long as it is passed on unchanged:
+
+<SqlLogicTest id="sql/functions/full_text_search/ts_highlight_subquery" />
+
+An expression over the column, such as `lower(body)`, is not the indexed column, and the rows of `GROUP BY` or a set operation are not rows of the index. For those, call `ts_highlight` in the query below and pass on its result.
+
 #### `ts_offsets(column [, limit])` {#ts_offsets}
 
 Returns the byte offsets of the matched tokens as interleaved `start, end` pairs — the building block for [`ts_highlight`](#ts_highlight). The optional `limit` caps the number of pairs returned per row.

@@ -519,7 +519,6 @@ void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator>& op) {
   switch (op->type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-    case LogicalOperatorType::LOGICAL_DISTINCT:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
       break;
     case LogicalOperatorType::LOGICAL_TOP_N:
@@ -559,14 +558,6 @@ void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator>& op) {
       break;
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       CompressComparisonJoin(op);
-      break;
-    case LogicalOperatorType::LOGICAL_DISTINCT:
-      if (BucketDistinct(op)) {
-        materializing_parent = op.get();
-        CompressAggregate(op->children[0]);
-      } else {
-        CompressDistinct(op);
-      }
       break;
     case LogicalOperatorType::LOGICAL_ORDER_BY:
     case LogicalOperatorType::LOGICAL_TOP_N:
@@ -822,6 +813,19 @@ void CompressedMaterialization::CreateDecompressProjection(
   op->ResolveOwnTypes();
   const auto& types = op->types;
 
+  auto parent = materializing_parent;
+  if (!parent && path.size() > 1) {
+    parent = path[path.size() - 2].get().get();
+  }
+  const bool feeds_projection =
+    parent && parent->type == LogicalOperatorType::LOGICAL_PROJECTION;
+  column_binding_set_t read_bindings;
+  if (feeds_projection) {
+    for (auto& expression : parent->expressions) {
+      GetReferencedBindings(*expression, read_bindings);
+    }
+  }
+
   // Create decompress expressions for everything we compressed
   column_binding_map_t<std::vector<std::reference_wrapper<CMBindingInfo>>>
     binding_infos;
@@ -832,7 +836,13 @@ void CompressedMaterialization::CreateDecompressProjection(
   std::vector<optional_ptr<BaseStatistics>> statistics(bindings.size());
   bool casts_only = true;
   bool restores = false;
+  std::vector<idx_t> read_columns;
+  read_columns.reserve(bindings.size());
   for (idx_t col_idx = 0; col_idx < bindings.size(); col_idx++) {
+    if (feeds_projection && !read_bindings.contains(bindings[col_idx])) {
+      continue;
+    }
+    read_columns.push_back(col_idx);
     auto infos = binding_infos.find(bindings[col_idx]);
     if (infos == binding_infos.end()) {
       continue;
@@ -858,10 +868,6 @@ void CompressedMaterialization::CreateDecompressProjection(
     return;
   }
 
-  auto parent = materializing_parent;
-  if (!parent && path.size() > 1) {
-    parent = path[path.size() - 2].get().get();
-  }
   if (casts_only &&
       LogicalProjection::TryInline(
         parent, decompress_exprs, [&](const BoundColumnRefExpression& ref) {
@@ -870,16 +876,18 @@ void CompressedMaterialization::CreateDecompressProjection(
         })) {
     return;
   }
-  for (idx_t col_idx = 0; col_idx < bindings.size(); col_idx++) {
-    if (!decompress_exprs[col_idx]) {
-      decompress_exprs[col_idx] = std::make_unique<BoundColumnRefExpression>(
-        types[col_idx], bindings[col_idx]);
-    }
+  std::vector<std::unique_ptr<Expression>> restored_columns;
+  restored_columns.reserve(read_columns.size());
+  for (const auto col_idx : read_columns) {
+    restored_columns.push_back(decompress_exprs[col_idx]
+                                 ? std::move(decompress_exprs[col_idx])
+                                 : std::make_unique<BoundColumnRefExpression>(
+                                     types[col_idx], bindings[col_idx]));
   }
 
   // Replace op with a projection
   auto decompress_projection =
-    CMHelper::CreateProjection(optimizer, *op, std::move(decompress_exprs));
+    CMHelper::CreateProjection(optimizer, *op, std::move(restored_columns));
 
   decompress_projection->children.emplace_back(std::move(op));
   op = std::move(decompress_projection);
@@ -898,10 +906,11 @@ void CompressedMaterialization::CreateDecompressProjection(
   // Initialize a ColumnBindingReplacer with the new bindings and types
   ColumnBindingReplacer replacer;
   auto& replacement_bindings = replacer.replacement_bindings;
-  for (idx_t col_idx = 0; col_idx < bindings.size(); col_idx++) {
+  for (idx_t position = 0; position < read_columns.size(); position++) {
+    const auto col_idx = read_columns[position];
     const auto& old_binding = bindings[col_idx];
-    const auto& new_binding = new_bindings[col_idx];
-    const auto& new_type = new_types[col_idx];
+    const auto& new_binding = new_bindings[position];
+    const auto& new_type = new_types[position];
     replacement_bindings.emplace_back(old_binding, new_binding, new_type);
 
     // only publish statistics that describe the column type: for variant

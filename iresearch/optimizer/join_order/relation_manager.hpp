@@ -98,6 +98,8 @@ class RelationManager {
                                        column_binding_set_t& column_bindings);
   void GetColumnBindingsFromOperator(LogicalOperator& op,
                                      column_binding_set_t& column_bindings);
+  void BindToJoinInputs(FilterInfo& condition, LogicalComparisonJoin& join,
+                        JoinRelationSetManager& set_manager);
   void RegisterRelationBindings(LogicalOperator& op, RelationIndex relation_id,
                                 const RelationStats& stats);
   std::optional<RelationStats> AlignStatsWithRelationRoot(

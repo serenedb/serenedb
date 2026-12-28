@@ -6,6 +6,7 @@ a local file reaches the disk.
 from __future__ import annotations
 
 import collections
+import hashlib
 import os
 import time
 from pathlib import Path
@@ -585,17 +586,44 @@ def _faults_and_reads(pid: int) -> tuple[int, int]:
     return faults, int(io["read_bytes"])
 
 
-def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: Path) -> None:
-    path = tmp_path / "cold.parquet"
+def _zstd_frame(content: bytes) -> bytes:
+    """A zstd frame that stores [content] in uncompressed blocks."""
+    size = 1 << 17
+    parts = [b"\x28\xb5\x2f\xfd\xa0", len(content).to_bytes(4, "little")]
+    for at in range(0, len(content), size):
+        block = content[at:at + size]
+        is_last = at + size >= len(content)
+        parts += [(len(block) << 3 | is_last).to_bytes(3, "little"), block]
+    return b"".join(parts)
+
+
+def _write_parquet(conn, path: Path, rows: int) -> str:
+    conn.execute(
+        "COPY (SELECT md5(i::TEXT) || md5((-i)::TEXT) AS v "
+        f"FROM range({rows}) t(i)) TO '{path}' "
+        "(FORMAT parquet, COMPRESSION uncompressed)")
+    return f"read_parquet('{path}')"
+
+
+def _write_two_zstd_frames(conn, path: Path, rows: int) -> str:
+    lines = [hashlib.sha256(b"%d" % row).hexdigest() + "\n" for row in range(rows)]
+    path.write_bytes(b"".join(
+        _zstd_frame("".join(half).encode())
+        for half in (lines[:rows // 2], lines[rows // 2:])))
+    return (f"read_csv('{path}', compression = 'zstd', header = false, "
+            "columns = {'v': 'VARCHAR'})")
+
+
+@pytest.mark.parametrize("write", [_write_parquet, _write_two_zstd_frames])
+def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(
+        tmp_path: Path, write) -> None:
+    path = tmp_path / "cold"
     rows = 500000
     server = _Server(tmp_path / "data")
     try:
         assert server.wait_ready(), server.output()
         with server.connect() as conn:
-            conn.execute(
-                "COPY (SELECT md5(i::TEXT) || md5((-i)::TEXT) AS v "
-                f"FROM range({rows}) t(i)) TO '{path}' "
-                "(FORMAT parquet, COMPRESSION uncompressed)")
+            source = write(conn, path, rows)
             fd = os.open(path, os.O_RDONLY)
             try:
                 os.fsync(fd)
@@ -603,8 +631,7 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
             finally:
                 os.close(fd)
             faults, read = _faults_and_reads(server.proc.pid)
-            result = conn.execute(
-                f"SELECT count(*), sum(length(v)) FROM read_parquet('{path}')").fetchone()
+            result = conn.execute(f"SELECT count(*), sum(length(v)) FROM {source}").fetchone()
             after = _faults_and_reads(server.proc.pid)
     finally:
         server.stop()

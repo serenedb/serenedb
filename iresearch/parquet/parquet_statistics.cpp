@@ -281,9 +281,10 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
             "Unrecognized Parquet type for Decimal");
       }
     }
-    case LogicalTypeId::VARCHAR:
     case LogicalTypeId::BLOB:
-      if (type.id() == LogicalTypeId::BLOB || !Value::StringIsValid(stats)) {
+      return Value::BLOB_RAW(stats);
+    case LogicalTypeId::VARCHAR:
+      if (!Value::StringIsValid(stats)) {
         return Value(Blob::ToString(string_t(stats)));
       }
       return Value(stats);

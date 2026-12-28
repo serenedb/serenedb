@@ -149,7 +149,7 @@ endloop
 
 
 statement ok
-SET memory_limit = '180MB';
+SET GLOBAL memory_limit = '180MB';
 
 
 loop run 0 3

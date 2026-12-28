@@ -52,8 +52,14 @@ statement ok
 SET threads = ${threads};
 
 
+onlyif threads=1
 statement ok
-SELECT set_config('memory_limit', CASE ${threads} WHEN 1 THEN '500MB' ELSE '250MB' END, false);
+SET GLOBAL memory_limit = '500MB';
+
+
+skipif threads=1
+statement ok
+SET GLOBAL memory_limit = '250MB';
 
 
 loop run 0 3

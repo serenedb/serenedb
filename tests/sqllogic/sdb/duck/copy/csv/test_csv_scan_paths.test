@@ -68,7 +68,7 @@ store_rejects=true
 
 # The options of the statement win over the defaults of a COPY, and the defaults aren't detected
 statement ok
-COPY (SELECT encode('x|y' || chr(10) || '5|''a|b''' || chr(10) || '6|''c''''d''')) TO '${__TEST_DIR__}/given.csv' (FORMAT blob);
+COPY (SELECT encode('x|y' || chr(10) || '5|''a|b''' || chr(10) || '6|''c''''d''' || chr(10) || 'z|1')) TO '${__TEST_DIR__}/given.csv' (FORMAT blob);
 
 statement ok
 CREATE TABLE given (x INTEGER, y VARCHAR);
@@ -85,10 +85,13 @@ SELECT * FROM given ORDER BY x;
 query
 SELECT user_arguments FROM reject_scans WHERE user_arguments LIKE '%delimiter%';
 ----
-X
+delimiter='|', header=true, quote='''', store_rejects=true
 
-statement ok
+statement error
 COPY given FROM '${__TEST_DIR__}/given.csv' (FORMAT csv, STORE_REJECTS true);
+----
+<REGEX>:(?s).*Delimiter Candidates: ','\n.*
+
 
 query
 SELECT count(*) FROM given;

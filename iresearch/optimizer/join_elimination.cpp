@@ -25,8 +25,6 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -44,6 +42,22 @@ static optional_idx InnerChildIndex(JoinType join_type) {
     default:
       return optional_idx();
   }
+}
+
+static column_binding_set_t GroupsOfOneTable(const LogicalAggregate& aggr) {
+  column_binding_set_t result;
+  for (auto& group : aggr.groups) {
+    if (group->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+      return {};
+    }
+    result.insert(downCast<BoundColumnRefExpression>(*group).Binding());
+  }
+  for (auto& binding : result) {
+    if (binding.table_index != result.begin()->table_index) {
+      return {};
+    }
+  }
+  return result;
 }
 
 void PlanPositions::Build(LogicalOperator& op) {
@@ -113,39 +127,15 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
   VisitOperatorExpressions(op);
 
   switch (op.type) {
-    case LogicalOperatorType::LOGICAL_DISTINCT: {
-      auto& distinct = downCast<LogicalDistinct>(op);
-      if (distinct.distinct_type != DistinctType::DISTINCT) {
-        break;
-      }
-      column_binding_set_t distinct_group;
-      if (distinct.distinct_targets[0]->GetExpressionType() !=
-          ExpressionType::BOUND_COLUMN_REF) {
-        break;
-      }
-      auto table_idx =
-        downCast<BoundColumnRefExpression>(*distinct.distinct_targets[0])
-          .Binding()
-          .table_index;
-      bool can_add = true;
-      for (auto& target : distinct.distinct_targets) {
-        if (target->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-          can_add = false;
-          break;
-        }
-        auto& col_ref = downCast<BoundColumnRefExpression>(*target);
-        distinct_group.insert(col_ref.Binding());
-        D_ASSERT(table_idx == col_ref.Binding().table_index);
-      }
-      if (can_add) {
-        pipe_info.distinct_groups[table_idx] = std::move(distinct_group);
-      }
-      break;
-    }
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
       auto& aggr = downCast<LogicalAggregate>(op);
       if (aggr.grouping_sets.size() > 1) {
         break;
+      }
+      if (auto input_group = GroupsOfOneTable(aggr);
+          !input_group.empty() && aggr.IgnoresDuplicates()) {
+        const auto input_index = input_group.begin()->table_index;
+        pipe_info.distinct_groups[input_index] = std::move(input_group);
       }
       // only resolve group by columns for now
       column_binding_set_t distinct_group;
@@ -200,13 +190,6 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
         if (could_add) {
           pipe_info.distinct_groups[ref_id] = std::move(new_distinct_group);
         }
-      }
-      break;
-    }
-    case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = downCast<LogicalGet>(op);
-      if (get.table_filters.HasFilters()) {
-        pipe_info.has_filter = true;
       }
       break;
     }
@@ -352,7 +335,7 @@ std::unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 bool JoinElimination::CanEliminateJoin(LogicalComparisonJoin& join,
                                        idx_t inner_idx) {
   auto& inner_child = inner_idx == 0 ? *left_child : *right_child;
-  if (inner_child.pipe_info.has_filter || join.filter_pushdown) {
+  if (join.filter_pushdown) {
     return false;
   }
   // ensure join output columns only contains outer table columns
@@ -374,8 +357,7 @@ bool JoinElimination::CanEliminateJoin(LogicalComparisonJoin& join,
   std::vector<ColumnBinding> col_bindings;
   col_bindings.reserve(join.conditions.size());
   for (auto& condition : join.conditions) {
-    if (!condition.IsComparison() ||
-        condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL ||
+    if (!condition.IsEquality() ||
         condition.GetLHS().GetExpressionType() !=
           ExpressionType::BOUND_COLUMN_REF ||
         condition.GetRHS().GetExpressionType() !=
@@ -391,9 +373,10 @@ bool JoinElimination::CanEliminateJoin(LogicalComparisonJoin& join,
 
 bool JoinElimination::ContainDistinctGroup(
   std::vector<ColumnBinding>& column_bindings) {
-  D_ASSERT(!column_bindings.empty());
-  auto& column_binding = column_bindings[0];
-  auto it = pipe_info.distinct_groups.find(column_binding.table_index);
+  if (column_bindings.empty()) {
+    return false;
+  }
+  auto it = pipe_info.distinct_groups.find(column_bindings[0].table_index);
   if (it == pipe_info.distinct_groups.end()) {
     return false;
   }

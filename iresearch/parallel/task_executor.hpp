@@ -171,6 +171,10 @@ class TaskExecutor {
   //! Label a task as finished - called by the wrapper the executor puts around
   //! every scheduled task
   void FinishTask();
+  idx_t UnfinishedTasks() const {
+    return unfinished_tasks.load(std::memory_order_acquire) &
+           ~kEveryTaskIsAwaited;
+  }
 
  private:
   friend class TaskExecutorTask;
@@ -178,8 +182,8 @@ class TaskExecutor {
   TaskScheduler& scheduler;
   TaskErrorManager error_manager;
   std::unique_ptr<ProducerToken> token;
-  idx_t completed_tasks ABSL_GUARDED_BY(token->producer_lock) = 0;
-  idx_t total_tasks ABSL_GUARDED_BY(token->producer_lock) = 0;
+  static constexpr idx_t kEveryTaskIsAwaited = idx_t{1} << 63;
+  std::atomic<idx_t> unfinished_tasks = 0;
   std::atomic<bool> cancelled{false};
   const TaskSchedulerType type;
   optional_ptr<ClientContext> context;

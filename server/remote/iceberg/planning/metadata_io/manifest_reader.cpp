@@ -11,6 +11,8 @@
 
 #include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <optional>
 
 #include "iresearch/types/string_type.hpp"
@@ -249,16 +251,20 @@ void ManifestReader::ReadChunk(
       content_size_in_bytes->Values<int64_t>());
   }
 
-  std::vector<std::pair<int32_t, std::reference_wrapper<Vector>>>
+  std::vector<std::pair<uint64_t, std::reference_wrapper<Vector>>>
     partition_vectors;
   if (partition.GetType().id() != LogicalTypeId::SQLNULL) {
     auto& partition_children = StructVector::GetEntries(partition);
     D_ASSERT(partition_children.size() == partition_field_id_to_type.size());
     idx_t child_index = 0;
     partition_vectors.reserve(partition_field_id_to_type.size());
-    for (auto& it : partition_field_id_to_type) {
-      partition_vectors.emplace_back(it.first,
-                                     partition_children[child_index++]);
+    for (const auto& [field_id, _] : partition_field_id_to_type) {
+      auto& values = partition_children[child_index++];
+      if (absl::c_any_of(partition_spec.fields, [&](const auto& field) {
+            return field.partition_field_id == field_id;
+          })) {
+        partition_vectors.emplace_back(field_id, values);
+      }
     }
   }
 
@@ -339,17 +345,9 @@ void ManifestReader::ReadChunk(
         ReadOptionalField<int64_t>((*content_size_in_bytes_entries)[i]);
     }
 
-    for (auto& it : partition_vectors) {
-      auto field_id = it.first;
-      auto& partition_vector = it.second.get();
-      for (auto& field : partition_spec.fields) {
-        if (static_cast<uint64_t>(field_id) == field.partition_field_id) {
-          IcebergPartitionInfo info;
-          info.field_id = static_cast<uint64_t>(field_id);
-          info.value = partition_vector.GetValue(i);
-          data_file.partition_info.push_back(std::move(info));
-        }
-      }
+    data_file.partition_info.reserve(partition_vectors.size());
+    for (const auto& [field_id, values] : partition_vectors) {
+      data_file.partition_info.push_back({field_id, values.get().GetValue(i)});
     }
     result.push_back(std::move(entry));
   }

@@ -200,6 +200,8 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
     if (!data_manifest_matches[batch.manifest_list_entry_idx]) {
       data_view_cursor.current_batch_offset = batch.end_index;
     }
+    IcebergFilePruner pruner(context, GetMetadata(), GetSchema(),
+                             table_filters);
     for (; data_view_cursor.current_batch_offset < batch.end_index &&
            file_id >= data_manifest_entries.size();
          data_view_cursor.current_batch_offset++) {
@@ -208,8 +210,10 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
       auto& data_file = manifest_entry.data_file;
       IcebergPartition partition{manifest_file.partition_spec_id,
                                  data_file.partition_info};
-      shared_state->data_file_partitions[GetOpenPath(data_file.file_path)] =
-        partition;
+      if (auto open_path = GetOpenPath(data_file.file_path);
+          open_path != data_file.file_path) {
+        shared_state->data_file_partitions[std::move(open_path)] = partition;
+      }
       shared_state->data_file_partitions[data_file.file_path] =
         std::move(partition);
       auto bound_entry = bound_manifest.BindEntry(manifest_entry);
@@ -221,8 +225,7 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
         continue;
       }
       if (table_filters.HasFilters() &&
-          !IcebergFilePruner(context, GetMetadata(), GetSchema(), table_filters)
-             .FileMatchesFilter(manifest_file, manifest_entry)) {
+          !pruner.FileMatchesFilter(manifest_file, manifest_entry)) {
         continue;
       }
       if (absl::EqualsIgnoreCase(data_file.file_format, "puffin")) {
@@ -432,8 +435,7 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
   provider->ReadDeleteManifests(manifest_indexes, table_filters.FilterCount());
   absl::MutexLock guard(shared_state->lock);
   auto delete_context = GetDeletePlanningContext();
-  auto partition_values =
-    IcebergFilePruner::PartitionValueMap(data_manifest_entry.entry.data_file);
+  IcebergFilePruner pruner(context, GetMetadata(), GetSchema(), table_filters);
   for (auto delete_file : provider->GetDeleteFiles(manifest_indexes)) {
     if (delete_file.manifest_idx >= delete_manifests.size()) {
       throw InternalException(
@@ -449,10 +451,10 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
     }
     auto& delete_entry = entries[delete_file.entry_idx];
     if (IcebergDeletePlanner::DeleteEntryMatchesFilters(
-          delete_context, delete_file.manifest_idx, delete_entry) &&
+          delete_context, pruner, delete_file.manifest_idx, delete_entry) &&
         IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
-          delete_context, delete_file.manifest_idx, delete_entry,
-          data_manifest_entry, partition_values)) {
+          delete_context, pruner, delete_file.manifest_idx, delete_entry,
+          data_manifest_entry)) {
       auto& applicable = result.emplace_back(delete_entry.data_file);
       applicable.file_path = GetOpenPath(std::move(applicable.file_path));
       applicable.sequence_number =

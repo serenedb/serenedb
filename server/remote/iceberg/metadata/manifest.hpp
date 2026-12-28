@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+#include <absl/base/attributes.h>
+
+#include <span>
 #include <string>
 #include <vector>
 
@@ -46,24 +50,10 @@ enum class IcebergManifestEntryStatusType : uint8_t {
   DELETED = 2,
 };
 
-//! Combined partition information for a single partition field in a data file
-struct IcebergExtendedPartitionInfo {
-  //! The partition field name
-  std::string name;
-  //! The source column id from the table schema
-  uint64_t source_id = 0;
-  //! The partition field id (unique within a partition spec)
-  uint64_t field_id = 0;
-  //! The partition transform applied to the source column
-  IcebergTransform transform;
-  //! The source column type from the table schema
+//! A partition field of a data file, with the type of its source column
+struct IcebergTypedPartitionField {
+  const IcebergPartitionSpecField& field;
   LogicalType source_type;
-  //! The actual partition value for this data file
-  Value value;
-
-  bool operator==(const IcebergExtendedPartitionInfo& other) const {
-    return field_id == other.field_id && value == other.value;
-  }
 };
 
 struct IcebergPartitionInfo {
@@ -74,6 +64,16 @@ struct IcebergPartitionInfo {
 
   bool operator==(const IcebergPartitionInfo& other) const = default;
 };
+
+inline const Value* FindPartitionValue(
+  std::span<const IcebergPartitionInfo> partition ABSL_ATTRIBUTE_LIFETIME_BOUND,
+  uint64_t field_id) {
+  const auto it =
+    absl::c_find_if(partition, [&](const IcebergPartitionInfo& info) {
+      return info.field_id == field_id;
+    });
+  return it == partition.end() ? nullptr : &it->value;
+}
 
 //! The partition a file belongs to: the per-field values, plus the spec they
 //! were produced with. Partition values are only meaningful together with their
@@ -93,13 +93,9 @@ struct IcebergDataFile {
     const std::map<idx_t, LogicalType>& partition_field_id_to_type);
   static LogicalType GetType(const IcebergTableMetadata& metadata,
                              const LogicalType& partition_type);
-  // Get extended partition info. A data_file struct stores partition info as
-  // struct {partition_name: val} (with partition field id for the struct key.
-  // extended partition info returns extra information about these partitions
-  // like source column id, source type, transform, and partition value.
-  // Resolve source types in target_schema, falling back to historical schemas
-  // for dropped columns.
-  const std::vector<IcebergExtendedPartitionInfo> GetExtendedPartitionInfo(
+  // The partition fields whose values this data file has. Resolve source types
+  // in target_schema, falling back to historical schemas for dropped columns.
+  std::vector<IcebergTypedPartitionField> GetPartitionFields(
     const IcebergTableMetadata& metadata,
     const IcebergTableSchema& target_schema) const;
 
@@ -174,10 +170,6 @@ struct IcebergManifestEntry {
 //! into a manifest declaring that spec.
 using partitioned_manifest_entry_map_t =
   std::map<int32_t, std::vector<IcebergManifestEntry>>;
-
-//! A file's partition values looked up by partition field id.
-using partition_value_map_t =
-  irs::containers::FlatHashMap<uint64_t, std::reference_wrapper<const Value>>;
 
 struct IcebergManifestListEntry;
 

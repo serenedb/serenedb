@@ -11,12 +11,13 @@
 
 #include "server/remote/iceberg/planning/file_pruner.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/remote/iceberg/logging.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
 #include "server/remote/iceberg/planning/predicate.hpp"
 #include "server/remote/iceberg/statistics/predicate_stats.hpp"
 #include "server/remote/iceberg/statistics/variant_statistics.hpp"
@@ -59,9 +60,30 @@ void ApplyNullCounts(const IcebergDataFile& data_file, int32_t column_id,
 
 }  // namespace
 
+std::span<const IcebergFilePruner::PartitionFilter>
+IcebergFilePruner::PartitionFilters(const IcebergPartitionSpec& spec) {
+  if (filtered_spec == &spec) {
+    return partition_filters;
+  }
+  partition_filters.clear();
+  const auto& source_to_column_id = schema.GetSourceIdMap();
+  for (idx_t i = 0; i < spec.fields.size(); i++) {
+    const auto source_it = source_to_column_id.find(spec.fields[i].source_id);
+    if (source_it == source_to_column_id.end()) {
+      // Historical partition sources can be absent from the selected schema.
+      continue;
+    }
+    if (auto filter =
+          table_filters.GetFilterForColumnIndex(source_it->second)) {
+      partition_filters.push_back({i, source_it->second, std::move(filter)});
+    }
+  }
+  filtered_spec = &spec;
+  return partition_filters;
+}
+
 bool IcebergFilePruner::FilePartitionMatchesFilter(
-  const IcebergDataFile& data_file,
-  const IcebergManifestFile& manifest_file) const {
+  const IcebergDataFile& data_file, const IcebergManifestFile& manifest_file) {
   if (data_file.partition_info.empty()) {
     return true;
   }
@@ -75,34 +97,18 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
       data_file.file_path, manifest_file.partition_spec_id);
   }
   auto& partition_spec = partition_spec_it->second;
-  auto& source_to_column_id = schema.GetSourceIdMap();
-
-  irs::containers::FlatHashMap<uint64_t, idx_t> partition_info_map;
-  for (idx_t i = 0; i < data_file.partition_info.size(); i++) {
-    partition_info_map.emplace(data_file.partition_info[i].field_id, i);
-  }
-
-  for (auto& field : partition_spec.fields) {
-    auto source_it = source_to_column_id.find(field.source_id);
-    if (source_it == source_to_column_id.end()) {
-      // Historical partition sources can be absent from the selected schema.
+  for (const auto& [field_idx, column_id, table_filter] :
+       PartitionFilters(partition_spec)) {
+    const auto& field = partition_spec.fields[field_idx];
+    const auto* value =
+      FindPartitionValue(data_file.partition_info, field.partition_field_id);
+    if (!value) {
       continue;
     }
-    const auto& column_id = source_it->second;
-    auto table_filter = table_filters.GetFilterForColumnIndex(column_id);
-    if (!table_filter) {
-      continue;
-    }
-
     IcebergPredicateStats stats;
-    auto it = partition_info_map.find(field.partition_field_id);
-    if (it == partition_info_map.end()) {
-      continue;
-    }
-    auto& partition_val = data_file.partition_info[it->second];
-    stats.lower_bound = partition_val.value;
-    stats.upper_bound = partition_val.value;
-    if (partition_val.value.IsNull()) {
+    stats.lower_bound = *value;
+    stats.upper_bound = *value;
+    if (value->IsNull()) {
       stats.has_null = true;
     } else {
       stats.has_not_null = true;
@@ -140,15 +146,8 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
 
 bool IcebergFilePruner::FileMatchesFilter(
   const IcebergManifestFile& manifest_file,
-  const IcebergManifestEntry& manifest_entry) const {
+  const IcebergManifestEntry& manifest_entry) {
   D_ASSERT(table_filters.HasFilters());
-  irs::containers::FlatHashSet<int32_t> mapping_field_ids;
-  for (auto& mapping : metadata.mappings) {
-    if (mapping.field_id != std::numeric_limits<int32_t>::max()) {
-      mapping_field_ids.insert(mapping.field_id);
-    }
-  }
-
   auto& data_file = manifest_entry.data_file;
   if (!FilePartitionMatchesFilter(data_file, manifest_file)) {
     return false;
@@ -166,7 +165,9 @@ bool IcebergFilePruner::FileMatchesFilter(
 
     auto& column_id = column.id;
     if (!metadata.mappings.empty() &&
-        mapping_field_ids.find(column_id) == mapping_field_ids.end()) {
+        absl::c_none_of(metadata.mappings, [&](const auto& mapping) {
+          return mapping.field_id == column_id;
+        })) {
       continue;
     }
 
@@ -283,22 +284,16 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
       delete_partition_spec.fields.size());
   }
 
-  irs::containers::FlatHashMap<uint64_t, std::reference_wrapper<const Value>>
-    partition_values;
-  for (auto& partition : data_manifest_entry.data_file.partition_info) {
-    partition_values.emplace(partition.field_id, partition.value);
-  }
-
   for (idx_t field_idx = 0; field_idx < delete_partition_spec.fields.size();
        field_idx++) {
     auto& field = delete_partition_spec.fields[field_idx];
-    auto partition_value_it = partition_values.find(field.partition_field_id);
-    if (partition_value_it == partition_values.end()) {
+    const auto* partition_value = FindPartitionValue(
+      data_manifest_entry.data_file.partition_info, field.partition_field_id);
+    if (!partition_value) {
       return true;
     }
-    auto& partition_value = partition_value_it->second.get();
     auto& field_summary = field_summaries[field_idx];
-    if (partition_value.IsNull()) {
+    if (partition_value->IsNull()) {
       if (!field_summary.contains_null) {
         return false;
       }
@@ -315,7 +310,7 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
     auto stats = IcebergPredicateStats::DeserializeBounds(
       context, field_summary.lower_bound, field_summary.upper_bound,
       source_column->name, partition_type);
-    auto typed_partition_value = partition_value.DefaultCastAs(partition_type);
+    auto typed_partition_value = partition_value->DefaultCastAs(partition_type);
     if (stats.lower_bound && typed_partition_value < *stats.lower_bound) {
       return false;
     }
@@ -412,21 +407,11 @@ bool IcebergFilePruner::EqualityDeleteMatchesDataFile(
   return true;
 }
 
-partition_value_map_t IcebergFilePruner::PartitionValueMap(
-  const IcebergDataFile& data_file) {
-  partition_value_map_t result;
-  for (auto& partition : data_file.partition_info) {
-    result.emplace(partition.field_id, partition.value);
-  }
-  return result;
-}
-
 bool IcebergFilePruner::DeleteFileMatchesDataFile(
   const IcebergManifestFile& delete_manifest,
   const IcebergManifestEntry& delete_manifest_entry,
   const IcebergManifestFile& data_manifest,
-  const IcebergManifestEntry& data_manifest_entry,
-  const partition_value_map_t& data_partition_values) const {
+  const IcebergManifestEntry& data_manifest_entry) const {
   auto& delete_file = delete_manifest_entry.data_file;
   auto& data_file = data_manifest_entry.data_file;
   if (delete_file.referenced_data_file &&
@@ -472,18 +457,10 @@ bool IcebergFilePruner::DeleteFileMatchesDataFile(
 
     //! Both files are under this spec, so its fields are the partition.
     for (auto& field : partition_spec_it->second.fields) {
-      const Value* delete_value = nullptr;
-      for (auto& delete_partition : delete_file.partition_info) {
-        if (delete_partition.field_id == field.partition_field_id) {
-          delete_value = &delete_partition.value;
-          break;
-        }
-      }
-      const Value* data_value = nullptr;
-      auto data_it = data_partition_values.find(field.partition_field_id);
-      if (data_it != data_partition_values.end()) {
-        data_value = &data_it->second.get();
-      }
+      const auto* delete_value = FindPartitionValue(delete_file.partition_info,
+                                                    field.partition_field_id);
+      const auto* data_value =
+        FindPartitionValue(data_file.partition_info, field.partition_field_id);
       if (!delete_value || !data_value) {
         return false;
       }
@@ -500,7 +477,7 @@ bool IcebergFilePruner::DeleteFileMatchesDataFile(
 }
 
 bool IcebergFilePruner::ManifestMatchesFilter(
-  const IcebergManifestFile& manifest) const {
+  const IcebergManifestFile& manifest) {
   auto spec_id = manifest.partition_spec_id;
   auto partition_spec_it = metadata.partition_specs.find(spec_id);
   if (partition_spec_it == metadata.partition_specs.end()) {
@@ -524,21 +501,10 @@ bool IcebergFilePruner::ManifestMatchesFilter(
     return true;
   }
 
-  auto& source_to_column_id = schema.GetSourceIdMap();
-  for (idx_t i = 0; i < field_summaries.size(); i++) {
-    auto& field_summary = field_summaries[i];
-    auto& field = partition_spec.fields[i];
-    auto source_it = source_to_column_id.find(field.source_id);
-    if (source_it == source_to_column_id.end()) {
-      // Historical partition sources can be absent from the selected schema.
-      continue;
-    }
-    const auto& column_id = source_it->second;
-    auto table_filter = table_filters.GetFilterForColumnIndex(column_id);
-    if (!table_filter) {
-      continue;
-    }
-
+  for (const auto& [field_idx, column_id, table_filter] :
+       PartitionFilters(partition_spec)) {
+    auto& field_summary = field_summaries[field_idx];
+    auto& field = partition_spec.fields[field_idx];
     auto& column =
       IcebergTableSchema::GetFromColumnIndex(schema.columns, column_id, 0);
     auto result_type = field.transform.GetSerializedType(column.type);

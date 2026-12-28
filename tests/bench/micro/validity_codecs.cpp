@@ -25,27 +25,31 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/memory_mapped_file.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/internal/gather_arms.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/store/storage.hpp>
 #include <map>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 

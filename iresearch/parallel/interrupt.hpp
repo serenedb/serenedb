@@ -4,7 +4,7 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
@@ -12,12 +12,15 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
+#include <absl/time/time.h>
 
 #include <memory>
+#include <span>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enums/operator_result_type.hpp"
+#include "iresearch/parallel/interrupt_listeners.hpp"
+#include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/parallel/task.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 
@@ -46,7 +49,8 @@ struct InterruptDoneSignalState {
   //! Called by the callback to signal the interrupt is over
   void Signal();
   //! Await the callback signalling the interrupt is over
-  void Await();
+  void Await(InterruptListeners* interrupts = nullptr,
+             absl::Duration timeout = absl::InfiniteDuration());
 
  private:
   absl::Mutex lock;
@@ -59,13 +63,15 @@ class InterruptState {
  public:
   //! Default interrupt state will be set to InterruptMode::NO_INTERRUPTS and
   //! throw an error on use of Callback()
-  InterruptState();
+  InterruptState() : mode(InterruptMode::NO_INTERRUPTS) {}
   //! Register the task to be interrupted and set mode to InterruptMode::TASK,
   //! the preferred way to handle interrupts
-  explicit InterruptState(std::weak_ptr<Task> task);
+  explicit InterruptState(std::weak_ptr<Task> task)
+    : mode(InterruptMode::TASK), current_task(std::move(task)) {}
   //! Register signal state and set mode to InterruptMode::BLOCKING, used for
   //! code paths without Task.
-  explicit InterruptState(std::weak_ptr<InterruptDoneSignalState> done_signal);
+  explicit InterruptState(std::weak_ptr<InterruptDoneSignalState> done_signal)
+    : mode(InterruptMode::BLOCKING), signal_state(std::move(done_signal)) {}
 
   //! Perform the callback to indicate the Interrupt is over
   void Callback() const;
@@ -83,11 +89,15 @@ class InterruptState {
   std::weak_ptr<InterruptDoneSignalState> signal_state;
 };
 
+void CallbackAll(std::span<const InterruptState> interrupts);
+
 class StateWithBlockableTasks {
  public:
   void PreventBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     can_block = false;
   }
+
+  void StopBlocking() ABSL_LOCKS_EXCLUDED(lock);
 
   void ResetBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     can_block = true;
@@ -133,9 +143,7 @@ class StateWithBlockableTasks {
     if (blocked_tasks.empty()) {
       return false;
     }
-    for (auto& entry : blocked_tasks) {
-      entry.Callback();
-    }
+    CallbackAll(blocked_tasks);
     blocked_tasks.clear();
     return true;
   }
@@ -180,7 +188,7 @@ class StateWithBlockableTasks {
 
  private:
   //! Whether we can block tasks
-  bool can_block ABSL_GUARDED_BY(lock) = true;
+  std::atomic<bool> can_block = true;
   //! Tasks that are currently blocked
   mutable std::vector<InterruptState> blocked_tasks ABSL_GUARDED_BY(lock);
 };

@@ -303,7 +303,7 @@ def _difference(said: list, possible: list[list]) -> str:
 
 
 def _pairs() -> list[tuple[str, str]]:
-    every = list(itertools.product(STATEMENTS, repeat=2))
+    every = list(itertools.combinations_with_replacement(STATEMENTS, 2))
     if os.environ.get("SDB_DRV_ALL_PAIRS"):
         return every
     return [(first, second) for first, second in every
@@ -312,6 +312,8 @@ def _pairs() -> list[tuple[str, str]]:
 
 
 def test_two_sessions_end_like_one(own_server) -> None:
+    with psycopg.connect(own_server.dsn(), autocommit=True) as session:
+        session.execute("SET GLOBAL fsync_mode = 'none'")
     todo = _pairs()
     wrong: list[str] = []
     lock = threading.Lock()
@@ -323,10 +325,11 @@ def test_two_sessions_end_like_one(own_server) -> None:
                 with lock:
                     if not todo:
                         return
-                    first, second = todo.pop()
-                for check in (pairs.check, pairs.check_read_committed):
-                    if problem := check(first, second):
-                        wrong.append(problem)
+                    pair = todo.pop()
+                for first, second in {pair, pair[::-1]}:
+                    for check in (pairs.check, pairs.check_read_committed):
+                        if problem := check(first, second):
+                            wrong.append(problem)
         except Exception as error:
             wrong.append(f"worker {number}: {type(error).__name__}: {error}")
 

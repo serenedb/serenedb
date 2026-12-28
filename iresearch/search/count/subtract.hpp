@@ -25,11 +25,11 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/search/bitset/build.hpp"
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
-#include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::count {
 

@@ -1,0 +1,1219 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2016 by EMC Corporation, All Rights Reserved
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is EMC Corporation
+///
+/// @author Andrey Abramov
+/// @author Vasiliy Nabatchikov
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/rules/optimizer.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/scorers/tfidf.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+
+namespace {
+
+using namespace tests;
+
+// Stable per-name field ids, sourced from `tests::FieldIdFor` so the
+// canonical JSON factories and these tests agree on the id-per-name.
+[[maybe_unused]] inline constexpr irs::field_id kSeq = tests::FieldIdFor("seq");
+[[maybe_unused]] inline constexpr irs::field_id kName =
+  tests::FieldIdFor("name");
+[[maybe_unused]] inline constexpr irs::field_id kField =
+  tests::FieldIdFor("field");
+[[maybe_unused]] inline constexpr irs::field_id kPhraseAnl =
+  tests::FieldIdFor("phrase_anl");
+[[maybe_unused]] inline constexpr irs::field_id kPrefix =
+  tests::FieldIdFor("prefix");
+
+auto StoreSeq() {
+  return [](irs::SegmentWriter::Batch& doc, const tests::Document& src) {
+    const auto* seq =
+      dynamic_cast<const tests::StringField*>(src.stored.get_by_id(kSeq));
+    if (seq) {
+      tests::StoreFieldAt(*doc.Columns(), kSeq, doc.DocId(), *seq);
+    }
+  };
+}
+
+auto StoreName() {
+  return [](irs::SegmentWriter::Batch& doc, const tests::Document& src) {
+    const auto* name =
+      dynamic_cast<const tests::StringField*>(src.stored.get_by_id(kName));
+    if (name) {
+      tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), *name);
+    }
+  };
+}
+
+irs::Filter::ptr Lower(std::unique_ptr<irs::ByPhrase> q,
+                       const irs::Scorer* scorer = nullptr) {
+  irs::Filter::ptr f = std::move(q);
+  irs::Optimize(f, {.scored = scorer != nullptr});
+  return f;
+}
+
+// Freq | Term
+// -----------
+// 4    | 0
+// 3    | 1
+// 10   | 2
+// 7    | 3
+// 5    | 4
+// 4    | 5
+// 3    | 6
+// 7    | 7
+// 2    | 8
+// 7    | 9
+
+// Stats
+// ---------------------------------------------
+// TotalFreq = 52
+// DocsCount = 8
+// AverageDocLength (TotalFreq/DocsCount) = 6.5
+
+class TfidfTestCase : public IndexTestBase {
+ protected:
+  void TestQueryNorms();
+};
+
+void TfidfTestCase::TestQueryNorms() {
+  {
+    tests::JsonDocGenerator gen(
+      resource("simple_sequential_order.json"),
+      [](tests::Document& doc, const std::string& name,
+         const tests::JsonDocGenerator::JsonValue& data) {
+        if (data.is_string()) {  // field
+          auto field = std::make_shared<StringField>(
+            name, data.str,
+            irs::IndexFeatures::Freq | irs::IndexFeatures::Norm);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), true, false);
+        } else if (data.is_number()) {  // seq
+          const auto value = std::to_string(data.as_number<int64_t>());
+          auto field = std::make_shared<StringField>(
+            name, value, irs::IndexFeatures::Freq | irs::IndexFeatures::Norm);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), false, true);
+        }
+      });
+
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreSeq());
+  }
+
+  auto scorer = irs::TFIDF{true};
+  irs::ColumnArgsFetcher fetcher;
+
+  auto reader = dir().Read();
+  auto& segment = *(reader.begin());
+  const auto* column = segment.Column(kSeq);
+  ASSERT_NE(nullptr, column);
+
+  // by_range multiple
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::ByRange filter;
+    *filter.mutable_field_id() = kField;
+    filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    filter.mutable_options()->range.min =
+      irs::ViewCast<irs::byte_type>(std::string_view("6"));
+    filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
+    filter.mutable_options()->range.max =
+      irs::ViewCast<irs::byte_type>(std::string_view("8"));
+    filter.mutable_options()->range.max_type = irs::BoundType::Inclusive;
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    constexpr uint64_t kExpected[]{
+      7, 0, 3, 1, 5,
+    };
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    while (!irs::doc_limits::eof(docs->Next())) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      irs::score_t score_value{};
+      score.Score(&score_value, 1);
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+      auto str_seq = irs::ReadString<std::string>(in);
+      auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+      sorted.emplace(score_value, seq);
+    }
+
+    ASSERT_EQ(std::size(kExpected), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(kExpected[i++], entry.second);
+    }
+  }
+
+  // by_range multiple (3 values)
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::ByRange filter;
+    *filter.mutable_field_id() = kField;
+    filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    filter.mutable_options()->range.min =
+      irs::ViewCast<irs::byte_type>(std::string_view("6"));
+    filter.mutable_options()->range.min_type = irs::BoundType::Inclusive;
+    filter.mutable_options()->range.max =
+      irs::ViewCast<irs::byte_type>(std::string_view("8"));
+    filter.mutable_options()->range.max_type = irs::BoundType::Inclusive;
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    constexpr uint64_t kExpected[]{
+      0, 7, 5, 2, 3, 1,
+    };
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    std::vector<float> scores;
+    while (!irs::doc_limits::eof(docs->Next())) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      irs::score_t score_value{};
+      score.Score(&score_value, 1);
+      scores.emplace_back(score_value);
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+      auto str_seq = irs::ReadString<std::string>(in);
+      auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+      sorted.emplace(score_value, seq);
+    }
+
+    ASSERT_EQ(std::size(kExpected), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(kExpected[i++], entry.second);
+    }
+  }
+}
+
+TEST_P(TfidfTestCase, consts) {
+  static_assert("tfidf" == irs::Type<irs::TFIDF>::name());
+}
+
+TEST_P(TfidfTestCase, test_load) {
+  auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{});
+
+  ASSERT_NE(nullptr, scorer);
+}
+
+TEST_P(TfidfTestCase, make_from_bool) {
+  // `withNorms` argument
+  {
+    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = true});
+    ASSERT_NE(nullptr, scorer);
+    auto& tfidf = dynamic_cast<irs::TFIDF&>(*scorer);
+    ASSERT_EQ(true, tfidf.normalize());
+    ASSERT_EQ(irs::TFIDF::BOOST_AS_SCORE(), tfidf.use_boost_as_score());
+  }
+}
+
+TEST_P(TfidfTestCase, make_from_array) {
+  // default args
+  {
+    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{});
+    ASSERT_NE(nullptr, scorer);
+    ASSERT_EQ(irs::Type<irs::TFIDF>::id(), scorer->type());
+    auto& tfidf = dynamic_cast<irs::TFIDF&>(*scorer);
+    ASSERT_EQ(irs::TFIDF::WITH_NORMS(), tfidf.normalize());
+    ASSERT_EQ(irs::TFIDF::BOOST_AS_SCORE(), tfidf.use_boost_as_score());
+  }
+
+  // `withNorms` argument
+  {
+    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = true});
+    ASSERT_NE(nullptr, scorer);
+    ASSERT_EQ(irs::Type<irs::TFIDF>::id(), scorer->type());
+    auto& tfidf = dynamic_cast<irs::TFIDF&>(*scorer);
+    ASSERT_EQ(true, tfidf.normalize());
+    ASSERT_EQ(irs::TFIDF::BOOST_AS_SCORE(), tfidf.use_boost_as_score());
+  }
+}
+
+TEST_P(TfidfTestCase, test_normalize_features) {
+  // default norms
+  {
+    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{});
+    ASSERT_NE(nullptr, scorer);
+    ASSERT_EQ(irs::IndexFeatures::Freq, scorer->GetIndexFeatures());
+  }
+
+  // with norms
+  {
+    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = true});
+    ASSERT_NE(nullptr, scorer);
+    ASSERT_EQ(irs::IndexFeatures::Freq | irs::IndexFeatures::Norm,
+              scorer->GetIndexFeatures());
+  }
+
+  // without norms
+  {
+    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = false});
+    ASSERT_NE(nullptr, scorer);
+    ASSERT_EQ(irs::IndexFeatures::Freq, scorer->GetIndexFeatures());
+  }
+}
+
+TEST_P(TfidfTestCase, test_phrase) {
+  auto analyzed_json_field_factory =
+    [](tests::Document& doc, const std::string& name,
+       const tests::JsonDocGenerator::JsonValue& data) {
+      typedef TextField<std::string> TextField;
+
+      class StringField : public tests::StringField {
+       public:
+        StringField(const std::string& name, const std::string_view& value)
+          : tests::StringField(name, value) {
+          this->index_features = irs::IndexFeatures::Freq;
+        }
+      };
+
+      if (data.is_string()) {
+        // analyzed field
+        const auto anl_name = std::string(name.c_str()) + "_anl";
+        auto analyzed = std::make_shared<TextField>(anl_name, data.str);
+        analyzed->id = tests::FieldIdFor(anl_name);
+        doc.indexed.push_back(std::move(analyzed));
+
+        // not analyzed field
+        auto field = std::make_shared<StringField>(name, data.str);
+        field->id = tests::FieldIdFor(name);
+        doc.insert(std::move(field));
+      }
+    };
+
+  // add segment
+  {
+    tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
+                                analyzed_json_field_factory);
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
+  }
+
+  auto scorer = irs::TFIDF{false, true};
+
+  // read segment
+  auto index = open_reader();
+  ASSERT_EQ(1, index.size());
+  auto& segment = *(index.begin());
+
+  irs::ColumnArgsFetcher fetcher;
+
+  // "jumps high" with order
+  {
+    irs::ByPhrase filter;
+    *filter.mutable_field_id() = kPhraseAnl;
+    auto& phrase = *filter.mutable_options();
+    phrase.push_back(irs::ByTermOptions{}).term =
+      irs::ViewCast<irs::byte_type>(std::string_view("jumps"));
+    phrase.push_back(irs::ByTermOptions{}).term =
+      irs::ViewCast<irs::byte_type>(std::string_view("high"));
+
+    std::multimap<irs::score_t, std::string, std::greater<>> sorted;
+
+    std::vector<std::string> expected{
+      "O",  // jumps high jumps high hotdog
+      "P",  // jumps high jumps left jumps right jumps down jumps back
+      "Q",  // jumps high jumps left jumps right jumps down walks back
+      "R"   // jumps high jumps left jumps right walks down walks back
+    };
+
+    tests::PreparedFilter prepared_filter{filter, index, &scorer};
+
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    const auto* column = segment.Column(kName);
+    ASSERT_NE(nullptr, column);
+    tests::BlobPointReader values{segment, *column};
+
+    while (!irs::doc_limits::eof(docs->Next())) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      irs::score_t score_value{};
+      score.Score(&score_value, 1);
+
+      duckdb::MemoryReader in;
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+      sorted.emplace(score_value, irs::ReadString<std::string>(in));
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+
+  // "cookies ca* p_e bisKuit meringue|marshmallows" with order
+  {
+    auto filter = std::make_unique<irs::ByPhrase>();
+    *filter->mutable_field_id() = kPhraseAnl;
+    auto& phrase = *filter->mutable_options();
+    phrase.push_back<irs::ByTermOptions>().term =
+      irs::ViewCast<irs::byte_type>(std::string_view("cookies"));
+    phrase.push_back<irs::ByPrefixOptions>().term =
+      irs::ViewCast<irs::byte_type>(std::string_view("ca"));
+    phrase.push_back<irs::ByWildcardOptions>() = irs::ByWildcardOptions{
+      irs::ViewCast<irs::byte_type>(std::string_view("p_e"))};
+    auto& lt = phrase.push_back<irs::ByEditDistanceOptions>();
+    lt.max_distance = 1;
+    lt.term = irs::ViewCast<irs::byte_type>(std::string_view("biscuit"));
+    auto& ct = phrase.push_back<irs::TermSetOptions>();
+    ct.terms.emplace(
+      irs::ViewCast<irs::byte_type>(std::string_view("meringue")));
+    ct.terms.emplace(
+      irs::ViewCast<irs::byte_type>(std::string_view("marshmallows")));
+
+    std::multimap<irs::score_t, std::string, std::greater<>> sorted;
+
+    std::vector<std::string> expected{
+      "SPWLC0",  // cookies cake pie biscuit meringue cookies cake pie biscuit
+                 // marshmallows paste bread
+      "SPWLC1",  // cookies cake pie biskuit marshmallows cookies pie meringue
+      "SPWLC2",  // cookies cake pie biscwit meringue pie biscuit paste
+      "SPWLC3"   // cookies cake pie biscuet marshmallows cake meringue
+    };
+
+    tests::PreparedFilter prepared_filter{*Lower(std::move(filter), &scorer),
+                                          index, &scorer};
+
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    const auto* column = segment.Column(kName);
+    ASSERT_NE(nullptr, column);
+    tests::BlobPointReader values{segment, *column};
+
+    while (!irs::doc_limits::eof(docs->Next())) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      irs::score_t score_value{};
+      score.Score(&score_value, 1);
+
+      duckdb::MemoryReader in;
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+      sorted.emplace(score_value, irs::ReadString<std::string>(in));
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+}
+
+TEST_P(TfidfTestCase, test_query) {
+  {
+    tests::JsonDocGenerator gen(
+      resource("simple_sequential_order.json"),
+      [](tests::Document& doc, const std::string& name,
+         const JsonDocGenerator::JsonValue& data) {
+        if (data.is_string()) {  // field
+          auto field = std::make_shared<StringField>(name, data.str);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), true, false);
+        } else if (data.is_number()) {  // seq
+          const auto value = std::to_string(data.as_number<int64_t>());
+          auto field = std::make_shared<StringField>(name, value);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), false, true);
+        }
+      });
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreSeq());
+  }
+
+  auto scorer = irs::TFIDF{false, true};
+
+  auto reader = dir().Read();
+  auto& segment = *(reader.begin());
+  const auto* column = segment.Column(kSeq);
+  ASSERT_NE(nullptr, column);
+
+  irs::ColumnArgsFetcher fetcher;
+
+  // by_term
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::ByTerm filter;
+    *filter.mutable_field_id() = kField;
+    filter.mutable_options()->term =
+      irs::ViewCast<irs::byte_type>(std::string_view("7"));
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<uint64_t> expected{0, 1, 5, 7};
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    while (!irs::doc_limits::eof(docs->Next())) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+      irs::score_t score_value{};
+      score.Score(&score_value, 1);
+
+      auto str_seq = irs::ReadString<std::string>(in);
+      auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+      sorted.emplace(score_value, seq);
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+
+  // by term multi-segment, same term (same score for all docs)
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    tests::JsonDocGenerator gen(
+      resource("simple_sequential_order.json"),
+      [](tests::Document& doc, const std::string& name,
+         const JsonDocGenerator::JsonValue& data) {
+        if (data.is_string()) {  // field
+          auto field = std::make_shared<StringField>(name, data.str);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), true, false);
+        } else if (data.is_number()) {  // seq
+          const auto value = std::to_string(data.as_number<int64_t>());
+          auto field = std::make_shared<StringField>(name, value);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), false, true);
+        }
+      });
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+    auto store_seq = StoreSeq();
+    const Document* doc;
+
+    // add first segment (even 'seq')
+    {
+      gen.reset();
+      while ((doc = gen.next())) {
+        auto& ctx = writer;
+        {
+          auto d = ctx.Insert();
+          ASSERT_TRUE(
+            tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
+          store_seq(d, *doc);
+        }
+        gen.next();  // skip 1 doc
+      }
+      dir().Commit(writer);
+    }
+
+    // add second segment (odd 'seq')
+    {
+      gen.reset();
+      gen.next();  // skip 1 doc
+      while ((doc = gen.next())) {
+        auto& ctx = writer;
+        {
+          auto d = ctx.Insert();
+          ASSERT_TRUE(
+            tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
+          store_seq(d, *doc);
+        }
+        gen.next();  // skip 1 doc
+      }
+      dir().Commit(writer);
+    }
+
+    auto reader = dir().Read();
+    irs::ByTerm filter;
+    *filter.mutable_field_id() = kField;
+    filter.mutable_options()->term =
+      irs::ViewCast<irs::byte_type>(std::string_view("6"));
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<uint64_t> expected{
+      0, 2,  // segment 0
+      5      // segment 1
+    };
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+
+    for (size_t i = 0; auto& segment : reader) {
+      const auto* column = segment.Column(kSeq);
+      ASSERT_NE(nullptr, column);
+      tests::BlobPointReader values{segment, *column};
+      fetcher.Clear();
+      auto docs = prepared_filter.ExecuteScored(i, fetcher);
+      auto score = docs->PrepareScore();
+
+      for (irs::score_t score_value{}; !irs::doc_limits::eof(docs->Next());) {
+        fetcher.Fetch(docs->Value());
+        docs->FetchScoreArgs(0);
+        in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+        auto str_seq = irs::ReadString<std::string>(in);
+        auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+        score.Score(&score_value, 1);
+        sorted.emplace(score_value, seq);
+      }
+      ++i;
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+
+  // by_term disjunction multi-segment, different terms (same score for all
+  // docs)
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    tests::JsonDocGenerator gen(
+      resource("simple_sequential_order.json"),
+      [](tests::Document& doc, const std::string& name,
+         const JsonDocGenerator::JsonValue& data) {
+        if (data.is_string()) {  // field
+          auto field = std::make_shared<StringField>(name, data.str);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), true, false);
+        } else if (data.is_number()) {  // seq
+          const auto value = std::to_string(data.as_number<int64_t>());
+          auto field = std::make_shared<StringField>(name, value);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), false, true);
+        }
+      });
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+    auto store_seq = StoreSeq();
+    const Document* doc;
+
+    // add first segment (even 'seq')
+    {
+      gen.reset();
+      while ((doc = gen.next())) {
+        auto& ctx = writer;
+        {
+          auto d = ctx.Insert();
+          ASSERT_TRUE(
+            tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
+          store_seq(d, *doc);
+        }
+        gen.next();  // skip 1 doc
+      }
+      dir().Commit(writer);
+    }
+
+    // add second segment (odd 'seq')
+    {
+      gen.reset();
+      gen.next();  // skip 1 doc
+      while ((doc = gen.next())) {
+        auto& ctx = writer;
+        {
+          auto d = ctx.Insert();
+          ASSERT_TRUE(
+            tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
+          store_seq(d, *doc);
+        }
+        gen.next();  // skip 1 doc
+      }
+      dir().Commit(writer);
+    }
+
+    auto reader = dir().Read();
+    irs::BooleanFilter filter;
+    // doc 0, 2, 5
+    filter.Add(
+      irs::TermClause{
+        .field = kField,
+        .term =
+          irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("6"))},
+      },
+      irs::Occur::Should);
+    // doc 3, 7
+    filter.Add(
+      irs::TermClause{
+        .field = kField,
+        .term =
+          irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("8"))},
+      },
+      irs::Occur::Should);
+    filter.SetMinShouldMatch(1);
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<uint64_t> expected{
+      3, 7,    // same value in 2 documents
+      0, 2, 5  // same value in 3 documents
+    };
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+
+    for (size_t i = 0; auto& segment : reader) {
+      const auto* column = segment.Column(kSeq);
+      ASSERT_NE(nullptr, column);
+      tests::BlobPointReader values{segment, *column};
+      fetcher.Clear();
+      auto docs = prepared_filter.ExecuteScored(i, fetcher);
+      auto score = docs->PrepareScore();
+
+      while (!irs::doc_limits::eof(docs->Next())) {
+        fetcher.Fetch(docs->Value());
+        docs->FetchScoreArgs(0);
+        in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+        irs::score_t score_value{};
+        score.Score(&score_value, 1);
+
+        auto str_seq = irs::ReadString<std::string>(in);
+        auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+        sorted.emplace(score_value, seq);
+      }
+      ++i;
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+
+  // by_prefix empty multi-segment, different terms (same score for all docs)
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    tests::JsonDocGenerator gen(
+      resource("simple_sequential.json"),
+      [](tests::Document& doc, const std::string& name,
+         const JsonDocGenerator::JsonValue& data) {
+        if (data.is_string()) {  // field
+          auto field = std::make_shared<StringField>(name, data.str);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), true, false);
+        } else if (data.is_number()) {  // seq
+          const auto value = std::to_string(data.as_number<int64_t>());
+          auto field = std::make_shared<StringField>(name, value);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), false, true);
+        }
+      });
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+    auto store_seq = StoreSeq();
+    const Document* doc;
+
+    // add first segment (even 'seq')
+    {
+      gen.reset();
+      while ((doc = gen.next())) {
+        auto& ctx = writer;
+        {
+          auto d = ctx.Insert();
+          ASSERT_TRUE(
+            tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
+          store_seq(d, *doc);
+        }
+        gen.next();  // skip 1 doc
+      }
+      dir().Commit(writer);
+    }
+
+    // add second segment (odd 'seq')
+    {
+      gen.reset();
+      gen.next();  // skip 1 doc
+      while ((doc = gen.next())) {
+        auto& ctx = writer;
+        {
+          auto d = ctx.Insert();
+          ASSERT_TRUE(
+            tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
+          store_seq(d, *doc);
+        }
+        gen.next();  // skip 1 doc
+      }
+      dir().Commit(writer);
+    }
+
+    auto reader = dir().Read();
+    irs::ByPrefix filter;
+    *filter.mutable_field_id() = kPrefix;
+    filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    filter.mutable_options()->term =
+      irs::ViewCast<irs::byte_type>(std::string_view(""));
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<uint64_t> expected{
+      0,  8,  20, 28,  // segment 0
+      3,  15, 23, 25,  // segment 1
+      30, 31,  // same value in segment 0 and segment 1 (smaller idf() ->
+               // smaller tfidf() + reverse)
+    };
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+
+    for (size_t i = 0; auto& segment : reader) {
+      const auto* column = segment.Column(kSeq);
+      ASSERT_NE(nullptr, column);
+      tests::BlobPointReader values{segment, *column};
+      fetcher.Clear();
+      auto docs = prepared_filter.ExecuteScored(i, fetcher);
+      auto score = docs->PrepareScore();
+
+      while (!irs::doc_limits::eof(docs->Next())) {
+        fetcher.Fetch(docs->Value());
+        docs->FetchScoreArgs(0);
+        in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+        irs::score_t score_value{};
+        score.Score(&score_value, 1);
+
+        auto str_seq = irs::ReadString<std::string>(in);
+        auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+        sorted.emplace(score_value, seq);
+      }
+      ++i;
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+
+  // by_range single
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::ByRange filter;
+    *filter.mutable_field_id() = kField;
+    filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    filter.mutable_options()->range.min =
+      irs::ViewCast<irs::byte_type>(std::string_view("6"));
+    filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
+    filter.mutable_options()->range.max =
+      irs::ViewCast<irs::byte_type>(std::string_view("8"));
+    filter.mutable_options()->range.max_type = irs::BoundType::Exclusive;
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<uint64_t> expected{0, 1, 5, 7};
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    for (irs::score_t score_value{}; !irs::doc_limits::eof(docs->Next());) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+      auto str_seq = irs::ReadString<std::string>(in);
+      auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+      score.Score(&score_value, 1);
+      sorted.emplace(score_value, seq);
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+
+  // by_range single
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::ByRange filter;
+    *filter.mutable_field_id() = kField;
+    filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    filter.mutable_options()->range.min =
+      irs::ViewCast<irs::byte_type>(std::string_view("8"));
+    filter.mutable_options()->range.min_type = irs::BoundType::Inclusive;
+    filter.mutable_options()->range.max =
+      irs::ViewCast<irs::byte_type>(std::string_view("9"));
+    filter.mutable_options()->range.max_type = irs::BoundType::Exclusive;
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<uint64_t> expected{3, 7};
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    for (irs::score_t score_value{}; !irs::doc_limits::eof(docs->Next());) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+      auto str_seq = irs::ReadString<std::string>(in);
+      auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+      score.Score(&score_value, 1);
+      sorted.emplace(score_value, seq);
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+
+  // by_range multiple
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::ByRange filter;
+    *filter.mutable_field_id() = kField;
+    filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    filter.mutable_options()->range.min =
+      irs::ViewCast<irs::byte_type>(std::string_view("6"));
+    filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
+    filter.mutable_options()->range.max =
+      irs::ViewCast<irs::byte_type>(std::string_view("8"));
+    filter.mutable_options()->range.max_type = irs::BoundType::Inclusive;
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<uint64_t> expected{7, 0, 1, 3, 5};
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    for (irs::score_t score_value{}; !irs::doc_limits::eof(docs->Next());) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+      auto str_seq = irs::ReadString<std::string>(in);
+      auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+      score.Score(&score_value, 1);
+      sorted.emplace(score_value, seq);
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+
+  // by_range multiple (3 values)
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::ByRange filter;
+    *filter.mutable_field_id() = kField;
+    filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    filter.mutable_options()->range.min =
+      irs::ViewCast<irs::byte_type>(std::string_view("6"));
+    filter.mutable_options()->range.min_type = irs::BoundType::Inclusive;
+    filter.mutable_options()->range.max =
+      irs::ViewCast<irs::byte_type>(std::string_view("8"));
+    filter.mutable_options()->range.max_type = irs::BoundType::Inclusive;
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<uint64_t> expected{0, 7, 5, 1, 3, 2};
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    for (irs::score_t score_value{}; !irs::doc_limits::eof(docs->Next());) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+      auto str_seq = irs::ReadString<std::string>(in);
+      auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+      score.Score(&score_value, 1);
+      sorted.emplace(score_value, seq);
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      ASSERT_EQ(expected[i++], entry.second);
+    }
+  }
+
+  // by_phrase
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::ByPhrase filter;
+    *filter.mutable_field_id() = kField;
+    auto& phrase = *filter.mutable_options();
+    phrase.push_back<irs::ByTermOptions>().term =
+      irs::ViewCast<irs::byte_type>(std::string_view("7"));
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<std::pair<float, uint64_t>> expected = {
+      {-1, 0},
+      {-1, 1},
+      {-1, 5},
+      {-1, 7},
+    };
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    for (irs::score_t score_value{}; !irs::doc_limits::eof(docs->Next());) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+      auto str_seq = irs::ReadString<std::string>(in);
+      auto seq = strtoull(str_seq.c_str(), nullptr, 10);
+      score.Score(&score_value, 1);
+      sorted.emplace(score_value, seq);
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    size_t i = 0;
+
+    for (auto& entry : sorted) {
+      auto& expected_entry = expected[i++];
+      ASSERT_EQ(expected_entry.second, entry.second);
+    }
+  }
+
+  // all
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::All filter;
+    filter.SetBoost(1.5f);
+
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    irs::doc_id_t doc = irs::doc_limits::kMin;
+    while (!irs::doc_limits::eof(docs->Next())) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      ASSERT_EQ(doc, docs->Value());
+
+      irs::score_t score_value{};
+      score.Score(&score_value, 1);
+      ASSERT_FALSE(values.IsNull(docs->Value()));
+      ++doc;
+      ASSERT_EQ(1.5f, score_value);
+    }
+    ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
+  }
+
+  // all
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    irs::All filter;
+    filter.SetBoost(0.f);
+
+    tests::PreparedFilter prepared_filter{filter, reader, &scorer};
+    fetcher.Clear();
+    auto docs = prepared_filter.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    irs::doc_id_t doc = irs::doc_limits::kMin;
+    while (!irs::doc_limits::eof(docs->Next())) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      ASSERT_EQ(doc, docs->Value());
+
+      irs::score_t score_value{};
+      score.Score(&score_value, 1);
+      ASSERT_FALSE(values.IsNull(docs->Value()));
+      ++doc;
+      ASSERT_EQ(0.f, score_value);
+    }
+    ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
+  }
+}
+
+TEST_P(TfidfTestCase, test_make) {
+  // default values
+  {
+    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{});
+    ASSERT_NE(nullptr, scorer);
+    auto& scr = dynamic_cast<irs::TFIDF&>(*scorer);
+    ASSERT_FALSE(scr.normalize());
+    ASSERT_EQ(irs::TFIDF::BOOST_AS_SCORE(), scr.use_boost_as_score());
+  }
+
+  // with_norms=true
+  {
+    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = true});
+    ASSERT_NE(nullptr, scorer);
+    auto& scr = dynamic_cast<irs::TFIDF&>(*scorer);
+    ASSERT_EQ(true, scr.normalize());
+    ASSERT_EQ(irs::TFIDF::BOOST_AS_SCORE(), scr.use_boost_as_score());
+  }
+}
+
+TEST_P(TfidfTestCase, test_order) {
+  {
+    tests::JsonDocGenerator gen(
+      resource("simple_sequential_order.json"),
+      [](tests::Document& doc, const std::string& name,
+         const tests::JsonDocGenerator::JsonValue& data) {
+        if (data.is_string()) {  // field
+          auto field = std::make_shared<StringField>(name, data.str);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), true, false);
+        } else if (data.is_number()) {  // seq
+          const auto value = std::to_string(data.as_number<int64_t>());
+          auto field = std::make_shared<StringField>(name, value);
+          field->id = tests::FieldIdFor(name);
+          doc.insert(std::move(field), false, true);
+        }
+      });
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreSeq());
+  }
+
+  auto reader = dir().Read();
+  auto& segment = *(reader.begin());
+
+  irs::ByTerm query;
+  *query.mutable_field_id() = kField;
+
+  auto scorer = irs::TFIDF{false, true};
+
+  uint64_t seq = 0;
+  const auto* column = segment.Column(kSeq);
+  ASSERT_NE(nullptr, column);
+
+  irs::ColumnArgsFetcher fetcher;
+
+  {
+    tests::BlobPointReader values{segment, *column};
+
+    query.mutable_options()->term =
+      irs::ViewCast<irs::byte_type>(std::string_view("7"));
+
+    std::multimap<irs::score_t, uint64_t, std::greater<>> sorted;
+    std::vector<uint64_t> expected{0, 1, 5, 7};
+
+    duckdb::MemoryReader in;
+    tests::PreparedFilter prepared{query, reader, &scorer};
+    fetcher.Clear();
+    auto docs = prepared.ExecuteScored(0, fetcher);
+    auto score = docs->PrepareScore();
+
+    for (irs::score_t score_value{}; !irs::doc_limits::eof(docs->Next());) {
+      fetcher.Fetch(docs->Value());
+      docs->FetchScoreArgs(0);
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
+
+      auto str_seq = irs::ReadString<std::string>(in);
+      seq = strtoull(str_seq.c_str(), nullptr, 10);
+
+      score.Score(&score_value, 1);
+      sorted.emplace(score_value, seq);
+    }
+
+    ASSERT_EQ(expected.size(), sorted.size());
+    const bool eq =
+      std::equal(sorted.begin(), sorted.end(), expected.begin(),
+                 [](const auto& lhs, auto rhs) { return lhs.second == rhs; });
+    ASSERT_TRUE(eq);
+  }
+}
+
+static constexpr auto kTestDirs = tests::kDirParams;
+
+TEST_P(TfidfTestCase, test_query_norms) { TestQueryNorms(); }
+
+INSTANTIATE_TEST_SUITE_P(tfidf_test, TfidfTestCase,
+                         ::testing::Combine(::testing::ValuesIn(kTestDirs)),
+                         TfidfTestCase::to_string);
+
+}  // namespace

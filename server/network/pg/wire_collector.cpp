@@ -18,30 +18,30 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/wire_collector.hpp"
+#include "server/network/pg/wire_collector.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/execution/operator/helper/physical_execute.hpp>
-#include <iresearch/execution/operator/helper/physical_result_collector.hpp>
-#include <iresearch/execution/physical_plan_generator.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <vector>
 
-#include "network/pg/wire_frames.hpp"
-#include "network/stream_transport.hpp"
-#include "pg/connection_context.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/execution/command/execute.hpp"
+#include "server/execution/plan/generator.hpp"
+#include "server/execution/result/collector.hpp"
+#include "server/network/pg/wire_frames.hpp"
+#include "server/network/stream_transport.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::network::pg {
 namespace {
@@ -72,6 +72,7 @@ class PgWireCollectorLocalState final : public duckdb::LocalSinkState {
   // Committed-bytes watermark at the last Seal; the gap to the buffer's
   // TotalCommitted() drives the next seal. Direct mode reads ctx.send instead.
   size_t sealed_total = 0;
+  duckdb::idx_t batch = 0;
   // Armed by the session only for COPY ... TO STDOUT (binary/text); the
   // collector then feeds pg_stat_progress_copy per chunk. Null on every other
   // statement.
@@ -102,7 +103,15 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
       return SinkPage(context.client, chunk, ctx, lstate,
                       input.interrupt_state);
     }
-    if (OverHighWater(ctx)) {
+    if (ctx.mode == WireSinkContext::Mode::Ordered) {
+      lstate.batch = lstate.partition_info.batch_index.GetIndex();
+      ctx.MoveTurn(lstate.partition_info.min_batch_index.GetIndex());
+    }
+    if (ctx.IsAhead(lstate.batch)) {
+      if (ctx.ParkAhead(lstate.batch, input.interrupt_state)) {
+        return duckdb::SinkResultType::BLOCKED;
+      }
+    } else if (OverHighWater(ctx)) {
       ctx.BlockSink(input.interrupt_state);
       return duckdb::SinkResultType::BLOCKED;
     }
@@ -160,7 +169,31 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
     if (lstate.encoder) {
       Seal(ctx, lstate);
     }
+    if (ctx.mode == WireSinkContext::Mode::Ordered) {
+      ctx.MoveTurn(lstate.partition_info.min_batch_index.GetIndex());
+    }
     return duckdb::SinkCombineResultType::FINISHED;
+  }
+
+  duckdb::SinkNextBatchType NextBatch(
+    duckdb::ExecutionContext&,
+    duckdb::OperatorSinkNextBatchInput& input) const override {
+    auto& ctx =
+      *irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state).ctx;
+    auto& lstate =
+      irs::utils::downCast<PgWireCollectorLocalState>(input.local_state);
+    Seal(ctx, lstate);
+    ctx.MoveTurn(lstate.partition_info.min_batch_index.GetIndex());
+    return duckdb::SinkNextBatchType::READY;
+  }
+
+  duckdb::SinkNextBatchType UpdateMinBatchIndex(
+    duckdb::ExecutionContext&,
+    duckdb::OperatorSinkNextBatchInput& input) const override {
+    irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state)
+      .ctx->MoveTurn(
+        input.local_state.partition_info.min_batch_index.GetIndex());
+    return duckdb::SinkNextBatchType::READY;
   }
 
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
@@ -195,6 +228,11 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
   // cache/reorder is free throughput.
   bool SinkOrderDependent() const override {
     return _ctx->mode == WireSinkContext::Mode::Direct;
+  }
+
+  duckdb::OperatorPartitionInfo RequiredPartitionInfo() const override {
+    return duckdb::OperatorPartitionInfo{_ctx->mode ==
+                                         WireSinkContext::Mode::Ordered};
   }
 
  private:
@@ -265,7 +303,7 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
     lstate.sealed_total = lstate.buffer.TotalCommitted();
     auto chain = lstate.buffer.ReleaseChain();
     if (chain.head) {
-      ctx.PushChain(std::move(chain));
+      ctx.PushBatch(lstate.batch, std::move(chain));
     }
   }
 
@@ -303,6 +341,35 @@ bool PlanRunsParallel(duckdb::ClientContext& context,
     }
   }
   return true;
+}
+
+bool StreamsInParallel(const duckdb::PhysicalOperator& op) {
+  using Type = duckdb::PhysicalOperatorType;
+  if (op.IsSource()) {
+    return op.ParallelSource();
+  }
+  if (op.type == Type::CTE) {
+    return StreamsInParallel(op.children[1]);
+  }
+  return (op.type == Type::UNION || op.ParallelOperator()) &&
+         absl::c_all_of(op.children, StreamsInParallel);
+}
+
+WireSinkContext::Mode ModeOf(duckdb::ClientContext& context,
+                             duckdb::PhysicalOperator& plan) {
+  using Mode = WireSinkContext::Mode;
+  using Planner = duckdb::PhysicalPlanGenerator;
+  if (!PlanRunsParallel(context, plan)) {
+    return Mode::Direct;
+  }
+  if (!Planner::PreserveInsertionOrder(context, plan)) {
+    return Mode::Parallel;
+  }
+  return Planner::OrderPreservationRecursive(plan) ==
+               duckdb::OrderPreservationType::INSERTION_ORDER &&
+             StreamsInParallel(plan) && Planner::UseBatchIndex(context, plan)
+           ? Mode::Ordered
+           : Mode::Direct;
 }
 
 bool FitsDescription(const duckdb::PreparedStatementData& data,
@@ -399,7 +466,7 @@ std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
                 duckdb::StatementReturnType::QUERY_RESULT) {
     return duckdb::PhysicalResultCollector::GetResultCollector(context, data);
   }
-  ctx->context = context.shared_from_this();
+  ctx->context = ConnectionContext::Get(context).shared_from_this();
   ctx->engaged = true;
   if (ctx->announce_rowdesc) {
     WriteRowDescription(*ctx->send, data.types, data.names, data.origins,
@@ -417,19 +484,17 @@ std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   auto& root = physical_plan.Root();
   // Parallel (workers encode into a completion-order queue the session splices)
   // only when it pays: the plan actually runs multi-threaded AND its output
-  // order is not client-observable. Everything else is Direct (a single sink
-  // encoding straight into _send) -- a paged portal, a plan that won't
-  // parallelize (single-thread pool or a non-parallel source), or any plan
-  // whose order DuckDB preserves: preserve_insertion_order on, or an ORDER BY /
-  // TOP N (PreserveInsertionOrder returns true on FIXED_ORDER regardless of the
-  // setting). Flipping preserve_insertion_order off then routes plain scans to
-  // Parallel with no wire-code change; ORDER BY stays Direct.
-  auto& plan = ExecutedPlan(root);
-  ctx->mode =
-    !ctx->paged && PlanRunsParallel(context, plan) &&
-        !duckdb::PhysicalPlanGenerator::PreserveInsertionOrder(context, plan)
-      ? WireSinkContext::Mode::Parallel
-      : WireSinkContext::Mode::Direct;
+  // order is not client-observable. Ordered when the rows keep the order of
+  // sources that number their batches (preserve_insertion_order on). Everything
+  // else is Direct (a single sink encoding straight into _send) -- a paged
+  // portal, a plan that won't parallelize (single-thread pool or a non-parallel
+  // source), or an ORDER BY / TOP N.
+  ctx->mode = ctx->paged ? WireSinkContext::Mode::Direct
+                         : ModeOf(context, ExecutedPlan(root));
+  ctx->ahead_max =
+    std::min<size_t>(duckdb::TaskScheduler::QueryThreads(context) *
+                       WireSinkContext::kAheadPerThread,
+                     WireSinkContext::kAheadMax);
   return std::make_unique<PhysicalPgWireCollector>(physical_plan, data, ctx);
 }
 

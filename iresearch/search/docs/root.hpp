@@ -22,12 +22,13 @@
 
 #include <memory>
 
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::docs {
 
 struct Context {
-  doc_id_t span = 0;
+  detail::FoldReach span = 0;
 };
 
 struct Root {

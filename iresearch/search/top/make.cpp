@@ -25,19 +25,19 @@
 #include <typeinfo>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/fold_reach.hpp"
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/make_term.hpp"
-#include "iresearch/search/detail/phrase_match.hpp"
-#include "iresearch/search/filters/query_profile.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
+#include "iresearch/search/bitset/of.hpp"
 #include "iresearch/search/lead/bitset_docs.hpp"
 #include "iresearch/search/lead/impl.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/search/queries/phrase_query.hpp"
-#include "iresearch/search/queries/term_query.hpp"
-#include "iresearch/search/queries/token_phrase_query.hpp"
+#include "iresearch/search/match/phrase_match.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/make_term.hpp"
+#include "iresearch/search/plan/profile.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/search/queries/phrase.hpp"
+#include "iresearch/search/queries/term.hpp"
+#include "iresearch/search/queries/token_phrase.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/top/constant_union_member.hpp"
@@ -191,9 +191,8 @@ UnionMember::ptr MakeConstantMember(const QueryBuilder& query,
   if (irs::detail::TakeBitset(
         terms, doc, docs_count,
         irs::detail::kFoldPostings<irs::detail::LeadNode::ptr>)) {
-    auto buckets = irs::detail::DisjunctionBuckets(terms, field);
     return std::make_unique<ConstantUnionMember<lead::BitsetDocs>>(
-      score, irs::detail::BuildBitset(buckets, doc, docs_count));
+      score, irs::detail::FoldTerms(terms, field, doc, docs_count));
   }
   auto docs = multi.PlanLead({});
   if (!docs) {

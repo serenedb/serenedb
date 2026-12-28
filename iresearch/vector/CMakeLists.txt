@@ -1,0 +1,14 @@
+target_sources(
+    iresearch
+    PRIVATE
+        executor/scalar.cpp
+        operations/boolean.cpp
+        operations/comparison.cpp
+        operations/copy.cpp
+        operations/generators.cpp
+        operations/hash.cpp
+        operations/is_distinct_from.cpp
+        operations/null.cpp
+        operations/numeric_inplace.cpp
+        operations/storage.cpp
+)

@@ -26,15 +26,6 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/common/types/validity_mask.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -43,9 +34,18 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -387,35 +387,6 @@ ContainerMetadata GetNext(ContainerMetadataCollectionScanner& scanner) {
   return ArrayContainer(amount, (type & kIsInvertedFlag) != 0);
 }
 
-struct BitmaskTableEntry {
-  bool first_bit_set = false;
-  bool last_bit_set = false;
-  uint8_t valid_count = 0;
-  uint8_t run_count = 0;
-};
-
-constexpr auto kBitmaskTable = [] {
-  std::array<BitmaskTableEntry, std::numeric_limits<uint8_t>::max() + 1> table;
-  for (size_t val = 0; val < table.size(); ++val) {
-    bool previous_bit = false;
-    auto& entry = table[val];
-    for (uint8_t i = 0; i < 8; ++i) {
-      const bool bit_set = (val & (size_t{1} << i)) != 0;
-      if (i == 0) {
-        entry.first_bit_set = bit_set;
-      } else if (i == 7) {
-        entry.last_bit_set = bit_set;
-      }
-      entry.valid_count += bit_set;
-      if (!bit_set && previous_bit) {
-        ++entry.run_count;
-      }
-      previous_bit = bit_set;
-    }
-  }
-  return table;
-}();
-
 template<bool kAllValid>
 void BitPackBooleans(data_ptr_t dst, const duckdb::UnifiedVectorFormat& input,
                      idx_t count) {
@@ -531,34 +502,16 @@ void FlushContainer(RoaringAnalyzeState& state) {
   state.count = 0;
 }
 
-void HandleByte(RoaringAnalyzeState& state, uint8_t array_index) {
-  const auto& bit_info = kBitmaskTable[array_index];
-  state.run_count +=
-    bit_info.run_count +
-    (!bit_info.first_bit_set && (!state.count || state.last_bit_set));
-  state.one_count += bit_info.valid_count;
-  SDB_ASSERT(bit_info.valid_count <= 8);
-  state.zero_count += 8 - bit_info.valid_count;
-  state.last_bit_set = bit_info.last_bit_set;
-  state.count += 8;
-}
-
-void HandleBit(RoaringAnalyzeState& state, bool bit_set) {
-  if (!bit_set && (state.count == 0 || state.last_bit_set)) {
-    ++state.run_count;
-  }
-  state.one_count += bit_set;
-  state.zero_count += !bit_set;
-  state.last_bit_set = bit_set;
-  ++state.count;
-}
-
-void HandleRaggedByte(RoaringAnalyzeState& state, uint8_t array_index,
-                      idx_t relevant_bits) {
-  SDB_ASSERT(relevant_bits <= 8);
-  for (idx_t i = 0; i < relevant_bits; ++i) {
-    HandleBit(state, (array_index & (1U << i)) != 0);
-  }
+void HandleMixed(RoaringAnalyzeState& state, validity_t entry, idx_t bits) {
+  const auto nulls =
+    ~entry & (kAllValid >> (ValidityMask::BITS_PER_VALUE - bits));
+  const validity_t starts_run = !state.count || state.last_bit_set;
+  const auto null_count = std::popcount(nulls);
+  state.run_count += std::popcount(nulls & ((entry << 1) | starts_run));
+  state.one_count += bits - null_count;
+  state.zero_count += null_count;
+  state.last_bit_set = ((entry >> (bits - 1)) & 1) != 0;
+  state.count += bits;
 }
 
 void HandleAllValid(RoaringAnalyzeState& state, idx_t amount) {
@@ -968,24 +921,6 @@ RoaringCompressState::RoaringCompressState(
   InitializeContainer(*this);
 }
 
-void HandleBit(RoaringCompressState& state, bool bit_set) {
-  auto& container = state.container_state;
-  if (container.length && container.last_bit_set != bit_set) {
-    Append(container, !container.last_bit_set, container.length);
-    container.length = 0;
-  }
-  ++container.length;
-  container.last_bit_set = bit_set;
-}
-
-void HandleRaggedByte(RoaringCompressState& state, uint8_t array_index,
-                      idx_t relevant_bits) {
-  SDB_ASSERT(relevant_bits <= 8);
-  for (idx_t i = 0; i < relevant_bits; ++i) {
-    HandleBit(state, (array_index & (1U << i)) != 0);
-  }
-}
-
 void HandleAllValid(RoaringCompressState& state, idx_t amount) {
   auto& container = state.container_state;
   if (container.length && !container.last_bit_set) {
@@ -1006,13 +941,18 @@ void HandleNoneValid(RoaringCompressState& state, idx_t amount) {
   container.last_bit_set = false;
 }
 
-void HandleByte(RoaringCompressState& state, uint8_t array_index) {
-  if (array_index == std::numeric_limits<uint8_t>::max()) {
-    HandleAllValid(state, 8);
-  } else if (array_index == 0) {
-    HandleNoneValid(state, 8);
-  } else {
-    HandleRaggedByte(state, array_index, 8);
+void HandleMixed(RoaringCompressState& state, validity_t entry, idx_t bits) {
+  while (bits != 0) {
+    const bool valid = (entry & 1) != 0;
+    const auto run =
+      std::min<idx_t>(std::countr_zero(valid ? ~entry : entry), bits);
+    if (valid) {
+      HandleAllValid(state, run);
+    } else {
+      HandleNoneValid(state, run);
+    }
+    entry >>= run;
+    bits -= run;
   }
 }
 
@@ -1021,20 +961,6 @@ idx_t Count(const RoaringCompressState& state) {
 }
 
 void Flush(RoaringCompressState& state) { NextContainer(state); }
-
-template<typename State>
-void AppendBytes(State& state, validity_t entry, idx_t bits) {
-  SDB_ASSERT(bits <= ValidityMask::BITS_PER_VALUE);
-  const idx_t full_bytes = bits / 8;
-  const idx_t last_bits = bits % 8;
-  for (idx_t i = 0; i < full_bytes; ++i) {
-    HandleByte(state, static_cast<uint8_t>(entry >> (i * 8)));
-  }
-  if (last_bits != 0) [[unlikely]] {
-    HandleRaggedByte(state, static_cast<uint8_t>(entry >> (full_bytes * 8)),
-                     last_bits);
-  }
-}
 
 template<typename State, typename OnRows>
 void AppendValidity(State& state, const ValidityMask& validity,
@@ -1079,7 +1005,7 @@ void AppendValidity(State& state, const ValidityMask& validity,
       } else if (masked_entry == 0) {
         HandleNoneValid(state, to_process);
       } else {
-        AppendBytes(state, masked_entry, to_process);
+        HandleMixed(state, masked_entry, to_process);
       }
       to_append -= to_process;
       appended += to_process;
@@ -1095,7 +1021,7 @@ void AppendValidity(State& state, const ValidityMask& validity,
       } else if (ValidityMask::NoneValid(validity_entry)) {
         HandleNoneValid(state, ValidityMask::BITS_PER_VALUE);
       } else {
-        AppendBytes(state, validity_entry, ValidityMask::BITS_PER_VALUE);
+        HandleMixed(state, validity_entry, ValidityMask::BITS_PER_VALUE);
       }
     }
 
@@ -1109,7 +1035,7 @@ void AppendValidity(State& state, const ValidityMask& validity,
       } else if (masked == 0) {
         HandleNoneValid(state, remainder);
       } else {
-        AppendBytes(state, validity_entry, remainder);
+        HandleMixed(state, validity_entry, remainder);
       }
     }
 

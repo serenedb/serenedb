@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/function/window/window_boundaries_state.hpp"
 
@@ -27,8 +29,8 @@ class WindowAggregator {
   template<typename OP>
   static void EvaluateSubFrames(const DataChunk& bounds,
                                 const WindowExcludeMode exclude_mode,
-                                idx_t count, idx_t row_idx, SubFrames& frames,
-                                OP operation) {
+                                idx_t count, idx_t row_idx,
+                                std::span<FrameBounds> frames, OP operation) {
     auto begins = FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
     auto ends = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
     auto peer_begin = FlatVector::GetData<const idx_t>(bounds.data[PEER_BEGIN]);

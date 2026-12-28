@@ -216,6 +216,8 @@ class ListIngest {
   duckdb::LogicalType _child_type;
   bool _borrow;
   bool _dedup = true;
+  bool _sequence = true;
+  uint32_t _prev = kNoRep;
   uint64_t _code_base = 0;
   uint64_t _next_code = 0;
   uint64_t _last_code = 0;
@@ -224,8 +226,6 @@ class ListIngest {
   uint64_t _window_rows = 0;
   uint64_t _window_lists = 0;
   uint64_t _off_chunks = 0;
-  bool _sequence = true;
-  uint32_t _prev = kNoRep;
   std::vector<uint64_t> _codes;
   std::vector<uint64_t> _ends;
   std::vector<WriteChunk> _elems;

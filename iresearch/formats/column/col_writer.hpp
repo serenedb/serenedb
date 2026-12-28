@@ -142,14 +142,14 @@ class ColWriter final {
   FileTracker& _tracker;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
+  bool _committed = false;
+  bool _deferred = false;
   ColFileWriter _file;
   std::shared_ptr<SegmentReader> _reader;
   WriteContext _write_ctx;
   std::vector<Column> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
   std::vector<uint64_t> _row_group_starts;
-  bool _committed = false;
-  bool _deferred = false;
 };
 
 }  // namespace irs

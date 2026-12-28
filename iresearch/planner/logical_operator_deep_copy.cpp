@@ -14,6 +14,7 @@
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -197,7 +198,7 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator& op) {
 }
 
 TableBindingReplacer::TableBindingReplacer(
-  irs::containers::NodeHashMap<TableIndex, TableIndex>& table_idx_replacements)
+  irs::containers::FlatHashMap<TableIndex, TableIndex>& table_idx_replacements)
   : table_idx_replacements(table_idx_replacements) {}
 
 void TableBindingReplacer::VisitOperator(LogicalOperator& op) {

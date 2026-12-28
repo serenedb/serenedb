@@ -119,12 +119,10 @@ struct EndpointRef {
 };
 
 std::optional<duckdb::Value> FoldArgument(
-  const duckdb::BindFunctionInput& input, duckdb::idx_t index,
-  std::string_view fn, std::string_view arg);
+  const duckdb::BindFunctionInput& input, duckdb::idx_t index);
 
 std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
-                                      duckdb::idx_t index, std::string_view fn,
-                                      std::string_view arg);
+                                      duckdb::idx_t index);
 
 inline duckdb::optional_ptr<duckdb::Binder> BinderOf(
   duckdb::BindScalarFunctionInput& input) {

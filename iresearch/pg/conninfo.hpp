@@ -133,14 +133,14 @@ struct ConnInfo {
   bool sslsni = true;
   int32_t ssl_min_protocol_version = 0;
   int32_t ssl_max_protocol_version = 0;
-  std::string passfile;
-  std::string requirepeer;
   ChannelBinding channel_binding = ChannelBinding::Prefer;
-  RequireAuth require_auth;
   SessionAttrs target_session_attrs = SessionAttrs::Any;
   bool load_balance_hosts = false;
-  std::chrono::seconds connect_timeout{0};
   bool keepalives = true;
+  std::string passfile;
+  std::string requirepeer;
+  RequireAuth require_auth;
+  std::chrono::seconds connect_timeout{0};
   int32_t keepalives_idle = 0;
   int32_t keepalives_interval = 0;
   int32_t keepalives_count = 0;

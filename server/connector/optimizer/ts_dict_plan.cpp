@@ -226,8 +226,7 @@ class TsDictColumnMap {
 
 std::unique_ptr<duckdb::Expression> BuildTsDictAggregate(
   duckdb::ClientContext& context, std::string_view agg_name,
-  std::unique_ptr<duckdb::Expression> child,
-  std::unique_ptr<duckdb::Expression> filter = nullptr) {
+  std::unique_ptr<duckdb::Expression> child) {
   const auto& function =
     *catalog::Builtins::Get().Find(catalog::Kind::Aggregate, agg_name);
   std::vector<
@@ -236,7 +235,7 @@ std::unique_ptr<duckdb::Expression> BuildTsDictAggregate(
   args.emplace_back(duckdb::Identifier{}, std::move(child));
   duckdb::ErrorData error;
   auto result = duckdb::FunctionBinder{context}.BindAggregateFunction(
-    function, std::move(args), error, std::move(filter));
+    function, std::move(args), error);
   if (!result) {
     error.Throw();
   }
@@ -246,18 +245,15 @@ std::unique_ptr<duckdb::Expression> BuildTsDictAggregate(
 // With several fields the scan emits each field's terms in its own rows and
 // leaves other fields' columns NULL; the list aggregate must skip those.
 // count/min/max already ignore NULLs.
-std::unique_ptr<duckdb::Expression> BuildTsDictListAggregate(
-  duckdb::ClientContext& context, std::string_view name,
-  const duckdb::LogicalType& type, duckdb::ColumnBinding binding) {
-  auto ref = std::make_unique<duckdb::BoundColumnRefExpression>(
-    duckdb::Identifier{name}, type, binding);
-  auto filter_ref = std::make_unique<duckdb::BoundColumnRefExpression>(
-    duckdb::Identifier{name}, type, binding);
+void SkipOtherFields(duckdb::BoundAggregateExpression& aggregate) {
+  if (aggregate.Function().GetName() != "list") {
+    return;
+  }
   auto is_not_null = std::make_unique<duckdb::BoundOperatorExpression>(
     duckdb::ExpressionType::OPERATOR_IS_NOT_NULL, duckdb::LogicalType::BOOLEAN);
-  is_not_null->GetChildrenMutable().push_back(std::move(filter_ref));
-  return BuildTsDictAggregate(context, "list", std::move(ref),
-                              std::move(is_not_null));
+  is_not_null->GetChildrenMutable().push_back(
+    aggregate.GetChildren()[0]->Copy());
+  aggregate.GetFilterMutable() = std::move(is_not_null);
 }
 
 std::unique_ptr<duckdb::Expression> MakeTsDictAggregate(
@@ -277,11 +273,9 @@ std::unique_ptr<duckdb::Expression> MakeTsDictAggregate(
   const auto binding =
     index.Expose(table_index, scan, get_column, name, col_type);
   auto result =
-    agg_name == "list"
-      ? BuildTsDictListAggregate(context, name, col_type, binding)
-      : BuildTsDictAggregate(context, agg_name,
-                             std::make_unique<duckdb::BoundColumnRefExpression>(
-                               duckdb::Identifier{name}, col_type, binding));
+    BuildTsDictAggregate(context, agg_name,
+                         std::make_unique<duckdb::BoundColumnRefExpression>(
+                           duckdb::Identifier{name}, col_type, binding));
   result->SetAlias(alias);
   return result;
 }
@@ -579,7 +573,9 @@ void CollapseTsDictUnnest(std::unique_ptr<duckdb::LogicalOperator>& plan,
       return;
     }
     auto& ba = irs::utils::downCast<duckdb::BoundAggregateExpression>(*a);
-    if (ba.Function().GetName() != "list" || ba.GetChildren().size() != 1) {
+    if (ba.Function().GetPrimaryName() != "list" ||
+        ba.GetChildren().size() != 1 || ba.IsDistinct() || ba.GetFilter() ||
+        ba.GetOrderBys()) {
       return;
     }
     const auto* inner = ba.GetChildren()[0].get();
@@ -1142,9 +1138,9 @@ std::pair<duckdb::LogicalGet*, duckdb::LogicalFilter*> ImplicitTsDictTarget(
 std::optional<KeywordDictAgg> ClassifyKeywordDictAgg(
   duckdb::BoundAggregateExpression& agg, const PlanIndex& plan,
   const PlannedScan& target) {
-  const auto& name = agg.Function().GetName();
+  const auto name = agg.Function().GetPrimaryName();
   std::string_view agg_name;
-  if (name == "array_agg" || name == "list") {
+  if (name == "list") {
     agg_name = "list";
   } else if (name == "count") {
     agg_name = "count";
@@ -1241,7 +1237,8 @@ bool TsDictFacetPushdown::ResolveExpressionKey(const duckdb::Expression& expr,
   const auto expr_ti = SingleReferencedTableIndex(expr);
   if (!expr_ti || !connector::ComputedFromRowAlone(expr) ||
       !AdoptScan(_plan_index.Scan(*expr_ti)) ||
-      !ColumnIndex()->HasExpressionKeys()) {
+      _found->Get().table_index != *expr_ti ||
+      !ColumnIndex()->HasTermExpressions()) {
     return false;
   }
   const auto& index = *ColumnIndex();
@@ -1494,7 +1491,7 @@ bool TryPushdownTsDictFacet(
 
 std::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
   duckdb::LogicalOperator& top, duckdb::Binder& binder,
-  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>&
+  irs::containers::FlatHashMap<duckdb::TableIndex, duckdb::TableIndex>&
     index_map) {
   if (top.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
     auto& get = irs::utils::downCast<duckdb::LogicalGet>(top);
@@ -1561,7 +1558,7 @@ bool TrySplitMixedTsDictAggregates(
   if (!aggr.groups.empty() || aggr.children.size() != 1) {
     return false;
   }
-  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>
+  irs::containers::FlatHashMap<duckdb::TableIndex, duckdb::TableIndex>
     index_map;
   auto doc_child = CopyTsDictSourceChain(*aggr.children[0], binder, index_map);
   if (!doc_child) {
@@ -1656,7 +1653,7 @@ bool TrySplitMixedTsDictAggregates(
 // @@ document predicates (where level). Otherwise the conversion is dropped
 // and the aggregates stay on the document scan.
 bool KeywordAggsConvertible(
-  const std::vector<std::pair<size_t, KeywordDictAgg>>& keyword_aggs,
+  std::span<const std::pair<size_t, KeywordDictAgg>> keyword_aggs,
   const PlannedScan& target, duckdb::LogicalFilter* filter) {
   if (!filter) {
     return true;
@@ -1785,6 +1782,12 @@ void PushdownTsDictAggregates(
         BuildKeywordTsDictAggregate(match, index, context, alias, *target_scan);
     }
     converted = target_scan;
+  }
+  if (converted && converted->Bind().ts_dict.requests.size() > 1) {
+    for (auto& expr : aggr.expressions) {
+      SkipOtherFields(
+        irs::utils::downCast<duckdb::BoundAggregateExpression>(*expr));
+    }
   }
 
   const auto only_minmax = absl::c_all_of(aggr.expressions, IsMinMaxColumnAgg);
@@ -2187,8 +2190,7 @@ class TsDictFilterClaim {
     if (acceptor) {
       info->nullable = false;
     }
-    if (info->tokenizer.analyzer && info->tokenizer.analyzer->type() !=
-                                      irs::Type<irs::KeywordTokenizer>::id()) {
+    if (!connector::TermsAreValues(*info)) {
       info->tokenizer.analyzer =
         irs::analysis::TokenizerPool::Lease{new irs::KeywordTokenizer(), {}};
     }

@@ -33,6 +33,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
@@ -159,6 +160,30 @@ std::string_view SymbolTable(const Header& h,
   return {reinterpret_cast<const char*>(base + h.off_symtab), h.symtab_size};
 }
 
+template<typename Out>
+std::string_view DecodeText(const fsst::Decoder<fsst::Fsst8>& decoder,
+                            const Prefixes& prefixes, uint32_t id,
+                            const char* in, uint64_t enc, Out& out) {
+  const auto prefix = id == 0 ? std::string_view{} : prefixes.Encoded(id);
+  const auto capacity = (prefix.size() + enc) * fsst::kMaxExpansion;
+  auto* at = Reserve(out, capacity);
+  const auto head =
+    prefix.empty() ? 0
+                   : decoder.Decode(prefix.data(), prefix.size(), at, capacity);
+  if (head > capacity) [[unlikely]] {
+    ThrowCorrupted("text", "prefix is inconsistent");
+  }
+  const auto room = capacity - head;
+  const auto dec = enc == 0 ? 0 : decoder.Decode(in, enc, at + head, room);
+  if (dec > room) [[unlikely]] {
+    ThrowCorrupted("text", "entry is inconsistent");
+  }
+  if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
+    out.ShrinkHead(room - dec);
+  }
+  return {at, head + dec};
+}
+
 struct Fetch;
 
 struct Scan : EntryScan {
@@ -171,6 +196,12 @@ struct Scan : EntryScan {
     if (!prefixes.Open(SymbolTable(s.header, s.base), s.header.dictionary_size,
                        decoder)) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
+    }
+  }
+
+  void DecodePrefixes() {
+    if (!prefix_begins.empty()) {
+      return;
     }
     prefix_begins.assign(prefixes.Count() + 2, 0);
     for (uint32_t id = 1; id <= prefixes.Count(); ++id) {
@@ -189,13 +220,9 @@ struct Scan : EntryScan {
     heap.resize(heap.size() + kFrameSlack);
   }
 
-  std::string_view Prefix(uint32_t id) const noexcept {
-    return {heap.data() + prefix_begins[id],
-            prefix_begins[id + 1] - prefix_begins[id]};
-  }
-
   template<typename Frames, typename Visit>
   void WalkFrame(Frames& s, uint32_t f, char* out, Visit&& visit) {
+    DecodePrefixes();
     const auto& m = s.frames[f];
     const auto end = s.FrameEnd(f);
     const uint64_t enc_end = CompEnd(m);
@@ -278,8 +305,7 @@ struct Scan : EntryScan {
     if (!(id <= prefixes.Count() && enc_off + enc <= CompEnd(m))) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
-    return DecodeAfter<fsst::kMaxExpansion>(decoder, Prefix(id),
-                                            s.Data() + enc_off, enc, out);
+    return DecodeText(decoder, prefixes, id, s.Data() + enc_off, enc, out);
   }
 
   uint64_t HeapBytes() const noexcept { return entry_heap_bytes + heap.size(); }
@@ -318,29 +344,13 @@ struct Fetch {
     if (!(id <= prefixes.Count() && enc_off + enc <= CompEnd(f))) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
-    const auto prefix = id == 0 ? std::string_view{} : prefixes.Encoded(id);
-    const auto capacity = (prefix.size() + enc) * fsst::kMaxExpansion;
-    auto* at = Reserve(buf, capacity);
-    const auto head =
-      prefix.empty()
-        ? 0
-        : decoder->Decode(prefix.data(), prefix.size(), at, capacity);
-    if (head > capacity) [[unlikely]] {
-      ThrowCorrupted("text", "prefix is inconsistent");
-    }
-    const auto room = capacity - head;
-    const auto dec =
-      enc == 0 ? 0
-               : decoder->Decode(
-                   reinterpret_cast<const char*>(base + h.off_data) + enc_off,
-                   enc, at + head, room);
-    if (dec > room) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
+    const auto text = DecodeText(
+      *decoder, prefixes, id,
+      reinterpret_cast<const char*>(base + h.off_data) + enc_off, enc, buf);
     ++walked;
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
     out[result_idx] =
-      duckdb::StringVector::AddStringOrBlob(result, at, head + dec);
+      duckdb::StringVector::AddStringOrBlob(result, text.data(), text.size());
   }
 
   void Open(const Header& h, duckdb::const_data_ptr_t base) {

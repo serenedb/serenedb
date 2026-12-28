@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
 #include <bit>
@@ -187,13 +188,35 @@ void ConcatOperator(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
+bitstring_t ConcatBitsInlined(const bitstring_t& a, idx_t a_bits,
+                              const bitstring_t& b, idx_t b_bits) {
+  constexpr auto PADDING_AT =
+    8 * (sizeof(bitstring_t) - bitstring_t::INLINE_LENGTH);
+  constexpr auto BITS_AT = PADDING_AT + 8;
+  const auto load = [](const bitstring_t& value, idx_t bits) {
+    const auto bytes = std::bit_cast<__uint128_t>(value) >> BITS_AT;
+    return absl::gbswap_64(static_cast<uint64_t>(bytes)) << (-bits % 8);
+  };
+  const auto bits = a_bits + b_bits;
+  const auto padding = -bits % 8;
+  const auto joined = load(a, a_bits) | load(b, b_bits) >> a_bits;
+  const auto padded = joined >> padding | ~(~uint64_t{0} >> padding);
+  return std::bit_cast<bitstring_t>(
+    __uint128_t{absl::gbswap_64(padded)} << BITS_AT | padding << PADDING_AT |
+    ((bits + padding) / 8 + 1));
+}
+
 void BitConcatOperator(DataChunk& args, Vector& result) {
   BinaryExecutor::Execute<bitstring_t, bitstring_t, bitstring_t>(
     args.data[0], args.data[1], result,
     [&](const bitstring_t& a, const bitstring_t& b) {
+      const auto a_bits = Bit::BitLength(a);
+      const auto b_bits = Bit::BitLength(b);
+      if (a_bits + b_bits <= 64 && b_bits != 0) {
+        return ConcatBitsInlined(a, a_bits, b, b_bits);
+      }
       auto target = StringVector::EmptyString(
-        result,
-        Bit::ComputeBitstringLen(Bit::BitLength(a) + Bit::BitLength(b)));
+        result, Bit::ComputeBitstringLen(a_bits + b_bits));
       Bit::Concat(a, b, target);
       return target;
     });

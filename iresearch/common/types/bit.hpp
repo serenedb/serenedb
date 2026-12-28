@@ -26,7 +26,9 @@ using bitstring_t = duckdb::string_t;
 class Bit {
  public:
   //! Returns the number of bits in the bit string
-  static idx_t BitLength(bitstring_t bits);
+  static idx_t BitLength(const bitstring_t& bits) {
+    return (bits.GetSize() - 1) * 8 - static_cast<data_t>(*bits.GetPrefix());
+  }
   //! Returns the number of set bits in the bit string
   static idx_t BitCount(bitstring_t bits);
   static idx_t CountDifferent(bitstring_t left, bitstring_t right);

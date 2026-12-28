@@ -12,13 +12,13 @@ literal_right	type	literal_left	type_left	with_text
 1001	bit varying	0110	bit varying	text
 
 statement ok
-CREATE TABLE bit_pairs AS SELECT left(repeat('1101001', 10), l) AS a, left(repeat('0110', 20), r) AS b FROM generate_series(1, 19) AS l(l), generate_series(1, 19) AS r(r);
+CREATE TABLE bit_pairs AS SELECT left(repeat('1101001', 22), l) AS a, left(repeat('0110', 38), r) AS b FROM generate_series(1, 149) AS l(l), generate_series(1, 149, 3) AS r(r);
 
 query
 SELECT count(*) AS pairs, count(*) FILTER (WHERE (a::varbit || b::varbit)::text = a || b) AS same_text, count(*) FILTER (WHERE a::varbit || b::varbit = (a || b)::varbit) AS equal, count(*) FILTER (WHERE bit_length(a::varbit || b::varbit) = length(a) + length(b)) AS same_length, count(DISTINCT a::varbit || b::varbit) = count(DISTINCT a || b) AS same_groups FROM bit_pairs;
 ----
 pairs	same_text	equal	same_length	same_groups
-361	361	361	361	t
+7450	7450	7450	7450	t
 
 query
 SELECT (string_agg(a, '')::varbit || string_agg(b, '')::varbit)::text = string_agg(a, '') || string_agg(b, '') AS long FROM (SELECT * FROM bit_pairs ORDER BY a, b) p WHERE length(a) = 7;

@@ -99,6 +99,11 @@ static std::unique_ptr<FunctionData> StructUpdateBind(
     throw InvalidInputException(
       "Missing required arguments for struct_update function.");
   }
+  for (const auto& argument : arguments) {
+    if (argument->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+      throw ParameterNotResolvedException();
+    }
+  }
   if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {
     throw InvalidInputException(
       "The first argument to struct_update must be a STRUCT");

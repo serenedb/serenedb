@@ -3032,16 +3032,24 @@ ScalarFunctionSet TimezoneFun::GetFunctions() {
   return operator_set;
 }
 
-ScalarFunctionSet TimezoneHourFun::GetFunctions() {
-  auto set = GetTimePartFunction<DatePart::TimezoneHourOperator>();
-  set.SetFallible();
+static ScalarFunctionSet WithFallibleDatesAndIntervals(ScalarFunctionSet set) {
+  set.ApplyToFunctions([](ScalarFunction& function) {
+    const auto type = function.GetSignature().GetParameter(0).GetType().id();
+    if (type == LogicalTypeId::DATE || type == LogicalTypeId::INTERVAL) {
+      function.SetFallible();
+    }
+  });
   return set;
 }
 
+ScalarFunctionSet TimezoneHourFun::GetFunctions() {
+  return WithFallibleDatesAndIntervals(
+    GetTimePartFunction<DatePart::TimezoneHourOperator>());
+}
+
 ScalarFunctionSet TimezoneMinuteFun::GetFunctions() {
-  auto set = GetTimePartFunction<DatePart::TimezoneMinuteOperator>();
-  set.SetFallible();
-  return set;
+  return WithFallibleDatesAndIntervals(
+    GetTimePartFunction<DatePart::TimezoneMinuteOperator>());
 }
 
 ScalarFunctionSet EpochFun::GetFunctions() {

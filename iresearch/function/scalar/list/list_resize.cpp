@@ -105,7 +105,7 @@ static void ListResizeFunction(DataChunk& args, ExpressionState& state,
       const auto& default_vector = args.data[2];
       while (remaining > 0) {
         const auto batch = std::min(remaining, LIST_RESIZE_BATCH);
-        list.Append(default_vector, sel, args.size(), 0, batch);
+        list.Append(default_vector, sel, batch, 0, batch);
         remaining -= batch;
         check_interrupt(batch);
       }

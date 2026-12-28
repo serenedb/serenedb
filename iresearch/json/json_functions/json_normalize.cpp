@@ -39,10 +39,10 @@ static void WriteSortedKeys(JSONStringWriter& writer, const JSONNode& root,
         for (auto& key : node->Keys()) {
           keys.push_back(&key);
         }
-        absl::c_sort(std::span{keys}.subspan(begin),
-                     [](const JSONNode* a, const JSONNode* b) {
-                       return a->GetString() < b->GetString();
-                     });
+        absl::c_stable_sort(std::span{keys}.subspan(begin),
+                            [](const JSONNode* a, const JSONNode* b) {
+                              return a->GetString() < b->GetString();
+                            });
         writer.StartObject();
         frames.push_back({true, node->size, begin, begin, nullptr});
         break;
@@ -114,7 +114,7 @@ static void NormalizeFunction(DataChunk& args, ExpressionState& state,
 ScalarFunctionSet JSONFunctions::GetNormalizeFunction() {
   ScalarFunctionSet set("json_normalize");
 
-  ScalarFunction func({}, LogicalType::VARCHAR, NormalizeFunction, nullptr,
+  ScalarFunction func({}, LogicalType::JSON(), NormalizeFunction, nullptr,
                       nullptr, JSONFunctionLocalState::Init);
 
   func.GetSignature().AddParameter("json", LogicalType::JSON());

@@ -163,6 +163,8 @@ struct ICUDateFunc {
   //! instant Adding offset doesn't really work around DST because the bin
   //! values are ambiguous
   static timestamp_tz_t FromNaive(Calendar* calendar, timestamp_t naive);
+  static bool TryFromNaive(Calendar* calendar, timestamp_t naive,
+                           timestamp_tz_t& result, std::string& error);
 
   //! Truncates the calendar time to the given part precision
   typedef void (*part_trunc_t)(Calendar* calendar, uint64_t& micros);

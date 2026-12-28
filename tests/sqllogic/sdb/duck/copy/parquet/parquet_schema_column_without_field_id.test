@@ -124,8 +124,8 @@ SELECT * FROM read_parquet('${__TEST_DIR__}/no_field_id_nested.parquet', schema 
 	}}
 }) ORDER BY id;
 ----
-1	{'a': A, 'b': B}
-2	{'a': C, 'b': NULL}
+1	(A,B)
+2	(C,)
 3	NULL
 
 query

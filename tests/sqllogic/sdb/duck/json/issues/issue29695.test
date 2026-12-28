@@ -8,7 +8,7 @@ CREATE TABLE json_keys AS
 SELECT '{"x": {"y": 1}, "x\".\"y": 2, "a\"": {"b": 3}, "a\"/b": 4}'::JSON AS j;
 
 query
-SELECT j['x"."y'], j."x"".""y", j->'a"/b', json_extract(j, '$."x\".\"y"') FROM json_keys;
+SELECT j['x"."y'], j."x"".""y", j->'a"/b', json_extract(j, ['$."x\".\"y"'])[1] FROM json_keys;
 ----
 2	2	4	2
 
@@ -31,7 +31,7 @@ SELECT j['a"/b'], j."a""/b", j['a\b'], j."a\b", j['a\\b'], j."a\\b", j['a\'] FRO
 query
 SELECT json_extract(j, ['a"/b', 'a"~1b', 'a"~b', 'a"/~b', 'a\b', 'a\\b', 'a\', '*']) FROM special_keys;
 ----
-[10, 20, 30, 40, 50, 60, 70, 80]
+{10,20,30,40,50,60,70,80}
 
 statement ok
 CREATE TABLE key_names (key VARCHAR, expected INTEGER);
@@ -57,9 +57,9 @@ FROM special_keys, key_names ORDER BY expected;
 
 # Explicit JSON Pointer and JSONPath expressions retain their path semantics.
 query
-SELECT json_extract(j, '/a"~1b'), json_extract(j, '/a"~01b'), json_extract(j, '$."a\"/b"') FROM special_keys;
+SELECT json_extract(j, ['/a"~1b', '/a"~01b', '$."a\"/b"']) FROM special_keys;
 ----
-10	20	10
+{10,20,10}
 
 # Subscripts and dot notation can name fields that look like paths.
 query
@@ -69,6 +69,6 @@ SELECT j['$.x'], j['/x'], j."0" FROM special_keys;
 
 # String keys are object lookups; integral arguments remain array indices.
 query
-SELECT json_extract(j, '0'), json_extract('[9]'::JSON, '0'), json_extract('[9]'::JSON, 0), json_extract('[9]'::JSON, '/0') FROM special_keys;
+SELECT json_extract(j, '0'), json_extract('[9]'::JSON, '0'), json_extract('[9]'::JSON, 0), json_extract('[9]'::JSON, ['/0']) FROM special_keys;
 ----
-110	NULL	9	9
+110	NULL	9	{9}

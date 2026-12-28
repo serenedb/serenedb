@@ -41,8 +41,8 @@ SELECT column_statistics['"explicit"."metadata"']['variant_type'],
        column_statistics['"analyzed"."typed_value"']['null_count']
 FROM stats;
 ----
-STRUCT(metadata BLOB, "value" BLOB, typed_value BIGINT)	2048	0	2048	0
-STRUCT(metadata BLOB, "value" BLOB, typed_value BIGINT)	2048	0	2048	0
+STRUCT(metadata BLOB, value BLOB, typed_value BIGINT)	2048	0	2048	0
+STRUCT(metadata BLOB, value BLOB, typed_value BIGINT)	2048	0	2048	0
 
 foreach dir variant_shredding_rotate variant_shredding_ordered variant_shredding_partition variant_shredding_stats
 

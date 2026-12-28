@@ -24,7 +24,7 @@
 #include <stop_token>
 #include <string>
 
-#include "iresearch/utils/start_table.hpp"
+#include "iresearch/utils/system/start_table.hpp"
 
 namespace irs {
 

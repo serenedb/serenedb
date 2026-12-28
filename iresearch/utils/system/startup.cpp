@@ -24,8 +24,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "iresearch/utils/start_table.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/system/start_table.hpp"
 
 #if defined(__x86_64__)
 #include <cpuid.h>

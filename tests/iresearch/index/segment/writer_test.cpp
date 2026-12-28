@@ -203,8 +203,7 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
     for (size_t i = 0; i < 100; ++i) {
       irs::SegmentWriter::Batch batch{*writer};
       ASSERT_TRUE(writer->Valid());
-      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, batch.DocId(),
-                               field);
+      tests::StoreFieldAt(*writer->Columns(), /*id=*/0, batch.DocId(), field);
       ASSERT_TRUE(writer->Valid());
     }
     ASSERT_LT(0u, writer->StagedColumnBytes());
@@ -228,7 +227,7 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
     ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
       const auto doc = i;
-      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
+      tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
       ASSERT_TRUE(writer->Valid());
     }
     batch.reset();
@@ -271,9 +270,8 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
     for (size_t i = 0; i < 100; ++i) {
       irs::SegmentWriter::Batch batch{*writer};
       ASSERT_TRUE(writer->Valid());
-      ASSERT_TRUE(::tests::InsertField(*writer, batch.DocId(), field));
-      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, batch.DocId(),
-                               field);
+      ASSERT_TRUE(tests::InsertField(*writer, batch.DocId(), field));
+      tests::StoreFieldAt(*writer->Columns(), /*id=*/0, batch.DocId(), field);
       ASSERT_TRUE(writer->Valid());
     }
     ASSERT_LT(0u, writer->MemoryActive());
@@ -296,8 +294,8 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
     ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
       const auto doc = i;
-      ASSERT_TRUE(::tests::InsertField(*writer, doc, field));
-      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
+      ASSERT_TRUE(tests::InsertField(*writer, doc, field));
+      tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
       ASSERT_TRUE(writer->Valid());
     }
     batch.reset();
@@ -333,8 +331,7 @@ TEST_F(SegmentWriterTests, memory_store_sorted_field) {
         ASSERT_TRUE(writer->Valid());
       }
       const auto value = absl::StrCat(kStagedDocs - i);
-      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
-                               RawField{value});
+      tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc, RawField{value});
       ASSERT_TRUE(writer->Valid());
       single.reset();
       ASSERT_LT(0u, writer->Columns()->Staged().total);
@@ -385,8 +382,7 @@ TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
       const auto value = key_of(i);
       KeyField field{value};
       ASSERT_TRUE(tests::InsertField(*writer, doc, field));
-      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
-                               RawField{value});
+      tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc, RawField{value});
       ASSERT_TRUE(writer->Valid());
     }
     batch.reset();
@@ -455,10 +451,9 @@ TEST_F(SegmentWriterTests, memory_store_field_sorted) {
       }
       const auto key = absl::StrCat(10000 + kStagedDocs - i);
       const auto payload = absl::StrCat("payload", i);
-      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
-                               RawField{key});
-      irs::tests::StoreFieldAt(*writer->Columns(), kPayloadColumn, doc,
-                               RawField{payload});
+      tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc, RawField{key});
+      tests::StoreFieldAt(*writer->Columns(), kPayloadColumn, doc,
+                          RawField{payload});
       ASSERT_TRUE(writer->Valid());
     }
     batch.reset();
@@ -501,8 +496,8 @@ TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
       const irs::doc_id_t doc = i;
       ASSERT_EQ(doc, batch.DocId());
       ASSERT_TRUE(writer->Valid());
-      irs::tests::StoreFieldAt(*writer->Columns(), column, batch.DocId(),
-                               RawField{absl::StrCat(kDocs - i)});
+      tests::StoreFieldAt(*writer->Columns(), column, batch.DocId(),
+                          RawField{absl::StrCat(kDocs - i)});
       ASSERT_TRUE(writer->Valid());
     }
     ASSERT_EQ(kDocs, writer->Docs());
@@ -553,8 +548,8 @@ TEST_F(SegmentWriterTests, reorder) {
         irs::SegmentWriter::Batch batch{*writer};
         ASSERT_EQ(static_cast<irs::doc_id_t>(i), batch.DocId());
         ASSERT_TRUE(writer->Valid());
-        irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, batch.DocId(),
-                                 RawField{kNames[inserted[i]]});
+        tests::StoreFieldAt(*writer->Columns(), kKeyColumn, batch.DocId(),
+                            RawField{kNames[inserted[i]]});
         ASSERT_TRUE(writer->Valid());
       }
       ASSERT_LT(0u, writer->MemoryActive());

@@ -67,6 +67,8 @@ namespace duckdb {
 namespace {
 
 constexpr std::string_view kNoProfilerOutput = "no_output";
+constexpr std::string_view kLimitOfMemory =
+  "80% of available memory, less on small machines";
 constexpr std::string_view kSwapOfDisk = "90% of available disk space";
 
 Value Size(idx_t bytes) {
@@ -560,7 +562,9 @@ Value MemoryLimitSetting::GetGlobal(const RuntimeConfig&) {
 
 void MemoryLimitSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   const auto bytes =
-    ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
+    StringValue::Get(input) == kLimitOfMemory
+      ? RuntimeConfig::DefaultMaxMemory()
+      : ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
   if (auto* runtime = irs::Runtime::Find()) {
     runtime->Buffers().SetMemoryLimit(bytes);
   }

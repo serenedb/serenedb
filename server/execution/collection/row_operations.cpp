@@ -71,18 +71,17 @@ void RowOperations::UpdateStates(RowOperationsState& state,
                                  AggregateObject& aggr, Vector& addresses,
                                  DataChunk& payload, idx_t arg_idx,
                                  optional_ptr<const ClusteredAggr> clustered) {
-  auto count = addresses.size();
   AggregateInputData aggr_input_data(aggr, state.allocator);
   auto cluster_update = aggr.function.GetStateClusterUpdateCallback();
   aggr_input_data.clustered = cluster_update ? clustered : nullptr;
   auto inputs = aggr.child_count ? payload.data.data() + arg_idx : nullptr;
   if (clustered && cluster_update) {
     cluster_update(inputs, aggr_input_data, aggr.child_count, *clustered,
-                   count);
+                   payload.size());
     return;
   }
-  aggr.function.GetStateUpdateCallback()(inputs, aggr_input_data,
-                                         aggr.child_count, addresses, count);
+  aggr.function.GetStateUpdateCallback()(
+    inputs, aggr_input_data, aggr.child_count, addresses, addresses.size());
 }
 
 void RowOperations::UpdateFilteredStates(RowOperationsState& state,

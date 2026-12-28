@@ -24,12 +24,14 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/table_function.hpp"
 #include "server/planner/expression/expression.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
 namespace sdb::connector {
 
@@ -38,6 +40,9 @@ struct ScanBindData;
 enum class ScanShape : uint8_t;
 
 const irs::Filter& MatchAllFilter();
+
+bool AnswersFilter(const irs::ScanColumn& output,
+                   const duckdb::TableFilter& filter);
 
 float StaticScoreFloor(const duckdb::Expression& expr, bool& exact);
 

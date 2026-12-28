@@ -22,6 +22,7 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -56,7 +57,7 @@ class ColumnWriterState {
  public:
   virtual ~ColumnWriterState();
 
-  std::vector<uint16_t> definition_levels;
+  irs::ScratchVector<uint16_t> definition_levels;
   std::vector<uint16_t> repetition_levels;
   std::vector<uint8_t> is_empty;
   idx_t parent_null_count = 0;

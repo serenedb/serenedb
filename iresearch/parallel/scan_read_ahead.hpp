@@ -254,7 +254,7 @@ class ScanReadAhead {
   bool TryRunPendingTask();
   //! Throw the first error recorded on the async executor, if there is one
   void ThrowIfError();
-  void Resume() { ++resumes; }
+  void Resume() { resumes.fetch_add(1, std::memory_order_relaxed); }
   //! Cancel the tasks that have not started yet and wait for the ones that are
   //! running. The scheduled closures reference the scan they were scheduled
   //! for, so they must not outlive it

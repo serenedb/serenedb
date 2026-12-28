@@ -209,11 +209,11 @@ struct ReadRequest {
 
 struct WriteRequest {
   WriteKind kind = WriteKind::Insert;
+  bool in_merge = false;
   std::span<const uint32_t> given;
   std::span<const uint32_t> defaults;
   const duckdb::OnConflictInfo* on_conflict = nullptr;
   const duckdb::FunctionData* read = nullptr;
-  bool in_merge = false;
 };
 
 class RemoteRows {
@@ -491,7 +491,7 @@ class Sources final {
  private:
   std::atomic<bool> _any{false};
   absl::Mutex _mutex;
-  irs::containers::NodeHashMap<std::string, std::weak_ptr<Source>> _sources
+  irs::containers::FlatHashMap<std::string, std::weak_ptr<Source>> _sources
     ABSL_GUARDED_BY(_mutex);
 };
 

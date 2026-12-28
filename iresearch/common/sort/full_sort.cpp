@@ -73,15 +73,6 @@ class FullSortGlobalSinkState : public GlobalSinkState {
   void ExtendRunBack(FullSortRuns::iterator run, const std::string& last);
   GlobalSourceState& GetSortSource(InterruptState& interrupt);
 
-  //! System and query state
-  ClientContext& client;
-  const FullSort& full_sort;
-  mutable absl::Mutex lock;
-
-  // OVER(...) (sorting)
-  const std::unique_ptr<GlobalSinkState> sort_global;
-  std::unique_ptr<GlobalSourceState> sort_source;
-
   enum class PartitionOrder : uint8_t {
     UNKNOWN,
     KEPT,
@@ -90,6 +81,14 @@ class FullSortGlobalSinkState : public GlobalSinkState {
 
   std::atomic<bool> ordered;
   std::atomic<PartitionOrder> partition_order{PartitionOrder::UNKNOWN};
+  //! System and query state
+  ClientContext& client;
+  const FullSort& full_sort;
+  mutable absl::Mutex lock;
+
+  // OVER(...) (sorting)
+  const std::unique_ptr<GlobalSinkState> sort_global;
+  std::unique_ptr<GlobalSourceState> sort_source;
   FullSortRuns runs;
   std::unique_ptr<ColumnDataCollection> collected;
   std::unique_ptr<ColumnDataCollection> unsorted;
@@ -101,11 +100,11 @@ class FullSortGlobalSinkState : public GlobalSinkState {
 
 FullSortGlobalSinkState::FullSortGlobalSinkState(ClientContext& client,
                                                  const FullSort& full_sort)
-  : client(client),
+  : ordered(full_sort.may_be_ordered),
+    client(client),
     full_sort(full_sort),
     sort_global(full_sort.sort->GetGlobalSinkState(
-      client, full_sort.estimated_cardinality)),
-    ordered(full_sort.may_be_ordered) {}
+      client, full_sort.estimated_cardinality)) {}
 
 bool FullSortGlobalSinkState::CanPrecede(const FullSortRun& lhs,
                                          const FullSortRun& rhs) const {

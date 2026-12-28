@@ -180,12 +180,12 @@ class TaskExecutor {
   friend class TaskExecutorTask;
 
   TaskScheduler& scheduler;
-  const TaskSchedulerType type;
   TaskErrorManager error_manager;
   std::unique_ptr<ProducerToken> token;
   static constexpr idx_t kEveryTaskIsAwaited = idx_t{1} << 63;
   std::atomic<idx_t> unfinished_tasks = 0;
   std::atomic<bool> cancelled{false};
+  const TaskSchedulerType type;
   optional_ptr<ClientContext> context;
 };
 

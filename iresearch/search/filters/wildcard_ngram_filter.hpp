@@ -88,10 +88,10 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
                      QueryBuilder::ptr&& approx, field_id store_field_id,
                      score_t boost)
     : QueryBuilderImpl{segment, approx->EstimateMax(), QueryKind::Other},
+      _boost{boost},
       _matcher{std::move(matcher)},
       _approx{std::move(approx)},
-      _store_field_id{store_field_id},
-      _boost{boost} {
+      _store_field_id{store_field_id} {
     SDB_ASSERT(_matcher);
     SDB_ASSERT(_approx);
     SDB_ASSERT(!QueryBuilder::IsEmpty(*_approx));
@@ -121,10 +121,10 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
   score_t Boost() const noexcept final { return _boost; }
 
  private:
+  score_t _boost;
   std::shared_ptr<const re2::RE2> _matcher;
   QueryBuilder::ptr _approx;
   field_id _store_field_id;
-  score_t _boost;
 };
 
 extern template class QueryBuilderImpl<WildcardNGramQuery>;
@@ -138,10 +138,10 @@ struct ByWildcardNGramOptions {
 
   bstring pattern;
   RegexpSyntax syntax{RegexpSyntax::Perl};
-  GramQuery query;
-  std::vector<ByPhraseOptions> grams;
   bool has_pos{false};
   bool bytes{false};
+  GramQuery query;
+  std::vector<ByPhraseOptions> grams;
   std::shared_ptr<const re2::RE2> matcher;
   field_id store_field_id{irs::field_limits::invalid()};
 

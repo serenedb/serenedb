@@ -2377,19 +2377,24 @@ static scalar_function_t DatePartUnaryCallback(LogicalTypeId type) {
     case LogicalType::INTERVAL:
       result = DatePart::UnaryFunction<interval_t, RESULT_TYPE, OP>;
       break;
-    case LogicalType::TIME:
-      result = DatePart::UnaryFunction<dtime_t, RESULT_TYPE, OP>;
-      break;
-    case LogicalType::TIME_NS:
-      result = DatePart::UnaryFunction<dtime_ns_t, RESULT_TYPE, OP>;
-      break;
-    case LogicalType::TIME_TZ:
-      result = DatePart::UnaryFunction<dtime_tz_t, RESULT_TYPE, OP>;
-      break;
     default:
       throw NotImplementedException("Unsupported temporal type for DATE_PART");
   }
   return result;
+}
+
+template<typename RESULT_TYPE, typename OP>
+static scalar_function_t TimePartUnaryCallback(LogicalTypeId type) {
+  switch (type) {
+    case LogicalType::TIME:
+      return DatePart::UnaryFunction<dtime_t, RESULT_TYPE, OP>;
+    case LogicalType::TIME_NS:
+      return DatePart::UnaryFunction<dtime_ns_t, RESULT_TYPE, OP>;
+    case LogicalType::TIME_TZ:
+      return DatePart::UnaryFunction<dtime_tz_t, RESULT_TYPE, OP>;
+    default:
+      return DatePartUnaryCallback<RESULT_TYPE, OP>(type);
+  }
 }
 
 static scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code,
@@ -2423,31 +2428,31 @@ static scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code,
     case DatePartSpecifier::YEARWEEK:
       return DatePartUnaryCallback<int64_t, DatePart::YearWeekOperator>(type);
     case DatePartSpecifier::MICROSECONDS:
-      return DatePartUnaryCallback<int64_t, DatePart::MicrosecondsOperator>(
+      return TimePartUnaryCallback<int64_t, DatePart::MicrosecondsOperator>(
         type);
     case DatePartSpecifier::MILLISECONDS:
-      return DatePartUnaryCallback<int64_t, DatePart::MillisecondsOperator>(
+      return TimePartUnaryCallback<int64_t, DatePart::MillisecondsOperator>(
         type);
     case DatePartSpecifier::SECOND:
-      return DatePartUnaryCallback<int64_t, DatePart::SecondsOperator>(type);
+      return TimePartUnaryCallback<int64_t, DatePart::SecondsOperator>(type);
     case DatePartSpecifier::MINUTE:
-      return DatePartUnaryCallback<int64_t, DatePart::MinutesOperator>(type);
+      return TimePartUnaryCallback<int64_t, DatePart::MinutesOperator>(type);
     case DatePartSpecifier::HOUR:
-      return DatePartUnaryCallback<int64_t, DatePart::HoursOperator>(type);
+      return TimePartUnaryCallback<int64_t, DatePart::HoursOperator>(type);
     case DatePartSpecifier::ERA:
       return DatePartUnaryCallback<int64_t, DatePart::EraOperator>(type);
     case DatePartSpecifier::TIMEZONE:
-      return DatePartUnaryCallback<int64_t, DatePart::TimezoneOperator>(type);
+      return TimePartUnaryCallback<int64_t, DatePart::TimezoneOperator>(type);
     case DatePartSpecifier::TIMEZONE_HOUR:
-      return DatePartUnaryCallback<int64_t, DatePart::TimezoneHourOperator>(
+      return TimePartUnaryCallback<int64_t, DatePart::TimezoneHourOperator>(
         type);
     case DatePartSpecifier::TIMEZONE_MINUTE:
-      return DatePartUnaryCallback<int64_t, DatePart::TimezoneMinuteOperator>(
+      return TimePartUnaryCallback<int64_t, DatePart::TimezoneMinuteOperator>(
         type);
     case DatePartSpecifier::JULIAN_DAY:
       return DatePartUnaryCallback<double, DatePart::JulianDayOperator>(type);
     case DatePartSpecifier::EPOCH:
-      return DatePartUnaryCallback<double, DatePart::EpochOperator>(type);
+      return TimePartUnaryCallback<double, DatePart::EpochOperator>(type);
     case DatePartSpecifier::INVALID:
       throw NotImplementedException(
         "Specifier type not implemented for DATEPART");
@@ -2475,6 +2480,14 @@ static function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
     case LogicalType::INTERVAL:
       // Interval part statistics are not supported.
       return nullptr;
+    default:
+      throw NotImplementedException("Unsupported temporal type for DATE_PART");
+  }
+}
+
+template<typename OP>
+static function_statistics_t TimePartUnaryStatistics(LogicalTypeId type) {
+  switch (type) {
     case LogicalType::TIME:
       return OP::template PropagateStatistics<dtime_t>;
     case LogicalType::TIME_NS:
@@ -2482,7 +2495,7 @@ static function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
     case LogicalType::TIME_TZ:
       return OP::template PropagateStatistics<dtime_tz_t>;
     default:
-      throw NotImplementedException("Unsupported temporal type for DATE_PART");
+      return DatePartUnaryStatistics<OP>(type);
   }
 }
 
@@ -2516,27 +2529,27 @@ static function_statistics_t DatePartUnaryStatistics(
     case DatePartSpecifier::YEARWEEK:
       return DatePartUnaryStatistics<DatePart::YearWeekOperator>(type);
     case DatePartSpecifier::MICROSECONDS:
-      return DatePartUnaryStatistics<DatePart::MicrosecondsOperator>(type);
+      return TimePartUnaryStatistics<DatePart::MicrosecondsOperator>(type);
     case DatePartSpecifier::MILLISECONDS:
-      return DatePartUnaryStatistics<DatePart::MillisecondsOperator>(type);
+      return TimePartUnaryStatistics<DatePart::MillisecondsOperator>(type);
     case DatePartSpecifier::SECOND:
-      return DatePartUnaryStatistics<DatePart::SecondsOperator>(type);
+      return TimePartUnaryStatistics<DatePart::SecondsOperator>(type);
     case DatePartSpecifier::MINUTE:
-      return DatePartUnaryStatistics<DatePart::MinutesOperator>(type);
+      return TimePartUnaryStatistics<DatePart::MinutesOperator>(type);
     case DatePartSpecifier::HOUR:
-      return DatePartUnaryStatistics<DatePart::HoursOperator>(type);
+      return TimePartUnaryStatistics<DatePart::HoursOperator>(type);
     case DatePartSpecifier::ERA:
       return DatePartUnaryStatistics<DatePart::EraOperator>(type);
     case DatePartSpecifier::TIMEZONE:
-      return DatePartUnaryStatistics<DatePart::TimezoneOperator>(type);
+      return TimePartUnaryStatistics<DatePart::TimezoneOperator>(type);
     case DatePartSpecifier::TIMEZONE_HOUR:
-      return DatePartUnaryStatistics<DatePart::TimezoneHourOperator>(type);
+      return TimePartUnaryStatistics<DatePart::TimezoneHourOperator>(type);
     case DatePartSpecifier::TIMEZONE_MINUTE:
-      return DatePartUnaryStatistics<DatePart::TimezoneMinuteOperator>(type);
+      return TimePartUnaryStatistics<DatePart::TimezoneMinuteOperator>(type);
     case DatePartSpecifier::JULIAN_DAY:
       return DatePartUnaryStatistics<DatePart::JulianDayOperator>(type);
     case DatePartSpecifier::EPOCH:
-      return DatePartUnaryStatistics<DatePart::EpochOperator>(type);
+      return TimePartUnaryStatistics<DatePart::EpochOperator>(type);
     case DatePartSpecifier::INVALID:
       throw NotImplementedException(
         "Specifier type not implemented for DATEPART");

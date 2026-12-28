@@ -178,6 +178,7 @@ struct RangeFunctionLocalState : public LocalTableFunctionState {
   optional_ptr<RangeFunctionGlobalState> global_state;
 
   bool initialized_row = false;
+  bool empty_range = false;
   idx_t current_input_row = 0;
   idx_t current_idx = 0;
 
@@ -186,8 +187,6 @@ struct RangeFunctionLocalState : public LocalTableFunctionState {
   hugeint_t increment;
   //! The number of values generated for the current input row
   idx_t row_count = 0;
-
-  bool empty_range = false;
   idx_t morsel_end = 0;
   idx_t batch_index = 0;
 
@@ -583,16 +582,15 @@ struct RangeDateTimeLocalState : public LocalTableFunctionState {
   optional_ptr<RangeDateTimeGlobalState> global_state;
 
   bool initialized_row = false;
+  bool inclusive_bound;
+  bool greater_than_check;
+  bool empty_range = false;
   idx_t current_input_row = 0;
   timestamp_t current_state;
 
   timestamp_t start;
   timestamp_t end;
   interval_t increment;
-  bool inclusive_bound;
-  bool greater_than_check;
-
-  bool empty_range = false;
 
   idx_t current_idx = 0;
   idx_t morsel_end = 0;

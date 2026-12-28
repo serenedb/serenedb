@@ -71,11 +71,7 @@ class StringFormat {
  public:
   static std::string Printf(std::string_view format,
                             std::span<const FormatArgument> args);
-  static std::string Format(std::string_view format,
-                            std::span<const FormatArgument> args);
   static void Printf(std::string& result, std::string_view format,
-                     std::span<const FormatArgument> args);
-  static void Format(std::string& result, std::string_view format,
                      std::span<const FormatArgument> args);
 };
 

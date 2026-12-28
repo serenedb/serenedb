@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/radix.hpp"
 #include "iresearch/common/types/variant_comparison.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -78,14 +77,8 @@ static bool IsEqual(const VariantNode& haystack, const VariantNode& needle) {
       return haystack.GetTypeId() == needle.GetTypeId();
     case VariantComparisonType::UUID:
       return haystack.GetData<hugeint_t>() == needle.GetData<hugeint_t>();
-    case VariantComparisonType::REAL:
-      // we need to encode so NaN == NaN, -0.0 == 0.0, and infinity == infinity
-      return Radix::EncodeDouble(
-               VariantGetRealValue(haystack_type, haystack)) ==
-             Radix::EncodeDouble(VariantGetRealValue(needle_type, needle));
     case VariantComparisonType::NUMBER:
-      return VariantGetNumberKey(haystack_type, haystack) ==
-             VariantGetNumberKey(needle_type, needle);
+      return VariantNumbersEqual(haystack_type, haystack, needle_type, needle);
     case VariantComparisonType::TIME:
       return VariantGetTimeValue(haystack_type, haystack) ==
              VariantGetTimeValue(needle_type, needle);

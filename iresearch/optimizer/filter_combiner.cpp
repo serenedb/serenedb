@@ -660,9 +660,8 @@ FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   auto& func = downCast<BoundFunctionExpression>(expr);
-  auto& function_name = func.Function().GetName();
-  if (function_name != "prefix" && function_name != "starts_with" &&
-      function_name != "^@") {
+  const auto function_name = func.Function().GetPrimaryName();
+  if (function_name != "prefix" && function_name != "^@") {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   if (func.GetChildren()[0]->GetExpressionClass() !=
@@ -1323,10 +1322,9 @@ void FilterCombiner::TryPushdownRelaxedFilter(
   }
 }
 
-TableFilterSet FilterCombiner::GenerateTableScanFilters(
-  const std::vector<ColumnIndex>& column_ids,
+void FilterCombiner::GenerateTableScanFilters(
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
   std::vector<FilterPushdownResult>& pushdown_results) {
-  TableFilterSet table_filters;
   //! First, we figure the filters that have constant expressions that we can
   //! push down to the table scan
   for (auto& constant_value : constant_values) {
@@ -1352,7 +1350,6 @@ TableFilterSet FilterCombiner::GenerateTableScanFilters(
       pushdown_results.push_back(pushdown_result);
     }
   }
-  return table_filters;
 }
 
 FilterResult FilterCombiner::AddBoundComparisonFilter(Expression& expr) {

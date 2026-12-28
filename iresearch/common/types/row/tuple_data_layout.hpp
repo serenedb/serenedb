@@ -14,6 +14,7 @@
 #include "iresearch/common/enums/tuple_data_layout_enums.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -29,11 +30,16 @@ class TupleDataLayout {
 
  public:
   //! Initializes the TupleDataLayout with the specified types and aggregates to
-  //! an empty TupleDataLayout
+  //! an empty TupleDataLayout. An optional trailing region reserves
+  //! owner-managed bytes at the end of every row, after the aggregate states.
+  //! The region is opaque to the layout: hashing, comparison, column and
+  //! aggregate offsets never reach it, and whole-row moves carry it along with
+  //! the row.
   void Initialize(std::vector<LogicalType> types_p, Aggregates aggregates_p,
                   TupleDataValidityType validity_type,
                   TupleDataNestednessType nestedness_type =
-                    TupleDataNestednessType::TOP_LEVEL_LAYOUT);
+                    TupleDataNestednessType::TOP_LEVEL_LAYOUT,
+                  idx_t trailing_region_width = 0);
   //! Initializes the TupleDataLayout with the specified types to an empty
   //! TupleDataLayout
   void Initialize(std::vector<LogicalType> types,
@@ -77,6 +83,14 @@ class TupleDataLayout {
   }
   //! Gets offset to where heap size is stored
   inline idx_t GetHeapSizeOffset() const { return heap_size_offset; }
+  //! Returns the width of the owner-managed trailing region (0 unless requested
+  //! at initialization)
+  inline idx_t GetTrailingRegionWidth() const { return trailing_region_width; }
+  //! Returns the offset of the owner-managed trailing region within each row
+  inline idx_t GetTrailingRegionOffset() const {
+    D_ASSERT(trailing_region_width > 0);
+    return trailing_region_offset;
+  }
   //! Returns whether any of the aggregates have a destructor
   inline bool HasDestructor() const { return !aggr_destructor_idxs.empty(); }
   //! Returns the indices of the aggregates that have destructors
@@ -105,8 +119,12 @@ class TupleDataLayout {
   std::vector<LogicalType> types;
   //! The aggregate functions
   Aggregates aggregates;
+  //! Whether all columns in this layout are constant size
+  bool all_constant;
+  //! Whether none of the columns have NULLs
+  TupleDataValidityType validity_type;
   //! Structs are a recursive TupleDataLayout
-  std::unique_ptr<irs::containers::NodeHashMap<idx_t, TupleDataLayout>>
+  std::unique_ptr<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>
     struct_layouts;
   //! The width of the validity header
   idx_t flag_width;
@@ -116,18 +134,17 @@ class TupleDataLayout {
   idx_t aggr_width;
   //! The width of the entire row
   idx_t row_width;
+  //! The width and offset of the owner-managed trailing region
+  idx_t trailing_region_width;
+  idx_t trailing_region_offset;
   //! The offsets to the columns and aggregate data in each row
   std::vector<idx_t> offsets;
-  //! Whether all columns in this layout are constant size
-  bool all_constant;
   //! Indices of the variable columns
   std::vector<idx_t> variable_columns;
   //! Offset to the heap size of every row
   idx_t heap_size_offset;
   //! Indices of aggregate functions that have a destructor
   std::vector<idx_t> aggr_destructor_idxs;
-  //! Whether none of the columns have NULLs
-  TupleDataValidityType validity_type;
 };
 
 }  // namespace duckdb

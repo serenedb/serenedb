@@ -38,17 +38,17 @@ class LogicalCopyToFile : public LogicalOperator {
       table_index(table_index) {}
 
  public:
+  bool use_tmp_file;
+  CopyOverwriteMode overwrite_mode;
+  bool per_thread_output;
   CopyFunction function;
   std::unique_ptr<FunctionData> bind_data;
   std::unique_ptr<CopyInfo> copy_info;
   TableIndex table_index;
 
   std::string file_path;
-  bool use_tmp_file;
   FilenamePattern filename_pattern;
   std::string file_extension;
-  CopyOverwriteMode overwrite_mode;
-  bool per_thread_output;
   optional_idx batch_size;
   optional_idx batch_size_bytes;
   optional_idx batches_per_file;

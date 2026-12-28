@@ -1,0 +1,69 @@
+# array_agg over one row without a value returns an array with NULL, not NULL, however the subquery is planned.
+
+statement ok
+CREATE TABLE caa_outer(id INT, a INT);
+
+statement ok
+INSERT INTO caa_outer VALUES (1, 1), (2, 5), (3, NULL), (4, 2);
+
+statement ok
+CREATE TABLE caa_inner(x INT, y INT);
+
+statement ok
+INSERT INTO caa_inner VALUES (1, 10), (1, NULL), (2, 7);
+
+
+query
+SELECT o.id, l.v FROM caa_outer o, LATERAL (SELECT array_agg(m) AS v FROM (SELECT max(y) AS m FROM caa_inner WHERE x = o.a) q) l ORDER BY o.id;
+----
+id	v
+1	{10}
+2	{NULL}
+3	{NULL}
+4	{7}
+
+
+query
+SELECT id, (SELECT count(*) FROM (SELECT array_agg(m) AS l FROM (SELECT max(y) AS m FROM caa_inner WHERE x = o.a) q) p WHERE l IS NULL) AS n FROM caa_outer o ORDER BY id;
+----
+id	n
+1	0
+2	0
+3	0
+4	0
+
+
+query
+SELECT id, (SELECT array_agg(m) FROM (SELECT max(y) AS m FROM caa_inner WHERE x = o.a) q) AS v FROM caa_outer o ORDER BY id;
+----
+id	v
+1	{10}
+2	{NULL}
+3	{NULL}
+4	{7}
+
+
+query
+SELECT id, (SELECT array_agg(m ORDER BY m DESC) FROM (SELECT max(y) AS m FROM caa_inner WHERE x = o.a) q) AS v FROM caa_outer o ORDER BY id;
+----
+id	v
+1	{10}
+2	{NULL}
+3	{NULL}
+4	{7}
+
+
+# Without a row there is no array.
+
+query
+SELECT id, (SELECT array_agg(y ORDER BY y) FROM caa_inner WHERE x = o.a) AS v FROM caa_outer o ORDER BY id;
+----
+id	v
+1	{10,NULL}
+2	NULL
+3	NULL
+4	{7}
+
+
+statement ok
+DROP TABLE caa_outer, caa_inner;

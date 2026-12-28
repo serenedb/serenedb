@@ -109,6 +109,7 @@ add_library(
     duckdb/buffer_manager_pins_tests.cpp
     duckdb/caching_file_system_wrapper_tests.cpp
     duckdb/gzip_file_system_tests.cpp
+    duckdb/bignum_tests.cpp
     duckdb/bitpacking_tests.cpp
     duckdb/buffer_pool_reservation_tests.cpp
     duckdb/byte_escaper_tests.cpp
@@ -127,6 +128,7 @@ add_library(
     duckdb/numeric_cast_tests.cpp
     duckdb/parquet_decoder_tests.cpp
     duckdb/path_tests.cpp
+    duckdb/progress_verifier_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/scalar_executor_tests.cpp
     duckdb/stack_trace_tests.cpp

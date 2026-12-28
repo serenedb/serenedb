@@ -22,14 +22,11 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
-
-static bool IsRemappable(const LogicalType& type) {
-  return type.IsNested() && type.id() != LogicalTypeId::VARIANT;
-}
 
 struct RemapColumnInfo {
   optional_idx index;
@@ -58,13 +55,13 @@ struct RemapStructBindData : public FunctionData {
 
 void RemapNested(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
-                 const std::vector<RemapColumnInfo>& remap_info);
+                 std::span<const RemapColumnInfo> remap_info);
 
 void RemapChildVectors(
   const Vector& result,
-  const std::vector<std::reference_wrapper<Vector>>& input_vectors,
-  const std::vector<std::reference_wrapper<Vector>>& result_vectors,
-  const std::vector<RemapColumnInfo>& remap_info, Vector& default_vector,
+  std::span<const std::reference_wrapper<Vector>> input_vectors,
+  std::span<const std::reference_wrapper<Vector>> result_vectors,
+  std::span<const RemapColumnInfo> remap_info, Vector& default_vector,
   const bool has_top_level_null, idx_t count) {
   // set up the correct vector references
   for (idx_t i = 0; i < remap_info.size(); i++) {
@@ -135,8 +132,7 @@ bool CopyListEntries(Vector& input, Vector& result, idx_t result_size) {
 }
 
 void RemapMap(Vector& input, Vector& default_vector, Vector& result,
-              idx_t result_size,
-              const std::vector<RemapColumnInfo>& remap_info) {
+              idx_t result_size, std::span<const RemapColumnInfo> remap_info) {
   auto& input_key_vector = MapVector::GetKeys(input);
   auto& input_value_vector = MapVector::GetValues(input);
 
@@ -155,21 +151,17 @@ void RemapMap(Vector& input, Vector& default_vector, Vector& result,
   D_ASSERT(remap_info.size() == 2);
 
   //! Build up the inputs for remapping the children of the map
-  std::vector<std::reference_wrapper<Vector>> input_vectors;
-  input_vectors.emplace_back(input_key_vector);
-  input_vectors.emplace_back(input_value_vector);
-
-  std::vector<std::reference_wrapper<Vector>> result_vectors;
-  result_vectors.emplace_back(result_key_vector);
-  result_vectors.emplace_back(result_value_vector);
+  std::reference_wrapper<Vector> input_vectors[] = {input_key_vector,
+                                                    input_value_vector};
+  std::reference_wrapper<Vector> result_vectors[] = {result_key_vector,
+                                                     result_value_vector};
 
   RemapChildVectors(result, input_vectors, result_vectors, remap_info,
                     default_vector, false, list_size);
 }
 
 void RemapList(Vector& input, Vector& default_vector, Vector& result,
-               idx_t result_size,
-               const std::vector<RemapColumnInfo>& remap_info) {
+               idx_t result_size, std::span<const RemapColumnInfo> remap_info) {
   auto& input_vector = ListVector::GetChildMutable(input);
   auto& result_vector = ListVector::GetChildMutable(result);
   auto list_size = ListVector::GetListSize(input);
@@ -183,11 +175,8 @@ void RemapList(Vector& input, Vector& default_vector, Vector& result,
   }
 
   //! Build up the input for remapping the child of the list
-  std::vector<std::reference_wrapper<Vector>> input_vectors;
-  input_vectors.emplace_back(input_vector);
-
-  std::vector<std::reference_wrapper<Vector>> result_vectors;
-  result_vectors.emplace_back(result_vector);
+  std::reference_wrapper<Vector> input_vectors[] = {input_vector};
+  std::reference_wrapper<Vector> result_vectors[] = {result_vector};
 
   RemapChildVectors(result, input_vectors, result_vectors, remap_info,
                     default_vector, false, list_size);
@@ -195,7 +184,7 @@ void RemapList(Vector& input, Vector& default_vector, Vector& result,
 
 void RemapStruct(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
-                 const std::vector<RemapColumnInfo>& remap_info) {
+                 std::span<const RemapColumnInfo> remap_info) {
   auto& input_child_vectors = StructVector::GetEntries(input);
   auto& result_child_vectors = StructVector::GetEntries(result);
   if (result_child_vectors.size() != remap_info.size()) {
@@ -238,9 +227,9 @@ void RemapStruct(Vector& input, Vector& default_vector, Vector& result,
 
 void RemapNested(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
-                 const std::vector<RemapColumnInfo>& remap_info) {
+                 std::span<const RemapColumnInfo> remap_info) {
   auto& source_type = input.GetType();
-  D_ASSERT(IsRemappable(source_type));
+  D_ASSERT(HasMappedChildren(source_type));
   switch (source_type.id()) {
     case LogicalTypeId::STRUCT:
       return RemapStruct(input, default_vector, result, result_size,
@@ -302,7 +291,7 @@ struct RemapIndex {
     RemapIndex index;
     index.index = idx;
     index.type = type;
-    if (IsRemappable(type)) {
+    if (HasMappedChildren(type)) {
       index.child_map =
         std::make_unique<identifier_map_t<RemapIndex>>(GetMap(type));
     }
@@ -372,13 +361,16 @@ struct RemapEntry {
     auto& source_type = entry->second.type;
     auto& target_type = target_entry->second.type;
 
-    bool source_is_nested = IsRemappable(source_type);
-    bool target_is_nested =
-      IsRemappable(target_type) && (source_is_nested || !target_type.IsNamed());
+    bool source_is_nested = HasMappedChildren(source_type);
+    bool target_is_nested = HasMappedChildren(target_type) &&
+                            (source_is_nested || !target_type.IsNamed());
     RemapEntry remap;
     remap.index = entry->second.index;
     remap.target_type = target_entry->second.type;
-    if (source_type.id() == LogicalTypeId::SQLNULL && struct_val.IsNull()) {
+    const bool target_is_whole =
+      target_type.IsNested() && !HasMappedChildren(target_type);
+    if (struct_val.IsNull() &&
+        (source_type.id() == LogicalTypeId::SQLNULL || target_is_whole)) {
       // NULL can be cast directly to a nested type without remapping its
       // children.
       result.emplace(remap_target, std::move(remap));
@@ -432,7 +424,7 @@ struct RemapEntry {
     remap.default_index = default_idx;
     if (default_type.id() == LogicalTypeId::STRUCT) {
       // nested remap - recurse
-      if (!IsRemappable(target_type)) {
+      if (!HasMappedChildren(target_type)) {
         throw BinderException(
           "Default value is a struct - target value should be a nested type, "
           "is '%s'",
@@ -475,7 +467,7 @@ struct RemapEntry {
   }
 
   static std::vector<RemapColumnInfo> ConstructMapFromChildren(
-    const child_list_t<LogicalType>& target_children,
+    std::span<const std::pair<Identifier, LogicalType>> target_children,
     const identifier_map_t<RemapEntry>& remap_map) {
     std::vector<RemapColumnInfo> result;
     for (idx_t target_idx = 0; target_idx < target_children.size();
@@ -489,7 +481,7 @@ struct RemapEntry {
       RemapColumnInfo info;
       info.index = entry->second.index;
       info.default_index = entry->second.default_index;
-      if (IsRemappable(child_type) && entry->second.child_remaps) {
+      if (HasMappedChildren(child_type) && entry->second.child_remaps) {
         // type is nested and a mapping for it is given - recurse
         info.child_remap_info =
           ConstructMap(child_type, *entry->second.child_remaps);
@@ -501,7 +493,7 @@ struct RemapEntry {
 
   static std::vector<RemapColumnInfo> ConstructMap(
     const LogicalType& type, const identifier_map_t<RemapEntry>& remap_map) {
-    D_ASSERT(IsRemappable(type));
+    D_ASSERT(HasMappedChildren(type));
     switch (type.id()) {
       case LogicalTypeId::STRUCT: {
         auto& target_children = StructType::GetChildTypes(type);
@@ -528,9 +520,9 @@ struct RemapEntry {
   }
 
   static child_list_t<LogicalType> RemapCastChildren(
-    const child_list_t<LogicalType>& source_children,
+    std::span<const std::pair<Identifier, LogicalType>> source_children,
     const identifier_map_t<RemapEntry>& remap_map,
-    const irs::containers::NodeHashMap<idx_t, std::string>& source_name_map) {
+    const irs::containers::FlatHashMap<idx_t, std::string>& source_name_map) {
     child_list_t<LogicalType> new_source_children;
     for (idx_t source_idx = 0; source_idx < source_children.size();
          source_idx++) {
@@ -541,7 +533,7 @@ struct RemapEntry {
         auto remap_entry = remap_map.find(entry->second);
         D_ASSERT(remap_entry != remap_map.end());
         // this entry is remapped - fetch the target type
-        if (IsRemappable(child_type) && remap_entry->second.child_remaps) {
+        if (HasMappedChildren(child_type) && remap_entry->second.child_remaps) {
           // type is nested and a mapping for it is given - recurse
           new_source_children.emplace_back(
             child_name,
@@ -560,7 +552,7 @@ struct RemapEntry {
 
   static LogicalType RemapCast(const LogicalType& type,
                                const identifier_map_t<RemapEntry>& remap_map) {
-    irs::containers::NodeHashMap<idx_t, std::string> source_name_map;
+    irs::containers::FlatHashMap<idx_t, std::string> source_name_map;
     for (auto& entry : remap_map) {
       if (entry.second.index.IsValid()) {
         source_name_map.emplace(entry.second.index.GetIndex(), entry.first);
@@ -600,13 +592,14 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput& input) {
       // remap target can be NULL
       continue;
     }
-    if (!IsRemappable(arg->GetReturnType())) {
+    if (StructType::IsStruct(arg->GetReturnType()) &&
+        StructType::IsUnnamed(arg->GetReturnType())) {
+      throw BinderException("Struct remap can only remap named structs");
+    }
+    if (!HasMappedChildren(arg->GetReturnType())) {
       throw BinderException(
         "Struct remap can only remap nested types, not '%s'",
         arg->GetReturnType().ToString());
-    } else if (StructType::IsStruct(arg->GetReturnType()) &&
-               StructType::IsUnnamed(arg->GetReturnType())) {
-      throw BinderException("Struct remap can only remap named structs");
     }
   }
   auto& from_type = arguments[0]->GetReturnType();
@@ -626,7 +619,7 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput& input) {
       "struct");
   }
 
-  if ((IsRemappable(from_type) || IsRemappable(to_type)) &&
+  if ((HasMappedChildren(from_type) || HasMappedChildren(to_type)) &&
       from_type.id() != to_type.id()) {
     throw BinderException(
       "Can't change source type (%s) to target type (%s), type conversion not "

@@ -13,6 +13,7 @@
 
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
@@ -34,10 +35,10 @@ ColumnBindingResolver::ColumnBindingResolver(
 //! type verification was skipped for that side (e.g., legacy extension
 //! operators), in which case we skip it for the combined set too.
 static std::vector<LogicalType> CombineJoinTypes(
-  const std::vector<ColumnBinding>& left_bindings,
+  std::span<const ColumnBinding> left_bindings,
   const std::vector<LogicalType>& left_types,
-  const std::vector<ColumnBinding>& right_bindings,
-  const std::vector<LogicalType>& right_types) {
+  std::span<const ColumnBinding> right_bindings,
+  std::span<const LogicalType> right_types) {
   if ((left_types.empty() && !left_bindings.empty()) ||
       (right_types.empty() && !right_bindings.empty())) {
     return std::vector<LogicalType>();
@@ -60,10 +61,6 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
         if (cond.IsComparison()) {
           VisitExpression(&cond.LeftReference());
         }
-      }
-
-      for (auto& expr : comp_join.duplicate_eliminated_columns) {
-        VisitExpression(&expr);
       }
 
       VisitOperator(*comp_join.children[1]);
@@ -92,62 +89,6 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       // update to join output bindings
       SetBindings(op.GetColumnBindings(), op.types);
 
-      return;
-    }
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-      auto& comp_join = downCast<LogicalComparisonJoin>(op);
-      // get bindings from the duplicate-eliminated side
-      auto& delim_side = comp_join.delim_flipped ? *comp_join.children[1]
-                                                 : *comp_join.children[0];
-      VisitOperator(delim_side);
-      auto delim_bindings = bindings;
-      auto delim_types = types;
-      for (auto& cond : comp_join.conditions) {
-        if (cond.IsComparison()) {
-          auto& expr = comp_join.delim_flipped ? cond.RightReference()
-                                               : cond.LeftReference();
-          VisitExpression(&expr);
-        }
-      }
-      // visit the duplicate eliminated columns
-      for (auto& expr : comp_join.duplicate_eliminated_columns) {
-        VisitExpression(&expr);
-      }
-      // now the other side
-      auto& other_side = comp_join.delim_flipped ? *comp_join.children[0]
-                                                 : *comp_join.children[1];
-      VisitOperator(other_side);
-      auto other_bindings = bindings;
-      auto other_types = types;
-      for (auto& cond : comp_join.conditions) {
-        if (cond.IsComparison()) {
-          auto& expr = comp_join.delim_flipped ? cond.LeftReference()
-                                               : cond.RightReference();
-          VisitExpression(&expr);
-        }
-      }
-
-      // arbitrary expressions are resolved against both join sides in logical
-      // left/right order
-      auto& left_bindings =
-        comp_join.delim_flipped ? other_bindings : delim_bindings;
-      auto& right_bindings =
-        comp_join.delim_flipped ? delim_bindings : other_bindings;
-      auto combined_bindings = left_bindings;
-      combined_bindings.insert(combined_bindings.end(), right_bindings.begin(),
-                               right_bindings.end());
-      auto& left_types = comp_join.delim_flipped ? other_types : delim_types;
-      auto& right_types = comp_join.delim_flipped ? delim_types : other_types;
-      auto combined_types = CombineJoinTypes(left_bindings, left_types,
-                                             right_bindings, right_types);
-      SetBindings(std::move(combined_bindings), std::move(combined_types));
-      for (auto& cond : comp_join.conditions) {
-        if (!cond.IsComparison()) {
-          VisitExpression(&cond.JoinExpressionReference());
-        }
-      }
-      // finally update the bindings with the result bindings of the join
-      SetBindings(op.GetColumnBindings(), op.types);
       return;
     }
     case LogicalOperatorType::LOGICAL_LOOKUP_JOIN: {
@@ -262,6 +203,16 @@ optional_idx ColumnBindingResolver::FindBinding(ColumnBinding binding) {
     return optional_idx();
   }
   return entry->second;
+}
+
+std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
+  BoundFunctionExpression& expr, std::unique_ptr<Expression>*) {
+  if (verify_only || !SubqueryValue::IsValue(expr)) {
+    return nullptr;
+  }
+  auto value = SubqueryValue::Unwrap(expr);
+  VisitExpression(&value);
+  return value;
 }
 
 std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(

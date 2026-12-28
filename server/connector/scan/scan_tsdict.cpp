@@ -113,6 +113,7 @@ struct TsDictLocalState final : public ScanLocalState {
   ScanGlobalState::TsDictCounts* CountsFor(ScanGlobalState& g) const;
 
   irs::DocRange _range;
+  uint32_t _term_ordinal = 0;
   ScanGlobalState* _g = nullptr;
   const ScanGlobalState::TsDictCounts* _counts = nullptr;
   const TsDictField* _emit_fields = nullptr;
@@ -120,7 +121,6 @@ struct TsDictLocalState final : public ScanLocalState {
   uint32_t _bound_seg = std::numeric_limits<uint32_t>::max();
   irs::doc_id_t _bound_end = 0;
   bool _segment_live = false;
-  uint32_t _term_ordinal = 0;
   bool _from_counts = false;
 };
 
@@ -167,9 +167,9 @@ struct TsDictEmitContext {
   duckdb::StringHeap* term_heap;
   duckdb::StringHeap* raw_heap;
   bool needs_meta;
+  TsDictLocalState::CountMode count_mode;
   const irs::TermBoost* boost;
   TsDictLocalState* state;
-  TsDictLocalState::CountMode count_mode;
   duckdb::idx_t row;
   duckdb::idx_t end_row;
 };
@@ -606,9 +606,9 @@ duckdb::idx_t TsDictLocalState::EmitField(duckdb::DataChunk& output,
       .term_heap = heap(TsDictColumn::Term),
       .raw_heap = heap(TsDictColumn::TermRaw),
       .needs_meta = count_data || freq_data,
+      .count_mode = _cursor_mode,
       .boost = score_data ? irs::get<irs::TermBoost>(*_cursor) : nullptr,
       .state = this,
-      .count_mode = _cursor_mode,
       .row = output_start,
       .end_row = output_start + field_capacity}};
     while (emitter.ctx.row < emitter.ctx.end_row) {

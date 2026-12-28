@@ -32,7 +32,7 @@ class PhysicalResultCollector : public PhysicalOperator {
 
   StatementType statement_type;
   StatementProperties properties;
-  PhysicalOperator& plan;
+  PhysicalPlan& plan;
   std::vector<Identifier> names;
 
  public:
@@ -50,6 +50,7 @@ class PhysicalResultCollector : public PhysicalOperator {
   std::vector<std::reference_wrapper<const PhysicalOperator>> GetChildren()
     const override;
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
+  void ClearStates() override;
 
   bool IsSource() const override { return true; }
 

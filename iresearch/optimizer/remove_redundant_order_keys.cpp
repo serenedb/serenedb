@@ -15,19 +15,16 @@
 
 #include <algorithm>
 
-#include "catalog/definition.hpp"
-#include "connector/relation_plan.hpp"
-#include "connector/table_columns.hpp"
 #include "iresearch/function/window/window_boundaries_state.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_binder/base_select_binder.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -43,7 +40,6 @@ class ApplyFunctionalDependencies : public LogicalOperatorVisitor {
  private:
   void VisitLogicalGet(LogicalGet& get);
   void VisitLogicalAggregate(LogicalAggregate& aggr);
-  void VisitLogicalDistinct(LogicalDistinct& distinct);
   void VisitLogicalProjection(LogicalProjection& projection);
   void VisitLogicalOrder(LogicalOrder& order);
 
@@ -58,40 +54,7 @@ class ApplyFunctionalDependencies : public LogicalOperatorVisitor {
 
 void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet& get) {
   VisitOperatorChildren(get);
-
-  // a table enforces its keys, and its scan produces each row once
-  const auto* table = get.GetTable();
-  if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
-    return;
-  }
-  irs::containers::NodeHashMap<idx_t, ColumnBinding> column_bindings;
-  for (auto& binding : get.GetColumnBindings()) {
-    auto& column_index = get.GetColumnIndex(binding);
-    if (!column_index.HasPrimaryIndex() || column_index.HasChildren() ||
-        column_index.IsVirtualColumn()) {
-      continue;
-    }
-    column_bindings.emplace(column_index.GetPrimaryIndex(), binding);
-  }
-  const sdb::connector::NotNullColumns not_null{table->constraints};
-  for (const auto& key : sdb::connector::KeysOf(*get.relation)) {
-    if (key.deferred) {
-      continue;
-    }
-    column_binding_set_t bindings;
-    const bool usable = absl::c_all_of(key.columns, [&](uint32_t column) {
-      const auto entry = column_bindings.find(column);
-      if (entry == column_bindings.end() ||
-          (!key.primary && !not_null.Has(table->columns[column].oid))) {
-        return false;
-      }
-      bindings.insert(entry->second);
-      return true;
-    });
-    if (usable && !bindings.empty()) {
-      result.push_back(std::move(bindings));
-    }
-  }
+  result = GetUniqueKeys(get);
 }
 
 void ApplyFunctionalDependencies::VisitLogicalAggregate(
@@ -119,27 +82,6 @@ void ApplyFunctionalDependencies::VisitLogicalAggregate(
     }
   }
   if (!key.empty()) {
-    result.push_back(std::move(key));
-  }
-}
-
-void ApplyFunctionalDependencies::VisitLogicalDistinct(
-  LogicalDistinct& distinct) {
-  VisitOperatorChildren(distinct);
-
-  // TODO: use child FDs to simplify groupings.
-  result.clear();
-
-  column_binding_set_t key;
-  bool all_columns = true;
-  for (auto& target : distinct.distinct_targets) {
-    if (target->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-      all_columns = false;
-      break;
-    }
-    key.insert(downCast<BoundColumnRefExpression>(*target).Binding());
-  }
-  if (all_columns && !key.empty()) {
     result.push_back(std::move(key));
   }
 }
@@ -366,9 +308,6 @@ void ApplyFunctionalDependencies::VisitOperator(LogicalOperator& op) {
       break;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
       VisitLogicalAggregate(downCast<LogicalAggregate>(op));
-      break;
-    case LogicalOperatorType::LOGICAL_DISTINCT:
-      VisitLogicalDistinct(downCast<LogicalDistinct>(op));
       break;
     default:
       VisitOperatorChildren(op);

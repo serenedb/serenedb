@@ -750,19 +750,23 @@ V Field(const duckdb::RecursiveUnifiedVectorFormat& range, duckdb::idx_t child,
 template<typename T>
 Range<T> ReadRange(const duckdb::RecursiveUnifiedVectorFormat& range,
                    duckdb::idx_t index) {
-  const bool lower_finite = Field<bool>(range, kRangeLowerFiniteChild, index);
+  const bool empty = !Field<bool>(range, kRangeNonemptyChild, index);
+  const bool lower =
+    !empty && Field<bool>(range, kRangeLowerFiniteChild, index);
+  const bool upper =
+    !empty && !Field<bool>(range, kRangeUpperInfiniteChild, index);
   return {
-    .lower = {.value = Field<T>(range, kRangeLowerChild, index),
-              .infinite = !lower_finite,
+    .lower = {.value = lower ? Field<T>(range, kRangeLowerChild, index) : T{},
+              .infinite = !lower,
               .inclusive =
-                lower_finite &&
-                !Field<bool>(range, kRangeLowerExclusiveChild, index),
+                lower && !Field<bool>(range, kRangeLowerExclusiveChild, index),
               .lower = true},
-    .upper = {.value = Field<T>(range, kRangeUpperChild, index),
-              .infinite = Field<bool>(range, kRangeUpperInfiniteChild, index),
-              .inclusive = Field<bool>(range, kRangeUpperInclusiveChild, index),
+    .upper = {.value = upper ? Field<T>(range, kRangeUpperChild, index) : T{},
+              .infinite = !empty && !upper,
+              .inclusive =
+                upper && Field<bool>(range, kRangeUpperInclusiveChild, index),
               .lower = false},
-    .empty = !Field<bool>(range, kRangeNonemptyChild, index),
+    .empty = empty,
   };
 }
 
@@ -825,6 +829,9 @@ struct RangeCastData final : duckdb::BoundCastData {
 struct RangeCastState final : InputState {
   std::unique_ptr<duckdb::FunctionLocalState> element;
 };
+
+bool HasAllFields(const duckdb::RecursiveUnifiedVectorFormat& range,
+                  duckdb::idx_t index);
 
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters);

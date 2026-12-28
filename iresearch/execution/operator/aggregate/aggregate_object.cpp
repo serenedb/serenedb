@@ -54,7 +54,7 @@ AggregateObject::AggregateObject(const BoundWindowExpression& window)
       window.GetReturnType().InternalType(), window.Filter().get()) {}
 
 bool AggregateObject::AnyDependsOnOrder(
-  const std::vector<std::unique_ptr<Expression>>& aggregates) {
+  std::span<const std::unique_ptr<Expression>> aggregates) {
   return absl::c_any_of(
     aggregates, [](const std::unique_ptr<Expression>& expr) {
       return downCast<BoundAggregateExpression>(*expr)
@@ -64,7 +64,7 @@ bool AggregateObject::AnyDependsOnOrder(
 }
 
 std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(
-  const std::vector<BoundAggregateExpression*>& bindings) {
+  std::span<BoundAggregateExpression* const> bindings) {
   std::vector<AggregateObject> aggregates;
   aggregates.reserve(bindings.size());
   for (auto& binding : bindings) {
@@ -75,7 +75,7 @@ std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(
 
 AggregateFilterData::AggregateFilterData(
   ClientContext& context, const Expression& filter_expr,
-  const std::vector<LogicalType>& payload_types)
+  std::span<const LogicalType> payload_types)
   : filter_executor(context, &filter_expr), true_sel(STANDARD_VECTOR_SIZE) {
   if (payload_types.empty()) {
     return;
@@ -94,8 +94,8 @@ idx_t AggregateFilterData::ApplyFilter(DataChunk& payload) {
 AggregateFilterDataSet::AggregateFilterDataSet() {}
 
 void AggregateFilterDataSet::Initialize(
-  ClientContext& context, const std::vector<AggregateObject>& aggregates,
-  const std::vector<LogicalType>& payload_types) {
+  ClientContext& context, std::span<const AggregateObject> aggregates,
+  std::span<const LogicalType> payload_types) {
   bool has_filters = false;
   for (auto& aggregate : aggregates) {
     if (aggregate.filter) {
@@ -107,14 +107,18 @@ void AggregateFilterDataSet::Initialize(
     // no filters: nothing to do
     return;
   }
-  filter_data.resize(aggregates.size());
-  for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-    auto& aggr = aggregates[aggr_idx];
-    if (aggr.filter) {
-      filter_data[aggr_idx] = std::make_unique<AggregateFilterData>(
-        context, *aggr.filter, payload_types);
-    }
+  filter_data.reserve(aggregates.size());
+  for (auto& aggregate : aggregates) {
+    Add(context, aggregate.filter, payload_types);
   }
+}
+
+void AggregateFilterDataSet::Add(ClientContext& context,
+                                 optional_ptr<const Expression> filter,
+                                 std::span<const LogicalType> payload_types) {
+  filter_data.push_back(filter ? std::make_unique<AggregateFilterData>(
+                                   context, *filter, payload_types)
+                               : nullptr);
 }
 
 AggregateFilterData& AggregateFilterDataSet::GetFilterData(idx_t aggr_idx) {

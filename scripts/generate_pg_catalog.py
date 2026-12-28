@@ -35,27 +35,19 @@ holds no OIDs for them; they are numbered here in the order the SQL files
 create them, from FirstUnpinnedObjectId.
 
 SereneDB's own choices live in scripts/pg_catalog/config.py (which PostgreSQL
-objects SereneDB names), in iresearch/pg/types/mapping.cpp (which PostgreSQL
-types SereneDB supports), in server/pg/catalog/tables/<schema>/<table>.cpp (which
-views are tables), in server/pg/catalog/table_functions/pg_catalog/<name>.cpp
-(the set-returning functions behind PostgreSQL views), in
-server/pg/catalog/views/<schema>/<view>.cpp (view bodies SereneDB writes) and
+objects SereneDB names), in server/catalog/types/mapping.cpp (which PostgreSQL
+types SereneDB supports), in server/catalog/<schema>/tables/<table>.cpp (which
+views are tables), in server/catalog/pg_catalog/functions/<name>.cpp (the
+set-returning functions behind PostgreSQL views), in
+server/catalog/<schema>/views/<view>.cpp (view bodies SereneDB writes) and
 in scripts/pg_catalog/privileges.py (which PostgreSQL object type each kind of
 object is, on which level SereneDB keeps it, and what each predefined role
 allows).
-Those outputs live in third_party/postgres-cmake, at the paths that the code
-including them spells: server/pg/catalog/generated/*.gen.inc,
-iresearch/pg/catalog/generated/*.gen.inc, server/catalog/privileges.hpp and
-iresearch/common/enums/role_capability.hpp.
-
-Three outputs come from this repository alone and stay in
-server/pg/catalog/generated: registry.gen.inc, which registers each file in
-server/pg/catalog/tables, table_functions and views, and
-table_declarations.gen.inc and view_declarations.gen.inc, which declare what
-those files define. docs/reference/postgresql-compatibility/data-types.md
-must list every PostgreSQL type. --check verifies every output is current
-without writing anything; without the third_party/postgres submodule it checks
-only those three, and not whether the type page lists every PostgreSQL type.
+The outputs live in third_party/postgres-cmake, at the paths that the code
+including them spells, below server/catalog.
+docs/reference/postgresql-compatibility/data-types.md must list every PostgreSQL
+type. --check verifies every output is current without writing anything; without
+the third_party/postgres submodule it checks only which commit they come from.
 
 third_party/postgres-cmake/generated_from names the PostgreSQL commit the
 outputs come from, and --check fails while the submodule points elsewhere, with
@@ -79,20 +71,19 @@ STAMP = os.path.join(PG_OUTPUT_DIR, 'generated_from')
 
 
 def outputs():
-    out = relations.registry()
-    if source.available():
-        gen = Generator()
-        claims.check_types(gen)
-        constants, types = builtins.generate(gen)
-        qualified = {oid: f'irs::pg::{name}' for oid, name in constants.items()}
-        relations.generate(gen, qualified, types)
-        functions.generate(gen, qualified, types, views.generate(gen))
-        roles.generate(gen)
-        privileges.generate(gen)
-        control.generate(gen)
-        time_zones.generate(gen)
-        out.update(gen.outputs)
-    return out
+    if not source.available():
+        return {}
+    gen = Generator()
+    claims.check_types(gen)
+    constants, types = builtins.generate(gen)
+    qualified = {oid: f'irs::pg::{name}' for oid, name in constants.items()}
+    relations.generate(gen, qualified, types)
+    functions.generate(gen, qualified, types, views.generate(gen))
+    roles.generate(gen)
+    privileges.generate(gen)
+    control.generate(gen)
+    time_zones.generate(gen)
+    return gen.outputs
 
 
 def main():

@@ -27,7 +27,7 @@
 #include <s2/s2latlng_rect.h>
 #include <s2/s2latlng_rect_bounder.h>
 
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
 

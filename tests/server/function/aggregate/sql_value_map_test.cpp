@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/function/aggregate/sql_value_map.hpp"
-
 #include <gtest/gtest.h>
 
 #include <limits>
@@ -28,6 +26,7 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "server/function/aggregate/sql_value_map.hpp"
 
 TEST(SqlValueMap, HashersFollowTheirEquality) {
   const auto alike = []<typename T>(const T& a, const T& b) {

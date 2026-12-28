@@ -43,7 +43,7 @@ TEST(ColumnDataCollectionTest, ArraySlicesSerializeEveryChildValue) {
   duckdb::Connection connection;
   auto result = connection.Submit(
     absl::StrCat("SELECT [i::INTEGER, i::INTEGER + 1]::INTEGER[2] FROM range(",
-                 kRows, ") t(i)"));
+                 kRows, ") t(i) ORDER BY i"));
   ASSERT_FALSE(result->HasError()) << result->GetError();
   duckdb::ColumnDataCollection collection{irs::Runtime::Get().Buffers(),
                                           result->GetTypes()};

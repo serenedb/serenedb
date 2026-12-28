@@ -235,12 +235,11 @@ size_t DedupFilters(std::vector<Filter::ptr>& filters) {
   const auto before = filters.size();
   for (size_t i = 0; i < filters.size(); ++i) {
     const auto& keep = *filters[i];
-    filters.erase(
-      std::remove_if(filters.begin() + i + 1, filters.end(),
-                     [&](const Filter::ptr& child) {
-                       return child->SameClause(keep);
-                     }),
-      filters.end());
+    filters.erase(std::remove_if(filters.begin() + i + 1, filters.end(),
+                                 [&](const Filter::ptr& child) {
+                                   return child->SameClause(keep);
+                                 }),
+                  filters.end());
   }
   return before - filters.size();
 }

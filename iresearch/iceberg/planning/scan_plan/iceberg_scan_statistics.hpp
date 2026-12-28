@@ -30,10 +30,9 @@ class IcebergScanStatistics {
 
   std::optional<idx_t> EstimateCardinality() const;
   std::optional<idx_t> ExactRowCount() const;
-
- private:
   std::optional<idx_t> CountDataRows() const;
 
+ private:
   std::span<const BoundIcebergManifestListEntry> data_manifests;
   const std::vector<bool>& data_manifest_matches;
   std::span<const BoundIcebergManifestListEntry> delete_manifests;

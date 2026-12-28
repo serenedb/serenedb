@@ -40,11 +40,14 @@ enum class FillRule : uint8_t {
   Covered,
   Positive,
   NonZero,
+  Odd,
 };
 
 class Dissolver {
  public:
   bool Fill(const PlaneShape& ring, PlaneResult& result);
+  bool Fill(const LineSet& rings, FillRule rule, const Noding& noding,
+            PlaneResult& result);
 
   bool UniteCurves(const LineSet& curves, std::span<const uint32_t> elements,
                    PlaneResult& result);

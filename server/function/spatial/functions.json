@@ -1902,5 +1902,21 @@
     "example": "ST_AddMeasure('LINESTRING(0 0, 10 0)'::GEOMETRY, 1, 2)",
     "categories": ["geometry"],
     "type": "scalar_function"
+  },
+  {
+    "name": "st_asmvtgeom",
+    "parameters": "geom,bounds,extent,buffer,clip_geom",
+    "description": "Moves a geometry into the cells of a vector tile with the given bounds, repairs it and cuts off what is further than the buffer from the tile. Returns NULL when nothing visible is left",
+    "example": "ST_AsMVTGeom('POINT(25 75)'::GEOMETRY, 'BOX(0 0, 100 100)'::BOX2D)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_asmvt",
+    "parameters": "row,name,extent,geom_name,feature_id_name",
+    "description": "Returns the rows of a group as one layer of a Mapbox Vector Tile: their geometry column as features, their other columns as properties",
+    "example": "ST_AsMVT(q, 'roads')",
+    "categories": ["geometry"],
+    "type": "aggregate_function_set"
   }
 ]

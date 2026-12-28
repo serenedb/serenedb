@@ -47,6 +47,8 @@ The same applies to data that lives in another **database** rather than in files
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
 | Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |
 | Markdown | `read_markdown` / `read_markdown_sections` / `read_markdown_blocks` | A document, section or block per row; `file_row_number` PK |
+| Shapefile | [`read_shapefile`](../data/formats/shapefile.md) | Single file or glob; `file_row_number` PK |
+| OpenStreetMap | [`read_osm`](../data/formats/osm.md) | Single file or glob; `file_row_number` PK |
 
 Local paths and `s3://` URLs (via httpfs) both work, as do **globs** (`'…/*.parquet'`) spanning thousands of files across a partitioned dataset. Pass a single path or glob: a list of files makes the view [generic](./views.md#keeping-a-view-on-the-fast-path).
 

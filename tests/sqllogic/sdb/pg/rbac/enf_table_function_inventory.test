@@ -115,7 +115,9 @@ read_markdown_sections
 read_ndjson
 read_ndjson_auto
 read_ndjson_objects
+read_osm
 read_parquet
+read_shapefile
 read_single_arrow_file
 read_single_avro_file
 read_single_binary_file
@@ -170,12 +172,10 @@ sdb_views
 search
 set_iceberg_schema_properties
 set_iceberg_table_properties
-shapefile_meta
+shapefile_metadata
 sniff_csv
 sql_auto_complete
 sql_tokenize
-st_readosm
-st_readshp
 summary
 system_table_scan
 test_all_types

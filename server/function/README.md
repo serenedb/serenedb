@@ -19,8 +19,6 @@ The files outside the directories are what a kind of function is (scalar, aggreg
 | `search` | the functions of full-text search: ts_*, tokenizers, minhash |
 | `search/highlight` | highlighting a match in a text |
 | `spatial` | geometry and geography |
-| `spatial/geometry` | a geometry in memory and as bytes |
-| `spatial/util` | what the spatial functions share |
 | `table` | functions that return a table: range, unnest, read_text, tpch |
 | `types` | PostgreSQL's types: their input, output, casts and operators |
 | `window` | window functions |

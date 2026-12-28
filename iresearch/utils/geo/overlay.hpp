@@ -30,6 +30,7 @@
 #include "iresearch/utils/geo/noder.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/geo/ring_clipper.hpp"
 
 namespace irs::geo {
 
@@ -77,11 +78,6 @@ class EdgeOverlay {
 
   using Views = std::array<View, 2>;
 
-  struct Vertex {
-    Point at;
-    double z;
-  };
-
   enum Flag : uint8_t {
     kInArea = 1,
     kInLine = 2,
@@ -93,7 +89,6 @@ class EdgeOverlay {
   void AddShape(const PlaneShape& shape, uint8_t input);
   void AddRing(const PlaneShape& shape, uint32_t run, uint8_t input);
   void AddLine(const PlaneShape& shape, const Run& run, uint8_t input);
-  void Clip(const PlaneShape& shape, const Run& run);
   void FindClip(OverlayKind kind, const Noding& noding);
 
   Views& ViewsOf(uint32_t half) noexcept { return _views[half / 2]; }
@@ -130,8 +125,7 @@ class EdgeOverlay {
   std::vector<uint8_t> _flags;
   std::vector<uint8_t> _in_area;
   std::vector<uint32_t> _open;
-  std::vector<Vertex> _clipped;
-  std::vector<Vertex> _clipping;
+  RingClipper _clipper;
   Point _conflict{};
 };
 

@@ -125,6 +125,20 @@ class LineSet {
     _open = VertexCount();
   }
 
+  void DropLast() {
+    _xs.pop_back();
+    _ys.pop_back();
+    if (_has_z) {
+      _zs.pop_back();
+    }
+  }
+
+  void MirrorY() noexcept {
+    for (auto& y : _ys) {
+      y = 0 - y;
+    }
+  }
+
   void DropOpen() {
     _xs.resize(_open);
     _ys.resize(_open);

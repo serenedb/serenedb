@@ -939,3 +939,28 @@ SELECT ST_Area(ST_TileEnvelope(1, 0, 0))::bigint AS area;
 ----
 area
 401501740587349
+
+# DOCS_TEST: st_asmvtgeom
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_AsMVTGeom('LINESTRING(0 0, 50 50, 200 50)'::GEOMETRY, 'BOX(0 0, 100 100)'::BOX2D)) AS geom;
+----
+geom
+LINESTRING(0 4096,2048 2048,4352 2048)
+
+# DOCS_TEST: st_asmvt
+# DOCS_TEST_BODY
+query
+SELECT octet_length(ST_AsMVT(q, 'cities')) AS bytes
+FROM (
+    SELECT name, population, ST_AsMVTGeom(place, tile::BOX2D) AS geom
+    FROM (VALUES
+        ('Berlin', 3755251, 'SRID=3857;POINT(1492237 6894701)'::GEOMETRY),
+        ('Oslo', 709037, 'SRID=3857;POINT(1196907 8382105)')
+    ) AS cities (name, population, place),
+        ST_TileEnvelope(4, 8, 5) AS tile
+    WHERE place && tile
+) AS q;
+----
+bytes
+67

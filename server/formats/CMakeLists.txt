@@ -102,11 +102,29 @@ sdb_unity_sources(
     rows/ranges.cpp
     rows/remote.cpp
     rows/writer.cpp
-    shapefile.cpp
     values/codecs.cpp
     values/nested_text.cpp
     values/parsers.cpp
     values/text.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_osm
+    osm/block.cpp
+    osm/file.cpp
+    osm/read_osm.cpp
+    osm/register.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_shapefile
+    shapefile/converter.cpp
+    shapefile/files.cpp
+    shapefile/projection.cpp
+    shapefile/read_shapefile.cpp
+    shapefile/register.cpp
 )
 
 sdb_unity_sources(

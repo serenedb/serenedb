@@ -1,10 +1,21 @@
-show-column-names false
+# A tile of one point. SereneDB writes the fields in the order of their numbers and an integer as an unsigned one, as PostGIS does.
 
 onlyif duckdb
 statement ok
 LOAD spatial
 
+
+onlyif duckdb
 query
-SELECT hex(ST_AsMVT({'geom': ST_Point(1, 2), 'id': 7}::STRUCT(geom GEOMETRY, id INTEGER), 'layer'))
+SELECT hex(ST_AsMVT({'geom': ST_Point(1, 2), 'id': 7}::STRUCT(geom GEOMETRY, id INTEGER), 'layer')) AS tile
 ----
+tile
 1A2178020A056C61796572120B12020000180122030902041A02696422022007288020
+
+
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'geom': ST_Point(1, 2), 'id': 7}::STRUCT(geom GEOMETRY, id INTEGER), 'layer')) AS tile
+----
+tile
+1A210A056C61796572120B12020000180122030902041A026964220228072880207802

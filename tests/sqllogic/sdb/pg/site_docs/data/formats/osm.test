@@ -1,0 +1,76 @@
+control substitution on
+
+# DOCS_TEST: by_name
+
+# DOCS_TEST_RAW
+#| SELECT kind, count(*) AS elements
+#| FROM 'city.osm.pbf'
+#| GROUP BY kind
+#| ORDER BY kind;
+
+# DOCS_TEST_BODY
+
+query
+SELECT kind, count(*) AS elements
+FROM '${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf'
+GROUP BY kind
+ORDER BY kind;
+----
+kind	elements
+node	4
+way	1
+relation	1
+
+# DOCS_TEST: nodes
+
+# DOCS_TEST_RAW
+#| SELECT id, tags['amenity'] AS amenity, ST_AsText(ST_Point(lon, lat)) AS place
+#| FROM read_osm('city.osm.pbf')
+#| WHERE kind = 'node' AND tags['amenity'] IS NOT NULL;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, tags['amenity'] AS amenity, ST_AsText(ST_Point(lon, lat)) AS place
+FROM read_osm('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf')
+WHERE kind = 'node' AND tags['amenity'] IS NOT NULL;
+----
+id	amenity	place
+1	cafe	POINT(4 52)
+
+# DOCS_TEST: ways
+
+# DOCS_TEST_RAW
+#| WITH elements AS (
+#|     SELECT *
+#|     FROM read_osm('city.osm.pbf')
+#| ),
+#| stops AS (
+#|     SELECT id, unnest(refs) AS node, generate_subscripts(refs, 1) AS place
+#|     FROM elements
+#|     WHERE kind = 'way' AND tags['highway'] IS NOT NULL
+#| )
+#| SELECT stops.id, ST_AsText(ST_MakeLine(ST_Point(lon, lat) ORDER BY place)) AS road
+#| FROM stops
+#| JOIN elements ON elements.kind = 'node' AND elements.id = stops.node
+#| GROUP BY stops.id;
+
+# DOCS_TEST_BODY
+
+query
+WITH elements AS (
+    SELECT *
+    FROM read_osm('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf')
+),
+stops AS (
+    SELECT id, unnest(refs) AS node, generate_subscripts(refs, 1) AS place
+    FROM elements
+    WHERE kind = 'way' AND tags['highway'] IS NOT NULL
+)
+SELECT stops.id, ST_AsText(ST_MakeLine(ST_Point(lon, lat) ORDER BY place)) AS road
+FROM stops
+JOIN elements ON elements.kind = 'node' AND elements.id = stops.node
+GROUP BY stops.id;
+----
+id	road
+100	LINESTRING(4 52,4.001 52.001000000000005,4.002000000000001 52.002)

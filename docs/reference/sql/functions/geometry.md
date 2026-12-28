@@ -997,7 +997,9 @@ Returns the perimeter of the polygons of a geography in meters.
 | [`ST_Hilbert(x, y, bounds)`](#st_hilbert-xy-function) | Returns the Hilbert curve index of a coordinate pair |
 | [`ST_QuadKey(point, level)`](#st_quadkey-function) | Returns the Bing Maps quadkey for a point at a zoom level |
 | [`ST_QuadKey(longitude, latitude, level)`](#st_quadkey-lonlat-function) | Returns the Bing Maps quadkey for a longitude and latitude |
-| [`ST_TileEnvelope(tile_zoom, tile_x, tile_y)`](#st_tileenvelope-function) | Returns the Web Mercator extent of an XYZ tile |
+| [`ST_TileEnvelope(zoom, x, y[, bounds, margin])`](#st_tileenvelope-function) | Returns the extent of an XYZ tile |
+| [`ST_AsMVTGeom(geom, bounds[, extent, buffer, clip_geom])`](#st_asmvtgeom-function) | Moves a geometry into the cells of a vector tile |
+| [`ST_AsMVT(row[, name, extent, geom_name, feature_id_name])`](#st_asmvt-function) | Aggregate: returns rows as a layer of a vector tile |
 
 #### `ST_Hilbert(geom[, bounds])` {#st_hilbert-function}
 
@@ -1019,11 +1021,34 @@ Returns the Bing Maps quadkey for a point at zoom level `level`.
 
 Returns the Bing Maps quadkey for a longitude and latitude at zoom level `level`.
 
-#### `ST_TileEnvelope(tile_zoom, tile_x, tile_y)` {#st_tileenvelope-function}
+#### `ST_TileEnvelope(zoom, x, y[, bounds, margin])` {#st_tileenvelope-function}
 
-Returns the extent of an XYZ tile as a polygon in Web Mercator coordinates.
+Returns the extent of an XYZ tile as a polygon, in Web Mercator coordinates by default. `bounds` is the extent of the tile of zoom level 0, for another tile grid, and `margin` grows the tile on each side by that part of its size.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_tileenvelope" />
+
+#### `ST_AsMVTGeom(geom, bounds[, extent, buffer, clip_geom])` {#st_asmvtgeom-function}
+
+Moves a geometry into the cells of a [vector tile](https://github.com/mapbox/vector-tile-spec). `bounds` is the `BOX2D` of the tile in the coordinates of the geometry, `extent` the number of cells in each direction, 4096 by default. X grows from the left edge of the tile and Y from its upper edge.
+
+Vertices are rounded to cells, and those on a straight line are dropped. A polygon that rounding or its own flaws make invalid is repaired. What is further than `buffer` cells from the tile, 256 by default, is cut off, unless `clip_geom` is `false`. Of a `GEOMETRYCOLLECTION`, only the parts of the highest dimension are kept. The result is `NULL` when nothing visible is left.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_asmvtgeom" />
+
+#### `ST_AsMVT(row[, name, extent, geom_name, feature_id_name])` {#st_asmvt-function}
+
+As an aggregate, returns the rows of a group as one layer of a Mapbox Vector Tile, a `BYTEA` to send to a map library. `row` is the alias of a subquery, whose geometry column gives the features, usually made with [`ST_AsMVTGeom`](#st_asmvtgeom-function), and whose other columns become their properties:
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_asmvt" />
+
+| Parameter | Description | Default |
+| :-------- | :---------- | :------ |
+| `name` | The name of the layer | `default` |
+| `extent` | The number of cells of the tile in each direction, the same as for `ST_AsMVTGeom` | `4096` |
+| `geom_name` | The geometry column | the first one |
+| `feature_id_name` | An integer column with the ids of the features. A `NULL` or negative one leaves the feature without an id | no ids |
+
+Integers, floating-point numbers, booleans and text keep their type as properties, and other types become text. Each key of a `JSON` object is a property of its own, unless its value is an object, an array or `null`. A row whose geometry is `NULL` or empty is left out, and a group without features gives an empty `BYTEA`. Concatenate the layers of a tile with `||`.
 
 ## Names of DuckDB's Spatial Extension
 
@@ -1040,6 +1065,9 @@ Functions have the names and arguments of PostGIS. For a query written for the s
 | `ST_GeomFromHEXWKB(text)`, `ST_GeomFromHEXEWKB(text)` | `text::GEOMETRY` |
 | `ST_GeomFromText(text, ignore_invalid := true)` | `TRY(ST_GeomFromText(text))` |
 | `unnest(ST_Dump(geom))` | `ST_Dump(geom)`, which returns a row per part |
+| `ST_Union_Agg(geom)`, `ST_MemUnion_Agg(geom)`, `ST_Intersection_Agg(geom)` | `ST_Union(geom)`, `ST_MemUnion(geom)`, `ST_Intersection(geom)`, which are aggregates too |
+| `ST_ReadSHP(file)`, `shapefile_meta(files)` | [`read_shapefile(files)`, `shapefile_metadata(files)`](../../../data/formats/shapefile.md) |
+| `ST_ReadOSM(file)` | [`read_osm(files)`](../../../data/formats/osm.md) |
 | `POINT_2D`, `LINESTRING_2D`, `POLYGON_2D`, `BOX_2D`, `WKB_BLOB` | `GEOMETRY` for the shapes, `BOX2D` for the box and `BYTEA` for WKB |
 
 ## Differences from PostGIS
@@ -1081,3 +1109,5 @@ Calling one of these reports that the function does not exist.
 -   **`ST_Snap`** gives a vertex it adds the height and measure the edge has there when `reference` has no Z.
 -   **M coordinates** are kept by the functions that only remove, reorder or shift vertices, such as `ST_Simplify`, `ST_SimplifyPreserveTopology`, `ST_Normalize` and `ST_Snap`.
 -   **`ST_Intersection(geom)`** as an aggregate has no counterpart in PostGIS.
+-   **`ST_AsMVTGeom`** keeps small and thin polygons that still cover a cell, and rounds the vertices on the edge of the buffer to the nearest cell. The result has no Z and M.
+-   **`ST_AsMVT`** makes properties of the keys of `JSON` too, not only of `JSONB`, and leaves out rows with an empty geometry.

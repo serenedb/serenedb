@@ -23,6 +23,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
+#include "iresearch/utils/geo/float_box.hpp"
 #include "iresearch/utils/geo/hilbert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/keys.hpp"
@@ -37,9 +38,7 @@
 #include "server/execution/join/comparison_join.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
-#include "server/function/spatial/geometry/bbox.hpp"
 #include "server/function/spatial/types.hpp"
-#include "server/function/spatial/util/math.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -81,7 +80,7 @@ class typed_view {
 
 class FlatRTreeScanState {
   friend class FlatRTree;
-  using Box = Box2D<float>;
+  using Box = irs::geo::FloatBox;
 
  public:
   explicit FlatRTreeScanState() : matches(LogicalType::POINTER) {}
@@ -93,7 +92,7 @@ class FlatRTreeScanState {
 
  private:
   std::queue<size_t> search_queue;
-  Box search_box;
+  Box search_box = Box::Nothing();
   size_t entry_beg = 0;
   size_t entry_pos = 0;
   bool exhausted = true;
@@ -101,7 +100,7 @@ class FlatRTreeScanState {
 
 class FlatRTree {
  public:
-  using Box = Box2D<float>;
+  using Box = irs::geo::FloatBox;
 
   FlatRTree(Allocator& allocator_p, uint32_t item_count_p, uint32_t node_size_p)
     : allocator(allocator_p), item_count(item_count_p), node_size(node_size_p) {
@@ -138,7 +137,7 @@ class FlatRTree {
     current_position++;
 
     // Update the bounds
-    tree_box.Union(box);
+    tree_box.Add(box);
   }
 
   void Build() {
@@ -185,7 +184,7 @@ class FlatRTree {
 
         size_t child_idx = 0;
         while (child_idx < node_size && entry_idx < entry_end) {
-          node_box.Union(box_array[entry_idx]);
+          node_box.Add(box_array[entry_idx]);
 
           child_idx++;
           entry_idx++;
@@ -249,7 +248,7 @@ class FlatRTree {
         std::min(state.entry_beg + node_size, UpperBound(state.entry_beg));
 
       while (state.entry_pos < entry_end) {
-        if (!state.search_box.Intersects(box_array[state.entry_pos])) {
+        if (!state.search_box.Meets(box_array[state.entry_pos])) {
           state.entry_pos++;
           continue;
         }
@@ -307,32 +306,35 @@ class FlatRTree {
     data_ptr_t* rows;
   };
 
-  static bool IsFinite(const PointXY<float>& point) {
-    return std::isfinite(point.x) && std::isfinite(point.y);
-  }
+  struct Center {
+    bool IsFinite() const { return std::isfinite(x) && std::isfinite(y); }
 
-  PointXY<float> CenterOf(const uint64_t key) const {
+    float x;
+    float y;
+  };
+
+  Center CenterOf(const uint64_t key) const {
     const auto& box = box_array[static_cast<uint32_t>(key)];
-    return {box.min.x / 2 + box.max.x / 2, box.min.y / 2 + box.max.y / 2};
+    return {box.low_x / 2 + box.high_x / 2, box.low_y / 2 + box.high_y / 2};
   }
 
   void SetCurveCodes(const std::span<uint64_t> keys) const {
-    Box bounds;
+    auto bounds = Box::Nothing();
     for (const auto key : keys) {
-      if (const auto center = CenterOf(key); IsFinite(center)) {
-        bounds.Stretch(center);
+      if (const auto center = CenterOf(key); center.IsFinite()) {
+        bounds.Add({center.x, center.y, center.x, center.y});
       }
     }
 
-    const auto x_scale = irs::geo::HilbertScale(bounds.min.x, bounds.max.x);
-    const auto y_scale = irs::geo::HilbertScale(bounds.min.y, bounds.max.y);
+    const auto x_scale = irs::geo::HilbertScale(bounds.low_x, bounds.high_x);
+    const auto y_scale = irs::geo::HilbertScale(bounds.low_y, bounds.high_y);
     for (auto& key : keys) {
       auto code = std::numeric_limits<uint32_t>::max();
-      if (const auto center = CenterOf(key); IsFinite(center)) {
+      if (const auto center = CenterOf(key); center.IsFinite()) {
         const auto x =
-          static_cast<uint16_t>(x_scale * (double{center.x} - bounds.min.x));
+          static_cast<uint16_t>(x_scale * (double{center.x} - bounds.low_x));
         const auto y =
-          static_cast<uint16_t>(y_scale * (double{center.y} - bounds.min.y));
+          static_cast<uint16_t>(y_scale * (double{center.y} - bounds.low_y));
         code = irs::geo::HilbertCode(x, y);
       }
       key = uint64_t{code} << CODE_SHIFT | static_cast<uint32_t>(key);
@@ -394,7 +396,7 @@ class FlatRTree {
   typed_view<Box> box_array;
   typed_view<data_ptr_t> row_array;
 
-  Box tree_box;
+  Box tree_box = Box::Nothing();
 
   Allocator& allocator;
   uint32_t item_count = 0;
@@ -407,12 +409,6 @@ class FlatRTree {
 //======================================================================================================================
 // Helpers
 //======================================================================================================================
-
-static Box2D<float> BoxOfEmptyGeometry() {
-  const PointXY<float> nowhere{std::numeric_limits<float>::infinity(),
-                               std::numeric_limits<float>::infinity()};
-  return {nowhere, nowhere};
-}
 
 class RowBoxes {
  public:
@@ -429,31 +425,31 @@ class RowBoxes {
       }
       const auto sink = irs::geo::RangesOf<2>({rows, row});
       if (sink.empty) {
-        _boxes[row] = BoxOfEmptyGeometry();
+        _boxes[row] = irs::geo::FloatBox::Nowhere();
         _used[row] = _pairs_empty;
         _has_empty = _pairs_empty;
         continue;
       }
       const auto& [x, y] = sink.ranges;
       const auto low = [](const irs::geo::Range& range) {
-        return range.nan ? -kInfinity : MathUtil::DoubleToFloatDown(range.min);
+        return range.nan ? -kInfinity : irs::geo::RoundedDown(range.min);
       };
       const auto high = [](const irs::geo::Range& range) {
-        return range.nan ? kInfinity : MathUtil::DoubleToFloatUp(range.max);
+        return range.nan ? kInfinity : irs::geo::RoundedUp(range.max);
       };
-      _boxes[row] = {{low(x), low(y)}, {high(x), high(y)}};
+      _boxes[row] = {low(x), low(y), high(x), high(y)};
       _used[row] = true;
     }
   }
 
-  const Box2D<float>* operator[](idx_t row) const noexcept {
+  const irs::geo::FloatBox* operator[](idx_t row) const noexcept {
     return _used[row] ? &_boxes[row] : nullptr;
   }
 
   bool HasEmpty() const noexcept { return _has_empty; }
 
  private:
-  std::array<Box2D<float>, STANDARD_VECTOR_SIZE> _boxes;
+  std::array<irs::geo::FloatBox, STANDARD_VECTOR_SIZE> _boxes;
   std::array<bool, STANDARD_VECTOR_SIZE> _used;
   bool _pairs_empty;
   bool _has_empty = false;
@@ -463,7 +459,7 @@ class RowBoxes {
 // box by constant-folding ST_MakeEnvelope. Used to construct the bounding-box
 // filter pushed into the probe side.
 static Value MakeEnvelopeValue(ClientContext& context,
-                               const Box2D<float>& box) {
+                               const irs::geo::FloatBox& box) {
   auto func =
     GetBuiltinScalarFunction(context, "st_makeenvelope",
                              {LogicalType::DOUBLE, LogicalType::DOUBLE,
@@ -471,13 +467,13 @@ static Value MakeEnvelopeValue(ClientContext& context,
 
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(
-    std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.min.x)));
+    std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.low_x)));
   children.push_back(
-    std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.min.y)));
+    std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.low_y)));
   children.push_back(
-    std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.max.x)));
+    std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.high_x)));
   children.push_back(
-    std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.max.y)));
+    std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.high_y)));
 
   auto envelope_expr = std::make_unique<BoundFunctionExpression>(
     BoundScalarFunction(func), std::move(children), nullptr);
@@ -884,10 +880,7 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(
       if (has_const_distance) {
         // If this is a ST_DWithin join, we need to expand the bounding box by
         // the constant distance
-        bbox.min.x = MathUtil::DoubleToFloatDown(bbox.min.x - const_distance);
-        bbox.min.y = MathUtil::DoubleToFloatDown(bbox.min.y - const_distance);
-        bbox.max.x = MathUtil::DoubleToFloatUp(bbox.max.x + const_distance);
-        bbox.max.y = MathUtil::DoubleToFloatUp(bbox.max.y + const_distance);
+        bbox = bbox.Grown(const_distance);
       }
 
       // Push the bounding box into the R-Tree

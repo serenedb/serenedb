@@ -219,6 +219,7 @@ target_sources(
         geo/point_inside.cpp
         geo/polygonizer.cpp
         geo/relate.cpp
+        geo/ring_clipper.cpp
         geo/shape_filter.cpp
         geo/shape_joiner.cpp
         geo/shape_writer.cpp
@@ -228,6 +229,7 @@ target_sources(
         geo/sphere.cpp
         geo/spheroid.cpp
         geo/statistics.cpp
+        geo/tile.cpp
         geo/validity.cpp
 )
 

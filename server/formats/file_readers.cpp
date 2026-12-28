@@ -56,8 +56,8 @@ constexpr FileReader kReaders[] = {
   {"parquet_scan", kParquet},
   {"read_json_auto", kJson},
   {"read_avro", kAvro},
-  {"st_readshp", kShapefile},
-  {"st_readosm", kOsm},
+  {"read_shapefile", kShapefile},
+  {"read_osm", kOsm},
   {"read_markdown", kMarkdownExtensions},
   {"read_arrow", kArrow},
 };

@@ -11,12 +11,11 @@ crs
 OGC:CRS84
 
 
-# The formats spatial reads on its own: shapefiles go through
-# the formats engine's shapefile reader, OSM through its Protobuf reader.
+# The geometry files that are read without GDAL.
 
 query
 SELECT count(DISTINCT lower(function_name)) AS v FROM sdb_functions()
-WHERE lower(function_name) IN ('st_readshp', 'st_readosm');
+WHERE lower(function_name) IN ('read_shapefile', 'read_osm');
 ----
 v
 2

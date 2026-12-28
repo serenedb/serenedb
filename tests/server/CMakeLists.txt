@@ -91,7 +91,6 @@ add_library(
     function/scalar/variant/cast_test.cpp
     function/search/minhash_utils_test.cpp
     function/search/ts_query_codec_test.cpp
-    function/spatial/geometry_vertices_test.cpp
     function/sql_functions_test.cpp
     function/table_function_test.cpp
     function/types/pg_lsn_test.cpp

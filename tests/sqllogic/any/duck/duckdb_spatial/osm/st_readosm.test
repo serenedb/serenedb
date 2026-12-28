@@ -20,7 +20,7 @@ relation	200	{"(type,multipolygon)"}	{100,10}	NULL	NULL	{inner,NULL}	{way,node}
 
 skipif duckdb
 query
-SELECT kind, id, tags, refs, lat, lon, ref_roles, ref_types FROM ST_ReadOSM('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf') ORDER BY kind, id;
+SELECT kind, id, tags, refs, lat, lon, ref_roles, ref_types FROM read_osm('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf') ORDER BY kind, id;
 ----
 kind	id	tags	refs	lat	lon	ref_roles	ref_types
 node	1	{"(amenity,cafe)"}	NULL	52	4	NULL	NULL
@@ -40,6 +40,6 @@ Invalid Error: invalid tag exception
 
 skipif duckdb
 statement error
-SELECT count(*) FROM ST_ReadOSM('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/wrong_raw_size.osm.pbf');
+SELECT count(*) FROM read_osm('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/wrong_raw_size.osm.pbf');
 ----
-db error: ERROR: Failed to inflate zlib: the data decompresses to 184 bytes instead of 185
+db error: ERROR: corrupt OSM file "<slt:ignore>/wrong_raw_size.osm.pbf": the data decompresses to 184 bytes instead of 185

@@ -27,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -55,12 +56,27 @@ enum class ShapeType : int32_t {
   MultiPatch = 31,
 };
 
+constexpr bool HasZ(ShapeType type) noexcept {
+  return type >= ShapeType::PointZ && type <= ShapeType::MultiPointZ;
+}
+
+constexpr bool HasM(ShapeType type) noexcept {
+  return type >= ShapeType::PointZ && type <= ShapeType::MultiPointM;
+}
+
+constexpr ShapeType WithoutAxes(ShapeType type) noexcept {
+  const auto axes = HasZ(type) ? 10 : HasM(type) ? 20 : 0;
+  return static_cast<ShapeType>(static_cast<int32_t>(type) - axes);
+}
+
 struct Shape {
-  const std::byte* parts;
-  const std::byte* points;
-  uint32_t part_count;
-  uint32_t point_count;
-  ShapeType type;
+  const std::byte* parts = nullptr;
+  const std::byte* points = nullptr;
+  const std::byte* heights = nullptr;
+  const std::byte* measures = nullptr;
+  uint32_t part_count = 0;
+  uint32_t point_count = 0;
+  ShapeType type = ShapeType::Null;
 };
 
 inline uint32_t PartStart(const Shape& shape, uint32_t part) noexcept {
@@ -77,48 +93,56 @@ inline double PointY(const Shape& shape, uint32_t point) noexcept {
     shape.points + point * 2 * sizeof(double) + sizeof(double));
 }
 
-constexpr bool Readable(ShapeType type) noexcept {
-  switch (type) {
-    case ShapeType::Null:
-    case ShapeType::Point:
-    case ShapeType::PolyLine:
-    case ShapeType::Polygon:
-    case ShapeType::MultiPoint:
-      return true;
-    default:
-      return false;
-  }
+inline double PointZ(const Shape& shape, uint32_t point) noexcept {
+  return absl::little_endian::Load<double>(shape.heights +
+                                           point * sizeof(double));
 }
 
-[[noreturn]] void ThrowUnreadable(std::string_view path, ShapeType type);
+inline double PointM(const Shape& shape, uint32_t point) noexcept {
+  constexpr double kNoMeasure = -1e38;
+  const auto measure =
+    absl::little_endian::Load<double>(shape.measures + point * sizeof(double));
+  return measure > kNoMeasure ? measure
+                              : std::numeric_limits<double>::quiet_NaN();
+}
 
 std::string_view BasePath(std::string_view path) noexcept;
 
-class ShpReader {
+std::string ReadSibling(duckdb::FileSystem& fs, std::string_view path,
+                        std::string_view extension);
+
+struct ShapeRecord {
+  uint64_t offset;
+  uint32_t size;
+};
+
+struct ShapeBuffer {
+  ScratchVector<std::byte> index;
+  ScratchVector<std::byte> bytes;
+  std::vector<ShapeRecord> records;
+  std::vector<Shape> shapes;
+};
+
+class ShpFile {
  public:
-  ShpReader(duckdb::FileSystem& fs, std::string_view path);
+  ShpFile(duckdb::FileSystem& fs, std::string_view path);
 
   ShapeType Type() const noexcept { return _type; }
   uint32_t Count() const noexcept { return _count; }
+  uint64_t Size() const noexcept { return _shp_size; }
   const std::array<double, 4>& Min() const noexcept { return _min; }
   const std::array<double, 4>& Max() const noexcept { return _max; }
 
-  std::span<const Shape> Read(uint32_t first, uint32_t count,
-                              uint64_t max_bytes);
+  void Locate(uint32_t first, uint32_t count, uint64_t most_bytes,
+              ShapeBuffer& buffer) const;
+
+  void Read(uint32_t first, std::span<const uint32_t> rows,
+            ShapeBuffer& buffer) const;
 
  private:
-  struct Record {
-    uint32_t offset;
-    uint32_t size;
-  };
-
   std::string _path;
   std::unique_ptr<duckdb::FileHandle> _shp;
   std::unique_ptr<duckdb::FileHandle> _shx;
-  ScratchVector<std::byte> _index;
-  ScratchVector<std::byte> _buffer;
-  std::vector<Record> _records;
-  std::vector<Shape> _shapes;
   std::array<double, 4> _min;
   std::array<double, 4> _max;
   uint64_t _shp_size;
@@ -143,17 +167,26 @@ struct Field {
   FieldKind kind;
 };
 
-class DbfReader {
+class DbfFile {
  public:
-  DbfReader(duckdb::FileSystem& fs, std::string_view path);
+  DbfFile(duckdb::FileSystem& fs, std::string_view path);
+
+  static constexpr char kDeleted = '*';
 
   std::span<const Field> Fields() const noexcept { return _fields; }
   uint32_t Count() const noexcept { return _count; }
 
-  uint32_t Read(uint32_t first, uint32_t count);
+  uint32_t Read(uint32_t first, uint32_t count,
+                ScratchVector<std::byte>& buffer) const;
 
-  std::string_view Value(uint32_t row, const Field& field) const noexcept {
-    std::string_view value{reinterpret_cast<const char*>(_buffer.data()) +
+  bool IsDeleted(const ScratchVector<std::byte>& buffer,
+                 uint32_t row) const noexcept {
+    return static_cast<char>(buffer[size_t{row} * _record_size]) == kDeleted;
+  }
+
+  std::string_view Value(const ScratchVector<std::byte>& buffer, uint32_t row,
+                         const Field& field) const noexcept {
+    std::string_view value{reinterpret_cast<const char*>(buffer.data()) +
                              row * _record_size + field.offset,
                            field.width};
     value = value.substr(0, value.find('\0'));
@@ -168,11 +201,10 @@ class DbfReader {
   std::string _path;
   std::unique_ptr<duckdb::FileHandle> _file;
   std::vector<Field> _fields;
-  ScratchVector<std::byte> _buffer;
-  uint64_t _file_size;
-  uint32_t _count;
-  uint32_t _header_size;
-  uint32_t _record_size;
+  uint64_t _file_size = 0;
+  uint32_t _count = 0;
+  uint32_t _header_size = 0;
+  uint32_t _record_size = 0;
 };
 
 }  // namespace irs::shapefile

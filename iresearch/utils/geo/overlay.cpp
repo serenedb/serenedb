@@ -21,8 +21,6 @@
 namespace irs::geo {
 namespace {
 
-constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
-
 Box Grown(const Box& box, const Noding& noding) noexcept {
   const auto width = box.high.x - box.low.x;
   const auto height = box.high.y - box.low.y;
@@ -177,55 +175,6 @@ void EdgeOverlay::FindClip(OverlayKind kind, const Noding& noding) {
   _clip = Grown(clip, noding);
 }
 
-void EdgeOverlay::Clip(const PlaneShape& shape, const Run& run) {
-  const auto& [low, high] = *_clip;
-  _clipped.clear();
-  for (auto at = run.first; at != run.first + run.size; ++at) {
-    _clipped.push_back({shape.At(at), shape.ZAt(at)});
-  }
-  const auto clip = [&](auto&& is_inside, auto&& cut) {
-    if (_clipped.empty()) {
-      return;
-    }
-    _clipping.clear();
-    const auto add = [&](const Vertex& vertex) {
-      if (_clipping.empty() || _clipping.back().at != vertex.at) {
-        _clipping.push_back(vertex);
-      }
-    };
-    auto from = _clipped.back();
-    for (const auto& to : _clipped) {
-      if (is_inside(to.at)) {
-        if (!is_inside(from.at)) {
-          add({cut(from.at, to.at), kNaN});
-        }
-        add(to);
-      } else if (is_inside(from.at)) {
-        add({cut(from.at, to.at), kNaN});
-      }
-      from = to;
-    }
-    _clipped.swap(_clipping);
-  };
-  const auto cut_y = [](const Point& a, const Point& b, double y) {
-    return Point{a.x + (y - a.y) * ((b.x - a.x) / (b.y - a.y)), y};
-  };
-  const auto cut_x = [](const Point& a, const Point& b, double x) {
-    return Point{x, a.y + (x - a.x) * ((b.y - a.y) / (b.x - a.x))};
-  };
-  clip([&](const Point& at) { return at.y > low.y; },
-       [&](const Point& a, const Point& b) { return cut_y(a, b, low.y); });
-  clip([&](const Point& at) { return at.x < high.x; },
-       [&](const Point& a, const Point& b) { return cut_x(a, b, high.x); });
-  clip([&](const Point& at) { return at.y < high.y; },
-       [&](const Point& a, const Point& b) { return cut_y(a, b, high.y); });
-  clip([&](const Point& at) { return at.x > low.x; },
-       [&](const Point& a, const Point& b) { return cut_x(a, b, low.x); });
-  if (!_clipped.empty() && _clipped.front().at != _clipped.back().at) {
-    _clipped.push_back(_clipped.front());
-  }
-}
-
 void EdgeOverlay::AddRing(const PlaneShape& shape, uint32_t at, uint8_t input) {
   const auto& run = shape.Runs()[at];
   if (_clip && !_clip->Meets(run.box)) {
@@ -238,8 +187,7 @@ void EdgeOverlay::AddRing(const PlaneShape& shape, uint32_t at, uint8_t input) {
     .is_ring = true,
     .is_hole = is_hole};
   if (_clip && !_clip->Covers(run.box)) {
-    Clip(shape, run);
-    for (const auto& vertex : _clipped) {
+    for (const auto& vertex : _clipper.Clip(shape, run, *_clip)) {
       _lines.Add(vertex.at, vertex.z);
     }
   } else {
@@ -654,20 +602,19 @@ bool EdgeOverlay::Prepare(const Noding& noding) {
 
 void EdgeOverlay::ClipRings(const PlaneShape& areas, const Box& box,
                             PlaneResult& result) {
-  _clip = box;
   result.Clear(areas.HasZ());
   auto& rings = result.Rings();
   ForEachPolygon(areas.Runs(), [&](std::span<const Run> polygon) {
     uint32_t count = 0;
     for (const auto& run : polygon) {
-      Clip(areas, run);
-      if (_clipped.size() < 4) {
+      const auto clipped = _clipper.Clip(areas, run, box);
+      if (clipped.size() < 4) {
         if (run.role == Role::Shell) {
           break;
         }
         continue;
       }
-      for (const auto& vertex : _clipped) {
+      for (const auto& vertex : clipped) {
         rings.Add(vertex.at, vertex.z);
       }
       rings.Close({.is_ring = true, .is_hole = run.role == Role::Hole});

@@ -188,7 +188,7 @@ db error: ERROR: COPY format "xlsx" does not exist
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.shp';
 ----
-db error: ERROR: COPY format "shp" does not exist
+db error: ERROR: COPY TO is not supported for FORMAT "shp"
 
 
 statement error

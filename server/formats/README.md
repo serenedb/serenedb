@@ -2,7 +2,7 @@
 
 The formats of others, for reading files and for COPY. Our own format is in `iresearch/formats`.
 
-A format only does what is different about it. Everything else exists once, for all of them. The files outside the directories are what several formats share: filters pushed into a reader (`pushed_filters`, `raw_predicates`), field ids, and reading bytes (`byte_cursor`, `arena_span`, `protobuf`). `shapefile` reads its files for `server/function/spatial`.
+A format only does what is different about it. Everything else exists once, for all of them. The files outside the directories are what several formats share: filters pushed into a reader (`pushed_filters`, `raw_predicates`), field ids, and reading bytes (`byte_cursor`, `arena_span`, `protobuf`).
 
 | Directory | What is in it |
 |---|---|
@@ -28,6 +28,7 @@ The formats:
 | `csv/sniffer` | finding out a file's dialect, header and the types of its columns |
 | `json` | JSON, as an array or a value per line |
 | `markdown` | Markdown, cut into its blocks |
+| `osm` | OpenStreetMap's nodes, ways and relations |
 | `otlp` | OpenTelemetry's logs, metrics and traces |
 | `parquet` | Parquet |
 | `parquet/decoder` | from an encoded page to values, by encoding |
@@ -35,3 +36,4 @@ The formats:
 | `parquet/reader` | reading a column, by type |
 | `parquet/thrift` | Thrift, which Parquet's metadata is written in |
 | `parquet/writer` | writing a column, by type |
+| `shapefile` | ESRI's shapefiles: shapes, their attributes and coordinate system |

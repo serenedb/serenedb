@@ -2014,6 +2014,8 @@ bool ShellState::ImportData(std::span<const std::string> args) {
     function_map[".jsonl"] = "read_json";
     function_map[".ndjson"] = "read_json";
     function_map[".avro"] = "read_avro";
+    function_map[".osm.pbf"] = "read_osm";
+    function_map[".shp"] = "read_shapefile";
     function_map[".xlsx"] = "read_xlsx";
 
     std::vector<std::string> compression_suffixes{"", ".gz", ".zst"};

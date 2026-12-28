@@ -191,6 +191,13 @@ bool Dissolver::Fill(const PlaneShape& ring, PlaneResult& result) {
   return ComputeRobustly(ring.Bounds(), 0, result);
 }
 
+bool Dissolver::Fill(const LineSet& rings, FillRule rule, const Noding& noding,
+                     PlaneResult& result) {
+  _rule = rule;
+  _lines = rings;
+  return Compute(noding, result);
+}
+
 bool Dissolver::ComputeRobustly(const Box& bounds, double grid_size,
                                 PlaneResult& result) {
   return TryNodings(grid_size, bounds, [&](const Noding& noding) {
@@ -364,7 +371,14 @@ bool Dissolver::Compute(const Noding& noding, PlaneResult& result) {
     }
   }
   const auto is_in = [&](int32_t depth) {
-    return _rule == FillRule::NonZero ? depth != 0 : depth > 0;
+    switch (_rule) {
+      case FillRule::NonZero:
+        return depth != 0;
+      case FillRule::Odd:
+        return depth % 2 != 0;
+      default:
+        return depth > 0;
+    }
   };
   _in_area.resize(_graph.HalfCount());
   for (uint32_t half = 0; half != _graph.HalfCount(); ++half) {

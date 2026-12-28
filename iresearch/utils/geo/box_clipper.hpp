@@ -34,8 +34,10 @@ class BoxClipper {
   void Clip(const ShapeLayers& shapes, const Box& box, double grid_size,
             PlaneResult& result);
 
+  static void ClipLines(const PlaneShape& lines, const Box& box,
+                        LineSet& clipped);
+
  private:
-  void ClipLines(const PlaneShape& lines, const Box& box, LineSet& clipped);
   void ClipAreas(const PlaneShape& areas, const Box& box, double grid_size,
                  PlaneResult& result);
 

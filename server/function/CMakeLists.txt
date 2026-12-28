@@ -92,24 +92,16 @@ target_sources(
         spatial/distances.cpp
         spatial/dumps.cpp
         spatial/editors.cpp
-        spatial/geometry/local_state.cpp
-        spatial/geometry/serialization.cpp
-        spatial/geometry/sgl.cpp
         spatial/lines.cpp
         spatial/linework.cpp
         spatial/measures.cpp
-        spatial/mvt.cpp
-        spatial/osm.cpp
         spatial/overlays.cpp
-        spatial/register.cpp
         spatial/relations.cpp
-        spatial/shapefile.cpp
         spatial/shapes.cpp
         spatial/simplify.cpp
         spatial/texts.cpp
+        spatial/tiles.cpp
         spatial/types.cpp
-        spatial/util/function_builder.cpp
-        spatial/util/math.cpp
         spatial/validity.cpp
         spatial/wkb.cpp
         table/autocomplete.cpp

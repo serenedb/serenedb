@@ -130,6 +130,16 @@ void LayoutSlop(CompiledPhrase& phrase) {
     n, [&](size_t i) { return groups[i]; }, slop.pairs);
 }
 
+PosAttr::value_t MaxSpanOf(const ByPhraseOptions& phrase) noexcept {
+  uint64_t widest = !phrase.empty();
+  for (const auto& info : phrase) {
+    widest += info.offs_max;
+  }
+  return widest > phrase.max_width()
+           ? detail::open_gap::SpanOf(phrase.max_width())
+           : pos_limits::eof();
+}
+
 void LayoutAutomaton(CompiledPhrase& phrase) {
   CompiledPhrase::Automaton layout;
   uint64_t bit = 0;
@@ -266,7 +276,7 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
                                std::vector<std::vector<bstring>> expanded,
                                std::span<const PhraseWordStat> words)
   : slop{.max = phrase.slop()},
-    max_span{detail::open_gap::SpanOf(phrase.max_width())},
+    max_span{MaxSpanOf(phrase)},
     open{phrase.max_width() != 0 ||
          absl::c_any_of(phrase, [](const auto& info) {
            return pos_limits::IsOpenGap(info.offs_max);
@@ -348,7 +358,7 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
     }
     return;
   }
-  if (phrase.max_width() == 0) {
+  if (pos_limits::eof(max_span)) {
     LayoutAutomaton(*this);
   }
   anchor = AnchorOf(slots, words);

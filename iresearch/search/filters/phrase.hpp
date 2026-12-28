@@ -173,7 +173,7 @@ class ByPhraseOptions {
 
   PosAttr::value_t max_width() const noexcept { return _max_width; }
   uint64_t LeastWidth() const noexcept;
-  void LimitWidth(PosAttr::value_t width) noexcept;
+  void LimitWidth(PosAttr::value_t width);
 
   bytes_view word_separator() const noexcept { return _word_separator; }
   void set_word_separator(bytes_view value) { _word_separator = value; }

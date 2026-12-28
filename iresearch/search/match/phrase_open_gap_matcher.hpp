@@ -200,10 +200,10 @@ class PhraseOpenGapMatcher
  public:
   using Traits = Base::Traits;
 
-  PhraseOpenGapMatcher(size_t size, PosAttr::value_t max_width)
+  explicit PhraseOpenGapMatcher(size_t size, PosAttr::value_t max_width)
     : Base{size},
-      _slots{size},
-      _max_span{detail::open_gap::SpanOf(max_width)} {}
+      _max_span{detail::open_gap::SpanOf(max_width)},
+      _slots{size} {}
 
   void Finish() {
     SDB_ASSERT(_pos.size() >= 2);
@@ -253,9 +253,9 @@ class PhraseOpenGapMatcher
   }
 
  private:
-  containers::Fixed<detail::open_gap::Slot<HasBoost>, N> _slots;
   PosAttr::value_t _max_span;
   bool _all_open = false;
+  containers::Fixed<detail::open_gap::Slot<HasBoost>, N> _slots;
 };
 
 template<typename Input, bool Offs, bool HasFreq, size_t N = 0>

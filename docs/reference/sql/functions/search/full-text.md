@@ -114,7 +114,7 @@ With `maxwidth := 4`, neither row matches:
 
 <SqlLogicTest id="sql/functions/full_text_search/ts_phrase_max_width_narrow" />
 
-Positions are counted after analysis: a token the dictionary removes takes none, and a segment the dictionary splits into several tokens takes one per token. A width narrower than the phrase's narrowest match is an error (`ts_phrase maxwidth 2 is narrower than the phrase, which spans at least 3 positions`). Every match that fits counts toward the score with the open-gap weight `1 / (1 + extra)`, so a tighter match scores higher; a width equal to the narrowest match leaves every gap at its minimum, and the phrase matches and scores as one with exact gaps. `maxwidth` cannot be combined with `slop`, and a [`##` part](../../../../search/full-text-search.md#phrase-parts) cannot carry it (`## part must not carry maxwidth`).
+Positions are counted after analysis: a token the dictionary removes takes none, and a segment the dictionary splits into several tokens takes one per token. A width narrower than the phrase's narrowest match is an error (`maxwidth 2 is narrower than the phrase, which spans at least 3 positions`). Every minimal occurrence that fits counts toward the score with the open-gap weight `1 / (1 + extra)`, so a tighter match scores higher; a width equal to the narrowest match leaves every gap at its minimum, and the phrase matches and scores as one with exact gaps. `maxwidth` cannot be combined with `slop`, and a [`##` part](../../../../search/full-text-search.md#phrase-parts) cannot carry it (`## part must not carry maxwidth`).
 
 **Slop.** `slop := N` spends a budget of `N` position moves to line the query up with the document, shared across the whole phrase: `ts_phrase('quick fox', slop := 1)` matches `quick brown fox`, because shifting `fox` one position costs one unit. An intervening token costs 1 per token and a transposed adjacent pair costs 2, so `slop := 2` also matches `fox quick`. `slop := 0` is an exact phrase.
 
@@ -734,7 +734,7 @@ Inside the quotes, digits, a dash and then digits or a star are always read as a
 
 <SqlLogicTest id="sql/functions/full_text_search/to_tsquery_ordered" />
 
-`fn:maxwidth(W fn:ordered(...))` is [`ts_phrase`](#ts_phrase)'s `maxwidth := W` over those words: the whole match within `W` positions. A `W` narrower than the words is an error (`` `fn:maxwidth(2 ...)` is narrower than its terms, which span at least 3 positions ``).
+`fn:maxwidth(W fn:ordered(...))` is [`ts_phrase`](#ts_phrase)'s `maxwidth := W` over those words: the whole match within `W` positions. A `W` narrower than the words is an error (`maxwidth 2 is narrower than the phrase, which spans at least 3 positions`).
 
 <SqlLogicTest id="sql/functions/full_text_search/to_tsquery_max_width" />
 

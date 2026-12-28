@@ -2822,9 +2822,25 @@ TEST_F(LuceneParserTest, FnMaxWidthTooNarrowIsRefused) {
     ADD_FAILURE() << "parsed";
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.message(),
-              "`fn:maxwidth(2 ...)` is narrower than its terms, which span at "
-              "least 3 positions");
+              "maxwidth 2 is narrower than the phrase, which spans at least 3 "
+              "positions");
   }
+}
+
+TEST_F(LuceneParserTest, FnMaxWidthWidestOverManyTerms) {
+  ASSERT_TRUE(irs::ParseQuery(
+    ctx, "fn:maxwidth(2147483647 fn:ordered(alpha beta gamma delta))"));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(4, phrase.options().size());
+  EXPECT_EQ(2147483647U, phrase.options().max_width());
+  for (const auto& info :
+       std::span{phrase.options().begin() + 1, phrase.options().end()}) {
+    EXPECT_EQ(1U, info.offs_min);
+    EXPECT_EQ(2147483644U, info.offs_max);
+  }
+  EXPECT_NO_THROW(phrase.options().CheckWidth());
 }
 
 namespace {

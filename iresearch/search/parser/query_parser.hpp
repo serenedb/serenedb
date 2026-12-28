@@ -888,18 +888,7 @@ struct ParserContext {
   irs::Filter& EndFnMaxWidth(int width) {
     RequireTerms("fn:maxwidth");
     auto& f = FnPhrase(1, irs::pos_limits::kOpenGap);
-    auto& options = *f.mutable_options();
-    if (options.empty()) {
-      return f;
-    }
-    if (const auto least = options.LeastWidth();
-        width < 0 || static_cast<uint64_t>(width) < least) {
-      THROW_SQL_ERROR(ERR_MSG("`fn:maxwidth(", width,
-                              " ...)` is narrower than its terms, which span "
-                              "at least ",
-                              least, " positions"));
-    }
-    options.LimitWidth(static_cast<irs::PosAttr::value_t>(width));
+    f.mutable_options()->LimitWidth(static_cast<irs::PosAttr::value_t>(width));
     return f;
   }
 

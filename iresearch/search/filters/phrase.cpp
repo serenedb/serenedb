@@ -376,12 +376,14 @@ SlotCounts CountSlots(const ByPhraseOptions& options) {
 PhraseQuery::Positions MakePositions(const ByPhraseOptions& options) {
   PhraseQuery::Positions positions(options.size());
   auto position = positions.begin();
-  PosAttr::value_t look_back = 0;
+  uint64_t look_back = 0;
   for (const auto& word : options) {
     position->offs_max = word.offs_max;
     position->offs_min = word.offs_min;
-    position->lead_offset = look_back += ByPhraseOptions::WidthOf(word);
-    SDB_ASSERT(look_back <= pos_limits::max());
+    look_back += ByPhraseOptions::WidthOf(word);
+    SDB_ASSERT(options.max_width() != 0 || look_back <= pos_limits::max());
+    position->lead_offset = static_cast<PosAttr::value_t>(
+      std::min<uint64_t>(look_back, pos_limits::max()));
     ++position;
   }
   return positions;
@@ -660,6 +662,9 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 }  // namespace
 
 void ByPhraseOptions::CheckWidth() const {
+  if (_max_width != 0) {
+    return;
+  }
   uint64_t width = 0;
   for (const auto& info : _phrase) {
     width += WidthOf(info);
@@ -681,9 +686,18 @@ uint64_t ByPhraseOptions::LeastWidth() const noexcept {
   return width;
 }
 
-void ByPhraseOptions::LimitWidth(PosAttr::value_t width) noexcept {
+void ByPhraseOptions::LimitWidth(PosAttr::value_t width) {
   const auto least = LeastWidth();
-  SDB_ASSERT(width != 0 && width >= least);
+  if (width < least) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("maxwidth ", width,
+              " is narrower than the phrase, which spans at least ", least,
+              " positions"),
+      ERR_HINT("Positions are counted after analysis: a removed stop word "
+               "takes none, and a word split into several tokens takes one "
+               "per token."));
+  }
   const auto slack = width - least;
   bool exact = true;
   for (auto& info : _phrase) {

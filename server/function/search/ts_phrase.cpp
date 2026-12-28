@@ -253,8 +253,9 @@ void PlanShingles(const irs::analysis::ShingleTokenizer& shingle,
       ERR_MSG(label,
               " on a shingle column without unigrams supports only "
               "phrases its shingles cover"),
-      ERR_HINT("Slop, interval gaps and pattern parts match unigrams; "
-               "create the dictionary with `output_unigrams := true`."));
+      ERR_HINT("Slop, interval gaps, pattern parts and maxwidth without "
+               "positions match unigrams; create the dictionary with "
+               "`output_unigrams := true`."));
   }
   if (shingle.Separator().empty() && irs::HasPatternParts(options)) {
     THROW_SQL_ERROR(
@@ -455,7 +456,7 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
     }
     arg_slop = slop_raw;
   }
-  std::optional<irs::PosAttr::value_t> max_width;
+  irs::PosAttr::value_t max_width = 0;
   if (const auto* named = NamedArgument(func, "maxwidth")) {
     int64_t width = 0;
     GetIntArg(*named, width, {"ts_phrase maxwidth", kSyntaxHint});
@@ -494,17 +495,7 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
         ERR_MSG("ts_phrase maxwidth can't be combined with slop"),
         ERR_HINT("Use either `maxwidth := W` or slop, not both."));
     }
-    if (const auto least = options.LeastWidth(); *max_width < least) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("ts_phrase maxwidth ", *max_width,
-                " is narrower than the phrase, which spans at least ", least,
-                " positions"),
-        ERR_HINT("Positions are counted after analysis: a removed stop word "
-                 "takes none, and a word split into several tokens takes one "
-                 "per token."));
-    }
-    options.LimitWidth(*max_width);
+    options.LimitWidth(max_width);
   }
   EmitPhrase(filter, ctx, column_info, std::move(options), "ts_phrase",
              "or query with a single-term ts_phrase / ts_like");

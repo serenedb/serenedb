@@ -94,10 +94,10 @@ COMMIT;
 statement ok
 INSERT INTO sir_started SELECT i, true FROM range(1000000, 1000010) t(i);
 
-# Tables that replaced an ordered one: with another order, with a sort key, and
-# without an order.
+# Tables that replaced an ordered one: with another order, without rows at first,
+# with a sort key, and without an order.
 
-foreach table sir_ordered sir_sorted sir_unordered
+foreach table sir_ordered sir_refilled sir_sorted sir_unordered
 
 statement ok
 CREATE TABLE ${table} WITH (compaction_interval = 0) AS SELECT i AS id, 0 AS k FROM range(300000) t(i);
@@ -109,6 +109,12 @@ CREATE OR REPLACE TABLE sir_ordered WITH (compaction_interval = 0) AS SELECT 2 *
 
 statement ok
 INSERT INTO sir_ordered SELECT i, 1 FROM range(800000, 800010) t(i);
+
+statement ok
+CREATE OR REPLACE TABLE sir_refilled (id BIGINT, k BIGINT);
+
+statement ok
+INSERT INTO sir_refilled SELECT i, 1 FROM range(5000) t(i);
 
 statement ok
 CREATE OR REPLACE TABLE sir_sorted (id BIGINT, k BIGINT) SORTED BY (k) WITH (compaction_interval = 0);
@@ -180,11 +186,17 @@ n	in_front
 200006	t
 
 query
-SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
-FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM sir_ordered);
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, min(number) AS first, max(number) AS last
+FROM (SELECT id, rowid AS number, lag(id) OVER (ORDER BY rowid) AS prev FROM sir_ordered);
+----
+n	misplaced	first	last
+400010	0	0	400009
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE id <> rowid) AS misplaced FROM sir_refilled;
 ----
 n	misplaced
-400010	0
+5000	0
 
 query
 SELECT count(*) AS n, count(DISTINCT id) AS ids, sum(k) AS k FROM sir_sorted;

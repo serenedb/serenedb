@@ -553,6 +553,66 @@ FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_replaced);
 n	misplaced
 400002	0
 
+# The numbers of the rows start at 0, also in a table that was replaced without
+# rows, and in one that got rows before the setting was on.
+
+statement ok
+CREATE OR REPLACE TABLE siw_replaced (id BIGINT, k BIGINT);
+
+statement ok
+INSERT INTO siw_replaced VALUES (7, 1), (8, 2);
+
+query
+SELECT rowid, id FROM siw_replaced;
+----
+rowid	id
+0	7
+1	8
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE OR REPLACE TABLE siw_replaced (id BIGINT, k BIGINT);
+
+statement ok
+INSERT INTO siw_replaced VALUES (9, 1), (10, 2);
+
+query
+SELECT rowid, id FROM siw_replaced;
+----
+rowid	id
+0	9
+1	10
+
+statement ok
+COMMIT;
+
+query
+SELECT rowid, id FROM siw_replaced;
+----
+rowid	id
+0	9
+1	10
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+statement ok
+CREATE OR REPLACE TABLE siw_replaced WITH (compaction_interval = 0) AS SELECT i AS id, 0 AS k FROM range(300000) t(i);
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+INSERT INTO siw_replaced VALUES (300000, 1);
+
+query
+SELECT count(*) AS n, min(rowid) AS first, max(rowid) AS last, max(rowid) FILTER (WHERE k = 1) AS added FROM siw_replaced;
+----
+n	first	last	added
+300001	0	300000	300000
+
 statement ok
 CREATE OR REPLACE TABLE siw_replaced (id BIGINT, k BIGINT) SORTED BY (k) WITH (compaction_interval = 0);
 

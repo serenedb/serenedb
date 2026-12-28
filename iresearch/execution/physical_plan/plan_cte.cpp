@@ -141,11 +141,11 @@ class CTEOrderUse {
     if (op.type == PhysicalOperatorType::CTE_SCAN) {
       scans_in_order[op] |= in_order;
     }
-    const auto order = op.OperatorOrder();
     const bool children_in_order =
-      op.IsSink() ? op.SinksInOrder()
-                  : order == OrderPreservationType::FIXED_ORDER ||
-                      (in_order && order != OrderPreservationType::NO_ORDER);
+      op.SinksInOrder() ||
+      (!op.IsSource() &&
+       (in_order ||
+        op.OperatorOrder() == OrderPreservationType::FIXED_ORDER));
     for (const PhysicalOperator& child : op.GetChildren()) {
       Visit(child, children_in_order);
     }

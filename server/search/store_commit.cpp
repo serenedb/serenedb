@@ -434,6 +434,16 @@ bool DeletesAll(const irs::DocumentMask* deleted, const irs::DocumentMask& docs,
   return count >= total;
 }
 
+uint64_t PlaceToStartFrom(const StoreVersion& state) {
+  auto first = state.memory_end;
+  for (const auto& entry : state.entries) {
+    if (entry->piece) {
+      first = std::min(first, entry->first);
+    }
+  }
+  return first;
+}
+
 struct CommitPlaces {
   uint64_t first = 0;
   uint64_t segments = 0;
@@ -452,8 +462,12 @@ CommitPlaces PlaceCommit(const StoreVersion& state, const StoreCommit& commit) {
       (commit.insertion_order && (piece || !commit.segments.empty())),
   };
   if (places.insertion_order) {
-    places.first = commit.replaces_rows ? state.memory_end : state.first_place;
-    if (!state.insertion_order && !commit.replaces_rows) {
+    if (commit.replaces_rows) {
+      places.first = state.memory_end;
+    } else if (state.insertion_order) {
+      places.first = state.first_place;
+    } else {
+      places.first = PlaceToStartFrom(state);
       for (const auto& entry : state.entries) {
         places.segments += entry->piece ? 0 : entry->Docs();
       }
@@ -483,6 +497,7 @@ void KeepInsertionOrder(StoreVersion& state) {
     placed->runs = OneRun(place);
     entry = std::move(placed);
   };
+  state.first_place = PlaceToStartFrom(state);
   std::vector<std::shared_ptr<const StoreEntry>*> segments;
   segments.reserve(state.entries.size());
   for (auto& entry : state.entries) {

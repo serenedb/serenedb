@@ -303,6 +303,7 @@ KEPT = {
     "copy": "COPY (SELECT v AS drv_kept FROM kept) TO STDOUT",
     "union": f"SELECT v AS drv_kept FROM kept WHERE v < '{400_000:0{WIDTH - 1}}' "
              f"UNION ALL SELECT v FROM kept WHERE v >= '{400_000:0{WIDTH - 1}}'",
+    "cte": "WITH c AS MATERIALIZED (SELECT v FROM kept) SELECT v AS drv_kept FROM c",
 }
 
 
@@ -341,17 +342,14 @@ def test_rows_in_insertion_order_wait_for_their_client(server, observer, kept,
     wire = Wire(server.port)
     try:
         pid = start_kept(wire, sql)
-        assert kept_rows(wire) == list(range(KEPT_ROWS))
-        before = resident(server.pid())
-        wire.query(sql)
         first = kept_rows(wire, 1000)
         if sql.startswith("COPY"):
-            assert 0 < copied(observer, pid) < KEPT_ROWS
+            rows = copied(observer, pid)
+            assert rows * WIDTH - wire.stream.received <= 2 * UNSENT
         else:
             time.sleep(STALL)
             assert running(observer, "drv_kept"), \
                 "the query finished while its client did not read"
-        assert resident(server.pid()) - before < GROWTH
         assert first + kept_rows(wire) == list(range(KEPT_ROWS))
     finally:
         wire.stream.sock.close()

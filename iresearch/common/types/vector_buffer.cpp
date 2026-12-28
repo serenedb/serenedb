@@ -11,6 +11,7 @@
 
 #include "iresearch/common/types/vector_buffer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 
 #include <bit>
@@ -33,6 +34,13 @@
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 
 namespace duckdb {
+
+bool AuxiliaryDataSet::BorrowsPayloads() const {
+  return absl::c_any_of(data,
+                        [](const std::unique_ptr<AuxiliaryDataHolder>& holder) {
+                          return holder->BorrowsPayloads();
+                        });
+}
 
 std::shared_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(
   PhysicalType type, capacity_t capacity) {

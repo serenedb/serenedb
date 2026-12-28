@@ -61,9 +61,12 @@ struct AuxiliaryDataHolder {
 
   virtual idx_t GetAllocationSize() const { return 0; }
   virtual bool CertifiesImmutablePayloads() const { return false; }
+  virtual bool BorrowsPayloads() const { return false; }
 };
 
 struct AuxiliaryDataSet {
+  bool BorrowsPayloads() const;
+
   std::vector<std::unique_ptr<AuxiliaryDataHolder>> data;
 };
 
@@ -71,6 +74,10 @@ class AuxiliaryDataSetHolder : public AuxiliaryDataHolder {
  public:
   explicit AuxiliaryDataSetHolder(std::shared_ptr<AuxiliaryDataSet> buffer)
     : auxiliary_data(std::move(buffer)) {}
+
+  bool BorrowsPayloads() const override {
+    return auxiliary_data && auxiliary_data->BorrowsPayloads();
+  }
 
  private:
   std::shared_ptr<AuxiliaryDataSet> auxiliary_data;

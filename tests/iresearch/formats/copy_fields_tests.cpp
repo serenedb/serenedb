@@ -197,7 +197,9 @@ std::vector<std::string_view> TextLines(std::string_view input) {
     }
     backslashes = 0;
   }
-  if (start < input.size()) {
+  if (backslashes % 2 != 0) {
+    lines.push_back(input.substr(start, input.size() - start - 1));
+  } else if (start < input.size()) {
     line(input.substr(start));
   }
   return lines;

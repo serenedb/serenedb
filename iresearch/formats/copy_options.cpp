@@ -33,6 +33,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "pg/sql_utils.hpp"
 
@@ -85,11 +86,11 @@ constexpr const char* ISO_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ";
   ThrowCopyError(SQLSTATE_INVALID_PARAMETER_VALUE, message);
 }
 
-std::string OptionText(const std::vector<Value>& values) {
+std::string OptionText(std::span<const Value> values) {
   return values.empty() ? std::string() : values[0].ToString();
 }
 
-char OptionChar(const std::vector<Value>& values, std::string_view what) {
+char OptionChar(std::span<const Value> values, std::string_view what) {
   const auto text = OptionText(values);
   if (text.size() != 1) {
     ThrowCopyError(
@@ -99,7 +100,7 @@ char OptionChar(const std::vector<Value>& values, std::string_view what) {
   return text[0];
 }
 
-int64_t ParseBigint(const std::vector<Value>& values, std::string_view option) {
+int64_t ParseBigint(std::span<const Value> values, std::string_view option) {
   if (values.empty()) {
     ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
                    absl::StrCat(option, " requires a numeric value"));
@@ -116,7 +117,7 @@ int64_t ParseBigint(const std::vector<Value>& values, std::string_view option) {
   return result;
 }
 
-idx_t ParseRejectLimit(const std::vector<Value>& values) {
+idx_t ParseRejectLimit(std::span<const Value> values) {
   const auto limit = ParseBigint(values, "reject_limit");
   if (limit <= 0) {
     ThrowInvalid(
@@ -125,7 +126,7 @@ idx_t ParseRejectLimit(const std::vector<Value>& values) {
   return static_cast<idx_t>(limit);
 }
 
-void ParseHeader(CsvOptionValue& option, const std::vector<Value>& values) {
+void ParseHeader(CsvOptionValue& option, std::span<const Value> values) {
   option.id = CopyOptionId::HEADER;
   if (values.empty()) {
     option.flag = true;
@@ -142,7 +143,7 @@ void ParseHeader(CsvOptionValue& option, const std::vector<Value>& values) {
   }
 }
 
-CopyColumns ParseColumns(const std::vector<Value>& values,
+CopyColumns ParseColumns(std::span<const Value> values,
                          std::string_view option) {
   if (values.empty()) {
     ThrowCopyError(
@@ -167,7 +168,7 @@ CopyColumns ParseColumns(const std::vector<Value>& values,
   return columns;
 }
 
-bool IsDuckDBDefault(const Identifier& key, const std::vector<Value>& values) {
+bool IsDuckDBDefault(const Identifier& key, std::span<const Value> values) {
   if (values.size() != 1) {
     return false;
   }
@@ -203,7 +204,7 @@ CsvOptionValue TextOption(CopyOptionId id, std::string text) {
 }
 
 CsvOptionValue ParsePostgresCommonOption(const Identifier& key,
-                                         const std::vector<Value>& values) {
+                                         std::span<const Value> values) {
   if (key == "ignore_errors") {
     auto option = Option(CopyOptionId::IGNORE_ERRORS);
     option.flag = ParsePostgresBoolOption(values, "ON_ERROR");
@@ -234,7 +235,7 @@ CsvOptionValue ParsePostgresCommonOption(const Identifier& key,
 
 CsvOptionValue ParsePostgresBinaryOption(const CopyDialect& dialect,
                                          const Identifier& key,
-                                         const std::vector<Value>& values) {
+                                         std::span<const Value> values) {
   auto common = ParsePostgresCommonOption(key, values);
   if (common.id != CopyOptionId::IGNORED) {
     if (common.id == CopyOptionId::IGNORE_ERRORS && dialect.from &&
@@ -287,7 +288,7 @@ CopyOptionId FormatOptionId(const Identifier& key) {
 }
 
 CsvOptionValue ParsePostgresWriteOption(const Identifier& key,
-                                        const std::vector<Value>& values) {
+                                        std::span<const Value> values) {
   if (key == "new_line") {
     return TextOption(CopyOptionId::NEW_LINE,
                       UnescapeNewLine(OptionText(values)));
@@ -308,7 +309,7 @@ CsvOptionValue ParsePostgresWriteOption(const Identifier& key,
 
 CsvOptionValue ParsePostgresOption(const CopyDialect& dialect,
                                    const Identifier& key,
-                                   const std::vector<Value>& values) {
+                                   std::span<const Value> values) {
   const bool csv = dialect.format == CopyFormat::CSV;
   if (key == "format") {
     return Option(CopyOptionId::IGNORED);
@@ -711,7 +712,7 @@ CsvOptionValue ParseDuckDBWriteOption(const Identifier& key,
 
 CsvOptionValue ParseDuckDBOption(const CopyDialect& dialect,
                                  const Identifier& key,
-                                 const std::vector<Value>& values) {
+                                 std::span<const Value> values) {
   D_ASSERT(values.size() == 1);
   const auto& value = values[0];
   CsvOptionValue option;
@@ -952,7 +953,7 @@ bool CopyOptionBool(const Value& value, const Identifier& key) {
   return BooleanValue::Get(value.DefaultCastAs(LogicalType::BOOLEAN));
 }
 
-bool CopyOptionBool(const std::vector<Value>& values, const Identifier& key) {
+bool CopyOptionBool(std::span<const Value> values, const Identifier& key) {
   if (values.empty()) {
     return true;
   }
@@ -1114,7 +1115,7 @@ int64_t CopyOptionInteger(const Value& value, const Identifier& key) {
 
 CsvOptionValue ParseCopyOption(const CopyDialect& dialect,
                                const Identifier& key,
-                               const std::vector<Value>& values) {
+                               std::span<const Value> values) {
   if (dialect.Postgres()) {
     return ParsePostgresOption(dialect, key, values);
   }
@@ -1221,7 +1222,7 @@ InvalidInputException CopyError(std::string_view sqlstate,
                                 std::string_view context,
                                 std::string_view detail,
                                 std::string_view hint) {
-  irs::containers::NodeHashMap<std::string, std::string> extra_info{
+  irs::containers::FlatHashMap<std::string, std::string> extra_info{
     {"sqlstate", std::string{sqlstate}}};
   if (!context.empty()) {
     extra_info.emplace("context", context);
@@ -1310,7 +1311,7 @@ bool IsCopyFormatOption(const Identifier& key) {
   return false;
 }
 
-CopyLogVerbosity ParseCopyLogVerbosity(const std::vector<Value>& values) {
+CopyLogVerbosity ParseCopyLogVerbosity(std::span<const Value> values) {
   const auto text = OptionText(values);
   if (absl::EqualsIgnoreCase(text, "default")) {
     return CopyLogVerbosity::DEFAULT;
@@ -1326,7 +1327,7 @@ CopyLogVerbosity ParseCopyLogVerbosity(const std::vector<Value>& values) {
 }
 
 std::vector<bool> CopyColumnMask(const CopyColumns& columns,
-                                 const std::vector<Identifier>& names,
+                                 std::span<const Identifier> names,
                                  const Identifier& option,
                                  CopyDialectKind dialect, bool require_all) {
   if (!columns.all && columns.names.empty()) {

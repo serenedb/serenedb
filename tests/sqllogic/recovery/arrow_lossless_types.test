@@ -1,0 +1,58 @@
+control substitution on
+
+statement ok
+SET arrow_lossless_conversion = true;
+
+
+statement ok
+CREATE TYPE alt_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE TABLE alt AS SELECT '1010'::BIT AS b, '01:02:03+02'::TIMETZ AS t, 340282366920938463463374607431768211455::UHUGEINT AS u,
+                           ['1010'::BIT, NULL] AS l, MAP {'k': '01:02:03+02'::TIMETZ} AS m, 'happy'::alt_mood AS e;
+
+
+statement ok
+COPY alt TO '${__TEST_DIR__}/alt.arrow';
+
+
+query
+SELECT b, t, u, l, m, e FROM '${__TEST_DIR__}/alt.arrow';
+----
+b	t	u	l	m	e
+1010	01:02:03+02	340282366920938463463374607431768211455	{1010,NULL}	{"(k,01:02:03+02)"}	happy
+
+
+query
+SELECT typeof(b) AS b, typeof(t) AS t, typeof(u) AS u, typeof(l) AS l, typeof(m) AS m, typeof(e) AS e FROM '${__TEST_DIR__}/alt.arrow';
+----
+b	t	u	l	m	e
+BIT	TIME WITH TIME ZONE	UHUGEINT	BIT[]	MAP(VARCHAR, TIME WITH TIME ZONE)	VARCHAR
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/alt' (FORMAT arrow);
+
+
+statement ok
+DROP TABLE alt;
+
+
+statement ok
+DROP TYPE alt_mood;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/alt';
+
+
+query
+SELECT b, t, u, l, m, e FROM alt;
+----
+b	t	u	l	m	e
+1010	01:02:03+02	340282366920938463463374607431768211455	{1010,NULL}	{"(k,01:02:03+02)"}	happy
+
+
+statement ok
+RESET arrow_lossless_conversion;

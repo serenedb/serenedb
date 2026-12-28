@@ -27,6 +27,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -74,7 +75,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE& op) {
 
   // create a group for each target, these are the columns that should be
   // grouped
-  irs::containers::NodeHashMap<idx_t, idx_t> group_by_references;
+  irs::containers::FlatHashMap<idx_t, idx_t> group_by_references;
   for (idx_t i = 0; i < op.key_targets.size(); i++) {
     auto& target = op.key_targets[i];
     D_ASSERT(target->GetExpressionType() == ExpressionType::BOUND_REF);

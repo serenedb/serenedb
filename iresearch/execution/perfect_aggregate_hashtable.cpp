@@ -11,6 +11,8 @@
 
 #include "iresearch/execution/perfect_aggregate_hashtable.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
@@ -21,7 +23,7 @@ namespace duckdb {
 
 PerfectAggregateHashTable::PerfectAggregateHashTable(
   ClientContext& context, Allocator& allocator,
-  const std::vector<LogicalType>& group_types_p,
+  std::span<const LogicalType> group_types_p,
   std::vector<LogicalType> payload_types_p,
   std::vector<AggregateObject> aggregate_objects_p,
   std::vector<Value> group_minima_p, std::vector<idx_t> required_bits_p)
@@ -330,6 +332,8 @@ void PerfectAggregateHashTable::TakeAllocator(
   // FIXME: Destroy()-function of the hash table expects an allocator in some
   // cases (e.g., for sorted aggregates)
   stored_allocators.push_back(std::move(other.aggregate_allocator));
+  absl::c_move(other.stored_allocators, std::back_inserter(stored_allocators));
+  other.stored_allocators.clear();
   other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
 }
 

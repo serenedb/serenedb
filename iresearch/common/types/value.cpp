@@ -55,6 +55,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/main/error_manager.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -729,7 +730,7 @@ Value Value::TIMESTAMP(date_t date, dtime_t time) {
 
 Value Value::STRUCT(const LogicalType& type, std::vector<Value> struct_values) {
   Value result;
-  auto child_types = StructType::GetChildTypes(type);
+  auto& child_types = StructType::GetChildTypes(type);
   for (size_t i = 0; i < struct_values.size(); i++) {
     if (struct_values[i].type() != child_types[i].second) {
       struct_values[i] = struct_values[i].DefaultCastAs(child_types[i].second);
@@ -819,14 +820,10 @@ Value Value::MAP(const LogicalType& key_type, const LogicalType& value_type,
   result.is_null = false;
   value_set_t unique_keys;
 
+  const auto& struct_type = ListType::GetChildType(result.type_);
   for (idx_t i = 0; i < keys.size(); i++) {
-    child_list_t<LogicalType> struct_types;
     std::vector<Value> new_children;
-    struct_types.reserve(2);
     new_children.reserve(2);
-
-    struct_types.emplace_back(std::make_pair("key", key_type));
-    struct_types.emplace_back(std::make_pair("value", value_type));
 
     auto& key = keys[i];
     if (key.type() != key_type) {
@@ -836,7 +833,6 @@ Value Value::MAP(const LogicalType& key_type, const LogicalType& value_type,
 
     new_children.push_back(std::move(key));
     new_children.push_back(std::move(values[i]));
-    auto struct_type = LogicalType::STRUCT(std::move(struct_types));
     values[i] = Value::STRUCT(struct_type, std::move(new_children));
   }
 
@@ -1872,56 +1868,69 @@ std::string Value::NestedToSQLString(
 //===--------------------------------------------------------------------===//
 // Type-specific getters
 //===--------------------------------------------------------------------===//
-bool BooleanValue::Get(const Value& value) {
-  return value.GetValueUnsafe<bool>();
+namespace {
+
+[[noreturn]] IRS_NO_INLINE void ThrowGetOnNull(const LogicalType& type) {
+  throw InternalException("Calling a getter of type %s on a NULL value",
+                          type.ToString());
 }
 
+template<typename T>
+T GetNonNull(const Value& value) {
+  if (value.IsNull()) {
+    ThrowGetOnNull(value.type());
+  }
+  return value.GetValueUnsafe<T>();
+}
+
+}  // namespace
+
+bool BooleanValue::Get(const Value& value) { return GetNonNull<bool>(value); }
+
 int8_t TinyIntValue::Get(const Value& value) {
-  return value.GetValueUnsafe<int8_t>();
+  return GetNonNull<int8_t>(value);
 }
 
 int16_t SmallIntValue::Get(const Value& value) {
-  return value.GetValueUnsafe<int16_t>();
+  return GetNonNull<int16_t>(value);
 }
 
 int32_t IntegerValue::Get(const Value& value) {
-  return value.GetValueUnsafe<int32_t>();
+  return GetNonNull<int32_t>(value);
 }
 
 int64_t BigIntValue::Get(const Value& value) {
-  return value.GetValueUnsafe<int64_t>();
+  return GetNonNull<int64_t>(value);
 }
 
 hugeint_t HugeIntValue::Get(const Value& value) {
-  return value.GetValueUnsafe<hugeint_t>();
+  return GetNonNull<hugeint_t>(value);
 }
 
 uint8_t UTinyIntValue::Get(const Value& value) {
-  return value.GetValueUnsafe<uint8_t>();
+  return GetNonNull<uint8_t>(value);
 }
 
 uint16_t USmallIntValue::Get(const Value& value) {
-  return value.GetValueUnsafe<uint16_t>();
+  return GetNonNull<uint16_t>(value);
 }
 
 uint32_t UIntegerValue::Get(const Value& value) {
-  return value.GetValueUnsafe<uint32_t>();
+  return GetNonNull<uint32_t>(value);
 }
 
 uint64_t UBigIntValue::Get(const Value& value) {
-  return value.GetValueUnsafe<uint64_t>();
+  return GetNonNull<uint64_t>(value);
 }
 
 uhugeint_t UhugeIntValue::Get(const Value& value) {
-  return value.GetValueUnsafe<uhugeint_t>();
+  return GetNonNull<uhugeint_t>(value);
 }
 
-float FloatValue::Get(const Value& value) {
-  return value.GetValueUnsafe<float>();
-}
+float FloatValue::Get(const Value& value) { return GetNonNull<float>(value); }
 
 double DoubleValue::Get(const Value& value) {
-  return value.GetValueUnsafe<double>();
+  return GetNonNull<double>(value);
 }
 
 const std::string& StringValue::Get(const Value& value) {
@@ -1947,11 +1956,11 @@ LogicalType TypeValue::GetType(const Value& value) {
 }
 
 timestamp_t TimestampValue::Get(const Value& value) {
-  return value.GetValueUnsafe<timestamp_t>();
+  return GetNonNull<timestamp_t>(value);
 }
 
 interval_t IntervalValue::Get(const Value& value) {
-  return value.GetValueUnsafe<interval_t>();
+  return GetNonNull<interval_t>(value);
 }
 
 const std::vector<Value>& StructValue::GetChildren(const Value& value) {
@@ -2007,7 +2016,7 @@ const Value& UnionValue::GetValue(const Value& value) {
 
 union_tag_t UnionValue::GetTag(const Value& value) {
   D_ASSERT(value.type().id() == LogicalTypeId::UNION);
-  auto children = StructValue::GetChildren(value);
+  auto& children = StructValue::GetChildren(value);
   auto tag = children[0].GetValueUnsafe<union_tag_t>();
   D_ASSERT(tag < children.size() - 1);
   return tag;
@@ -2184,7 +2193,7 @@ static bool SerializeTypeMatches(const LogicalType& expected_type,
 }
 
 void Value::SerializeChildren(Serializer& serializer,
-                              const std::vector<Value>& children,
+                              std::span<const Value> children,
                               const LogicalType& parent_type) {
   serializer.WriteObject(102, "value", [&](Serializer& child_serializer) {
     child_serializer.WriteList(
@@ -2315,11 +2324,6 @@ Value Value::Deserialize(Deserializer& deserializer) {
     return new_value;
   }
   new_value.is_null = false;
-  if (type.IsNested() && !type.HasParameters()) {
-    throw SerializationException(
-      "Failed to deserialize value: type %s is missing its type info",
-      type.ToString());
-  }
 
   if (type.id() == LogicalTypeId::TYPE) {
     // special case for TYPE values: deserialize the type as a nested object

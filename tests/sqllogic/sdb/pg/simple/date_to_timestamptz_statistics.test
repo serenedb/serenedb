@@ -1,0 +1,45 @@
+# a date is midnight in the session's time zone, for the statistics too
+control substitution on
+
+statement ok
+SET TimeZone = 'America/Los_Angeles';
+
+statement count 3000
+COPY (SELECT {'d': d} AS s, d::VARIANT AS v FROM (SELECT DATE '2024-01-01' + (i % 3)::INT AS d FROM range(3000) r(i)) t) TO '${__TEST_DIR__}/dates.parquet' (FORMAT parquet);
+
+statement ok
+CREATE TABLE dts_dates AS SELECT * FROM read_parquet('${__TEST_DIR__}/dates.parquet');
+
+foreach source read_parquet('${__TEST_DIR__}/dates.parquet') dts_dates
+
+query
+SELECT min(s.d::TIMESTAMPTZ) AS lo, max(s.d::TIMESTAMPTZ) AS hi, min(v::TIMESTAMPTZ) AS v_lo, max(v::TIMESTAMPTZ) AS v_hi FROM ${source};
+----
+lo	hi	v_lo	v_hi
+2024-01-01 00:00:00-08	2024-01-03 00:00:00-08	2024-01-01 00:00:00-08	2024-01-03 00:00:00-08
+
+query
+SELECT count(*) AS n FROM ${source} WHERE s.d::TIMESTAMPTZ = '2024-01-01 00:00:00-08';
+----
+n
+1000
+
+query
+SELECT count(*) AS n FROM ${source} WHERE v::TIMESTAMPTZ = '2024-01-01 00:00:00-08';
+----
+n
+1000
+
+query
+SELECT count(*) AS n FROM ${source} WHERE v::TIMESTAMPTZ < '2024-01-01 00:00:00-08' OR v::TIMESTAMPTZ > '2024-01-02 23:59:59-08';
+----
+n
+1000
+
+endloop
+
+statement ok
+RESET TimeZone;
+
+statement ok
+DROP TABLE dts_dates;

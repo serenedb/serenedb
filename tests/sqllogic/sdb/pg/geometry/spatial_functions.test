@@ -323,6 +323,30 @@ SELECT count(*) AS v FROM ST_GeneratePoints({'min_x': 0.0, 'min_y': 0.0, 'max_x'
 v
 5
 
+query
+SELECT count(*) AS v FROM ST_GeneratePoints(NULL, 5);
+----
+v
+0
+
+query
+SELECT count(*) AS v FROM ST_GeneratePoints({'min_x': 0.0, 'min_y': 0.0, 'max_x': 10.0, 'max_y': 10.0}::BOX_2D, NULL);
+----
+v
+0
+
+query
+SELECT count(*) AS v FROM ST_GeneratePoints({'min_x': 0.0, 'min_y': 0.0, 'max_x': 10.0, 'max_y': 10.0}::BOX_2D, 5, NULL);
+----
+v
+0
+
+query
+SELECT count(*) AS v FROM ST_GeneratePoints({'min_x': NULL, 'min_y': 0.0, 'max_x': 10.0, 'max_y': 10.0}::BOX_2D, 5);
+----
+v
+0
+
 # --- spheroid measures (vendored GeographicLib geodesic solver) ---
 
 query

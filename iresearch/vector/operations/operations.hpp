@@ -199,6 +199,8 @@ struct VectorOperations {
   static void CombineHash(Vector& hashes, const Vector& input, idx_t count);
   static void CombineHash(Vector& hashes, const Vector& input,
                           const SelectionVector& rsel, idx_t count);
+  static void UncombineHash(Vector& hashes, const Vector& last_hashes,
+                            idx_t count);
 
   //===--------------------------------------------------------------------===//
   // Generate functions

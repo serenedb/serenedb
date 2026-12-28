@@ -180,7 +180,7 @@ idx_t ColumnDataCollectionSerializer::Serialize(
   }
   auto appender = NewAppender(buffer.Count());
   for (auto& chunk : buffer.Chunks()) {
-    appender->Append(chunk, 0, chunk.size(), chunk.size());
+    appender->Append(chunk, 0, chunk.size());
   }
   return Serialize(*appender);
 }

@@ -59,49 +59,33 @@ struct ArrowVarcharData {
     result.GetAuxBuffer().reserve(capacity);
   }
 
-  template<bool LARGE_STRING>
-  static void AppendTemplated(ArrowAppendData& append_data, const Vector& input,
-                              idx_t from, idx_t to, idx_t input_size) {
+  static void Append(ArrowAppendData& append_data, const Vector& input,
+                     idx_t from, idx_t to) {
     idx_t size = to - from;
     UnifiedVectorFormat format;
     input.ToUnifiedFormat(format);
+    append_data.AppendValidity(format, from, to);
     auto& main_buffer = append_data.GetMainBuffer();
-    auto& validity_buffer = append_data.GetValidityBuffer();
     auto& aux_buffer = append_data.GetAuxBuffer();
-
-    // resize the validity mask and set up the validity buffer for iteration
-    ArrowAppendData::ResizeValidity(validity_buffer,
-                                    append_data.row_count + size);
-    auto validity_data = (uint8_t*)validity_buffer.data();
 
     // resize the offset buffer - the offset buffer holds the offsets into the
     // child array
-    main_buffer.resize(main_buffer.size() + sizeof(BUFTYPE) * (size + 1));
+    main_buffer.resize((append_data.row_count + size + 1) * sizeof(BUFTYPE));
     auto data = UnifiedVectorFormat::GetData<SRC>(format);
-    auto offset_data = main_buffer.GetData<BUFTYPE>();
-    if (append_data.row_count == 0) {
-      // first entry
-      offset_data[0] = 0;
-    }
-    auto offsets = offset_data + append_data.row_count + 1;
-    auto total = UnsafeNumericCast<idx_t>(offset_data[append_data.row_count]);
+    auto offsets = main_buffer.GetData<BUFTYPE>() + append_data.row_count;
+    const auto appended = aux_buffer.size();
+    auto total = appended;
+    offsets[0] = static_cast<BUFTYPE>(total);
     const bool all_valid = format.validity.CannotHaveNull();
     for (idx_t i = 0; i < size; i++) {
       auto source_idx = format.sel->get_index(from + i);
-      if (!all_valid && !format.validity.RowIsValid(source_idx)) {
-        uint8_t current_bit;
-        idx_t current_byte;
-        ArrowAppendData::GetBitPosition(append_data.row_count + i, current_byte,
-                                        current_bit);
-        append_data.SetNull(validity_data, current_byte, current_bit);
-      } else {
+      if (all_valid || format.validity.RowIsValid(source_idx)) {
         total += OP::GetLength(data[source_idx]);
       }
-      offsets[i] = static_cast<BUFTYPE>(total);
+      offsets[i + 1] = static_cast<BUFTYPE>(total);
     }
-    if (!LARGE_STRING && total > std::numeric_limits<int32_t>::max()) {
-      D_ASSERT(append_data.options.arrow_offset_size ==
-               ArrowOffsetSize::REGULAR);
+    if (std::is_same_v<BUFTYPE, int32_t> &&
+        total > std::numeric_limits<int32_t>::max()) {
       throw InvalidInputException(
         "Arrow Appender: The maximum total string size for regular string "
         "buffers is "
@@ -112,10 +96,9 @@ struct ArrowVarcharData {
     }
     aux_buffer.reserve(total + OP::WRITE_SLACK);
     auto aux = aux_buffer.data();
-    auto previous =
-      UnsafeNumericCast<idx_t>(offset_data[append_data.row_count]);
+    auto previous = appended;
     for (idx_t i = 0; i < size; i++) {
-      const auto current = UnsafeNumericCast<idx_t>(offsets[i]);
+      const auto current = UnsafeNumericCast<idx_t>(offsets[i + 1]);
       if (current != previous) {
         OP::WriteData(aux + previous, data[format.sel->get_index(from + i)]);
       }
@@ -123,16 +106,6 @@ struct ArrowVarcharData {
     }
     aux_buffer.resize(total);
     append_data.row_count += size;
-  }
-
-  static void Append(ArrowAppendData& append_data, const Vector& input,
-                     idx_t from, idx_t to, idx_t input_size) {
-    if (append_data.options.arrow_offset_size == ArrowOffsetSize::REGULAR) {
-      // Check if the offset exceeds the max supported value
-      AppendTemplated<false>(append_data, input, from, to, input_size);
-    } else {
-      AppendTemplated<true>(append_data, input, from, to, input_size);
-    }
   }
 
   static void Finalize(ArrowAppendData& append_data, const LogicalType& type,
@@ -152,18 +125,13 @@ struct ArrowVarcharToStringViewData {
   }
 
   static void Append(ArrowAppendData& append_data, const Vector& input,
-                     idx_t from, idx_t to, idx_t input_size) {
+                     idx_t from, idx_t to) {
     idx_t size = to - from;
     UnifiedVectorFormat format;
     input.ToUnifiedFormat(format);
+    append_data.AppendValidity(format, from, to);
     auto& main_buffer = append_data.GetMainBuffer();
-    auto& validity_buffer = append_data.GetValidityBuffer();
     auto& aux_buffer = append_data.GetAuxBuffer();
-    // resize the validity mask and set up the validity buffer for iteration
-    ArrowAppendData::ResizeValidity(validity_buffer,
-                                    append_data.row_count + size);
-    auto validity_data = (uint8_t*)validity_buffer.data();
-
     main_buffer.resize(main_buffer.size() +
                        sizeof(arrow_string_view_t) * (size));
     // resize the offset buffer - the offset buffer holds the offsets into the
@@ -174,11 +142,6 @@ struct ArrowVarcharToStringViewData {
       auto arrow_data = main_buffer.GetData<arrow_string_view_t>();
       auto source_idx = format.sel->get_index(i);
       if (!format.validity.RowIsValid(source_idx)) {
-        // Null value
-        uint8_t current_bit;
-        idx_t current_byte;
-        ArrowAppendData::GetBitPosition(result_idx, current_byte, current_bit);
-        append_data.SetNull(validity_data, current_byte, current_bit);
         // We have to set these bytes to 0, for some reason
         arrow_data[result_idx] = arrow_string_view_t(0, "");
         continue;

@@ -255,7 +255,7 @@ void ArrowWriteAppend(ArrowWriteGlobalState& global_state,
     }
     const auto rows = std::min<idx_t>(
       input.size() - offset, batch_rows - local_state.appender->RowCount());
-    local_state.appender->Append(input, offset, offset + rows, input.size());
+    local_state.appender->Append(input, offset, offset + rows);
     offset += rows;
     if (local_state.appender->RowCount() == batch_rows) {
       ArrowWriteFlushAppender(global_state, local_state);

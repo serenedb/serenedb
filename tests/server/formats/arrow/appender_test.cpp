@@ -67,8 +67,8 @@ void CheckListViews(duckdb::ArrowOffsetSize offset_size) {
       .arrow_output_version = duckdb::ArrowFormatVersion::V1_4,
     },
     {}};
-  appender.Append(chunk, 0, 2, chunk.size());
-  appender.Append(chunk, 2, chunk.size(), chunk.size());
+  appender.Append(chunk, 0, 2);
+  appender.Append(chunk, 2, chunk.size());
   auto array = appender.Finalize();
 
   ASSERT_EQ(array.n_children, 1);
@@ -97,4 +97,40 @@ void CheckListViews(duckdb::ArrowOffsetSize offset_size) {
 TEST(ArrowAppenderTest, list_views_hold_the_elements_of_selected_rows) {
   CheckListViews<int32_t>(duckdb::ArrowOffsetSize::REGULAR);
   CheckListViews<int64_t>(duckdb::ArrowOffsetSize::LARGE);
+}
+
+TEST(ArrowAppenderTest, the_bitmap_starts_with_the_first_null) {
+  const std::vector types{duckdb::LogicalType(duckdb::LogicalType::VARCHAR),
+                          duckdb::LogicalType(duckdb::LogicalType::BOOLEAN)};
+  duckdb::ArrowAppender appender{types, 200, duckdb::ClientProperties{}, {}};
+  for (const bool with_null : {false, true}) {
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    for (size_t row = 0; row != 100; ++row) {
+      const bool null = with_null && row == 70;
+      chunk.data[0].SetValue(
+        row, null ? duckdb::Value{types[0]} : duckdb::Value{"text"});
+      chunk.data[1].SetValue(row, duckdb::Value::BOOLEAN(row % 3 == 0));
+    }
+    chunk.SetChildCardinality(100);
+    appender.Append(chunk, 0, 33);
+    appender.Append(chunk, 33, 100);
+  }
+  auto array = appender.Finalize();
+  const auto& texts = *array.children[0];
+  EXPECT_EQ(texts.length, 200);
+  EXPECT_EQ(texts.null_count, 1);
+  const auto* validity = static_cast<const uint8_t*>(texts.buffers[0]);
+  const auto* offsets = static_cast<const int32_t*>(texts.buffers[1]);
+  const auto& flags = *array.children[1];
+  EXPECT_EQ(flags.null_count, 0);
+  EXPECT_EQ(flags.buffers[0], nullptr);
+  const auto* bits = static_cast<const uint8_t*>(flags.buffers[1]);
+  for (size_t row = 0; row != 200; ++row) {
+    SCOPED_TRACE(row);
+    EXPECT_EQ((validity[row / 8] >> (row % 8)) & 1, row != 170);
+    EXPECT_EQ(offsets[row + 1] - offsets[row], row == 170 ? 0 : 4);
+    EXPECT_EQ((bits[row / 8] >> (row % 8)) & 1, row % 100 % 3 == 0);
+  }
+  array.release(&array);
 }

@@ -56,12 +56,11 @@ ArrowAppender::ArrowAppender(
 ArrowAppender::~ArrowAppender() = default;
 
 //! Append a data chunk to the underlying arrow array
-void ArrowAppender::Append(DataChunk& input, const idx_t from, const idx_t to,
-                           const idx_t input_size) {
+void ArrowAppender::Append(DataChunk& input, idx_t from, idx_t to) {
   D_ASSERT(types == input.GetTypes());
   D_ASSERT(to >= from);
   for (idx_t i = 0; i < input.ColumnCount(); i++) {
-    root_data[i]->AppendChild(input.data[i], from, to, input_size);
+    root_data[i]->AppendChild(input.data[i], from, to);
   }
   row_count += to - from;
 }
@@ -150,10 +149,6 @@ ArrowArray ArrowAppender::Finalize() {
   auto root_holder = std::make_unique<ArrowAppendData>(options);
 
   ArrowArray result;
-  AddChildren(*root_holder, types.size());
-  result.children = root_holder->child_pointers.data();
-  result.n_children = NumericCast<int64_t>(types.size());
-
   // Configure root array
   result.length = NumericCast<int64_t>(row_count);
   result.n_buffers = 1;
@@ -165,10 +160,8 @@ ArrowArray ArrowAppender::Finalize() {
   result.dictionary = nullptr;
   root_holder->child_data = std::move(root_data);
 
-  for (idx_t i = 0; i < root_holder->child_data.size(); i++) {
-    root_holder->child_arrays[i] = *ArrowAppender::FinalizeChild(
-      types[i], std::move(root_holder->child_data[i]));
-  }
+  root_holder->FinalizeChildren(
+    result, [&](idx_t i) -> const LogicalType& { return types[i]; });
 
   // Release ownership to caller
   result.private_data = root_holder.release();
@@ -348,13 +341,13 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
           append_data.options.arrow_output_version >=
             ArrowFormatVersion::V1_4) {
         if (append_data.options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-          InitializeAppenderForType<ArrowListViewData<>>(append_data);
+          InitializeAppenderForType<ArrowListData<int64_t, true>>(append_data);
         } else {
-          InitializeAppenderForType<ArrowListViewData<int32_t>>(append_data);
+          InitializeAppenderForType<ArrowListData<int32_t, true>>(append_data);
         }
       } else {
         if (append_data.options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-          InitializeAppenderForType<ArrowListData<>>(append_data);
+          InitializeAppenderForType<ArrowListData<int64_t>>(append_data);
         } else {
           InitializeAppenderForType<ArrowListData<int32_t>>(append_data);
         }
@@ -362,9 +355,7 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
       break;
     }
     case LogicalTypeId::MAP:
-      // Arrow MapArray only supports 32-bit offsets. There is no LargeMapArray
-      // type in Arrow.
-      InitializeAppenderForType<ArrowMapData<int32_t>>(append_data);
+      InitializeAppenderForType<ArrowMapData>(append_data);
       break;
     default:
       throw NotImplementedException(
@@ -399,18 +390,8 @@ std::unique_ptr<ArrowAppendData> ArrowAppender::InitializeChild(
   InitializeFunctionPointers(*result, array_type);
   result->extension_data = effective_extension;
 
-  const auto byte_count = (capacity + 7) / 8;
-  result->GetValidityBuffer().reserve(byte_count);
   result->initialize(*result, array_type, capacity);
   return result;
-}
-
-void ArrowAppender::AddChildren(ArrowAppendData& data, const idx_t count) {
-  data.child_pointers.resize(count);
-  data.child_arrays.resize(count);
-  for (idx_t i = 0; i < count; i++) {
-    data.child_pointers[i] = &data.child_arrays[i];
-  }
 }
 
 }  // namespace duckdb

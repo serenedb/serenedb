@@ -152,7 +152,7 @@ OperatorResultType ToArrowIPCFunction::Function(ExecutionContext& context,
                                                   input.GetTypes()));
     }
 
-    local_state.appender->Append(input, 0, input.size(), input.size());
+    local_state.appender->Append(input, 0, input.size());
     local_state.current_count += input.size();
 
     if (caching_disabled || local_state.current_count >= data.chunk_size) {

@@ -21,7 +21,7 @@ void ArrowNullData::Initialize(ArrowAppendData& result, const LogicalType& type,
 }
 
 void ArrowNullData::Append(ArrowAppendData& append_data, const Vector& input,
-                           idx_t from, idx_t to, idx_t input_size) {
+                           idx_t from, idx_t to) {
   idx_t size = to - from;
   append_data.row_count += size;
 }

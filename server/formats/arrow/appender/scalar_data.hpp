@@ -61,10 +61,9 @@ struct ArrowUUIDBlobConverter {
 template<typename TGT, typename SRC = TGT, typename OP = ArrowScalarConverter>
 struct ArrowScalarBaseData {
   static void Append(ArrowAppendData& append_data, const Vector& input,
-                     idx_t from, idx_t to, idx_t input_size) {
+                     idx_t from, idx_t to) {
     D_ASSERT(to >= from);
     idx_t size = to - from;
-    D_ASSERT(size <= input_size);
     UnifiedVectorFormat format;
     input.ToUnifiedFormat(format);
 

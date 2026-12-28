@@ -14,7 +14,9 @@
 #include <array>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/formats/arrow/appender.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/buffer.hpp"
 #include "server/formats/arrow/table_schema.hpp"
@@ -33,10 +35,8 @@ typedef void (*initialize_t)(ArrowAppendData& result, const LogicalType& type,
 // input: The data we're appending
 // from: The offset into the input we're scanning
 // to: The last index of the input we're scanning
-// input_size: The total size of the 'input' Vector.
 typedef void (*append_vector_t)(ArrowAppendData& append_data,
-                                const Vector& input, idx_t from, idx_t to,
-                                idx_t input_size);
+                                const Vector& input, idx_t from, idx_t to);
 typedef void (*finalize_t)(ArrowAppendData& append_data,
                            const LogicalType& type, ArrowArray* result);
 
@@ -69,35 +69,7 @@ struct ArrowAppendData {
   }
 
  public:
-  static void GetBitPosition(idx_t row_idx, idx_t& current_byte,
-                             uint8_t& current_bit) {
-    current_byte = row_idx / 8;
-    current_bit = row_idx % 8;
-  }
-
-  static void UnsetBit(uint8_t* data, idx_t current_byte, uint8_t current_bit) {
-    data[current_byte] &= ~((uint64_t)1 << current_bit);
-  }
-
-  static void NextBit(idx_t& current_byte, uint8_t& current_bit) {
-    current_bit++;
-    if (current_bit == 8) {
-      current_byte++;
-      current_bit = 0;
-    }
-  }
-
-  static void ResizeValidity(ArrowBuffer& buffer, idx_t row_count) {
-    auto byte_count = (row_count + 7) / 8;
-    buffer.resize(byte_count, 0xFF);
-  }
-
-  void SetNull(uint8_t* validity_data, idx_t current_byte,
-               uint8_t current_bit) {
-    UnsetBit(validity_data, current_byte, current_bit);
-    null_count++;
-  }
-  void AppendValidity(UnifiedVectorFormat& format, idx_t from, idx_t to);
+  void AppendValidity(const UnifiedVectorFormat& format, idx_t from, idx_t to);
 
   //! Append a (child) vector, routing it through the Arrow extension's
   //! duckdb_to_arrow conversion first when one is set. Container appenders must
@@ -105,19 +77,19 @@ struct ArrowAppendData {
   //! arrow.bool8 BOOLEAN) get the same conversion the top-level appender
   //! applies, keeping the data layout in sync with the schema declared by
   //! SetArrowFormat.
-  void AppendChild(const Vector& input, idx_t from, idx_t to, idx_t input_size);
+  void AppendChild(const Vector& input, idx_t from, idx_t to);
 
-  //! The bytes appended so far: this column's buffers plus those of its
-  //! children
-  idx_t ByteSize() const {
-    idx_t bytes = 0;
-    for (auto& buffer : arrow_buffers) {
-      bytes += buffer.size();
+  template<typename F>
+  void FinalizeChildren(ArrowArray& result, F&& type_of) {
+    child_arrays.reserve(child_data.size());
+    child_pointers.reserve(child_data.size());
+    for (idx_t i = 0; i < child_data.size(); i++) {
+      child_arrays.push_back(
+        *ArrowAppender::FinalizeChild(type_of(i), std::move(child_data[i])));
+      child_pointers.push_back(&child_arrays.back());
     }
-    for (auto& child : child_data) {
-      bytes += child->ByteSize();
-    }
-    return bytes;
+    result.children = child_pointers.data();
+    result.n_children = NumericCast<int64_t>(child_pointers.size());
   }
 
  public:

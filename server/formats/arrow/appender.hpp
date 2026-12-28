@@ -36,7 +36,7 @@ class ArrowAppender {
 
  public:
   //! Append a data chunk to the underlying arrow array
-  void Append(DataChunk& input, idx_t from, idx_t to, idx_t input_size);
+  void Append(DataChunk& input, idx_t from, idx_t to);
   //! Returns the underlying arrow array
   ArrowArray Finalize();
   idx_t RowCount() const;
@@ -50,7 +50,6 @@ class ArrowAppender {
   static std::unique_ptr<ArrowAppendData> InitializeChild(
     const LogicalType& type, const idx_t capacity, ClientProperties& options,
     const std::shared_ptr<ArrowTypeExtensionData>& extension_type = nullptr);
-  static void AddChildren(ArrowAppendData& data, const idx_t count);
 
  private:
   //! The types of the chunks that will be appended in

@@ -1,3 +1,5 @@
+control substitution on
+
 # Empty parts of a geometry, and functions that build a geometry from others or from numbers.
 onlyif postgres
 statement ok
@@ -197,3 +199,21 @@ SELECT count(ST_MakePoint(x, 1)) AS points FROM (VALUES (NULL::FLOAT8), (2.0)) A
 ----
 points
 1
+
+
+query
+SELECT ST_AsText('SRID=4326;0101000000000000000000F03F0000000000000040'::geometry) = ST_AsText('POINT(1 2)'::geometry) AS srid_and_hex, ST_AsText('srid=4326;0101000000000000000000F03F0000000000000040'::geometry) = ST_AsText('POINT(1 2)'::geometry) AS small_letters, ST_AsText('SRID=4326;POINT(1 2)'::geometry) = ST_AsText('POINT(1 2)'::geometry) AS srid_and_text;
+----
+srid_and_hex	small_letters	srid_and_text
+t	t	t
+
+
+foreach text SRID=4326 SRID=4326; SRID=4326;01 SRID=;01
+
+statement error
+SELECT '${text}'::geometry;
+----
+<REGEX>:(?i).*(parse|invalid|wkb).*
+
+
+endloop

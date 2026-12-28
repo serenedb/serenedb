@@ -710,12 +710,13 @@ struct ST_AsSVG {
     buffer.push_back(rel ? 'l' : 'L');
 
     if (rel) {
+      last_vert = Round(last_vert, max_digits);
       for (uint32_t i = 1; i < vertex_count; i++) {
         if (i == vertex_count - 1 && close) {
           buffer.push_back(' ');
           buffer.push_back('z');
         } else {
-          const auto vert = geom->get_vertex_xy(i);
+          const auto vert = Round(geom->get_vertex_xy(i), max_digits);
           const auto delta = vert - last_vert;
           last_vert = vert;
           buffer.push_back(' ');
@@ -736,17 +737,37 @@ struct ST_AsSVG {
     }
   }
 
-  static void FormatPolygon(const sgl::geometry* geom,
-                            std::vector<char>& buffer, int32_t max_digits,
-                            bool rel) {
-    const auto tail = geom->get_last_part();
-    auto head = tail;
-    if (head) {
-      do {
-        head = head->get_next();
-        FormatLineString(head, buffer, max_digits, rel, true);
-      } while (head != tail);
+  static sgl::vertex_xy Round(sgl::vertex_xy vertex, int32_t max_digits) {
+    constexpr double EXACT_INTEGERS = 9007199254740992;
+    const auto scale = std::pow(10, max_digits);
+    for (auto* ordinate : {&vertex.x, &vertex.y}) {
+      const auto scaled = *ordinate * scale;
+      if (std::abs(scaled) < EXACT_INTEGERS) {
+        *ordinate = std::round(scaled) / scale;
+      }
     }
+    return vertex;
+  }
+
+  template<typename FORMAT>
+  static void FormatParts(const sgl::geometry& geom, char separator,
+                          std::vector<char>& buffer, FORMAT&& format_part) {
+    const auto* last = geom.get_last_part();
+    if (!last) {
+      return;
+    }
+    const auto begin = buffer.size();
+    const auto* part = last;
+    do {
+      part = part->get_next();
+      if (sgl::ops::is_empty(*part)) {
+        continue;
+      }
+      if (buffer.size() != begin) {
+        buffer.push_back(separator);
+      }
+      format_part(part);
+    } while (part != last);
   }
 
   static void FormatRecursive(const sgl::geometry* geom,
@@ -760,59 +781,21 @@ struct ST_AsSVG {
         FormatLineString(geom, buffer, max_digits, rel, false);
         break;
       case sgl::geometry_type::POLYGON:
-        FormatPolygon(geom, buffer, max_digits, rel);
+        FormatParts(*geom, ' ', buffer, [&](const sgl::geometry* ring) {
+          FormatLineString(ring, buffer, max_digits, rel, true);
+        });
         break;
-      case sgl::geometry_type::MULTI_POINT: {
-        const auto tail = geom->get_last_part();
-        auto head = tail;
-        if (head) {
-          do {
-            head = head->get_next();
-            FormatPoint(head, buffer, max_digits, rel);
-            if (head != tail) {
-              buffer.push_back(',');
-            }
-          } while (head != tail);
-        }
-      } break;
-      case sgl::geometry_type::MULTI_LINESTRING: {
-        const auto tail = geom->get_last_part();
-        auto head = tail;
-        if (head) {
-          do {
-            head = head->get_next();
-            FormatLineString(head, buffer, max_digits, rel, false);
-            if (head != tail) {
-              buffer.push_back(' ');
-            }
-          } while (head != tail);
-        }
-      } break;
-      case sgl::geometry_type::MULTI_POLYGON: {
-        const auto tail = geom->get_last_part();
-        auto head = tail;
-        if (head) {
-          do {
-            head = head->get_next();
-            FormatPolygon(head, buffer, max_digits, rel);
-            if (head != tail) {
-              buffer.push_back(' ');
-            }
-          } while (head != tail);
-        }
-      } break;
+      case sgl::geometry_type::MULTI_POINT:
+      case sgl::geometry_type::MULTI_LINESTRING:
+      case sgl::geometry_type::MULTI_POLYGON:
       case sgl::geometry_type::GEOMETRY_COLLECTION: {
-        const auto tail = geom->get_last_part();
-        auto head = tail;
-        if (head) {
-          do {
-            head = head->get_next();
-            FormatRecursive(head, buffer, max_digits, rel);
-            if (head != tail) {
-              buffer.push_back(';');
-            }
-          } while (head != tail);
-        }
+        const auto separator =
+          geom->get_type() == sgl::geometry_type::MULTI_POINT           ? ','
+          : geom->get_type() == sgl::geometry_type::GEOMETRY_COLLECTION ? ';'
+                                                                        : ' ';
+        FormatParts(*geom, separator, buffer, [&](const sgl::geometry* part) {
+          FormatRecursive(part, buffer, max_digits, rel);
+        });
       } break;
       default:
         D_ASSERT(false);
@@ -824,14 +807,19 @@ struct ST_AsSVG {
   // GEOMETRY
   //------------------------------------------------------------------------------------------------------------------
 
+  template<typename REL>
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
     auto& lstate = GeometryLocalState::ResetAndGet(state);
 
     std::vector<char> buffer;
 
-    TernaryExecutor::Execute<string_t, bool, int32_t, string_t>(
-      args.data[0], args.data[1], args.data[2], result,
-      [&](const string_t& blob, const bool rel, const int32_t max_digits) {
+    const auto columns = args.ColumnCount();
+    const Vector absolute(Value::CreateValue<REL>(0), count_t(args.size()));
+    const Vector all_digits(Value::INTEGER(15), count_t(args.size()));
+    TernaryExecutor::Execute<string_t, REL, int32_t, string_t>(
+      args.data[0], columns > 1 ? args.data[1] : absolute,
+      columns > 2 ? args.data[2] : all_digits, result,
+      [&](const string_t& blob, const REL rel, const int32_t max_digits) {
         // Clear buffer
         buffer.clear();
 
@@ -844,7 +832,7 @@ struct ST_AsSVG {
             "ST_AsSVG: Precision must be between 0 and 15");
         }
 
-        FormatRecursive(&geom, buffer, max_digits, rel);
+        FormatRecursive(&geom, buffer, max_digits, rel != 0);
 
         return StringVector::AddString(result, buffer.data(), buffer.size());
       });
@@ -857,8 +845,8 @@ struct ST_AsSVG {
 	    Convert the geometry into a SVG fragment or path
 
 		The SVG fragment is returned as a string. The fragment is a path element that can be used in an SVG document.
-		The second boolean argument specifies whether the path should be relative or absolute.
-		The third argument specifies the maximum number of digits to use for the coordinates.
+		The second argument, false by default, specifies whether the path should be relative or absolute.
+		The third argument, 15 by default, specifies the maximum number of digits to use for the coordinates.
 
 		Points are formatted as cx/cy using absolute coordinates or x/y using relative coordinates.
 	)";
@@ -875,23 +863,37 @@ struct ST_AsSVG {
   static void Register(BuiltinFunctions& loader) {
     FunctionBuilder::RegisterScalar(
       loader, "ST_AsSVG", [](ScalarFunctionBuilder& func) {
-        func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
-          variant.AddParameter("geom", LogicalType::GEOMETRY());
-          variant.AddParameter("relative", LogicalType::BOOLEAN);
-          variant.AddParameter("precision", LogicalType::INTEGER);
-
-          variant.SetReturnType(LogicalType::VARCHAR);
-
-          variant.SetInit(GeometryLocalState::Init);
-          variant.SetFunction(Execute);
-          variant.CanThrowErrors();
-        });
+        AddVariant<bool>(func, 1);
+        AddVariant<bool>(func, 2, LogicalType::BOOLEAN);
+        AddVariant<bool>(func, 3, LogicalType::BOOLEAN);
+        AddVariant<int32_t>(func, 2, LogicalType::INTEGER);
+        AddVariant<int32_t>(func, 3, LogicalType::INTEGER);
 
         func.SetDescription(DESCRIPTION);
         func.SetExample(EXAMPLE);
 
         func.SetCategory("conversion");
       });
+  }
+
+ private:
+  template<typename REL>
+  static void AddVariant(ScalarFunctionBuilder& func, size_t parameters,
+                         const LogicalType& relative = LogicalType::BOOLEAN) {
+    func.AddVariant([&](ScalarFunctionVariantBuilder& variant) {
+      variant.AddParameter("geom", LogicalType::GEOMETRY());
+      if (parameters > 1) {
+        variant.AddParameter("relative", relative);
+      }
+      if (parameters > 2) {
+        variant.AddParameter("precision", LogicalType::INTEGER);
+      }
+      variant.SetReturnType(LogicalType::VARCHAR);
+
+      variant.SetInit(GeometryLocalState::Init);
+      variant.SetFunction(Execute<REL>);
+      variant.CanThrowErrors();
+    });
   }
 };
 

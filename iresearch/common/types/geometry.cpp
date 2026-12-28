@@ -1003,12 +1003,20 @@ IRS_NO_INLINE bool TryRewriteBinary(const string_t& wkb, string_t& result,
   return true;
 }
 
+std::string_view WithoutSRID(std::string_view text) {
+  return absl::StartsWithIgnoreCase(text, "SRID=")
+           ? text.substr(std::min(text.find(';'), text.size() - 1) + 1)
+           : text;
+}
+
 bool TryParseText(const string_t& text, GeometryTextParser& parser,
                   string_t& result, StringHeap& heap) {
-  if (text.GetSize() > 0 && text.GetData()[0] == '0') {
+  const auto hex = WithoutSRID(text.AsView());
+  if (hex.starts_with('0')) {
     std::string error;
-    return Geometry::TryFromHexBinary(text, result, heap,
-                                      MixedDimensions::REJECT, error) ||
+    return Geometry::TryFromHexBinary(
+             string_t(hex.data(), UnsafeNumericCast<uint32_t>(hex.size())),
+             result, heap, MixedDimensions::REJECT, error) ||
            parser.SetError("Invalid hexadecimal WKB");
   }
   return parser.Parse(result);

@@ -97,7 +97,7 @@ Wraps a single geometry in the matching multi-geometry. A geometry that is alrea
 | [`ST_AsWKB(geom)`](#st_aswkb-function) | Returns the Well-Known Binary (WKB) representation | `ST_AsBinary` |
 | [`ST_AsHEXWKB(geom)`](#st_ashexwkb-function) | Returns the WKB representation as a hexadecimal string | |
 | [`ST_AsGeoJSON(geom)`](#st_asgeojson-function) | Returns the GeoJSON representation | |
-| [`ST_AsSVG(geom, relative, precision)`](#st_assvg-function) | Returns the SVG path data for the geometry | |
+| [`ST_AsSVG(geom[, relative[, precision]])`](#st_assvg-function) | Returns the SVG path data for the geometry | |
 
 #### `ST_GeomFromText(wkt[, ignore_invalid])` {#st_geomfromtext-function}
 
@@ -145,9 +145,9 @@ Returns the GeoJSON representation of the geometry.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_asgeojson" />
 
-#### `ST_AsSVG(geom, relative, precision)` {#st_assvg-function}
+#### `ST_AsSVG(geom[, relative[, precision]])` {#st_assvg-function}
 
-Returns the SVG path data for the geometry. `relative` selects relative moves and `precision` sets the number of decimal digits.
+Returns the SVG path data for the geometry. `relative` selects relative moves, which are off by default, and `precision` sets the number of decimal digits, at most and by default 15. Relative moves are the differences of the rounded points, so rounding errors don't add up along a path. Empty parts write nothing.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_assvg" />
 

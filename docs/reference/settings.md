@@ -124,9 +124,20 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. The default is `80%`. Planning and the results of queries can use memory beyond the limit.
+The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. Planning and the results of queries can use memory beyond the limit.
 
 Available memory is the machine's memory or the memory limit of the server's container or `systemd` unit, whichever is lower. On Linux, `SLURM_MEM_PER_NODE` overrides both. If only `SLURM_MEM_PER_CPU` is set, the server uses that value times the number of logical cores.
+
+The default is 80% of the available memory, or less where that would leave too little for everything else. A machine keeps at least 1200 MiB for the server's own needs, the files it reads, the operating system and other programs. A container, a `systemd` unit with a memory limit or a SLURM allocation keeps at least 400 MiB for the server's own needs and the files it reads. The default never falls below half of the available memory:
+
+| Memory | Default on a machine | Default in a container |
+|---|---|---|
+| 1 GiB | 512 MiB | 624 MiB |
+| 2 GiB | 1 GiB | 1.6 GiB |
+| 4 GiB | 2.8 GiB | 3.2 GiB |
+| 6 GiB or more | 80% | 80% |
+
+`SET GLOBAL memory_limit = '80%'` sets 80% on a machine of any size.
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
@@ -509,7 +520,7 @@ Background maintenance of tables and of inverted indexes on views, and the setti
 | `sdb_ivf_search_nprobe` | How many lists of an IVF index each segment scans per vector search. A higher value raises recall and latency. `-1` picks a number per segment from the `LIMIT` and the segment's size, which kept recall between 0.91 and 0.96 in the [measurements](../search/vector-tuning.md#ivf-nprobe). | `INTEGER` | `SESSION` | `user` | `-1` |
 | `sdb_levenshtein_max_terms` | The most dictionary terms a fuzzy search with `ts_levenshtein` expands to in each index segment. The terms closest to the query are kept, and the others neither match nor count for scoring. A higher limit finds more matches on a wide expansion, and costs more work per query. `0` sets no limit. | `INTEGER` | `SESSION` | `user` | `50` |
 | `sdb_object_cache_size` | Total bytes all databases share for decompressed column data and other reusable objects. Once it is full, column data read afterwards is not kept. Objects leave, least recently used first, when memory runs short, when the limit is lowered, or when a compaction or another object needs the room. Objects still in use count toward the server's `memory_limit` until the last reader releases them. A smaller cache saves memory and makes repeated reads slower. `0` uses an eighth of the server's `memory_limit`, at least 256 MB. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
-| `sdb_pattern_cache_size` | Memory in bytes for compiled search patterns kept between queries, such as those of `ts_regexp` and `ts_like`, of `LIKE` over an inverted index, and of alternations fused into one pattern. The least recently used patterns are dropped first, and a pattern that a running query uses stays until the query ends. `0` keeps none, so each query compiles its own. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
+| `sdb_pattern_cache_size` | Memory in bytes for compiled search patterns kept between queries, such as those of `ts_regexp` and `ts_like`, of `LIKE` over an inverted index, and of alternations fused into one pattern. The least recently used patterns are dropped first, and a pattern that a running query uses stays until the query ends. `0` keeps none, so a pattern is compiled again once no running query uses it. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
 | `search_backfill_group_bytes` | How many bytes of existing segments `CREATE INDEX`, and the forms of `ALTER TABLE` that rewrite rows, process before they swap them in and go on to the next group. A group holds whole segments, at least one, so it can be larger than this value. A group needs about twice its size in extra disk space, also when the statement runs in a transaction that stays open after it. `0`, or a value above the table's size, rewrites the table in one step. | `UBIGINT` | `SESSION` | `user` | `1073741824` |
 | `segment_docs_max` | The number of rows at which an inverted index on a view starts another segment on disk. `0` sets no row limit. `WITH (segment_docs_max = ...)` overrides it. | `UINTEGER` | `SESSION` | `user` | `0` |
 | `segment_memory_max` | Bytes of committed changes a table keeps in memory before it writes them to disk, and the size at which a parallel write, or an inverted index on a view, starts another segment. Below 4 GiB. `WITH (segment_memory_max = ...)` overrides it. See [Write memory](../search/visibility-and-maintenance.md#write-memory). | `UBIGINT` | `SESSION` | `user` | `268435456` |
@@ -546,7 +557,7 @@ How much memory and how many threads the server uses.
 | `async_threads` | How many asynchronous tasks, such as reads, one query runs at once. `-1` uses four times the number of CPU cores, at most 256. `0` runs them on the query's own threads. See [`SET`](./sql/statements/set.md#async-threads). | `BIGINT` | `SESSION` | `superuser` | `-1` |
 | `block_allocator_memory` | Memory set aside for the block allocator, such as `1GB`. The server never returns it to the system, and the value cannot be lowered. | `VARCHAR` | `GLOBAL` | `superuser` | `0 bytes` |
 | `max_temp_directory_size` | The most disk space the files in `temp_directory` may take, such as `100GB`. | `VARCHAR` | `GLOBAL` | `superuser` | `90% of available disk space` |
-| `memory_limit` | The most memory the queries of a session may use, such as `10GB`, or a share of the [memory available to the server](#memory-limit), such as `50%`. `SET LOCAL` limits the transaction, `SET GLOBAL memory_limit` the server. | `VARCHAR` | `SESSION` | `user` | `80% of available memory` |
+| `memory_limit` | The most memory the queries of a session may use, such as `10GB`, or a share of the [memory available to the server](#memory-limit), such as `50%`. `SET LOCAL` limits the transaction, `SET GLOBAL memory_limit` the server. | `VARCHAR` | `SESSION` | `user` | `80% of available memory, less on small machines` |
 | `operator_memory_limit` | The most memory the sorts and hash tables of one query in the session may use, such as `256MB`. The default, `NULL`, sets no limit, and so does `none`. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `threads` | The most threads the queries of the session run on; with `SET LOCAL`, of the transaction. `SET GLOBAL threads` sets the size of the server's thread pool. See [`SET`](./sql/statements/set.md#threads). | `BIGINT` | `SESSION` | `user` | the number of CPU cores |
 

@@ -1,0 +1,61 @@
+statement ok
+CREATE TABLE rjs_n (id INTEGER NOT NULL);
+
+
+statement ok
+INSERT INTO rjs_n VALUES (1), (2);
+
+
+statement ok
+CREATE TABLE rjs_u (id INTEGER);
+
+
+statement ok
+INSERT INTO rjs_u VALUES (1), (2);
+
+
+statement ok
+CREATE TABLE rjs_p (x INTEGER);
+
+
+statement ok
+INSERT INTO rjs_p VALUES (5), (6), (5);
+
+
+statement ok
+CREATE TABLE rjs_s (x INTEGER);
+
+
+statement ok
+INSERT INTO rjs_s VALUES (5);
+
+
+query
+SELECT n.id, u.id AS u, l.a, l.b, r.c
+FROM rjs_n AS n RIGHT JOIN rjs_u AS u
+RIGHT JOIN (SELECT x AS a, x AS b FROM rjs_p) AS l ON u.id IS NULL
+RIGHT JOIN (SELECT x AS c FROM rjs_s) AS r ON (SELECT x FROM rjs_s) IS NULL
+ON (SELECT x FROM rjs_s) IS NULL
+WHERE n.id IS NULL;
+----
+id	u	a	b	c
+NULL	NULL	NULL	NULL	5
+
+
+query
+SELECT n.id, u.id AS u, l.a, l.b, r.c
+FROM rjs_n AS n RIGHT JOIN rjs_u AS u
+RIGHT JOIN (SELECT x AS a, x AS b FROM rjs_p) AS l ON u.id < 2
+RIGHT JOIN (SELECT x AS c FROM rjs_s) AS r ON (SELECT x FROM rjs_s) IS NOT NULL
+ON (SELECT x FROM rjs_s) IS NULL
+WHERE n.id IS NULL
+ORDER BY l.a, l.b;
+----
+id	u	a	b	c
+NULL	1	5	5	5
+NULL	1	5	5	5
+NULL	1	6	6	5
+
+
+statement ok
+DROP TABLE rjs_n, rjs_u, rjs_p, rjs_s;

@@ -99,11 +99,10 @@ TEST_P(TermMergeTest, LongRunsAndSharedTermsMatchTheOracle) {
   const auto inputs = Snapshot();
   ASSERT_EQ(segments, inputs.size());
 
-  irs::FunctionFieldOptions field_options{
-    SketchedColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions field_options{SketchedColumns,
+                                          tests::MakeNormColumnIdProvider(),
+                                          DEFAULT_ROW_GROUP_SIZE,
+                                          {}};
   const irs::SegmentWriterOptions options{
     .field_options = &field_options,
   };

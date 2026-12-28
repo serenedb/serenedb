@@ -1359,13 +1359,12 @@ static LogicalType ForceMaxLogicalTypeInternal(
     return result;
   }
   // we prefer the type with the highest score
-  auto left_score = GetLogicalTypeScore(left);
-  auto right_score = GetLogicalTypeScore(right);
-  if (left_score < right_score) {
-    return right;
-  } else {
-    return left;
-  }
+  const bool takes_right =
+    GetLogicalTypeScore(left) < GetLogicalTypeScore(right);
+  const auto& taken = takes_right ? right : left;
+  const auto& other = takes_right ? left : right;
+  return other.id() == LogicalTypeId::VARCHAR ? TypeVisitor::NullsAsText(taken)
+                                              : taken;
 }
 
 LogicalType LogicalType::ForceMaxLogicalType(ClientContext& context,

@@ -224,6 +224,17 @@ std::string_view LocationOf(std::string_view store) {
   return store;
 }
 
+bool ShareStore(std::string_view left, std::string_view right) {
+  if (left == right) {
+    return true;
+  }
+  if (duckdb::Path::IsRemote(left) || duckdb::Path::IsRemote(right)) {
+    return false;
+  }
+  std::error_code ec;
+  return std::filesystem::equivalent(StoreDirOf(left), StoreDirOf(right), ec);
+}
+
 bool IsStopping() noexcept {
   return lifecycle::IsStopping() || irs::AsyncRuntime::Get().IsStopping();
 }
@@ -298,6 +309,9 @@ std::string ServerDirectory::BackupsDir() const {
 }
 
 std::string_view ServerDirectory::KindOf(std::string_view path) const {
+  if (ShareStore(path, directory)) {
+    return "the directory";
+  }
   if (duckdb::Path::IsRemote(path)) {
     return {};
   }
@@ -462,7 +476,8 @@ void Location::Create() const {
   {
     absl::MutexLock lock{&owners.mutex};
     for (const auto& [tablespace, used] : owners.used) {
-      if (tablespace != _tablespace && !used.dropped && used.path == _path) {
+      if (tablespace != _tablespace && !used.dropped &&
+          ShareStore(used.path, _path)) {
         ThrowUsed(_path, tablespace);
       }
     }

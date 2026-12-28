@@ -1,0 +1,84 @@
+control substitution on
+
+# A tablespace can't share the directory of its files with the server or with
+# another tablespace, whichever path names it: a restart removes what isn't its.
+
+system ok
+mkdir -p $__TEST_DIR__/tud_first $__TEST_DIR__/tud_server $__TEST_DIR__/tud_second && ln -s ${SDB_DATADIR} $__TEST_DIR__/tud_link && ln -s ${SDB_DATADIR}/segments $__TEST_DIR__/tud_server/segments && ln -s $__TEST_DIR__/tud_first/segments $__TEST_DIR__/tud_second/segments
+
+
+statement ok
+CREATE TABLESPACE tud_first LOCATION '${__TEST_DIR__}/tud_first';
+
+
+foreach location ${SDB_DATADIR} ${__TEST_DIR__}/tud_link ${__TEST_DIR__}/tud_server
+
+
+statement error
+CREATE TABLESPACE tud_shared LOCATION '${location}';
+----
+db error: ERROR: tablespace location "${location}" is the directory of this server
+
+
+endloop
+
+
+statement error
+CREATE TABLESPACE tud_shared LOCATION '${__TEST_DIR__}/tud_second';
+----
+db error: ERROR: tablespace location "${__TEST_DIR__}/tud_second" is already used by tablespace "tud_first"
+
+
+statement ok
+CREATE TABLE tud_rows (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE tud_placed (id INT) WITH (compaction_interval = 0) TABLESPACE tud_first;
+
+
+statement ok
+INSERT INTO tud_rows SELECT i, 'row ' || i FROM range(1, 101) t(i);
+
+
+statement ok
+INSERT INTO tud_placed SELECT id FROM tud_rows;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tud_rows;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tud_placed;
+
+
+skipif pg-wire-extended
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+skipif pg-wire-extended
+statement error connection closed
+SELECT 1;
+
+
+onlyif pg-wire-extended
+statement error connection closed
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS total FROM tud_rows;
+----
+n	total
+100	5050
+
+
+connection after_crash
+query
+SELECT count(*) AS n, sum(id) AS total FROM tud_placed;
+----
+n	total
+100	5050

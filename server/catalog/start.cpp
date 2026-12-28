@@ -542,8 +542,8 @@ void ClaimLocation(const ServerDirectory& directory, const Location& location,
   }
   if (const auto kind = directory.KindOf(path); !kind.empty()) {
     SDB_FATAL(STARTUP, "the tablespace location '", path, "' is also ", kind,
-              " of this server: give --wal_directory and --temp_directory "
-              "directories of their own");
+              " of this server: the server, --wal_directory, --temp_directory "
+              "and every tablespace need directories of their own");
   }
   try {
     location.Claim();

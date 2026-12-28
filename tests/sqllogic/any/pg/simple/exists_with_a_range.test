@@ -1,0 +1,79 @@
+# EXISTS and NOT EXISTS with <, <=, >, >= and <> find the outer rows that a join finds.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE ewr_nulls AS SELECT i AS id, NULLIF(i % 4, 3) AS k, NULLIF(i % 6, 5) AS x FROM generate_series(0, 47) g(i);
+
+
+statement ok
+CREATE TABLE ewr_few (k INTEGER, x INTEGER);
+
+
+statement ok
+INSERT INTO ewr_few VALUES (0, 2), (0, 2), (0, NULL), (1, NULL), (2, 0), (2, 3), (NULL, 9), (NULL, NULL);
+
+
+statement ok
+CREATE TABLE ewr_none (k INTEGER, x INTEGER);
+
+
+statement ok
+CREATE TABLE ewr_rows AS SELECT i AS id, i % 3 AS k, i % 40 * 50 AS x FROM generate_series(0, 239) g(i);
+
+
+statement ok
+CREATE TABLE ewr_many AS SELECT i % 3 AS k, 300 + i % 3 * 400 + i * 7919 % 700 AS x FROM generate_series(0, 899) g(i);
+
+
+foreach op < <= > >= <>
+
+foreach outer ewr_nulls ewr_rows
+
+foreach inner ewr_few ewr_none ewr_many
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM ${outer} t WHERE EXISTS (SELECT 1 FROM ${inner} s WHERE s.k = t.k AND t.x ${op} s.x)) IS NOT DISTINCT FROM (SELECT array_agg(DISTINCT id ORDER BY id) FROM (SELECT t.id FROM ${outer} t JOIN ${inner} s ON s.k = t.k AND t.x ${op} s.x) j) AS found, (SELECT array_agg(id ORDER BY id) FROM ${outer} t WHERE NOT EXISTS (SELECT 1 FROM ${inner} s WHERE s.k = t.k AND t.x ${op} s.x)) IS NOT DISTINCT FROM (SELECT array_agg(id ORDER BY id) FROM (SELECT id FROM ${outer} EXCEPT SELECT t.id FROM ${outer} t JOIN ${inner} s ON s.k = t.k AND t.x ${op} s.x) e) AS others, (SELECT count(*) FROM (SELECT EXISTS (SELECT 1 FROM ${inner} s WHERE s.k = t.k AND t.x ${op} s.x) AS e FROM ${outer} t) v WHERE e) = (SELECT count(DISTINCT id) FROM (SELECT t.id FROM ${outer} t JOIN ${inner} s ON s.k = t.k AND t.x ${op} s.x) j) AS as_value;
+----
+found	others	as_value
+t	t	t
+
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM ${outer} t WHERE EXISTS (SELECT 1 FROM ${inner} s WHERE t.x ${op} s.x)) IS NOT DISTINCT FROM (SELECT array_agg(DISTINCT id ORDER BY id) FROM (SELECT t.id FROM ${outer} t JOIN ${inner} s ON t.x ${op} s.x) j) AS found, (SELECT array_agg(id ORDER BY id) FROM ${outer} t WHERE NOT EXISTS (SELECT 1 FROM ${inner} s WHERE t.x ${op} s.x)) IS NOT DISTINCT FROM (SELECT array_agg(id ORDER BY id) FROM (SELECT id FROM ${outer} EXCEPT SELECT t.id FROM ${outer} t JOIN ${inner} s ON t.x ${op} s.x) e) AS others, (SELECT count(*) FROM (SELECT EXISTS (SELECT 1 FROM ${inner} s WHERE t.x ${op} s.x) AS e FROM ${outer} t) v WHERE e) = (SELECT count(DISTINCT id) FROM (SELECT t.id FROM ${outer} t JOIN ${inner} s ON t.x ${op} s.x) j) AS as_value;
+----
+found	others	as_value
+t	t	t
+
+
+endloop
+
+endloop
+
+endloop
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT x) AS values FROM ewr_rows t WHERE EXISTS (SELECT 1 FROM ewr_many s WHERE s.k = t.k AND s.x > t.x);
+----
+rows	values
+168	36
+
+
+query
+SELECT count(*) AS latest FROM ewr_many t WHERE NOT EXISTS (SELECT 1 FROM ewr_many s WHERE s.k = t.k AND s.x > t.x);
+----
+latest
+3
+
+
+query
+SELECT count(*) AS n FROM ewr_rows t WHERE EXISTS (SELECT 1 FROM ewr_many s WHERE s.k = t.k AND s.x > t.x AND s.x < t.x + 60);
+----
+n
+90
+
+
+statement ok
+DROP TABLE ewr_nulls, ewr_few, ewr_none, ewr_rows, ewr_many;

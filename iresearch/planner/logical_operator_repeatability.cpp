@@ -21,7 +21,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_lookup_join.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -137,8 +137,8 @@ bool LogicalSubtreeIsRepeatable(LogicalOperator& op) {
 
 static void GatherLocalCTEInfo(
   const LogicalOperator& op,
-  irs::containers::NodeHashSet<TableIndex>& definitions,
-  irs::containers::NodeHashSet<TableIndex>& references) {
+  irs::containers::FlatHashSet<TableIndex>& definitions,
+  irs::containers::FlatHashSet<TableIndex>& references) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
@@ -156,8 +156,8 @@ static void GatherLocalCTEInfo(
 }
 
 bool HasExternalCTEReferences(const LogicalOperator& op) {
-  irs::containers::NodeHashSet<TableIndex> definitions;
-  irs::containers::NodeHashSet<TableIndex> references;
+  irs::containers::FlatHashSet<TableIndex> definitions;
+  irs::containers::FlatHashSet<TableIndex> references;
   GatherLocalCTEInfo(op, definitions, references);
   for (const auto& cte_index : references) {
     if (!definitions.count(cte_index)) {

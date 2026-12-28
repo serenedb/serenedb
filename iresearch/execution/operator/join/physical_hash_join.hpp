@@ -16,6 +16,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -23,8 +24,8 @@ class JoinHashTable;
 
 //! Residual predicate information for hash joins
 struct ResidualPredicateInfo {
-  irs::containers::NodeHashMap<idx_t, idx_t> build_input_to_layout_map;
-  irs::containers::NodeHashMap<idx_t, idx_t> probe_input_to_probe_map;
+  irs::containers::FlatHashMap<idx_t, idx_t> build_input_to_layout_map;
+  irs::containers::FlatHashMap<idx_t, idx_t> probe_input_to_probe_map;
   std::vector<LogicalType> probe_types;
 
   ResidualPredicateInfo() = default;
@@ -167,9 +168,9 @@ class PhysicalHashJoin : public PhysicalComparisonJoin {
     std::span<const LogicalType> lhs_input_types,
     std::span<const LogicalType> rhs_input_types,
     std::span<const idx_t> build_cols,
-    const irs::containers::NodeHashMap<idx_t, idx_t>&
+    const irs::containers::FlatHashMap<idx_t, idx_t>&
       build_columns_in_conditions,
-    irs::containers::NodeHashMap<idx_t, idx_t>& build_input_to_layout);
+    irs::containers::FlatHashMap<idx_t, idx_t>& build_input_to_layout);
 };
 
 }  // namespace duckdb

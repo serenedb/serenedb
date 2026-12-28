@@ -1610,9 +1610,9 @@ SourceResultType RecursiveCTEKeyedState::GetUsingKeyDataInternal(
 //===--------------------------------------------------------------------===//
 class RecursiveCTEStateScanGlobalState : public GlobalSourceState {
  public:
+  bool initialized = false;
   absl::Mutex lock;
   AggregateHTScanState scan_state;
-  bool initialized = false;
   //! The number of groups in the hash table and the number of groups scanned
   //! (for progress)
   std::atomic<idx_t> total_groups{0};

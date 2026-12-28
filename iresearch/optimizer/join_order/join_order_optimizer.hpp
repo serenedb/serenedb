@@ -14,8 +14,8 @@
 #include "iresearch/optimizer/join_order/query_graph_manager.hpp"
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -36,9 +36,9 @@ class JoinOrderOptimizer {
 
  private:
   struct CTEScopes {
-    irs::containers::NodeHashMap<TableIndex, RelationStats>
+    irs::containers::FlatHashMap<TableIndex, RelationStats>
       materialized_cte_stats;
-    irs::containers::NodeHashSet<TableIndex> recursive_cte_indexes;
+    irs::containers::FlatHashSet<TableIndex> recursive_cte_indexes;
   };
 
   JoinOrderOptimizer(ClientContext& context,
@@ -61,7 +61,7 @@ class JoinOrderOptimizer {
   expression_map_t<std::vector<FilterInfo*>> equivalence_sets;
 
  public:
-  irs::containers::NodeHashSet<TableIndex>& recursive_cte_indexes;
+  irs::containers::FlatHashSet<TableIndex>& recursive_cte_indexes;
   bool counts_duplicates = false;
 };
 

@@ -22,7 +22,7 @@
 #include "iresearch/optimizer/join_order/join_node.hpp"
 #include "iresearch/optimizer/join_order/query_graph_manager.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -407,7 +407,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
                          Hash(reinterpret_cast<uintptr_t>(key.second)));
     }
   };
-  irs::containers::NodeHashMap<
+  irs::containers::FlatHashMap<
     std::pair<const JoinRelationSet*, const JoinRelationSet*>, PairCost,
     PairHash>
     pair_costs;

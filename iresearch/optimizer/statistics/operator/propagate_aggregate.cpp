@@ -148,11 +148,9 @@ bool TryGetLengthInfo(const Expression& expr, AggregatedColumnInfo& info) {
     return false;
   }
   const auto& function = downCast<BoundFunctionExpression>(expr);
-  const auto& name = function.Function().GetName();
+  const auto name = function.Function().GetPrimaryName();
   const bool in_bytes = name == "octet_length" || name == "strlen";
-  const bool in_characters = name == "length" || name == "len" ||
-                             name == "char_length" ||
-                             name == "character_length";
+  const bool in_characters = name == "length";
   if (!in_bytes && !in_characters) {
     return false;
   }

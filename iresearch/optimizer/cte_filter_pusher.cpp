@@ -30,6 +30,7 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -52,7 +53,7 @@ std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
   }
   // Scalar producer pushdown must preserve markers referenced by CTE consumers.
   FilterPushdown pushdown(optimizer);
-  irs::containers::NodeHashSet<TableIndex> referenced_bindings;
+  irs::containers::FlatHashSet<TableIndex> referenced_bindings;
   pushdown.CheckMarkToSemi(*op, referenced_bindings);
 
   Visit(op, nullptr);

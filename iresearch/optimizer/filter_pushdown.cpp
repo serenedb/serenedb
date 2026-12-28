@@ -28,6 +28,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -49,7 +50,7 @@ static bool ExpressionsBecomeFilters(const LogicalOperator& op) {
 
 void FilterPushdown::CheckMarkToSemi(
   LogicalOperator& op,
-  irs::containers::NodeHashSet<TableIndex>& referenced_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& referenced_bindings) {
   std::vector<TableIndex> added_bindings;
   if (!ExpressionsBecomeFilters(op)) {
     LogicalOperatorVisitor::EnumerateExpressions(
@@ -178,8 +179,8 @@ ClientContext& FilterPushdown::GetContext() { return optimizer.GetContext(); }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownFlippedJoin(
   std::unique_ptr<LogicalOperator> op,
-  irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   FilterPushdown left_pushdown(optimizer, options);
   FilterPushdown right_pushdown(optimizer, options);
   const auto right_filters = absl::c_stable_partition(
@@ -202,7 +203,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(
            op->type == LogicalOperatorType::LOGICAL_ANY_JOIN);
   auto& join = downCast<LogicalJoin>(*op);
 
-  irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
   LogicalJoin::GetTableReferences(*op->children[0], left_bindings);
   LogicalJoin::GetTableReferences(*op->children[1], right_bindings);
 

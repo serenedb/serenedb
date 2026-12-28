@@ -19,6 +19,7 @@
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/types/list_segment.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
@@ -671,7 +672,7 @@ struct AggregateStateLayout {
   idx_t total_state_size = 0;
   //! Constant values for arguments that must be re-bound with a specific
   //! constant rather than only the type
-  irs::containers::NodeHashMap<idx_t, Value> constant_parameters;
+  irs::containers::FlatHashMap<idx_t, Value> constant_parameters;
 };
 
 struct AggregateStateValueRead {

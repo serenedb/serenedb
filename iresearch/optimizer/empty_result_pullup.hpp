@@ -12,7 +12,7 @@
 #pragma once
 
 #include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -29,7 +29,7 @@ class EmptyResultPullup : LogicalOperatorVisitor {
   std::unique_ptr<LogicalOperator> PullUpEmptyJoinChildren(
     std::unique_ptr<LogicalOperator> op);
 
-  irs::containers::NodeHashSet<TableIndex> empty_ctes;
+  irs::containers::FlatHashSet<TableIndex> empty_ctes;
 };
 
 }  // namespace duckdb

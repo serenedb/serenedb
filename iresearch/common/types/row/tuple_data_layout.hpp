@@ -14,6 +14,7 @@
 #include "iresearch/common/enums/tuple_data_layout_enums.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -118,8 +119,12 @@ class TupleDataLayout {
   std::vector<LogicalType> types;
   //! The aggregate functions
   Aggregates aggregates;
+  //! Whether all columns in this layout are constant size
+  bool all_constant;
+  //! Whether none of the columns have NULLs
+  TupleDataValidityType validity_type;
   //! Structs are a recursive TupleDataLayout
-  std::unique_ptr<irs::containers::NodeHashMap<idx_t, TupleDataLayout>>
+  std::unique_ptr<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>
     struct_layouts;
   //! The width of the validity header
   idx_t flag_width;
@@ -134,16 +139,12 @@ class TupleDataLayout {
   idx_t trailing_region_offset;
   //! The offsets to the columns and aggregate data in each row
   std::vector<idx_t> offsets;
-  //! Whether all columns in this layout are constant size
-  bool all_constant;
   //! Indices of the variable columns
   std::vector<idx_t> variable_columns;
   //! Offset to the heap size of every row
   idx_t heap_size_offset;
   //! Indices of aggregate functions that have a destructor
   std::vector<idx_t> aggr_destructor_idxs;
-  //! Whether none of the columns have NULLs
-  TupleDataValidityType validity_type;
 };
 
 }  // namespace duckdb

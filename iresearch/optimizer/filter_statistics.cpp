@@ -24,6 +24,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -155,7 +156,7 @@ void FilterStatisticsOptimizer::Optimize(
 
   optimizer.RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&] {
     FilterPushdown filter_pushdown(optimizer);
-    irs::containers::NodeHashSet<TableIndex> top_bindings;
+    irs::containers::FlatHashSet<TableIndex> top_bindings;
     filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
     plan = filter_pushdown.Rewrite(std::move(plan));
   });

@@ -18,6 +18,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {

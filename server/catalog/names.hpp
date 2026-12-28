@@ -77,7 +77,11 @@ struct OwnTypes {
 };
 
 OwnTypes OwnTypesOf(const Object& object);
-std::string ArrayTypeName(const CatalogVersion& version, const Object& element);
+
+using ArrayNames = irs::containers::FlatHashMap<Oid, std::string>;
+
+std::string ArrayTypeName(const CatalogVersion& version, const Object& element,
+                          ArrayNames& known);
 absl::InlinedVector<std::string_view, 4> ElementNamesOf(std::string_view array);
 
 struct NamedType {

@@ -179,12 +179,12 @@ struct ClientNetwork {
   std::string address;
   std::string hostname;
   int32_t port = -1;
+  int32_t ssl_bits = 0;
   std::string server_address;
   int32_t server_port = -1;
   bool ssl = false;
   std::string ssl_version;
   std::string ssl_cipher;
-  int32_t ssl_bits = 0;
   std::string ssl_client_dn;
   std::string ssl_client_serial;
   std::string ssl_issuer_dn;

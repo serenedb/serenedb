@@ -43,7 +43,7 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -54,7 +54,7 @@ std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get) {
   if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
     return result;
   }
-  irs::containers::NodeHashMap<idx_t, ColumnBinding> column_bindings;
+  irs::containers::FlatHashMap<idx_t, ColumnBinding> column_bindings;
   for (auto& binding : get.GetColumnBindings()) {
     auto& column_index = get.GetColumnIndex(binding);
     if (!column_index.HasPrimaryIndex() || column_index.HasChildren() ||

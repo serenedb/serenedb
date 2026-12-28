@@ -240,10 +240,10 @@ idx_t ExpressionHeuristics::ExpressionCost(
                       {"+", 5},
                       {"-", 5},
                       {"&", 5},
-                      {"#", 5},
+                      {"xor", 5},
                       {">>", 5},
                       {"<<", 5},
-                      {"abs", 5},
+                      {"@", 5},
                       {"*", 10},
                       {"%", 10},
                       {"/", 15},
@@ -267,8 +267,7 @@ idx_t ExpressionHeuristics::ExpressionCost(
     }
   }
 
-  auto cost_function =
-    function_costs.find(expr.Function().GetName().GetIdentifierName());
+  auto cost_function = function_costs.find(expr.Function().GetPrimaryName());
   if (cost_function != function_costs.end()) {
     return cost_children + cost_function->second;
   } else {

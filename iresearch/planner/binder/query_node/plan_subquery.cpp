@@ -56,6 +56,7 @@
 #include "iresearch/planner/subquery/has_volatile_expressions.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/planner/unique_keys.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -815,8 +816,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
 }
 
 static JoinSide GetCurrentJoinSide(LogicalJoin& join, const Expression& expr) {
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
   LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
   return JoinSide::GetCurrentJoinSide(expr, left_bindings, right_bindings);
@@ -1212,7 +1213,7 @@ static bool ComputesExpensively(const Expression& list) {
   const bool only_collects =
     list.GetExpressionClass() == ExpressionClass::BOUND_UNNEST ||
     (list.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-     downCast<BoundFunctionExpression>(list).Function().GetName() ==
+     downCast<BoundFunctionExpression>(list).Function().GetPrimaryName() ==
        "list_value");
   return only_collects ? ExpressionIterator::AnyChild(list, ComputesExpensively)
                        : ExpressionHeuristics::Cost(list) >=

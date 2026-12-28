@@ -15,7 +15,7 @@
 
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -33,7 +33,7 @@ struct IcebergFieldMapping {
   int32_t field_id = std::numeric_limits<int32_t>::max();
   //! "Fields which exist only in the Iceberg schema and not in imported data
   //! files may use an empty names list."
-  irs::containers::NodeHashMap<std::string, idx_t> field_mapping_indexes;
+  irs::containers::FlatHashMap<std::string, idx_t> field_mapping_indexes;
 };
 
 }  // namespace duckdb

@@ -40,7 +40,7 @@
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/subquery/has_volatile_expressions.hpp"
 #include "iresearch/planner/unique_keys.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -236,18 +236,14 @@ void AddRepeater(const LogicalJoin& join, LogicalOperator& other,
 }
 
 bool SkipsRow(const BoundAggregateExpression& aggregate, const EmptyRow& row) {
-  static constexpr std::array<std::string_view, 24> SKIP_NULLS = {
-    "any_value",     "arg_max",
-    "arg_min",       "avg",
-    "bit_and",       "bit_or",
-    "bit_xor",       "bool_and",
-    "bool_or",       "count",
-    "max",           "median",
-    "min",           "mode",
-    "quantile_cont", "quantile_disc",
-    "stddev",        "stddev_pop",
-    "stddev_samp",   "string_agg",
-    "sum",           "sum_no_overflow",
+  static constexpr std::array<std::string_view, 23> SKIP_NULLS = {
+    "any_value",     "arg_max",    "arg_min",
+    "avg",           "bit_and",    "bit_or",
+    "bit_xor",       "bool_and",   "bool_or",
+    "count",         "max",        "median",
+    "min",           "mode",       "quantile_cont",
+    "quantile_disc", "stddev_pop", "stddev_samp",
+    "string_agg",    "sum",        "sum_no_overflow",
     "var_pop",       "var_samp"};
   if (aggregate.GetFilter() && row.IsNotTrue(*aggregate.GetFilter())) {
     return true;
@@ -260,8 +256,8 @@ bool SkipsRow(const BoundAggregateExpression& aggregate, const EmptyRow& row) {
                           });
   }
   return !arguments.empty() && row.IsNull(*arguments[0]) &&
-         absl::c_linear_search(
-           SKIP_NULLS, aggregate.Function().GetName().GetIdentifierName());
+         absl::c_linear_search(SKIP_NULLS,
+                               aggregate.Function().GetPrimaryName());
 }
 
 std::optional<ColumnBinding> FindColumnSortedLast(const LogicalLimit& limit,
@@ -327,7 +323,7 @@ class EmptyRowTracer {
   LogicalDependentJoin& join;
   absl::FunctionRef<bool(LogicalOperator&)> is_correlated;
   std::vector<Node> nodes;
-  irs::containers::NodeHashMap<TableIndex, std::vector<idx_t>> cte_readers;
+  irs::containers::FlatHashMap<TableIndex, std::vector<idx_t>> cte_readers;
 };
 
 idx_t EmptyRowTracer::Collect(LogicalOperator& op) {

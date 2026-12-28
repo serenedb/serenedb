@@ -48,10 +48,10 @@ struct TZZoneData {
   //! Transition times in seconds since the epoch, in ascending order
   const int64_t* transitions;
   uint32_t transition_count;
+  uint16_t type_count;
   //! The offsets in effect between the transitions - the first entry is the
   //! initial offset
   const TZTypeOffset* type_offsets;
-  uint16_t type_count;
   //! For every transition, the index of the offsets that take effect at that
   //! transition
   const uint8_t* type_map;

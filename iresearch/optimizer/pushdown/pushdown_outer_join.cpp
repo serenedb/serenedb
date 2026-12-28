@@ -14,6 +14,8 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -124,7 +126,7 @@ static bool PushDownFiltersOnCoalescedEqualJoinKeys(
     pushdown_right) {
   // Generate set of all possible coalesced join keys expressions to later
   // discover filters on such expressions which are candidates for pushdown
-  irs::containers::NodeHashMap<FlattenedCoalesce,
+  irs::containers::FlatHashMap<FlattenedCoalesce,
                                std::reference_wrapper<const JoinCondition>,
                                FlattenedCoalesceHash>
     join_cond_by_coalesced_join_keys;
@@ -211,8 +213,8 @@ static bool PushDownFiltersOnCoalescedEqualJoinKeys(
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownOuterJoin(
   std::unique_ptr<LogicalOperator> op,
-  irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   if (op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return FinishPushdown(std::move(op));
   }

@@ -93,10 +93,10 @@ struct ValueTextFraming {
   std::string_view null_text;
   const TimestampTzZone* zone = nullptr;
   char escaped_delimiter = '\0';
+  int8_t extra_float_digits = 1;
   const CsvQuoting* csv = nullptr;
   const ByteSet* quote_specials = nullptr;
   std::string_view wrap;
-  int8_t extra_float_digits = 1;
 };
 
 struct ValueTextState {
@@ -104,8 +104,8 @@ struct ValueTextState {
   ValueTextFraming framing;
   uint8_t width = 0;
   uint8_t scale = 0;
-  int digits = 0;
   NumberText::IntegerChoice choice{false, true};
+  int digits = 0;
 };
 
 inline bool PostgresFloatShortest(int8_t extra_float_digits) {

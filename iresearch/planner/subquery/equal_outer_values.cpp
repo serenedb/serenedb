@@ -51,10 +51,8 @@ bool ComparesValues(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  const std::string_view name = downCast<BoundFunctionExpression>(expr)
-                                  .Function()
-                                  .GetName()
-                                  .GetIdentifierName();
+  const auto name =
+    downCast<BoundFunctionExpression>(expr).Function().GetPrimaryName();
   return name == "normalized_interval" || name == "variant_comparator";
 }
 

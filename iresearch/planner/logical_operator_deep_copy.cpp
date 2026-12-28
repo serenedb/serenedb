@@ -23,6 +23,7 @@
 #include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/unique_keys.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -44,18 +45,16 @@ bool EqualValuesCanDiffer(const LogicalType& type) {
 
 bool IgnoresOrder(const BoundAggregateFunction& function,
                   const std::vector<std::unique_ptr<Expression>>& arguments) {
-  static constexpr std::array<std::string_view, 6> COUNTS = {
-    "count",     "count_star", "count_if", "countif", "approx_count_distinct",
-    "regr_count"};
-  static constexpr std::array<std::string_view, 4> SUMS = {"avg", "mean", "sum",
+  static constexpr std::array<std::string_view, 5> COUNTS = {
+    "count", "count_star", "count_if", "approx_count_distinct", "regr_count"};
+  static constexpr std::array<std::string_view, 3> SUMS = {"avg", "sum",
                                                            "sum_no_overflow"};
-  static constexpr std::array<std::string_view, 7> SELECTED_VALUES = {
-    "min",           "max",           "median", "quantile",
-    "quantile_disc", "quantile_cont", "mad"};
-  static constexpr std::array<std::string_view, 9> OTHERS = {
-    "bool_and", "every",     "bool_or",         "bit_and",      "bit_or",
+  static constexpr std::array<std::string_view, 6> SELECTED_VALUES = {
+    "min", "max", "median", "quantile_disc", "quantile_cont", "mad"};
+  static constexpr std::array<std::string_view, 8> OTHERS = {
+    "bool_and", "bool_or",   "bit_and",         "bit_or",
     "bit_xor",  "histogram", "histogram_exact", "bitstring_agg"};
-  const auto& name = function.GetName().GetIdentifierName();
+  const auto name = function.GetPrimaryName();
   const auto any_argument = [&](auto&& predicate) {
     return absl::c_any_of(arguments,
                           [&](const std::unique_ptr<Expression>& argument) {
@@ -138,12 +137,11 @@ bool DependsOnlyOnRows(const BoundAggregateExpression& aggregate,
   if (IgnoresOrder(aggregate.Function(), aggregate.GetChildren())) {
     return true;
   }
-  static constexpr std::array<std::string_view, 4> ROW_OF_KEY = {
-    "arg_min", "arg_max", "min_by", "max_by"};
-  static constexpr std::array<std::string_view, 4> ANY_ROW = {
-    "first", "last", "any_value", "arbitrary"};
-  const std::string_view name =
-    aggregate.Function().GetName().GetIdentifierName();
+  static constexpr std::array<std::string_view, 2> ROW_OF_KEY = {"arg_min",
+                                                                 "arg_max"};
+  static constexpr std::array<std::string_view, 3> ANY_ROW = {"first", "last",
+                                                              "any_value"};
+  const auto name = aggregate.Function().GetPrimaryName();
   auto keys =
     op.grouping_sets.size() > 1 ? expressions_t() : ToExpressions(op.groups);
   const auto& arguments = aggregate.GetChildren();
@@ -269,7 +267,8 @@ void CollectLists(const Expression& expr, column_binding_set_t& sorted,
   }
   bool sorts_argument =
     expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-    downCast<BoundFunctionExpression>(expr).Function().GetName() == "list_sort";
+    downCast<BoundFunctionExpression>(expr).Function().GetPrimaryName() ==
+      "list_sort";
   ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
     if (sorts_argument &&
         child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
@@ -298,8 +297,7 @@ column_binding_set_t FindSortedLists(const LogicalOperator& op) {
 bool IsSortedList(const LogicalAggregate& op, idx_t index,
                   const column_binding_set_t& sorted) {
   auto& aggregate = downCast<BoundAggregateExpression>(*op.expressions[index]);
-  const auto& name = aggregate.Function().GetName().GetIdentifierName();
-  return (name == "list" || name == "array_agg") &&
+  return aggregate.Function().GetPrimaryName() == "list" &&
          sorted.contains({op.aggregate_index, ProjectionIndex(index)}) &&
          !EqualValuesCanDiffer(aggregate.GetChildren()[0]->GetReturnType());
 }
@@ -563,7 +561,7 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator& op) {
 }
 
 TableBindingReplacer::TableBindingReplacer(
-  irs::containers::NodeHashMap<TableIndex, TableIndex>& table_idx_replacements)
+  irs::containers::FlatHashMap<TableIndex, TableIndex>& table_idx_replacements)
   : table_idx_replacements(table_idx_replacements) {}
 
 void TableBindingReplacer::VisitOperator(LogicalOperator& op) {

@@ -20,7 +20,7 @@
 #include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -73,7 +73,7 @@ class LogicalProjection : public LogicalOperator {
   static bool TryInlineChild(LogicalOperator& op);
   static bool TryInlineChild(
     LogicalOperator& op,
-    const irs::containers::NodeHashSet<TableIndex>& children);
+    const irs::containers::FlatHashSet<TableIndex>& children);
 
  protected:
   void ResolveTypes() override;

@@ -9,6 +9,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+statement ok
+SET explain_output_format = 'CLI';
+
 # one tenant per row group, item and direction min/max never rule a row group out
 statement ok
 COPY (
@@ -54,6 +57,11 @@ statement ok
 CALL truncate_sdb_logs()
 
 # item 21 belongs to T001: the remaining row group reads its item Bloom filter, which rules it out
+query
+EXPLAIN ANALYZE SELECT count(*) FROM '${__TEST_DIR__}/bloom_pruned_row_groups.parquet' WHERE tenant = 'T003' AND item = 21
+----
+analyzed_plan	<REGEX>:(?s).*Row Groups Scanned: 0 / 10.*
+
 query
 SELECT count(DISTINCT pos) FROM sdb_logs_parsed('FileSystem')
 WHERE op = 'READ' AND list_contains(getvariable('bloom_offsets'), pos)

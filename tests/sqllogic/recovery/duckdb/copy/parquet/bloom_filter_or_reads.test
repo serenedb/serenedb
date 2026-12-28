@@ -10,6 +10,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+SET explain_output_format = 'CLI';
+
+statement ok
 SET threads = 1;
 
 # x only holds even values in [0, 1998], so odd values within min/max can only be excluded by the Bloom filter
@@ -92,6 +95,11 @@ CALL truncate_sdb_logs();
 statement ok
 CALL enable_logging('FileSystem', storage='memory');
 
+query
+EXPLAIN ANALYZE SELECT count(*) FROM '${__TEST_DIR__}/bloom_or_reads.parquet' WHERE x = 501 OR x = 503;
+----
+analyzed_plan	<REGEX>:(?s).*Row Groups Scanned: 0 / 10.*
+
 statement ok
 CALL disable_logging();
 
@@ -105,6 +113,11 @@ CALL truncate_sdb_logs();
 
 statement ok
 CALL enable_logging('FileSystem', storage='memory');
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM '${__TEST_DIR__}/bloom_or_reads.parquet' WHERE x = 501 OR (x = 503 AND x > 10);
+----
+analyzed_plan	<REGEX>:(?s).*Row Groups Scanned: 0 / 10.*
 
 statement ok
 CALL disable_logging();

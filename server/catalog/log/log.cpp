@@ -912,11 +912,7 @@ void Log::AdvanceWritten() noexcept {
       continue;
     }
     ++seq;
-    auto written = _written.load(std::memory_order_relaxed);
-    while (written < end && !_written.compare_exchange_weak(
-                              written, end, std::memory_order_release,
-                              std::memory_order_relaxed)) {
-    }
+    _written.fetch_max(end, std::memory_order_release);
     advanced = true;
   }
   if (advanced) {

@@ -499,6 +499,9 @@ bool ColumnRenderer::ShouldUsePager(RenderingQueryResult& result,
   if (global_mode == PagerMode::PAGER_ON) {
     return true;
   }
+  if (!automatic_pager) {
+    return false;
+  }
   if (result.loaded_row_count >= state.pager_min_rows) {
     // rows exceed min rows
     return true;
@@ -559,45 +562,6 @@ class ModeColumnRenderer : public ColumnRenderer {
   const char* GetRowSeparator() override { return "\n"; }
 };
 
-class ModeTableRenderer : public ColumnRenderer {
- public:
-  explicit ModeTableRenderer(ShellState& state) : ColumnRenderer(state) {}
-
-  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    auto column_count = result.ColumnCount();
-    PrintRowSeparator(out, column_count, "+", column_width);
-    out.Print("| ");
-    for (idx_t c = 0; c < column_count; c++) {
-      out.RenderAlignedValue(result.column_names[c], column_width[c]);
-      out.Print(c == column_count - 1 ? " |\n" : " | ");
-    }
-    PrintRowSeparator(out, column_count, "+", column_width);
-  }
-
-  void RenderFooter(PrintStream& out, ResultMetadata& result) override {
-    auto column_count = result.ColumnCount();
-    PrintRowSeparator(out, column_count, "+", column_width);
-  }
-
-  void PrintRowSeparator(PrintStream& out, idx_t nArg, const char* zSep,
-                         std::span<const idx_t> actualWidth) {
-    if (nArg > 0) {
-      out.Print(zSep);
-      out.PrintDashes(actualWidth[0] + 2);
-      for (idx_t i = 1; i < nArg; i++) {
-        out.Print(zSep);
-        out.PrintDashes(actualWidth[i] + 2);
-      }
-      out.Print(zSep);
-    }
-    out.Print("\n");
-  }
-
-  const char* GetColumnSeparator() override { return " | "; }
-  const char* GetRowSeparator() override { return " |\n"; }
-  const char* GetRowStart() override { return "| "; }
-};
-
 class ModeMarkdownRenderer : public ColumnRenderer {
  public:
   //! In agent mode the table is rendered for a machine reader: no alignment
@@ -613,7 +577,9 @@ class ModeMarkdownRenderer : public ColumnRenderer {
       compact(state.agent_mode_active),
       max_rows(state.max_rows),
       max_bytes(state.max_bytes),
-      max_cell_width(state.max_cell_width) {}
+      max_cell_width(state.max_cell_width) {
+    automatic_pager = false;
+  }
 
   bool RequireMaterializedResult() const override {
     // the compact table needs no column widths, so it can stream (and stop a
@@ -927,12 +893,6 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   const char* GetRowSeparator() override { return " |\n"; }
   const char* GetRowStart() override { return "| "; }
 
-  bool ShouldUsePager(RenderingQueryResult& result,
-                      PagerMode global_mode) override {
-    // this mode never uses the pager in automatic mode
-    return global_mode == PagerMode::PAGER_ON;
-  }
-
  private:
   //! Hash of a NULL cell, distinct from any string's hash
   static constexpr duckdb::hash_t NULL_HASH = 0x9E3779B97F4A7C15ULL;
@@ -955,109 +915,104 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   duckdb::hash_t result_hash = 0;
 };
 
-/*
-** UTF8 box-drawing characters.  Imagine box lines like this:
-**
-**           1
-**           |
-**       4 --+-- 2
-**           |
-**           3
-**
-** Each box characters has between 2 and 4 of the lines leading from
-** the center.  The characters are here identified by the numbers of
-** their corresponding lines.
-*/
-#define BOX_24 "\342\224\200"   /* U+2500 --- */
-#define BOX_13 "\342\224\202"   /* U+2502  |  */
-#define BOX_23 "\342\224\214"   /* U+250c  ,- */
-#define BOX_34 "\342\224\220"   /* U+2510 -,  */
-#define BOX_12 "\342\224\224"   /* U+2514  '- */
-#define BOX_14 "\342\224\230"   /* U+2518 -'  */
-#define BOX_123 "\342\224\234"  /* U+251c  |- */
-#define BOX_134 "\342\224\244"  /* U+2524 -|  */
-#define BOX_234 "\342\224\254"  /* U+252c -,- */
-#define BOX_124 "\342\224\264"  /* U+2534 -'- */
-#define BOX_1234 "\342\224\274" /* U+253c -|- */
+struct GridRule {
+  const char* left;
+  const char* middle;
+  const char* right;
+};
 
-class ModeBoxRenderer : public ColumnRenderer {
+struct GridStyle {
+  std::string_view line;
+  GridRule top;
+  GridRule header;
+  GridRule bottom;
+  const char* row_start;
+  const char* column_separator;
+  const char* row_separator;
+  bool escapes_newlines;
+};
+
+static constexpr GridStyle TABLE_STYLE{
+  .line = "-",
+  .top = {"+", "+", "+"},
+  .header = {"+", "+", "+"},
+  .bottom = {"+", "+", "+"},
+  .row_start = "| ",
+  .column_separator = " | ",
+  .row_separator = " |\n",
+  .escapes_newlines = false,
+};
+static constexpr GridStyle BOX_STYLE{
+  .line = "─",
+  .top = {"┌", "┬", "┐"},
+  .header = {"├", "┼", "┤"},
+  .bottom = {"└", "┴", "┘"},
+  .row_start = "│ ",
+  .column_separator = " │ ",
+  .row_separator = " │\n",
+  .escapes_newlines = true,
+};
+
+class GridRenderer : public ColumnRenderer {
  public:
-  explicit ModeBoxRenderer(ShellState& state) : ColumnRenderer(state) {}
+  GridRenderer(ShellState& state, const GridStyle& style)
+    : ColumnRenderer(state), style(style) {}
 
-  bool HasConvertValue() override { return true; }
+  bool HasConvertValue() override { return style.escapes_newlines; }
 
   bool ShouldConvertValue(const char* value, idx_t str_len) override {
-    for (idx_t i = 0; i < str_len; i++) {
-      if (value[i] == '\n') {
-        return true;
-      }
-    }
-    return false;
+    return style.escapes_newlines &&
+           std::string_view(value, str_len).contains('\n');
   }
 
   std::string ConvertValue(const char* value, idx_t str_len) override {
-    return absl::StrReplaceAll(std::string_view(value, str_len),
-                               {{"\n", "\\n"}});
+    return style.escapes_newlines
+             ? absl::StrReplaceAll(std::string_view(value, str_len),
+                                   {{"\n", "\\n"}})
+             : ColumnRenderer::ConvertValue(value, str_len);
   }
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    auto column_count = result.ColumnCount();
-    PrintBoxRowSeparator(out, column_count, BOX_23, BOX_234, BOX_34,
-                         column_width);
-    out.Print(BOX_13 " ");
+    const auto column_count = result.ColumnCount();
+    PrintRule(out, style.top);
+    out.Print(style.row_start);
     for (idx_t c = 0; c < column_count; c++) {
       out.RenderAlignedValue(result.column_names[c], column_width[c]);
-      out.Print(c == column_count - 1 ? " " BOX_13 "\n" : " " BOX_13 " ");
+      out.Print(c == column_count - 1 ? style.row_separator
+                                      : style.column_separator);
     }
-    PrintBoxRowSeparator(out, column_count, BOX_123, BOX_1234, BOX_134,
-                         column_width);
+    PrintRule(out, style.header);
   }
 
   void RenderFooter(PrintStream& out, ResultMetadata& result) override {
-    auto column_count = result.ColumnCount();
-    PrintBoxRowSeparator(out, column_count, BOX_12, BOX_124, BOX_14,
-                         column_width);
+    PrintRule(out, style.bottom);
   }
 
-  const char* GetColumnSeparator() override { return " " BOX_13 " "; }
-  const char* GetRowSeparator() override { return " " BOX_13 "\n"; }
-  const char* GetRowStart() override { return BOX_13 " "; }
+  const char* GetColumnSeparator() override { return style.column_separator; }
+  const char* GetRowSeparator() override { return style.row_separator; }
+  const char* GetRowStart() override { return style.row_start; }
 
  private:
-  /* Draw horizontal line N characters long using unicode box
-  ** characters
-  */
-  void PrintBoxLine(PrintStream& out, idx_t N) {
-    std::string box_line;
-    for (idx_t i = 0; i < N; i++) {
-      box_line += BOX_24;
+  void PrintRule(PrintStream& out, const GridRule& rule) {
+    std::string text;
+    for (idx_t c = 0; c < column_width.size(); c++) {
+      text += c == 0 ? rule.left : rule.middle;
+      for (idx_t i = 0; i < column_width[c] + 2; i++) {
+        text += style.line;
+      }
     }
-    out.Print(box_line);
+    absl::StrAppend(&text, text.empty() ? "" : rule.right, "\n");
+    out.Print(text);
   }
 
-  /*
-  ** Draw a horizontal separator for a RenderMode::Box table.
-  */
-  void PrintBoxRowSeparator(PrintStream& out, idx_t nArg, const char* zSep1,
-                            const char* zSep2, const char* zSep3,
-                            std::span<const idx_t> actualWidth) {
-    idx_t i;
-    if (nArg > 0) {
-      out.Print(zSep1);
-      PrintBoxLine(out, actualWidth[0] + 2);
-      for (i = 1; i < nArg; i++) {
-        out.Print(zSep2);
-        PrintBoxLine(out, actualWidth[i] + 2);
-      }
-      out.Print(zSep3);
-    }
-    out.Print("\n");
-  }
+  const GridStyle& style;
 };
 
 class ModeLatexRenderer : public ColumnRenderer {
  public:
-  explicit ModeLatexRenderer(ShellState& state) : ColumnRenderer(state) {}
+  explicit ModeLatexRenderer(ShellState& state) : ColumnRenderer(state) {
+    automatic_pager = false;
+  }
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
     auto column_count = result.ColumnCount();
@@ -1087,12 +1042,6 @@ class ModeLatexRenderer : public ColumnRenderer {
 
   const char* GetColumnSeparator() override { return " & "; }
   const char* GetRowSeparator() override { return " \\\\\n"; }
-
-  bool ShouldUsePager(RenderingQueryResult& result,
-                      PagerMode global_mode) override {
-    // this mode never uses the pager in automatic mode
-    return global_mode == PagerMode::PAGER_ON;
-  }
 };
 
 //===--------------------------------------------------------------------===//
@@ -1152,6 +1101,9 @@ bool RowRenderer::ShouldUsePager(RenderingQueryResult& result,
                                  PagerMode global_mode) {
   if (global_mode == PagerMode::PAGER_ON) {
     return true;
+  }
+  if (!automatic_pager) {
+    return false;
   }
   // fetch data until we have either fetched more than the pager min, or we have
   // exhausted the data
@@ -1285,32 +1237,40 @@ class ModeExplainRenderer : public RowRenderer {
   bool printed_plan = false;
 };
 
-class ModeListRenderer : public RowRenderer {
+class SeparatedRenderer : public RowRenderer {
  public:
-  explicit ModeListRenderer(ShellState& state) : RowRenderer(state) {}
+  explicit SeparatedRenderer(ShellState& state) : RowRenderer(state) {}
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    if (!show_header) {
-      return;
+    if (show_header) {
+      PrintFields(out, result.column_names.size(),
+                  [&](idx_t i) { PrintText(out, result.column_names[i]); });
     }
-    auto& col_names = result.column_names;
-    for (idx_t i = 0; i < col_names.size(); i++) {
-      if (i > 0) {
-        out.Print(col_sep);
-      }
-      out.Print(col_names[i]);
-    }
-    out.Print(row_sep);
   }
 
   void RenderRow(PrintStream& out, ResultMetadata& result,
                  RowData& row) override {
-    auto& data = row.data;
-    for (idx_t i = 0; i < data.size(); i++) {
+    PrintFields(out, row.data.size(),
+                [&](idx_t i) { PrintValue(out, result, row, i); });
+  }
+
+ protected:
+  virtual void PrintText(PrintStream& out, std::string_view text) {
+    out.Print(text);
+  }
+  virtual void PrintValue(PrintStream& out, const ResultMetadata& result,
+                          const RowData& row, idx_t i) {
+    PrintText(out, row.data[i].AsView());
+  }
+
+ private:
+  template<typename Field>
+  void PrintFields(PrintStream& out, idx_t count, Field&& field) {
+    for (idx_t i = 0; i < count; i++) {
       if (i > 0) {
         out.Print(col_sep);
       }
-      out.Print(data[i]);
+      field(i);
     }
     out.Print(row_sep);
   }
@@ -1320,7 +1280,9 @@ static const duckdb::EntityEscaper HTML_ESCAPER("&<>\"'", "&#39;");
 
 class ModeHtmlRenderer : public RowRenderer {
  public:
-  explicit ModeHtmlRenderer(ShellState& state) : RowRenderer(state) {}
+  explicit ModeHtmlRenderer(ShellState& state) : RowRenderer(state) {
+    automatic_pager = false;
+  }
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
     if (!show_header) {
@@ -1347,48 +1309,22 @@ class ModeHtmlRenderer : public RowRenderer {
     }
     out.Print("</tr>\n");
   }
+};
 
-  bool ShouldUsePager(RenderingQueryResult& result,
-                      PagerMode global_mode) override {
-    // this mode never uses the pager in automatic mode
-    return global_mode == PagerMode::PAGER_ON;
+class ModeTclRenderer : public SeparatedRenderer {
+ public:
+  using SeparatedRenderer::SeparatedRenderer;
+
+ protected:
+  void PrintText(PrintStream& out, std::string_view text) override {
+    out.Print(state.EscapeCString(text));
   }
 };
 
-class ModeTclRenderer : public RowRenderer {
+class ModeCsvRenderer : public SeparatedRenderer {
  public:
-  explicit ModeTclRenderer(ShellState& state) : RowRenderer(state) {}
-
-  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    if (!show_header) {
-      return;
-    }
-    auto& col_names = result.column_names;
-    for (idx_t i = 0; i < col_names.size(); i++) {
-      if (i > 0) {
-        out.Print(col_sep);
-      }
-      out.Print(state.EscapeCString(col_names[i]));
-    }
-    out.Print(row_sep);
-  }
-
-  void RenderRow(PrintStream& out, ResultMetadata& result,
-                 RowData& row) override {
-    auto& data = row.data;
-    for (idx_t i = 0; i < data.size(); i++) {
-      if (i > 0) {
-        out.Print(col_sep);
-      }
-      out.Print(state.EscapeCString(data[i].AsView()));
-    }
-    out.Print(row_sep);
-  }
-};
-
-class ModeCsvRenderer : public RowRenderer {
- public:
-  explicit ModeCsvRenderer(ShellState& state) : RowRenderer(state) {
+  explicit ModeCsvRenderer(ShellState& state) : SeparatedRenderer(state) {
+    automatic_pager = false;
     quote_bytes.AddRange('\0', '\x1f');
     quote_bytes.AddRange('\x7f', '\xff');
     quote_bytes.Add('"');
@@ -1399,37 +1335,20 @@ class ModeCsvRenderer : public RowRenderer {
   }
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    if (!show_header) {
-      return;
-    }
     out.SetBinaryMode();
-    auto& col_names = result.column_names;
-    for (idx_t i = 0; i < col_names.size(); i++) {
-      if (i > 0) {
-        out.Print(state.colSeparator);
-      }
-      PrintEscapedCSV(out, col_names[i].c_str(), col_names[i].size());
-    }
-    out.Print(row_sep);
+    SeparatedRenderer::RenderHeader(out, result);
     out.SetTextMode();
   }
 
   void RenderRow(PrintStream& out, ResultMetadata& result,
                  RowData& row) override {
     out.SetBinaryMode();
-    auto& data = row.data;
-    for (idx_t i = 0; i < data.size(); i++) {
-      if (i > 0) {
-        out.Print(state.colSeparator);
-      }
-      PrintEscapedCSV(out, data[i].GetData(), data[i].GetSize());
-    }
-    out.Print(row_sep);
+    SeparatedRenderer::RenderRow(out, result, row);
     out.SetTextMode();
   }
 
-  void PrintEscapedCSV(PrintStream& out, const char* str, idx_t str_len) {
-    const std::string_view field(str, str_len);
+ protected:
+  void PrintText(PrintStream& out, std::string_view field) override {
     const auto& separator = state.colSeparator;
     const bool needs_quote =
       separator.empty()
@@ -1437,7 +1356,7 @@ class ModeCsvRenderer : public RowRenderer {
         : quote_bytes.In(field) ||
             (separator.size() > 1 && field.find(separator) != field.npos);
     if (!needs_quote) {
-      out.Print(duckdb::string_t(str, str_len));
+      out.Print(field);
       return;
     }
     quoted.resize_and_overwrite(
@@ -1448,100 +1367,48 @@ class ModeCsvRenderer : public RowRenderer {
     out.Print(quoted);
   }
 
+ private:
   duckdb::ByteSet quote_bytes;
   std::string quoted;
-
-  bool ShouldUsePager(RenderingQueryResult& result,
-                      PagerMode global_mode) override {
-    // this mode never uses the pager in automatic mode
-    return global_mode == PagerMode::PAGER_ON;
-  }
 };
 
-class ModeAsciiRenderer : public RowRenderer {
+class ModeAsciiRenderer : public SeparatedRenderer {
  public:
-  explicit ModeAsciiRenderer(ShellState& state) : RowRenderer(state) {
+  explicit ModeAsciiRenderer(ShellState& state) : SeparatedRenderer(state) {
+    automatic_pager = false;
     col_sep = "\n";
     row_sep = "\n";
   }
-
-  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    if (!show_header) {
-      return;
-    }
-    auto& col_names = result.column_names;
-    for (idx_t i = 0; i < col_names.size(); i++) {
-      if (i > 0) {
-        out.Print(col_sep);
-      }
-      out.Print(col_names[i]);
-    }
-    out.Print(row_sep);
-  }
-
-  void RenderRow(PrintStream& out, ResultMetadata& result,
-                 RowData& row) override {
-    auto& data = row.data;
-    for (idx_t i = 0; i < data.size(); i++) {
-      if (i > 0) {
-        out.Print(col_sep);
-      }
-      out.Print(data[i]);
-    }
-    out.Print(row_sep);
-  }
-
-  bool ShouldUsePager(RenderingQueryResult& result,
-                      PagerMode global_mode) override {
-    // this mode never uses the pager in automatic mode
-    return global_mode == PagerMode::PAGER_ON;
-  }
 };
 
-class ModeQuoteRenderer : public RowRenderer {
+class ModeQuoteRenderer : public SeparatedRenderer {
  public:
-  explicit ModeQuoteRenderer(ShellState& state) : RowRenderer(state) {}
-
-  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    if (!show_header) {
-      return;
-    }
-    auto& col_names = result.column_names;
-    for (idx_t i = 0; i < col_names.size(); i++) {
-      if (i > 0) {
-        out.Print(col_sep);
-      }
-      out.OutputQuotedString(col_names[i]);
-    }
-    out.Print(row_sep);
-  }
-
-  void RenderRow(PrintStream& out, ResultMetadata& result,
-                 RowData& row) override {
-    auto& data = row.data;
-    auto& types = result.types;
-    auto& is_null = row.is_null;
-    for (idx_t i = 0; i < data.size(); i++) {
-      if (i > 0) {
-        out.Print(col_sep);
-      }
-      if (types[i].IsNumeric() || is_null[i] ||
-          types[i].id() == duckdb::LogicalTypeId::BOOLEAN) {
-        out.Print(data[i]);
-      } else {
-        out.OutputQuotedString(data[i].AsView());
-      }
-    }
-    out.Print(row_sep);
-  }
+  using SeparatedRenderer::SeparatedRenderer;
 
   const char* NullValue() override { return "NULL"; }
+
+ protected:
+  void PrintText(PrintStream& out, std::string_view text) override {
+    out.Print(SQLString::ToString(text));
+  }
+  void PrintValue(PrintStream& out, const ResultMetadata& result,
+                  const RowData& row, idx_t i) override {
+    const auto& type = result.types[i];
+    if (type.IsNumeric() || row.is_null[i] ||
+        type.id() == duckdb::LogicalTypeId::BOOLEAN) {
+      out.Print(row.data[i]);
+    } else {
+      PrintText(out, row.data[i].AsView());
+    }
+  }
 };
 
 class ModeJsonRenderer : public RowRenderer {
  public:
   explicit ModeJsonRenderer(ShellState& state, bool json_array)
-    : RowRenderer(state), json_array(json_array) {}
+    : RowRenderer(state), json_array(json_array) {
+    automatic_pager = false;
+  }
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
     if (json_array) {
@@ -1665,19 +1532,15 @@ class ModeJsonRenderer : public RowRenderer {
 
   const char* NullValue() override { return "null"; }
 
-  bool ShouldUsePager(RenderingQueryResult& result,
-                      PagerMode global_mode) override {
-    // this mode never uses the pager in automatic mode
-    return global_mode == PagerMode::PAGER_ON;
-  }
-
   bool json_array;
   std::string escaped;
 };
 
 class ModeInsertRenderer : public RowRenderer {
  public:
-  explicit ModeInsertRenderer(ShellState& state) : RowRenderer(state) {}
+  explicit ModeInsertRenderer(ShellState& state) : RowRenderer(state) {
+    automatic_pager = false;
+  }
 
   void RenderRow(PrintStream& out, ResultMetadata& result,
                  RowData& row) override {
@@ -1750,12 +1613,6 @@ class ModeInsertRenderer : public RowRenderer {
     }
     res += needs_concat ? "')" : "'";
     return res;
-  }
-
-  bool ShouldUsePager(RenderingQueryResult& result,
-                      PagerMode global_mode) override {
-    // this mode never uses the pager in automatic mode
-    return global_mode == PagerMode::PAGER_ON;
   }
 };
 
@@ -2033,7 +1890,7 @@ std::unique_ptr<ShellRenderer> ShellState::GetRenderer(RenderMode mode) {
     case RenderMode::EXPLAIN:
       return std::make_unique<ModeExplainRenderer>(*this);
     case RenderMode::LIST:
-      return std::make_unique<ModeListRenderer>(*this);
+      return std::make_unique<SeparatedRenderer>(*this);
     case RenderMode::HTML:
       return std::make_unique<ModeHtmlRenderer>(*this);
     case RenderMode::TCL:
@@ -2053,11 +1910,11 @@ std::unique_ptr<ShellRenderer> ShellState::GetRenderer(RenderMode mode) {
     case RenderMode::COLUMN:
       return std::make_unique<ModeColumnRenderer>(*this);
     case RenderMode::TABLE:
-      return std::make_unique<ModeTableRenderer>(*this);
+      return std::make_unique<GridRenderer>(*this, TABLE_STYLE);
     case RenderMode::MARKDOWN:
       return std::make_unique<ModeMarkdownRenderer>(*this);
     case RenderMode::BOX:
-      return std::make_unique<ModeBoxRenderer>(*this);
+      return std::make_unique<GridRenderer>(*this, BOX_STYLE);
     case RenderMode::LATEX:
       return std::make_unique<ModeLatexRenderer>(*this);
     case RenderMode::DUCKBOX:

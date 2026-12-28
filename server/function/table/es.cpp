@@ -1075,10 +1075,7 @@ class EarliestFailure {
 
   void Record(size_t chunk, std::exception_ptr error) noexcept {
     _errors[chunk] = std::move(error);
-    auto earliest = _earliest.load(std::memory_order_relaxed);
-    while (chunk < earliest && !_earliest.compare_exchange_weak(
-                                 earliest, chunk, std::memory_order_relaxed)) {
-    }
+    _earliest.fetch_min(chunk, std::memory_order_relaxed);
   }
 
   bool Leave() noexcept {

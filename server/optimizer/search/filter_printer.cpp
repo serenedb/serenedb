@@ -270,37 +270,6 @@ std::string_view GeoVerify(const Options& options) {
            : "false";
 }
 
-std::string_view GeoFilterTypeName(GeoFilterType type) {
-  switch (type) {
-    case GeoFilterType::Intersects:
-      return "Intersects";
-    case GeoFilterType::Contains:
-      return "Contains";
-    case GeoFilterType::IsContained:
-      return "IsContained";
-  }
-  return "?";
-}
-
-std::string_view GeoShapeTypeName(irs::geo::ShapeContainer::Type type) {
-  using T = irs::geo::ShapeContainer::Type;
-  switch (type) {
-    case T::Empty:
-      return "Empty";
-    case T::S2Point:
-      return "S2Point";
-    case T::S2Polyline:
-      return "S2Polyline";
-    case T::S2Polygon:
-      return "S2Polygon";
-    case T::S2Multipoint:
-      return "S2Multipoint";
-    case T::S2Multipolyline:
-      return "S2Multipolyline";
-  }
-  return "?";
-}
-
 std::string_view VectorMetricName(VectorMetric metric) {
   switch (metric) {
     case VectorMetric::L2Sqr:
@@ -644,9 +613,10 @@ struct FilterPrinter {
       const auto& f = downCast<const GeoFilter>(filter);
       ExplainNode node{"Geo"};
       node.attributes["Field"] = FieldName(f.field_id(), f.dict());
-      node.attributes["Op"] = std::string{GeoFilterTypeName(f.options().type)};
+      node.attributes["Op"] =
+        std::string{magic_enum::enum_name(f.options().type)};
       node.attributes["Shape"] =
-        std::string{GeoShapeTypeName(f.options().shape.type())};
+        std::string{magic_enum::enum_name(f.options().shape.type())};
       node.attributes["Verify"] = std::string{GeoVerify(f.options())};
       return node;
     }

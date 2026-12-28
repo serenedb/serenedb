@@ -280,7 +280,7 @@ bool ParseViewOption(std::string_view name, const Value& value) {
   const auto text = value.IsNull() ? std::string{"null"} : value.ToString();
   bool on = false;
   if (absl::StripAsciiWhitespace(text) != text ||
-      !TryCastStringBool(text.data(), text.size(), on, false)) {
+      !TryCastStringBool(text, on, false)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("invalid value for boolean option \"", name, "\": ", text));

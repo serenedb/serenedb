@@ -838,7 +838,7 @@ struct BoolText {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     bool value = false;
-    if (!duckdb::TryCastStringBool(data.data(), data.size(), value,
+    if (!duckdb::TryCastStringBool(data, value,
                                    /*strict=*/false)) {
       return false;
     }

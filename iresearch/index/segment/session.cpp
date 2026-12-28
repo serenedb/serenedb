@@ -35,10 +35,7 @@ uint64_t NextSegmentId(std::atomic_uint64_t& ids) noexcept {
 }
 
 void ReserveSegmentId(std::atomic_uint64_t& ids, uint64_t id) noexcept {
-  for (auto current = ids.load(std::memory_order_relaxed);
-       current < id &&
-       !ids.compare_exchange_weak(current, id, std::memory_order_relaxed);) {
-  }
+  ids.fetch_max(id, std::memory_order_relaxed);
 }
 
 SegmentSession::SegmentSession(

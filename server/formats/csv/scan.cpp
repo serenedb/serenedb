@@ -2028,10 +2028,7 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t& tail) {
       if ((anomaly ? anomaly->fields : global.num_columns) == 1) {
         copy_ended = true;
         rows = row - first;
-        auto marker = global.copy_marker_range.load();
-        while (range < marker &&
-               !global.copy_marker_range.compare_exchange_weak(marker, range)) {
-        }
+        global.copy_marker_range.fetch_min(range);
         if (!global.copy_tail_fails) {
           break;
         }
@@ -2044,10 +2041,7 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t& tail) {
     }
     if (!published) {
       published = true;
-      auto latest = global.copy_data_range.load();
-      while (latest < range &&
-             !global.copy_data_range.compare_exchange_weak(latest, range)) {
-      }
+      global.copy_data_range.fetch_max(range);
       if (global.copy_marker_range.load() < range) {
         copy_ended = true;
         rows = 0;

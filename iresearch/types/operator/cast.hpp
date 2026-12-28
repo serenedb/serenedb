@@ -147,9 +147,8 @@ struct HandleCastError {
 //===--------------------------------------------------------------------===//
 // String -> Numeric Casts
 //===--------------------------------------------------------------------===//
-static inline bool TryCastStringBool(const char* input_data, idx_t input_size,
-                                     bool& result, bool strict) {
-  std::string_view value(input_data, input_size);
+inline bool TryCastStringBool(std::string_view value, bool& result,
+                              bool strict) {
   if (!strict) {
     value = absl::StripAsciiWhitespace(value);
   }

@@ -249,8 +249,7 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
 
 bool ParseBoolParam(std::string_view value, std::string_view key,
                     std::string_view url) {
-  if (bool parsed = false;
-      duckdb::TryCastStringBool(value.data(), value.size(), parsed, false)) {
+  if (bool parsed = false; duckdb::TryCastStringBool(value, parsed, false)) {
     return parsed;
   }
   SDB_FATAL(GENERAL, "invalid boolean for '", key, "' in endpoint '", url,

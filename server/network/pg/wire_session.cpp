@@ -178,17 +178,6 @@ bool DeclaredNumericValueRetyped(const duckdb::PreparedStatement& prepared,
   return false;
 }
 
-// Rethrow a DuckDB result's error iff it carries one. ErrorData::Throw()
-// re-raises the original exception_ptr, so a serenedb irs::SqlException
-// (sqlstate/detail/hint) survives execution typed -- instead of being flattened
-// through DuckErrorToSqlData, which only sees the bare message.
-template<typename Result>
-void ThrowIfError(Result& result) {
-  if (result.HasError()) {
-    result.GetErrorObject().Throw();
-  }
-}
-
 // Rethrow a driven pending query's error iff the drive failed -- the executor
 // signaled EXECUTION_ERROR, or the result captured one. Same typed rethrow as
 // ThrowIfError; the single post-DriveQuery error boundary shared by the simple,
@@ -215,7 +204,7 @@ inline std::unique_ptr<duckdb::QueryResult> FinishDrive(
     pending->Complete();
     result = pending.Release();
   }
-  ThrowIfError(*result);
+  result->ThrowIfError();
   return result;
 }
 
@@ -584,7 +573,7 @@ PgWireSession::DriveStatementToResult(
   std::unique_ptr<duckdb::SQLStatement> statement, ClosingPending& pending,
   std::shared_ptr<WireSinkContext> wire) {
   pending = Submit(std::move(statement), wire);
-  ThrowIfError(*pending);
+  pending->ThrowIfError();
   // The collector hook engages the context only for QUERY_RESULT plans;
   // everything else drives without the wire drain.
   const bool engaged = wire && wire->engaged;
@@ -1239,7 +1228,7 @@ yaclib::Task<std::unique_ptr<duckdb::QueryResult>> PgWireSession::DriveToResult(
   duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,
   ClosingPending& pending, std::shared_ptr<WireSinkContext> wire) {
   pending = Submit(prepared, values, wire);
-  ThrowIfError(*pending);
+  pending->ThrowIfError();
   const auto status = co_await DriveQuery(*pending, wire.get());
   // Partial rows may already be on the wire; the error response after them is
   // exactly postgres's mid-stream error behavior.
@@ -1714,7 +1703,7 @@ void PgWireSession::HandleParse(ParseRequest request) {
   auto prepared = _conn->Prepare(std::move(parsed),
                                  type_hints.empty() ? nullptr : &type_hints,
                                  statement_name.empty() ? nullptr : &alias);
-  ThrowIfError(*prepared);
+  prepared->ThrowIfError();
   statement.SetPrepared(std::move(prepared));
   statement.SetTypeHints(std::move(type_hints));
   statement.SetParamOids(std::move(param_oids));
@@ -1846,7 +1835,7 @@ void PgWireSession::RevalidatePlan(Statement& stmt) {
     return entry ? _conn->context->Replan(entry, source.Copy(), hints)
                  : _conn->Prepare(source.Copy(), hints);
   }();
-  ThrowIfError(*prepared);
+  prepared->ThrowIfError();
   stmt.SetPrepared(std::move(prepared));
   stmt.SetTag(sdb::pg::BuildCommandTag(source, *_conn->context));
 }
@@ -2054,7 +2043,7 @@ std::unique_ptr<duckdb::PreparedStatement> PgWireSession::PrepareInternal(
   std::unique_ptr<duckdb::SQLStatement> statement) {
   const auto internal = _connection_ctx->InternalStatements();
   auto prepared = _conn->Prepare(std::move(statement));
-  ThrowIfError(*prepared);
+  prepared->ThrowIfError();
   return prepared;
 }
 
@@ -2221,7 +2210,7 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
     wire->row_budget.store(max_rows, std::memory_order_relaxed);
     exec.wire = std::move(wire);
     exec.pending = Submit(prepared, portal.bind_info.param_values, exec.wire);
-    ThrowIfError(*exec.pending);
+    exec.pending->ThrowIfError();
     exec.state = PortalState::Paging;
   } else if (exec.state == PortalState::Paging) {
     _connection_ctx->ReportQuery(portal.stmt->Text());
@@ -2285,7 +2274,7 @@ yaclib::Task<> PgWireSession::SendKept(PortalExecution& exec) {
       exec.kept->Write(*_conn->context, this->_send, budget - sent);
     if (written == 0) {
       if (exec.pending) {
-        ThrowIfError(*exec.pending);
+        exec.pending->ThrowIfError();
       }
       break;
     }
@@ -2365,7 +2354,7 @@ yaclib::Task<> PgWireSession::LeaveSuspended() {
     FinishDrive(exec.pending);
     exec.pending.Reset();
   } else if (exec.pending->GetErrorType() == duckdb::ExceptionType::INTERRUPT) {
-    ThrowIfError(*exec.pending);
+    exec.pending->ThrowIfError();
   }
   exec.kept = std::make_unique<KeptRows>(*_conn->context, *exec.wire);
   co_return {};

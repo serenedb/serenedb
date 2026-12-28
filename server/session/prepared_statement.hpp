@@ -57,6 +57,11 @@ class PreparedStatement final {
   bool HasError() const { return !_plan; }
   std::string_view GetError() const { return _error.Message(); }
   ErrorData& GetErrorObject() { return _error; }
+  void ThrowIfError() const {
+    if (HasError()) {
+      _error.Throw();
+    }
+  }
 
   bool IsCurrent() const;
   const PreparedStatementData* Plan() const { return _plan.get(); }

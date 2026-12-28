@@ -806,10 +806,7 @@ std::vector<RowsToCheck> OwnRows(const StoreWrites& w,
 }  // namespace
 
 void Writes::WaitFor(Tick commit) noexcept {
-  auto seen = _conflict.load(std::memory_order_relaxed);
-  while (seen < commit && !_conflict.compare_exchange_weak(
-                            seen, commit, std::memory_order_relaxed)) {
-  }
+  _conflict.fetch_max(commit, std::memory_order_relaxed);
 }
 
 void Writes::Lose(const StoreWrites& w) {

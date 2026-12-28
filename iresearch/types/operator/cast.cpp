@@ -76,9 +76,7 @@ static bool TryParseNumber(string_t input, T& result, bool strict) {
 
 template<>
 bool TryCast::Operation(string_t input, bool& result, bool strict) {
-  auto input_data = reinterpret_cast<const char*>(input.GetData());
-  auto input_size = input.GetSize();
-  return TryCastStringBool(input_data, input_size, result, strict);
+  return TryCastStringBool(input.AsView(), result, strict);
 }
 template<>
 bool TryCast::Operation(string_t input, int8_t& result, bool strict) {

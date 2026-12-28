@@ -214,35 +214,6 @@ struct DataFileVectorWriters {
 
 }  // namespace
 
-std::string_view IcebergManifestEntryContentTypeToString(
-  IcebergManifestEntryContentType type) {
-  switch (type) {
-    case IcebergManifestEntryContentType::DATA:
-      return "DATA";
-    case IcebergManifestEntryContentType::POSITION_DELETES:
-      return "POSITION_DELETES";
-    case IcebergManifestEntryContentType::EQUALITY_DELETES:
-      return "EQUALITY_DELETES";
-    default:
-      throw InvalidConfigurationException(
-        "Invalid Manifest Entry Content Type");
-  }
-}
-
-std::string_view IcebergManifestEntryStatusTypeToString(
-  IcebergManifestEntryStatusType type) {
-  switch (type) {
-    case IcebergManifestEntryStatusType::EXISTING:
-      return "EXISTING";
-    case IcebergManifestEntryStatusType::ADDED:
-      return "ADDED";
-    case IcebergManifestEntryStatusType::DELETED:
-      return "DELETED";
-    default:
-      throw InvalidConfigurationException("Invalid matifest entry type");
-  }
-}
-
 std::map<idx_t, LogicalType> IcebergDataFile::GetFieldIdToTypeMapping(
   const IcebergSnapshotScanInfo& snapshot_info,
   const IcebergTableMetadata& metadata,

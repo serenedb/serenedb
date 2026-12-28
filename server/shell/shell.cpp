@@ -81,6 +81,7 @@
 #include "iresearch/io/files/local_file_system.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/log/storage.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/error/string_format.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -1458,13 +1459,8 @@ bool ShellState::StringToBool(const std::string& zArg) {
   if (i > 0 && zArg[i] == 0) {
     return bool(ShellState::StringToInt(zArg) & 0xffffffff);
   }
-  if (absl::EqualsIgnoreCase(zArg, "on") ||
-      absl::EqualsIgnoreCase(zArg, "yes")) {
-    return true;
-  }
-  if (absl::EqualsIgnoreCase(zArg, "off") ||
-      absl::EqualsIgnoreCase(zArg, "no")) {
-    return false;
+  if (bool result = false; duckdb::TryCastStringBool(zArg, result, false)) {
+    return result;
   }
   Print(PrintOutput::STDERR, absl::StrCat("ERROR: Not a boolean value: \"",
                                           zArg, "\". Assuming \"no\".\n"));
@@ -3629,15 +3625,8 @@ static OptionType AgentModeFromEnvironment(ShellState& state) {
   if (!value || !value[0] || absl::EqualsIgnoreCase(value, "auto")) {
     return OptionType::DEFAULT;
   }
-  for (auto on : {"1", "on", "true", "yes"}) {
-    if (absl::EqualsIgnoreCase(value, on)) {
-      return OptionType::ON;
-    }
-  }
-  for (auto off : {"0", "off", "false", "no"}) {
-    if (absl::EqualsIgnoreCase(value, off)) {
-      return OptionType::OFF;
-    }
+  if (bool on = false; duckdb::TryCastStringBool(value, on, false)) {
+    return on ? OptionType::ON : OptionType::OFF;
   }
   state.Print(PrintOutput::STDERR,
               absl::StrCat("warning: ignoring ", variable, "=", value,

@@ -117,9 +117,7 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
     return result;
   }();
   if (ec != std::errc{} || !std::isfinite(number) || trimmed.starts_with('-')) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""));
+    duckdb::Settings::ThrowInvalidValue(name, text);
   }
   const auto unit = absl::StripLeadingAsciiWhitespace(
     trimmed.substr(static_cast<size_t>(ptr - trimmed.data())));
@@ -242,10 +240,8 @@ template<irs::utils::detail::FixedString Name>
 void RejectZero(duckdb::ClientContext&, duckdb::SetScope,
                 duckdb::Value& value) {
   if (value.GetValue<uint64_t>() == 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"", std::string_view{Name},
-              "\": \"", value.ToString(), "\""));
+    duckdb::Settings::ThrowInvalidValue(std::string_view{Name},
+                                        value.ToString());
   }
 }
 
@@ -288,15 +284,23 @@ void CompactionThreads(duckdb::ClientContext&, duckdb::SetScope,
   }
 }
 
+template<irs::utils::detail::FixedString Name, int32_t Least,
+         int32_t Most = std::numeric_limits<int32_t>::max()>
+void InRange(duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+  const auto number = value.GetValue<int32_t>();
+  if (number < Least || number > Most) {
+    duckdb::Settings::ThrowInvalidValue(std::string_view{Name},
+                                        value.ToString());
+  }
+}
+
 template<irs::utils::detail::FixedString Name>
 void PositiveOrMinusOne(duckdb::ClientContext&, duckdb::SetScope,
                         duckdb::Value& value) {
   const auto n = value.GetValue<int32_t>();
   if (n == 0 || n < -1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"", std::string_view{Name},
-              "\": \"", value.ToString(), "\""));
+    duckdb::Settings::ThrowInvalidValue(std::string_view{Name},
+                                        value.ToString());
   }
 }
 
@@ -372,9 +376,7 @@ uint64_t ParseMaxWalSize(const std::string& text) {
   } catch (const duckdb::Exception&) {
   }
   if (bytes == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value for parameter \"",
-                            kMaxWalSizeSetting, "\": \"", text, "\""));
+    duckdb::Settings::ThrowInvalidValue(kMaxWalSizeSetting, text);
   }
   return bytes;
 }
@@ -544,9 +546,7 @@ void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
   }
   std::string error;
   if (!duckdb::ICUHelpers::GetTimeZone(zone, &error)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"TimeZone\": \"", raw, "\""));
+    duckdb::Settings::ThrowInvalidValue("TimeZone", raw);
   }
   value = duckdb::Value{std::move(zone)};
 }
@@ -562,9 +562,7 @@ void CheckDateStyle(duckdb::ClientContext&, duckdb::SetScope,
       absl::StartsWith(token, "EURO") || absl::StartsWith(token, "NONEURO") ||
       absl::c_any_of(kKnown, [&](std::string_view k) { return k == token; });
     if (!ok) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"DateStyle\": \"", raw, "\""));
+      duckdb::Settings::ThrowInvalidValue("DateStyle", raw);
     }
   }
 }
@@ -574,10 +572,7 @@ void CheckIntervalStyle(duckdb::ClientContext&, duckdb::SetScope,
   const auto token = absl::AsciiStrToUpper(value.ToString());
   if (token != "POSTGRES" && token != "POSTGRES_VERBOSE" &&
       token != "SQL_STANDARD" && token != "ISO_8601") {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value for parameter \"IntervalStyle\": "
-                            "\"",
-                            value.ToString(), "\""));
+    duckdb::Settings::ThrowInvalidValue("IntervalStyle", value.ToString());
   }
 }
 
@@ -670,7 +665,6 @@ constexpr NamedVariable kSettings[] = {
       "validation (422) and exhausted-quota (429 insufficient_quota) errors "
       "always fail the query. Default: true.",
       [] { return duckdb::Value::BOOLEAN(true); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -682,7 +676,6 @@ constexpr NamedVariable kSettings[] = {
       "sdb_ai_max_output_tokens_per_query fails the query; when false, the "
       "remaining rows return NULL. Default: true.",
       [] { return duckdb::Value::BOOLEAN(true); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -693,7 +686,6 @@ constexpr NamedVariable kSettings[] = {
       "Maximum number of AI provider requests a single query may send. "
       "0 = unlimited. Default: 0.",
       [] { return duckdb::Value::UINTEGER(0); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -705,7 +697,6 @@ constexpr NamedVariable kSettings[] = {
       "single query may consume; checked before each request, so requests "
       "already in flight may exceed it. 0 = unlimited. Default: 0.",
       [] { return duckdb::Value::UINTEGER(0); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -716,7 +707,6 @@ constexpr NamedVariable kSettings[] = {
       "How many times an AI provider request is retried after a connection "
       "error or HTTP 408, 429, 5xx or 529. Default: 3.",
       [] { return duckdb::Value::UINTEGER(3); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -729,7 +719,6 @@ constexpr NamedVariable kSettings[] = {
       "header overrides it, up to 60 "
       "seconds. Default: 500.",
       [] { return duckdb::Value::UINTEGER(500); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -776,7 +765,6 @@ constexpr NamedVariable kSettings[] = {
       "127.0.0.0/8 or ::1, because the prompts and the API key would "
       "travel unencrypted. Default: false.",
       [] { return duckdb::Value::BOOLEAN(false); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -786,15 +774,7 @@ constexpr NamedVariable kSettings[] = {
       LogicalTypeId::INTEGER,
       "Sets the number of digits displayed for floating-point values.",
       [] { return duckdb::Value{"1"}; },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-        auto n = value.GetValue<int32_t>();
-        if (!(-15 <= n && n <= 3)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                          ERR_MSG("invalid value for parameter "
-                                  "\"extra_float_digits\": \"",
-                                  value.ToString(), "\""));
-        }
-      },
+      InRange<"extra_float_digits", -15, 3>,
     },
   },
   {
@@ -1090,7 +1070,6 @@ constexpr NamedVariable kSettings[] = {
       "code leaves it a chance at the top k. Default false, which leaves the "
       "choice to the engine.",
       [] { return duckdb::Value::BOOLEAN(false); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -1105,10 +1084,8 @@ constexpr NamedVariable kSettings[] = {
       [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
         auto f = value.GetValue<double>();
         if (f <= 0.0 || f > 1.0) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                          ERR_MSG("invalid value for parameter "
-                                  "\"sdb_ivf_sample_factor\": \"",
-                                  value.ToString(), "\""));
+          duckdb::Settings::ThrowInvalidValue("sdb_ivf_sample_factor",
+                                              value.ToString());
         }
       },
     },
@@ -1122,15 +1099,7 @@ constexpr NamedVariable kSettings[] = {
       "config at CREATE INDEX. Smaller values force deeper multi-level "
       "centroid trees (useful for testing). Default 1024.",
       [] { return duckdb::Value::INTEGER(1024); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-        auto n = value.GetValue<int32_t>();
-        if (n < 1) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                          ERR_MSG("invalid value for parameter "
-                                  "\"sdb_ivf_posting_size\": \"",
-                                  value.ToString(), "\""));
-        }
-      },
+      InRange<"sdb_ivf_posting_size", 1>,
     },
   },
   {
@@ -1159,10 +1128,8 @@ constexpr NamedVariable kSettings[] = {
       [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
         auto n = value.GetValue<double>();
         if (!std::isfinite(n) || (n < 0.0 && n != -1.0)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                          ERR_MSG("invalid value for parameter "
-                                  "\"sdb_ann_rescore_width\": \"",
-                                  value.ToString(), "\""));
+          duckdb::Settings::ThrowInvalidValue("sdb_ann_rescore_width",
+                                              value.ToString());
         }
       },
     },
@@ -1179,15 +1146,7 @@ constexpr NamedVariable kSettings[] = {
       "per-query work. 0 removes the cap, so every term within the edit "
       "distance matches. Default 50.",
       [] { return duckdb::Value::INTEGER(50); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-        auto n = value.GetValue<int32_t>();
-        if (n < 0) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                          ERR_MSG("invalid value for parameter "
-                                  "\"sdb_levenshtein_max_terms\": \"",
-                                  value.ToString(), "\""));
-        }
-      },
+      InRange<"sdb_levenshtein_max_terms", 0>,
     },
   },
   {
@@ -1298,7 +1257,6 @@ constexpr NamedVariable kSettings[] = {
       "LIMIT k` into the inverted-index scan, so block-max score pruning "
       "never engages. Default: false (optimization on).",
       [] { return duckdb::Value::BOOLEAN(false); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -1310,7 +1268,6 @@ constexpr NamedVariable kSettings[] = {
       "parts of its execution plans, at a cost per document. Default: "
       "false.",
       [] { return duckdb::Value::BOOLEAN(false); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -1322,7 +1279,6 @@ constexpr NamedVariable kSettings[] = {
       "source columns reads the row keys from the index in one LOOKUP_JOIN "
       "and the source columns in a second one. Default: false.",
       [] { return duckdb::Value::BOOLEAN(false); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -1336,7 +1292,6 @@ constexpr NamedVariable kSettings[] = {
       "and stops there, so no single merge holds the whole table. A table "
       "with N segments or fewer is left as it is. Default 1.",
       [] { return duckdb::Value::UINTEGER(1); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -1377,7 +1332,6 @@ constexpr NamedVariable kSettings[] = {
       "sources refresh from the background only when the GLOBAL "
       "unsafe_enable_version_guessing is set. Default: 0.",
       [] { return duckdb::Value::UINTEGER(0); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -1391,7 +1345,6 @@ constexpr NamedVariable kSettings[] = {
       "disables background compaction; VACUUM (COMPACT_*) still merges on "
       "demand. Default: 1000.",
       [] { return duckdb::Value::UINTEGER(1000); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -1405,7 +1358,6 @@ constexpr NamedVariable kSettings[] = {
       "table's size means a single swap. 0 = no limit (one swap for the "
       "whole table). Default 1073741824 (1GB).",
       [] { return duckdb::Value::UBIGINT(uint64_t{1} << 30); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {
@@ -1460,7 +1412,6 @@ constexpr NamedVariable kSettings[] = {
       "(segment_docs_max = ...) overrides it. 0 = unlimited (memory limit "
       "governs).",
       [] { return duckdb::Value::UINTEGER(0); },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
     },
   },
   {

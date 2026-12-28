@@ -28,6 +28,7 @@
 #include <cstring>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include "server/shell/state.hpp"
 
 namespace duckdb_shell {
@@ -172,33 +173,6 @@ class BackslashLine {
 
 void PrintInfo(std::string_view text) {
   fwrite(text.data(), 1, text.size(), stdout);
-}
-
-bool IsPrefixOf(const char* value, const char* word, idx_t min_length) {
-  auto length = strlen(value);
-  if (length < min_length || length > strlen(word)) {
-    return false;
-  }
-  for (idx_t i = 0; i < length; i++) {
-    if (absl::ascii_tolower(value[i]) != word[i]) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool ParsePsqlBoolean(const char* value, bool& result) {
-  if (IsPrefixOf(value, "true", 1) || IsPrefixOf(value, "yes", 1) ||
-      IsPrefixOf(value, "on", 2) || strcmp(value, "1") == 0) {
-    result = true;
-    return true;
-  }
-  if (IsPrefixOf(value, "false", 1) || IsPrefixOf(value, "no", 1) ||
-      IsPrefixOf(value, "off", 2) || strcmp(value, "0") == 0) {
-    result = false;
-    return true;
-  }
-  return false;
 }
 
 bool IsDuckDBMode(const std::string& name) {
@@ -522,7 +496,7 @@ MetadataResult RunBackslashCommand(ShellState& state,
   if (command == "timing") {
     auto enable = !ShellState::TimerEnabled();
     if (line.NextArgument(argument) &&
-        !ParsePsqlBoolean(argument.c_str(), enable)) {
+        !duckdb::TryCastStringBool(argument.c_str(), enable, false)) {
       state.Print(PrintOutput::STDERR,
                   absl::StrCat("unrecognized value \"", argument, "\" for \"",
                                context, "\": Boolean expected\n"));
@@ -645,7 +619,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
       bool on = false;
       if (value && absl::EqualsIgnoreCase(value, "auto")) {
         expanded = PsqlExpanded::AUTO;
-      } else if (value && ParsePsqlBoolean(value, on)) {
+      } else if (value && duckdb::TryCastStringBool(value, on, false)) {
         expanded = on ? PsqlExpanded::ON : PsqlExpanded::OFF;
       } else if (value) {
         return fail(absl::StrCat(
@@ -657,7 +631,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
       auto on = mode != RenderMode::LINE;
       if (value && absl::EqualsIgnoreCase(value, "auto")) {
         on = false;
-      } else if (value && !ParsePsqlBoolean(value, on)) {
+      } else if (value && !duckdb::TryCastStringBool(value, on, false)) {
         return fail(absl::StrCat(
           "unrecognized value \"", value,
           "\" for \"expanded\"; available values are: on, off, auto"));
@@ -677,7 +651,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
   }
   if (option == "tuples_only" || option == "t") {
     auto on = showHeader;
-    if (value && !ParsePsqlBoolean(value, on)) {
+    if (value && !duckdb::TryCastStringBool(value, on, false)) {
       return boolean_expected();
     }
     if (mode == RenderMode::PSQL) {
@@ -753,7 +727,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
   }
   if (option == "footer") {
     auto on = !psql_footer;
-    if (value && !ParsePsqlBoolean(value, on)) {
+    if (value && !duckdb::TryCastStringBool(value, on, false)) {
       return boolean_expected();
     }
     psql_footer = on;
@@ -766,7 +740,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
     bool on = false;
     if (value && absl::EqualsIgnoreCase(value, "always")) {
       pager = PagerMode::PAGER_ON;
-    } else if (value && ParsePsqlBoolean(value, on)) {
+    } else if (value && duckdb::TryCastStringBool(value, on, false)) {
       pager = on ? PagerMode::PAGER_AUTOMATIC : PagerMode::PAGER_OFF;
     } else if (value) {
       return fail(absl::StrCat(

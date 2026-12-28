@@ -94,7 +94,7 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN:
       return fn(ParsedAs<bool>(), [](const char* value, idx_t size, bool& out) {
-        return TryCastStringBool(value, size, out, STRICT);
+        return TryCastStringBool({value, size}, out, STRICT);
       });
     case LogicalTypeId::TINYINT:
       return fn(ParsedAs<int8_t>(), IntegerParser<FORM, int8_t>{limit});

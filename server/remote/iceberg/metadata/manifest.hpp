@@ -46,11 +46,6 @@ enum class IcebergManifestEntryStatusType : uint8_t {
   DELETED = 2,
 };
 
-std::string_view IcebergManifestEntryContentTypeToString(
-  IcebergManifestEntryContentType type);
-std::string_view IcebergManifestEntryStatusTypeToString(
-  IcebergManifestEntryStatusType type);
-
 //! Combined partition information for a single partition field in a data file
 struct IcebergExtendedPartitionInfo {
   //! The partition field name

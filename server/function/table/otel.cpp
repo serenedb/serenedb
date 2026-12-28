@@ -639,7 +639,7 @@ struct TracesSource {
     } else if constexpr (C == SpanName) {
       out.Text<C>(span.name);
     } else if constexpr (C == SpanKind) {
-      out.String<C>(otel::SpanKindName(span.kind));
+      out.String<C>(otel::EnumeratorName(span.kind));
     } else if constexpr (C == DurationNs) {
       if (span.end_time_unix_nano >= span.start_time_unix_nano &&
           span.end_time_unix_nano != 0) {
@@ -647,7 +647,7 @@ struct TracesSource {
                                            span.start_time_unix_nano));
       }
     } else if constexpr (C == StatusCode) {
-      out.String<C>(otel::StatusCodeName(span.status.code));
+      out.String<C>(otel::EnumeratorName(span.status.code));
     } else if constexpr (C == StatusMessage) {
       out.Text<C>(span.status.message);
     } else if constexpr (C == SpanAttributes) {
@@ -757,7 +757,7 @@ struct MetricsSource {
       }
     } else if constexpr (Named<C>("aggregation_temporality")) {
       out.String<C>(
-        otel::TemporalityName(cursor.Shape().aggregation_temporality));
+        otel::EnumeratorName(cursor.Shape().aggregation_temporality));
     } else if constexpr (Named<C>("exemplars")) {
       out.String<C>(otel::ExemplarsToJson(point.exemplars));
     } else {

@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -99,42 +100,6 @@ enum class ParseResultType : uint8_t {
   INVALID,
 };
 
-inline const char* ParseResultToString(ParseResultType type) {
-  switch (type) {
-    case ParseResultType::LIST:
-      return "LIST";
-    case ParseResultType::OPTIONAL:
-      return "OPTIONAL";
-    case ParseResultType::REPEAT:
-      return "REPEAT";
-    case ParseResultType::CHOICE:
-      return "CHOICE";
-    case ParseResultType::EXPRESSION:
-      return "EXPRESSION";
-    case ParseResultType::IDENTIFIER:
-      return "IDENTIFIER";
-    case ParseResultType::KEYWORD:
-      return "KEYWORD";
-    case ParseResultType::OPERATOR:
-      return "OPERATOR";
-    case ParseResultType::STATEMENT:
-      return "STATEMENT";
-    case ParseResultType::EXTENSION:
-      return "EXTENSION";
-    case ParseResultType::NUMBER:
-      return "NUMBER";
-    case ParseResultType::STRING:
-      return "STRING";
-    case ParseResultType::END_OF_INPUT:
-      return "END_OF_INPUT";
-    case ParseResultType::TOKEN:
-      return "TOKEN";
-    case ParseResultType::INVALID:
-      return "INVALID";
-  }
-  return "INVALID";
-}
-
 struct TokenRange {
   uint32_t begin = std::numeric_limits<uint32_t>::max();
   uint32_t end = 0;
@@ -181,7 +146,7 @@ class ParseResult {
   void HeaderToString(std::string* out, std::string_view indent,
                       bool is_last) const {
     absl::StrAppend(out, indent, is_last ? "└─" : "├─", " ",
-                    ParseResultToString(type));
+                    magic_enum::enum_name(type));
     auto name = Name();
     if (!name.empty()) {
       absl::StrAppend(out, " (", name, ")");
@@ -286,7 +251,7 @@ struct ParseResultList : ParseResult {
     std::string* out, irs::containers::FlatHashSet<const ParseResult*>& visited,
     std::string_view indent, bool is_last) const {
     absl::StrAppend(out, indent, is_last ? "└─ " : "├─ ",
-                    ParseResultToString(type));
+                    magic_enum::enum_name(type));
     auto name = Name();
     if (!name.empty()) {
       absl::StrAppend(out, " (", name, ")");
@@ -351,7 +316,7 @@ struct OptionalParseResult : ParseResult {
       // The optional node is empty, which is useful information, so we print
       // it.
       absl::StrAppend(out, indent, is_last ? "└─" : "├─", " ",
-                      ParseResultToString(type), " [empty]\n");
+                      magic_enum::enum_name(type), " [empty]\n");
     }
   }
 
@@ -377,7 +342,7 @@ class ChoiceParseResult : public ParseResult {
     // The choice was resolved. We print a marker and then print the child below
     // it.
     absl::StrAppend(out, indent, is_last ? "└─" : "├─", " [",
-                    ParseResultToString(type), " (idx: ", selected_idx,
+                    magic_enum::enum_name(type), " (idx: ", selected_idx,
                     ")] ->\n");
 
     // The child is now on a new indentation level and is the only child of our

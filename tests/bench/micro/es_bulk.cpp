@@ -155,7 +155,7 @@ void BulkUpdate(benchmark::State& state, std::string_view request,
                 int64_t stored, int64_t written) {
   using namespace sdb::connector;
   constexpr size_t kItems = 500;
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   std::string body{request};
   body.resize(request.size() + simdjson::SIMDJSON_PADDING);
   std::vector<std::string> ids;

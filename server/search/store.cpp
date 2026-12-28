@@ -1286,7 +1286,12 @@ irs::WrittenSegment Store::ReplayPiece(
   uint64_t rows = 0;
   {
     const auto sink = connector::MakeTableSink(piece.session, layout, context);
+    const auto* columns = chunks.front().columns.get();
     for (const auto& chunk : chunks) {
+      if (*chunk.columns != *columns) {
+        sink->ForgetSlots();
+      }
+      columns = chunk.columns.get();
       connector::WriteChunkToSearchSink(*sink, *chunk.rows, *chunk.columns);
       rows += chunk.rows->size();
     }

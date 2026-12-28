@@ -71,6 +71,7 @@ IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields)
     }
     if (entry->IsTermDict() &&
         (slots.term == kNoKey || (entry->IsStored() && !stored(slots.term)))) {
+      _has_term_expressions = true;
       slots.term = i;
     }
   }
@@ -228,6 +229,13 @@ ExpressionKeys IndexConfig::FindExpressionKeys(
   std::string_view normalized) const noexcept {
   const auto slots = SlotsOf(normalized);
   return {.term = KeyAt(slots.term), .stored = KeyAt(slots.stored)};
+}
+
+bool IndexConfig::StoresExpressionOf(const duckdb::LogicalType& type) const {
+  return absl::c_any_of(_expressions, [&](const auto& expression) {
+    const auto* stored = KeyAt(expression.second.stored);
+    return stored && stored->type == type;
+  });
 }
 
 const FormKey* IndexConfig::FindKey(irs::field_id field) const noexcept {

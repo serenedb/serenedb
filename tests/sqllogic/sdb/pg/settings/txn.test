@@ -155,6 +155,28 @@ threads
 
 
 statement ok
+SET operator_memory_limit = '1GiB';
+
+
+query
+SHOW operator_memory_limit;
+----
+operator_memory_limit
+1.0 GiB
+
+
+statement ok
+SET operator_memory_limit = 'none';
+
+
+query
+SHOW operator_memory_limit;
+----
+operator_memory_limit
+(empty)
+
+
+statement ok
 RESET ALL;
 
 

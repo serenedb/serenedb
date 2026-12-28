@@ -1,0 +1,25 @@
+statement ok
+CREATE TABLE narrowed AS
+SELECT CASE WHEN i < 400000 THEN i % 100 ELSE 100000 END::BIGINT AS x FROM generate_series(0, 400009) t(i)
+
+statement error (smallint out of range|out of range for the destination type INT16)
+SELECT x::SMALLINT AS k FROM narrowed ORDER BY k LIMIT 3
+
+statement error (smallint out of range|out of range for the destination type INT16)
+SELECT x::SMALLINT::INTEGER AS k FROM narrowed ORDER BY k LIMIT 3
+
+statement error (smallint out of range|out of range for the destination type INT16)
+SELECT x::SMALLINT::INTEGER::BIGINT AS k FROM narrowed ORDER BY k DESC NULLS LAST LIMIT 3
+
+statement error (smallint out of range|out of range for the destination type INT16)
+SELECT x::SMALLINT::INTEGER AS k, count(*) FROM narrowed GROUP BY k ORDER BY k LIMIT 3
+
+statement error (smallint out of range|out of range for the destination type INT16)
+SELECT DISTINCT x::SMALLINT::INTEGER AS k FROM narrowed ORDER BY k LIMIT 3
+
+query
+SELECT x::INTEGER::BIGINT AS k, count(*) FROM narrowed GROUP BY k ORDER BY k DESC LIMIT 2
+----
+k	count
+100000	10
+99	4000

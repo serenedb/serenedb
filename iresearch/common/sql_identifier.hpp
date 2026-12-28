@@ -20,9 +20,9 @@
 
 #pragma once
 
+#include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/common/identifier.hpp"
 
@@ -56,7 +56,7 @@ struct SQLIdentifierFormatter {
   void operator()(std::string* out, std::string_view identifier) const;
 };
 
-std::string IdentifierPathToSQL(const std::vector<Identifier>& path);
+std::string IdentifierPathToSQL(std::span<const Identifier> path);
 
 struct SQLStringFormatter {
   void operator()(std::string* out, std::string_view literal) const;

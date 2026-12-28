@@ -14,10 +14,12 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <limits>
 
 #include "iresearch/execution/aggregate_state_spilling.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -45,6 +47,21 @@ bool GroupedAggregateData::CombinesInPlace() const {
            bindings, [](const BoundAggregateExpression* aggregate) {
              return aggregate->Function().HasExportAggregateStateCallback();
            });
+}
+
+double GroupedAggregateData::MostGroups(const GroupingSet& grouping_set) const {
+  double most_groups = 1;
+  for (const auto group : grouping_set) {
+    const auto stats = group_stats.empty() ? nullptr : group_stats[group].get();
+    double min;
+    double max;
+    if (!stats || !stats->GetType().IsIntegral() ||
+        !NumericStats::TryCastRange(*stats, min, max)) {
+      return std::numeric_limits<double>::infinity();
+    }
+    most_groups *= max - min + 1 + stats->CanHaveNull();
+  }
+  return most_groups;
 }
 
 bool GroupedAggregateData::CanLimitGroups(

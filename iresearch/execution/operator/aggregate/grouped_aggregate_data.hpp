@@ -56,6 +56,7 @@ class GroupedAggregateData {
   }
   bool KeepsValues() const;
   bool CombinesInPlace() const;
+  double MostGroups(const GroupingSet& grouping_set) const;
 
   const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions() const;
 

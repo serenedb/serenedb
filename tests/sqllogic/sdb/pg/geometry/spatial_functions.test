@@ -59,11 +59,11 @@ south west north west north east south east
 
 
 query
-SELECT ST_Area(ST_Union_Agg(g)) AS both, ST_Area(ST_MemUnion_Agg(g)) AS both_in_memory, ST_Area(ST_Intersection_Agg(g)) AS shared
+SELECT ST_AsText(ST_Intersection(g)) AS shared, ST_AsText(ST_Intersection(g) FILTER (WHERE g IS NULL)) AS of_nothing
 FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POLYGON((2 0,6 0,6 4,2 4,2 0))'::GEOMETRY)) t(g);
 ----
-both	both_in_memory	shared
-24	24	8
+shared	of_nothing
+POLYGON((4 0,2 0,2 4,4 4,4 0))	NULL
 
 
 query

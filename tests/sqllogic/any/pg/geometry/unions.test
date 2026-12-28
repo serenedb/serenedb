@@ -1,0 +1,125 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE un_shapes (kind TEXT, id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO un_shapes VALUES
+  ('overlapping', 1, 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'), ('overlapping', 2, 'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'), ('overlapping', 3, 'POLYGON((5 0, 9 0, 9 3, 5 3, 5 0))'),
+  ('apart', 1, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), ('apart', 2, 'POLYGON((5 5, 6 5, 6 6, 5 6, 5 5))'),
+  ('lines', 1, 'LINESTRING(0 0, 4 4)'), ('lines', 2, 'LINESTRING(0 4, 4 0)'), ('lines', 3, 'LINESTRING(4 4, 8 4)'),
+  ('points', 1, 'POINT(2 2)'), ('points', 2, 'MULTIPOINT(1 1, 2 2)'), ('points', 3, 'POINT(1 1)'),
+  ('mixed', 1, 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'), ('mixed', 2, 'LINESTRING(-1 1, 5 1, 7 1)'), ('mixed', 3, 'POINT(9 9)'), ('mixed', 4, 'POINT(2 2)'),
+  ('with null', 1, 'POINT(1 1)'), ('with null', 2, NULL), ('null', 1, NULL),
+  ('empty', 1, 'POINT EMPTY'), ('empty', 2, 'LINESTRING EMPTY'), ('one', 1, 'POLYGON((0 0, 4 0, 4 4, 0 0))'), ('ring', 1, 'POLYGON((0 0, 9 0, 9 3, 0 3, 0 0))'), ('ring', 2, 'POLYGON((0 6, 9 6, 9 9, 0 9, 0 6))'),
+  ('ring', 3, 'POLYGON((0 2, 3 2, 3 7, 0 7, 0 2))'), ('ring', 4, 'POLYGON((6 2, 9 2, 9 7, 6 7, 6 2))');
+
+
+query
+SELECT kind, ST_AsText(ST_Normalize(ST_Union(shape))) AS "union" FROM un_shapes GROUP BY kind ORDER BY kind;
+----
+kind	union
+apart	MULTIPOLYGON(((5 5,5 6,6 6,6 5,5 5)),((0 0,0 1,1 1,1 0,0 0)))
+empty	LINESTRING EMPTY
+lines	MULTILINESTRING((2 2,4 4,8 4),(2 2,4 0),(0 4,2 2),(0 0,2 2))
+mixed	GEOMETRYCOLLECTION(POLYGON((0 0,0 1,0 4,4 4,4 1,4 0,0 0)),LINESTRING(4 1,5 1,7 1),LINESTRING(-1 1,0 1),POINT(9 9))
+null	NULL
+one	POLYGON((0 0,4 4,4 0,0 0))
+overlapping	POLYGON((0 0,0 4,2 4,2 6,6 6,6 3,9 3,9 0,5 0,5 2,4 2,4 0,0 0))
+points	MULTIPOINT((2 2),(1 1))
+ring	POLYGON((0 0,0 2,0 3,0 6,0 7,0 9,9 9,9 7,9 6,9 3,9 2,9 0,0 0),(3 3,6 3,6 6,3 6,3 3))
+with null	POINT(1 1)
+
+
+query
+SELECT kind, ST_Equals(ST_MemUnion(shape), ST_Union(shape)) AS same FROM un_shapes WHERE kind <> 'null' AND kind <> 'empty' GROUP BY kind ORDER BY kind;
+----
+kind	same
+apart	t
+lines	t
+mixed	t
+one	t
+overlapping	t
+points	t
+ring	t
+with null	t
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_Union(ARRAY(SELECT shape FROM un_shapes WHERE kind = 'overlapping')))) AS of_an_array, ST_Union(ARRAY[]::geometry[]) IS NULL AS of_nothing, ST_AsText(ST_Union(ARRAY['POINT(1 1)'::geometry, NULL])) AS with_null;
+----
+of_an_array	of_nothing	with_null
+POLYGON((0 0,0 4,2 4,2 6,6 6,6 3,9 3,9 0,5 0,5 2,4 2,4 0,0 0))	t	POINT(1 1)
+
+
+query
+SELECT kind, ST_AsText(ST_Normalize(ST_Union(array_agg(shape)))) AS of_collected FROM un_shapes WHERE kind IN ('lines', 'points') GROUP BY kind ORDER BY kind;
+----
+kind	of_collected
+lines	MULTILINESTRING((2 2,4 4,8 4),(2 2,4 0),(0 4,2 2),(0 0,2 2))
+points	MULTIPOINT((2 2),(1 1))
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_Union(shape, 1))) AS on_a_grid FROM (VALUES ('POLYGON((0.1 0.1, 4.2 0, 4 4.3, 0 4, 0.1 0.1))'::geometry), ('POLYGON((2 2, 6.4 2, 6 6, 2 6, 2 2))')) AS t (shape);
+----
+on_a_grid
+POLYGON((0 0,0 4,2 4,2 6,6 6,6 2,4 2,4 0,0 0))
+
+
+# Every square of a board: no border between them is left.
+query
+SELECT ST_Area(board) AS area, ST_NumGeometries(board) AS parts, ST_NPoints(board) AS vertices FROM (SELECT ST_Union(ST_MakeEnvelope(x, y, x + 1, y + 1)) AS board FROM generate_series(0, 39) x, generate_series(0, 39) y) t;
+----
+area	parts	vertices
+1600	1	161
+
+
+# Shapes on top of each other.
+query
+SELECT round(ST_Area(ST_Union(ST_MakeEnvelope(n / 1000.0, n / 1000.0, n / 1000.0 + 5, n / 1000.0 + 5)))::numeric, 6) AS area FROM generate_series(1, 3000) n;
+----
+area
+54.987001
+
+
+query
+SELECT ST_AsText(ST_UnaryUnion('MULTIPOLYGON(((0 0, 2 0, 2 2, 0 2, 0 0)), ((2 0, 4 0, 4 2, 2 2, 2 0)))'::geometry)) AS touching, ST_AsText(ST_UnaryUnion('LINESTRING(0 0, 4 4, 4 0, 0 4)'::geometry)) AS line, ST_AsText(ST_UnaryUnion('MULTIPOINT(1 1, 1 1, 0 0)'::geometry)) AS points,
+       ST_AsText(ST_UnaryUnion('MULTILINESTRING((0 0, 1 1), (1 1, 2 2))'::geometry)) AS joined, ST_AsText(ST_UnaryUnion('GEOMETRYCOLLECTION EMPTY'::geometry)) AS nothing, ST_AsText(ST_UnaryUnion('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry)) AS one;
+----
+touching	line	points	joined	nothing	one
+POLYGON((2 0,0 0,0 2,2 2,4 2,4 0,2 0))	MULTILINESTRING((0 0,2 2),(2 2,4 4,4 0,2 2),(2 2,0 4))	MULTIPOINT((0 0),(1 1))	LINESTRING(0 0,1 1,2 2)	GEOMETRYCOLLECTION EMPTY	POLYGON((0 0,1 0,1 1,0 0))
+
+
+query
+SELECT ST_AsText(ST_UnaryUnion('GEOMETRYCOLLECTION(POINT(9 9), POLYGON((0 0, 4 0, 4 4, 0 4, 0 0)), LINESTRING(4 1, 5 1, 7 1), LINESTRING(-1 1, 0 1))'::geometry)) AS collection, ST_AsText(ST_UnaryUnion('LINESTRING(0.2 0.2, 4.4 4.4)'::geometry, 1)) AS on_a_grid;
+----
+collection	on_a_grid
+GEOMETRYCOLLECTION(POINT(9 9),POLYGON((4 1,4 0,0 0,0 1,0 4,4 4,4 1)),LINESTRING(4 1,5 1,7 1),LINESTRING(-1 1,0 1))	LINESTRING(0 0,4 4)
+
+
+query
+SELECT ST_AsEWKT(ST_Union(shape)) AS "union" FROM (VALUES ('SRID=3857;POINT(1 1)'::geometry), ('SRID=3857;POINT(2 2)')) AS t (shape);
+----
+union
+SRID=3857;MULTIPOINT(1 1,2 2)
+
+
+onlyif postgres
+statement error
+SELECT ST_Union(shape) FROM (VALUES ('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry), ('POLYGON((0 1, 4 1, 4 3, 0 3, 0 1))')) AS t (shape);
+----
+db error: ERROR: lwgeom_unaryunion_prec: GEOS Error: TopologyException: side location conflict at 2 2. This can occur if the input geometry is invalid.
+
+
+
+skipif postgres
+statement error
+SELECT ST_Union(shape) FROM (VALUES ('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry), ('POLYGON((0 1, 4 1, 4 3, 0 3, 0 1))')) AS t (shape);
+----
+db error: ERROR: ST_Union: the boundary of a shape crosses itself near (4 3)
+HINT: Such a shape is not valid. ST_MakeValid repairs it.

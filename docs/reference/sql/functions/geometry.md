@@ -12,7 +12,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 This section describes the built-in functions for examining and manipulating [`GEOMETRY`](../types/geometry.md) values.
 
-Geometry operations run on [Boost.Geometry](https://www.boost.org/doc/libs/release/libs/geometry/). Function names and argument order follow PostGIS, but the set of functions is smaller and a few behaviours differ; see [Differences from PostGIS](#differences-from-postgis) at the end of this page.
+Function names, arguments and results follow PostGIS. [Differences from PostGIS](#differences-from-postgis) at the end of this page lists where they don't.
 
 A [`GEOGRAPHY`](../types/geography.md) goes into the `&&` operator, `ST_AsWKT`, `ST_AsWKB`, `ST_AsGeoJSON`, `ST_Intersects_Extent`, `ST_CRS` and `ST_SetCRS`, and gives its coordinates as a `GEOMETRY` does, as in `(place).x`. For the other functions, cast it to `GEOMETRY`: they then compute on the flat plane, in degrees.
 
@@ -391,7 +391,9 @@ Returns the bearing from the point `origin` to the point `target`, in radians cl
 | [`ST_Equals(geom1, geom2)`](#st_equals-function) | Returns true if the geometries cover the same space | |
 | [`ST_DWithin(geom1, geom2, distance)`](#st_dwithin-function) | Returns true if the geometries are within a given distance | |
 | [`ST_Intersects_Extent(geom1, geom2)`](#st_intersects_extent-function) | Returns true if the geometries bounding boxes intersect | |
-| [`ST_IsValid(geom)`](#st_isvalid-function) | Reports whether the geometry is valid | |
+| [`ST_IsValid(geom[, flags])`](#st_isvalid-function) | Reports whether the geometry is valid | |
+| [`ST_IsValidReason(geom[, flags])`](#st_isvalidreason-function) | Tells why and where a geometry is not valid | |
+| [`ST_IsValidDetail(geom[, flags])`](#st_isvaliddetail-function) | Returns the reason and the place as separate fields | |
 | [`ST_IsEmpty(geom)`](#st_isempty-function) | Reports whether the geometry holds no points | |
 | [`ST_IsClosed(geom)`](#st_isclosed-function) | Reports whether a line starts and ends at the same point | |
 | [`ST_IsRing(geom)`](#st_isring-function) | Reports whether a line is closed and simple | |
@@ -475,11 +477,34 @@ Returns true if the geometries bounding boxes intersect. The `&&` operator compa
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_intersects_extent" />
 
-#### `ST_IsValid(geom)` {#st_isvalid-function}
+#### `ST_IsValid(geom[, flags])` {#st_isvalid-function}
 
-Reports whether the geometry is valid. The example also shows `ST_IsEmpty`.
+Reports whether the geometry is valid. Points are always valid unless a coordinate is `nan` or infinite, and a line is valid when it has two different vertices. A polygon is valid when:
+
+-   its rings are closed and have at least three different vertices;
+-   no ring crosses itself or another ring, and two rings meet at points only, never along an edge;
+-   its holes lie inside the outer ring and not inside each other;
+-   its interior is in one piece.
+
+The polygons of a `MULTIPOLYGON` may also not overlap, nor share an edge. An empty geometry is valid.
+
+With `flags` 1, a ring that touches itself at a point may enclose a hole that way.
+
+The example also shows `ST_IsEmpty`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_isvalid" />
+
+#### `ST_IsValidReason(geom[, flags])` {#st_isvalidreason-function}
+
+Tells why a geometry is not valid and, in brackets, where. A valid one gives `Valid Geometry`. `flags` is that of `ST_IsValid`.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_isvalidreason" />
+
+#### `ST_IsValidDetail(geom[, flags])` {#st_isvaliddetail-function}
+
+Returns what `ST_IsValidReason` does as a `STRUCT` with the fields `valid`, `reason` and `location`, the last one a point. `reason` and `location` of a valid geometry are `NULL`.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_isvaliddetail" />
 
 #### `ST_IsEmpty(geom)` {#st_isempty-function}
 
@@ -493,23 +518,28 @@ Reports whether a line starts and ends at the same point. The example shows `ST_
 
 #### `ST_IsRing(geom)` {#st_isring-function}
 
-Reports whether a line is closed and simple. See the `ST_IsClosed` example.
+Reports whether a line is closed and simple. Anything but a line is an error. See the `ST_IsClosed` example.
 
 #### `ST_IsSimple(geom)` {#st_issimple-function}
 
-Reports whether a geometry has no self-intersections. See the `ST_IsClosed` example.
+Reports whether a geometry doesn't pass a point twice: a line may touch itself, or another line of the same geometry, only with its ends, and a `MULTIPOINT` has no point twice. See the `ST_IsClosed` example.
 
 ## Deriving New Geometries
 
 | Name | Description |
 | :--- | :---------- |
-| [`ST_Intersection(geom1, geom2)`](#st_intersection-function) | Returns the part shared by both geometries |
-| [`ST_Union(geom1, geom2)`](#st_union-function) | Returns the combination of both geometries |
-| [`ST_Difference(geom1, geom2)`](#st_difference-function) | Returns the part of the first geometry not in the second |
-| [`ST_SymDifference(geom1, geom2)`](#st_symdifference-function) | Returns the parts belonging to exactly one of the geometries |
-| [`ST_Buffer(geom, distance[, num_triangles])`](#st_buffer-function) | Returns the area within a given distance of the geometry |
+| [`ST_Intersection(geom1, geom2[, gridsize])`](#st_intersection-function) | Returns the part shared by both geometries |
+| [`ST_Intersection(geom)`](#st_intersection-aggregate) | Aggregate: returns the part shared by all geometries of a group |
+| [`ST_Union(geom1, geom2[, gridsize])`](#st_union-function) | Returns the combination of both geometries |
+| [`ST_Union(geom[, gridsize])`](#st_union-aggregate) | Aggregate: returns the combination of all geometries of a group |
+| [`ST_UnaryUnion(geom[, gridsize])`](#st_unaryunion-function) | Merges the parts of one geometry |
+| [`ST_Difference(geom1, geom2[, gridsize])`](#st_difference-function) | Returns the part of the first geometry not in the second |
+| [`ST_SymDifference(geom1, geom2[, gridsize])`](#st_symdifference-function) | Returns the parts belonging to exactly one of the geometries |
+| [`ST_Buffer(geom, radius[, options])`](#st_buffer-function) | Returns the area within a given distance of the geometry |
+| [`ST_OffsetCurve(line, distance[, params])`](#st_offsetcurve-function) | Returns a line beside a line |
 | [`ST_ConvexHull(geom)`](#st_convexhull-function) | Returns the smallest convex geometry enclosing the input |
-| [`ST_Simplify(geom, tolerance)`](#st_simplify-function) | Removes vertices that fall within a tolerance |
+| [`ST_Simplify(geom, tolerance[, preservecollapsed])`](#st_simplify-function) | Removes vertices that fall within a tolerance |
+| [`ST_SimplifyPreserveTopology(geom, tolerance)`](#st_simplifypreservetopology-function) | Removes vertices and keeps a valid geometry valid |
 | [`ST_Centroid(geom)`](#st_centroid-function) | Returns the centre of mass of the geometry |
 | [`ST_Envelope(geom)`](#st_envelope-function) | Returns the bounding box as a polygon |
 | [`ST_Boundary(geom)`](#st_boundary-function) | Returns the boundary of the geometry |
@@ -517,47 +547,103 @@ Reports whether a geometry has no self-intersections. See the `ST_IsClosed` exam
 | [`ST_ClosestPoint(geom1, geom2)`](#st_closestpoint-function) | Returns the point of the first geometry closest to the second |
 | [`ST_ShortestLine(geom1, geom2)`](#st_shortestline-function) | Returns the shortest line between two geometries |
 
-#### `ST_Intersection(geom1, geom2)` {#st_intersection-function}
+`ST_Intersection`, `ST_Union`, `ST_UnaryUnion`, `ST_Difference` and `ST_SymDifference` have these rules in common:
+
+-   They take geometries of every type, `GEOMETRYCOLLECTION` included. A result with parts of several kinds, such as a point and a polygon, is a `GEOMETRYCOLLECTION`.
+-   Lines are split where they cross each other.
+-   Z coordinates are kept. Where two edges cross, the new vertex gets the average of the heights both edges have there, and a vertex of a geometry without Z takes its height from the vertices of the other one. M coordinates are dropped.
+-   `gridsize` rounds the vertices of the result to multiples of that size. What is narrower than the grid collapses and is dropped. Without it, vertices are as exact as a `DOUBLE`.
+-   A polygon that [`ST_IsValid`](#st_isvalid-function) rejects has no clear inside, so it can end in an error, which says where its boundary crosses itself. [`ST_MakeValid`](#st_makevalid-function) repairs it. A `nan` or infinite coordinate is an error too.
+
+#### `ST_Intersection(geom1, geom2[, gridsize])` {#st_intersection-function}
 
 Returns the part shared by both geometries.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_intersection" />
 
-#### `ST_Union(geom1, geom2)` {#st_union-function}
+#### `ST_Intersection(geom)` {#st_intersection-aggregate}
 
-Returns the combination of both geometries. Both arguments must have the same dimension, because a mixed result would need a `GEOMETRYCOLLECTION`.
+As an aggregate, returns the part that all geometries of a group share. `NULL`s are skipped.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_intersection_aggregate" />
+
+#### `ST_Union(geom1, geom2[, gridsize])` {#st_union-function}
+
+Returns the combination of both geometries. Polygons that overlap or share an edge become one, without the border between them.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_union" />
 
-#### `ST_Difference(geom1, geom2)` {#st_difference-function}
+With a `gridsize`, small gaps and overlaps along a shared border disappear:
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_union_gridsize" />
+
+#### `ST_Union(geom[, gridsize])` {#st_union-aggregate}
+
+As an aggregate, returns the combination of all geometries of a group, such as the area of a district from its parcels. `NULL`s are skipped. `ST_Union(geoms)` does the same for a list, and `ST_MemUnion` is another name for the aggregate. [`ST_Collect`](#st_collect-function) only puts the geometries together, which is faster.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_union_aggregate" />
+
+#### `ST_UnaryUnion(geom[, gridsize])` {#st_unaryunion-function}
+
+Merges the parts of one geometry as `ST_Union` merges several: overlapping polygons become one, lines are split where they cross, and repeated points are dropped.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_unaryunion" />
+
+#### `ST_Difference(geom1, geom2[, gridsize])` {#st_difference-function}
 
 Returns the part of the first geometry that is not in the second.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_difference" />
 
-#### `ST_SymDifference(geom1, geom2)` {#st_symdifference-function}
+#### `ST_SymDifference(geom1, geom2[, gridsize])` {#st_symdifference-function}
 
-Returns the parts that belong to exactly one of the geometries. Like `ST_Union`, both arguments must have the same dimension.
+Returns the parts that belong to exactly one of the geometries.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_symdifference" />
 
-#### `ST_Buffer(geom, distance[, num_triangles])` {#st_buffer-function}
+#### `ST_Buffer(geom, radius[, options])` {#st_buffer-function}
 
-Returns the area within `distance` of the geometry. A negative distance shrinks a polygon, and leaves nothing of a point or a line. The optional `num_triangles` sets the number of triangles used per quarter circle, which controls how round the result is; a value above 16384 counts as 16384.
+Returns the area within `radius` of the geometry. A negative radius shrinks a polygon, and leaves nothing of a point or a line. Curves are drawn with straight segments. A number as the third argument sets how many of them make a quarter of a circle, 8 by default:
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_buffer" />
 
+A string sets several options, as `name=value` pairs separated by spaces:
+
+| Option | Values | Default |
+| :----- | :----- | :------ |
+| `quad_segs` | Segments of a quarter of a circle, at most 15000 | `8` |
+| `endcap` | How a line ends: `round`, `flat` (or `butt`) at its last vertex, or `square`, a radius after it | `round` |
+| `join` | The corners: `round`, `mitre` (or `miter`), which extends both sides until they meet, or `bevel`, which cuts the corner off | `round` |
+| `mitre_limit` | How far a `mitre` corner may reach, in multiples of the radius, before it is cut off | `5` |
+| `side` | `left` or `right` for only one side of a line, `both` for both. Points and polygons ignore it | `both` |
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_buffer_options" />
+
+The result has no Z or M coordinates.
+
+#### `ST_OffsetCurve(line, distance[, params])` {#st_offsetcurve-function}
+
+Returns the line at `distance` from a line: on its left for a positive distance, on its right for a negative one. Where the line has no room for it, as in a narrow bend, the result has gaps or is empty. `params` takes `quad_segs`, `join` and `mitre_limit` as [`ST_Buffer`](#st_buffer-function) does. Anything but lines is an error.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_offsetcurve" />
+
 #### `ST_ConvexHull(geom)` {#st_convexhull-function}
 
-Returns the smallest convex geometry that encloses the input.
+Returns the smallest convex geometry that encloses the input. The hull of points in a row is a line, and that of one point the point.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_convexhull" />
 
-#### `ST_Simplify(geom, tolerance)` {#st_simplify-function}
+#### `ST_Simplify(geom, tolerance[, preservecollapsed])` {#st_simplify-function}
 
-Removes vertices that fall within `tolerance`, using the Douglas-Peucker algorithm. The result may be invalid or may break topology shared with neighbouring geometries; there is no `ST_SimplifyPreserveTopology`.
+Removes the vertices that lie within `tolerance` of the line without them, using the Douglas-Peucker algorithm. Lines and rings that become too short to be one are dropped, and a geometry of which nothing is left gives `NULL`; with `preservecollapsed`, they keep their smallest form instead. Every line and ring is simplified by itself, so the result may cross itself, and borders that two polygons share may come apart. [`ST_SimplifyPreserveTopology`](#st_simplifypreservetopology-function) avoids the first.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_simplify" />
+
+#### `ST_SimplifyPreserveTopology(geom, tolerance)` {#st_simplifypreservetopology-function}
+
+Removes vertices as `ST_Simplify` does, but none whose removal would make the lines and rings of the geometry cross each other, change sides or collapse. A valid geometry stays valid.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_simplifypreservetopology" />
 
 #### `ST_Centroid(geom)` {#st_centroid-function}
 
@@ -567,31 +653,31 @@ Returns the centre of mass of the geometry, which is not necessarily on the geom
 
 #### `ST_Envelope(geom)` {#st_envelope-function}
 
-Returns the bounding box of the geometry as a polygon. `ST_Extent` returns the same bounds as a box value instead.
+Returns the bounding box of the geometry as a polygon, without Z and M. `ST_Extent` returns the same bounds as a box value instead.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_envelope" />
 
 #### `ST_Boundary(geom)` {#st_boundary-function}
 
-Returns the boundary of the geometry: the rings of a polygon, the endpoints of a line.
+Returns the boundary of the geometry: the rings of a polygon, the endpoints of a line. A point, a closed line and an empty geometry have none, so the result is empty. The boundary of a `GEOMETRYCOLLECTION` is that of each of its elements.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_boundary" />
 
 #### `ST_PointOnSurface(geom)` {#st_pointonsurface-function}
 
-Returns a point guaranteed to lie on the geometry, the same point PostGIS returns: for polygons, the middle of the widest stretch of a horizontal line across them; for lines, the vertex nearest their centroid, preferring vertices other than endpoints; for points, the point nearest their centroid.
+Returns a point guaranteed to lie on the geometry, the same point PostGIS returns: for polygons, the middle of the widest stretch of a horizontal line across them; for lines, the vertex nearest their centroid, preferring vertices other than endpoints; for points, the point nearest their centroid. The point of a line has its Z coordinate, the one in a polygon has none.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_pointonsurface" />
 
 #### `ST_ClosestPoint(geom1, geom2)` {#st_closestpoint-function}
 
-Returns the point of the first geometry that lies closest to the second.
+Returns the point of the first geometry that lies closest to the second, or `NULL` when either is empty.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_closestpoint" />
 
 #### `ST_ShortestLine(geom1, geom2)` {#st_shortestline-function}
 
-Returns the shortest line between two geometries.
+Returns the shortest line between two geometries, or `NULL` when either is empty.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_shortestline" />
 
@@ -693,6 +779,97 @@ Drops the Z and M dimensions from the geometry.
 Removes consecutive duplicate vertices.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_removerepeatedpoints" />
+
+## Repairing and Splitting Geometries
+
+| Name | Description |
+| :--- | :---------- |
+| [`ST_MakeValid(geom[, params])`](#st_makevalid-function) | Repairs a geometry that is not valid |
+| [`ST_ReducePrecision(geom, gridsize)`](#st_reduceprecision-function) | Rounds the coordinates to a grid and keeps the geometry valid |
+| [`ST_Snap(geom, reference, tolerance)`](#st_snap-function) | Moves a geometry onto the vertices of another one close by |
+| [`ST_Node(lines)`](#st_node-function) | Splits lines where they cross |
+| [`ST_LineMerge(lines[, directed])`](#st_linemerge-function) | Joins lines at their ends |
+| [`ST_Polygonize(geom)`](#st_polygonize-function) | Aggregate: returns the polygons that lines enclose |
+| [`ST_BuildArea(geom)`](#st_buildarea-function) | Returns the area that rings enclose, with its holes |
+| [`ST_SharedPaths(lines1, lines2)`](#st_sharedpaths-function) | Returns the paths that two lines share |
+| [`ST_Split(geom, blade)`](#st_split-function) | Splits a line or a polygon |
+| [`ST_ClipByBox2D(geom, box)`](#st_clipbybox2d-function) | Returns the part of a geometry in a box, fast |
+| [`ST_Subdivide(geom[, maxvertices, gridsize])`](#st_subdivide-function) | Splits a geometry into parts with few vertices, as rows |
+
+#### `ST_MakeValid(geom[, params])` {#st_makevalid-function}
+
+Repairs a geometry that [`ST_IsValid`](#st_isvalid-function) rejects. A valid geometry is returned unchanged.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_makevalid" />
+
+`params` takes options as `name=value` pairs separated by spaces:
+
+| Option | Values | Default |
+| :----- | :----- | :------ |
+| `method` | `linework` keeps every edge: what an odd number of rings encloses becomes area, and edges that no longer border an area stay as lines. `structure` keeps the meaning of the rings: it merges the outer rings and takes the holes out of them | `linework` |
+| `keepcollapsed` | With `method=structure`, `true` keeps polygons and lines that collapsed to a line or a point | `false` |
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_makevalid_methods" />
+
+#### `ST_ReducePrecision(geom, gridsize)` {#st_reduceprecision-function}
+
+Rounds X and Y to multiples of `gridsize`. Unlike `ST_SnapToGrid`, it keeps a valid geometry valid: polygons are split where they become narrower than the grid, and parts that collapse are dropped. A `gridsize` of 0 changes nothing.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_reduceprecision" />
+
+#### `ST_Snap(geom, reference, tolerance)` {#st_snap-function}
+
+Moves the vertices of a geometry onto vertices of `reference` that are at most `tolerance` away, and bends its edges to vertices they pass that closely. It closes small gaps between geometries, for example before [`ST_Union`](#st_union-function).
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_snap" />
+
+#### `ST_Node(lines)` {#st_node-function}
+
+Splits lines wherever they cross or touch, and returns every piece once. Anything but lines is an error.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_node" />
+
+#### `ST_LineMerge(lines[, directed])` {#st_linemerge-function}
+
+Joins lines at the points where exactly two of them end. With `directed`, lines of opposite directions aren't joined.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_linemerge" />
+
+#### `ST_Polygonize(geom)` {#st_polygonize-function}
+
+As an aggregate, returns a `GEOMETRYCOLLECTION` of the polygons that the lines of a group enclose. The lines have to meet at their ends: split them with [`ST_Node`](#st_node-function) first if they cross. Lines that enclose nothing are left out. `ST_Polygonize(geoms)` does the same for a list.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_polygonize" />
+
+#### `ST_BuildArea(geom)` {#st_buildarea-function}
+
+Returns the area that the rings of a geometry enclose. A ring inside another one is a hole, a ring inside a hole is area again. The result is `NULL` when nothing is enclosed.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_buildarea" />
+
+#### `ST_SharedPaths(lines1, lines2)` {#st_sharedpaths-function}
+
+Returns the paths that two lines have in common, as a `GEOMETRYCOLLECTION` of two `MULTILINESTRING`s: first the paths that both run in the same direction, then those they run in opposite directions.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_sharedpaths" />
+
+#### `ST_Split(geom, blade)` {#st_split-function}
+
+Splits a line at points, or where it meets another line or the border of a polygon, and splits a polygon along lines. The parts come as a `GEOMETRYCOLLECTION`, which has one part when the blade doesn't split the geometry. A blade that runs along a line is an error.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_split" />
+
+#### `ST_ClipByBox2D(geom, box)` {#st_clipbybox2d-function}
+
+Returns the part of a geometry in a `BOX2D`. It is much faster than [`ST_Intersection`](#st_intersection-function) with the box as a polygon, and doesn't check its input: a geometry that isn't valid gives a result, which may not be valid either.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_clipbybox2d" />
+
+#### `ST_Subdivide(geom[, maxvertices, gridsize])` {#st_subdivide-function}
+
+Splits a geometry into parts of at most `maxvertices` vertices each, 256 by default and at least 5, and returns a row for each. Searches and joins on many small parts are faster than on a few large geometries, whose bounding boxes cover much that isn't in them. `gridsize` rounds the parts as [`ST_ReducePrecision`](#st_reduceprecision-function) does.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_subdivide" />
 
 ## Linear Referencing
 
@@ -880,33 +1057,27 @@ Wrap the value in `ST_AsText` for the readable spelling, as the examples on this
 
 ### Identifying the coordinate reference system
 
-The CRS belongs to the type, not to the value, so there is no SRID integer. Use `ST_CRS` and `ST_SetCRS` with string identifiers in place of `ST_SRID` and `ST_SetSRID`.
+The coordinate reference system belongs to the type of a column or expression, not to each value. `ST_SRID` and `ST_SetSRID` take it by number, `ST_CRS` and `ST_SetCRS` by name, such as `EPSG:3857`. See [coordinate reference systems](../types/geometry.md#coordinate-reference-systems) for what drops it.
 
 ### PostGIS functions that are not available
 
-Geometry operations run on [Boost.Geometry](https://www.boost.org/doc/libs/release/libs/geometry/). The following PostGIS functions have no equivalent there and are therefore not provided. Calling one reports that the function does not exist.
+Calling one of these reports that the function does not exist.
 
 | Not available | Closest thing that is |
 | :------------ | :-------------------- |
-| `ST_MakeValid` | `ST_IsValid` reports the problem, but nothing repairs it |
-| `ST_Node`, `ST_Polygonize`, `ST_BuildArea` | -- |
-| `ST_LineMerge` | -- |
-| `ST_SimplifyPreserveTopology` | `ST_Simplify`, which may break topology |
 | `ST_ConcaveHull` | `ST_ConvexHull` |
-| `ST_ReducePrecision` | -- |
 | `ST_MaximumInscribedCircle` | `ST_PointOnSurface` for a point known to be inside |
-| `ST_VoronoiDiagram` | -- |
-| `ST_MinimumRotatedRectangle` | `ST_Envelope`, which is axis-aligned |
-| `ST_GeometryN` | `ST_Dump`, which expands every part at once |
-| `ST_SRID`, `ST_SetSRID` | `ST_CRS` and `ST_SetCRS`, which use string identifiers |
-| `ST_Relate` | the individual predicates |
-| `ST_Segmentize`, `ST_Split`, `ST_Snap`, `ST_OffsetCurve` | -- |
-| `ST_GeoHash` | `ST_QuadKey`, `ST_Hilbert` |
+| `ST_VoronoiPolygons`, `ST_DelaunayTriangles` | -- |
+| `ST_OrientedEnvelope` | `ST_Envelope`, which is axis-aligned |
+| `ST_Transform` | -- |
 
-Five further differences apply to functions that do exist:
+### Functions with other results
 
--   **`ST_Union` and `ST_SymDifference` require both arguments to have the same dimension.** Combining a point with a polygon would produce a `GEOMETRYCOLLECTION`, which cannot be built. `ST_Intersection` and `ST_Difference` accept mixed dimensions.
--   **The overlay functions refuse a polygon that `ST_IsValid` rejects.** `ST_Intersection`, `ST_Union`, `ST_Difference`, `ST_SymDifference` and the union and intersection aggregates raise an error for a self-intersecting ring, a hole outside its shell or overlapping parts of a multipolygon, because Boost.Geometry's answer for such input cannot be trusted. PostGIS raises a GEOS topology error for most of these too, but answers some: when the two bounding boxes do not meet, or when a ring only touches itself at a point. There is no `ST_MakeValid` to repair the input first.
--   **The Boost-backed operations drop `Z` and `M` from their results.** Measurement and predicates are computed in two dimensions, as they are in PostGIS, but PostGIS carries the extra dimensions through to the result and these do not: `ST_Envelope`, `ST_Boundary`, `ST_ConvexHull`, `ST_Simplify`, `ST_Intersection`, `ST_PointOnSurface`, `ST_Normalize` and `ST_RemoveRepeatedPoints`. The functions that move vertices around rather than computing new ones keep every dimension: `ST_Reverse`, `ST_Multi`, `ST_Points`, `ST_StartPoint`, `ST_EndPoint` and `ST_PointN`, and so does `ST_Centroid`.
--   **Only some functions accept a `GEOMETRYCOLLECTION`.** Those that can answer member by member do: `ST_Reverse`, `ST_Centroid`, `ST_Envelope`, `ST_ConvexHull`, `ST_Area`, `ST_Length`, `ST_NumGeometries`, `ST_IsValid`, `ST_IsEmpty`, and the `ST_Intersects` / `ST_Disjoint` predicates. `ST_Boundary` returns `NULL` for one. Everything else rejects it, because a collection's answer is not the combination of its parts' answers -- the other predicates, `ST_Buffer` and `ST_Simplify` among them.
--   **An empty geometry is valid, and empty input yields `NULL` where a geometry is expected.** `ST_IsValid('LINESTRING EMPTY')` is true, and `ST_ClosestPoint` and `ST_ShortestLine` return `NULL` when either argument is empty rather than raising.
+-   **`ST_MakeValid`** reports an option it doesn't know, which PostGIS ignores. A `MULTILINESTRING` that has a line without length loses only that line, and its other lines aren't split.
+-   **`ST_IsValidReason` and `ST_IsValidDetail`** give the place of the problem with `flags` too.
+-   **`ST_Buffer`** applies `side` to lines only, where PostGIS changes polygons too, and keeps every part of a `GEOMETRYCOLLECTION`. `ST_OffsetCurve` of a closed line is closed.
+-   **`ST_Split`** returns the parts of a line in their order along it, and splits it every time it passes the point.
+-   **`ST_Subdivide`** cuts at vertices where it can and puts a point into one part only, so its parts differ.
+-   **`ST_Snap`** gives a vertex it adds the height and measure the edge has there when `reference` has no Z.
+-   **M coordinates** are kept by the functions that only remove, reorder or shift vertices, such as `ST_Simplify`, `ST_SimplifyPreserveTopology`, `ST_Normalize` and `ST_Snap`.
+-   **`ST_Intersection(geom)`** as an aggregate has no counterpart in PostGIS.

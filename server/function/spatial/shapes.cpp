@@ -27,7 +27,11 @@
 #include "iresearch/utils/geo/box_shape.hpp"
 #include "iresearch/utils/geo/centroid.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
+#include "iresearch/utils/geo/hull.hpp"
 #include "iresearch/utils/geo/normalize.hpp"
+#include "iresearch/utils/geo/plane_result.hpp"
+#include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/geo/point_inside.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -260,6 +264,60 @@ void Boundary(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& row) { return writer.Write(row); });
 }
 
+void Hull(DataChunk& args, ExpressionState&, Vector& result) {
+  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  irs::geo::ConvexHull hull;
+  irs::geo::PlaneShapeZ shape;
+  irs::geo::PlaneResult area;
+  Evaluate<string_t, GeometryRow>(
+    ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
+      shape.Read(row);
+      if (shape.IsEmpty()) {
+        row.Read(writer);
+        return writer.Finish();
+      }
+      const auto vertices = hull.Compute(shape);
+      area.Clear(shape.HasZ());
+      auto& into = vertices.size() == 1
+                     ? area.Points()
+                     : (vertices.size() == 2 ? area.Lines() : area.Rings());
+      for (const auto& vertex : vertices) {
+        into.Add(vertex.at, vertex.z);
+      }
+      if (vertices.size() > 1) {
+        into.Close({});
+      }
+      if (vertices.size() > 2) {
+        area.ClosePolygon(1);
+      }
+      area.Write(writer, irs::geo::PartOrder::AreasLinesPoints);
+      return writer.Finish();
+    });
+}
+
+void PointOnSurface(DataChunk& args, ExpressionState&, Vector& result) {
+  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  irs::geo::PlaneShapeZ shape;
+  Evaluate<string_t, GeometryRow>(
+    ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
+      shape.Read(row);
+      const auto place = irs::geo::PointInside(shape);
+      if (!place) {
+        writer.Empty({POINT, VertexType::XY});
+        return writer.Finish();
+      }
+      const auto& [at, vertex] = *place;
+      if (!vertex || !shape.HasZ()) {
+        return writer.Point(at);
+      }
+      writer.Begin({POINT, VertexType::XYZ}, 1);
+      writer.Part(irs::geo::VerticesOf(
+        irs::geo::Vertex{.at = {at.x, at.y, shape.ZAt(*vertex), 0}}));
+      writer.End();
+      return writer.Finish();
+    });
+}
+
 void OrderingEquals(DataChunk& args, ExpressionState&, Vector& result) {
   StringHeap heap;
   ShapeWriter left_writer{heap};
@@ -299,6 +357,12 @@ ScalarFunctionSet StCentroidFun::GetFunctions() {
 }
 
 ScalarFunction StNormalizeFun::GetFunction() { return OfGeometry(Normalize); }
+
+ScalarFunction StConvexhullFun::GetFunction() { return OfGeometry(Hull); }
+
+ScalarFunction StPointonsurfaceFun::GetFunction() {
+  return OfGeometry(PointOnSurface);
+}
 
 ScalarFunction StCollectionhomogenizeFun::GetFunction() {
   return OfGeometry(Homogenize);

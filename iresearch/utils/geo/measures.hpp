@@ -35,6 +35,8 @@ enum class Measure : uint8_t {
   Perimeter,
 };
 
+double RingArea(const Vertices& ring) noexcept;
+
 void MeasureOnPlane(Measure measure, const duckdb::Vector& rows,
                     duckdb::idx_t count, duckdb::Vector& result);
 

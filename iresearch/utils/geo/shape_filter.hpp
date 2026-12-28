@@ -92,7 +92,7 @@ class ShapeFilter {
       }
       auto& kept = into._vertices;
       const auto first = kept.size();
-      filter(type, vertices, kept);
+      filter(type, node.runs, vertices, kept);
       const auto size = kept.size() - first;
       if (size == 0 || size < MinimumOf(type)) {
         kept.Resize(first);

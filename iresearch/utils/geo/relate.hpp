@@ -161,7 +161,7 @@ class Relate {
     std::vector<NodeSection> sections;
     std::vector<NodeSection> converted;
     std::vector<NodeEdge> edges;
-    std::vector<std::pair<EdgeTree::Node, EdgeTree::Node>> pairs;
+    std::vector<EdgeTree::Pair> pairs;
   };
 
  private:

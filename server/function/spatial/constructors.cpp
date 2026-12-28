@@ -163,7 +163,8 @@ void ForEachIn(const GeometryRows& rows, const list_entry_t& list,
   }
 }
 
-void MakeLines(const Vector& lists, idx_t count, Vector& result) {
+void MakeLines(const Vector& lists, idx_t count, Vector& result,
+               const FunctionData*) {
   LineBuilder line;
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   const GeometryRows rows{ListVector::GetChild(lists)};
@@ -302,7 +303,8 @@ void Collect(DataChunk& args, ExpressionState&, Vector& result) {
   FlatVector::SetSize(result, args.size());
 }
 
-void CollectLists(const Vector& lists, idx_t count, Vector& result) {
+void CollectLists(const Vector& lists, idx_t count, Vector& result,
+                  const FunctionData*) {
   ShapeJoiner joiner;
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   const GeometryRows rows{ListVector::GetChild(lists)};

@@ -63,6 +63,24 @@ double WithXY(const Vertices& vertices, Function&& function) noexcept {
                   [&](idx_t vertex) { return vertices.Y(vertex); });
 }
 
+}  // namespace
+
+double RingArea(const Vertices& ring) noexcept {
+  if (ring.size() < 4) {
+    return 0;
+  }
+  return WithXY(ring, [&](auto x, auto y) {
+    const auto origin = x(0);
+    return std::abs(SumOf(ring.size() - 2,
+                          [&](idx_t at) {
+                            return (x(at + 1) - origin) * (y(at + 2) - y(at));
+                          })) /
+           2;
+  });
+}
+
+namespace {
+
 struct Plane {
   static double LengthOf(const Vertices& line) noexcept {
     if (line.size() < 2) {
@@ -77,19 +95,7 @@ struct Plane {
     });
   }
 
-  static double AreaOf(const Vertices& ring) noexcept {
-    if (ring.size() < 4) {
-      return 0;
-    }
-    return WithXY(ring, [&](auto x, auto y) {
-      const auto origin = x(0);
-      return std::abs(SumOf(ring.size() - 2,
-                            [&](idx_t at) {
-                              return (x(at + 1) - origin) * (y(at + 2) - y(at));
-                            })) /
-             2;
-    });
-  }
+  static double AreaOf(const Vertices& ring) noexcept { return RingArea(ring); }
 };
 
 struct Space {

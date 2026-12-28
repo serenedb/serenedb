@@ -19,7 +19,6 @@ The files outside the directories are what a kind of function is (scalar, aggreg
 | `search` | the functions of full-text search: ts_*, tokenizers, minhash |
 | `search/highlight` | highlighting a match in a text |
 | `spatial` | geometry and geography |
-| `spatial/boost` | those that Boost.Geometry computes |
 | `spatial/geometry` | a geometry in memory and as bytes |
 | `spatial/util` | what the spatial functions share |
 | `table` | functions that return a table: range, unnest, read_text, tpch |

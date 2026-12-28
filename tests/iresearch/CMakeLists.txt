@@ -254,6 +254,7 @@ add_library(
     utils/distance/vector_kernels_test.cpp
     utils/error/errcodes_test.cpp
     utils/geo/globe_test.cpp
+    utils/geo/plane_test.cpp
     utils/geo/shredding_test.cpp
     utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp

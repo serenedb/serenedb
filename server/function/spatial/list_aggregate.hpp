@@ -31,11 +31,12 @@
 
 namespace duckdb {
 
-using geo_lists_t = void (*)(const Vector& lists, idx_t count, Vector& result);
+using geo_lists_t = void (*)(const Vector& lists, idx_t count, Vector& result,
+                             const FunctionData* data);
 
 template<geo_lists_t OfLists>
 void ExecuteGeoLists(DataChunk& args, ExpressionState&, Vector& result) {
-  OfLists(args.data[0], args.size(), result);
+  OfLists(args.data[0], args.size(), result, nullptr);
 }
 
 struct GeoListState {
@@ -62,16 +63,17 @@ void FinalizeGeoLists(Vector& states_vector, AggregateFinalizeInputData& input,
   functions.BuildLists(parts, lists, 0);
   FlatVector::SetSize(lists, count);
   if (offset == 0) {
-    OfLists(lists, count, result);
+    OfLists(lists, count, result, input.bind_data.get());
     return;
   }
   Vector rows{result.GetType(), count};
-  OfLists(lists, count, rows);
+  OfLists(lists, count, rows, input.bind_data.get());
   VectorOperations::Copy(rows, result, count, 0, offset);
 }
 
 template<geo_lists_t OfLists>
-AggregateFunction GeoListAggregate() {
+AggregateFunction GeoListAggregate(
+  bind_aggregate_function_t bind = GeoTypes::PropagateCRS) {
   AggregateFunction function{
     {},
     LogicalType::GEOMETRY(),
@@ -81,7 +83,7 @@ AggregateFunction GeoListAggregate() {
     ListCombineFunction<GeoListState>,
     FinalizeGeoLists<OfLists>,
     ListClusterUpdate<true>,
-    GeoTypes::PropagateCRS};
+    bind};
   function.GetSignature().AddParameter("geom", LogicalType::GEOMETRY());
   function.SetFallible();
   return function;

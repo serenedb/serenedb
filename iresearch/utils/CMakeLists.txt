@@ -191,23 +191,44 @@ target_sources(
     iresearch
     PRIVATE
         geo/accessors.cpp
+        geo/box_clipper.cpp
         geo/box_shape.cpp
         geo/boxes.cpp
+        geo/buffer.cpp
+        geo/dissolve.cpp
+        geo/edge_tree.cpp
         geo/geojson_writer.cpp
         geo/geometry_rows.cpp
         geo/geometry_tree.cpp
+        geo/graph_parts.cpp
+        geo/hull.cpp
+        geo/line_graph.cpp
+        geo/line_merger.cpp
+        geo/linework.cpp
+        geo/make_valid.cpp
         geo/measures.cpp
+        geo/noder.cpp
         geo/normalize.cpp
+        geo/offset_curves.cpp
+        geo/offset_line.cpp
+        geo/overlay.cpp
         geo/plane.cpp
         geo/plane_distance.cpp
+        geo/plane_result.cpp
         geo/plane_shape.cpp
+        geo/point_inside.cpp
+        geo/polygonizer.cpp
         geo/relate.cpp
+        geo/shape_filter.cpp
         geo/shape_joiner.cpp
         geo/shape_writer.cpp
         geo/shredding.cpp
+        geo/simplify.cpp
+        geo/snapping.cpp
         geo/sphere.cpp
         geo/spheroid.cpp
         geo/statistics.cpp
+        geo/validity.cpp
 )
 
 if(IRESEARCH_BENCH)

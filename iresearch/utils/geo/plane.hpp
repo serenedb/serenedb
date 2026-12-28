@@ -38,6 +38,53 @@ struct Point {
   double y;
 };
 
+inline double PartAlong(const Point& from, const Point& to,
+                        const Point& point) noexcept {
+  const auto dx = to.x - from.x;
+  const auto dy = to.y - from.y;
+  const auto length = dx * dx + dy * dy;
+  const auto along = (point.x - from.x) * dx + (point.y - from.y) * dy;
+  return length > 0 ? std::clamp(along / length, 0.0, 1.0) : 0;
+}
+
+inline double GapToEdge(const Point& point, const Point& from,
+                        const Point& to) noexcept {
+  const auto dx = to.x - from.x;
+  const auto dy = to.y - from.y;
+  const auto length = dx * dx + dy * dy;
+  const auto part = PartAlong(from, to, point);
+  if (part <= 0 || part >= 1) {
+    const auto& end = part <= 0 ? from : to;
+    return std::sqrt((point.x - end.x) * (point.x - end.x) +
+                     (point.y - end.y) * (point.y - end.y));
+  }
+  const auto across =
+    ((from.y - point.y) * dx - (from.x - point.x) * dy) / length;
+  return std::abs(across) * std::sqrt(length);
+}
+
+inline double SquaredGap(const Point& left, const Point& right) noexcept {
+  const auto dx = left.x - right.x;
+  const auto dy = left.y - right.y;
+  return dx * dx + dy * dy;
+}
+
+inline double SquaredGap(const Point& point, const Point& from,
+                         const Point& to) noexcept {
+  const auto dx = to.x - from.x;
+  const auto dy = to.y - from.y;
+  const auto length = dx * dx + dy * dy;
+  const auto along = (point.x - from.x) * dx + (point.y - from.y) * dy;
+  if (along <= 0 || length == 0) {
+    return SquaredGap(point, from);
+  }
+  if (along >= length) {
+    return SquaredGap(point, to);
+  }
+  const auto across = (from.y - point.y) * dx - (from.x - point.x) * dy;
+  return across * across / length;
+}
+
 struct Box {
   static constexpr Box Nothing() noexcept {
     constexpr auto kInfinity = std::numeric_limits<double>::infinity();
@@ -50,6 +97,16 @@ struct Box {
   }
 
   constexpr bool IsEmpty() const noexcept { return low.x > high.x; }
+
+  bool IsFinite() const noexcept {
+    return std::isfinite(low.x) && std::isfinite(low.y) &&
+           std::isfinite(high.x) && std::isfinite(high.y);
+  }
+
+  constexpr double Magnitude() const noexcept {
+    return std::max(
+      {std::abs(low.x), std::abs(low.y), std::abs(high.x), std::abs(high.y)});
+  }
 
   constexpr void Add(const Point& point) noexcept {
     low = {std::min(low.x, point.x), std::min(low.y, point.y)};
@@ -92,6 +149,9 @@ inline constexpr double kSideError =
 
 int ExactSide(const Point& from, const Point& to, const Point& point) noexcept;
 
+Point LinesCrossing(const Point& from, const Point& to, const Point& other_from,
+                    const Point& other_to) noexcept;
+
 Point CrossingOf(const Point& from, const Point& to, const Point& other_from,
                  const Point& other_to) noexcept;
 
@@ -132,5 +192,11 @@ inline int CompareAngles(const Point& origin, const Point& left,
   }
   return Side(origin, right, left);
 }
+
+bool CrossAt(const Point& node, Point from, Point to, const Point& other_from,
+             const Point& other_to) noexcept;
+
+bool IsOnRight(const Point& node, Point before, Point after,
+               const Point& toward) noexcept;
 
 }  // namespace irs::geo

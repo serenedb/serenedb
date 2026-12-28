@@ -1,0 +1,233 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include "iresearch/utils/geo/dissolve.hpp"
+#include "iresearch/utils/geo/line_graph.hpp"
+#include "iresearch/utils/geo/noder.hpp"
+#include "iresearch/utils/geo/plane_result.hpp"
+#include "iresearch/utils/geo/plane_shape.hpp"
+
+namespace irs::geo {
+
+enum class OverlayKind : uint8_t {
+  Intersection,
+  Union,
+  Difference,
+  SymmetricDifference,
+};
+
+class EdgeOverlay {
+ public:
+  bool Compute(OverlayKind kind, const PlaneShape& left,
+               const PlaneShape* right, const Noding& noding, bool strict,
+               PlaneResult& result);
+
+  bool Split(const PlaneShape& areas, const PlaneShape& blade,
+             const Noding& noding, PlaneResult& result);
+
+  void ClipRings(const PlaneShape& areas, const Box& box, PlaneResult& result);
+
+  const Point& Conflict() const noexcept { return _conflict; }
+
+ private:
+  enum class Where : uint8_t {
+    Unknown,
+    Inside,
+    Outside,
+  };
+
+  struct View {
+    enum class Kind : uint8_t {
+      NotPart,
+      Line,
+      Boundary,
+      Collapse,
+    };
+
+    Kind kind = Kind::NotPart;
+    bool is_hole = false;
+    Where left = Where::Unknown;
+    Where right = Where::Unknown;
+    Where on = Where::Unknown;
+  };
+
+  using Views = std::array<View, 2>;
+
+  struct Vertex {
+    Point at;
+    double z;
+  };
+
+  enum Flag : uint8_t {
+    kInArea = 1,
+    kInLine = 2,
+    kVisited = 4,
+  };
+
+  static bool IsInResult(OverlayKind kind, Where left, Where right) noexcept;
+
+  void AddShape(const PlaneShape& shape, uint8_t input);
+  void AddRing(const PlaneShape& shape, uint32_t run, uint8_t input);
+  void AddLine(const PlaneShape& shape, const Run& run, uint8_t input);
+  void Clip(const PlaneShape& shape, const Run& run);
+  void FindClip(OverlayKind kind, const Noding& noding);
+
+  Views& ViewsOf(uint32_t half) noexcept { return _views[half / 2]; }
+  Where RightOf(uint32_t half, size_t input) const noexcept;
+  Where LeftOf(uint32_t half, size_t input) const noexcept;
+
+  bool Prepare(const Noding& noding);
+  bool Label();
+  bool LabelAround(uint32_t node, size_t input);
+  void LabelConnected(size_t input);
+  void LabelCollapsed();
+  void LabelApart();
+  void MarkAreas(OverlayKind kind);
+  void AddLines(OverlayKind kind, bool strict, bool has_areas,
+                PlaneResult& result);
+  bool IsResultLine(OverlayKind kind, bool strict, bool has_areas,
+                    const Views& views) const noexcept;
+  uint32_t LinesAround(uint32_t half) const noexcept;
+  void AddJoinedLine(uint32_t half, PlaneResult& result);
+  void AddPoints(PlaneResult& result) const;
+  bool IsAreaPlausible(OverlayKind kind, const PlaneResult& result) const;
+
+  std::array<const PlaneShape*, 2> _shapes{};
+  std::array<bool, 2> _is_area{};
+  std::array<bool, 2> _is_line{};
+  std::array<bool, 2> _has_edges{};
+  std::optional<Box> _clip;
+  LineSet _lines;
+  LineSet _pieces;
+  Noder _noder;
+  LineGraph _graph;
+  RingBuilder _rings;
+  std::vector<Views> _views;
+  std::vector<uint8_t> _flags;
+  std::vector<uint8_t> _in_area;
+  std::vector<uint32_t> _open;
+  std::vector<Vertex> _clipped;
+  std::vector<Vertex> _clipping;
+  Point _conflict{};
+};
+
+class ShapeLayers {
+ public:
+  void Clear();
+
+  void Begin(duckdb::GeometryShape shape, uint32_t parts);
+  void Part(const Vertices& vertices) { _target->Part(vertices); }
+  void End() noexcept {}
+
+  const std::array<PlaneShapeZ, 3>& All() const noexcept { return _layers; }
+  const PlaneShape& Points() const noexcept { return _layers[0]; }
+  const PlaneShape& Lines() const noexcept { return _layers[1]; }
+  template<typename Self>
+  auto& Areas(this Self& self) noexcept {
+    return self._layers[2];
+  }
+
+  uint8_t Dimension() const noexcept { return _dimension; }
+  const PlaneShape& Highest() const noexcept { return _layers[_dimension]; }
+
+  bool IsCollection() const noexcept { return _is_collection; }
+  bool IsEmpty() const noexcept;
+  bool HasZ() const noexcept;
+
+ private:
+  std::array<PlaneShapeZ, 3> _layers;
+  PlaneShape* _target = nullptr;
+  uint8_t _dimension = 0;
+  bool _is_collection = false;
+};
+
+class Overlay {
+ public:
+  explicit Overlay(const char* function) : _function{function} {}
+
+  duckdb::string_t Compute(OverlayKind kind, const GeometryRow& left,
+                           const GeometryRow& right, double grid_size,
+                           ShapeWriter& writer);
+
+  duckdb::string_t Unite(const ShapeLayers& shapes, double grid_size,
+                         ShapeWriter& writer);
+
+  void ComputePair(OverlayKind kind, const PlaneShape& left,
+                   const PlaneShape& right, double grid_size,
+                   PlaneResult& result);
+  void UniteAreas(const PlaneShape& areas, double grid_size,
+                  PlaneResult& result);
+  void UniteLayers(const ShapeLayers& shapes, double grid_size,
+                   bool splits_areas, PlaneResult& result);
+  void SplitAreas(const PlaneShape& areas, const PlaneShape& blade,
+                  PlaneResult& result);
+
+ private:
+  struct PointAt {
+    Point at;
+    double z;
+  };
+
+  [[noreturn]] void ThrowConflict(const Point& conflict) const;
+  void CheckFinite(const ShapeLayers& shapes) const;
+
+  void ComputeEdges(OverlayKind kind, const PlaneShape& left,
+                    const PlaneShape* right, double grid_size,
+                    PlaneResult& result);
+  void ComputePoints(OverlayKind kind, const PlaneShape& left,
+                     const PlaneShape& right, double grid_size,
+                     PlaneResult& result);
+  void ComputeMixed(OverlayKind kind, const PlaneShape& points,
+                    const PlaneShape& other, bool points_are_left,
+                    double grid_size, PlaneResult& result);
+
+  void Subtract(const ShapeLayers& from, const ShapeLayers& what,
+                double grid_size);
+  void ComputeLayers(OverlayKind kind, double grid_size);
+
+  static void CollectPoints(const PlaneShape& shape, double grid_size,
+                            std::vector<PointAt>& points);
+  static duckdb::string_t Finish(const PlaneResult& result, uint8_t dimension,
+                                 PartOrder order, ShapeWriter& writer);
+
+  const char* _function;
+  EdgeOverlay _edges;
+  Dissolver _dissolver;
+  ShapeLayers _left;
+  ShapeLayers _right;
+  ShapeLayers _parts;
+  ShapeLayers _rest;
+  PlaneShapeZ _areas;
+  PlaneShapeZ _lines;
+  PlaneShapeZ _place;
+  std::array<PlaneShapeZ, 2> _snapped;
+  PlaneResult _result;
+  PlaneResult _snapped_parts;
+  std::array<std::vector<PointAt>, 2> _points;
+};
+
+}  // namespace irs::geo

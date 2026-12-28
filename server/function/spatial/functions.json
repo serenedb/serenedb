@@ -532,6 +532,41 @@
     "type": "aggregate_function"
   },
   {
+    "name": "st_union",
+    "struct": "UnionAggregateFun",
+    "parameters": "geom,gridsize",
+    "description": "Returns everything that is in one of the geometries, without borders between those that touch",
+    "example": "ST_Union(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function_set"
+  },
+  {
+    "name": "st_memunion",
+    "parameters": "geom",
+    "description": "Returns the same as the aggregate ST_Union",
+    "example": "ST_MemUnion(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_intersection",
+    "struct": "IntersectionAggregateFun",
+    "parameters": "geom",
+    "description": "Returns what all geometries share",
+    "example": "ST_Intersection(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_polygonize",
+    "struct": "PolygonizeAggregateFun",
+    "parameters": "geom",
+    "description": "Returns the polygons that the lines of all geometries enclose, as a collection",
+    "example": "ST_Polygonize(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
     "name": "st_makeline",
     "struct": "MakelineAggregateFun",
     "parameters": "geom",
@@ -1392,6 +1427,223 @@
     "example": "ST_SwapOrdinates('POINT Z (1 2 3)'::GEOMETRY, 'xz')",
     "categories": ["geometry"],
     "type": "scalar_function"
+  },
+  {
+    "name": "st_node",
+    "parameters": "lines",
+    "description": "Splits lines wherever they cross or touch, and drops the pieces that repeat",
+    "example": "ST_Node('LINESTRING(0 0, 4 4, 4 0, 0 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_linemerge",
+    "parameters": "lines,directed",
+    "description": "Joins lines end to end wherever exactly two of them meet; with directed, only lines that run the same way",
+    "example": "ST_LineMerge('MULTILINESTRING((0 0, 1 1), (1 1, 2 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_polygonize",
+    "parameters": "geoms",
+    "description": "Returns the polygons that the lines of a list of geometries enclose, as a collection. The lines meet only at their ends: ST_Node makes them so",
+    "example": "ST_Polygonize(['LINESTRING(0 0, 4 0, 4 4)'::GEOMETRY, 'LINESTRING(4 4, 0 0)'::GEOMETRY])",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_buildarea",
+    "parameters": "geom",
+    "description": "Returns the area that lines enclose, where rings within rings are holes",
+    "example": "ST_BuildArea('MULTILINESTRING((0 0, 9 0, 9 9, 0 0), (6 3, 7 3, 7 4, 6 3))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_makevalid",
+    "parameters": "geom,params",
+    "description": "Repairs a geometry that is not valid and keeps all of its vertices. params takes method=linework or method=structure, and keepcollapsed=true",
+    "example": "ST_MakeValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_sharedpaths",
+    "parameters": "lines1,lines2",
+    "description": "Returns the paths two lines share: first those that run the same way, then those that run the opposite way",
+    "example": "ST_SharedPaths('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(5 0, 2 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_split",
+    "parameters": "geom,blade",
+    "description": "Splits a line at points or where it meets another line, or a polygon along a line, and returns the parts as a collection",
+    "example": "ST_Split('LINESTRING(0 0, 9 0)'::GEOMETRY, 'POINT(5 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_snap",
+    "parameters": "geom,reference,tolerance",
+    "description": "Moves the vertices and edges of a geometry to the vertices of another one that are closer than the tolerance",
+    "example": "ST_Snap('LINESTRING(0 0, 9 0)'::GEOMETRY, 'POINT(5 0.1)'::GEOMETRY, 0.5)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_clipbybox2d",
+    "parameters": "geom,box",
+    "description": "Returns the part of a geometry inside a box, also when its polygons are not valid",
+    "example": "ST_ClipByBox2D('LINESTRING(0 0, 9 9)'::GEOMETRY, 'BOX(2 2, 5 5)'::BOX2D)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_subdivide",
+    "parameters": "geom,maxvertices,gridsize",
+    "description": "Returns the parts of ST_Subdivide as a list",
+    "example": "sdb_subdivide('LINESTRING(0 0, 1 1, 2 0, 3 1, 4 0, 5 1)'::GEOMETRY, 5, -1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_reduceprecision",
+    "parameters": "geom,gridsize",
+    "description": "Rounds all coordinates to a grid. Polygons stay valid, and what collapses is dropped",
+    "example": "ST_ReducePrecision('LINESTRING(0.12 0.33, 4.56 7.89)'::GEOMETRY, 0.1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_buffer",
+    "parameters": "geom,radius,options",
+    "description": "Returns everything within a distance of a geometry; a negative one shrinks polygons. options takes quad_segs (8 segments for a quarter of a circle), endcap=round, flat or square, join=round, mitre or bevel, mitre_limit, and side=left or right for one side of a line",
+    "example": "ST_Buffer('LINESTRING(0 0, 4 0)'::GEOMETRY, 1, 'endcap=flat')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_convexhull",
+    "parameters": "geom",
+    "description": "Returns the smallest convex polygon around a geometry",
+    "example": "ST_ConvexHull('MULTIPOINT(0 0, 4 0, 2 1, 0 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointonsurface",
+    "parameters": "geom",
+    "description": "Returns a point that lies on a geometry, and inside of it when it is a polygon",
+    "example": "ST_PointOnSurface('POLYGON((0 0, 4 0, 4 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_offsetcurve",
+    "parameters": "line,distance,params",
+    "description": "Returns a line beside a line, on its left for a positive distance and on its right for a negative one. params takes quad_segs, join and mitre_limit as ST_Buffer does",
+    "example": "ST_OffsetCurve('LINESTRING(0 0, 4 0, 4 4)'::GEOMETRY, 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_simplify",
+    "parameters": "geom,tolerance,preservecollapsed",
+    "description": "Drops the vertices that lie within a distance of the line without them. Parts that collapse are dropped too, unless preservecollapsed is set",
+    "example": "ST_Simplify('LINESTRING(0 0, 1 0.1, 2 0)'::GEOMETRY, 0.5)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_simplifypreservetopology",
+    "parameters": "geom,tolerance",
+    "description": "Drops vertices as ST_Simplify does, but never so that lines cross or polygons become invalid",
+    "example": "ST_SimplifyPreserveTopology('LINESTRING(0 0, 1 0.1, 2 0)'::GEOMETRY, 0.5)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isvalid",
+    "parameters": "geom,flags",
+    "description": "Returns whether the polygons of a geometry are well formed: no ring crosses itself or another ring, every hole lies inside its shell, and no hole cuts the inside in two",
+    "example": "ST_IsValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isvalidreason",
+    "parameters": "geom,flags",
+    "description": "Returns why and where a geometry is not valid, or 'Valid Geometry'",
+    "example": "ST_IsValidReason('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isvaliddetail",
+    "parameters": "geom,flags",
+    "description": "Returns whether a geometry is valid, and if not, why and where",
+    "example": "ST_IsValidDetail('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_issimple",
+    "parameters": "geom",
+    "description": "Returns whether no line of a geometry crosses or touches itself or another line except at their ends, and no point is repeated",
+    "example": "ST_IsSimple('LINESTRING(0 0, 4 4, 4 0, 0 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isring",
+    "parameters": "line",
+    "description": "Returns whether a line is closed and simple",
+    "example": "ST_IsRing('LINESTRING(0 0, 4 0, 4 4, 0 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_intersection",
+    "parameters": "geom1,geom2,gridsize",
+    "description": "Returns what two geometries share",
+    "example": "ST_Intersection('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY, 'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_union",
+    "parameters": "geom1,geom2,gridsize",
+    "description": "Returns everything that is in one of two geometries, or in one of a list",
+    "example": "ST_Union('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY, 'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_unaryunion",
+    "parameters": "geom,gridsize",
+    "description": "Unites the parts of a geometry: polygons that overlap or touch become one, lines are split where they cross, repeated points are dropped",
+    "example": "ST_UnaryUnion('MULTIPOLYGON(((0 0, 2 0, 2 2, 0 0)), ((2 0, 4 0, 2 2, 2 0)))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_difference",
+    "parameters": "geom1,geom2,gridsize",
+    "description": "Returns the part of the first geometry that is not in the second",
+    "example": "ST_Difference('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY, 'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_symdifference",
+    "parameters": "geom1,geom2,gridsize",
+    "description": "Returns what is in one of two geometries and not in the other",
+    "example": "ST_SymDifference('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY, 'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function",
+    "aliases": ["st_symmetricdifference"]
   },
   {
     "name": "st_reverse",

@@ -2,7 +2,7 @@
 /// DISCLAIMER
 ///
 /// Copyright 2026 SereneDB GmbH, Berlin, Germany
-/// Copyright 2024 Martin Davis
+/// Copyright 2016 Martin Davis
 ///
 /// Ported from the JTS Topology Suite, licensed under the Eclipse Distribution
 /// License 1.0, the text of which is in resources/licenses/jts/LICENSE

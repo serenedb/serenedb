@@ -20,10 +20,39 @@
 
 #pragma once
 
-namespace duckdb {
+#include <cstdint>
+#include <span>
+#include <vector>
 
-class BuiltinFunctions;
+#include "iresearch/utils/geo/buffer.hpp"
+#include "iresearch/utils/geo/edge_tree.hpp"
+#include "iresearch/utils/geo/line_set.hpp"
+#include "iresearch/utils/geo/offset_curves.hpp"
 
-void RegisterBoostModule(BuiltinFunctions& loader);
+namespace irs::geo {
 
-}  // namespace duckdb
+class OffsetLine {
+ public:
+  bool Compute(std::span<const Point> line, double distance,
+               const BufferStyle& style, LineSet& result);
+
+ private:
+  struct Section {
+    std::vector<Point> points;
+    double place;
+  };
+
+  void AddSections(std::span<const Point> ring, std::span<const Point> curve,
+                   double most_gap);
+
+  Buffer _buffer;
+  PlaneResult _area;
+  EdgeTree _tree;
+  std::vector<EdgeTree::Node> _open;
+  std::vector<double> _xs;
+  std::vector<double> _ys;
+  std::vector<double> _places;
+  std::vector<Section> _sections;
+};
+
+}  // namespace irs::geo

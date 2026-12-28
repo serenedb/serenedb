@@ -793,43 +793,19 @@ class Evaluation {
   }
 
   void IntersectTrees(bool first, bool second, const Box& common) {
-    const auto& tree = Of(first).Shape().Tree();
-    const auto& other = Of(second).Shape().Tree();
-    const bool same = first == second;
-    auto& pairs = _scratch.pairs;
-    const auto push = [&](const EdgeTree::Node& left,
-                          const EdgeTree::Node& right) {
-      const auto& box = tree.BoxOf(left);
-      const auto& other_box = other.BoxOf(right);
-      if (box.Meets(other_box) && box.Meets(common) &&
-          other_box.Meets(common)) {
-        pairs.emplace_back(left, right);
-      }
-    };
-    pairs.clear();
-    push(tree.Root(), other.Root());
-    while (!pairs.empty() && !_verdict.IsKnown()) {
-      const auto [left, right] = pairs.back();
-      pairs.pop_back();
-      if (left.level == 0 && right.level == 0) {
-        IntersectLeaves(first, tree.LeafOf(left), second, other.LeafOf(right),
-                        same);
-      } else if (same && left.at == right.at && left.level == right.level) {
-        tree.ForEachChild(left, [&](const EdgeTree::Node& child) {
-          tree.ForEachChild(right, [&](const EdgeTree::Node& other_child) {
-            if (child.at <= other_child.at) {
-              push(child, other_child);
-            }
-          });
-        });
-      } else if (left.level >= right.level) {
-        tree.ForEachChild(
-          left, [&](const EdgeTree::Node& child) { push(child, right); });
-      } else {
-        other.ForEachChild(
-          right, [&](const EdgeTree::Node& child) { push(left, child); });
-      }
+    if (_verdict.IsKnown()) {
+      return;
     }
+    EdgeTree::Join(
+      Of(first).Shape().Tree(), Of(second).Shape().Tree(), _scratch.pairs,
+      [&](const Box& box, const Box& other_box) {
+        return box.Meets(other_box) && box.Meets(common) &&
+               other_box.Meets(common);
+      },
+      [&](const EdgeTree::Leaf& left, const EdgeTree::Leaf& right) {
+        IntersectLeaves(first, left, second, right, first == second);
+        return !_verdict.IsKnown();
+      });
   }
 
   void IntersectLeaves(bool first, const EdgeTree::Leaf& left, bool second,
@@ -948,29 +924,11 @@ class Evaluation {
     };
   }
 
-  static bool IsCrossing(const NodeSection& left, const NodeSection& right) {
-    const auto& node = left.node;
-    auto low = *left.ends[0];
-    auto high = *left.ends[1];
-    if (CompareAngles(node, low, high) > 0) {
-      std::swap(low, high);
-    }
-    const auto between = [&](const Point& point) {
-      const auto from_low = CompareAngles(node, point, low);
-      const auto from_high = CompareAngles(node, point, high);
-      if (from_low == 0 || from_high == 0) {
-        return 0;
-      }
-      return from_low > 0 && from_high < 0 ? 1 : -1;
-    };
-    const auto start = between(*right.ends[0]);
-    const auto end = between(*right.ends[1]);
-    return start != 0 && end != 0 && start != end;
-  }
-
   void Update(const NodeSection& left, const NodeSection& right) {
     if (left.dimension == 2 && right.dimension == 2 &&
-        ((!left.at_vertex && !right.at_vertex) || IsCrossing(left, right))) {
+        ((!left.at_vertex && !right.at_vertex) ||
+         CrossAt(left.node, *left.ends[0], *left.ends[1], *right.ends[0],
+                 *right.ends[1]))) {
       _verdict.Update(Interior, Interior, 2);
     }
     _verdict.Update(Of(true).LocateNode(left.node, left.polygonal).location,

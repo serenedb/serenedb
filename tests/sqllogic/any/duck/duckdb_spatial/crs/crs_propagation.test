@@ -10,8 +10,16 @@ st_crs
 OGC:CRS84
 
 # CRS Is propagated through aggregate functions
+onlyif duckdb
 query
 SELECT st_crs(st_union_agg(('POINT(0 1)'::GEOMETRY('OGC:CRS84')))) AS st_crs;
+----
+st_crs
+OGC:CRS84
+
+skipif duckdb
+query
+SELECT st_crs(st_union(('POINT(0 1)'::GEOMETRY('OGC:CRS84')))) AS st_crs;
 ----
 st_crs
 OGC:CRS84

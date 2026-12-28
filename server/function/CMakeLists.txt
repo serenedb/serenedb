@@ -88,13 +88,10 @@ target_sources(
         search/ts_term.cpp
         search/ts_to_tsquery.cpp
         search/ts_tokenize.cpp
-        spatial/boost/geometry.cpp
-        spatial/boost/module.cpp
-        spatial/boost/ops.cpp
-        spatial/boost/serde.cpp
         spatial/accessors.cpp
         spatial/binding.cpp
         spatial/boxes.cpp
+        spatial/buffers.cpp
         spatial/cells.cpp
         spatial/constructors.cpp
         spatial/directions.cpp
@@ -105,17 +102,21 @@ target_sources(
         spatial/geometry/serialization.cpp
         spatial/geometry/sgl.cpp
         spatial/lines.cpp
+        spatial/linework.cpp
         spatial/measures.cpp
         spatial/mvt.cpp
         spatial/osm.cpp
+        spatial/overlays.cpp
         spatial/register.cpp
         spatial/relations.cpp
         spatial/shapefile.cpp
         spatial/shapes.cpp
+        spatial/simplify.cpp
         spatial/texts.cpp
         spatial/types.cpp
         spatial/util/function_builder.cpp
         spatial/util/math.cpp
+        spatial/validity.cpp
         spatial/wkb.cpp
         table/autocomplete.cpp
         table/es.cpp

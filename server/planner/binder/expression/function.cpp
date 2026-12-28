@@ -1125,7 +1125,23 @@ BindResult ExpressionBinder::BindLambdaFunction(
 BindResult ExpressionBinder::BindAggregate(FunctionExpression& expr,
                                            const Object& function,
                                            idx_t depth) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedAggregateMessage());
+  if (!binder.global_binder_state->macro_type_probing) {
+    return BindUnsupportedExpression(expr, depth,
+                                     UnsupportedAggregateMessage());
+  }
+  ErrorData error;
+  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
+  for (auto& argument : expr.GetArgumentsMutable()) {
+    auto child = BindChild(argument.GetExpressionMutable(), depth, error);
+    if (error.HasError()) {
+      return BindResult(std::move(error));
+    }
+    arguments.emplace_back(argument.GetName(), std::move(child));
+  }
+  auto aggregate = FunctionBinder{binder}.BindAggregateFunction(
+    function, std::move(arguments), error);
+  return aggregate ? BindResult(std::move(aggregate))
+                   : BindResult(std::move(error));
 }
 
 IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression& expr,

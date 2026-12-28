@@ -82,11 +82,8 @@ struct OnPlane {
 
   static Nearest Project(const Values& from, const Values& to,
                          const Values& point) noexcept {
-    const auto dx = to[0] - from[0];
-    const auto dy = to[1] - from[1];
-    const auto length = dx * dx + dy * dy;
-    const auto along = (point[0] - from[0]) * dx + (point[1] - from[1]) * dy;
-    const auto part = length > 0 ? std::clamp(along / length, 0.0, 1.0) : 0.0;
+    const auto part = irs::geo::PartAlong({from[0], from[1]}, {to[0], to[1]},
+                                          {point[0], point[1]});
     return {part, Distance(Mixed(from, to, part), point)};
   }
 };

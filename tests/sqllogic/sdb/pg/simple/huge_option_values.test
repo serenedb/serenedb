@@ -37,7 +37,7 @@ query
 SELECT ST_NPoints(ST_Buffer('POINT(0 0)'::geometry, 1, 2147483647)) AS points, abs(ST_Area(ST_Buffer('POINT(0 0)'::geometry, 1, 2147483647)) - pi()) < 1e-8 AS round;
 ----
 points	round
-65537	t
+60001	t
 
 
 query

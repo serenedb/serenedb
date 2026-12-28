@@ -21,10 +21,12 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -68,53 +70,12 @@ struct Edges {
   uint32_t count;
 };
 
-class EdgeTree {
- public:
-  static constexpr uint32_t kFanout = 8;
-
-  struct Leaf {
-    uint32_t first;
-    uint32_t run;
-    uint32_t edges;
-    bool connected;
-  };
-
-  struct Node {
-    uint32_t level;
-    uint32_t at;
-  };
-
-  void Build(std::span<const Run> runs, const double* xs, const double* ys);
-
-  Node Root() const noexcept {
-    return {static_cast<uint32_t>(_levels.size()) - 1, 0};
-  }
-
-  const Box& BoxOf(const Node& node) const noexcept {
-    return _boxes[_levels[node.level] + node.at];
-  }
-
-  const Leaf& LeafOf(const Node& node) const noexcept {
-    SDB_ASSERT(node.level == 0);
-    return _leaves[node.at];
-  }
-
-  template<typename OnChild>
-  void ForEachChild(const Node& node, OnChild&& on_child) const {
-    SDB_ASSERT(node.level != 0);
-    const auto level = node.level - 1;
-    const auto end = _levels[node.level] - _levels[level];
-    const auto first = node.at * kFanout;
-    for (auto at = first; at != std::min(first + kFanout, end); ++at) {
-      on_child(Node{level, at});
-    }
-  }
-
- private:
-  std::vector<Leaf> _leaves;
-  std::vector<Box> _boxes;
-  std::vector<uint32_t> _levels;
+struct Crossings {
+  bool odd;
+  bool on_edge;
 };
+
+Crossings Cross(const Edges& edges, const Point& point) noexcept;
 
 struct InAreas {
   Location Merged() const noexcept {
@@ -159,12 +120,47 @@ class Stripes {
   uint32_t _capacity;
 };
 
+template<typename OnPolygon>
+void ForEachPolygon(std::span<const Run> runs, OnPolygon&& on_polygon) {
+  for (size_t at = 0; at != runs.size();) {
+    if (runs[at].role != Role::Shell) {
+      ++at;
+      continue;
+    }
+    auto end = at + 1;
+    while (end != runs.size() && runs[end].role == Role::Hole) {
+      ++end;
+    }
+    if (!on_polygon(runs.subspan(at, end - at))) {
+      return;
+    }
+    at = end;
+  }
+}
+
+class AreaLocator {
+ public:
+  void Clear() noexcept {
+    _located = 0;
+    _stripes.reset();
+  }
+
+  InAreas Locate(std::span<const Run> rings, const double* xs, const double* ys,
+                 const Box& bounds, const Point& point,
+                 std::optional<uint32_t> skipped = std::nullopt);
+
+ private:
+  std::optional<Stripes> _stripes;
+  uint32_t _located = 0;
+};
+
 class PlaneShape {
  public:
   PlaneShape() = default;
   explicit PlaneShape(const GeometryRow& row) { Read(row); }
 
   void Read(const GeometryRow& row);
+  void Clear();
 
   void Begin(duckdb::GeometryShape shape, uint32_t parts);
   void Part(const Vertices& vertices);
@@ -172,6 +168,9 @@ class PlaneShape {
 
   bool IsEmpty() const noexcept { return _runs.empty(); }
   bool HasAreas() const noexcept { return _has_areas; }
+  bool HasLines() const noexcept { return _has_lines; }
+  bool HasPoints() const noexcept { return _has_points; }
+  bool HasZ() const noexcept { return _has_z; }
   bool HasNaN() const noexcept { return _has_nan; }
   const Box& Bounds() const noexcept { return _bounds; }
   std::span<const Run> Runs() const noexcept { return _runs; }
@@ -184,8 +183,14 @@ class PlaneShape {
   Point At(uint32_t vertex) const noexcept {
     return {_xs[vertex], _ys[vertex]};
   }
+  const double* Zs() const noexcept { return _has_z ? _zs.data() : nullptr; }
+  double ZAt(uint32_t vertex) const noexcept {
+    return _has_z ? _zs[vertex] : std::numeric_limits<double>::quiet_NaN();
+  }
 
   uint32_t PolygonalCount() const noexcept { return _polygonals; }
+
+  double Area() const noexcept;
 
   const EdgeTree& Tree() const;
 
@@ -194,9 +199,16 @@ class PlaneShape {
   }
 
   InAreas LocateInAreas(const Point& point,
-                        std::optional<uint32_t> skipped) const;
+                        std::optional<uint32_t> skipped) const {
+    return _has_areas
+             ? _locator.Locate(_runs, Xs(), Ys(), _bounds, point, skipped)
+             : InAreas{};
+  }
 
   bool IsCounterClockwise(uint32_t run) const;
+
+ protected:
+  bool _keeps_z = false;
 
  private:
   enum class Turn : uint8_t {
@@ -210,19 +222,27 @@ class PlaneShape {
   std::vector<Run> _runs;
   ScratchVector<double> _xs;
   ScratchVector<double> _ys;
+  ScratchVector<double> _zs;
   Box _bounds = Box::Nothing();
   mutable std::vector<Turn> _turns;
   mutable EdgeTree _tree;
-  mutable std::optional<Stripes> _stripes;
-  mutable uint32_t _located = 0;
+  mutable AreaLocator _locator;
   uint32_t _elements = 0;
   uint32_t _polygonals = 0;
   uint32_t _polygons_left = 0;
   mutable bool _has_tree = false;
   bool _has_areas = false;
+  bool _has_lines = false;
+  bool _has_points = false;
+  bool _has_z = false;
   bool _has_nan = false;
   Role _role = Role::Point;
   bool _skipped = false;
+};
+
+class PlaneShapeZ : public PlaneShape {
+ public:
+  PlaneShapeZ() noexcept { _keeps_z = true; }
 };
 
 }  // namespace irs::geo

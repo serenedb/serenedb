@@ -20,19 +20,38 @@
 
 #pragma once
 
-#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
 
-#include "server/function/spatial/boost/geometry.hpp"
+#include "iresearch/utils/geo/edge_tree.hpp"
+#include "iresearch/utils/geo/line_graph.hpp"
 
-namespace duckdb {
+namespace irs::geo {
 
-struct BoostSerde {
-  // Boost.Geometry is strictly 2D: Z and M are dropped on read and never
-  // written back.
-  static BoostGeometry Deserialize(const char* buffer, size_t buffer_size);
-  static size_t GetRequiredSize(const BoostGeometry& geom);
-  static void Serialize(const BoostGeometry& geom, char* buffer,
-                        size_t buffer_size);
+class GraphParts {
+ public:
+  struct Part {
+    Point west;
+    uint32_t outer;
+  };
+
+  void Find(const LineGraph& graph);
+
+  std::span<const Part> All() const noexcept { return _parts; }
+
+  uint32_t Around(const Part& part);
+
+ private:
+  void FindWest(const LineGraph& graph, uint32_t edge, Part& part) const;
+
+  const LineGraph* _graph = nullptr;
+  std::vector<Part> _parts;
+  std::vector<uint8_t> _seen;
+  std::vector<uint32_t> _open;
+  EdgeTree _tree;
+  std::vector<EdgeTree::Node> _open_nodes;
+  bool _has_tree = false;
 };
 
-}  // namespace duckdb
+}  // namespace irs::geo

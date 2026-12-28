@@ -22,20 +22,17 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/orientation.hpp"
 
 #pragma clang fp contract(off)
 
 namespace irs::geo {
 namespace {
-
-struct Crossings {
-  bool odd;
-  bool on_edge;
-};
 
 Crossings CrossExactly(const Edges& edges, const Point& point) noexcept {
   bool odd = false;
@@ -55,6 +52,18 @@ Crossings CrossExactly(const Edges& edges, const Point& point) noexcept {
   }
   return {.odd = odd, .on_edge = false};
 }
+
+struct BoundaryCount {
+  void Add(uint32_t polygonal) noexcept {
+    count += count == 0 || last != polygonal;
+    last = polygonal;
+  }
+
+  uint32_t count = 0;
+  uint32_t last = 0;
+};
+
+}  // namespace
 
 Crossings Cross(const Edges& edges, const Point& point) noexcept {
   const auto* __restrict x0 = edges.x0;
@@ -80,77 +89,6 @@ Crossings Cross(const Edges& edges, const Point& point) noexcept {
   }
   return doubtful != 0 ? CrossExactly(edges, point)
                        : Crossings{.odd = crossings % 2 != 0, .on_edge = false};
-}
-
-struct BoundaryCount {
-  void Add(uint32_t polygonal) noexcept {
-    count += count == 0 || last != polygonal;
-    last = polygonal;
-  }
-
-  uint32_t count = 0;
-  uint32_t last = 0;
-};
-
-template<typename OnPolygon>
-void ForEachPolygon(std::span<const Run> runs, OnPolygon&& on_polygon) {
-  for (size_t at = 0; at != runs.size();) {
-    if (runs[at].role != Role::Shell) {
-      ++at;
-      continue;
-    }
-    auto end = at + 1;
-    while (end != runs.size() && runs[end].role == Role::Hole) {
-      ++end;
-    }
-    if (!on_polygon(runs.subspan(at, end - at))) {
-      return;
-    }
-    at = end;
-  }
-}
-
-}  // namespace
-
-void EdgeTree::Build(std::span<const Run> runs, const double* xs,
-                     const double* ys) {
-  _leaves.clear();
-  _boxes.clear();
-  _levels.assign(1, 0);
-  for (uint32_t at = 0; at != runs.size(); ++at) {
-    const auto& run = runs[at];
-    const bool connected = run.role != Role::Point;
-    const auto edges = connected ? run.size - 1 : run.size;
-    for (uint32_t edge = 0; edge < edges; edge += kFanout) {
-      const Leaf leaf{
-        .first = run.first + edge,
-        .run = at,
-        .edges = std::min(kFanout, edges - edge),
-        .connected = connected,
-      };
-      auto box = Box::Nothing();
-      const auto end = leaf.first + leaf.edges + (connected ? 1 : 0);
-      for (auto vertex = leaf.first; vertex != end; ++vertex) {
-        box.Add(Point{xs[vertex], ys[vertex]});
-      }
-      _leaves.push_back(leaf);
-      _boxes.push_back(box);
-    }
-  }
-  auto first = uint32_t{0};
-  auto count = static_cast<uint32_t>(_boxes.size());
-  while (count > 1) {
-    _levels.push_back(first + count);
-    for (uint32_t at = 0; at < count; at += kFanout) {
-      auto box = Box::Nothing();
-      for (auto child = at; child != std::min(at + kFanout, count); ++child) {
-        box.Add(_boxes[first + child]);
-      }
-      _boxes.push_back(box);
-    }
-    first += count;
-    count = static_cast<uint32_t>(_boxes.size()) - first;
-  }
 }
 
 Stripes::Stripes(std::span<const Run> runs, const double* xs, const double* ys,
@@ -264,24 +202,35 @@ InAreas Stripes::Locate(const Point& point,
 }
 
 void PlaneShape::Read(const GeometryRow& row) {
+  Clear();
+  row.Read(*this);
+}
+
+void PlaneShape::Clear() {
   _runs.clear();
   _xs.clear();
   _ys.clear();
+  _zs.clear();
   _bounds = Box::Nothing();
   _turns.clear();
-  _stripes.reset();
-  _located = 0;
+  _locator.Clear();
   _elements = 0;
   _polygonals = 0;
   _polygons_left = 0;
   _has_tree = false;
   _has_areas = false;
+  _has_lines = false;
+  _has_points = false;
   _has_nan = false;
-  row.Read(*this);
+  _has_z = false;
 }
 
 void PlaneShape::Begin(duckdb::GeometryShape shape, uint32_t parts) {
   using enum duckdb::GeometryType;
+  if (_keeps_z && !_has_z && duckdb::HasZ(shape.vertex)) {
+    _has_z = true;
+    _zs.assign(_xs.size(), std::numeric_limits<double>::quiet_NaN());
+  }
   switch (shape.type) {
     case LINESTRING:
     case MULTILINESTRING:
@@ -322,10 +271,16 @@ void PlaneShape::DropRepeated(uint32_t first) {
       ++kept;
       _xs[kept] = _xs[at];
       _ys[kept] = _ys[at];
+      if (_has_z) {
+        _zs[kept] = _zs[at];
+      }
     }
   }
   _xs.resize(size_t{kept} + 1);
   _ys.resize(size_t{kept} + 1);
+  if (_has_z) {
+    _zs.resize(size_t{kept} + 1);
+  }
 }
 
 void PlaneShape::Part(const Vertices& vertices) {
@@ -344,14 +299,26 @@ void PlaneShape::Part(const Vertices& vertices) {
     containers::ReserveMore(_xs, size_t{count} + 1);
     containers::ReserveMore(_ys, size_t{count} + 1);
   }
+  const auto z_at = [&](uint32_t vertex) {
+    return vertices.Has(2) ? vertices.At(2, vertex)
+                           : std::numeric_limits<double>::quiet_NaN();
+  };
   if (role == Role::Point) {
     for (uint32_t at = 0; at != count; ++at) {
       if (!vertices.IsEmpty(at)) {
         _xs.push_back(vertices.X(at));
         _ys.push_back(vertices.Y(at));
+        if (_has_z) {
+          _zs.push_back(z_at(at));
+        }
       }
     }
   } else {
+    if (_has_z) {
+      for (uint32_t at = 0; at != count; ++at) {
+        _zs.push_back(z_at(at));
+      }
+    }
     _xs.resize(size_t{first} + count);
     _ys.resize(size_t{first} + count);
     if (vertices.Stride() == sizeof(double)) {
@@ -370,6 +337,9 @@ void PlaneShape::Part(const Vertices& vertices) {
     if (last == first || (role != Role::Line && At(first) != At(last))) {
       _xs.push_back(_xs[first]);
       _ys.push_back(_ys[first]);
+      if (_has_z) {
+        _zs.push_back(_zs[first]);
+      }
     }
   }
   const auto size = VertexCount() - first;
@@ -382,6 +352,8 @@ void PlaneShape::Part(const Vertices& vertices) {
   _has_nan |= xs.nan || ys.nan;
   _bounds.Add(box);
   _has_areas |= role == Role::Shell;
+  _has_lines |= role == Role::Line;
+  _has_points |= role == Role::Point;
   _elements += role != Role::Hole;
   _runs.push_back({.box = box,
                    .first = first,
@@ -393,10 +365,31 @@ void PlaneShape::Part(const Vertices& vertices) {
 
 const EdgeTree& PlaneShape::Tree() const {
   if (!_has_tree) {
-    _tree.Build(_runs, Xs(), Ys());
+    _tree.Clear();
+    for (uint32_t at = 0; at != _runs.size(); ++at) {
+      const auto& run = _runs[at];
+      _tree.Add(at, run.first, run.size, run.role != Role::Point, Xs(), Ys());
+    }
+    _tree.Finish();
     _has_tree = true;
   }
   return _tree;
+}
+
+double PlaneShape::Area() const noexcept {
+  double area = 0;
+  for (const auto& run : _runs) {
+    if (run.IsRing()) {
+      const auto ring =
+        RingArea({{duckdb::const_data_ptr_cast(_xs.data() + run.first),
+                   duckdb::const_data_ptr_cast(_ys.data() + run.first), nullptr,
+                   nullptr},
+                  sizeof(double),
+                  run.size});
+      area += run.role == Role::Hole ? -ring : ring;
+    }
+  }
+  return area;
 }
 
 bool PlaneShape::IsCounterClockwise(uint32_t run) const {
@@ -415,33 +408,35 @@ bool PlaneShape::IsCounterClockwise(uint32_t run) const {
   return turn == Turn::CounterClockwise;
 }
 
-InAreas PlaneShape::LocateInAreas(const Point& point,
-                                  std::optional<uint32_t> skipped) const {
-  if (!_has_areas || !_bounds.Covers(point)) {
+InAreas AreaLocator::Locate(std::span<const Run> rings, const double* xs,
+                            const double* ys, const Box& bounds,
+                            const Point& point,
+                            std::optional<uint32_t> skipped) {
+  if (rings.empty() || !bounds.Covers(point)) {
     return {};
   }
   constexpr uint32_t kLocatedDirectly = 4;
   constexpr uint32_t kFewVertices = 32;
-  if (VertexCount() > kFewVertices && ++_located > kLocatedDirectly) {
+  const auto vertices =
+    rings.back().first + rings.back().size - rings.front().first;
+  if (vertices > kFewVertices && ++_located > kLocatedDirectly) {
     if (!_stripes) {
-      _stripes.emplace(_runs, Xs(), Ys(), _bounds);
+      _stripes.emplace(rings, xs, ys, bounds);
     }
     return _stripes->Locate(point, skipped);
   }
   BoundaryCount boundaries;
   bool found = false;
-  ForEachPolygon(_runs, [&](std::span<const Run> rings) {
-    if (rings[0].polygonal == skipped) {
+  ForEachPolygon(rings, [&](std::span<const Run> polygon) {
+    if (polygon[0].polygonal == skipped) {
       return true;
     }
     bool inside = false;
-    for (const auto& ring : rings) {
-      const auto* xs = Xs() + ring.first;
-      const auto* ys = Ys() + ring.first;
-      const auto crossings = Cross({.x0 = xs,
-                                    .y0 = ys,
-                                    .x1 = xs + 1,
-                                    .y1 = ys + 1,
+    for (const auto& ring : polygon) {
+      const auto crossings = Cross({.x0 = xs + ring.first,
+                                    .y0 = ys + ring.first,
+                                    .x1 = xs + ring.first + 1,
+                                    .y1 = ys + ring.first + 1,
                                     .count = ring.size - 1},
                                    point);
       if (crossings.on_edge) {

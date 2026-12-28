@@ -108,6 +108,19 @@ struct Precise {
   double low;
 };
 
+int CompareWithArc(const Point& node, const Point& toward, const Point& from,
+                   const Point& to) noexcept {
+  const auto after_from = CompareAngles(node, toward, from);
+  if (after_from == 0) {
+    return 0;
+  }
+  const auto after_to = CompareAngles(node, toward, to);
+  if (after_to == 0) {
+    return 0;
+  }
+  return after_from > 0 && after_to < 0 ? 1 : -1;
+}
+
 }  // namespace
 
 int ExactSide(const Point& from, const Point& to, const Point& point) noexcept {
@@ -121,8 +134,8 @@ int ExactSide(const Point& from, const Point& to, const Point& point) noexcept {
   return area.Sign();
 }
 
-Point CrossingOf(const Point& from, const Point& to, const Point& other_from,
-                 const Point& other_to) noexcept {
+Point LinesCrossing(const Point& from, const Point& to, const Point& other_from,
+                    const Point& other_to) noexcept {
   const auto dx = Precise::Difference(to.x, from.x);
   const auto dy = Precise::Difference(to.y, from.y);
   const auto other_dx = Precise::Difference(other_to.x, other_from.x);
@@ -130,8 +143,13 @@ Point CrossingOf(const Point& from, const Point& to, const Point& other_from,
   const auto along = (Precise::Difference(other_from.x, from.x) * other_dy -
                       Precise::Difference(other_from.y, from.y) * other_dx) /
                      (dx * other_dy - dy * other_dx);
-  const auto x = (along * dx + Precise{from.x, 0}).high;
-  const auto y = (along * dy + Precise{from.y, 0}).high;
+  return {(along * dx + Precise{from.x, 0}).high,
+          (along * dy + Precise{from.y, 0}).high};
+}
+
+Point CrossingOf(const Point& from, const Point& to, const Point& other_from,
+                 const Point& other_to) noexcept {
+  const auto [x, y] = LinesCrossing(from, to, other_from, other_to);
   const auto box = Box::Of(from, to);
   const auto other = Box::Of(other_from, other_to);
   return {std::clamp(x, std::max(box.low.x, other.low.x),
@@ -194,6 +212,27 @@ Meeting MeetingOf(const Point& from, const Point& to, const Point& other_from,
     add(CrossingOf(from, to, other_from, other_to));
   }
   return meeting;
+}
+
+bool CrossAt(const Point& node, Point from, Point to, const Point& other_from,
+             const Point& other_to) noexcept {
+  if (CompareAngles(node, from, to) > 0) {
+    std::swap(from, to);
+  }
+  const auto left = CompareWithArc(node, other_from, from, to);
+  const auto right = CompareWithArc(node, other_to, from, to);
+  return left != 0 && right != 0 && left != right;
+}
+
+bool IsOnRight(const Point& node, Point before, Point after,
+               const Point& toward) noexcept {
+  const bool turned = CompareAngles(node, before, after) > 0;
+  if (turned) {
+    std::swap(before, after);
+  }
+  const bool between = CompareAngles(node, toward, before) > 0 &&
+                       CompareAngles(node, toward, after) <= 0;
+  return between != turned;
 }
 
 }  // namespace irs::geo

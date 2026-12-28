@@ -1,0 +1,38 @@
+# A row of columns in a correlated IN is joined on its columns, and < ANY compares it with the largest row.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE crpl_big AS SELECT i::INT AS a, (i * 7 % 1000)::INT AS b, (i % 1000)::INT AS k FROM range(200000) r(i);
+
+
+statement ok
+CREATE TABLE crpl_small AS SELECT i::INT AS a, (i * 7 % 1000)::INT AS b, (i % 1000)::INT AS k FROM range(20000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big o WHERE (a, b) IN (SELECT s.a, s.b FROM crpl_small s WHERE s.k = o.k);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=40000) Join Type: SEMI; Conditions: b = b, a = a, k = k
+    IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: k, a, b; Column Filter: (a <= 19999)
+    IRESEARCH_SCAN (est=20000) Table: crpl_small; Projections: b, a, k
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big WHERE (a, b) < ANY (SELECT b, a FROM crpl_small);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  BLOCKWISE_NL_JOIN (est=200000) Join Type: INNER; Condition: "CASE  WHEN ((\\"row\\"(true, a, true, b) < #2)) THEN (true) ELSE CASE  WHEN (((\\"row\\"(true, a, true, b) < #2) OR (\\"row\\"(true, a, true, b) < #3))) THEN (NULL::BOOLEAN) ELSE false END END"
+    IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: a, b
+    UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0), max(#0) FILTER (WHERE #1) Filter: #1
+      PROJECTION (est=20000) Projections: "\\"row\\"(true, #0, true, #1), ((#0 IS NULL) OR (#1 IS NULL))"
+        IRESEARCH_SCAN (est=20000) Table: crpl_small; Projections: b, a
+
+
+statement ok
+DROP TABLE crpl_big, crpl_small;

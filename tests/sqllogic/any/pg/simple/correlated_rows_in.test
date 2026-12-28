@@ -104,5 +104,63 @@ n
 68
 
 
+# The comparison stays above an aggregate, a LIMIT, a DISTINCT, a set operation, and a select list that is volatile or can fail.
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, count(*) FROM cri_s s WHERE s.k = x.k GROUP BY c);
+----
+n	keys
+90	3150
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, count(*) FROM cri_s s WHERE s.k = x.k GROUP BY c HAVING count(*) > 1);
+----
+n	keys
+18	468
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k ORDER BY c NULLS LAST, d NULLS LAST LIMIT 1);
+----
+n	keys
+52	1782
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT DISTINCT d, c FROM cri_s s WHERE s.k = x.k);
+----
+n	keys
+68	2148
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, 2 / (d - 1) FROM cri_s s WHERE s.k = x.k AND d <> 1);
+----
+n	keys
+34	1154
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, d + floor(random())::INTEGER FROM cri_s s WHERE s.k = x.k);
+----
+n	keys
+68	2148
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k UNION ALL SELECT 1, 1);
+----
+n	keys
+133	5174
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) NOT IN (SELECT q.c, q.d + 1 FROM (SELECT c, d - 1 AS d FROM cri_s s WHERE s.k = x.k) q WHERE q.d IS NOT NULL);
+----
+n	keys
+336	14175
+
+
 statement ok
 DROP TABLE cri_x, cri_s, cri_r;

@@ -267,14 +267,55 @@ std::unique_ptr<Expression> CompareWithOuterRow(Binder& binder,
                  std::move(comparisons));
 }
 
+bool TryMoveBelow(const LogicalProjection& projection,
+                  std::unique_ptr<Expression>& condition) {
+  const auto shown = [&](const BoundColumnRefExpression& column) {
+    return column.Binding().table_index == projection.table_index
+             ? optional_ptr(projection.GetExpression(column.Binding()))
+             : nullptr;
+  };
+  bool can_move = !condition->CanThrow();
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    *condition, [&](const BoundColumnRefExpression& column) {
+      const auto value = shown(column);
+      can_move =
+        can_move && (!value || (!value->IsVolatile() && !value->CanThrow()));
+    });
+  if (can_move) {
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      condition,
+      [&](BoundColumnRefExpression& column, std::unique_ptr<Expression>& slot) {
+        if (const auto value = shown(column)) {
+          slot = value->Copy();
+        }
+      });
+  }
+  return can_move;
+}
+
+void KeepRows(std::unique_ptr<LogicalOperator>& plan,
+              std::unique_ptr<Expression> condition) {
+  auto* input = &plan;
+  while ((*input)->type == LogicalOperatorType::LOGICAL_PROJECTION &&
+         TryMoveBelow(downCast<LogicalProjection>(**input), condition)) {
+    input = &(*input)->children[0];
+  }
+  if ((*input)->type == LogicalOperatorType::LOGICAL_FILTER) {
+    (*input)->expressions.push_back(std::move(condition));
+  } else {
+    auto filter = std::make_unique<LogicalFilter>(std::move(condition));
+    filter->AddChild(std::move(*input));
+    *input = std::move(filter);
+  }
+  LogicalFilter::SplitPredicates((*input)->expressions);
+}
+
 void PlanRowEquality(Binder& binder, BoundSubqueryExpression& expr,
                      LogicalOperator& root,
                      std::unique_ptr<LogicalOperator>& plan) {
   auto condition = CompareWithOuterRow(binder, expr, root, *plan);
   if (expr.GetNullAnswer() != NullAnswer::Kept) {
-    auto filter = std::make_unique<LogicalFilter>(std::move(condition));
-    filter->AddChild(std::move(plan));
-    plan = std::move(filter);
+    KeepRows(plan, std::move(condition));
     expr.SubqueryTypeMutable() = SubqueryType::EXISTS;
     return;
   }

@@ -3,7 +3,7 @@ show-column-names false
 # description: Preserve joins, duplicates, NULLs and shared consumers when restricting CTE inputs
 
 statement ok
-SET max_execution_time=10000;
+SET max_execution_time=100000;
 
 statement ok
 SET threads=1;

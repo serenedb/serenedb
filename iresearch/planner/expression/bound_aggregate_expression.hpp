@@ -62,6 +62,7 @@ class BoundAggregateExpression : public Expression {
   bool IsFoldable() const override { return false; }
   using Expression::IsVolatile;
   bool PropagatesNullValues() const override;
+  bool IsNullWithoutRows() const;
 
   std::string ToString() const override;
 

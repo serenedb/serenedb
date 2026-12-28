@@ -1313,7 +1313,8 @@ ExternalFileCache::RunPlan ExternalFileCache::PlanRun(InputFile& file,
   // the end of the missing blocks from [next] on that the request has room for
   const auto end_of_missing = [&](idx_t next) {
     for (; next < end && blocks.BlockStart(next - block + 1) <= MAX_REQUEST &&
-           IsMissing(blocks.Load(next));
+           IsMissing(&MemoryOf(file, file.blocks->Get(next), next,
+                               file.BlockBytes(next)));
          next++) {
       bytes += file.BlockBytes(next);
       if (!admit(next, bytes)) {

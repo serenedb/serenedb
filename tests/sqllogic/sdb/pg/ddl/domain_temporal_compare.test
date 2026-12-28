@@ -1,0 +1,134 @@
+# A comparison of a domain column with a constant of another temporal type filters rows as its base type does, and the
+# CHECK of the domain never runs on that constant.
+
+statement ok
+SET timezone = 'UTC';
+
+statement ok
+CREATE DOMAIN d_tmp_ts AS timestamp;
+
+statement ok
+CREATE DOMAIN d_tmp_nested AS d_tmp_ts;
+
+statement ok
+CREATE DOMAIN d_tmp_date AS date;
+
+statement ok
+CREATE DOMAIN d_tmp_check AS timestamp CHECK (10 / (extract(year FROM VALUE)::int - 2023) >= 0);
+
+statement ok
+CREATE TABLE t_tmp (id int, ts d_tmp_ts, nested d_tmp_nested, day d_tmp_date, checked d_tmp_check);
+
+statement ok
+INSERT INTO t_tmp SELECT i, x, x, x, x
+FROM (SELECT i, timestamp '2024-01-01' + i * interval '1 day' FROM generate_series(0, 99) g(i)) s(i, x);
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM t_tmp WHERE ts < '2024-02-01 00:00+00'::timestamptz;
+----
+QUERY PLAN
+PROJECTION (est=20) Projections: #1
+  FILTER (est=20) Expression: (CAST(ts AS TIMESTAMP WITH TIME ZONE) < '2024-02-01 00:00:00+00'::TIMESTAMP WITH TIME ZONE)
+    IRESEARCH_SCAN (est=100) Table: t_tmp; Projections: ts, id; Column Filter: optional: (ts <= '2024-02-01 00:00:00'::d_tmp_ts)
+
+query
+SELECT count(*) FROM t_tmp WHERE ts < '2024-02-01 00:00+00'::timestamptz;
+----
+count
+31
+
+query
+SELECT count(*) FROM t_tmp WHERE '2024-02-01 00:00+00'::timestamptz < ts;
+----
+count
+68
+
+query
+SELECT id FROM t_tmp WHERE ts = '2024-02-01 00:00+00'::timestamptz;
+----
+id
+31
+
+query
+SELECT count(*) FROM t_tmp WHERE ts < now();
+----
+count
+100
+
+query
+SELECT count(*) FROM t_tmp WHERE nested >= '2024-02-01 00:00+00'::timestamptz;
+----
+count
+69
+
+query
+SELECT count(*) FROM t_tmp WHERE day < '2024-02-01 00:00+00'::timestamptz;
+----
+count
+31
+
+query
+SELECT count(*) FROM t_tmp WHERE day <= '2024-02-01 12:00'::timestamp;
+----
+count
+32
+
+# The CHECK divides by zero for a constant in 2023.
+
+query
+SELECT count(*) FROM t_tmp WHERE checked > '2023-02-01 00:00+00'::timestamptz;
+----
+count
+100
+
+query
+SELECT count(*) FROM t_tmp WHERE checked < '2023-02-01 00:00+00'::timestamptz;
+----
+count
+0
+
+query rowsort
+UPDATE t_tmp SET id = -1 WHERE ts < '2024-01-03 00:00+00'::timestamptz RETURNING ts;
+----
+ts
+2024-01-01 00:00:00
+2024-01-02 00:00:00
+
+query
+UPDATE t_tmp SET id = -2 WHERE day = '2024-01-04 00:00+00'::timestamptz RETURNING day;
+----
+day
+2024-01-04
+
+statement ok
+DELETE FROM t_tmp WHERE ts >= '2024-01-06 00:00+00'::timestamptz;
+
+query
+DELETE FROM t_tmp WHERE day < '2024-01-02 00:00+00'::timestamptz RETURNING id;
+----
+id
+-1
+
+query
+SELECT id, ts, day FROM t_tmp ORDER BY ts;
+----
+id	ts	day
+-1	2024-01-02 00:00:00	2024-01-02
+2	2024-01-03 00:00:00	2024-01-03
+-2	2024-01-04 00:00:00	2024-01-04
+4	2024-01-05 00:00:00	2024-01-05
+
+statement ok
+DROP TABLE t_tmp;
+
+statement ok
+DROP DOMAIN d_tmp_check;
+
+statement ok
+DROP DOMAIN d_tmp_date;
+
+statement ok
+DROP DOMAIN d_tmp_nested;
+
+statement ok
+DROP DOMAIN d_tmp_ts;

@@ -51,7 +51,7 @@ class FakeCloud:
         self.waiting = [{"labels": frozenset(labels), "since": since} for labels, since in waiting]
         self.machines, self.alive = dict(machines or boxes()), list(vms)
         self.room, self.no_capacity = {"spot": spot, "on-demand": on_demand}, no_capacity
-        self.started, self.terminated, self.forgotten, self.relabelled = [], [], [], {}
+        self.started, self.terminated, self.forgotten, self.relabelled, self.retired = [], [], [], {}, []
         self.settled, self.looks = False, 0
 
     def calls_left(self):
@@ -77,6 +77,10 @@ class FakeCloud:
     def terminate(self, ids):
         self.terminated += ids
 
+    def retire(self, vm, runner):
+        assert runner["name"] == vm["runner"]
+        self.retired.append(vm["id"])
+
     def label(self, machine, labels):
         self.relabelled[machine["name"]] = labels - machine["custom"] or machine["custom"] - labels
 
@@ -100,6 +104,25 @@ def test_jobs_nobody_took_get_a_vm_each_and_the_next_look_starts_no_more():
     machines = [vm("test", f"i-{n}") for n in range(4)]
     again = FakeCloud([(TEST, T0)] * 4, boxes() | {k: v for m in machines for k, v in runner_of(m).items()}, machines)
     assert runners.serve(CONFIG, again, T0 + 5) == 0 and again.started == []
+
+
+@pytest.mark.parametrize("age, state, waiting, retired", [
+    (181, {"online": True}, 0, ["i-0", "i-1"]), (181, {"online": True}, 1, ["i-0"]), (181, {"online": True}, 2, []),
+    (180, {"online": True}, 0, []), (3600, {"online": True, "busy": True}, 0, []), (181, {}, 0, [])])
+def test_a_vm_no_job_needs_is_retired_after_three_minutes(age, state, waiting, retired):
+    machines = [vm("test", f"i-{n}", since=T0 - age) for n in range(2)]
+    cloud = FakeCloud([(TEST, T0)] * waiting, boxes() | {k: v for m in machines for k, v in runner_of(m, **state).items()}, machines)
+    assert runners.serve(CONFIG, cloud, T0) == 0
+    assert cloud.retired == retired and cloud.started == [] and cloud.terminated == []
+
+
+def test_it_keeps_looking_while_a_vm_waits_for_a_job():
+    machine = vm("test", since=T0)
+    cloud = FakeCloud([], boxes() | runner_of(machine, online=True), [machine])
+    runners.serve(CONFIG, cloud, T0 + 60)
+    assert not cloud.settled and cloud.retired == []
+    runners.serve(CONFIG, cloud, T0 + 200)
+    assert cloud.settled and cloud.retired == ["i-1"]
 
 
 def test_a_job_whose_vm_took_another_job_gets_a_new_one():
@@ -538,6 +561,26 @@ def test_vms_are_the_running_ones_and_the_ones_aws_does_not_list_yet(cloud):
     assert cloud.vms()[0]["runner"] == "aws-test-i-a"
 
 
+@pytest.mark.parametrize("answer, terminated", [(None, ["i-1"]), (422, []), (404, []), (500, None)])
+def test_a_vm_is_retired_only_when_github_lets_its_runner_go(cloud, capsys, answer, terminated):
+    send = cloud.web.urlopen
+
+    def urlopen(request, timeout):
+        if request.method == "DELETE" and answer:
+            raise urllib.error.HTTPError(request.full_url, answer, "", {}, io.BytesIO(b"Runner is currently running a job and cannot be deleted."))
+        return send(request, timeout)
+    cloud.github.urlopen = urlopen
+    machine = vm("test")
+    if terminated is None:
+        with pytest.raises(RuntimeError, match="HTTP 500"):
+            cloud.retire(machine, {"id": 5})
+    else:
+        cloud.retire(machine, {"id": 5})
+    assert cloud.ec2.terminated == (terminated or [])
+    assert ('"kept": "i-1"' in capsys.readouterr().out) == (terminated == [])
+    assert answer or cloud.web.calls[-1][:2] == ("DELETE", "orgs/serenedb/actions/runners/5")
+
+
 def test_a_registration_is_deleted_only_after_its_vm_was_gone_for_a_while(cloud):
     offline = [{"id": 5, "name": "aws-test-i-5"}, {"id": 6, "name": "aws-test-i-6"}]
     cloud.forget(offline, {"aws-test-i-6"}, T0)
@@ -775,7 +818,7 @@ def test_a_vm_installs_what_the_runner_lacks_only_when_it_does_not_start(tmp_pat
 
 def test_a_vm_without_a_job_or_without_its_registration_shuts_down_too(tmp_path):
     done, log = run_vm(tmp_path / "idle", job_comes=False)
-    assert "no job came in 2 minutes" in done.stdout and log[-1] == "shutdown -h now"
+    assert "no job came in 15 minutes" in done.stdout and log[-1] == "shutdown -h now"
     done, log = run_vm(tmp_path / "unknown", NO_CONFIG="1")
     assert done.returncode != 0 and log[-1] == "shutdown -h now" and not any("run.sh" in line for line in log)
 

@@ -105,8 +105,6 @@ AsyncWriteQueue::~AsyncWriteQueue() {
 #endif
 }
 
-bool AsyncWriteQueue::IsAsync() const { return executor != nullptr; }
-
 bool AsyncWriteQueue::HasError() { return executor && executor->HasError(); }
 
 void AsyncWriteQueue::Submit(AsyncWriteRequest request) {
@@ -508,10 +506,6 @@ ManagedAsyncWriteQueue::~ManagedAsyncWriteQueue() {
   D_ASSERT(!closed || drained);
 #endif
 }
-
-bool ManagedAsyncWriteQueue::IsAsync() const { return write_queue->IsAsync(); }
-
-bool ManagedAsyncWriteQueue::HasError() { return write_queue->HasError(); }
 
 ManagedAsyncWriteQueue::AccountedWriteAdoption
 ManagedAsyncWriteQueue::TryAdoptAccountedWrite(AsyncWriteRequest& request,
@@ -1018,23 +1012,6 @@ ManagedAsyncWriteStreamQueue::~ManagedAsyncWriteStreamQueue() {
 #endif
 }
 
-bool ManagedAsyncWriteStreamQueue::IsAsync() const {
-  return write_queue->IsAsync();
-}
-
-bool ManagedAsyncWriteStreamQueue::HasError() {
-  if (write_queue->HasError()) {
-    return true;
-  }
-  {
-    absl::MutexLock guard(lock);
-    if (local_error) {
-      return true;
-    }
-  }
-  return false;
-}
-
 void ManagedAsyncWriteStreamQueue::RegisterWrite(
   std::unique_ptr<AsyncWritePayload> payload, idx_t offset,
   ScheduleMode schedule_mode) {
@@ -1098,25 +1075,6 @@ void ManagedAsyncWriteStreamQueue::BeginBatch() {
   }
   VerifyOpen();
   batch_depth++;
-}
-
-void ManagedAsyncWriteStreamQueue::LeaveBatch() noexcept {
-  if (!write_queue->IsAsync()) {
-    return;
-  }
-  absl::MutexLock guard(lock);
-  if (batch_depth == 0) {
-    return;
-  }
-  batch_depth--;
-}
-
-bool ManagedAsyncWriteStreamQueue::HasOpenBatch() {
-  if (!write_queue->IsAsync()) {
-    return false;
-  }
-  absl::MutexLock guard(lock);
-  return batch_depth > 0;
 }
 
 void ManagedAsyncWriteStreamQueue::SchedulePendingWrites(

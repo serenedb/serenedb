@@ -166,8 +166,7 @@ class Vector {
     const Vector& source, const SelectionVector& sel, idx_t count,
     VectorAppendMode append_mode = VectorAppendMode::ERROR_ON_NO_SPACE);
   void Copy(const Vector& source, const SelectionVector& source_sel,
-            idx_t source_count, idx_t source_offset, idx_t target_offset,
-            idx_t copy_count);
+            idx_t source_offset, idx_t target_offset, idx_t copy_count);
 
   //! Reserve space for at least "to_reserve" elements
   void Reserve(idx_t to_reserve);

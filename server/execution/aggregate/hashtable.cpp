@@ -322,10 +322,15 @@ idx_t GroupedAggregateHashTable::InitialCapacity() {
   return STANDARD_VECTOR_SIZE * 2ULL;
 }
 
-idx_t GroupedAggregateHashTable::GetCapacityForCount(idx_t count) {
-  count = std::max<idx_t>(InitialCapacity(), count);
+static idx_t MinimumCapacityForCount(idx_t count) {
   return std::bit_ceil(
-    LossyNumericCast<uint64_t>(static_cast<double>(count) * LOAD_FACTOR));
+    LossyNumericCast<uint64_t>(static_cast<double>(count) *
+                               GroupedAggregateHashTable::LOAD_FACTOR) +
+    1);
+}
+
+idx_t GroupedAggregateHashTable::GetCapacityForCount(idx_t count) {
+  return MinimumCapacityForCount(std::max<idx_t>(InitialCapacity(), count));
 }
 
 idx_t GroupedAggregateHashTable::RoomyThreshold(const idx_t capacity,
@@ -345,13 +350,6 @@ idx_t GroupedAggregateHashTable::GetRoomyCapacity(const idx_t count,
     capacity *= 2;
   }
   return capacity;
-}
-
-static idx_t MinimumCapacityForCount(idx_t count) {
-  return std::bit_ceil(
-    LossyNumericCast<uint64_t>(static_cast<double>(count) *
-                               GroupedAggregateHashTable::LOAD_FACTOR) +
-    1);
 }
 
 idx_t GroupedAggregateHashTable::ResizeThreshold() const {
@@ -968,10 +966,12 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(
   }
   FlatVector::SetSize(state.addresses, row_count);
   state.addresses.SetVectorType(VectorType::CONSTANT_VECTOR);
+  const absl::Cleanup flatten = [&] {
+    state.addresses.SetVectorType(VectorType::FLAT_VECTOR);
+  };
   // ht_offsets are only valid for the single constant group, not the full
   // payload
   UpdateAggregates(payload, filter, row_count, false);
-  state.addresses.SetVectorType(VectorType::FLAT_VECTOR);
 
   return new_group_count;
 }
@@ -1570,26 +1570,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   return new_group_count;
 }
 
-// this is to support distinct aggregations where we need to record whether we
-// have already seen a value for a group
-idx_t GroupedAggregateHashTable::FindOrCreateGroups(
-  DataChunk& groups, Vector& group_hashes, Vector& addresses_out,
-  SelectionVector& new_groups_out) {
-  return FindOrCreateGroupsInternal(groups, group_hashes, addresses_out,
-                                    new_groups_out);
-}
-
 void GroupedAggregateHashTable::FindOrCreateGroups(DataChunk& groups,
                                                    Vector& addresses) {
   // create a dummy new_groups sel vector
   FindOrCreateGroups(groups, addresses, state.new_groups);
-}
-
-idx_t GroupedAggregateHashTable::FindOrCreateGroups(
-  DataChunk& groups, Vector& addresses_out, SelectionVector& new_groups_out) {
-  groups.Hash(state.hashes);
-  return FindOrCreateGroups(groups, state.hashes, addresses_out,
-                            new_groups_out);
 }
 
 void GroupedAggregateHashTable::InitializeLookupState(

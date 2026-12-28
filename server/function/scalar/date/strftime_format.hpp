@@ -232,8 +232,6 @@ struct StrpTimeFormat
                     std::string& error_message) const;
   bool TryParseTimestamp(string_t str, timestamp_t& result,
                          std::string& error_message) const;
-  bool TryParseTimestampNS(string_t str, timestamp_ns_t& result,
-                           std::string& error_message) const;
 
  protected:
   static std::string FormatStrpTimeError(std::string_view input,

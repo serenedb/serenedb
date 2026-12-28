@@ -769,8 +769,6 @@ bool LogicalType::IsFloating() const {
   }
 }
 
-bool LogicalType::IsNumeric() const { return IsNumeric(id()); }
-
 bool LogicalType::IsNumeric(const LogicalTypeId type) {
   switch (type) {
     case LogicalTypeId::TINYINT:
@@ -1757,10 +1755,6 @@ idx_t StructType::GetChildCount(const LogicalType& type) {
   return StructType::GetChildTypes(type).size();
 }
 
-bool StructType::IsUnnamed(const LogicalType& type) {
-  return type.id() == LogicalTypeId::TUPLE;
-}
-
 bool StructType::AllUnnamed(
   std::span<const std::pair<Identifier, LogicalType>> children) {
   if (children.empty()) {
@@ -1990,10 +1984,6 @@ LogicalType LogicalType::JSON() {
   static const auto json_type =
     Builtin(LogicalType::VARCHAR, sdb::catalog::kJsonType, JSON_TYPE_NAME);
   return json_type;
-}
-
-bool LogicalType::IsJSONType() const {
-  return BaseOid() == sdb::catalog::kJsonType;
 }
 
 bool LogicalType::IsAggregateState() const {

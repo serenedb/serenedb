@@ -40,6 +40,7 @@
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -885,7 +886,7 @@ class GroupRewrite {
 
   void Feed() {
     auto& context = _rewrite.context;
-    auto& scheduler = duckdb::TaskScheduler::GetScheduler(context);
+    auto& scheduler = irs::Runtime::Get().Scheduler();
     duckdb::TaskExecutor executor{
       scheduler, _in_order
                    ? scheduler.CreateAccount(duckdb::SchedulerClass::DRIVER)

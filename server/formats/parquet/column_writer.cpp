@@ -11,8 +11,11 @@
 
 #include "server/formats/parquet/column_writer.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -24,12 +27,12 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/validity_range.hpp"
 #include "parquet_types.h"
 #include "server/formats/field_ids.hpp"
 #include "server/formats/parquet/codecs.hpp"
@@ -238,17 +241,23 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
                                       const uint16_t null_value) const {
   if (parent) {
     // parent node: inherit definition level from the parent
+    const auto offset = NumericCast<ptrdiff_t>(state.definition_levels.size());
+    state.definition_levels.insert(state.definition_levels.end(),
+                                   parent->definition_levels.begin() + offset,
+                                   parent->definition_levels.end());
+    const auto levels = std::span(state.definition_levels).subspan(offset);
+    const std::span<const uint8_t> is_empty = parent->is_empty;
+    D_ASSERT(is_empty.empty() ||
+             is_empty.size() == state.definition_levels.size());
     idx_t vector_index = 0;
-    while (state.definition_levels.size() < parent->definition_levels.size()) {
-      idx_t current_index = state.definition_levels.size();
-      if (parent->definition_levels[current_index] != PARQUET_DEFINE_VALID) {
-        //! Inherit nulls from parent
-        state.definition_levels.push_back(
-          parent->definition_levels[current_index]);
-        state.parent_null_count++;
+    idx_t parent_null_count = 0;
+    idx_t null_count = 0;
+    for (idx_t i = 0; i < levels.size(); i++) {
+      if (levels[i] != PARQUET_DEFINE_VALID) {
+        parent_null_count++;
       } else if (validity.RowIsValid(vector_index)) {
         //! Produce a non-null define
-        state.definition_levels.push_back(define_value);
+        levels[i] = define_value;
       } else {
         //! Produce a null define
         if (!can_have_nulls) {
@@ -257,29 +266,31 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
             "FIELD_IDS marks as not "
             "nullable) is not allowed to contain NULL values");
         }
-        state.null_count++;
-        state.definition_levels.push_back(null_value);
+        null_count++;
+        levels[i] = null_value;
       }
-      D_ASSERT(parent->is_empty.empty() ||
-               current_index < parent->is_empty.size());
-      if (parent->is_empty.empty() || !parent->is_empty[current_index]) {
-        vector_index++;
-      }
+      vector_index += is_empty.empty() || !is_empty[offset + i];
     }
+    state.parent_null_count += parent_null_count;
+    state.null_count += null_count;
     return;
   }
 
   // no parent: set definition levels only from this validity mask
+  const auto offset = state.definition_levels.size();
+  state.definition_levels.resize(offset + count);
+  auto* const levels = state.definition_levels.data() + offset;
   if (validity.CannotHaveNull()) {
-    state.definition_levels.insert(state.definition_levels.end(), count,
-                                   define_value);
+    std::fill_n(levels, count, define_value);
   } else {
-    irs::containers::ReserveMore(state.definition_levels, count);
-    for (idx_t i = 0; i < count; i++) {
-      const auto is_null = !validity.RowIsValid(i);
-      state.definition_levels.emplace_back(is_null ? null_value : define_value);
-      state.null_count += is_null;
+    idx_t null_count = 0;
+    for (const auto [row, rows, valid] : ValidityWords{validity, 0, count}) {
+      for (idx_t i = 0; i < rows; i++) {
+        levels[row + i] = (valid >> i) & 1 ? define_value : null_value;
+      }
+      null_count += rows - std::popcount(valid);
     }
+    state.null_count += null_count;
   }
   if (!can_have_nulls && state.null_count != 0) {
     throw IOException(
@@ -532,8 +543,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
           int64_t, Int96, ParquetTimestampNSInt96Operator>>(
           writer, std::move(schema), path_in_schema);
       }
-      return std::make_unique<
-        StandardColumnWriter<int64_t, int64_t, ParquetTimestampNSOperator>>(
+      return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::TIMESTAMP_SEC:
       if (parquet_write_timestamp_as_int96) {

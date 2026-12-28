@@ -1386,7 +1386,6 @@ class SpatialJoinGlobalSourceState final : public GlobalSourceState {
 
   const PhysicalSpatialJoin& op;
 
-  absl::Mutex scan_lock;
   TupleDataParallelScanState scan_state;
 
   // How many tuples we have scanned so far
@@ -1403,7 +1402,6 @@ class SpatialJoinGlobalSourceState final : public GlobalSourceState {
     const auto& collection =
       downCast<SpatialJoinGlobalOperatorState>(*op.op_state).collection;
 
-    absl::MutexLock guard(scan_lock);
     const auto not_empty = collection->Scan(scan_state, local_scan, chunk);
     tuples_scanned += chunk.size();
 

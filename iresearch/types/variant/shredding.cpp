@@ -12,7 +12,6 @@
 #include "iresearch/types/variant/shredding.hpp"
 
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -391,7 +390,15 @@ VariantShreddingState::VariantShreddingState(const LogicalType& type,
   : type(type),
     shredded_sel(total_count),
     values_index_sel(total_count),
-    result_sel(total_count) {}
+    result_sel(total_count) {
+  if (type.id() == LogicalTypeId::STRUCT) {
+    const auto& children = StructType::GetChildTypes(type);
+    shredded_fields.reserve(children.size());
+    for (const auto& [name, _] : children) {
+      shredded_fields.emplace(name.GetIdentifierName());
+    }
+  }
+}
 
 bool VariantShreddingState::ValueIsShredded(UnifiedVariantVectorData& variant,
                                             idx_t row, uint32_t values_index) {
@@ -415,17 +422,6 @@ void VariantShreddingState::SetShredded(uint32_t row, uint32_t values_index,
   values_index_sel[count] = values_index;
   result_sel[count] = result_idx;
   count++;
-}
-
-irs::containers::FlatHashSet<std::string> VariantShreddingState::ObjectFields()
-  const {
-  D_ASSERT(type.id() == LogicalTypeId::STRUCT);
-  irs::containers::FlatHashSet<std::string> res;
-  auto& child_types = StructType::GetChildTypes(type);
-  for (auto& entry : child_types) {
-    res.emplace(entry.first.GetIdentifierName());
-  }
-  return res;
 }
 
 }  // namespace duckdb

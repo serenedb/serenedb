@@ -149,15 +149,14 @@ inline timestamp_ns_t StrpTimeResult(StrpTimeFormat::ParseResult& parsed) {
 }
 
 template<typename T>
-inline bool StrpTimeTryResult(StrpTimeFormat& format, string_t& input,
-                              T& result, std::string& error) {
-  return format.TryParseTimestamp(input, result, error);
+inline bool StrpTimeTryResult(StrpTimeFormat::ParseResult& parsed, T& result) {
+  return parsed.TryToTimestamp(result);
 }
 
 template<>
-inline bool StrpTimeTryResult(StrpTimeFormat& format, string_t& input,
-                              timestamp_ns_t& result, std::string& error) {
-  return format.TryParseTimestampNS(input, result, error);
+inline bool StrpTimeTryResult(StrpTimeFormat::ParseResult& parsed,
+                              timestamp_ns_t& result) {
+  return parsed.TryToTimestampNS(result);
 }
 
 struct StrpTimeFunction {
@@ -200,12 +199,13 @@ struct StrpTimeFunction {
       return;
     }
 
+    StrpTimeFormat::ParseResult parsed;
     UnaryExecutor::Execute<string_t, T>(
       args.data[0], result, [&](string_t input) -> std::optional<T> {
         T result;
-        std::string error;
         for (auto& format : info.formats) {
-          if (StrpTimeTryResult(format, input, result, error)) {
+          if (format.Parse(input, parsed) &&
+              StrpTimeTryResult(parsed, result)) {
             return result;
           }
         }

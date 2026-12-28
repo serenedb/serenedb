@@ -36,39 +36,6 @@
 
 namespace duckdb {
 
-#if defined(__x86_64__)
-static const bool HAS_IFMA =
-  __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vl") &&
-  __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512dq") &&
-  __builtin_cpu_supports("avx512ifma");
-#endif
-
-bool NumberText::HasIfma() {
-#if defined(__x86_64__)
-  return HAS_IFMA;
-#else
-  return false;
-#endif
-}
-
-char* NumberText::WriteUnsigned(uint64_t value, char* out) {
-#if defined(__x86_64__)
-  if (HAS_IFMA) {
-    return Ifma::WriteUnsignedOutOfLine(value, out);
-  }
-#endif
-  return Default::WriteUnsigned(value, out);
-}
-
-char* NumberText::WriteSigned(int64_t value, char* out) {
-#if defined(__x86_64__)
-  if (HAS_IFMA) {
-    return Ifma::WriteSignedOutOfLine(value, out);
-  }
-#endif
-  return Default::WriteSigned(value, out);
-}
-
 #if DUCKDB_NUMBER_TEXT_SIMD
 using WideWriter = NumberText::Mixed;
 #else
@@ -88,7 +55,7 @@ DUCKDB_IFMA_TARGET static char* WriteSignedIfma(hugeint_t value, char* out) {
 
 char* NumberText::WriteUnsigned(uhugeint_t value, char* out) {
 #if defined(__x86_64__)
-  if (HAS_IFMA) {
+  if (irs::HasAvx512Ifma()) {
     return WriteUnsignedIfma({value.upper, value.lower}, out);
   }
 #endif
@@ -97,7 +64,7 @@ char* NumberText::WriteUnsigned(uhugeint_t value, char* out) {
 
 char* NumberText::WriteSigned(hugeint_t value, char* out) {
 #if defined(__x86_64__)
-  if (HAS_IFMA) {
+  if (irs::HasAvx512Ifma()) {
     return WriteSignedIfma(value, out);
   }
 #endif
@@ -130,7 +97,7 @@ DUCKDB_IFMA_TARGET static char* WriteFloatIfma(T value, char* out) {
 template<typename FORM, typename T>
 static char* WriteFloatOf(T value, char* out) {
 #if defined(__x86_64__)
-  if (HAS_IFMA) {
+  if (irs::HasAvx512Ifma()) {
     return WriteFloatIfma<FORM>(value, out);
   }
 #endif

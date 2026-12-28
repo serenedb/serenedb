@@ -640,7 +640,9 @@ struct TextParse {
     timestamp_t micros;
     const auto parsed = Timestamp<FORM>(value, size, micros);
     if (parsed.Ok() || parsed.failure == TextFailure::OFFSET) {
-      out = CoarsenTimestamp::Operation<timestamp_t, T>(micros);
+      if (!CoarsenTimestamp::Operation(micros, out)) {
+        return Failed(TextFailure::RANGE, size);
+      }
     }
     return parsed;
   }

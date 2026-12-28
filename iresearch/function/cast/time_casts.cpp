@@ -52,6 +52,22 @@ struct TryCastTimestampPart {
   }
 };
 
+[[gnu::noinline]] bool TimestampOutOfRange(CastParameters& parameters) {
+  HandleCastError::AssignError(CoarsenTimestamp::kOutOfRange, parameters,
+                               HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+  return false;
+}
+
+struct TryCoarsenTimestamp {
+  template<typename SRC, typename DST>
+  static bool Operation(SRC input, DST& result, CastParameters& parameters) {
+    if (CoarsenTimestamp::Operation(input, result)) [[likely]] {
+      return true;
+    }
+    return TimestampOutOfRange(parameters);
+  }
+};
+
 template<typename SRC, typename DST>
 bool TimeOfDayCast(Vector& source, Vector& result, idx_t count,
                    CastParameters& parameters) {
@@ -206,13 +222,13 @@ BoundCastInfo DefaultCasts::TimestampCastSwitch(BindCastInput& input,
     case LogicalTypeId::TIMESTAMP_MS:
       // timestamp (us) to timestamp (ms)
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_t, timestamp_ms_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_t, timestamp_ms_t,
+                                             TryCoarsenTimestamp>);
     case LogicalTypeId::TIMESTAMP_SEC:
       // timestamp (us) to timestamp (s)
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_t, timestamp_sec_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_t, timestamp_sec_t,
+                                             TryCoarsenTimestamp>);
     default:
       return TryVectorNullCast;
   }
@@ -242,13 +258,13 @@ BoundCastInfo DefaultCasts::TimestampTzCastSwitch(BindCastInput& input,
     case LogicalTypeId::TIMESTAMP_MS:
       // timestamptz (us) to timestamp (ms)
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_tz_t, timestamp_ms_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_t, timestamp_ms_t,
+                                             TryCoarsenTimestamp>);
     case LogicalTypeId::TIMESTAMP_SEC:
       // timestamptz (us) to timestamp (s)
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_tz_t, timestamp_sec_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_t, timestamp_sec_t,
+                                             TryCoarsenTimestamp>);
     default:
       return TryVectorNullCast;
   }
@@ -272,18 +288,18 @@ BoundCastInfo DefaultCasts::TimestampTzNsCastSwitch(BindCastInput& input,
     case LogicalTypeId::TIMESTAMP_TZ:
       // timestamp with time zone (ns) to timestamp with time zone (us)
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_tz_ns_t, timestamp_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_ns_t, timestamp_t,
+                                             TryCoarsenTimestamp>);
     case LogicalTypeId::TIMESTAMP_MS:
       // timestamp with time zone (ns) to timestamp (ms)
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_tz_ns_t, timestamp_ms_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_ns_t, timestamp_ms_t,
+                                             TryCoarsenTimestamp>);
     case LogicalTypeId::TIMESTAMP_SEC:
       // timestamp with time zone (ns) to timestamp (s)
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<
-          timestamp_tz_ns_t, timestamp_sec_t, CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_ns_t, timestamp_sec_t,
+                                             TryCoarsenTimestamp>);
     default:
       return TryVectorNullCast;
   }
@@ -313,16 +329,16 @@ BoundCastInfo DefaultCasts::TimestampNsCastSwitch(BindCastInput& input,
     case LogicalTypeId::TIMESTAMP_TZ:
       // timestamp (ns) to timestamp [with time zone] (us)
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_ns_t, timestamp_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_ns_t, timestamp_t,
+                                             TryCoarsenTimestamp>);
     case LogicalTypeId::TIMESTAMP_MS:
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_ns_t, timestamp_ms_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_ns_t, timestamp_ms_t,
+                                             TryCoarsenTimestamp>);
     case LogicalTypeId::TIMESTAMP_SEC:
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_ns_t, timestamp_sec_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_ns_t, timestamp_sec_t,
+                                             TryCoarsenTimestamp>);
     case LogicalTypeId::TIMESTAMP_TZ_NS:
       return ReinterpretCast;
     case LogicalTypeId::TIME_TZ:
@@ -365,8 +381,8 @@ BoundCastInfo DefaultCasts::TimestampMsCastSwitch(BindCastInput& input,
     case LogicalTypeId::TIMESTAMP_SEC:
       // timestamp (ms) to timestamp (s)
       return BoundCastInfo(
-        &VectorCastHelpers::TemplatedCastLoop<timestamp_ms_t, timestamp_sec_t,
-                                              CoarsenTimestamp>);
+        &VectorCastHelpers::TryCastErrorLoop<timestamp_ms_t, timestamp_sec_t,
+                                             TryCoarsenTimestamp>);
     case LogicalTypeId::TIME_NS:
       return BoundCastInfo(&TimeOfDayCast<timestamp_ms_t, dtime_ns_t>);
     case LogicalTypeId::TIME_TZ:

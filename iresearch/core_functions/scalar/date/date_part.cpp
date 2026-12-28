@@ -19,6 +19,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/operator/coarsen_timestamp.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/date_lookup_cache.hpp"
 #include "iresearch/common/types/time.hpp"
@@ -1448,7 +1449,7 @@ int64_t DatePart::EpochMicrosecondsOperator::Operation(interval_t input) {
 template<>
 int64_t DatePart::EpochMillisOperator::Operation(timestamp_t input) {
   D_ASSERT(input.IsFinite());
-  return Cast::Operation<timestamp_t, timestamp_ms_t>(input).value;
+  return CoarsenTimestamp::Round<timestamp_t, timestamp_ms_t>(input).value;
 }
 
 template<>

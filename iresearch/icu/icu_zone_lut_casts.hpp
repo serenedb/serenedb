@@ -147,7 +147,7 @@ struct ICUZoneCasts {
     } else if constexpr (DST::PRECISION > NAIVE::PRECISION) {
       return DST(naive.value * (DST::PRECISION / NAIVE::PRECISION));
     } else {
-      return CoarsenTimestamp::Operation<NAIVE, DST>(naive);
+      return CoarsenTimestamp::Round<NAIVE, DST>(naive);
     }
   }
 
@@ -161,12 +161,17 @@ struct ICUZoneCasts {
     if (!lut.HasFixedOffset() || !NumericStats::HasMinMax(stats)) {
       return false;
     }
-    constexpr int64_t widening =
-      !IS_TIME<DST> && DST::PRECISION > SRC::PRECISION
-        ? DST::PRECISION / SRC::PRECISION
-        : 1;
+    constexpr int64_t limit = [] {
+      constexpr auto last = std::numeric_limits<int64_t>::max() - 1;
+      if constexpr (IS_TIME<DST> || DST::PRECISION == SRC::PRECISION) {
+        return last;
+      } else if constexpr (DST::PRECISION > SRC::PRECISION) {
+        return last / (DST::PRECISION / SRC::PRECISION);
+      } else {
+        return CoarsenTimestamp::kFarthest<SRC, DST>;
+      }
+    }();
     const auto shift = FixedShift<SRC>(lut);
-    const auto limit = (std::numeric_limits<int64_t>::max() - 1) / widening;
     return NumericStats::GetMin<int64_t>(stats) >=
              -limit - std::min<int64_t>(shift, 0) &&
            NumericStats::GetMax<int64_t>(stats) <=

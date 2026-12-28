@@ -142,6 +142,8 @@ struct Cast {
 struct HandleCastError {
   static constexpr std::string_view NUMERIC_VALUE_OUT_OF_RANGE =
     "NUMERIC_VALUE_OUT_OF_RANGE";
+  static constexpr std::string_view DATETIME_VALUE_OUT_OF_RANGE =
+    "DATETIME_VALUE_OUT_OF_RANGE";
   static constexpr std::string_view FEATURE_NOT_SUPPORTED =
     "FEATURE_NOT_SUPPORTED";
 

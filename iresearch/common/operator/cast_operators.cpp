@@ -269,8 +269,7 @@ template<typename SRC, typename DST>
 static bool TryCastTimestampBase(const SRC& input, DST& result,
                                  bool strict = true) {
   if constexpr (SRC::PRECISION > DST::PRECISION) {
-    result = CoarsenTimestamp::Operation<SRC, DST>(input);
-    return true;
+    return CoarsenTimestamp::Operation(input, result);
   }
   if (SRC::PRECISION == DST::PRECISION || !input.IsFinite()) {
     result.value = input.value;
@@ -281,10 +280,11 @@ static bool TryCastTimestampBase(const SRC& input, DST& result,
 }
 
 template<typename SRC, typename DST>
-static DST CastTimestampOperation(const SRC& input, const char* error_message) {
+static DST CastTimestampOperation(const SRC& input,
+                                  std::string_view error_message) {
   DST result;
   if (!TryCast::Operation(input, result)) {
-    throw ConversionException(error_message);
+    throw ConversionException(std::string(error_message));
   }
   return result;
 }
@@ -292,7 +292,9 @@ static DST CastTimestampOperation(const SRC& input, const char* error_message) {
 template<typename SRC, typename DST>
 static DST CastTimestampPrecisionOperation(const SRC& input) {
   return CastTimestampOperation<SRC, DST>(
-    input, "Could not convert Timestamp to higher precision.");
+    input, DST::PRECISION < SRC::PRECISION
+             ? CoarsenTimestamp::kOutOfRange
+             : "Could not convert Timestamp to higher precision.");
 }
 
 template<typename SRC>

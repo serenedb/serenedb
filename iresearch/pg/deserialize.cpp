@@ -35,6 +35,7 @@
 #include <iresearch/common/logical_type_info.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/cast_operators.hpp>
+#include <iresearch/common/operator/coarsen_timestamp.hpp>
 #include <iresearch/common/operator/decimal_cast_operators.hpp>
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/bit.hpp>
@@ -269,17 +270,6 @@ bool TimestampFromWire(int64_t us, duckdb::timestamp_t& ts) {
          ts.IsFinite();
 }
 
-int64_t TimestampUnitsFromWire(int64_t us, int64_t micros_per_unit,
-                               int64_t gap) {
-  if (us == std::numeric_limits<int64_t>::max()) {
-    return us;
-  }
-  if (us == std::numeric_limits<int64_t>::min()) {
-    return -std::numeric_limits<int64_t>::max();
-  }
-  return us / micros_per_unit + gap;
-}
-
 template<typename Write>
 struct WireTimestampBin {
   template<typename Sink>
@@ -289,17 +279,17 @@ struct WireTimestampBin {
     }
     const auto us = absl::big_endian::Load<int64_t>(data.data());
     duckdb::timestamp_t ts;
-    if (!TimestampFromWire(us, ts)) {
+    if (!TimestampFromWire(us, ts) || !Write::Apply(ts, sink)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("timestamp out of range"));
+                      ERR_MSG(duckdb::CoarsenTimestamp::kOutOfRange));
     }
-    return Write::Apply(us, ts, sink);
+    return true;
   }
 };
 
 struct WriteTimestamp {
   template<typename Sink>
-  static bool Apply(int64_t, duckdb::timestamp_t ts, Sink& sink) {
+  static bool Apply(duckdb::timestamp_t ts, Sink& sink) {
     sink.Fixed(ts);
     return true;
   }
@@ -307,7 +297,7 @@ struct WriteTimestamp {
 
 struct WriteTimestampTz {
   template<typename Sink>
-  static bool Apply(int64_t, duckdb::timestamp_t ts, Sink& sink) {
+  static bool Apply(duckdb::timestamp_t ts, Sink& sink) {
     sink.Fixed(duckdb::timestamp_tz_t{ts.value});
     return true;
   }
@@ -380,20 +370,15 @@ struct DateBin {
 // Scaled timestamp/time variants normalize to PG micros on the wire, so reverse
 // the serializer's scaling. Text reuses DuckDB's string casts, which parse the
 // column's exact precision (the generic varchar cast would lose sub-second).
-struct WriteTimestampSec {
+template<typename T>
+struct WriteTimestampRounded {
   template<typename Sink>
-  static bool Apply(int64_t us, duckdb::timestamp_t, Sink& sink) {
-    sink.Fixed(
-      duckdb::timestamp_sec_t(TimestampUnitsFromWire(us, 1'000'000, kGapSec)));
-    return true;
-  }
-};
-
-struct WriteTimestampMs {
-  template<typename Sink>
-  static bool Apply(int64_t us, duckdb::timestamp_t, Sink& sink) {
-    sink.Fixed(
-      duckdb::timestamp_ms_t(TimestampUnitsFromWire(us, 1000, kGapMs)));
+  static bool Apply(duckdb::timestamp_t ts, Sink& sink) {
+    T rounded;
+    if (!duckdb::CoarsenTimestamp::Operation(ts, rounded)) {
+      return false;
+    }
+    sink.Fixed(rounded);
     return true;
   }
 };
@@ -401,7 +386,7 @@ struct WriteTimestampMs {
 template<typename T>
 struct WriteTimestampNanos {
   template<typename Sink>
-  static bool Apply(int64_t, duckdb::timestamp_t ts, Sink& sink) {
+  static bool Apply(duckdb::timestamp_t ts, Sink& sink) {
     duckdb::timestamp_ns_t ns;
     if (!duckdb::Timestamp::TryFromTimestampNanos(ts, 0, ns)) {
       return false;
@@ -411,8 +396,10 @@ struct WriteTimestampNanos {
   }
 };
 
-using TimestampSecBin = WireTimestampBin<WriteTimestampSec>;
-using TimestampMsBin = WireTimestampBin<WriteTimestampMs>;
+using TimestampSecBin =
+  WireTimestampBin<WriteTimestampRounded<duckdb::timestamp_sec_t>>;
+using TimestampMsBin =
+  WireTimestampBin<WriteTimestampRounded<duckdb::timestamp_ms_t>>;
 using TimestampNsBin =
   WireTimestampBin<WriteTimestampNanos<duckdb::timestamp_ns_t>>;
 using TimestampTzNsBin =

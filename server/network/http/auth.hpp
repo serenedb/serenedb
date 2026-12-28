@@ -26,11 +26,11 @@
 #include <string_view>
 #include <yaclib/coro/task.hpp>
 
-#include "catalog/oid.hpp"
-#include "network/http/common.hpp"
-#include "network/http/request.hpp"
-#include "network/pg/hba.hpp"
-#include "network/pg/login.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/network/auth/hba.hpp"
+#include "server/network/auth/login.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/request.hpp"
 
 namespace sdb::network::http {
 

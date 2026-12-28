@@ -21,15 +21,16 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/core_functions/array_kernels.hpp>
-#include <iresearch/formats/ivf/quantizer.hpp>
-#include <iresearch/utils/blas.hpp>
 #include <limits>
 #include <memory>
 #include <random>
 #include <span>
 #include <vector>
+
+#include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 
 namespace {
 

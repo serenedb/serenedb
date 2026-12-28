@@ -24,9 +24,9 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/ann/batch.hpp"
-#include "iresearch/search/detail/vector_filter_options.hpp"
+#include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs::ann {

@@ -23,26 +23,29 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/core_functions/array_kernels.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/ann/batch.hpp>
-#include <iresearch/search/ann/maxsim.hpp>
-#include <iresearch/search/detail/vector_slots.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <limits>
 #include <random>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/ann/batch.hpp"
+#include "iresearch/search/ann/maxsim.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/vector_similarity.hpp"
+#include "iresearch/search/match/vector_slots.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

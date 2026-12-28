@@ -24,15 +24,15 @@
 #include <roaring/bitset_util.h>
 
 #include <algorithm>
-#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
 
 #include "iresearch/search/ann/batch.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/ordering/select.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/sort/select.hpp"
 
 namespace irs::ann {
 

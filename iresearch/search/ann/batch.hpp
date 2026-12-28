@@ -25,11 +25,11 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/ann_entries.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/ann/collector.hpp"
-#include "iresearch/search/detail/bitset_storage.hpp"
-#include "iresearch/search/detail/vector_filter_options.hpp"
+#include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/search/filters/vector_options.hpp"
+#include "server/formats/ann_entries.hpp"
 
 namespace irs::ann {
 

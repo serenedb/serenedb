@@ -22,8 +22,8 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs {
 namespace {

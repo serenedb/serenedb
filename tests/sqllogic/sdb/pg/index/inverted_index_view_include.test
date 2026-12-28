@@ -8,7 +8,7 @@ hash-threshold 100
 # view's fast-path source.
 #
 # Today the fast-path source set is parquet / csv / json / iceberg / rocksdb
-# tables (see server/connector/view_fast_path.cpp). Once postgres_scan joins
+# tables (see server/planner/index/view_fast_path.cpp). Once postgres_scan joins
 # that set, this same shape of test should pin the behaviour for a view over
 # an ATTACH'd postgres table -- the only thing that changes is the source.
 

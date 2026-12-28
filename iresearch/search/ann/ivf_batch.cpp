@@ -28,18 +28,18 @@
 #include <vector>
 
 #include "iresearch/formats/ivf/centroids.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/ann/ivf_scan.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/score_filter.hpp"
-#include "iresearch/search/detail/vector_filter_util.hpp"
-#include "iresearch/search/detail/vector_slots.hpp"
+#include "iresearch/search/filters/vector_util.hpp"
 #include "iresearch/search/lead/posting_docs.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/search/match/vector_slots.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/top/score_filter.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::ann {
 

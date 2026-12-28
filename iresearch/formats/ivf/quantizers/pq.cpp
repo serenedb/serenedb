@@ -22,18 +22,18 @@
 #include <absl/random/distributions.h>
 #include <absl/random/internal/pcg_engine.h>
 
-#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <span>
 
-#include "iresearch/common/radix.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/pq_codebook.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/ordered_bytes.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs::quantizers {
 namespace {

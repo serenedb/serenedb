@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/handlers.hpp"
+#include "server/network/http/es/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
@@ -28,10 +28,6 @@
 #include <simdjson.h>
 
 #include <chrono>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/pg/types/float.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -41,16 +37,20 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/functions/es.hpp"
-#include "network/http/common.hpp"
-#include "network/http/es/common.hpp"
-#include "network/http/es/dsl.hpp"
-#include "network/http/handler.hpp"
-#include "network/http/prepared_source.hpp"
-#include "network/http/result_texts.hpp"
-#include "pg/connection_context.hpp"
-#include "server/utils/simdjson_sink.hpp"
-#include "utils/json_builder.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "server/function/table/es.hpp"
+#include "server/function/types/float.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/es/common.hpp"
+#include "server/network/http/es/dsl.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/prepared_source.hpp"
+#include "server/network/http/result_texts.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::network::http::es {
 namespace {

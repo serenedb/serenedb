@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/response_writer.hpp"
+#include "server/network/http/response_writer.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
@@ -26,10 +26,11 @@
 
 #include <array>
 #include <cstring>
-#include <iresearch/common/number_text.hpp>
-#include <iresearch/utils/assert.hpp>
 #include <string>
 #include <utility>
+
+#include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace sdb::network::http {
 namespace {

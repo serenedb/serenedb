@@ -29,9 +29,9 @@
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpsabi"

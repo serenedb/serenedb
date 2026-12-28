@@ -21,15 +21,15 @@
 #include "iresearch/search/ann/batch.hpp"
 
 #include <algorithm>
-#include <iresearch/core_functions/array_kernels.hpp>
 #include <optional>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/hnsw/hnsw_reader.hpp"
+#include "iresearch/formats/hnsw/reader.hpp"
 #include "iresearch/search/ann/ivf_scan.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/search/queries/hnsw_query.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/queries/hnsw.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
 
 namespace irs::ann {
 namespace {

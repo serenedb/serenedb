@@ -66,6 +66,35 @@ SELECT user_arguments FROM reject_scans WHERE user_arguments NOT LIKE 'header%';
 ----
 store_rejects=true
 
+# The options of the statement win over the defaults of a COPY, and the defaults aren't detected
+statement ok
+COPY (SELECT encode('x|y' || chr(10) || '5|''a|b''' || chr(10) || '6|''c''''d''')) TO '${__TEST_DIR__}/given.csv' (FORMAT blob);
+
+statement ok
+CREATE TABLE given (x INTEGER, y VARCHAR);
+
+statement ok
+COPY given FROM '${__TEST_DIR__}/given.csv' (FORMAT csv, HEADER, DELIMITER '|', QUOTE '''', STORE_REJECTS true);
+
+query
+SELECT * FROM given ORDER BY x;
+----
+5	a|b
+6	c'd
+
+query
+SELECT user_arguments FROM reject_scans WHERE user_arguments LIKE '%delimiter%';
+----
+X
+
+statement ok
+COPY given FROM '${__TEST_DIR__}/given.csv' (FORMAT csv, STORE_REJECTS true);
+
+query
+SELECT count(*) FROM given;
+----
+2
+
 statement ok
 COPY (SELECT encode('1,a' || chr(10) || '2,b' || chr(10) || '3,"abc')) TO '${__TEST_DIR__}/unterminated_tail.csv' (FORMAT blob);
 

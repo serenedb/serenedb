@@ -72,22 +72,12 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
            VectorType::DICTIONARY_VECTOR;
 }
 
-static bool IsSystemError(const std::exception& ex) {
-  switch (ErrorData(ex).Type()) {
-    case ExceptionType::INTERRUPT:
-    case ExceptionType::FATAL:
-    case ExceptionType::OUT_OF_MEMORY:
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
   Vector& result) {
   static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 200000;
   static constexpr double CHUNK_FILL_RATIO_THRESHOLD = 0.5;
+  static constexpr idx_t MIN_ROWS_PER_ENTRY = 2;
 
   D_ASSERT(dictionary_input_resolved && input_col_idx.IsValid());
   // Figure out if we can do the optimization
@@ -106,20 +96,30 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     return false;  // Dictionary is too large, bail
   }
 
-  if (!output_dictionary ||
-      current_input_dictionary_id != input_dictionary_id) {
+  if (current_input_dictionary_id != input_dictionary_id) {
+    current_input_dictionary_id = input_dictionary_id;
+    output_dictionary.reset();
+    previous_sparse_rows = std::exchange(sparse_rows, 0);
+  }
+  const auto chunk_fill_ratio =
+    static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
+  const bool is_sparse = chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD;
+  if (is_sparse) {
+    sparse_rows += args.size();
+  }
+  if (!output_dictionary) {
     if (failed_input_dictionary_id == input_dictionary_id) {
       return false;
     }
-    // We haven't seen this dictionary before
-    const auto chunk_fill_ratio =
-      static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
-    if (input_dictionary_size > STANDARD_VECTOR_SIZE &&
-        chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD) {
+    // We haven't executed the expression on this dictionary before
+    if (input_dictionary_size > STANDARD_VECTOR_SIZE && is_sparse &&
+        std::max(sparse_rows, previous_sparse_rows) <
+          MIN_ROWS_PER_ENTRY * input_dictionary_size) {
       // If the dictionary size is <= STANDARD_VECTOR_SIZE, we always do the
-      // optimization If it's greater, we only do the optimization if the chunk
-      // is more than 50% full This protects the optimization against selective
-      // filters
+      // optimization. If it's greater, we only do it if the chunk is more than
+      // 50% full, or if the emptier chunks of this dictionary or of the one
+      // before it had at least MIN_ROWS_PER_ENTRY rows for each entry of this
+      // one. This protects against selective filters.
       return false;
     }
 
@@ -162,7 +162,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
       }
     } catch (std::exception& ex) {
       args.SetChildCardinality(args.size());
-      if (IsSystemError(ex)) {
+      if (Exception::IsSystemError(ErrorData(ex).Type())) {
         throw;
       }
       failed_input_dictionary_id = input_dictionary_id;
@@ -171,7 +171,6 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     args.SetChildCardinality(args.size());
 
     output_dictionary = std::move(new_dictionary);
-    current_input_dictionary_id = input_dictionary_id;
   }
 
   // Result references the dictionary
@@ -186,6 +185,8 @@ void ExecuteFunctionState::ResetDictionaryStates() {
   current_input_dictionary_id.clear();
   failed_input_dictionary_id.clear();
   output_dictionary.reset();
+  sparse_rows = 0;
+  previous_sparse_rows = 0;
 
   for (const auto& child_state : child_states) {
     child_state->ResetDictionaryStates();

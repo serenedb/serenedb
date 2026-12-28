@@ -47,3 +47,20 @@ statement_timeout
 
 statement ok
 RESET statement_timeout;
+
+
+query
+SELECT set_config('request.jwt.claims', NULL, true) AS v, set_config('request.jwt.claims', NULL, true) IS NULL AS missing;
+----
+v	missing
+(empty)	f
+
+
+query
+SELECT set_config(name, value, true) AS v
+FROM (VALUES ('request.jwt.claims', '{}'), ('request.jwt.claims', NULL), ('s3_region', NULL)) AS s (name, value);
+----
+v
+{}
+(empty)
+(empty)

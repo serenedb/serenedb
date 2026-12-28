@@ -56,10 +56,10 @@ TokenizerOptions ShingleTokenizer::Bind(Options def,
 ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
   : TypedTokenizer{
       TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits, options)},
+    _output_unigrams{options.output_unigrams},
     _analyzer{std::move(base)},
     _min{options.min_shingle_size},
     _max{options.max_shingle_size},
-    _output_unigrams{options.output_unigrams},
     _fallback_unigrams{options.fallback_unigrams},
     _separator{options.token_separator} {
   if (!_analyzer) {

@@ -38,6 +38,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/sql_export/bound_expression_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -213,6 +214,11 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportInternal(
       return ExportReference(downCast<BoundReferenceExpression>(expression),
                              path);
     case ExpressionClass::BOUND_FUNCTION:
+      if (SubqueryValue::IsValue(expression)) {
+        return ExportInternal(
+          *downCast<BoundFunctionExpression>(expression).GetChildren()[0],
+          path);
+      }
       return ExportFunction(downCast<BoundFunctionExpression>(expression),
                             path);
     case ExpressionClass::BOUND_CONJUNCTION:
@@ -253,6 +259,7 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportInternal(
     case ExpressionClass::COLLATE:
     case ExpressionClass::LAMBDA:
     case ExpressionClass::POSITIONAL_REFERENCE:
+    case ExpressionClass::ARRAY_OPERATOR:
     case ExpressionClass::BETWEEN:
     case ExpressionClass::LAMBDA_REF:
     case ExpressionClass::PATTERN:

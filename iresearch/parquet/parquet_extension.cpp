@@ -112,6 +112,17 @@ struct ParquetWriteBindData : public TableFunctionData {
     PrimitiveColumnWriter::MAX_UNCOMPRESSED_PAGE_SIZE;
 
   bool enable_bloom_filters = true;
+  //! Which encodings to include when writing
+  ParquetVersion parquet_version = ParquetVersion::V1;
+  //! Which geo-parquet version to use when writing
+  GeoParquetVersion geoparquet_version = GeoParquetVersion::V1;
+  //! Whether Parquet timestamp columns should be written as INT96 for Impala /
+  //! Spark compatibility
+  bool write_timestamp_as_int96 = false;
+  //! Whether TIMESTAMP (without timezone) should be marked as adjusted to UTC
+  //! in the Parquet schema
+  TimeStampIsAdjustedToUTC timestamp_is_adjusted_to_utc =
+    TimeStampIsAdjustedToUTC::AUTO;
   //! What false positive rate are we willing to accept for bloom filters
   double bloom_filter_false_positive_ratio = 0.01;
 
@@ -124,21 +135,6 @@ struct ParquetWriteBindData : public TableFunctionData {
   int64_t compression_level = ZStdFileSystem::DefaultCompressionLevel();
   //! Per-column NOT NULL flags
   std::vector<bool> not_null_columns;
-
-  //! Which encodings to include when writing
-  ParquetVersion parquet_version = ParquetVersion::V1;
-
-  //! Which geo-parquet version to use when writing
-  GeoParquetVersion geoparquet_version = GeoParquetVersion::V1;
-
-  //! Whether Parquet timestamp columns should be written as INT96 for Impala /
-  //! Spark compatibility
-  bool write_timestamp_as_int96 = false;
-
-  //! Whether TIMESTAMP (without timezone) should be marked as adjusted to UTC
-  //! in the Parquet schema
-  TimeStampIsAdjustedToUTC timestamp_is_adjusted_to_utc =
-    TimeStampIsAdjustedToUTC::AUTO;
 };
 
 ParquetWriteLocalState::ParquetWriteLocalState(
@@ -328,9 +324,10 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
         CopyOptionBool(option_values, option_name);
     } else if (option_name == "bloom_filter_false_positive_ratio") {
       auto val = option_values[0].GetValue<double>();
-      if (val <= 0) {
+      if (!(val > 0 && val <= 1)) {
         throw BinderException(
-          "bloom_filter_false_positive_ratio must be greater than 0");
+          "bloom_filter_false_positive_ratio must be greater than 0 and at "
+          "most 1");
       }
       bind_data->bloom_filter_false_positive_ratio = val;
     } else if (option_name == "parquet_version") {
@@ -540,7 +537,8 @@ bool IsLossyInExport(const LogicalType& type) {
          type.id() == LogicalTypeId::TIME_TZ;
 }
 
-std::optional<LogicalType> ParquetWrittenType(const LogicalType& type,
+std::optional<LogicalType> ParquetWrittenType(ClientContext&,
+                                              const LogicalType& type,
                                               CopyToType copy_to_type) {
   const bool is_export = copy_to_type == CopyToType::EXPORT_DATABASE;
   if (is_export && type.id() != LogicalTypeId::VARIANT &&

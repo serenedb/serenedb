@@ -120,16 +120,15 @@ class ExtractBinding {
 
   mutable std::vector<duckdb::VariantPathComponent> _components;
   mutable bool _components_built = false;
+  mutable bool _components_suffix_built = false;
+  ExtractKind _extract_kind = ExtractKind::ScalarLeaf;
+  bool _leaf_scalar = false;
   mutable std::vector<duckdb::VariantPathComponent> _components_suffix;
   mutable size_t _components_suffix_skip = 0;
-  mutable bool _components_suffix_built = false;
   mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _scratch;
   mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _casted;
   mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _variant;
   mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _extracted;
-
-  ExtractKind _extract_kind = ExtractKind::ScalarLeaf;
-  bool _leaf_scalar = false;
   size_t _variant_skip = 0;
   const irs::ColumnReader* _leaf_reader = nullptr;
   irs::ColumnReader::ScanState* _leaf_state = nullptr;

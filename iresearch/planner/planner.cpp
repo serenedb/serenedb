@@ -34,6 +34,7 @@
 #include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -99,15 +100,13 @@ static void RewriteTriggersToDependent(Binder& binder, LogicalOperator& op) {
     auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
     dep_join->correlated_columns = std::move(trig.correlated_columns);
     // Trigger bodies have side effects and must fire once per row. Dedup on a
-    // synthetic per-row row_number() key instead of the NEW columns (mirrors
-    // PerformDuplicateElimination's perform_delim=false path). otherwise rows
-    // with identical NEW values would underfire.
+    // synthetic per-row row_number() key instead of the NEW columns, otherwise
+    // rows with identical NEW values would underfire.
     auto binding =
       ColumnBinding(binder.GenerateTableIndex(), ProjectionIndex(0));
-    CorrelatedColumnInfo info(binding, LogicalType::BIGINT, "delim_index", 0);
-    dep_join->correlated_columns.AddColumn(std::move(info));
-    dep_join->correlated_columns.SetDelimIndexToZero();
-    dep_join->perform_delim = false;
+    dep_join->correlated_columns.AddRowNumber(
+      CorrelatedColumnInfo(binding, LogicalType::BIGINT, "row_number", 0));
+    dep_join->deduplicate = false;
     dep_join->children.push_back(std::move(trig.children[0]));
     dep_join->children.push_back(std::move(trig.children[1]));
     op.children[i] = std::move(dep_join);
@@ -129,11 +128,10 @@ static bool ContainsDependentJoin(const LogicalOperator& op) {
 
 static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-      plan.type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
       plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(plan);
-    irs::containers::NodeHashSet<TableIndex> left_bindings;
-    irs::containers::NodeHashSet<TableIndex> right_bindings;
+    irs::containers::FlatHashSet<TableIndex> left_bindings;
+    irs::containers::FlatHashSet<TableIndex> right_bindings;
     LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
     LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
     for (auto& condition : join.conditions) {
@@ -226,13 +224,18 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
     auto bound = binder->Bind(*statement);
     binder->CheckPrivileges();
     timer.EndTimer();
-    PlannerPassInput input{context, *binder};
-    sdb::optimizer::WrapVariantOutputs(input, bound);
+    resolved = !parameters.assumes_result_types;
+    if (resolved) {
+      PlannerPassInput input{context, *binder};
+      sdb::optimizer::WrapVariantOutputs(input, bound);
+      plan = std::move(bound.plan);
+    }
     names = std::move(bound.names);
     types = std::move(bound.types);
-    plan = std::move(bound.plan);
   } catch (const std::exception& ex) {
-    if (ErrorData{ex}.Type() != ExceptionType::PARAMETER_NOT_RESOLVED) {
+    const auto type = ErrorData{ex}.Type();
+    if (type != ExceptionType::PARAMETER_NOT_RESOLVED &&
+        (!parameters.assumes_result_types || Exception::IsSystemError(type))) {
       throw;
     }
     names = {"unknown"};

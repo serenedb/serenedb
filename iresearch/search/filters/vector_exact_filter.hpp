@@ -35,8 +35,8 @@ struct ByVectorExactOptions {
 
   std::vector<float> query;
   field_id ann_id = field_limits::invalid();
-  VectorMetric metric = VectorMetric::L2Sqr;
   float radius = std::numeric_limits<float>::max();
+  VectorMetric metric = VectorMetric::L2Sqr;
   bool inclusive = false;
   bool has_column_part = false;
   std::shared_ptr<const Filter> inner;

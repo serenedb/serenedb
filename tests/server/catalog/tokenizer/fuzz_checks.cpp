@@ -451,9 +451,9 @@ Probe::Probe(const Spec& spec) : _spec{&spec}, _conn{Connect()} {
     _children = spec.model_children();
   }
   _traits = _primary->Traits();
-  _terms = ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input},
-                          *_conn.context)
-             .term_type;
+  _terms =
+    tests::Bound(spec.config(), duckdb::LogicalType{spec.input}, *_conn.context)
+      .term_type;
   _layouts = DeclaredLayouts(_traits);
 }
 

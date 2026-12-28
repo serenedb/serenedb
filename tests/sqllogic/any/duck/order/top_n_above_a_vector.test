@@ -83,6 +83,12 @@ groups	least	most	total
 100000	0	99999	300000
 
 query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 43691) q;
+----
+groups	least	most	total
+43691	0	43690	131073
+
+query
 SELECT count(*) AS groups, count(*) FILTER (WHERE k <> 665667 - place OR total <> 9 * k + 3) AS misplaced
 FROM (SELECT k, total, row_number() OVER () AS place FROM (SELECT v // 3 AS k, sum(v) AS total FROM numbers GROUP BY k ORDER BY k DESC LIMIT 50000 OFFSET 1000) q) q;
 ----

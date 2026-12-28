@@ -73,6 +73,41 @@ struct SumOperation : public ClusteredSumOperation<SumSetOperation, ADDOP> {
 struct SumToHugeintOperation : public SumOperation<AddToHugeint>,
                                public SmallHugeintInputs<SumSetOperation> {};
 
+struct CountIfOperation : public ClusteredStateCopy {
+  static constexpr bool PLAIN_STATE = true;
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& input,
+                        AggregateUnaryInput&) {
+    state += input;
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+                                AggregateUnaryInput&, idx_t count) {
+    state += input ? static_cast<STATE>(count) : 0;
+  }
+
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    target += source;
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    RepeatedStateValue::Add(target,
+                            RepeatedStateValue::Multiply(source, count));
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target, AggregateFinalizeData&) {
+    target = state;
+  }
+
+  static bool IgnoreNull() { return true; }
+};
+
 struct KahanSumOperation
   : public BaseSumOperation<KahanSumSetOperation, KahanAdd> {
   template<typename T, typename STATE>
@@ -229,6 +264,16 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(
   NumericStats::SetMin(*result, Value::HUGEINT(sum_min));
   NumericStats::SetMax(*result, Value::HUGEINT(sum_max));
   result->Set(StatsInfo::CAN_HAVE_NULL_AND_VALID_VALUES);
+  return result;
+}
+
+std::unique_ptr<BaseStatistics> CountIfPropagateStats(
+  ClientContext& context, BoundAggregateExpression& expr,
+  AggregateStatisticsInput& input) {
+  auto result = SumPropagateStats(context, expr, input);
+  if (result) {
+    NumericStats::SetMin(*result, Value::HUGEINT(0));
+  }
   return result;
 }
 
@@ -397,7 +442,14 @@ AggregateFunctionSet SumFun::GetFunctions() {
 }
 
 AggregateFunction CountIfFun::GetFunction() {
-  return GetSumAggregate(PhysicalType::BOOL);
+  auto function = AggregateFunction::UnaryAggregate<int64_t, bool, hugeint_t,
+                                                    CountIfOperation>(
+    LogicalType::BOOLEAN, LogicalType::HUGEINT);
+  function.GetSignature().GetParameter(0).SetName("arg");
+  function.SetStatisticsCallback(CountIfPropagateStats);
+  function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  return function;
 }
 
 AggregateFunctionSet SumNoOverflowFun::GetFunctions() {

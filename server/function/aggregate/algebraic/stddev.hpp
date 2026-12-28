@@ -32,8 +32,9 @@ struct StddevState {
 struct STDDevBaseOperation {
   static constexpr bool PLAIN_STATE = true;
 
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, const INPUT_TYPE& input) {
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& input,
+                        AggregateUnaryInput&) {
     // update running mean and d^2
     state.count++;
     const double mean_differential = (input - state.mean) / state.count;
@@ -43,12 +44,6 @@ struct STDDevBaseOperation {
 
     state.mean = new_mean;
     state.dsquared = new_dsquared;
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const INPUT_TYPE& input,
-                        AggregateUnaryInput&) {
-    Execute(state, input);
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>

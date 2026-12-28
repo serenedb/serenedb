@@ -349,11 +349,13 @@ class AggregateExecutor {
       auto state_ptrs = (STATE_TYPE**)sdata.data;
       if (count > 0) {
         auto first = state_ptrs[sdata.sel->get_index(0)];
-        bool single_state = true;
-        for (idx_t i = 1; i < count && single_state; i++) {
-          single_state = state_ptrs[sdata.sel->get_index(i)] == first;
+        idx_t same_state =
+          states.GetVectorType() == VectorType::CONSTANT_VECTOR ? count : 1;
+        while (same_state < count &&
+               state_ptrs[sdata.sel->get_index(same_state)] == first) {
+          same_state++;
         }
-        if (single_state) {
+        if (same_state == count) {
           OP::template BatchUpdate<A_TYPE, B_TYPE, STATE_TYPE>(
             *first, UnifiedVectorFormat::GetData<A_TYPE>(adata),
             UnifiedVectorFormat::GetData<B_TYPE>(bdata), *adata.sel, *bdata.sel,

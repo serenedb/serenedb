@@ -65,6 +65,7 @@ add_library(
     execution/sort/row_order_check_test.cpp
     execution/sort/rows_test.cpp
     execution/sort/top_n_rows_test.cpp
+    formats/arrow/appender_test.cpp
     formats/arrow/scan_test.cpp
     formats/copy/from_test.cpp
     formats/copy/in_batches_test.cpp
@@ -143,6 +144,7 @@ add_library(
     remote/sql/writer_test.cpp
     remote/test_source.cpp
     replication/pgoutput_test.cpp
+    session/connection_context_test.cpp
     session/file_opener_test.cpp
     session/prepared_cache_test.cpp
     session/progress/registry_test.cpp
@@ -189,6 +191,7 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
         ${CMAKE_SOURCE_DIR}/third_party/linenoise/include
 )
+sdb_precompile_headers(serenedb-tests REUSE_FROM sereneserver)
 
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PUBLIC serene_docs_index)

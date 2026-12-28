@@ -246,13 +246,12 @@ std::vector<idx_t> GetChildIndices(
     }
     return child_indices;
   }
-  auto shredded_fields = shredding_state->ObjectFields();
 
   for (idx_t i = 0; i < nested_data.child_count; i++) {
     auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
     auto& key = variant.GetKey(row, keys_index);
 
-    if (shredded_fields.count(key.AsView())) {
+    if (shredding_state->shredded_fields.contains(key.AsView())) {
       //! This field is shredded on, omit it from the value
       continue;
     }

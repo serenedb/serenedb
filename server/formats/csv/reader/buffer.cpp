@@ -16,6 +16,7 @@
 #include "iresearch/io/files/concurrent_read.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/formats/rows/remote.hpp"
 
@@ -125,7 +126,7 @@ void CSVBuffer::LoadRandomAccess(CSVFileHandle& file_handle, bool parallel) {
                                std::min(piece, actual_buffer_size - begin),
                                global_csv_start + begin});
     }
-    ReadConcurrently(TaskScheduler::GetScheduler(context), file_handle.Handle(),
+    ReadConcurrently(irs::Runtime::Get().Scheduler(), file_handle.Handle(),
                      reads, context);
   }
   loaded.GetMemory().SetUsedSize(actual_buffer_size);

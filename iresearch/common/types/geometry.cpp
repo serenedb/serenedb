@@ -640,11 +640,19 @@ class GeometryTextFormatter {
       if (vertices == 0) {
         continue;
       }
-      writer.Write(has_ring ? ", " : "(");
+      if (has_ring) {
+        writer.Write(", ");
+      } else {
+        writer.Write('(');
+        has_ring = true;
+      }
       FormatVertices(vertices);
-      has_ring = true;
     }
-    writer.Write(has_ring ? ")" : "EMPTY");
+    if (has_ring) {
+      writer.Write(')');
+    } else {
+      writer.Write("EMPTY");
+    }
   }
 
   template<bool HAS_PARENTHESES>
@@ -1003,15 +1011,13 @@ IRS_NO_INLINE bool TryRewriteBinary(const string_t& wkb, string_t& result,
   return true;
 }
 
-std::string_view WithoutSRID(std::string_view text) {
-  return absl::StartsWithIgnoreCase(text, "SRID=")
-           ? text.substr(std::min(text.find(';'), text.size() - 1) + 1)
-           : text;
-}
-
 bool TryParseText(const string_t& text, GeometryTextParser& parser,
                   string_t& result, StringHeap& heap) {
-  const auto hex = WithoutSRID(text.AsView());
+  auto hex = text.AsView();
+  if ((hex.starts_with('S') || hex.starts_with('s')) &&
+      absl::StartsWithIgnoreCase(hex, "SRID=")) {
+    hex.remove_prefix(std::min(hex.find(';'), hex.size() - 1) + 1);
+  }
   if (hex.starts_with('0')) {
     std::string error;
     return Geometry::TryFromHexBinary(

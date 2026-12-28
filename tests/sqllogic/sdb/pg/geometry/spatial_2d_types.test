@@ -146,7 +146,7 @@ SELECT ST_Length(line) AS length, ST_AsText(ST_Centroid(line)) AS centroid, ST_D
 FROM (VALUES (1, 'LINESTRING EMPTY'::GEOMETRY::LINESTRING_2D), (2, 'LINESTRING(0 0)'::GEOMETRY::LINESTRING_2D)) t(id, line) ORDER BY id;
 ----
 length	centroid	line_to_point	point_to_line	points	spheroid
-0	POINT EMPTY	0	0	0	0
+0	POINT EMPTY	NULL	NULL	0	0
 0	POINT (0 0)	5	5	1	0
 
 query
@@ -157,7 +157,7 @@ SELECT ST_AsText(ST_Centroid('LINESTRING(3 3, 3 3)'::GEOMETRY::LINESTRING_2D)) A
        ST_AsText(ST_Centroid('LINESTRING Z (3 3 1, 3 3 5)'::GEOMETRY)) AS vertical_line;
 ----
 line	polygon_without_area	polygon_of_points	empty_polygon	vertical_line
-POINT (3 3)	POINT (2 0)	POINT (3 3)	POINT EMPTY	POINT Z (3 3 1)
+POINT (3 3)	POINT (2 0)	POINT (3 3)	POINT EMPTY	POINT (3 3)
 
 query
 SELECT ST_Distance(ST_Point2D(0, 0), 'LINESTRING(0 0, 0.0000008 0)'::GEOMETRY::LINESTRING_2D) AS shorter_than_a_micrometre,

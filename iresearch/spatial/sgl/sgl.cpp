@@ -60,10 +60,19 @@ uint32_t ops::get_total_vertex_count(const geometry& geom) {
   return count;
 }
 
-namespace {
+bool ops::has_empty_parts_only(const geometry& geom) {
+  const auto* last = geom.get_last_part();
+  const auto* part = last;
+  do {
+    part = part->get_next();
+    if (!is_empty(*part)) {
+      return false;
+    }
+  } while (part != last);
+  return true;
+}
 
-template<typename PREDICATE>
-bool any_part(const geometry& geom, PREDICATE&& predicate) {
+bool ops::has_empty_part(const geometry& geom) {
   const auto* last = geom.get_last_part();
   if (!last) {
     return false;
@@ -71,24 +80,11 @@ bool any_part(const geometry& geom, PREDICATE&& predicate) {
   const auto* part = last;
   do {
     part = part->get_next();
-    if (predicate(*part)) {
+    if (is_empty(*part)) {
       return true;
     }
   } while (part != last);
   return false;
-}
-
-}  // namespace
-
-bool ops::is_empty(const geometry& geom) {
-  return geom.is_multi_part()
-           ? !any_part(geom,
-                       [](const geometry& part) { return !is_empty(part); })
-           : geom.is_empty();
-}
-
-bool ops::has_empty_part(const geometry& geom) {
-  return any_part(geom, [](const geometry& part) { return is_empty(part); });
 }
 
 int32_t ops::get_max_surface_dimension(const geometry& geom,

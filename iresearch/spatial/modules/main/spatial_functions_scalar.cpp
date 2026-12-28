@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 // Spatial
+#include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
@@ -42,6 +43,7 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 #include "iresearch/spatial/util/geometry_predicate_stats.hpp"
 #include "iresearch/spatial/util/math.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -49,6 +51,12 @@ namespace {
 
 [[noreturn]] IRS_NO_INLINE void ThrowInputError(std::string_view message) {
   throw InvalidInputException(std::string(message));
+}
+
+VertexType GetVertexType(const string_t& blob) {
+  return WKBTypeCode(
+           absl::little_endian::Load32(blob.GetData() + sizeof(uint8_t)))
+    .GetVertexType();
 }
 
 IRS_FORCE_INLINE std::optional<sgl::vertex_xy> ReadPoint(
@@ -738,15 +746,16 @@ struct ST_AsSVG {
   }
 
   static sgl::vertex_xy Round(sgl::vertex_xy vertex, int32_t max_digits) {
-    constexpr double EXACT_INTEGERS = 9007199254740992;
-    const auto scale = std::pow(10, max_digits);
-    for (auto* ordinate : {&vertex.x, &vertex.y}) {
-      const auto scaled = *ordinate * scale;
-      if (std::abs(scaled) < EXACT_INTEGERS) {
-        *ordinate = std::round(scaled) / scale;
-      }
-    }
-    return vertex;
+    static constexpr double SCALES[] = {1e0,  1e1,  1e2,  1e3, 1e4,  1e5,
+                                        1e6,  1e7,  1e8,  1e9, 1e10, 1e11,
+                                        1e12, 1e13, 1e14, 1e15};
+    static constexpr double EXACT_INTEGERS = 9007199254740992;
+    const auto scale = SCALES[max_digits];
+    const auto scaled = vertex * scale;
+    return std::max(std::abs(scaled.x), std::abs(scaled.y)) < EXACT_INTEGERS
+             ? sgl::vertex_xy{std::round(scaled.x), std::round(scaled.y)} /
+                 scale
+             : vertex;
   }
 
   template<typename FORMAT>
@@ -2143,28 +2152,33 @@ struct ST_Expand {
         if (extent.IsEmptyXY()) {
           return blob;
         }
-        const auto vertex_type = Geometry::GetType(blob).second;
+        const auto vertex_type = GetVertexType(blob);
+        if (vertex_type == VertexType::XY) {
+          return GeometryLocalState::Serialize(
+            result,
+            sgl::box_polygon(extent.x_min - distance, extent.y_min - distance,
+                             extent.x_max + distance, extent.y_max + distance));
+        }
         const auto has_z = HasZ(vertex_type);
         const auto has_m = HasM(vertex_type);
-        const auto width = 2 + has_z + has_m;
-        std::array<double, 5 * 4> corners;
+        const auto axes = 2 + has_z + has_m;
+        std::array low{extent.x_min - distance, extent.y_min - distance,
+                       extent.z_min - distance, extent.m_min - distance};
+        std::array high{extent.x_max + distance, extent.y_max + distance,
+                        extent.z_max + distance, extent.m_max + distance};
+        if (!has_z) {
+          low[2] = low[3];
+          high[2] = high[3];
+        }
+        std::array<double, 4 * 4 + 4> corners;
         auto* corner = corners.data();
-        for (const auto [is_right, is_top] :
-             {std::pair{false, false}, std::pair{false, true},
-              std::pair{true, true}, std::pair{true, false},
-              std::pair{false, false}}) {
-          const auto move = [&](bool is_max, double min, double max) {
-            return is_max ? max + distance : min - distance;
-          };
-          corner[0] = move(is_right, extent.x_min, extent.x_max);
-          corner[1] = move(is_top, extent.y_min, extent.y_max);
-          if (has_z) {
-            corner[2] = move(is_right, extent.z_min, extent.z_max);
-          }
-          if (has_m) {
-            corner[2 + has_z] = move(is_right, extent.m_min, extent.m_max);
-          }
-          corner += width;
+        for (const auto [side, top] :
+             {std::pair{&low, &low}, std::pair{&low, &high},
+              std::pair{&high, &high}, std::pair{&high, &low},
+              std::pair{&low, &low}}) {
+          memcpy(corner, side->data(), sizeof(*side));
+          corner[1] = (*top)[1];
+          corner += axes;
         }
         sgl::geometry ring(sgl::geometry_type::LINESTRING, has_z, has_m);
         ring.set_vertex_array(corners.data(), 5);
@@ -4678,87 +4692,140 @@ struct ST_MakeEnvelope {
 struct ST_MakeLine {
   class LineBuilder {
    public:
-    void Append(const sgl::geometry& geom) {
-      has_z = has_z || geom.has_z();
-      has_m = has_m || geom.has_m();
-      const auto is_line = geom.get_type() == sgl::geometry_type::LINESTRING;
-      sgl::visit_vertex_arrays(geom, [&](const sgl::geometry& part) {
-        const sgl::vertex_rows<sgl::vertex_xyzm> rows(part);
-        for (size_t i = 0; i < rows.size(); i++) {
-          auto vertex = rows[i];
-          if (part.has_m() && !part.has_z()) {
-            vertex.m = std::exchange(vertex.z, 0);
-          }
-          if (i != 0 || !is_line || vertices.empty() ||
-              !(vertices.back() == vertex)) {
-            vertices.push_back(vertex);
-          }
-        }
-      });
-    }
+    LineBuilder(GeometryLocalState& lstate, Vector& result)
+      : lstate(lstate),
+        result(result),
+        line(sgl::geometry_type::LINESTRING, false, false) {}
 
-    string_t Finish(Vector& result) {
-      sgl::geometry line(sgl::geometry_type::LINESTRING, has_z, has_m);
-      const auto width = line.get_vertex_width();
-      auto* rows = reinterpret_cast<char*>(vertices.data());
-      for (size_t i = 0; i < vertices.size(); i++) {
-        auto vertex = vertices[i];
-        if (!has_z) {
-          vertex.z = vertex.m;
-        }
-        sgl::store_vertex(rows + i * width, width, vertex);
+    template<bool TAKES_ANY, typename VISIT>
+    std::optional<string_t> Make(VISIT&& visit_blobs) {
+      SetAxes(false, false);
+      auto is_line = false;
+      auto is_complete = false;
+      while (!is_complete) {
+        size = 0;
+        is_complete = visit_blobs([&](const string_t& blob) {
+          sgl::geometry geom;
+          lstate.Deserialize(blob, geom);
+          const auto type = geom.get_type();
+          if (type != sgl::geometry_type::POINT &&
+              type != sgl::geometry_type::LINESTRING) {
+            if constexpr (!TAKES_ANY) {
+              ThrowInputError(
+                "ST_MakeLine only accepts POINT and LINESTRING geometries");
+            }
+            if (type != sgl::geometry_type::MULTI_POINT) {
+              return true;
+            }
+          }
+          is_line = true;
+          if (geom.get_vertex_type() != line.get_vertex_type() &&
+              !AlignAxes(geom)) [[unlikely]] {
+            return false;
+          }
+          if (type == sgl::geometry_type::POINT) {
+            AppendPoint(geom);
+          } else {
+            AppendVertices(geom);
+          }
+          return true;
+        });
       }
-      line.set_vertex_array(rows, UnsafeNumericCast<uint32_t>(vertices.size()));
-      const auto blob = GeometryLocalState::Serialize(result, line);
-      vertices.clear();
-      has_z = false;
-      has_m = false;
-      return blob;
+      if (!is_line) {
+        return std::nullopt;
+      }
+      line.set_vertex_array(rows.data(),
+                            UnsafeNumericCast<uint32_t>(size / width));
+      return GeometryLocalState::Serialize(result, line);
     }
 
    private:
-    std::vector<sgl::vertex_xyzm> vertices;
-    bool has_z = false;
-    bool has_m = false;
-  };
+    void SetAxes(bool has_z, bool has_m) {
+      line.set_z(has_z);
+      line.set_m(has_m);
+      width = line.get_vertex_width();
+    }
 
-  static bool IsPointOrLine(const sgl::geometry& geom) {
-    return geom.get_type() == sgl::geometry_type::POINT ||
-           geom.get_type() == sgl::geometry_type::LINESTRING;
-  }
+    bool AlignAxes(sgl::geometry& geom) {
+      const auto has_z = line.has_z() || geom.has_z();
+      const auto has_m = line.has_m() || geom.has_m();
+      if (has_z != line.has_z() || has_m != line.has_m()) {
+        SetAxes(has_z, has_m);
+        if (size != 0) {
+          return false;
+        }
+      }
+      if (geom.get_vertex_type() != line.get_vertex_type()) {
+        sgl::ops::force_zm(lstate.GetAllocator(), geom, has_z, has_m, 0, 0);
+      }
+      return true;
+    }
+
+    void AppendPoint(const sgl::geometry& point) {
+      if (point.is_empty()) {
+        return;
+      }
+      auto* to = Extend(width);
+      const auto* from = point.get_vertex_array();
+      memcpy(to, from, sizeof(sgl::vertex_xy));
+      for (auto i = sizeof(sgl::vertex_xy); i < width; i += sizeof(double)) {
+        memcpy(to + i, from + i, sizeof(double));
+      }
+    }
+
+    void AppendVertices(const sgl::geometry& geom) {
+      if (geom.is_empty()) {
+        return;
+      }
+      if (geom.is_multi_part()) {
+        sgl::visit_vertex_arrays(
+          geom, [&](const sgl::geometry& point) { AppendPoint(point); });
+        return;
+      }
+      const auto* from = geom.get_vertex_array();
+      const auto joins =
+        size != 0 && memcmp(rows.data() + size - width, from, width) == 0;
+      const auto bytes = (geom.get_vertex_count() - joins) * width;
+      memcpy(Extend(bytes), from + joins * width, bytes);
+    }
+
+    char* Extend(size_t bytes) {
+      if (rows.size() < size + bytes) [[unlikely]] {
+        rows.resize(2 * (size + bytes));
+      }
+      return rows.data() + std::exchange(size, size + bytes);
+    }
+
+    GeometryLocalState& lstate;
+    Vector& result;
+    irs::ScratchVector<char> rows;
+    size_t size = 0;
+    size_t width = 0;
+    sgl::geometry line;
+  };
 
   //------------------------------------------------------------------------------------------------------------------
   // Execute (LIST)
   //------------------------------------------------------------------------------------------------------------------
   static void ExecuteList(DataChunk& args, ExpressionState& state,
                           Vector& result) {
-    auto& lstate = GeometryLocalState::ResetAndGet(state);
-
-    auto& child_vec = ListVector::GetChild(args.data[0]);
-
     UnifiedVectorFormat format;
-    child_vec.ToUnifiedFormat(format);
+    ListVector::GetChild(args.data[0]).ToUnifiedFormat(format);
     const auto* blobs = UnifiedVectorFormat::GetData<string_t>(format);
 
-    LineBuilder builder;
+    LineBuilder builder(GeometryLocalState::ResetAndGet(state), result);
     UnaryExecutor::Execute<list_entry_t, string_t>(
-      args.data[0], result, args.size(),
-      [&](const list_entry_t& entry) -> std::optional<string_t> {
-        auto is_line = false;
-        for (idx_t i = entry.offset; i < entry.offset + entry.length; i++) {
-          const auto mapped_idx = format.sel->get_index(i);
-          if (!format.validity.RowIsValid(mapped_idx)) {
-            continue;
+      args.data[0], result, args.size(), [&](const list_entry_t& entry) {
+        return builder.Make<true>([&](auto&& append) {
+          for (idx_t i = entry.offset; i < entry.offset + entry.length; i++) {
+            const auto mapped_idx = format.sel->get_index(i);
+            if (format.validity.RowIsValid(mapped_idx) &&
+                !append(blobs[mapped_idx])) {
+              return false;
+            }
           }
-          sgl::geometry geom;
-          lstate.Deserialize(blobs[mapped_idx], geom);
-          if (IsPointOrLine(geom) ||
-              geom.get_type() == sgl::geometry_type::MULTI_POINT) {
-            builder.Append(geom);
-            is_line = true;
-          }
-        }
-        return is_line ? std::optional(builder.Finish(result)) : std::nullopt;
+          return true;
+        });
       });
   }
 
@@ -4767,22 +4834,12 @@ struct ST_MakeLine {
   //------------------------------------------------------------------------------------------------------------------
   static void ExecuteBinary(DataChunk& args, ExpressionState& state,
                             Vector& result) {
-    auto& lstate = GeometryLocalState::ResetAndGet(state);
-
-    LineBuilder builder;
+    LineBuilder builder(GeometryLocalState::ResetAndGet(state), result);
     BinaryExecutor::Execute<string_t, string_t, string_t>(
       args.data[0], args.data[1], result, args.size(),
-      [&](const string_t& l_blob, const string_t& r_blob) {
-        for (const auto* blob : {&l_blob, &r_blob}) {
-          sgl::geometry geom;
-          lstate.Deserialize(*blob, geom);
-          if (!IsPointOrLine(geom)) {
-            throw InvalidInputException(
-              "ST_MakeLine only accepts POINT and LINESTRING geometries");
-          }
-          builder.Append(geom);
-        }
-        return builder.Finish(result);
+      [&](const string_t& start, const string_t& end) {
+        return builder.Make<false>(
+          [&](auto&& append) { return append(start) && append(end); });
       });
   }
 
@@ -5172,12 +5229,10 @@ struct ST_NGeometries {
       args.data[0], result, args.size(), [&](const string_t& blob) {
         sgl::geometry geom;
         lstate.Deserialize(blob, geom);
-        if (sgl::ops::is_empty(geom)) {
-          return 0;
-        }
-        return geom.is_multi_geom()
-                 ? static_cast<int32_t>(geom.get_part_count())
-                 : 1;
+        const auto parts = geom.is_multi_geom()
+                             ? static_cast<int32_t>(geom.get_part_count())
+                             : 1;
+        return sgl::ops::is_empty(geom) ? 0 : parts;
       });
   }
 
@@ -5414,11 +5469,11 @@ struct ST_NumPoints {
     UnaryExecutor::Execute<string_t, uint32_t>(
       args.data[0], result, args.size(),
       [&](const string_t& blob) -> std::optional<uint32_t> {
-        if (Geometry::GetType(blob).first != GeometryType::LINESTRING) {
-          return std::nullopt;
-        }
         sgl::geometry geom;
         lstate.Deserialize(blob, geom);
+        if (geom.get_type() != sgl::geometry_type::LINESTRING) {
+          return std::nullopt;
+        }
         return geom.get_vertex_count();
       });
   }
@@ -6347,7 +6402,7 @@ struct VertexAggFunctionBase {
           case VertexOrdinate::Y:
             return GetBound(extent.y_min, extent.y_max);
           case VertexOrdinate::Z:
-            return vertices != 0 && !HasZ(Geometry::GetType(blob).second)
+            return vertices != 0 && !HasZ(GetVertexType(blob))
                      ? std::optional(0.0)
                      : GetBound(extent.z_min, extent.z_max);
           case VertexOrdinate::M:

@@ -1463,8 +1463,9 @@ bool ApproxEqual(double ldecimal, double rdecimal) {
 }
 
 void LogicalType::Serialize(Serializer& serializer) const {
-  if (serializer.known_type && (*serializer.known_type)(*this)) {
-    serializer.WriteProperty<sdb::catalog::Oid>(99, "oid", Oid());
+  if (const auto number =
+        serializer.number_of_type ? (*serializer.number_of_type)(*this) : 0) {
+    serializer.WriteProperty<sdb::catalog::Oid>(99, "oid", number);
     return;
   }
   serializer.WriteProperty<LogicalTypeId>(100, "id", id());

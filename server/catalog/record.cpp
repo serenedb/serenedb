@@ -112,17 +112,18 @@ void Forget(LogContents& contents, Oid oid) {
 
 }  // namespace
 
-bool RecordWriter::KnownTypes::operator()(
+Oid RecordWriter::KnownTypes::operator()(
   const duckdb::LogicalType& type) const {
   const auto oid = type.Oid();
   const auto& object = after->Find(oid);
   if (!object || object->header.kind != Kind::Type) {
-    return false;
+    return 0;
   }
   const auto* had = before ? before->Find(oid).get() : nullptr;
   const bool is_read =
     had ? had->definition == object->definition : unread == 0 || oid < unread;
-  return is_read && duckdb::TypeOf(*object).EqualsIncludingCollation(type);
+  return is_read && duckdb::TypeOf(*object).EqualsIncludingCollation(type) ? oid
+                                                                           : 0;
 }
 
 void RecordWriter::Objects(std::span<const Object* const> objects,

@@ -503,8 +503,7 @@ const std::shared_ptr<const InstanceDirectory>& Transaction::Directory(
 }
 
 std::shared_ptr<const InstanceDirectory> Transaction::DirectoryHolding(
-  const Object& object) {
-  const auto oid = object.header.oid;
+  Oid oid) {
   if (!IsSession(oid)) {
     return nullptr;
   }

@@ -54,7 +54,7 @@ IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields)
         ids.push_back(ann->index_id);
       }
     }
-    if (key.expression.empty()) {
+    if (key.expression.Empty()) {
       continue;
     }
     auto& slots = _expressions.try_emplace(key.expression).first->second;
@@ -194,7 +194,7 @@ bool IndexConfig::IsKeywordField(irs::field_id field) const noexcept {
 duckdb::LogicalType IndexConfig::ExpressionType(
   irs::field_id field) const noexcept {
   const auto* key = FindKey(field);
-  return key && !key->expression.empty() ? key->type
+  return key && !key->expression.Empty() ? key->type
                                          : duckdb::LogicalType::INVALID;
 }
 
@@ -207,19 +207,19 @@ std::string_view IndexConfig::ExpressionText(
 }
 
 IndexConfig::ExpressionSlots IndexConfig::SlotsOf(
-  std::string_view normalized) const noexcept {
+  const KeyExpression& normalized) const noexcept {
   const auto it = _expressions.find(normalized);
   return it == _expressions.end() ? ExpressionSlots{} : it->second;
 }
 
 irs::field_id IndexConfig::FindFieldIdByExpression(
-  std::string_view normalized) const noexcept {
+  const KeyExpression& normalized) const noexcept {
   const auto* key = KeyAt(SlotsOf(normalized).first);
   return key ? key->field : irs::field_limits::invalid();
 }
 
 ExpressionKeys IndexConfig::FindExpressionKeys(
-  std::string_view normalized) const noexcept {
+  const KeyExpression& normalized) const noexcept {
   const auto slots = SlotsOf(normalized);
   return {.term = KeyAt(slots.term), .stored = KeyAt(slots.stored)};
 }
@@ -236,12 +236,13 @@ const FormKey* IndexConfig::FindKey(irs::field_id field) const noexcept {
   return it == _field_keys.end() ? nullptr : &keys[it->second];
 }
 
-std::string_view IndexConfig::StoredExpression(
+const KeyExpression* IndexConfig::StoredExpression(
   irs::field_id field) const noexcept {
   const auto* key = FindKey(field);
   const auto* entry = FindEntry(field);
-  return key && entry && entry->IsStored() ? std::string_view{key->expression}
-                                           : std::string_view{};
+  return key && !key->expression.Empty() && entry && entry->IsStored()
+           ? &key->expression
+           : nullptr;
 }
 
 ColumnTokenizer IndexConfig::Acquire(duckdb::ClientContext& context,

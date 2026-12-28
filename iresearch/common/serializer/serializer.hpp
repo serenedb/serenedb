@@ -32,8 +32,8 @@
 
 namespace duckdb {
 
-//! Whether the reader knows a type by its oid
-using KnownType = absl::FunctionRef<bool(const LogicalType&)>;
+//! The number by which the reader finds a type, 0 for one it doesn't know
+using NumberOfType = absl::FunctionRef<sdb::catalog::Oid(const LogicalType&)>;
 
 class Serializer {
  protected:
@@ -45,7 +45,7 @@ class Serializer {
 
   bool IsText() const noexcept { return serialize_enum_as_string; }
 
-  std::optional<KnownType> known_type;
+  std::optional<NumberOfType> number_of_type;
 
   class List {
     friend Serializer;

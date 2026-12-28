@@ -157,6 +157,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
     sdb::catalog::SecretsOf secrets = sdb::catalog::SecretsOf::Session;
     bool catalog = false;
     bool during_execution = false;
+    bool replays_log = false;
     optional_ptr<StatementProperties> properties;
     mutable std::vector<std::string> storage_locations;
     mutable absl::Mutex recording;
@@ -188,6 +189,9 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
     optional_ptr<const AccessScope> _previous;
   };
 
+  bool ReplaysLog() const noexcept {
+    return access_scope && access_scope->replays_log;
+  }
   optional_ptr<const StatementProperties> ActiveStatementProperties() const;
   void CheckFileAccess(const std::string& path, RoleCapability sufficient);
   sdb::catalog::SecretsOf SecretsFor(std::string_view path) const;

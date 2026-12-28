@@ -228,7 +228,8 @@ BodyScope& Binder::ScopeOf(const Object& function) {
     return *scope;
   }
   if (!scope->directory) {
-    if (auto directory = context.Transaction().DirectoryHolding(function)) {
+    if (auto directory =
+          context.Transaction().DirectoryHolding(function.header.oid)) {
       auto*& known = scope->bodies[function.header.oid];
       if (!known) {
         const auto inside = Inside(*scope);

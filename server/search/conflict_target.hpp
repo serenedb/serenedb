@@ -21,8 +21,9 @@
 #pragma once
 
 #include <iresearch/types.hpp>
-#include <string>
 #include <vector>
+
+#include "search/key_expression.hpp"
 
 namespace sdb::search {
 
@@ -30,8 +31,8 @@ struct ConflictTarget {
   bool Empty() const noexcept { return columns.empty() && expressions.empty(); }
 
   std::vector<irs::field_id> columns;
-  std::vector<std::string> expressions;
-  std::vector<std::string> predicate;
+  std::vector<KeyExpression> expressions;
+  std::vector<KeyExpression> predicate;
 };
 
 }  // namespace sdb::search

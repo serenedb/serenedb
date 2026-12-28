@@ -151,7 +151,7 @@ std::vector<std::string> ExpressionTexts(
                        const catalog::StoredExpression& expression) {
     if (expression) {
       texts.push_back(TextOf(*expression, table));
-    } else if (!keys[texts.size()].expression.empty()) {
+    } else if (!keys[texts.size()].expression.Empty()) {
       texts.push_back(catalog::ColumnOf(*table, column)->name);
     } else {
       texts.emplace_back();
@@ -451,7 +451,7 @@ KeySpec UniqueKeyOf(const catalog::Object& index,
     ExpressionTexts(index.As<catalog::IndexDefinition>(), &table);
   for (size_t i = 0; i != spec.key.columns.size(); ++i) {
     const auto& key = form.keys[i];
-    if (!key.expression.empty()) {
+    if (!key.expression.Empty()) {
       spec.names.push_back(texts[i]);
       spec.types.push_back(key.type);
       continue;

@@ -815,7 +815,7 @@ TokenizerValue ValueOf(duckdb::Binder& parent,
                        std::string_view operation) {
   const auto binder = StoredBinder(parent);
   if (auto directory =
-        parent.context.Transaction().DirectoryHolding(dictionary)) {
+        parent.context.Transaction().DirectoryHolding(dictionary.header.oid)) {
     binder->EnterDirectory(std::move(directory));
   }
   return BindTokenizer(

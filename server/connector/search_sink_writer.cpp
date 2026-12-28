@@ -1029,7 +1029,7 @@ std::unique_ptr<SearchSinkInsertBaseImpl> MakeTableSink(
   const auto& config = layout.Config();
   std::vector<IndexedExpression> indexed_exprs;
   for (const auto& key : config->keys) {
-    if (key.expression.empty() || !config->WritesField(key)) {
+    if (key.expression.Empty() || !config->WritesField(key)) {
       continue;
     }
     indexed_exprs.emplace_back(context, key.expression, key.field);

@@ -502,11 +502,26 @@ class Renumber {
     auto copy = std::make_shared<search::IndexForm>(*form);
     for (auto& key : copy->keys) {
       Type(key.type);
+      TypesIn(key.expression);
+    }
+    if (copy->unique) {
+      for (auto& expression : copy->unique->expressions) {
+        TypesIn(expression);
+      }
+      for (auto& conjunct : copy->unique->predicate) {
+        TypesIn(conjunct);
+      }
     }
     form = std::move(copy);
   }
 
  private:
+  void TypesIn(search::KeyExpression& expression) const {
+    for (auto& type : expression.types) {
+      Type(type);
+    }
+  }
+
   absl::FunctionRef<Oid(Oid)> _number;
 };
 

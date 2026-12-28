@@ -216,7 +216,7 @@ KeyColumns ColumnsToRead(const connector::ConstraintKeyEncoder& encoder,
   const auto& key = encoder.Key();
   KeyColumns columns;
   for (size_t i = 0; i != key.columns.size(); ++i) {
-    if (i >= key.expressions.size() || key.expressions[i].empty()) {
+    if (i >= key.expressions.size() || key.expressions[i].Empty()) {
       columns.ids.push_back(key.columns[i]);
       columns.types.push_back(type_of(i));
     }

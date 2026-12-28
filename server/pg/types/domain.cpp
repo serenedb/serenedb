@@ -44,7 +44,9 @@
 #include <vector>
 
 #include "catalog/definition.hpp"
+#include "catalog/instance_directory.hpp"
 #include "catalog/plan_uses.hpp"
+#include "catalog/transaction.hpp"
 #include "catalog/view.hpp"
 
 namespace sdb::pg {
@@ -189,13 +191,34 @@ bool DomainCast(duckdb::Vector& source, duckdb::Vector& result,
   return false;
 }
 
+struct FoundDomain {
+  const catalog::Object* object = nullptr;
+  std::shared_ptr<const catalog::InstanceDirectory> directory;
+};
+
+FoundDomain FindDomain(duckdb::ClientContext& context, catalog::Oid oid) {
+  if (const auto& object = context.View().Find(oid)) {
+    return {.object = object.get()};
+  }
+  auto directory = context.Transaction().DirectoryHolding(oid);
+  if (!directory) {
+    return {};
+  }
+  const auto* object = directory->Version()->Find(oid).get();
+  return {.object = object, .directory = std::move(directory)};
+}
+
 std::unique_ptr<duckdb::Expression> BindCheck(
   duckdb::ClientContext& context,
-  duckdb::optional_ptr<duckdb::Binder> statement, const catalog::Object& domain,
+  duckdb::optional_ptr<duckdb::Binder> statement, const FoundDomain& domain,
   const duckdb::ParsedExpression& check, const duckdb::LogicalType& value) {
   const auto binder = duckdb::BinderToRun(
     context, statement ? statement->GetRunScope().get() : nullptr);
-  binder->Enter(duckdb::RunsIn(*binder, context.View().PlaceOf(domain)));
+  if (domain.directory) {
+    binder->EnterDirectory(domain.directory);
+  }
+  binder->Enter(
+    duckdb::RunsIn(*binder, binder->View().PlaceOf(*domain.object)));
   binder->Scope().unchecked = statement && statement->Scope().unchecked;
   binder->bind_context.AddGenericBinding(
     binder->GenerateTableIndex(), duckdb::Identifier{"domain"},
@@ -208,14 +231,14 @@ std::unique_ptr<duckdb::Expression> BindCheck(
 
 void AddConstraints(duckdb::ClientContext& context,
                     duckdb::optional_ptr<duckdb::Binder> statement,
-                    const catalog::Object& object, DomainCastData& data) {
-  const auto& view = context.View();
-  const auto& type = object.As<catalog::TypeDefinition>();
-  if (context.uses) {
-    context.uses->NoteObject(object);
+                    const FoundDomain& domain, DomainCastData& data) {
+  const auto& type = domain.object->As<catalog::TypeDefinition>();
+  if (context.uses && !domain.directory) {
+    context.uses->NoteObject(*domain.object);
   }
   if (type.type.IsDomain()) {
-    AddConstraints(context, statement, view.Get(type.type.Oid()), data);
+    AddConstraints(context, statement, FindDomain(context, type.type.Oid()),
+                   data);
   }
   data.not_null |= type.domain->not_null;
   const auto first = data.checks.size();
@@ -223,7 +246,7 @@ void AddConstraints(duckdb::ClientContext& context,
   for (const auto& check : type.domain->checks) {
     data.checks.emplace_back(
       check.name,
-      BindCheck(context, statement, object, *check.expression, data.base_type));
+      BindCheck(context, statement, domain, *check.expression, data.base_type));
   }
   std::sort(data.checks.begin() + static_cast<ptrdiff_t>(first),
             data.checks.end(),
@@ -238,18 +261,21 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
   if (!target.IsDomain()) {
     return duckdb::BoundCastInfo{nullptr};
   }
-  const catalog::ObjectPtr* object =
-    input.context ? &input.context->View().Find(target.Oid()) : nullptr;
-  if (!object || !*object) {
+  auto base = target.Base();
+  auto cast = input.GetCastFunction(source, base);
+  if (input.context && input.context->ReplaysLog()) {
+    return duckdb::DefaultCasts::Reinterpreting(std::move(cast));
+  }
+  const auto domain =
+    input.context ? FindDomain(*input.context, target.Oid()) : FoundDomain{};
+  if (!domain.object) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("cache lookup failed for domain ", target.ToString()));
   }
-  auto base = target.Base();
-  auto cast = input.GetCastFunction(source, base);
   auto data = std::make_unique<DomainCastData>(std::move(cast), std::move(base),
-                                               (*object)->header.name);
-  AddConstraints(*input.context, input.binder, **object, *data);
+                                               domain.object->header.name);
+  AddConstraints(*input.context, input.binder, domain, *data);
   if (!data->not_null && data->checks.empty()) {
     return duckdb::DefaultCasts::Reinterpreting(std::move(data->base_cast));
   }

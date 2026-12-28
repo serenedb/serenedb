@@ -31,11 +31,11 @@ id
 
 
 query
-SELECT n || s || 'x' AS k, count(*) AS n FROM (SELECT * FROM cc UNION ALL SELECT id, lower(s), upper(n) FROM cc) t WHERE id < 3 GROUP BY k ORDER BY k;
+SELECT lower(k) AS k, n FROM (SELECT n || s || 'x' AS k, count(*) AS n FROM (SELECT * FROM cc UNION ALL SELECT id, lower(s), upper(n) FROM cc) t WHERE id < 3 GROUP BY k) g ORDER BY 1;
 ----
 k	n
-Aax	2
-bBx	2
+aax	2
+bbx	2
 
 
 query

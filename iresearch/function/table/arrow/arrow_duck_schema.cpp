@@ -481,6 +481,11 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
       auto& child = list_info.GetChild();
       return LogicalType::LIST(child.GetDuckType(true));
     }
+    case LogicalTypeId::ARRAY: {
+      auto& array_info = downCast<ArrowArrayInfo>(*type_info);
+      return LogicalType::ARRAY(array_info.GetChild().GetDuckType(true),
+                                array_info.FixedSize());
+    }
     case LogicalTypeId::MAP: {
       auto& list_info = downCast<ArrowListInfo>(*type_info);
       auto& struct_child = list_info.GetChild();

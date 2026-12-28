@@ -50,6 +50,7 @@ class StatisticsPropagator {
   }
   bool FilterBindingsChanged() const { return filter_bindings_changed; }
   bool HasRemovedExpressions() const { return removed_expressions; }
+  bool HasEmptiedOperators() const { return emptied_operators; }
 
   static bool TryInferConstantBounds(const BaseStatistics& stats,
                                      Value& constant);
@@ -174,7 +175,8 @@ class StatisticsPropagator {
   void CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator>& child,
                                  std::unique_ptr<Expression>& expr,
                                  const BaseStatistics& stats_before,
-                                 const BaseStatistics& stats_after);
+                                 const BaseStatistics& stats_after,
+                                 double max_kept_share);
 
   std::unique_ptr<BaseStatistics> PropagateExpression(
     std::unique_ptr<Expression>& expr);
@@ -240,6 +242,7 @@ class StatisticsPropagator {
   //! Whether any expression, filter or join condition was removed, leaving
   //! columns that may now be unused
   bool removed_expressions = false;
+  bool emptied_operators = false;
   //! Node stats for the current node
   std::unique_ptr<NodeStatistics> node_stats;
   //! Whether statistics changed which relations a filter depends on

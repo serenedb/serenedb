@@ -8,6 +8,7 @@ from __future__ import annotations
 import collections
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -189,6 +190,67 @@ def test_a_cold_column_scan_keeps_reading_ahead_of_its_workers(tmp_path: Path) -
     assert len(segments) >= 8, segments
     assert {entry["key"] for entry in reads} == segments, reads
     assert _rounds(reads) <= 10, _rounds(reads)
+
+
+def test_copied_texts_outlive_the_blocks_they_came_from(tmp_path: Path) -> None:
+    """One vector of hits holds texts of a dictionary block and of a short uncompressed one, and another session makes
+    both blocks leave memory before the new table is written."""
+    location = f"s3://bucket/outlive-{tmp_path.name}"
+    group, rows, segments = 40960, 40965, 4
+    text = "CASE WHEN i % {rows} < {group} THEN 'string number ' || i % 500 || ' of many' ELSE md5(i::TEXT) END"
+    text = text.format(rows=rows, group=group)
+    stop = threading.Event()
+
+    def evict() -> None:
+        with server.connect() as conn:
+            conn.execute("SET threads = 1")
+            while not stop.is_set():
+                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                conn.execute("SET GLOBAL enable_external_file_cache = true")
+                conn.execute("SELECT count(*), sum(hash(s)), sum(hash(body)) FROM docs WHERE id % 3 = 1").fetchall()
+
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        evictor = threading.Thread(target=evict)
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret",
+                                          "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                conn.execute("CREATE TEXT SEARCH DICTIONARY words AS "
+                             "split_by_non_alpha(case := 'lower')")
+                conn.execute("CREATE TABLE docs(id BIGINT, s TEXT, cut TEXT, b BYTEA, body TEXT) "
+                             f"WITH (compaction_interval = 0, row_group_size = {group}) TABLESPACE idx")
+                conn.execute("CREATE INDEX docs_body ON docs USING inverted(id, body words)")
+                for first in range(0, segments * rows, rows):
+                    conn.execute(
+                        "INSERT INTO docs SELECT id, s, s, s::BYTEA, body FROM (SELECT i AS id, "
+                        f"{text} AS s, CASE WHEN i % 40 = 7 OR i % {rows} >= {group} THEN 'rare' ELSE 'common' END "
+                        f"AS body FROM range({first}, {first + rows}) t(i)) r")
+                    conn.execute("VACUUM (FLUSH_TABLE) docs")
+                blocks = conn.execute(
+                    "SELECT DISTINCT column_name, compression = 'Uncompressed', count "
+                    "FROM pragma_storage_info('docs') WHERE column_name IN ('s', 'cut', 'b') "
+                    "AND segment_type <> 'VALIDITY' ORDER BY ALL").fetchall()
+                evictor.start()
+                wrong = []
+                for _ in range(4):
+                    conn.execute("CREATE OR REPLACE TABLE copy WITH (compaction_interval = 0) AS "
+                                 "SELECT id, s, left(cut, 21) AS cut, b, "
+                                 f"CASE WHEN id = {segments * rows - 1} THEN length(pg_sleep(0.5)::TEXT) END AS slept "
+                                 "FROM docs_body WHERE body @@ 'rare'")
+                    wrong += conn.execute(
+                        "SELECT c.id, c.b FROM copy c JOIN docs d USING (id) WHERE c.s IS DISTINCT FROM d.s "
+                        "OR c.cut IS DISTINCT FROM left(d.cut, 21) OR c.b IS DISTINCT FROM d.b LIMIT 3").fetchall()
+        finally:
+            stop.set()
+            if evictor.ident is not None:
+                evictor.join()
+            server.stop()
+    assert blocks == [(column, short, rows - group if short else group)
+                      for column in ("b", "cut", "s") for short in (False, True)], blocks
+    assert not wrong, wrong
 
 
 def _fetched_and_stored(fake: FakeS3, log: list[dict]) -> tuple[int, int]:

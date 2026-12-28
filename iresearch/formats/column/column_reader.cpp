@@ -557,11 +557,29 @@ struct ScannedStrings final : duckdb::AuxiliaryDataHolder {
   duckdb::BufferHandle pin;
 };
 
+struct BorrowedStrings final : duckdb::AuxiliaryDataHolder {
+  bool BorrowsPayloads() const final { return true; }
+};
+
+void BorrowStrings(const codecs::ColumnSegment& segment,
+                   duckdb::Vector& result) {
+  if (!BorrowsBlockStrings(segment)) {
+    return;
+  }
+  SDB_ASSERT(result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
+  if (const auto& held = result.GetBufferRef()->GetAuxiliaryData();
+      !held || !held->borrows) {
+    duckdb::StringVector::AddAuxiliaryData(result,
+                                           std::make_unique<BorrowedStrings>());
+  }
+}
+
 void CertifyStrings(const ColumnReader::ScanState& s,
                     const codecs::ColumnSegment& segment,
                     duckdb::Vector& result) {
   SDB_ASSERT(BorrowsBlockStrings(segment));
   if (s.ctx.use_count() == 0) {
+    BorrowStrings(segment, result);
     return;
   }
   SDB_ASSERT(segment.block);
@@ -831,6 +849,7 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
     }
     FetchSegmentRows(*s.fetch.segment, s.fetch.state, in_block.data(), end - i,
                      out, duckdb::SelectionVector{positions + i, end - i}, at);
+    BorrowStrings(*s.fetch.segment, out);
     i = end;
   }
 }
@@ -1091,6 +1110,7 @@ void ColumnReader::SelectAcross(ScanState& s,
     }
     segment.function.select(segment, s.st, rows, out, at, piece, taken.size(),
                             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+    BorrowStrings(segment, out);
     s.st.rows_read += taken.size();
     row = dictionary && !few_runs ? first + rows : taken.back() + 1;
     Advance(s, row - first);
@@ -1126,6 +1146,7 @@ bool ColumnReader::SelectNative(ScanState& s,
   }
   if (within) {
     function.select(segment, s.st, span, out, at, sel, hits, scan_type);
+    BorrowStrings(segment, out);
     s.st.rows_read += hits;
     Advance(s, span);
   } else {

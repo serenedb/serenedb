@@ -355,6 +355,15 @@ bool CanPushdownColumn(const GetAnalysis& analysis, ProjectionIndex idx) {
   return it != analysis.col_to_expr.end() && it->second != nullptr;
 }
 
+void KeepColumns(LogicalOperator& op, Analyses& analyses,
+                 const Projections& projections) {
+  for (const auto& column : op.GetColumnBindings()) {
+    if (const auto binding = Resolve(column, analyses, projections)) {
+      binding->analysis.col_to_expr[binding->column_index] = nullptr;
+    }
+  }
+}
+
 void CollectGetFilters(LogicalOperatorVisitor& collect, GetAnalysis& analysis,
                        ClientContext& context, bool casts) {
   auto& get = analysis.get;

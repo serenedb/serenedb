@@ -55,12 +55,37 @@ bool PassesEveryRow(const LogicalOperator& op, const LogicalGet& get) {
   }
 }
 
+bool ReadsByPosition(const LogicalOperator& op, idx_t child) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_PROJECTION:
+    case LogicalOperatorType::LOGICAL_FILTER:
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+    case LogicalOperatorType::LOGICAL_WINDOW:
+    case LogicalOperatorType::LOGICAL_UNNEST:
+    case LogicalOperatorType::LOGICAL_LIMIT:
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+    case LogicalOperatorType::LOGICAL_TOP_N:
+    case LogicalOperatorType::LOGICAL_SAMPLE:
+    case LogicalOperatorType::LOGICAL_SECURE_VIEW:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+    case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
+      return false;
+    case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+      return child == 0;
+    default:
+      return true;
+  }
+}
+
 bool ReadsSomeRows(const LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_FILTER:
       return op.expressions.size() > 1;
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       return !absl::c_all_of(downCast<LogicalComparisonJoin>(op).conditions,
                              [](const JoinCondition& condition) {
@@ -75,6 +100,11 @@ bool ReadsSomeRows(const LogicalOperator& op) {
 
 void ScalarFnCollect::VisitOperator(LogicalOperator& op) {
   VisitOperatorChildren(op);
+  for (idx_t child = 0; child < op.children.size(); child++) {
+    if (ReadsByPosition(op, child)) {
+      KeepColumns(*op.children[child], analyses, projections);
+    }
+  }
   reader = op;
   some_rows = ReadsSomeRows(op);
   if (op.type != LogicalOperatorType::LOGICAL_PROJECTION ||

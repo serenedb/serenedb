@@ -224,7 +224,7 @@ query
 EXPLAIN (FORMAT compact) SELECT sfn_max(i + 1) FROM range(3) t(i)
 ----
 QUERY PLAN
-CTE (est=3) CTE Name: __duckdb_delim_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=3) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
   RANGE (est=3) Function: RANGE
   PROJECTION (est=3) Projections: #1
     HASH_JOIN (est=3) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i

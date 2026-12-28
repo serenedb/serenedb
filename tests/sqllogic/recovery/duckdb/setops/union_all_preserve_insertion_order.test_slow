@@ -19,17 +19,14 @@ statement ok
 COPY (SELECT range AS i FROM range(1500000, 2000000)) TO '${__TEST_DIR__}/uaf3.parquet' (FORMAT parquet)
 
 statement ok
-CREATE VIEW input_files AS
+CREATE OR REPLACE TABLE t AS
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf0.parquet') UNION ALL BY NAME
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf1.parquet') UNION ALL BY NAME
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf2.parquet') UNION ALL BY NAME
-    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf3.parquet');
+    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf3.parquet')
 
-statement ok
-COPY input_files TO '${__TEST_DIR__}/combined.parquet' (FORMAT parquet);
-
-query
-SELECT i FROM read_parquet('${__TEST_DIR__}/combined.parquet') LIMIT 4 OFFSET 499998
+query rowsort
+SELECT i FROM t LIMIT 4 OFFSET 499998
 ----
 i
 499998

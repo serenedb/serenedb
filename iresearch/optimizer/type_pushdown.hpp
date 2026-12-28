@@ -131,6 +131,8 @@ struct GetBinding {
 std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses& analyses,
                                   const Projections& projections);
 
+void KeepColumns(LogicalOperator& op, Analyses& analyses,
+                 const Projections& projections);
 void CollectGetFilters(LogicalOperatorVisitor& collect, GetAnalysis& analysis,
                        ClientContext& context, bool casts);
 void ReplaceGetFilters(LogicalOperatorVisitor& replace, GetAnalysis& analysis);
@@ -147,6 +149,7 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
   }
   Collect collect(analyses, projections);
   collect.VisitOperator(*op);
+  KeepColumns(*op, analyses, projections);
   for (auto& [_, analysis] : analyses) {
     if (!analysis.get.function.projection_pushdown_keeps_filters) {
       CollectGetFilters(collect, analysis, context, Collect::CASTS);

@@ -4,7 +4,7 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
@@ -14,11 +14,10 @@
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 
@@ -55,13 +54,6 @@ bool InterruptListeners::Sleep(absl::Duration duration) {
   lock.AwaitWithTimeout(absl::Condition(&interrupted), duration);
   return !interrupted;
 }
-
-InterruptState::InterruptState() : mode(InterruptMode::NO_INTERRUPTS) {}
-InterruptState::InterruptState(std::weak_ptr<Task> task)
-  : mode(InterruptMode::TASK), current_task(std::move(task)) {}
-InterruptState::InterruptState(
-  std::weak_ptr<InterruptDoneSignalState> signal_state_p)
-  : mode(InterruptMode::BLOCKING), signal_state(std::move(signal_state_p)) {}
 
 void InterruptState::Callback() const {
   if (mode == InterruptMode::TASK) {
@@ -113,9 +105,12 @@ void InterruptDoneSignalState::Signal() {
   lock.Unlock();
 }
 
-void InterruptDoneSignalState::Await() {
+void InterruptDoneSignalState::Await(InterruptListeners* interrupts,
+                                     absl::Duration timeout) {
+  InterruptFlag interrupted{interrupts, lock};
+  const auto ended = [&] { return done || interrupted.Raised(); };
   TaskScheduler::BlockingScope blocking;
-  lock.LockWhen(absl::Condition(&done));
+  lock.LockWhenWithTimeout(absl::Condition(&ended), timeout);
   done = false;
   lock.Unlock();
 }

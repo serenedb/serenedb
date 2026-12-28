@@ -13,9 +13,8 @@
 
 #include <absl/base/internal/endian.h>
 
-#include <limits>
 #include <optional>
-#include <type_traits>
+#include <tuple>
 
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/validity_range.hpp"
@@ -67,12 +66,7 @@ struct StatsWriter : public BaseStatsWriter {
     if (sum) {
       sum = 0;
     }
-    if constexpr (std::is_floating_point_v<T>) {
-      min = std::numeric_limits<T>::quiet_NaN();
-    } else {
-      min = NumericLimits<T>::Maximum();
-    }
-    max = NumericLimits<T>::Minimum();
+    std::tie(min, max) = NumericStats::EmptyBounds<T>();
   }
 
   void Update(T new_value) {

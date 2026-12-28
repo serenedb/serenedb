@@ -66,19 +66,19 @@ db error: ERROR: Invalid lambda parameters! Parameters must be unqualified comma
 statement error
 SELECT json_deserialize_sql(json_remove(json_serialize_sql($$SELECT 1 -> 'a'$$), '$.statements[0].node.select_list[0].children'));
 ----
-db error: ERROR: The -> operator must have two operands
+db error: ERROR: Operator ARROW can't have 0 operands
 
 
 statement error
 SELECT * FROM json_execute_serialized_sql(json_remove(json_serialize_sql($$SELECT list_transform([1], 1 -> 'a') AS v$$), '$.statements[0].node.select_list[0].arguments[1].expression.children'));
 ----
-db error: ERROR: The -> operator must have two operands
+db error: ERROR: Operator ARROW can't have 0 operands
 
 
 statement error
 SELECT * FROM json_execute_serialized_sql(json_remove(json_serialize_sql($$SELECT missing -> 'a' AS v$$), '$.statements[0].node.select_list[0].children[1]'));
 ----
-db error: ERROR: The -> operator must have two operands
+db error: ERROR: Operator ARROW can't have 1 operands
 
 
 statement ok

@@ -65,6 +65,7 @@ add_library(
     execution/sort/row_order_check_test.cpp
     execution/sort/rows_test.cpp
     execution/sort/top_n_rows_test.cpp
+    formats/arrow/appender_test.cpp
     formats/arrow/scan_test.cpp
     formats/copy/from_test.cpp
     formats/copy/in_batches_test.cpp

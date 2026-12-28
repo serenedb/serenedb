@@ -147,6 +147,7 @@ add_library(
     parallel/shared_steps_test.cpp
     runtime/client_context_test.cpp
     runtime/config_test.cpp
+    search/bitset/segment_folds_test.cpp
     search/boolean/window_test.cpp
     search/count/single_valued_test.cpp
     search/count/subtract_test.cpp

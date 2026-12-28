@@ -68,6 +68,22 @@ ORDER BY s;
 bar
 no-match
 
+# A group the pattern doesn't have and a pattern that doesn't compile stay with regexp_replace.
+query
+SELECT '[' || regexp_replace(s, '^(foo)-(.*)$', '\3') || ']'
+FROM (VALUES ('foo-bar'), ('no-match')) t(s)
+ORDER BY s;
+----
+[]
+[no-match]
+
+statement error
+SELECT regexp_replace(s, '^(foo-(.*)$', '\1')
+FROM (VALUES ('foo-bar'), ('no-match')) t(s);
+----
+<slt:ignore>invalid regular expression: missing ): ^(foo-(.*)$<slt:ignore>
+
+
 # Invalid replacement strings should raise an error (issue #23370).
 # Previously these silently produced wrong output instead of erroring.
 

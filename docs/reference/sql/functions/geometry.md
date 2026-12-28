@@ -672,7 +672,7 @@ Drops the Z and M dimensions from the geometry.
 
 #### `ST_RemoveRepeatedPoints(geom)` {#st_removerepeatedpoints-function}
 
-Removes consecutive duplicate vertices. From a `MULTIPOINT`, every repeated point is removed, consecutive or not, and the others are returned in the order of their coordinates, as in PostGIS; one without repeated points is returned as it is.
+Removes consecutive duplicate vertices. From a `MULTIPOINT`, every repeated point is removed, consecutive or not, and the others are returned in the order of their coordinates, as in PostGIS; one without repeated points keeps its order.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_removerepeatedpoints" />
 

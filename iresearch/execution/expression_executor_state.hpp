@@ -132,6 +132,17 @@ struct ColumnReads {
   std::shared_ptr<VectorBuffer> values;
 };
 
+struct UndecidedRows {
+  explicit UndecidedRows(const Expression& expr);
+
+  idx_t Select(const Vector& decided, const SelectionVector* sel, idx_t count);
+
+  const bool deciding_value;
+  std::vector<bool> guarded;
+  SelectionVector input;
+  SelectionVector positions;
+};
+
 struct ExpressionExecutorState {
   ExpressionExecutorState();
 

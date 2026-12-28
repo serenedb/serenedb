@@ -66,8 +66,8 @@ struct ProgressChange {
   std::optional<uint64_t> position;
   std::optional<ProgressSwap<uint64_t>> skip;
   std::optional<ProgressSwap<bool>> enabled;
-  std::vector<TableProgress> tables;
   bool assign = false;
+  std::vector<TableProgress> tables;
 };
 
 ProgressChange Decide(const ProgressValue& value, ProgressChange change);

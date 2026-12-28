@@ -14,11 +14,13 @@
 #include <algorithm>
 
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -103,6 +105,33 @@ void ExpressionState::Verify(ExpressionExecutorState& root_executor) {
   for (auto& entry : child_states) {
     entry->Verify(root_executor);
   }
+}
+
+UndecidedRows::UndecidedRows(const Expression& expr)
+  : deciding_value(
+      expr.GetExpressionType() != ExpressionType::CONJUNCTION_AND &&
+      expr.GetExpressionType() != ExpressionType::COMPARE_BETWEEN) {
+  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& operand) {
+    guarded.push_back(operand.IsObservable());
+  });
+}
+
+idx_t UndecidedRows::Select(const Vector& decided, const SelectionVector* sel,
+                            idx_t count) {
+  if (!input.data()) {
+    input.Initialize();
+    positions.Initialize();
+  }
+  const auto values = decided.Values<bool>();
+  idx_t undecided = 0;
+  for (idx_t row = 0; row < count; row++) {
+    const auto value = values[row];
+    const bool is_undecided =
+      !value.IsValid() || value.GetValue() != deciding_value;
+    positions.set_index(row, is_undecided ? undecided : 0);
+    input.AppendIf(undecided, sel ? sel->get_index(row) : row, is_undecided);
+  }
+  return undecided;
 }
 
 void ExpressionExecutorState::Verify() {

@@ -100,7 +100,7 @@ QuantileBindData::QuantileBindData(ClientContext& context,
     desc(QuantileDescending(quantile_p)) {}
 
 QuantileBindData::QuantileBindData(ClientContext& context,
-                                   const std::vector<Value>& quantiles_p)
+                                   std::span<const Value> quantiles_p)
   : context(context) {
   std::vector<Value> normalised;
   size_t pos = 0;
@@ -267,25 +267,24 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[],
                                           idx_t input_count, Vector& states,
                                           idx_t count) {
   D_ASSERT(input_count >= 2);
-  static const std::vector<OrderModifiers> modifiers(2, OrderModifiers());
+  const OrderModifiers modifier;
   auto& value = inputs[0];
   auto& key = inputs[input_count - 1];
   DataChunk pair;
-  pair.InitializeEmpty(
-    std::vector<LogicalType>{key.GetType(), value.GetType()});
+  pair.InitializeEmpty({key.GetType(), value.GetType()});
   pair.data[0].Reference(key);
   pair.data[1].Reference(value);
   pair.SetChildCardinality(count);
   Vector sort_keys(LogicalType::BLOB);
-  CreateSortKeyHelpers::CreateExactSortKey(pair, modifiers, sort_keys);
+  CreateSortKeyHelpers::CreateExactSortKey(pair, {modifier, modifier},
+                                           sort_keys);
   CreateSortKeyHelpers::CopyValidity(value, count, sort_keys);
   ListUpdateFunction<true>(&sort_keys, aggr_input_data, 1, states, count);
 }
 
 struct CollatedQuantileValues : FlattenedQuantileValues<string_t> {
   explicit CollatedQuantileValues(const LogicalType& key_type) {
-    key.Initialize(Allocator::DefaultAllocator(),
-                   std::vector<LogicalType>{key_type}, 1);
+    key.Initialize(Allocator::DefaultAllocator(), std::span(&key_type, 1), 1);
   }
 
   static std::unique_ptr<FunctionLocalState> Init(
@@ -1080,14 +1079,15 @@ AggregateFunctionSet QuantileContFun::GetFunctions() {
     LogicalTypeId::DECIMAL, LogicalTypeId::DECIMAL, LogicalType::DOUBLE));
   quantile_cont.AddFunction(
     EmptyQuantileFunction<ContinuousQuantileListFunction>(
-      LogicalTypeId::DECIMAL, LogicalTypeId::DECIMAL,
+      LogicalTypeId::DECIMAL, LogicalType::LIST(LogicalTypeId::DECIMAL),
       LogicalType::LIST(LogicalType::DOUBLE)));
   for (const auto& type : GetContinuousQuantileTypes()) {
     quantile_cont.AddFunction(EmptyQuantileFunction<ContinuousQuantileFunction>(
-      type, type, LogicalType::DOUBLE));
+      type, GetContinuousQuantile(type).GetReturnType(), LogicalType::DOUBLE));
     quantile_cont.AddFunction(
       EmptyQuantileFunction<ContinuousQuantileListFunction>(
-        type, type, LogicalType::LIST(LogicalType::DOUBLE)));
+        type, GetContinuousQuantileList(type).GetReturnType(),
+        LogicalType::LIST(LogicalType::DOUBLE)));
   }
   return quantile_cont;
 }

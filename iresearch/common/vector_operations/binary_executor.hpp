@@ -201,9 +201,9 @@ struct BinaryExecutor {
   static RowMask Match(const Vector& left, const Vector& right, idx_t count) {
     const std::array<ScalarExecutor::VectorRef, 2> inputs = {{left, right}};
     return ScalarExecutor::Match<LEFT_TYPE, RIGHT_TYPE>(
-      inputs, count, [](const LEFT_TYPE& left, const RIGHT_TYPE& right) {
-        return OP::Operation(left, right);
-      });
+      inputs, count,
+      [](const LEFT_TYPE& left, const RIGHT_TYPE& right)
+        IRS_FORCE_INLINE { return CompareInLoop<OP>(left, right); });
   }
 };
 

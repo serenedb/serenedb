@@ -13,6 +13,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,7 +73,7 @@ class CSVError {
   //! Produces error messages for column name -> type mismatch.
   static CSVError ColumnTypesError(
     const identifier_map_t<idx_t>& sql_types_per_column,
-    const std::vector<Identifier>& names);
+    std::span<const Identifier> names);
   //! Produces error messages for casting errors
   static CSVError CastError(const CSVReaderOptions& options,
                             const std::string& column_name,
@@ -100,7 +101,7 @@ class CSVError {
   //! Produces an error message for a header sniffing error.
   static CSVError HeaderSniffingError(
     const CSVReaderOptions& options,
-    const std::vector<HeaderValue>& best_header_row, idx_t column_count,
+    std::span<const HeaderValue> best_header_row, idx_t column_count,
     const std::string& delimiter);
   //! Produces error messages for unterminated quoted values
   static CSVError UnterminatedQuotesError(

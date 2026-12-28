@@ -198,8 +198,9 @@ BloomFilter::ReadView BloomFilter::GetReadView() const {
 }
 
 idx_t BloomFilter::GetNumberOfSectors(idx_t number_of_rows) {
-  const idx_t min_bits =
-    std::max(MIN_NUM_BITS, number_of_rows * MIN_NUM_BITS_PER_KEY);
+  const idx_t keys =
+    std::min(number_of_rows, MAX_NUM_SECTORS << LOG_SECTOR_SIZE);
+  const idx_t min_bits = std::max(MIN_NUM_BITS, keys * MIN_NUM_BITS_PER_KEY);
   return std::min(std::bit_ceil(min_bits) >> LOG_SECTOR_SIZE, MAX_NUM_SECTORS);
 }
 
@@ -308,9 +309,9 @@ BloomFilterFunctionData::BloomFilterFunctionData(
   float selectivity_threshold_p, idx_t n_vectors_to_check_p)
   : filter(std::move(filter_p)),
     filters_null_values(filters_null_values_p),
+    selectivity_threshold(selectivity_threshold_p),
     key_column_name(key_column_name_p),
     key_type(key_type_p),
-    selectivity_threshold(selectivity_threshold_p),
     n_vectors_to_check(n_vectors_to_check_p) {}
 
 std::unique_ptr<FunctionData> BloomFilterFunctionData::Copy() const {

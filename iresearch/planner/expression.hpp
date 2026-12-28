@@ -35,9 +35,9 @@ class Expression : public BaseExpression {
   ~Expression() override;
 
  protected:
+  RewriteGuard rewrite_guard = RewriteGuard::NONE;
   //! The return type of the expression
   LogicalType return_type;
-  RewriteGuard rewrite_guard = RewriteGuard::NONE;
 
  protected:
   //! Expression statistics (if any) - ONLY USED FOR VERIFICATION
@@ -77,6 +77,7 @@ class Expression : public BaseExpression {
   virtual bool IsFoldable() const;
   static bool IsNeverFoldable(ExpressionClass expression_class);
   virtual bool CanThrow() const;
+  bool IsObservable() const { return CanThrow() || IsVolatile(); }
   virtual bool RequiresOrderedExecution() const;
   virtual bool IsParallelUnsafe() const;
 

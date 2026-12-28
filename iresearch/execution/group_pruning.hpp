@@ -22,6 +22,7 @@
 
 #include <atomic>
 #include <optional>
+#include <span>
 
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/order_type.hpp"
@@ -121,8 +122,8 @@ class GroupPruning {
       limit(limit_p),
       minimum(minimum_p),
       sign_column(sign_column_p),
-      sign_type(sign_type_p),
-      floor(minimum_p) {}
+      floor(minimum_p),
+      sign_type(sign_type_p) {}
 
   int64_t KeptUnset() const {
     return nulls_first ? std::numeric_limits<int64_t>::max()
@@ -193,11 +194,11 @@ class GroupPruning {
 
   const int64_t minimum;
   const optional_idx sign_column;
-  const PhysicalType sign_type;
   std::atomic<int64_t> floor;
   std::atomic<double> sampled_amount{0};
   std::atomic<idx_t> sampled_rows{0};
   std::atomic<bool> unsound{false};
+  const PhysicalType sign_type;
 };
 
 class TopCandidates {
@@ -276,7 +277,7 @@ struct PackedBins {
     return uint32_t(words[bin / BINS_PER_WORD] >> (bin % BINS_PER_WORD * 2)) &
            MAXIMUM;
   }
-  static idx_t KeptLoad(const std::vector<Word>& words, uint64_t low);
+  static idx_t KeptLoad(std::span<const Word> words, uint64_t low);
 };
 
 class RowBins {

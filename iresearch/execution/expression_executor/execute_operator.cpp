@@ -66,7 +66,9 @@ struct InState : public ExpressionState {
   static inline const OrderModifiers KEY_ORDER;
 
   InState(const BoundOperatorExpression& expr, ExpressionExecutorState& root)
-    : ExpressionState(expr, root), constants(ConstantInList::TryCreate(expr)) {
+    : ExpressionState(expr, root),
+      constants(ConstantInList::TryCreate(expr)),
+      undecided(expr) {
     auto& children = expr.GetChildren();
     if (constants) {
       AddChild(*children[0]);
@@ -114,6 +116,7 @@ struct InState : public ExpressionState {
   }
 
   const std::unique_ptr<ConstantInList> constants;
+  UndecidedRows undecided;
   bool initialized = false;
   bool use_set = false;
   bool list_has_null = false;
@@ -197,14 +200,18 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     auto& comp_res = chunk.data[comp_index];
     Vector intermediate(LogicalType::BOOLEAN, 0);
 
-    // in rhs is a list of constants
     // for every child, OR the result of the comparison with the left
     // to get the overall result.
     for (idx_t child = 1; child < children.size(); child++) {
       auto& vector_to_check = chunk.data[child];
 
-      Execute(*children[child], state->child_states[child].get(), sel, count,
-              vector_to_check);
+      if (child == 1) {
+        Execute(*children[child], state->child_states[child].get(), sel, count,
+                vector_to_check);
+      } else if (!ExecuteUndecided(*state, child, in_state.undecided,
+                                   intermediate, sel, count)) {
+        break;
+      }
       const auto accumulator_index = comp_index + 1 + child % 2;
       chunk.ResetColumn(accumulator_index);
       auto& accumulator = chunk.data[accumulator_index];

@@ -73,17 +73,6 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
            VectorType::DICTIONARY_VECTOR;
 }
 
-static bool IsSystemError(const std::exception& ex) {
-  switch (ErrorData(ex).Type()) {
-    case ExceptionType::INTERRUPT:
-    case ExceptionType::FATAL:
-    case ExceptionType::OUT_OF_MEMORY:
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool DictionaryResult::TryEvaluate(const Vector& input, idx_t row_count,
                                    Vector& result, Evaluate evaluate) {
   static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 200000;
@@ -149,7 +138,7 @@ bool DictionaryResult::TryEvaluate(const Vector& input, idx_t row_count,
                                0, offset);
       }
     } catch (std::exception& ex) {
-      if (IsSystemError(ex)) {
+      if (Exception::IsSystemError(ErrorData(ex).Type())) {
         throw;
       }
       failed_input_dictionary_id = input_dictionary_id;

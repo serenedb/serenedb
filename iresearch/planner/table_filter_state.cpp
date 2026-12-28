@@ -564,8 +564,8 @@ class ComparisonFilterExecutor final : public ExpressionFilterExecutor {
       uint64_t bits = 0;
       if (dense) {
         for (idx_t j = 0; j < 64; j++) {
-          bits |= uint64_t(OP::template Operation<T>(
-                    static_cast<T>(data[first + j]), predicate))
+          bits |= uint64_t(CompareInLoop<OP, T>(static_cast<T>(data[first + j]),
+                                                predicate))
                   << j;
         }
         bits &= valid;
@@ -761,7 +761,7 @@ class InFilterExecutor final : public ExpressionFilterExecutor {
   bool Contains(const T& value) const {
     bool match = false;
     for (const auto& constant : constants) {
-      match |= Equals::Operation<T>(value, constant);
+      match |= CompareInLoop<Equals, T>(value, constant);
     }
     return match;
   }
@@ -781,7 +781,7 @@ class InFilterExecutor final : public ExpressionFilterExecutor {
       if (dense) {
         for (const auto& constant : constants) {
           for (idx_t j = 0; j < 64; j++) {
-            bits |= uint64_t(Equals::Operation<T>(
+            bits |= uint64_t(CompareInLoop<Equals, T>(
                       static_cast<T>(data[first + j]), constant))
                     << j;
           }

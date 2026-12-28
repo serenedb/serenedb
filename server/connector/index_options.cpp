@@ -265,6 +265,9 @@ class VectorReader final {
       _key.RefuseValue("hnsw option 'ef_construction' (", _info.ef_construction,
                        ") must be >= 'm' (", _info.m, ")");
     }
+    _info.m = std::min(_info.m, irs::kHnswMaxM);
+    _info.ef_construction =
+      std::min(_info.ef_construction, irs::kHnswMaxEfConstruction);
     if (_info.quant.kind != VectorQuantization::None &&
         _info.metric == VectorMetric::L1) {
       _key.Refuse(ERRCODE_FEATURE_NOT_SUPPORTED,

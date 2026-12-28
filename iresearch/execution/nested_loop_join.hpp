@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -24,13 +26,13 @@ struct NestedLoopJoinInner {
   static idx_t Perform(idx_t& ltuple, idx_t& rtuple, DataChunk& left_conditions,
                        DataChunk& right_conditions, SelectionVector& lvector,
                        SelectionVector& rvector,
-                       const std::vector<JoinCondition>& conditions);
+                       std::span<const JoinCondition> conditions);
 };
 
 struct NestedLoopJoinMark {
   static void Perform(DataChunk& left, ColumnDataCollection& right,
                       bool found_match[],
-                      const std::vector<JoinCondition>& conditions,
+                      std::span<const JoinCondition> conditions,
                       optional_ptr<bool> found_unknown = nullptr);
 };
 

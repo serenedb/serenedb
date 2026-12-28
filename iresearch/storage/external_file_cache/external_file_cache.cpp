@@ -106,8 +106,8 @@ BlockRange BlocksOf(const ExternalFileCacheBlocks& blocks, idx_t file_size,
 
 //! Narrows [pins] of the blocks that hold [offset, end) of a file to those
 //! bytes
-void NarrowPins(const ExternalFileCacheBlocks& blocks,
-                std::vector<FilePin>& pins, idx_t offset, idx_t end) {
+void NarrowPins(const ExternalFileCacheBlocks& blocks, std::span<FilePin> pins,
+                idx_t offset, idx_t end) {
   if (pins.empty()) {
     return;
   }
@@ -234,17 +234,17 @@ InputFile::InputFile(ExternalFileCache& cache_p, std::string path_p,
   : cache(&cache_p),
     path(std::move(path_p)),
     size(info_p.validation.file_size.GetIndex()),
-    unbacked(unbacked_p),
     info(std::move(info_p)),
     source(std::move(source_p)),
-    blocks(std::move(blocks_p)) {}
+    blocks(std::move(blocks_p)),
+    unbacked(unbacked_p) {}
 
 InputFile::InputFile(std::unique_ptr<MemoryMappedFile> mapping_p)
   : path(mapping_p->GetPath()),
     size(mapping_p->Size()),
+    paged(mapping_p->OnDiskFile()),
     unbacked(false),
-    mapping(std::move(mapping_p)),
-    paged(mapping->OnDiskFile()) {
+    mapping(std::move(mapping_p)) {
   const auto length = mapping->Size();
   if (length != 0) {
     data = mapping->GetData(0, length);
@@ -1461,9 +1461,8 @@ struct ConcurrentFetch {
 }  // namespace
 
 void ExternalFileCache::FetchConcurrently(InputFile& file,
-                                          std::vector<RunPlan>& plans,
-                                          idx_t first,
-                                          std::vector<FilePin>& pins) {
+                                          std::span<RunPlan> plans, idx_t first,
+                                          std::span<FilePin> pins) {
   const auto piece_blocks = PieceBlocks(file);
   idx_t pieces = 0;
   for (auto& plan : plans) {

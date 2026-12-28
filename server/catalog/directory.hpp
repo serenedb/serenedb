@@ -71,11 +71,16 @@ std::string StoreDirOf(std::string_view tablespace_directory);
 void RequireStoreDir(const std::string& store);
 std::atomic_uint64_t& SegmentIds() noexcept;
 bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
-void RemoveStorage(absl::AnyInvocable<bool()> remove);
+
+using Removals = std::vector<absl::AnyInvocable<void()>>;
+
+void RemoveStorage(absl::AnyInvocable<bool()> remove,
+                   Removals* later = nullptr);
 bool TryRemoveFiles(const std::string& store,
                     std::span<const std::string> files);
-void RemoveFiles(std::string store, std::vector<std::string> files);
-void RetryRemovals();
+void RemoveFiles(std::string store, std::vector<std::string> files,
+                 Removals* later = nullptr);
+void RetryRemovals(Removals* later = nullptr);
 
 class LocationUse final {
  public:

@@ -416,14 +416,15 @@ bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory) {
   return held;
 }
 
-void RemoveStorage(absl::AnyInvocable<bool()> remove) {
-  if (IsStopping()) {
-    EndStorageWork(remove());
-    return;
+void RemoveStorage(absl::AnyInvocable<bool()> remove, Removals* later) {
+  auto run = [remove = std::move(remove)] mutable { EndStorageWork(remove()); };
+  if (later) {
+    later->emplace_back(std::move(run));
+  } else if (IsStopping()) {
+    run();
+  } else {
+    irs::AsyncRuntime::Get().Run(std::move(run)).Detach();
   }
-  irs::AsyncRuntime::Get()
-    .Run([remove = std::move(remove)]() mutable { EndStorageWork(remove()); })
-    .Detach();
 }
 
 bool TryRemoveFiles(const std::string& store,
@@ -440,24 +441,27 @@ bool TryRemoveFiles(const std::string& store,
   return irs::RemoveIndexFiles(fs, store, files);
 }
 
-void RemoveFiles(std::string store, std::vector<std::string> files) {
+void RemoveFiles(std::string store, std::vector<std::string> files,
+                 Removals* later) {
   SDB_ASSERT(!files.empty());
   BeginStorageWork();
-  RemoveStorage([store = std::move(store), files = std::move(files)] mutable {
-    if (TryRemoveFiles(store, files)) {
-      ReleaseLocation(std::string{LocationOf(store)});
+  RemoveStorage(
+    [store = std::move(store), files = std::move(files)] mutable {
+      if (TryRemoveFiles(store, files)) {
+        ReleaseLocation(std::string{LocationOf(store)});
+        return true;
+      }
+      auto& work = Work();
+      absl::MutexLock lock{&work.mutex};
+      auto& failed = work.failed[std::move(store)];
+      irs::containers::ReserveMore(failed, files.size());
+      absl::c_move(files, std::back_inserter(failed));
       return true;
-    }
-    auto& work = Work();
-    absl::MutexLock lock{&work.mutex};
-    auto& failed = work.failed[std::move(store)];
-    irs::containers::ReserveMore(failed, files.size());
-    absl::c_move(files, std::back_inserter(failed));
-    return true;
-  });
+    },
+    later);
 }
 
-void RetryRemovals() {
+void RetryRemovals(Removals* later) {
   StorageWork::Files failed;
   {
     auto& work = Work();
@@ -465,7 +469,7 @@ void RetryRemovals() {
     failed.swap(work.failed);
   }
   for (auto& [store, files] : failed) {
-    RemoveFiles(store, std::move(files));
+    RemoveFiles(store, std::move(files), later);
   }
 }
 

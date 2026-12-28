@@ -70,6 +70,10 @@ n	rolled_back
 
 
 statement ok
+DROP TABLE rrs_own_files;
+
+
+statement ok
 CREATE TABLE rrs_re (id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 0);
 
 

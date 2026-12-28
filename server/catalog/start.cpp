@@ -444,10 +444,23 @@ struct StoreListing {
   uint64_t top_segment = 0;
 };
 
-std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
-  std::vector<StoreListing> listings(directories.size());
-  irs::ParallelFor(irs::IoWorkers(), directories.size(), [&](size_t i) {
-    auto& listing = listings[i];
+void ListStores(std::vector<std::string> directories,
+                std::vector<StoreListing>& listings) {
+  {
+    irs::containers::FlatHashSet<std::string_view> known;
+    known.reserve(listings.size());
+    for (const auto& listing : listings) {
+      known.insert(listing.directory);
+    }
+    std::erase_if(directories, [&](const std::string& directory) {
+      return known.contains(directory);
+    });
+  }
+  const auto first = listings.size();
+  listings.resize(first + directories.size());
+  const auto listed = std::span{listings}.subspan(first);
+  irs::ParallelFor(irs::IoWorkers(), listed.size(), [&](size_t i) {
+    auto& listing = listed[i];
     listing.directory = std::move(directories[i]);
     try {
       StorageFileSystem().ListFiles(
@@ -466,10 +479,9 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
                 "': ", duckdb::ErrorData{e}.RawMessage());
     }
   });
-  for (const auto& listing : listings) {
+  for (const auto& listing : listed) {
     irs::ReserveSegmentId(SegmentIds(), listing.top_segment);
   }
-  return listings;
 }
 
 using StoresByPath =
@@ -571,7 +583,9 @@ FilesByTablespace ReplayedFiles(const ServerDirectory& directory,
 }
 
 FilesByTablespace MissingFiles(const ServerDirectory& directory,
-                               const LogContents& contents) {
+                               const LogContents& contents,
+                               std::vector<StoreListing>& listings) {
+  SDB_ASSERT(listings.empty());
   auto missing = ReplayedFiles(directory, contents);
   std::vector<irs::FileKinds*> named;
   std::vector<std::string> directories;
@@ -586,7 +600,7 @@ FilesByTablespace MissingFiles(const ServerDirectory& directory,
       placed.files.clear();
     }
   }
-  const auto listings = ListStores(std::move(directories));
+  ListStores(std::move(directories), listings);
   for (size_t i = 0; i != listings.size(); ++i) {
     auto& files = *named[i];
     for (const auto& [file, id] : listings[i].files) {
@@ -610,9 +624,10 @@ struct LostSegments {
   search::StoreDelta delta;
 };
 
-std::vector<LostSegments> FindLostSegments(const CatalogStart& start,
-                                           const LogContents& contents) {
-  const auto missing = MissingFiles(start.directory, contents);
+std::vector<LostSegments> FindLostSegments(
+  const CatalogStart& start, const LogContents& contents,
+  std::vector<StoreListing>& listings) {
+  const auto missing = MissingFiles(start.directory, contents, listings);
   std::vector<LostSegments> lost;
   uint64_t rows = 0;
   for (const auto& [oid, replay] : contents.rows) {
@@ -795,9 +810,10 @@ void StartCatalog(const CatalogStart& start) {
   const bool abandoned = opened.owner == OwnerStart::Replaced ||
                          (opened.owner == OwnerStart::Taken &&
                           opened.wal_id.Hex() == start.abandon_wal);
+  std::vector<StoreListing> listings;
   std::vector<LostSegments> lost;
   if (abandoned || start.abandon_missing_files) {
-    lost = FindLostSegments(start, contents);
+    lost = FindLostSegments(start, contents, listings);
   }
   const bool clean = stopped && !abandoned && lost.empty();
   log->SetIdentity(opened.identity);
@@ -857,9 +873,8 @@ void StartCatalog(const CatalogStart& start) {
   }
   const bool dropped = AddDroppedStores(directories);
   const bool sweep = !clean || !Pins::Get().Empty() || dropped;
-  std::vector<StoreListing> listings;
   if (sweep) {
-    listings = ListStores(std::move(directories));
+    ListStores(std::move(directories), listings);
   }
   const auto stores = search::StoresOf(*version);
   bool tidy = true;

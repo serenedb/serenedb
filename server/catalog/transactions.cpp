@@ -825,24 +825,35 @@ absl::Status Transactions::TruncateLog(duckdb::ClientContext* context) {
   if (!_log) {
     return absl::OkStatus();
   }
+  Removals removals;
+  absl::Cleanup remove = [&] {
+    if (removals.empty()) {
+      return;
+    }
+    duckdb::TaskScheduler::BlockingScope blocking;
+    for (auto& removal : removals) {
+      removal();
+    }
+  };
   const auto pass =
     context ? _checkpoints.Enter(*context) : _checkpoints.TryEnter();
   if (!pass) {
     return absl::OkStatus();
   }
-  return Truncate(context, nullptr);
+  return Truncate(context, nullptr, context ? &removals : nullptr);
 }
 
 absl::Status Transactions::TruncateLog(
   [[maybe_unused]] const utils::DrainGate::Closed& checkpoints, Pinned pinned) {
   SDB_ASSERT(checkpoints.get() == &_checkpoints);
   SDB_ASSERT(_log);
-  return Truncate(nullptr, &pinned);
+  return Truncate(nullptr, &pinned, nullptr);
 }
 
 absl::Status Transactions::Truncate(duckdb::ClientContext* context,
-                                    const Pinned* pinned) {
+                                    const Pinned* pinned, Removals* later) {
   absl::MutexLock round{&_truncate_mutex};
+  RetryRemovals(later);
   SDB_PARK_ONCE_ON_FAILURE("pause_checkpoint");
   SDB_IF_FAILURE("checkpoint_abort_before_header") {
     return absl::AbortedError("Checkpoint aborted before header write");
@@ -866,8 +877,8 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   if (pinned) {
     (*pinned)(checkpoint->file_ids);
   }
-  RetryRemovals();
-  RemoveParked(Pins::Get().ReplaceSnapshot(std::move(checkpoint->files)));
+  RemoveParked(Pins::Get().ReplaceSnapshot(std::move(checkpoint->files)),
+               later);
   tables.clear();
   SDB_IF_FAILURE("crash_before_log_truncate") { SDB_IMMEDIATE_ABORT(); }
   _log->DropCovered();

@@ -32,6 +32,8 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/directory.hpp"
+
 namespace sdb::catalog {
 
 inline constexpr std::string_view kSessionPinPrefix = "pg_backup-";
@@ -75,6 +77,7 @@ class Pins final {
     ABSL_GUARDED_BY(_mutex);
 };
 
-void RemoveParked(std::span<const ParkedFiles> parked);
+void RemoveParked(std::span<const ParkedFiles> parked,
+                  Removals* later = nullptr);
 
 }  // namespace sdb::catalog

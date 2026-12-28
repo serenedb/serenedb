@@ -272,7 +272,8 @@ class Transactions final {
   ~Transactions();
 
   SessionSlot& Link(std::unique_ptr<SessionSlot> slot) noexcept;
-  absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned);
+  absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned,
+                        Removals* later);
   uint64_t PastAttempt(const Log::Position& end) const noexcept;
   void RunCollector() noexcept;
   void AfterCommit() noexcept;

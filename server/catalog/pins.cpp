@@ -29,7 +29,6 @@
 #include <iterator>
 #include <utility>
 
-#include "catalog/directory.hpp"
 #include "catalog/log.hpp"
 
 namespace sdb::catalog {
@@ -195,7 +194,7 @@ std::vector<std::string> Pins::Names() const {
   return names;
 }
 
-void RemoveParked(std::span<const ParkedFiles> parked) {
+void RemoveParked(std::span<const ParkedFiles> parked, Removals* later) {
   irs::containers::FlatHashMap<std::string, std::vector<std::string>> stores;
   for (const auto& [root, id, kinds] : parked) {
     auto names = irs::SegmentFileNames(irs::FileName(id), kinds);
@@ -204,7 +203,7 @@ void RemoveParked(std::span<const ParkedFiles> parked) {
     absl::c_move(names, std::back_inserter(files));
   }
   for (auto& [root, files] : stores) {
-    RemoveFiles(root, std::move(files));
+    RemoveFiles(root, std::move(files), later);
   }
 }
 

@@ -43,4 +43,6 @@ Checkpoints run during a [backup](../../../operate/backup.md) too. A `pg_backup_
 
 In the server's databases, a checkpoint does not drop deleted rows: compaction does, in the background or with [`VACUUM (COMPACT_*)`](../../../reference/sql/statements/vacuum.md).
 
-The files of replaced segments and of dropped tables, indexes and databases stay on disk while the last snapshot uses them. A checkpoint after a compaction or a `DROP` frees their space, in the background once the statement returns and no running query reads them.
+The files of replaced segments and of dropped tables, indexes and databases stay on disk while the last snapshot uses them. `CHECKPOINT` after a compaction or a `DROP` removes them before it returns. It waits for no query, transaction or backup: the files one of them still uses are removed in the background once nothing uses them. After a snapshot the server writes on its own, it removes the files in the background.
+
+A file that can't be removed, for example because an object store does not answer, does not fail the statement: the server logs a warning and tries again with the next `CHECKPOINT` or the next snapshot it writes on its own.

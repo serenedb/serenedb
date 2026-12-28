@@ -437,6 +437,8 @@ def _insert(conn: psycopg.Connection, first: int) -> None:
 
 def _store_two_segments(conn: psycopg.Connection) -> None:
     """Leaves a snapshot of 2000 rows in two segments as the last one."""
+    conn.execute("CREATE TABLE delays_idle_snapshots (a INT) "
+                 "WITH (compaction_interval = 3600000)")
     conn.execute("CREATE TABLE t (a INT) WITH (compaction_interval = 0)")
     _insert(conn, 0)
     _insert(conn, 1000)
@@ -648,10 +650,16 @@ def test_a_start_that_abandons_missing_files_keeps_the_other_rows(
                     _store_in(fake, prefix, place, tmp_path / "a", env))
         lost_id = _wal_owner(tmp_path / "a")[1].hex()
 
+        fake.trace = []
         taken = _Server(url, tmp_path / "b", env, f"--abandon_wal={lost_id}",
                         "--abandon_missing_files")
         try:
             assert taken.wait_ready(), taken.output()
+            listed = [entry["key"] for entry in fake.trace
+                      if entry["method"] == "LIST"
+                      and entry["key"].endswith("segments/")]
+            assert sorted(listed) == sorted(
+                f"{directory}/segments/" for directory in {prefix, place})
             assert _rows(taken) == (1000, 499500)
         finally:
             taken.kill()

@@ -24,6 +24,7 @@
 #include <tuple>
 #include <utility>
 
+#include "iresearch/index/files.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -172,10 +173,11 @@ struct ST_ReadSHP {
     // a .cpg file, if so use that to determine the encoding
     const auto cpg_file =
       absl::StrCat(shp::BasePath(result->file_name), ".cpg");
-    if (fs.FileExists(cpg_file)) {
-      auto cpg_handle = fs.OpenFile(cpg_file, FileFlags::FILE_FLAGS_READ);
+    if (const auto cpg =
+          irs::TryReadWhole<std::string>(context, fs, cpg_file)) {
       result->attribute_encoding =
-        ParseEncoding(cpg_handle->ReadLine()).value_or(AttributeEncoding::BLOB);
+        ParseEncoding(cpg->substr(0, cpg->find('\n')))
+          .value_or(AttributeEncoding::BLOB);
     }
     for (auto& kv : input.named_parameters) {
       if (kv.first == "encoding") {

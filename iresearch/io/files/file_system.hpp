@@ -312,8 +312,6 @@ struct FileHandle {
   //! Abandon an incomplete write without publishing any buffered or staged
   //! data.
   void AbortWrite();
-  std::string ReadLine();
-  std::string ReadLine(QueryContext context);
   virtual idx_t GetProgress();
   virtual FileCompressionType GetFileCompressionType();
 

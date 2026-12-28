@@ -50,14 +50,20 @@ struct Diagnostic {
   std::string_view context;
 };
 
-Diagnostic ParseDiagnostic(std::string_view body) {
-  Diagnostic result;
+template<typename Visit>
+void ForEachField(std::string_view body, Visit&& visit) {
   while (body.size() > 1) {
     const char field = body.front();
     body.remove_prefix(1);
     const auto end = body.find('\0');
-    const auto value = body.substr(0, end);
+    visit(field, body.substr(0, end));
     body.remove_prefix(end == std::string_view::npos ? body.size() : end + 1);
+  }
+}
+
+Diagnostic ParseDiagnostic(std::string_view body) {
+  Diagnostic result;
+  ForEachField(body, [&](char field, std::string_view value) {
     switch (field) {
       case 'S':
         result.severity = value;
@@ -86,7 +92,7 @@ Diagnostic ParseDiagnostic(std::string_view body) {
       default:
         break;
     }
-  }
+  });
   return result;
 }
 
@@ -383,12 +389,7 @@ void WriteExecute(duckdb::message::Buffer& out, std::string_view portal,
 SqlErrorData ParseErrorResponse(std::string_view body) {
   SqlErrorData error;
   error.errcode = ERRCODE_INTERNAL_ERROR;
-  while (body.size() > 1) {
-    const char field = body.front();
-    body.remove_prefix(1);
-    const auto end = body.find('\0');
-    const auto value = body.substr(0, end);
-    body.remove_prefix(end == std::string_view::npos ? body.size() : end + 1);
+  ForEachField(body, [&](char field, std::string_view value) {
     switch (field) {
       case 'C':
         if (value.size() == 5) {
@@ -411,7 +412,7 @@ SqlErrorData ParseErrorResponse(std::string_view body) {
       default:
         break;
     }
-  }
+  });
   return error;
 }
 

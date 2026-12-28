@@ -39,6 +39,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/system/posix.hpp"
+#include "iresearch/utils/system/user.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/network/pg/protocol.hpp"
 #include "server/network/pg/wire.hpp"
@@ -127,16 +128,15 @@ class CopyRows {
   bool _row;
 };
 
+std::string UserName(uint32_t uid) {
+  auto name = UserNameOf(uid);
+  return name.empty() ? absl::StrCat(uid) : name;
+}
+
 bool IsNumericHost(std::string_view host) {
   asio_ns::error_code ec;
   asio_ns::ip::make_address(host, ec);
   return !ec;
-}
-
-std::string UserName(uint32_t uid) {
-  const auto* entry = ::getpwuid(uid);
-  return entry && entry->pw_name ? std::string{entry->pw_name}
-                                 : absl::StrCat(uid);
 }
 
 std::string RemoteAddress(network::Stream::Socket& socket) {
@@ -150,25 +150,6 @@ std::string RemoteAddress(network::Stream::Socket& socket) {
   std::memcpy(address.data(), endpoint.data(), endpoint.size());
   address.resize(endpoint.size());
   return address.address().to_string();
-}
-
-std::optional<uint32_t> PeerUid(network::Stream::Socket& socket) {
-#ifdef SO_PEERCRED
-  ucred credentials{};
-  socklen_t size = sizeof(credentials);
-  if (::getsockopt(socket.native_handle(), SOL_SOCKET, SO_PEERCRED,
-                   &credentials, &size) != 0) {
-    return std::nullopt;
-  }
-  return credentials.uid;
-#else
-  uid_t uid = 0;
-  gid_t gid = 0;
-  if (::getpeereid(socket.native_handle(), &uid, &gid) != 0) {
-    return std::nullopt;
-  }
-  return uid;
-#endif
 }
 
 bool IsResolveError(const asio_ns::error_code& ec) {
@@ -756,7 +737,7 @@ Outcome Connection::Reach(const ConnInfo& conninfo, const ConnHost& host,
   if (!host.IsUnixSocket()) {
     Configure(conninfo);
   } else if (!conninfo.requirepeer.empty()) {
-    const auto uid = PeerUid(_stream.Lowest());
+    const auto uid = PeerUid(_stream.Lowest().native_handle());
     const auto peer = uid ? UserName(*uid) : std::string{};
     if (peer != conninfo.requirepeer) {
       ConnectFailed(

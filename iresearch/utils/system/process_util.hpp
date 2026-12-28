@@ -27,7 +27,7 @@ struct ProcessUtil {
   static bool ProcessIsRunning(int64_t pid);
   //! Best-effort description of a process - its name, and its owner where we
   //! can get it - for error messages. Empty when the platform cannot say.
-  static std::string GetProcessDescription(FileSystem& fs, int64_t pid);
+  static std::string GetProcessDescription(int64_t pid);
 };
 
 }  // namespace duckdb

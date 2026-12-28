@@ -428,7 +428,7 @@ static void TryAcquireFileLock(FileSystem& fs, int fd, const std::string& path,
         "Lock is already held in current process, likely another SereneDB "
         "instance";
     } else {
-      auto process = ProcessUtil::GetProcessDescription(fs, fl.l_pid);
+      auto process = ProcessUtil::GetProcessDescription(fl.l_pid);
       if (!process.empty()) {
         extended_error = absl::StrCat("Conflicting lock is held in ", process);
       }

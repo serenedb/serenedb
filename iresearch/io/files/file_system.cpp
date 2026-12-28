@@ -1182,34 +1182,6 @@ FileCompressionType FileHandle::GetFileCompressionType() {
 
 bool FileHandle::IsPipe() { return file_system.IsPipe(path); }
 
-std::string FileHandle::ReadLine() {
-  std::string result;
-  char buffer[1];
-  while (true) {
-    auto tuples_read = UnsafeNumericCast<idx_t>(Read(buffer, 1));
-    if (tuples_read == 0 || buffer[0] == '\n') {
-      return result;
-    }
-    if (buffer[0] != '\r') {
-      result += buffer[0];
-    }
-  }
-}
-
-std::string FileHandle::ReadLine(QueryContext context) {
-  std::string result;
-  char buffer[1];
-  while (true) {
-    auto tuples_read = UnsafeNumericCast<idx_t>(Read(context, buffer, 1));
-    if (tuples_read == 0 || buffer[0] == '\n') {
-      return result;
-    }
-    if (buffer[0] != '\r') {
-      result += buffer[0];
-    }
-  }
-}
-
 bool FileHandle::OnDiskFile() { return file_system.OnDiskFile(*this); }
 
 bool FileHandle::TryGetNetworkThroughput(NetworkThroughputEstimate& result) {

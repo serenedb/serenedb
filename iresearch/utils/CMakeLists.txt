@@ -65,6 +65,7 @@ target_sources(
         meta/attributes.cpp
         meta/down_cast.cpp
         meta/registry.cpp
+        system/user.cpp
         system/whole_file.cpp
         string/html_entities.cpp
         system/application_exit.cpp

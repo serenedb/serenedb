@@ -261,9 +261,14 @@ StatementReturnType UnresolvedReturnType(const SQLStatement& statement) {
     case PRAGMA_STATEMENT:
     case SELECT_STATEMENT:
       return StatementReturnType::QUERY_RESULT;
-    default:
-      SDB_UNREACHABLE();
+    case ANALYZE_STATEMENT:
+    case CREATE_FUNC_STATEMENT:
+    case ENUM_SIZE:
+    case INVALID_STATEMENT:
+    case VARIABLE_SET_STATEMENT:
+      break;
   }
+  SDB_UNREACHABLE();
 }
 
 }  // namespace

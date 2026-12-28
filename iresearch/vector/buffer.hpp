@@ -206,8 +206,7 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
               idx_t append_size, VectorAppendMode append_mode);
   //! Copy data from another vector into this vectors' buffer
   void Copy(const Vector& source, const SelectionVector& source_sel,
-            idx_t source_count, idx_t source_offset, idx_t target_offset,
-            idx_t copy_count);
+            idx_t source_offset, idx_t target_offset, idx_t copy_count);
   //! Produce a string representation of buffer contents (debug only)
   virtual std::string ToString(const LogicalType& type, idx_t count) const;
   virtual std::string ToString(const LogicalType& type) const;
@@ -249,8 +248,8 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
   //! Copy data from another vector into this vectors' buffer
   virtual void CopyInternal(const Vector& source,
                             const SelectionVector& source_sel,
-                            idx_t source_count, idx_t source_offset,
-                            idx_t target_offset, idx_t copy_count);
+                            idx_t source_offset, idx_t target_offset,
+                            idx_t copy_count);
   virtual std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel, idx_t count) const;
 

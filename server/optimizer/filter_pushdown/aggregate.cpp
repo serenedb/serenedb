@@ -13,11 +13,15 @@
 
 #include <absl/algorithm/container.h>
 
+#include <functional>
+#include <utility>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/empty_result.hpp"
@@ -69,6 +73,30 @@ static bool ReadsAggregates(const LogicalAggregate& aggr,
                          column.Binding().table_index == aggr.aggregate_index;
     });
   return reads_aggregates;
+}
+
+static bool BoundsInput(const LogicalAggregate& aggr,
+                        const Expression& filter) {
+  if (!BoundComparisonExpression::IsComparison(filter)) {
+    return false;
+  }
+  auto& comparison = downCast<BoundFunctionExpression>(filter);
+  auto type = comparison.GetExpressionType();
+  std::reference_wrapper<const Expression> output =
+    BoundComparisonExpression::Left(comparison);
+  std::reference_wrapper<const Expression> limit =
+    BoundComparisonExpression::Right(comparison);
+  if (!ReadsAggregates(aggr, output)) {
+    std::swap(output, limit);
+    type = FlipComparisonExpression(type);
+  }
+  if (output.get().GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+      ReadsAggregates(aggr, limit)) {
+    return false;
+  }
+  const auto input = aggr.BoundedInput(
+    downCast<BoundColumnRefExpression>(output.get()).Binding(), type);
+  return input && !input->CanThrow();
 }
 
 static std::unique_ptr<Expression> ReplaceFirstValues(
@@ -131,7 +159,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(
       f.ExtractBindings();
     }
     if (f.bindings.contains(aggr.aggregate_index) &&
-        (!keeps_any_row || f.filter->IsVolatile())) {
+        (f.filter->IsVolatile() ||
+         !(keeps_any_row || BoundsInput(aggr, *f.filter)))) {
       // filter on aggregate: cannot pushdown
       continue;
     }

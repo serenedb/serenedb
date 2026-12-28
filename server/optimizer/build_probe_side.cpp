@@ -43,7 +43,12 @@ struct JoinFilterBuildSideHeuristics {
   static constexpr idx_t MIN_FILTER_TARGET_CARDINALITY = 1000000;
   static constexpr idx_t MAX_BUILD_TO_TARGET_RATIO = 64;
   static constexpr idx_t SEMI_JOIN_FILTER_TARGET_RATIO = 3;
+  static constexpr idx_t RANGE_FILTER_TARGET_RATIO = 8;
 };
+
+static bool IsEqual(const ExpressionType comparison) {
+  return comparison == ExpressionType::COMPARE_EQUAL;
+}
 
 static void GetRowidBindings(LogicalOperator& op,
                              std::vector<ColumnBinding>& bindings) {
@@ -131,16 +136,19 @@ static inline idx_t ComputeOverlappingBindings(
   return result;
 }
 
-static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin& join,
-                                               const idx_t probe_idx) {
+static idx_t MaxDynamicFilterTargetCardinality(
+  LogicalComparisonJoin& join, const idx_t probe_idx,
+  bool (*filters)(ExpressionType) = IsEqual) {
   std::vector<JoinFilterPushdownColumn> columns;
   columns.reserve(join.conditions.size());
   for (auto& cond : join.conditions) {
-    if (!cond.IsComparison() ||
-        cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
+    if (!cond.IsComparison() || !filters(cond.GetComparisonType())) {
       continue;
     }
     JoinFilterPushdownColumn column;
+    column.comparison = probe_idx == 0
+                          ? cond.GetComparisonType()
+                          : FlipComparisonExpression(cond.GetComparisonType());
     if (JoinFilterPushdownUtil::PushdownJoinFilterExpression(
           probe_idx == 0 ? cond.GetLHS() : cond.GetRHS(), column)) {
       columns.push_back(std::move(column));
@@ -313,6 +321,7 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
   auto& right_side_build_cost = build_sizes.right_side;
 
   bool swap = false;
+  bool bounds_large_scan = false;
 
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(op);
@@ -343,6 +352,17 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
             rhs_cardinality) {
         swap = true;
       }
+    }
+    if ((join.join_type == JoinType::SEMI ||
+         join.join_type == JoinType::ANTI) &&
+        !join.looks_up_outer_rows) {
+      const auto bounded_rows = MaxDynamicFilterTargetCardinality(
+        join, 1, JoinFilterPushdownUtil::IsRangeComparison);
+      bounds_large_scan =
+        bounded_rows /
+          JoinFilterBuildSideHeuristics::RANGE_FILTER_TARGET_RATIO >=
+        std::max({lhs_cardinality, rhs_cardinality, idx_t{1}});
+      swap |= bounds_large_scan;
     }
   }
 
@@ -382,7 +402,8 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
     }
   }
 
-  if (swap && op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+  if (swap && !bounds_large_scan &&
+      op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     swap = CanFlip(downCast<LogicalComparisonJoin>(op));
   }
   if (swap) {

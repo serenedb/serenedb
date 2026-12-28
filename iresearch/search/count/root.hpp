@@ -23,13 +23,14 @@
 #include <cstdint>
 #include <memory>
 
-#include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
 
 namespace irs::count {
 
 struct Context {
   detail::TableFilter* table = nullptr;
-  doc_id_t span = 0;
+  detail::FoldReach span = 0;
   bool partial = false;
 };
 

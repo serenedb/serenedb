@@ -30,29 +30,29 @@
 #include <span>
 
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/search/ann/root.hpp"
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/detail/term_iterator.hpp"
-#include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/search/explain/names.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/fill/node.hpp"
 #include "iresearch/search/hits/root.hpp"
 #include "iresearch/search/lead/node.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/probe/node.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/unscored.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/search/top/root.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 
@@ -65,6 +65,7 @@ struct PrepareContext {
   score_t boost = kNoBoost;
   uint32_t thread = 0;
   bool needs_terms = false;
+  bool counts_only = false;
   QueryProfile* profile = nullptr;
   Parallel parallel = Serial;
 

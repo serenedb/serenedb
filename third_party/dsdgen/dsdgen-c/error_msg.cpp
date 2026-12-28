@@ -38,8 +38,8 @@
 #include <stdio.h>
 #include "error_msg.h"
 #include "grammar_support.h"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
 static thread_local int *LN;
 static thread_local char *FN;
 

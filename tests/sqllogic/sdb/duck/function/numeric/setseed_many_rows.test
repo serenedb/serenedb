@@ -1,0 +1,17 @@
+statement ok
+SELECT count(setseed(i / 2000000.0)) FROM range(2000000) t(i);
+
+
+statement ok
+CREATE TEMP TABLE drawn AS SELECT random() AS value;
+
+
+statement ok
+SELECT setseed(1999999 / 2000000.0);
+
+
+query
+SELECT random() = value AS last_row_counts FROM drawn;
+----
+last_row_counts
+t

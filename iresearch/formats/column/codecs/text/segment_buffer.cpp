@@ -24,8 +24,9 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
 #include <new>
+
+#include "iresearch/utils/debug/fault_points.hpp"
 
 namespace irs::codecs::text {
 namespace {

@@ -346,7 +346,7 @@ def test_the_queries_slower_than_the_threshold_are_a_collapsed_table_by_machine_
               "ours": 1.2, "unit": "x", "leader": "Slow", "leader_score": 1.4, "queries": [slow("Q33", "hot", 60.0)]},
              {"benchmark": "tpch", "label": "10", "machine": "m.large", "place": 2, "systems": 2, "ours": 1.2,
               "unit": "x", "leader": "DuckDB", "leader_score": 1.0,
-              "queries": [{**slow("Q01", "cold", 1.25), "best_system": "DuckDB"}, slow("Q02", "hot", 1.05)]},
+              "queries": [{**slow("Q7", "cold", 1.25), "best_system": "DuckDB"}, slow("Q100", "hot", 1.05)]},
              {"benchmark": "vectorbench", "label": "ci", "machine": "c7i.24xlarge", "note": "No published results."}]
     for i, c in enumerate(found):
         (tmp_path / str(i)).mkdir()
@@ -356,10 +356,10 @@ def test_the_queries_slower_than_the_threshold_are_a_collapsed_table_by_machine_
     hot, cold = "\N{FIRE}", "\N{SNOWFLAKE}\N{VARIATION SELECTOR-16}"
     clickbench = ["| query | m.large | m.small |", "| --- | ---: | ---: |",
                   f"| Q33 {hot} | x75 Fast | x60 Fast |",
-                  f'| [Q5](https://github.com/o/r/blob/abc1234/q.sql#L6 "SELECT 1;") {cold} | x2.00 Fast | |',
-                  f"| Q2 {hot} | x1.30 Fast | |", f"| Q9 {hot} | x1.20 Fast | |"]
+                  f'| [Q05](https://github.com/o/r/blob/abc1234/q.sql#L6 "SELECT 1;") {cold} | x2.00 Fast | |',
+                  f"| Q02 {hot} | x1.30 Fast | |", f"| Q09 {hot} | x1.20 Fast | |"]
     tpch = ["<details><summary>tpch 10: 1 query slower than x1.15 against the fastest other system</summary>", "",
-            "| query | m.large |", "| --- | ---: |", f"| Q01 {cold} | x1.25 DuckDB |", "", "</details>"]
+            "| query | m.large |", "| --- | ---: |", f"| Q007 {cold} | x1.25 DuckDB |", "", "</details>"]
     summary = "<details><summary>clickbench serenedb: 4 queries slower than x1.15 against the fastest other system"
     assert bench_report.main(["slower", "--dir", str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines() == [summary + "</summary>", "", *clickbench, "", "</details>", "",

@@ -32,9 +32,8 @@ COPY integers TO '${__TEST_DIR__}/rg_count_single.parquet' (RETURN_STATS);
 <REGEX>:.*rg_count_single.parquet	10000	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	NULL	{"(row_group_count,1)"}
 
 # multiple row groups
-# serened's scan order varies (https://github.com/serenedb/serenedb/issues/2105) and a short chunk read before a full one shares its row group, so the rows are sorted
 query
-COPY (FROM integers ORDER BY i) TO '${__TEST_DIR__}/rg_count_multi.parquet' (RETURN_STATS, ROW_GROUP_SIZE 2048);
+COPY integers TO '${__TEST_DIR__}/rg_count_multi.parquet' (RETURN_STATS, ROW_GROUP_SIZE 2048);
 ----
 <REGEX>:.*rg_count_multi.parquet	10000	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	NULL	{"(row_group_count,5)"}
 

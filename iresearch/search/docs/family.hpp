@@ -20,20 +20,19 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <utility>
 
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/root_family.hpp"
 #include "iresearch/search/docs/boolean_window.hpp"
 #include "iresearch/search/docs/make.hpp"
 #include "iresearch/search/docs/plan.hpp"
 #include "iresearch/search/docs/walk.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/boolean_sparse.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/root_family.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::docs {
 
@@ -84,10 +83,6 @@ struct Family : detail::RootFamily<Context> {
 
   static detail::TableFilter* BitsetTable(const Context&) noexcept {
     return nullptr;
-  }
-
-  static doc_id_t BitsetSpan(const Context& ctx, doc_id_t docs_count) noexcept {
-    return ctx.span != 0 ? std::min(ctx.span, docs_count) : docs_count;
   }
 
   static Result Make(const HnswQuery& query, const Context& ctx);

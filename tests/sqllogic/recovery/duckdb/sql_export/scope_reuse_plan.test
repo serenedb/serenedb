@@ -238,7 +238,7 @@ sql	<REGEX>:.*[(]SELECT.*
 query
 EXPLAIN (SQL) SELECT DISTINCT i FROM scope_input ORDER BY i;
 ----
-sql	<REGEX>:.*[(]SELECT.*[(]SELECT.*
+sql	<REGEX>:^SELECT r0[.]column0 AS i FROM [^(;]*[(]column0, column1[)] GROUP BY r0[.]column0 ORDER BY r0[.]column0 ASC NULLS LAST$
 
 query
 EXPLAIN (SQL) SELECT i FROM scope_input USING SAMPLE 100% ORDER BY i;

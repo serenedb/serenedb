@@ -22,11 +22,12 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/storage/statistics/iceberg_statistics.hpp"
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
 
-static bool HasMapParent(const std::vector<std::string>& column_names,
+static bool HasMapParent(std::span<const std::string> column_names,
                          const IcebergTableSchema& table_schema) {
   std::vector<Identifier> path;
   for (idx_t i = 0; i + 1 < column_names.size(); i++) {
@@ -103,7 +104,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(
   //! Variant columns emit stats for shredded containers and leaves --
   //! accumulate them per variant column and serialize bounds once all entries
   //! are seen.
-  irs::containers::NodeHashMap<int32_t, IcebergVariantBounds> variant_bounds;
+  irs::containers::FlatHashMap<int32_t, IcebergVariantBounds> variant_bounds;
   auto default_metrics = GetDefaultMetricsConfig(table_metadata);
 
   for (idx_t col_idx = 0; col_idx < map_children.size(); col_idx++) {

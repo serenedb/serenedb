@@ -212,9 +212,9 @@ void BooleanFilter::Add(Filter::ptr filter, Occur occur) {
     auto& term = irs::utils::downCast<ByTerm>(*filter);
     Add(TermClause{.field = term.field_id(),
                    .dict = term.dict(),
+                   .boost = term.GetBoost(),
                    .scorer = term.GetScorer(),
-                   .term = std::move(term.mutable_options()->term),
-                   .boost = term.GetBoost()},
+                   .term = std::move(term.mutable_options()->term)},
         occur);
     return;
   }

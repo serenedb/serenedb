@@ -11,12 +11,13 @@
 
 #pragma once
 
+#include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/parser/query_error_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ class BinderException : public Exception {
   explicit BinderException(const std::string& msg);
 
   explicit BinderException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     const std::string& msg);
 
   template<typename... ARGS>
@@ -62,12 +63,12 @@ class BinderException : public Exception {
                       ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
 
   static BinderException ColumnNotFound(
-    const Identifier& name, const std::vector<Identifier>& similar_bindings,
+    const Identifier& name, std::span<const Identifier> similar_bindings,
     QueryErrorContext context = QueryErrorContext());
   static BinderException NoMatchingFunction(
-    const Identifier& name, const std::vector<LogicalType>& arguments,
-    const std::vector<std::pair<Identifier, LogicalType>>& named_arguments,
-    const std::vector<std::string>& candidates, std::string_view hint);
+    const Identifier& name, std::span<const LogicalType> arguments,
+    std::span<const std::pair<Identifier, LogicalType>> named_arguments,
+    std::span<const std::string> candidates, std::string_view hint);
   static BinderException Unsupported(ParsedExpression& expr,
                                      const std::string& message);
 };

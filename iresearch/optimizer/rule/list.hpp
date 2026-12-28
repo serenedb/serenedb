@@ -18,7 +18,6 @@
 #include "iresearch/optimizer/rule/conjunction_simplification.hpp"
 #include "iresearch/optimizer/rule/constant_folding.hpp"
 #include "iresearch/optimizer/rule/date_part_simplification.hpp"
-#include "iresearch/optimizer/rule/date_trunc_simplification.hpp"
 #include "iresearch/optimizer/rule/distributivity.hpp"
 #include "iresearch/optimizer/rule/empty_needle_removal.hpp"
 #include "iresearch/optimizer/rule/enum_comparison.hpp"

@@ -62,6 +62,8 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -436,9 +438,9 @@ uint32_t ParquetWriter::WriteData(std::unique_ptr<AsyncWriteBuffer> buffer) {
   return buffer_size;
 }
 
-static void VerifyUniqueNames(const std::vector<std::string>& names) {
+static void VerifyUniqueNames(std::span<const std::string> names) {
 #ifdef DEBUG
-  irs::containers::NodeHashSet<std::string> name_set;
+  irs::containers::FlatHashSet<std::string> name_set;
   name_set.reserve(names.size());
   for (auto& column : names) {
     auto res = name_set.insert(column);
@@ -465,9 +467,9 @@ struct ColumnStatsUnifier {
   bool max_is_set = false;
   bool min_is_exact = true;
   bool max_is_exact = true;
-  idx_t column_size_bytes = 0;
   bool can_have_nan = false;
   bool has_nan = false;
+  idx_t column_size_bytes = 0;
   idx_t nan_count = 0;
 
   std::unique_ptr<GeometryStatsData> geo_stats;
@@ -488,28 +490,18 @@ class ParquetStatsAccumulator {
   };
 
   std::vector<std::unique_ptr<ColumnStatsUnifier>> stats_unifiers;
-  irs::containers::NodeHashMap<idx_t, NestedColumnStats> nested_stats;
+  irs::containers::FlatHashMap<idx_t, NestedColumnStats> nested_stats;
 };
 
 ParquetWriteTransformData::ParquetWriteTransformData(
   ClientContext& context, const std::vector<LogicalType>& types,
   std::vector<std::unique_ptr<Expression>> expressions_p)
   : buffer(context, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR),
-    types(types),
     expressions(std::move(expressions_p)),
     executor(context, expressions) {
-  chunk.Initialize(buffer.GetAllocator(), this->types);
+  chunk.Initialize(buffer.GetAllocator(), types);
 }
 
-bool ParquetWriteTransformData::MatchesTypes(
-  const std::vector<LogicalType>& other_types) const {
-  return types == other_types;
-}
-
-//! TODO: this doesnt work.. the ParquetWriteTransformData is shared with all
-//! threads, the method is stateful, but has no locks Either every local state
-//! needs its own copy of this or we need a lock so its used by one thread at a
-//! time.. The former has my preference
 ColumnDataCollection& ParquetWriteTransformData::ApplyTransform(
   ColumnDataCollection& input) {
   buffer.Reset();
@@ -523,7 +515,7 @@ ColumnDataCollection& ParquetWriteTransformData::ApplyTransform(
 
 ParquetWriter::ParquetWriter(
   ClientContext& context, FileSystem& fs, ParquetWriterOptions&& options_p,
-  const std::vector<std::pair<std::string, std::string>>& kv_metadata)
+  std::span<const std::pair<std::string, std::string>> kv_metadata)
   : context(context),
     options(std::move(options_p)),
     arena(std::make_shared<ArenaAllocator>(BufferAllocator::Get(context))) {
@@ -607,7 +599,7 @@ ParquetWriter::~ParquetWriter() = default;
 
 void ParquetWriter::AnalyzeSchema(
   ColumnDataCollection& buffer,
-  std::vector<std::unique_ptr<ColumnWriter>>& column_writers) {
+  std::span<std::unique_ptr<ColumnWriter>> column_writers) {
   D_ASSERT(buffer.ColumnCount() == column_writers.size());
   std::vector<std::unique_ptr<ParquetAnalyzeSchemaState>> states;
   bool needs_analyze = false;
@@ -696,8 +688,8 @@ void ParquetWriter::VerifyPreparedRowGroup(
 #endif
 }
 
-void ParquetWriter::InitializePreprocessing(
-  std::unique_ptr<ParquetWriteTransformData>& transform_data) {
+std::unique_ptr<ParquetWriteTransformData>
+ParquetWriter::InitializePreprocessing() {
   std::vector<LogicalType> transformed_types;
   for (idx_t col_idx = 0; col_idx < column_writers.size(); col_idx++) {
     auto& column_writer = *column_writers[col_idx];
@@ -707,9 +699,6 @@ void ParquetWriter::InitializePreprocessing(
       continue;
     }
     transformed_types.push_back(column_writer.TransformedType());
-  }
-  if (transform_data && transform_data->MatchesTypes(transformed_types)) {
-    return;
   }
 
   std::vector<std::unique_ptr<Expression>> transform_expressions;
@@ -724,13 +713,12 @@ void ParquetWriter::InitializePreprocessing(
     transform_expressions.push_back(
       column_writer.TransformExpression(std::move(expr)));
   }
-  transform_data = std::make_unique<ParquetWriteTransformData>(
+  return std::make_unique<ParquetWriteTransformData>(
     context, transformed_types, std::move(transform_expressions));
 }
 
-void ParquetWriter::PrepareRowGroup(
-  ColumnDataCollection& raw_buffer, PreparedRowGroup& result,
-  std::unique_ptr<ParquetWriteTransformData>& transform_data) {
+void ParquetWriter::PrepareRowGroup(ColumnDataCollection& raw_buffer,
+                                    PreparedRowGroup& result) {
   AnalyzeSchema(raw_buffer, column_writers);
 
   bool requires_transform = false;
@@ -743,9 +731,10 @@ void ParquetWriter::PrepareRowGroup(
     }
   }
 
+  std::unique_ptr<ParquetWriteTransformData> transform_data;
   std::reference_wrapper<ColumnDataCollection> buffer_ref(raw_buffer);
   if (requires_transform) {
-    InitializePreprocessing(transform_data);
+    transform_data = InitializePreprocessing();
     buffer_ref = transform_data->ApplyTransform(raw_buffer);
   }
   auto& buffer = buffer_ref.get();
@@ -928,15 +917,13 @@ void ParquetWriter::FlushRowGroup(PreparedRowGroup& prepared) {
   batch.reset();
 }
 
-void ParquetWriter::Flush(
-  ColumnDataCollection& buffer,
-  std::unique_ptr<ParquetWriteTransformData>& transform_data) {
+void ParquetWriter::Flush(ColumnDataCollection& buffer) {
   if (buffer.Count() == 0) {
     return;
   }
 
   PreparedRowGroup prepared_row_group;
-  PrepareRowGroup(buffer, prepared_row_group, transform_data);
+  PrepareRowGroup(buffer, prepared_row_group);
   buffer.Reset();
 
   FlushRowGroup(prepared_row_group);

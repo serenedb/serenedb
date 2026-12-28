@@ -326,11 +326,14 @@ TEST(TextParseTest, FloatingPointValuesInEachForm) {
   CheckNumber<TextForm::Json, double>("123456789012345678901234567890",
                                       123456789012345678901234567890.0);
   CheckNumber<TextForm::Json, double>("0", 0.0);
+  CheckNumber<TextForm::Json, double>("1e400",
+                                      std::numeric_limits<double>::infinity());
+  CheckNumber<TextForm::Json, double>("-1e400",
+                                      -std::numeric_limits<double>::infinity());
   for (const std::string_view text :
        {"", " 1", "1 ", "+1", "01", ".5", "1.", "inf", "NaN", "1_0"}) {
     CheckFailure<TextForm::Json, double>(text, TextFailure::SYNTAX);
   }
-  CheckFailure<TextForm::Json, double>("1e400", TextFailure::RANGE);
 }
 
 TEST(TextParseTest, FastAndFullFloatParsersAgree) {

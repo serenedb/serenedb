@@ -44,7 +44,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -110,8 +110,8 @@ bool BindingsReferenceRowNumber(const std::vector<ColumnBinding>& bindings,
 }
 
 void GatherLocalCTEInfo(const LogicalOperator& op,
-                        irs::containers::NodeHashSet<TableIndex>& definitions,
-                        irs::containers::NodeHashSet<TableIndex>& references) {
+                        irs::containers::FlatHashSet<TableIndex>& definitions,
+                        irs::containers::FlatHashSet<TableIndex>& references) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
@@ -129,8 +129,8 @@ void GatherLocalCTEInfo(const LogicalOperator& op,
 }
 
 bool HasExternalCTEReferences(const LogicalOperator& op) {
-  irs::containers::NodeHashSet<TableIndex> definitions;
-  irs::containers::NodeHashSet<TableIndex> references;
+  irs::containers::FlatHashSet<TableIndex> definitions;
+  irs::containers::FlatHashSet<TableIndex> references;
   GatherLocalCTEInfo(op, definitions, references);
   for (const auto& cte_index : references) {
     if (!definitions.count(cte_index)) {
@@ -951,8 +951,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
       std::make_unique<BoundColumnRefExpression>(original.types[i],
                                                  new_binding);
     if (original.types[i] != types[i]) {
-      proj_expr = BoundCastExpression::AddDefaultCastToType(
-        std::move(proj_expr), types[i]);
+      proj_expr = BoundCastExpression::AddCastToType(
+        context, std::move(proj_expr), types[i]);
     }
     proj_exprs.emplace_back(std::move(proj_expr));
     new_binding.table_index = proj_table;

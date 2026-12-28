@@ -355,12 +355,8 @@ std::vector<GivenOption> GatherOptions(duckdb::BindScalarFunctionInput& input,
   std::vector<GivenOption> given;
   for (size_t i = 0; i < flat.size(); ++i) {
     auto& arg = *input.GetArguments()[first + i];
-    if (arg.HasParameter() || !arg.IsFoldable()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(name, "(): option \"", flat[i].name, "\" must be a constant"));
-    }
-    auto read = input.TryGetConstant(first + i);
+    auto read = arg.IsFoldable() ? input.TryGetConstant(first + i)
+                                 : input.GetConstant(first + i);
     if (!read) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -645,7 +641,7 @@ duckdb::BoundFunctionExpression* TokenizerListValue(duckdb::Expression& expr) {
              : nullptr;
   }
   return IsTokenizerList(call.GetReturnType()) &&
-             call.Function().GetName().GetIdentifierName() == "list_value"
+             call.Function().GetPrimaryName() == "list_value"
            ? &call
            : nullptr;
 }
@@ -876,7 +872,10 @@ TokenizerValue TakeValueFrom(duckdb::Binder& binder,
     expr = TokenizerConstant(value);
     return value;
   }
-  if (expr->HasParameter() || !expr->IsFoldable()) {
+  if (expr->HasParameter()) {
+    throw duckdb::ParameterNotResolvedException{};
+  }
+  if (!expr->IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
                             " must be a constant"));
@@ -1064,7 +1063,7 @@ std::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
 
 duckdb::LogicalType BindTokenLambda(
   duckdb::ClientContext& /*context*/,
-  const std::vector<duckdb::LogicalType>& function_child_types,
+  std::span<const duckdb::LogicalType> function_child_types,
   duckdb::idx_t parameter_idx,
   duckdb::optional_ptr<duckdb::BindLambdaContext> /*bind_lambda_context*/) {
   if (parameter_idx != 0) {
@@ -1260,8 +1259,8 @@ std::string SuggestionHint(std::span<const std::string_view> known,
 void ThrowUnmatchedCall(
   duckdb::optional_ptr<duckdb::ClientContext> context,
   const duckdb::FunctionSet<duckdb::ScalarFunction>& set,
-  const std::vector<duckdb::LogicalType>& arguments,
-  const std::vector<std::pair<duckdb::Identifier, duckdb::LogicalType>>&
+  std::span<const duckdb::LogicalType> arguments,
+  std::span<const std::pair<duckdb::Identifier, duckdb::LogicalType>>
     named_arguments) {
   const auto& group = FindConstructorGroup(set.name.GetIdentifierName());
   const auto name = ConstructorName(group);
@@ -1760,7 +1759,7 @@ std::unique_ptr<duckdb::FunctionData> DeserializeLexize(
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
   duckdb::ScalarFunction fn{
     {std::move(tokenizer), duckdb::LogicalType::ANY},
-    duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
+    duckdb::LogicalType::LIST(duckdb::LogicalType::ANY),
     TokenizeValues<1>,
     BindTokenizerLexize,
     nullptr,
@@ -1833,7 +1832,7 @@ void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader) {
           set.AddFunction(MakeLambdaFunction());
         }
         set.AddFunction(MakeFunction(group, duckdb::LogicalType::ANY,
-                                     duckdb::LogicalType::VARCHAR));
+                                     duckdb::LogicalType::ANY));
         break;
     }
     set.AddFunction(MakeConstructor(group));

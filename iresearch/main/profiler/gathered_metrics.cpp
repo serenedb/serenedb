@@ -11,10 +11,13 @@
 
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/logging/log_manager.hpp"
+#include "iresearch/main/profiler/metric_info.hpp"
 #include "iresearch/main/profiler/profiling_utils.hpp"
 #include "iresearch/main/query_profiler.hpp"
 
@@ -82,6 +85,12 @@ bool GatheredMetrics::MetricIsTracked(std::string_view key) const {
     }
   }
   return false;
+}
+
+bool GatheredMetrics::AnyOperatorMetricTracked() const {
+  return absl::c_any_of(AllMetrics(), [&](const MetricInfo& metric) {
+    return metric.name.starts_with("operator.") && MetricIsTracked(metric.name);
+  });
 }
 
 void GatheredMetrics::SetMetric(std::string_view key, idx_t value) {

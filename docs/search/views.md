@@ -203,7 +203,7 @@ Its index keeps no row identity, so only the columns it stores can be read back:
 
 The postings are a snapshot; the source moves on. `REINDEX INDEX <name>` runs **one refresh pass**: it compares the current source state against what the index holds, applies the difference **incrementally** when the source supports it and falls back to a **full rebuild** when it does not, then publishes the result atomically — readers see either the previous complete state or the new one, never a partial index. (`REINDEX INDEX CONCURRENTLY` is accepted too: the pass never blocks readers either way.)
 
-A pass always compares against the source's **current committed state** — for a catalog-attached Iceberg table it asks the catalog even when the server has the option `max_staleness`. That is what makes `REINDEX` a freshness barrier: when it returns, everything committed before it is searchable. It requires the `MAINTAIN` privilege on the view (the same class as `VACUUM`).
+A pass always compares against the source's **current committed state** — for a catalog-attached Iceberg table it asks the catalog even when the server has the option `max_staleness`. That is what makes `REINDEX` a freshness barrier: when it returns, everything committed before it is searchable. It requires the `MAINTAIN` privilege on the view (the same class as `VACUUM`), and it reads the source with the rights of the view's owner, whoever runs it.
 
 A pass reads the source in a transaction of its own, not the caller's. Inside an explicit transaction it still sees every commit made before it started, and it never sees the caller's own uncommitted writes to the source. The index itself must be committed: an index created in the same, still-open transaction cannot be refreshed yet.
 

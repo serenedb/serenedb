@@ -98,7 +98,7 @@ class PhysicalCTE : public PhysicalOperator {
   bool cte_body_has_side_effects = false;
   CTEPipelineSelectionState pipeline_selection_state =
     CTEPipelineSelectionState::UNRESOLVED;
-  bool preserve_order = false;
+  OrderPreservationType order = OrderPreservationType::NO_ORDER;
   bool use_batch_index = false;
   bool parallel = true;
   bool conflicting_batch_sizes = false;
@@ -135,7 +135,9 @@ class PhysicalCTE : public PhysicalOperator {
              : OperatorPartitionInfo::NoPartitionInfo();
   }
 
-  bool SinkOrderDependent() const override { return preserve_order; }
+  bool SinkOrderDependent() const override {
+    return order != OrderPreservationType::NO_ORDER;
+  }
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
@@ -144,6 +146,7 @@ class PhysicalCTE : public PhysicalOperator {
     const ProgressData source_progress) const override;
 
  public:
+  void DropOrder();
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
   void ClearStates() override;
   bool CanRegisterDirectConsumer(Pipeline& pipeline) const;

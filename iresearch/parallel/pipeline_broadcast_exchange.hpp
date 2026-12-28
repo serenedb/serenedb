@@ -149,6 +149,10 @@ class PipelineBroadcastExchange {
   }
   PipelineBroadcastExchangeOrderMode OrderMode() const { return order_mode; }
   OrderPreservationType SourceOrder() const { return source_order; }
+  void DropOrder() {
+    order_mode = PipelineBroadcastExchangeOrderMode::UNORDERED;
+    source_order = OrderPreservationType::NO_ORDER;
+  }
 
   std::unique_ptr<PipelineBroadcastExchangeLocalState> GetLocalState(
     ClientContext& context, idx_t producer_base_batch_index) const;

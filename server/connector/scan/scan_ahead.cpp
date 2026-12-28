@@ -171,7 +171,7 @@ void DeclareNext(ScanGlobalState& g, const AheadScratch& scratch) {
 }
 
 void DeclareStarts(ScanGlobalState& g, const AheadScratch& scratch) {
-  if (g.Ordered()) {
+  if (g.Ordered() || g.in_order) {
     const auto end = AheadUnits(g, 0, g.units.Size(), g.ahead_rgs);
     DeclareUnits(g, scratch, 0, end, g.ahead_rgs);
     return;
@@ -188,7 +188,7 @@ uint32_t AheadEnd(const ScanGlobalState& g, const ScanLocalState& l) {
   if (unit.whole) {
     return g.segments[unit.seg].groups.Count();
   }
-  if (g.Ordered()) {
+  if (!l.slot) {
     return unit.rg_end;
   }
   const auto own = ScanUnits::Unpack(l.slot->load(std::memory_order_relaxed));
@@ -297,7 +297,7 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
   l.ahead_check = std::numeric_limits<uint64_t>::max();
   l.projected_until = std::numeric_limits<uint64_t>::max();
   const auto seg = l.unit.seg;
-  if (const auto rows = g.RowsOf(l.unit); rows.begin != rows.end) {
+  if (const auto& rows = l.unit.rows; rows.begin != rows.end) {
     const auto rg = g.segments[seg].groups.Of(rows.begin);
     if (l.ahead_seg != seg || rg < l.ahead_from || rg > l.ahead_rg) {
       l.ahead_seg = seg;

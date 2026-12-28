@@ -18,8 +18,7 @@ FROM range(1,100) AS r1(a), range(1,100) AS r2(b), range(1,50) AS r3(c);
 statement ok
 INSERT INTO t4 SELECT array_value(5, 5, 5);
 
-# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105): count the rows that hold the appended array, which the cross product holds once too
 query
-SELECT count(*) FROM t4 WHERE i = [5, 5, 5]
+SELECT * FROM t4 OFFSET 480249
 ----
-2
+{5,5,5}

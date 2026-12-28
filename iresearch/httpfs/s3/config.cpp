@@ -183,7 +183,11 @@ Route RoutedUrl(std::string_view url) {
       "'s3_url_scheme_aliases' setting)",
       absl::StrJoin(prefixes, ", "));
   }
-  return {Kind::S3, absl::AsciiStrToLower(url.substr(0, scheme + 3)), true};
+  return {
+    .kind = Kind::S3,
+    .alias = true,
+    .prefix = absl::AsciiStrToLower(url.substr(0, scheme + 3)),
+  };
 }
 
 class Reader final : public duckdb::KeyValueSecretReader {
@@ -345,11 +349,11 @@ struct Raw {
   Route route;
   std::string endpoint;
   bool explicit_endpoint = false;
-  std::string url_style;
   bool use_ssl = true;
   bool compatibility = false;
   bool url_parameters = false;
   bool chain = false;
+  std::string url_style;
   http::Proxy proxy;
   Config config;
 };
@@ -537,7 +541,7 @@ bool ReservedScheme(std::string_view scheme) {
 std::optional<Route> MatchBuiltin(std::string_view url) {
   for (const auto& [prefix, kind] : kBuiltin) {
     if (absl::StartsWithIgnoreCase(url, prefix)) {
-      return Route{kind, std::string{prefix}, false};
+      return Route{.kind = kind, .prefix = std::string{prefix}};
     }
   }
   return std::nullopt;
@@ -550,7 +554,7 @@ std::optional<Route> Match(std::string_view url,
   }
   for (const auto& prefix : aliases) {
     if (absl::StartsWithIgnoreCase(url, prefix)) {
-      return Route{Kind::S3, prefix, true};
+      return Route{.kind = Kind::S3, .alias = true, .prefix = prefix};
     }
   }
   return std::nullopt;
@@ -758,15 +762,15 @@ UploadPolicy Config::Policy() const {
   constexpr uint64_t kGiB = kMiB << 10;
   if (profile == Kind::R2) {
     return {.adaptive = false,
+            .max_parts = 10000,
             .min_part = 8 * kMiB,
             .max_part = 5 * kGiB - 5 * kMiB,
-            .max_parts = 10000,
             .max_object = 5 * 1024 * kGiB - 5 * kGiB};
   }
   return {.adaptive = true,
+          .max_parts = 10000,
           .min_part = 5 * kMiB,
           .max_part = 5 * kGiB,
-          .max_parts = 10000,
           .checksum = profile == Kind::S3};
 }
 

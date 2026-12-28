@@ -70,10 +70,10 @@ class CTEConsumerGlobalSourceState : public GlobalSourceState {
     }
   }
 
+  std::atomic<bool> unregistered{false};
   std::shared_ptr<PipelineBroadcastExchange> exchange;
   idx_t consumer_idx;
   idx_t max_threads;
-  std::atomic<bool> unregistered{false};
   std::atomic<idx_t> active_scans{0};
   //! The exchange total grows while the producer outruns its estimate - keeps
   //! the scan progress monotonic
@@ -460,6 +460,15 @@ SinkFinalizeType PhysicalCTE::Finalize(Pipeline& pipeline, Event& event,
   return SinkFinalizeType::READY;
 }
 
+void PhysicalCTE::DropOrder() {
+  order = OrderPreservationType::NO_ORDER;
+  use_batch_index = false;
+  parallel = true;
+  if (exchange) {
+    exchange->DropOrder();
+  }
+}
+
 //===--------------------------------------------------------------------===//
 // Pipeline Construction
 //===--------------------------------------------------------------------===//
@@ -547,6 +556,11 @@ void PhysicalCTE::BuildPipelines(Pipeline& current,
     state.AddCTEPipelineSelection(
       *this, current, child_meta_pipeline.GetBasePipeline(), dependency_added);
   }
+}
+
+void PhysicalCTE::ClearStates() {
+  PhysicalOperator::ClearStates();
+  working_table->Reset();
 }
 
 bool PhysicalCTE::TryRegisterDirectConsumer(Pipeline& pipeline,

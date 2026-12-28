@@ -1,0 +1,93 @@
+statement ok
+CREATE TABLE tfm_source (id INT, v INT);
+
+
+statement ok
+CREATE TABLE tfm_target (id INT PRIMARY KEY, total INT);
+
+
+statement ok
+CREATE TABLE tfm_log (x INT);
+
+
+statement ok
+INSERT INTO tfm_target VALUES (1, 10);
+
+
+statement ok
+CREATE TRIGGER tfm_merge AFTER INSERT ON tfm_source REFERENCING NEW TABLE AS n FOR EACH STATEMENT MERGE INTO tfm_target USING n ON tfm_target.id = n.id WHEN MATCHED AND tfm_target.total < 100 THEN UPDATE SET total = tfm_target.total + n.v WHEN NOT MATCHED THEN INSERT (id, total) VALUES (n.id, n.v);
+
+
+statement ok
+CREATE TRIGGER tfm_cte AFTER INSERT ON tfm_source REFERENCING NEW TABLE AS n FOR EACH STATEMENT INSERT INTO tfm_log SELECT q.total FROM n, (WITH tfm_target AS (SELECT 5 AS total) SELECT total FROM tfm_target) q, tfm_target;
+
+
+statement ok
+INSERT INTO tfm_source VALUES (1, 5), (2, 7);
+
+
+query
+SELECT id, total FROM tfm_target ORDER BY id;
+----
+id	total
+1	15
+2	7
+
+
+query
+SELECT x, count(*) > 0 AS logged FROM tfm_log GROUP BY x;
+----
+x	logged
+5	t
+
+
+statement ok
+ALTER TABLE tfm_target RENAME COLUMN total TO amount;
+
+
+statement ok
+ALTER TABLE tfm_target RENAME COLUMN id TO key;
+
+
+statement ok
+ALTER TABLE tfm_source RENAME COLUMN v TO value;
+
+
+statement ok
+ALTER TABLE tfm_target RENAME TO tfm_renamed;
+
+
+statement ok
+INSERT INTO tfm_source VALUES (1, 5), (3, 9);
+
+
+query
+SELECT key, amount FROM tfm_renamed ORDER BY key;
+----
+key	amount
+1	20
+2	7
+3	9
+
+
+query
+SELECT x, count(*) > 0 AS logged FROM tfm_log GROUP BY x;
+----
+x	logged
+5	t
+
+
+statement error depend
+ALTER TABLE tfm_renamed DROP COLUMN amount;
+
+
+statement ok
+DROP TABLE tfm_source;
+
+
+statement ok
+DROP TABLE tfm_renamed;
+
+
+statement ok
+DROP TABLE tfm_log;

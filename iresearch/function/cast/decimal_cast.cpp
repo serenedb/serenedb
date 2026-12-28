@@ -11,6 +11,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/vector_operations/general_cast.hpp"
@@ -61,17 +62,17 @@ struct DecimalScaleInput {
     : result(result_p),
       vector_cast_data(result, parameters),
       limit(limit_p),
-      factor(factor_p),
       source_width(source_width_p),
-      source_scale(source_scale_p) {}
+      source_scale(source_scale_p),
+      factor(factor_p) {}
 
   Vector& result;
   VectorTryCastData vector_cast_data;
   LIMIT_TYPE limit;
-  FACTOR_TYPE factor;
-  FACTOR_TYPE half_factor = 0;
   uint8_t source_width;
   uint8_t source_scale;
+  FACTOR_TYPE factor;
+  FACTOR_TYPE half_factor = 0;
 };
 
 template<typename RESULT_TYPE, typename INPUT_TYPE, typename DATA>
@@ -341,6 +342,8 @@ BoundCastInfo DefaultCasts::DecimalCastSwitch(BindCastInput& input,
       return FromDecimalCast<hugeint_t>;
     case LogicalTypeId::UHUGEINT:
       return FromDecimalCast<uhugeint_t>;
+    case LogicalTypeId::BIGNUM:
+      return Bignum::NumericToBignumCastSwitch(source);
     case LogicalTypeId::DECIMAL: {
       // decimal to decimal cast
       // first we need to figure out the source and target internal types

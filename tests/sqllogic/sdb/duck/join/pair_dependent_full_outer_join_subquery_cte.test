@@ -198,3 +198,19 @@ FULL OUTER JOIN (SELECT b, max(y)::INTEGER AS y FROM pair_unique_domain_r GROUP 
 );
 ----
 physical_plan	<REGEX>:.*CROSS_PRODUCT.*HASH_GROUP_BY.*HASH_GROUP_BY.*
+
+# An input that is itself a join with a subquery on the row of an enclosing LATERAL
+query
+SELECT o.a, count(*), count(q.b), count(q.a)
+FROM (VALUES (1), (2)) o(a), LATERAL (
+	SELECT r.b, l.a
+	FROM pair_l l
+	FULL JOIN (SELECT 1 AS one) c
+	INNER JOIN pair_r r ON EXISTS (SELECT o.a FROM pair_s s WHERE s.b = r.b)
+		ON EXISTS (SELECT 1 FROM pair_s s WHERE s.a = l.a AND s.b = r.b)
+) q
+GROUP BY o.a
+ORDER BY o.a;
+----
+1	7	6	6
+2	7	6	6

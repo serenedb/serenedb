@@ -49,9 +49,8 @@ void ExecutorTask::Deschedule() {
   executor.AddToBeRescheduled(this_ptr);
 }
 
-void ExecutorTask::Reschedule() {
-  auto this_ptr = shared_from_this();
-  executor.RescheduleTask(this_ptr);
+void ExecutorTask::Reschedule(std::shared_ptr<Task> self) {
+  executor.RescheduleTask(std::move(self));
 }
 
 TaskExecutionResult ExecutorTask::Execute(TaskExecutionMode mode) {

@@ -12,14 +12,17 @@
 #include "iresearch/optimizer/join_order/plan_enumerator.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
-#include <cmath>
+#include <ranges>
 
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/join_order/join_node.hpp"
 #include "iresearch/optimizer/join_order/query_graph_manager.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -30,77 +33,6 @@ PlanEnumerator::PlanEnumerator(QueryGraphManager& query_graph_manager,
     query_graph_manager(query_graph_manager),
     cost_model(cost_model) {}
 
-static std::vector<irs::containers::NodeHashSet<RelationIndex>> AddSuperSets(
-  const std::vector<irs::containers::NodeHashSet<RelationIndex>>& current,
-  const std::vector<RelationIndex>& all_neighbors) {
-  std::vector<irs::containers::NodeHashSet<RelationIndex>> ret;
-
-  for (const auto& neighbor_set : current) {
-    auto max_val = absl::c_max_element(neighbor_set);
-    for (const auto& neighbor : all_neighbors) {
-      if (*max_val >= neighbor) {
-        continue;
-      }
-      if (neighbor_set.count(neighbor) == 0) {
-        irs::containers::NodeHashSet<RelationIndex> new_set;
-        for (auto& n : neighbor_set) {
-          new_set.insert(n);
-        }
-        new_set.insert(neighbor);
-        ret.push_back(new_set);
-      }
-    }
-  }
-
-  return ret;
-}
-
-//! Update the exclusion set with all entries in the subgraph
-static void UpdateExclusionSet(
-  optional_ptr<JoinRelationSet> node,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) {
-  for (idx_t i = 0; i < node->count; i++) {
-    exclusion_set.insert(node->relations[i]);
-  }
-}
-
-// works by first creating all sets with cardinality 1
-// then iterates over each previously created group of subsets and will only add
-// a neighbor if the neighbor is greater than all relations in the set.
-static std::vector<irs::containers::NodeHashSet<RelationIndex>>
-GetAllNeighborSets(std::vector<RelationIndex> neighbors) {
-  std::vector<irs::containers::NodeHashSet<RelationIndex>> ret;
-  sort(neighbors.begin(), neighbors.end());
-  std::vector<irs::containers::NodeHashSet<RelationIndex>> added;
-  for (auto& neighbor : neighbors) {
-    added.push_back(irs::containers::NodeHashSet<RelationIndex>({neighbor}));
-    ret.push_back(irs::containers::NodeHashSet<RelationIndex>({neighbor}));
-  }
-  do {
-    added = AddSuperSets(added, neighbors);
-    for (auto& d : added) {
-      ret.push_back(d);
-    }
-  } while (!added.empty());
-#if DEBUG
-  // drive by test to make sure we have an accurate amount of
-  // subsets, and that each neighbor is in a correct amount
-  // of those subsets.
-  D_ASSERT(ret.size() ==
-           static_cast<size_t>(std::pow(2, neighbors.size())) - 1);
-  for (auto& n : neighbors) {
-    idx_t count = 0;
-    for (auto& set : ret) {
-      if (set.count(n) >= 1) {
-        count += 1;
-      }
-    }
-    D_ASSERT(count == static_cast<size_t>(std::pow(2, neighbors.size() - 1)));
-  }
-#endif
-  return ret;
-}
-
 const reference_map_t<JoinRelationSet, std::unique_ptr<DPJoinNode>>&
 PlanEnumerator::GetPlans() const {
   return plans;
@@ -108,46 +40,41 @@ PlanEnumerator::GetPlans() const {
 
 const std::vector<std::reference_wrapper<NeighborInfo>>&
 PlanEnumerator::GetConnections(JoinRelationSet& left, JoinRelationSet& right) {
-  auto& left_cache = connection_cache[left];
-  auto entry = left_cache.find(right);
-  if (entry != left_cache.end()) {
-    return entry->second;
+  auto [entry, inserted] = connection_cache[left].try_emplace(right);
+  if (inserted) {
+    entry->second = query_graph.GetConnections(left, right);
   }
-  auto connections = query_graph.GetConnections(left, right);
-  auto inserted = left_cache.insert(std::make_pair(
-    std::reference_wrapper<JoinRelationSet>(right), std::move(connections)));
-  return inserted.first->second;
-}
-
-static idx_t GetNeighborSetCacheKey(
-  const std::vector<RelationIndex>& neighbors) {
-  idx_t key = 0;
-  for (auto& neighbor : neighbors) {
-    D_ASSERT(neighbor.index < sizeof(idx_t) * 8);
-    key |= idx_t(1) << neighbor.index;
-  }
-  return key;
+  return entry->second;
 }
 
 const std::vector<std::reference_wrapper<JoinRelationSet>>&
 PlanEnumerator::GetAllNeighborRelationSets(
-  std::vector<RelationIndex> neighbors) {
-  auto key = GetNeighborSetCacheKey(neighbors);
-  auto entry = neighbor_set_cache.find(key);
-  if (entry != neighbor_set_cache.end()) {
-    return entry->second;
+  const std::vector<RelationIndex>& neighbors) {
+  SDB_ASSERT(absl::c_is_sorted(neighbors));
+  auto& set_manager = query_graph_manager.set_manager;
+  auto [entry, inserted] =
+    neighbor_set_cache.try_emplace(&set_manager.GetJoinRelation(neighbors));
+  auto& subsets = entry->second;
+  if (!inserted) {
+    return subsets;
   }
 
-  auto all_subset = GetAllNeighborSets(std::move(neighbors));
-  std::vector<std::reference_wrapper<JoinRelationSet>> relation_sets;
-  relation_sets.reserve(all_subset.size());
-  for (const auto& rel_set : all_subset) {
-    relation_sets.push_back(
-      query_graph_manager.set_manager.GetJoinRelation(rel_set));
+  const auto count = (idx_t{1} << neighbors.size()) - 1;
+  subsets.reserve(count);
+  for (const auto neighbor : neighbors) {
+    subsets.push_back(set_manager.GetJoinRelation(neighbor));
   }
-  auto inserted =
-    neighbor_set_cache.insert(std::make_pair(key, std::move(relation_sets)));
-  return inserted.first->second;
+  for (idx_t i = 0; i < subsets.size(); i++) {
+    auto& subset = subsets[i].get();
+    const auto greater =
+      absl::c_upper_bound(neighbors, subset.relations[subset.count - 1]);
+    for (auto next = static_cast<idx_t>(greater - neighbors.begin());
+         next < neighbors.size(); next++) {
+      subsets.push_back(set_manager.Union(subset, subsets[next]));
+    }
+  }
+  SDB_ASSERT(subsets.size() == count);
+  return subsets;
 }
 
 //! Create a new JoinTree node by joining together two previous JoinTree nodes
@@ -293,39 +220,32 @@ bool PlanEnumerator::TryEmitPair(
 }
 
 bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
-  if (node.count == query_graph_manager.relation_manager.NumRelations()) {
+  const auto num_relations =
+    query_graph_manager.relation_manager.NumRelations();
+  if (node.count == num_relations) {
     return true;
   }
   // create the exclusion set as everything inside the subgraph AND anything
   // with members BELOW it
-  irs::containers::NodeHashSet<RelationIndex> exclusion_set;
+  irs::DynamicBitset exclusion_set{num_relations};
   for (idx_t i = 0; i < node.relations[0].index; i++) {
-    exclusion_set.emplace(i);
+    exclusion_set.set(i);
   }
-  UpdateExclusionSet(&node, exclusion_set);
+  for (idx_t i = 0; i < node.count; i++) {
+    exclusion_set.set(node.relations[i].index);
+  }
   // find the neighbors given this exclusion set
-  auto neighbors = query_graph.GetNeighbors(node, exclusion_set);
-  if (neighbors.empty()) {
-    return true;
-  }
-
-  //! Neighbors should be reversed when iterating over them.
-  absl::c_sort(neighbors, std::greater<RelationIndex>());
-  for (idx_t i = 0; i < neighbors.size() - 1; i++) {
-    D_ASSERT(neighbors[i] > neighbors[i + 1]);
-  }
+  const auto neighbors = query_graph.GetNeighbors(node, exclusion_set);
 
   // Dphyp paper missing this.
   // Because we are traversing in reverse order, we need to add neighbors whose
   // number is smaller than the current node to exclusion_set This avoids
   // duplicated enumeration
-  irs::containers::NodeHashSet<RelationIndex> new_exclusion_set = exclusion_set;
-  for (idx_t i = 0; i < neighbors.size(); ++i) {
-    D_ASSERT(new_exclusion_set.find(neighbors[i]) == new_exclusion_set.end());
-    new_exclusion_set.insert(neighbors[i]);
+  for (const auto neighbor : neighbors) {
+    exclusion_set.set(neighbor.index);
   }
 
-  for (auto neighbor : neighbors) {
+  for (const auto neighbor : std::views::reverse(neighbors)) {
     // since the GetNeighbors only returns the smallest element in a list, the
     // entry might not be connected to (only!) this neighbor,  hence we have to
     // do a connectedness check before we can emit it
@@ -338,20 +258,20 @@ bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
       }
     }
 
-    if (!EnumerateCmpRecursive(node, neighbor_relation, new_exclusion_set)) {
+    if (!EnumerateCmpRecursive(node, neighbor_relation, exclusion_set)) {
       return false;
     }
 
-    new_exclusion_set.erase(neighbor);
+    exclusion_set.unset(neighbor.index);
   }
   return true;
 }
 
-bool PlanEnumerator::EnumerateCmpRecursive(
-  JoinRelationSet& left, JoinRelationSet& right,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) {
+bool PlanEnumerator::EnumerateCmpRecursive(JoinRelationSet& left,
+                                           JoinRelationSet& right,
+                                           irs::DynamicBitset& exclusion_set) {
   // get the neighbors of the second relation under the exclusion set
-  auto neighbors = query_graph.GetNeighbors(right, exclusion_set);
+  const auto neighbors = query_graph.GetNeighbors(right, exclusion_set);
   if (neighbors.empty()) {
     return true;
   }
@@ -377,26 +297,28 @@ bool PlanEnumerator::EnumerateCmpRecursive(
     union_sets.push_back(combined_set);
   }
 
-  irs::containers::NodeHashSet<RelationIndex> new_exclusion_set = exclusion_set;
-  for (const auto& neighbor : neighbors) {
-    new_exclusion_set.insert(neighbor);
+  for (const auto neighbor : neighbors) {
+    exclusion_set.set(neighbor.index);
   }
+  const absl::Cleanup restore = [&] {
+    for (const auto neighbor : neighbors) {
+      exclusion_set.unset(neighbor.index);
+    }
+  };
 
   // recursively enumerate the sets
   for (idx_t i = 0; i < union_sets.size(); i++) {
-    // updated the set of excluded entries with this neighbor
-    if (!EnumerateCmpRecursive(left, union_sets[i], new_exclusion_set)) {
+    if (!EnumerateCmpRecursive(left, union_sets[i], exclusion_set)) {
       return false;
     }
   }
   return true;
 }
 
-bool PlanEnumerator::EnumerateCSGRecursive(
-  JoinRelationSet& node,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) {
+bool PlanEnumerator::EnumerateCSGRecursive(JoinRelationSet& node,
+                                           irs::DynamicBitset& exclusion_set) {
   // find neighbors of S under the exclusion set
-  auto neighbors = query_graph.GetNeighbors(node, exclusion_set);
+  const auto neighbors = query_graph.GetNeighbors(node, exclusion_set);
   if (neighbors.empty()) {
     return true;
   }
@@ -416,15 +338,18 @@ bool PlanEnumerator::EnumerateCSGRecursive(
     union_sets.push_back(new_set);
   }
 
-  irs::containers::NodeHashSet<RelationIndex> new_exclusion_set = exclusion_set;
-  for (const auto& neighbor : neighbors) {
-    new_exclusion_set.insert(neighbor);
+  for (const auto neighbor : neighbors) {
+    exclusion_set.set(neighbor.index);
   }
+  const absl::Cleanup restore = [&] {
+    for (const auto neighbor : neighbors) {
+      exclusion_set.unset(neighbor.index);
+    }
+  };
 
   // recursively enumerate the sets
   for (idx_t i = 0; i < union_sets.size(); i++) {
-    // updated the set of excluded entries with this neighbor
-    if (!EnumerateCSGRecursive(union_sets[i], new_exclusion_set)) {
+    if (!EnumerateCSGRecursive(union_sets[i], exclusion_set)) {
       return false;
     }
   }
@@ -434,8 +359,13 @@ bool PlanEnumerator::EnumerateCSGRecursive(
 bool PlanEnumerator::SolveJoinOrderExactly() {
   // now we perform the actual dynamic programming to compute the final result
   // we enumerate over all the possible pairs in the neighborhood
-  for (idx_t i = query_graph_manager.relation_manager.NumRelations(); i > 0;
-       i--) {
+  const auto num_relations =
+    query_graph_manager.relation_manager.NumRelations();
+  irs::DynamicBitset exclusion_set{num_relations};
+  for (idx_t i = 0; i < num_relations; i++) {
+    exclusion_set.set(i);
+  }
+  for (idx_t i = num_relations; i > 0; i--) {
     // for every node in the set, we consider it as the start node once
     auto& start_node =
       query_graph_manager.set_manager.GetJoinRelation(RelationIndex(i - 1));
@@ -443,17 +373,12 @@ bool PlanEnumerator::SolveJoinOrderExactly() {
     if (!EmitCSG(start_node)) {
       return false;
     }
-    // initialize the set of exclusion_set as all the nodes with a number below
-    // this
-    irs::containers::NodeHashSet<RelationIndex> exclusion_set;
-    for (idx_t j = 0; j < i; j++) {
-      exclusion_set.emplace(j);
-    }
     // then we recursively search for neighbors that do not belong to the banned
     // entries
     if (!EnumerateCSGRecursive(start_node, exclusion_set)) {
       return false;
     }
+    exclusion_set.unset(i - 1);
   }
   return true;
 }
@@ -482,7 +407,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
                          Hash(reinterpret_cast<uintptr_t>(key.second)));
     }
   };
-  irs::containers::NodeHashMap<
+  irs::containers::FlatHashMap<
     std::pair<const JoinRelationSet*, const JoinRelationSet*>, PairCost,
     PairHash>
     pair_costs;
@@ -591,15 +516,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
 }
 
 bool PlanEnumerator::HasCompletePlan() const {
-  irs::containers::NodeHashSet<RelationIndex> bindings;
-  for (idx_t relation_idx = 0;
-       relation_idx < query_graph_manager.relation_manager.NumRelations();
-       relation_idx++) {
-    bindings.emplace(relation_idx);
-  }
-  auto& total_relation =
-    query_graph_manager.set_manager.GetJoinRelation(bindings);
-  return plans.find(total_relation) != plans.end();
+  return plans.contains(query_graph_manager.GetTotalRelation());
 }
 
 bool PlanEnumerator::ActivateRequiredCrossProducts() {
@@ -689,14 +606,7 @@ bool PlanEnumerator::SolveJoinOrder() {
 
   // now the optimal join path should have been found
   // get it from the node
-  irs::containers::NodeHashSet<RelationIndex> bindings;
-  for (idx_t i = 0; i < query_graph_manager.relation_manager.NumRelations();
-       i++) {
-    bindings.emplace(i);
-  }
-  auto& total_relation =
-    query_graph_manager.set_manager.GetJoinRelation(bindings);
-  auto final_plan = plans.find(total_relation);
+  auto final_plan = plans.find(query_graph_manager.GetTotalRelation());
   if (!solved) {
     if (force_no_cross_product && query_graph_manager.RequiresCrossProduct()) {
       throw InvalidInputException(

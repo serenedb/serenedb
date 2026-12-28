@@ -165,13 +165,13 @@ class ExpressionBinder {
 
   optional_ptr<DummyBinding> macro_binding;
   optional_ptr<std::vector<DummyBinding>> lambda_bindings;
-  bool searched_last = false;
   //! how deep we are inside another function's arguments. PostgreSQL only
   //! expands a set-returning function at the top level of the select list;
   //! nested in an argument the value is wanted, so generate_series must stay
   //! the scalar LIST-returning overload there (`list_apply(generate_series(1,
   //! n), ...)`).
   idx_t function_arg_level = 0;
+  bool searched_last = false;
 
  public:
   std::unique_ptr<Expression> Bind(
@@ -226,6 +226,8 @@ class ExpressionBinder {
   //! owns the name even though qualification cannot resolve it, and it is the
   //! one that reports any error.
   virtual bool ClaimsAlias(ColumnRefExpression& colref);
+
+  virtual bool KeepsUnknownType() const { return false; }
 
   //! Unify the types of two bound operands and build the bound comparison over
   //! them
@@ -339,10 +341,15 @@ class ExpressionBinder {
   //! function - check IsUnnestFunction first where it can occur.
   static bool IsSelectListSetReturningFunction(const Identifier& function_name);
 
+ protected:
+  bool inside_try = false;
+  bool binding_subquery_argument = false;
+
  private:
   idx_t binds_since_interrupt_check = 0;
 
  protected:
+  BindResult BindExpression(ArrayOperatorExpression& expr, idx_t depth);
   BindResult BindExpression(BetweenExpression& expr, idx_t depth);
   BindResult BindExpression(CaseExpression& expr, idx_t depth);
   BindResult BindExpression(CollateExpression& expr, idx_t depth);
@@ -368,6 +375,11 @@ class ExpressionBinder {
     OperatorExpression& op, std::string_view builtin,
     std::vector<std::unique_ptr<Expression>> children);
   BindResult BindExpression(ParameterExpression& expr, idx_t depth);
+  void CastUnknownArray(std::unique_ptr<ParsedExpression>& array,
+                        const LogicalType& compared_to);
+  std::unique_ptr<Expression> BindElementOperator(
+    const ArrayOperatorExpression& expr, std::unique_ptr<Expression> left,
+    std::unique_ptr<Expression> element);
   BindResult BindExpression(SubqueryExpression& expr, idx_t depth);
   BindResult BindOverParameter(SubqueryExpression& expr,
                                std::unique_ptr<ParsedExpression>& parameter,
@@ -521,8 +533,6 @@ class ExpressionBinder {
   Binder& binder;
   ClientContext& context;
   std::vector<BoundColumnReferenceInfo> bound_columns;
-  bool inside_try = false;
-  bool binding_subquery_argument = false;
 
   //! Binds a lambda as its source text, a value of
   //! FunctionSignature::LambdaSourceType(), and a list literal as a list whose

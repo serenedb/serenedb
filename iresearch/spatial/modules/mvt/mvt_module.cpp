@@ -24,6 +24,8 @@
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -218,25 +220,20 @@ class MVTValueSet {
     vec.clear();
   }
   uint32_t Insert(const MVTValue& val) {
-    const auto it =
-      map.insert(std::make_pair(val, static_cast<uint32_t>(map.size())));
-    if (it.second) {
-      // New entry, add it to the order vector
-      vec.emplace_back(it.first->first);
+    const auto [it, is_new] =
+      map.try_emplace(val, static_cast<uint32_t>(vec.size()));
+    if (is_new) {
+      vec.push_back(val);
     }
-    return it.first->second;
+    return it->second;
   }
 
-  std::vector<std::reference_wrapper<const MVTValue>>& GetOrderedValues() {
-    return vec;
-  }
+  const std::vector<MVTValue>& GetOrderedValues() const { return vec; }
 
  private:
-  // Unordered map is pointer-stable, so we can store references in the order
-  // vector
-  irs::containers::NodeHashMap<MVTValue, uint32_t, MVTValueHash, MVTValueEq>
+  irs::containers::FlatHashMap<MVTValue, uint32_t, MVTValueHash, MVTValueEq>
     map;
-  std::vector<std::reference_wrapper<const MVTValue>> vec;
+  std::vector<MVTValue> vec;
 };
 
 struct MVTFeature {
@@ -353,8 +350,7 @@ struct MVTLayer {
       layer_writer.AddString(3, key);
     }
 
-    for (const auto& tag : tag_dict.GetOrderedValues()) {
-      auto& val = tag.get();
+    for (const auto& val : tag_dict.GetOrderedValues()) {
       ProtobufWriter<std::vector<char>> val_writer{layer_writer,
                                                    4};  // values = 4
       switch (val.type) {
@@ -836,7 +832,6 @@ struct ST_AsMVT {
   };
 
   static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    auto& context = input.GetClientContext();
     auto& arguments = input.GetArguments();
 
     auto result = std::make_unique<BindData>();
@@ -851,74 +846,47 @@ struct ST_AsMVT {
     // Fold all the other parameters
 
     if (arguments.size() >= 2) {
-      auto& layer_expr = arguments[1];
-      if (layer_expr->IsFoldable()) {
-        auto layer_val =
-          ExpressionExecutor::EvaluateScalar(context, *layer_expr);
-        if (!layer_val.IsNull()) {
-          result->layer_name = StringValue::Get(layer_val);
-          if (result->layer_name.empty()) {
-            throw InvalidInputException("ST_AsMVT: layer name cannot be empty");
-          }
+      const auto layer_val = input.GetConstant(1);
+      if (!layer_val.IsNull()) {
+        result->layer_name = StringValue::Get(layer_val);
+        if (result->layer_name.empty()) {
+          throw InvalidInputException("ST_AsMVT: layer name cannot be empty");
         }
-      } else {
-        throw InvalidInputException(
-          "ST_AsMVT: layer name must be a constant string");
       }
     }
 
     if (arguments.size() >= 3) {
-      auto& extent_expr = arguments[2];
-      if (extent_expr->IsFoldable()) {
-        auto extent_val =
-          ExpressionExecutor::EvaluateScalar(context, *extent_expr);
-        if (extent_val.IsNull()) {
-          throw InvalidInputException("ST_AsMVT: extent cannot be NULL");
-        }
-        result->extent = IntegerValue::Get(extent_val);
-        if (result->extent == 0) {
-          throw InvalidInputException(
-            "ST_AsMVT: extent must be greater than zero");
-        }
-      } else {
+      const auto extent_val = input.GetConstant(2);
+      if (extent_val.IsNull()) {
+        throw InvalidInputException("ST_AsMVT: extent cannot be NULL");
+      }
+      result->extent = IntegerValue::Get(extent_val);
+      if (result->extent == 0) {
         throw InvalidInputException(
-          "ST_AsMVT: extent must be a constant integer");
+          "ST_AsMVT: extent must be greater than zero");
       }
     }
     std::string geom_name;
     if (arguments.size() >= 4) {
-      auto& geom_expr = arguments[3];
-      if (geom_expr->IsFoldable()) {
-        auto geom_val = ExpressionExecutor::EvaluateScalar(context, *geom_expr);
-        if (!geom_val.IsNull()) {
-          geom_name = StringValue::Get(geom_val);
-          if (geom_name.empty()) {
-            throw InvalidInputException(
-              "ST_AsMVT: geometry column name cannot be empty");
-          }
+      const auto geom_val = input.GetConstant(3);
+      if (!geom_val.IsNull()) {
+        geom_name = StringValue::Get(geom_val);
+        if (geom_name.empty()) {
+          throw InvalidInputException(
+            "ST_AsMVT: geometry column name cannot be empty");
         }
-      } else {
-        throw InvalidInputException(
-          "ST_AsMVT: geometry column name must be a constant string");
       }
     }
 
     std::string feature_id_name;
     if (arguments.size() >= 5) {
-      auto& feature_expr = arguments[4];
-      if (feature_expr->IsFoldable()) {
-        auto feature_val =
-          ExpressionExecutor::EvaluateScalar(context, *feature_expr);
-        if (!feature_val.IsNull()) {
-          feature_id_name = StringValue::Get(feature_val);
-          if (feature_id_name.empty()) {
-            throw InvalidInputException(
-              "ST_AsMVT: feature id column name cannot be empty");
-          }
+      const auto feature_val = input.GetConstant(4);
+      if (!feature_val.IsNull()) {
+        feature_id_name = StringValue::Get(feature_val);
+        if (feature_id_name.empty()) {
+          throw InvalidInputException(
+            "ST_AsMVT: feature id column name cannot be empty");
         }
-      } else {
-        throw InvalidInputException(
-          "ST_AsMVT: feature id column name must be a constant string");
       }
     }
 
@@ -983,7 +951,7 @@ struct ST_AsMVT {
       }
     }
 
-    irs::containers::NodeHashSet<LogicalTypeId> valid_property_types = {
+    irs::containers::FlatHashSet<LogicalTypeId> valid_property_types = {
       LogicalTypeId::VARCHAR, LogicalTypeId::FLOAT,  LogicalTypeId::DOUBLE,
       LogicalTypeId::INTEGER, LogicalTypeId::BIGINT, LogicalTypeId::BOOLEAN};
 

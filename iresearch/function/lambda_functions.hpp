@@ -56,9 +56,9 @@ class LambdaCaptures final : public LazyColumns {
   optional_ptr<const SelectionVector> rows;
   idx_t row_count = 0;
   bool consecutive_rows = false;
+  bool all_constant = true;
   idx_t first_row = 0;
   idx_t chunk_rows = 0;
-  bool all_constant = true;
 };
 
 struct LambdaFunctionData : public FunctionData {
@@ -153,6 +153,10 @@ class LambdaFunctions {
   //! Internally executes list_filter
   static void ListFilterFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result);
+  static void ListAnyFunction(DataChunk& args, ExpressionState& state,
+                              Vector& result);
+  static void ListAllFunction(DataChunk& args, ExpressionState& state,
+                              Vector& result);
   //! Internally executes list_reduce
   static void ListReduceFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result);

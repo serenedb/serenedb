@@ -401,12 +401,12 @@ class JSONCopyEncoder final : public CopyRowsEncoder {
 };
 
 struct JSONCopyBindData final : public CopyRowsBindData {
-  bool geojson = false;
   std::unique_ptr<FunctionData> formats;
-  bool array = false;
   FileCompressionType compression = FileCompressionType::AUTO_DETECT;
   std::optional<int64_t> compression_level;
   std::optional<TextEncoding> encoding;
+  bool geojson = false;
+  bool array = false;
 
   std::unique_ptr<CopyRowsEncoder> MakeEncoder(
     ClientContext& context) const final {
@@ -511,22 +511,15 @@ std::unique_ptr<FunctionData> GeoJSONCopyBind(
 
 std::vector<std::unique_ptr<Expression>> JSONCopySelect(
   CopyToSelectInput& input) {
-  std::vector<std::unique_ptr<Expression>> result;
   auto& payload = input.select_list[0];
   const auto& type = payload->GetReturnType();
   auto json_type = JSONFunctions::GetJSONCopyPayloadType(type);
   if (json_type == type) {
-    return result;
+    return {};
   }
-  auto alias = payload->GetAlias();
   payload = BoundCastExpression::AddCastToType(input.context,
                                                std::move(payload), json_type);
-  payload->SetAlias(std::move(alias));
-  irs::containers::ReserveMore(result, input.select_list.size());
-  for (auto& expression : input.select_list) {
-    result.push_back(std::move(expression));
-  }
-  return result;
+  return std::move(input.select_list);
 }
 
 }  // namespace

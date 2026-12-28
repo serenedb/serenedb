@@ -512,11 +512,11 @@ statement ok
 set timezone = 'Asia/Kolkata';
 
 # Adding and subtracting infinities
-statement error Cannot subtract infinite timestamps
+statement error [Cc]annot subtract infinite timestamps
 SELECT TIMESTAMPTZ 'Infinity' - TIMESTAMPTZ 'Infinity';
 
-statement error Cannot subtract infinite timestamps
+statement error [Cc]annot subtract infinite timestamps
 SELECT TIMESTAMPTZ 'Infinity' - TIMESTAMPTZ '-Infinity';
 
-statement error Cannot subtract infinite timestamps
+statement error [Cc]annot subtract infinite timestamps
 SELECT TIMESTAMPTZ 'Infinity' - TIMESTAMPTZ '2020-01-01';

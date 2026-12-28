@@ -16,6 +16,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -414,10 +415,10 @@ void VariantShreddingState::SetShredded(uint32_t row, uint32_t values_index,
   count++;
 }
 
-irs::containers::NodeHashSet<std::string> VariantShreddingState::ObjectFields()
+irs::containers::FlatHashSet<std::string> VariantShreddingState::ObjectFields()
   const {
   D_ASSERT(type.id() == LogicalTypeId::STRUCT);
-  irs::containers::NodeHashSet<std::string> res;
+  irs::containers::FlatHashSet<std::string> res;
   auto& child_types = StructType::GetChildTypes(type);
   for (auto& entry : child_types) {
     res.emplace(entry.first.GetIdentifierName());

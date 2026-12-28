@@ -952,13 +952,13 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   static constexpr idx_t SAMPLE_ROWS = 20;
 
   bool compact;
+  bool complete = true;
   idx_t max_rows;
   idx_t max_bytes;
   idx_t max_cell_width;
   idx_t row_count = 0;
   idx_t head_rows = 0;
   idx_t tail_rows = 0;
-  bool complete = true;
   const char* cap_hint = "";
   duckdb::hash_t result_hash = 0;
 };

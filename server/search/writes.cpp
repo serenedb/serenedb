@@ -37,6 +37,7 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -512,7 +513,71 @@ OwnWrites OwnOf(const StoreWrites& w) {
           .piece = w.piece.written.segment ? &w.piece : nullptr,
           .segments = w.own_segments,
           .removals = w.changes.removals,
-          .patches = w.changes.patches};
+          .patches = w.changes.patches,
+          .insertion_order = w.insertion_order};
+}
+
+void NoteOrder(const duckdb::ClientContext& context, StoreWrites& w) {
+  w.insertion_order =
+    w.insertion_order ||
+    (w.layout->IsTable() && !w.layout->Sort() &&
+     duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context));
+}
+
+void AddSegments(StoreWrites& w, std::span<const irs::WrittenSegment> segments,
+                 const NumbersPtr& holds, bool placed_later) {
+  irs::containers::ReserveMore(w.own_segments, segments.size());
+  for (const auto& segment : segments) {
+    w.own_segments.push_back({
+      .written = segment,
+      .holds = holds,
+      .runs = {{.place = w.own_segment_rows}},
+    });
+    if (!placed_later) {
+      w.own_segment_rows += segment.segment->Docs();
+    }
+  }
+}
+
+void DropSegments(StoreWrites& w) noexcept {
+  w.own_segments.clear();
+  w.own_segment_rows = 0;
+}
+
+struct OwnRun {
+  const irs::SegmentView* segment = nullptr;
+  uint64_t begin = 0;
+  uint64_t end = 0;
+  uint64_t place = 0;
+};
+
+std::vector<OwnRun> OwnRunsByPlace(const StoreWrites& w,
+                                   const StoreVersion& version) {
+  std::vector<OwnRun> placed;
+  for (const auto& segment : version.Segments()) {
+    if (segment.Id() == OwnRowsId(w.rows_generation)) {
+      placed.push_back({.segment = &segment,
+                        .end = segment.Docs(),
+                        .place = w.own_segment_rows});
+      continue;
+    }
+    const auto own =
+      absl::c_find_if(w.own_segments, [&](const HeldSegment& held) {
+        return held.written.segment->Id() == segment.Id();
+      });
+    if (own != w.own_segments.end()) {
+      ForEachRun(
+        own->runs, segment.Docs(),
+        [&](uint64_t begin, uint64_t end, uint64_t place) {
+          placed.push_back(
+            {.segment = &segment, .begin = begin, .end = end, .place = place});
+        });
+    }
+  }
+  absl::c_sort(placed, [](const OwnRun& lhs, const OwnRun& rhs) {
+    return lhs.place < rhs.place;
+  });
+  return placed;
 }
 
 bool ChangesRows(const StoreWrites& w) noexcept {
@@ -567,7 +632,8 @@ void ForgetRemovedKeys(StoreWrites& w) {
 
 void ForgetRows(StoreWrites& w) {
   w.transactions.clear();
-  w.own_segments.clear();
+  DropSegments(w);
+  w.insertion_order = false;
   w.own_maps.clear();
   w.definitions.clear();
   w.checked_rules.clear();
@@ -617,7 +683,6 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w,
   const auto first_map = w.own_maps.size();
   const auto flushed = trx->Flush(/*sync=*/true);
   irs::containers::ReserveMore(w.own_maps, flushed.size());
-  irs::containers::ReserveMore(w.own_segments, flushed.size());
   for (const auto& segment : flushed) {
     const auto docs = segment.segment->Docs();
     irs::AppendDocMaps(
@@ -630,8 +695,8 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w,
       },
       segment.fed_docs, w.own_maps);
     rank += docs;
-    w.own_segments.push_back({.written = segment, .holds = layout.Holds()});
   }
+  AddSegments(w, flushed, layout.Holds(), false);
   CarrySegmentPatches(changes.patches, rows_id,
                       std::span{w.own_maps}.subspan(first_map));
   w.transactions.push_back(std::move(trx));
@@ -851,17 +916,50 @@ void Writes::Discard(const Store& store) {
   }
 }
 
-void Writes::AddOwnSegments(const std::shared_ptr<Store>& store,
+void Writes::AddOwnSegments(duckdb::ClientContext& context,
+                            const std::shared_ptr<Store>& store,
                             std::unique_ptr<irs::SegmentSession> trx,
                             std::span<const irs::WrittenSegment> flushed,
-                            const NumbersPtr& holds) {
+                            const NumbersPtr& holds, bool placed_later) {
   auto& w = EnsureStoreWrites(store);
   absl::MutexLock lock{&w.mutex};
-  irs::containers::ReserveMore(w.own_segments, flushed.size());
-  for (const auto& segment : flushed) {
-    w.own_segments.push_back({.written = segment, .holds = holds});
+  NoteOrder(context, w);
+  if (w.insertion_order && w.changes.HasBufferedRows()) {
+    FlushRows(context, w, *LayoutToPack(w));
   }
+  AddSegments(w, flushed, holds, placed_later);
   w.transactions.push_back(std::move(trx));
+  ++w.revision;
+}
+
+void Writes::PlaceRows(const std::shared_ptr<Store>& store,
+                       std::span<const PlacedRows> rows) {
+  auto& w = EnsureStoreWrites(store);
+  absl::MutexLock lock{&w.mutex};
+  irs::containers::FlatHashMap<uint64_t, RowRuns> placed;
+  for (const auto& part : rows) {
+    placed[part.segment].push_back(
+      {.row = part.row, .place = w.own_segment_rows});
+    w.own_segment_rows += part.rows;
+  }
+  for (auto& held : w.own_segments) {
+    const auto it = placed.find(held.written.segment->Id());
+    if (it == placed.end()) {
+      continue;
+    }
+    auto& runs = it->second;
+    absl::c_sort(runs, [](const RowRun& lhs, const RowRun& rhs) {
+      return lhs.row < rhs.row;
+    });
+    runs.erase(std::ranges::unique(runs,
+                                   [](const RowRun& run, const RowRun& next) {
+                                     return next.place - run.place ==
+                                            next.row - run.row;
+                                   })
+                 .begin(),
+               runs.end());
+    held.runs = std::move(runs);
+  }
   ++w.revision;
 }
 
@@ -872,6 +970,7 @@ void Writes::AddInlineRows(duckdb::ClientContext& context,
                            uint64_t bytes, uint64_t flush_above) {
   auto& w = EnsureStoreWrites(store);
   absl::MutexLock lock{&w.mutex};
+  NoteOrder(context, w);
   if (w.changes.HasBufferedRows() &&
       !absl::c_equal(w.changes.column_ids, column_ids)) {
     FlushRows(context, w, *LayoutToPack(w));
@@ -886,7 +985,7 @@ void Writes::AddInlineRows(duckdb::ClientContext& context,
 
 void Writes::RewriteOwn(
   duckdb::ClientContext& context, const std::shared_ptr<Store>& store,
-  absl::FunctionRef<void(const irs::SegmentView&,
+  absl::FunctionRef<void(const irs::SegmentView&, uint64_t begin, uint64_t end,
                          connector::SearchSinkInsertBaseImpl&)>
     feed) {
   auto* found = FindStoreWrites(store->GetId());
@@ -909,17 +1008,13 @@ void Writes::RewriteOwn(
     auto trx = std::make_unique<irs::SegmentSession>(store->Session(*layout));
     {
       const auto sink = connector::MakeTableSink(*trx, *layout, context);
-      for (const auto& sub : read.Version().Segments()) {
-        if (absl::c_linear_search(own, sub.Id())) {
-          feed(sub, *sink);
-        }
+      for (const auto& run : OwnRunsByPlace(w, read.Version())) {
+        feed(*run.segment, run.begin, run.end, *sink);
       }
     }
     const auto flushed = trx->Flush(/*sync=*/true);
-    w.own_segments.clear();
-    for (const auto& segment : flushed) {
-      w.own_segments.push_back({.written = segment, .holds = layout->Holds()});
-    }
+    DropSegments(w);
+    AddSegments(w, flushed, layout->Holds(), false);
     w.transactions.clear();
     w.transactions.push_back(std::move(trx));
     w.own_maps.clear();
@@ -1264,7 +1359,7 @@ void Writes::AddSearchTruncate(duckdb::ClientContext& context,
   auto removal = std::move(all).Finish(segments);
   absl::MutexLock lock{&w.mutex};
   w.transactions.clear();
-  w.own_segments.clear();
+  DropSegments(w);
   w.own_maps.clear();
   w.definitions.clear();
   w.unknown_rules.clear();
@@ -2762,6 +2857,7 @@ std::vector<LogSection> Writes::TakeLog() {
       .patches = std::move(w.changes.patches),
       .manifest = std::move(w.manifest),
       .replaces_rows = w.replaces_rows,
+      .insertion_order = w.insertion_order,
     };
     if (w.store->IsDurable()) {
       sections.push_back({

@@ -105,8 +105,6 @@ AsyncWriteQueue::~AsyncWriteQueue() {
 #endif
 }
 
-bool AsyncWriteQueue::IsAsync() const { return executor != nullptr; }
-
 bool AsyncWriteQueue::HasError() { return executor && executor->HasError(); }
 
 void AsyncWriteQueue::Submit(AsyncWriteRequest request) {
@@ -508,8 +506,6 @@ ManagedAsyncWriteQueue::~ManagedAsyncWriteQueue() {
   D_ASSERT(!closed || drained);
 #endif
 }
-
-bool ManagedAsyncWriteQueue::IsAsync() const { return write_queue->IsAsync(); }
 
 bool ManagedAsyncWriteQueue::HasError() { return write_queue->HasError(); }
 
@@ -1016,10 +1012,6 @@ ManagedAsyncWriteStreamQueue::~ManagedAsyncWriteStreamQueue() {
   D_ASSERT(closed || drained);
   D_ASSERT(!closed || drained);
 #endif
-}
-
-bool ManagedAsyncWriteStreamQueue::IsAsync() const {
-  return write_queue->IsAsync();
 }
 
 bool ManagedAsyncWriteStreamQueue::HasError() {

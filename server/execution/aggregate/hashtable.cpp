@@ -1570,26 +1570,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   return new_group_count;
 }
 
-// this is to support distinct aggregations where we need to record whether we
-// have already seen a value for a group
-idx_t GroupedAggregateHashTable::FindOrCreateGroups(
-  DataChunk& groups, Vector& group_hashes, Vector& addresses_out,
-  SelectionVector& new_groups_out) {
-  return FindOrCreateGroupsInternal(groups, group_hashes, addresses_out,
-                                    new_groups_out);
-}
-
 void GroupedAggregateHashTable::FindOrCreateGroups(DataChunk& groups,
                                                    Vector& addresses) {
   // create a dummy new_groups sel vector
   FindOrCreateGroups(groups, addresses, state.new_groups);
-}
-
-idx_t GroupedAggregateHashTable::FindOrCreateGroups(
-  DataChunk& groups, Vector& addresses_out, SelectionVector& new_groups_out) {
-  groups.Hash(state.hashes);
-  return FindOrCreateGroups(groups, state.hashes, addresses_out,
-                            new_groups_out);
 }
 
 void GroupedAggregateHashTable::InitializeLookupState(

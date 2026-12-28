@@ -641,7 +641,7 @@ struct LogicalType {
   //! for special handling
   static constexpr auto JSON_TYPE_NAME = "JSON";
   static LogicalType JSON();  // NOLINT
-  bool IsJSONType() const;
+  bool IsJSONType() const { return BaseOid() == sdb::catalog::kJsonType; }
   bool IsAggregateState() const;
 };
 

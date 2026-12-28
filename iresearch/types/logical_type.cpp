@@ -1985,10 +1985,6 @@ LogicalType LogicalType::JSON() {
   return json_type;
 }
 
-bool LogicalType::IsJSONType() const {
-  return BaseOid() == sdb::catalog::kJsonType;
-}
-
 bool LogicalType::IsAggregateState() const {
   return Oid() == sdb::catalog::kAggregateStateType;
 }

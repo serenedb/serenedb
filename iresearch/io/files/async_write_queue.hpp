@@ -107,7 +107,7 @@ class AsyncWriteQueue {
  public:
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! Submit writes synchronously.
-  bool IsAsync() const;
+  bool IsAsync() const { return executor != nullptr; }
   //! Return whether the async task executor has captured an error.
   bool HasError();
   //! Submit one owned positional request to the configured sync/async write
@@ -265,7 +265,7 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
  public:
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! RegisterWrite writes synchronously.
-  bool IsAsync() const;
+  bool IsAsync() const { return write_queue->IsAsync(); }
   //! Return whether the async task executor has captured an error.
   bool HasError();
   //! Schedule as many drain requests as the pending queue allows.
@@ -426,7 +426,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
  public:
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! RegisterWrite writes synchronously.
-  bool IsAsync() const;
+  bool IsAsync() const { return write_queue->IsAsync(); }
   //! Return whether the async task executor has captured an error.
   bool HasError();
   //! Add an owned payload at the next contiguous logical offset to the

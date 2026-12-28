@@ -29,7 +29,7 @@
 #include <array>
 #include <cstdlib>
 #include <functional>
-#include <iresearch/common/sorting/row_sort.hpp>
+#include <iresearch/common/sorting/key_columns.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -561,11 +561,8 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   constexpr size_t kLimit = size_t{256} << 10;
   constexpr uint32_t kDocs = 20000;
   const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
-  const auto key_bytes =
-    duckdb::RowSort::Bytes(
-      duckdb::TupleDataLayout::GetSortKeyWidth(duckdb::LogicalType::BIGINT), 1,
-      0) +
-    sizeof(uint32_t);
+  irs::KeyFootprint keys;
+  keys.AddColumn(duckdb::LogicalType::BIGINT, 0);
   for (const bool sorted : {false, true}) {
     SCOPED_TRACE(sorted);
     auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns,
@@ -589,26 +586,26 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
     }
     EXPECT_LT(1, segments.size());
     for (const auto* segment : segments) {
-      EXPECT_LE(segment->Docs() * key_bytes, kLimit);
+      const uint64_t rows = segment->Docs();
+      EXPECT_LE(
+        keys.ArrayBytes(rows) + keys.SortBytes(rows) + rows * sizeof(uint32_t),
+        kLimit);
       ExpectSorted(*segment, spec);
     }
   }
 }
 
-TEST_P(SortedIndexTestCase, a_sorted_writer_counts_the_arena_of_wide_keys) {
+TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_by_several_keys) {
   constexpr size_t kLimit = size_t{256} << 10;
   constexpr uint32_t kDocs = 20000;
   constexpr irs::field_id kKeys = 3;
   std::vector<irs::SortKey> spec;
+  irs::KeyFootprint keys;
   for (irs::field_id k = 0; k != kKeys; ++k) {
     spec.push_back({.column = kTypedColumn + k});
+    keys.AddColumn(duckdb::LogicalType::BIGINT, 0);
   }
-  const auto width = kKeys * duckdb::TupleDataLayout::GetSortKeyWidth(
-                               duckdb::LogicalType::BIGINT);
-  const auto row_bytes =
-    kKeys * sizeof(int64_t) +
-    sizeof(duckdb::SortKey<duckdb::SortKeyType::PAYLOAD_VARIABLE_32>) + width +
-    sizeof(uint32_t);
+  constexpr auto kRowBytes = kKeys * sizeof(int64_t) + sizeof(uint32_t);
   auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns, spec);
   options.limits.memory = kLimit;
   const auto dir = MemoryDir();
@@ -628,7 +625,9 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_the_arena_of_wide_keys) {
   EXPECT_EQ(kDocs, reader.Docs());
   EXPECT_LT(1, segments.size());
   for (const auto* segment : segments) {
-    EXPECT_LE(segment->Docs() * row_bytes, kLimit + row_bytes);
+    const uint64_t rows = segment->Docs() - 1;
+    EXPECT_LE(keys.ArrayBytes(rows) + keys.SortBytes(rows) + rows * kRowBytes,
+              kLimit);
     ExpectSorted(*segment, spec);
   }
 }

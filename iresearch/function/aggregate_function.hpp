@@ -131,12 +131,6 @@ using aggregate_cluster_update_t = void (*)(Vector inputs[],
                                             idx_t input_count,
                                             const ClusteredAggr& clustered,
                                             idx_t count);
-using aggregate_window_t = void (*)(AggregateInputData& aggr_input_data,
-                                    const WindowPartitionInput& partition,
-                                    const_data_ptr_t g_state,
-                                    data_ptr_t l_state,
-                                    const SubFrames& subframes, Vector& result,
-                                    idx_t rid);
 using aggregate_window_batch_t = void (*)(AggregateInputData& aggr_input_data,
                                           const WindowPartitionInput& partition,
                                           const_data_ptr_t g_state,
@@ -214,6 +208,10 @@ class AggregateFunctionCallbacks {
   aggregate_cluster_update_t GetStateClusterUpdateCallback() const noexcept {
     return cluster_update;
   }
+  void SetStateClusterUpdateCallback(
+    aggregate_cluster_update_t callback) noexcept {
+    cluster_update = callback;
+  }
 
   bool HasStateCombineCallback() const noexcept { return combine; }
   aggregate_combine_t GetStateCombineCallback() const noexcept {
@@ -253,10 +251,6 @@ class AggregateFunctionCallbacks {
     destructor = callback;
   }
 
-  aggregate_window_t GetWindowCallback() const noexcept { return window; }
-  void SetWindowCallback(aggregate_window_t callback) noexcept {
-    window = callback;
-  }
   bool HasWindowInitCallback() const noexcept { return window_init; }
   aggregate_wininit_t GetWindowInitCallback() const noexcept {
     return window_init;
@@ -264,7 +258,6 @@ class AggregateFunctionCallbacks {
   void SetWindowInitCallback(aggregate_wininit_t callback) noexcept {
     window_init = callback;
   }
-  bool HasWindowBatchCallback() const noexcept { return window_batch; }
   aggregate_window_batch_t GetWindowBatchCallback() const noexcept {
     return window_batch;
   }
@@ -361,7 +354,7 @@ class AggregateFunctionCallbacks {
   }
 
   bool CanAggregate() const noexcept { return update || combine || finalize; }
-  bool CanWindow() const noexcept { return window || window_batch; }
+  bool CanWindow() const noexcept { return window_batch; }
 
  protected:
   aggregate_size_t state_size = nullptr;
@@ -371,7 +364,6 @@ class AggregateFunctionCallbacks {
   aggregate_finalize_t finalize = nullptr;
   aggregate_init_local_state_finalize_t init_local_state_finalize = nullptr;
   aggregate_cluster_update_t cluster_update = nullptr;
-  aggregate_window_t window = nullptr;
   aggregate_wininit_t window_init = nullptr;
   aggregate_window_batch_t window_batch = nullptr;
   const AggregateFrameKernels* frame_kernels = nullptr;
@@ -400,6 +392,8 @@ struct AggregateFunctionProperties : FunctionProperties {
     AggregateDistinctDependent::DISTINCT_DEPENDENT;
   bool single_value_identity = false;
   bool is_holistic = false;
+  bool sorts_to_finalize = false;
+  AggregateConcatenation concatenation = AggregateConcatenation::NONE;
 };
 
 class BaseAggregateFunction
@@ -431,6 +425,16 @@ class BaseAggregateFunction
   }
   bool IsHolistic() const noexcept { return properties.is_holistic; }
   void SetIsHolistic(bool value) noexcept { properties.is_holistic = value; }
+  bool SortsToFinalize() const noexcept { return properties.sorts_to_finalize; }
+  void SetSortsToFinalize(bool value) noexcept {
+    properties.sorts_to_finalize = value;
+  }
+  AggregateConcatenation GetConcatenation() const noexcept {
+    return properties.concatenation;
+  }
+  void SetConcatenation(AggregateConcatenation value) noexcept {
+    properties.concatenation = value;
+  }
 };
 
 class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {

@@ -130,3 +130,24 @@ def test_a_linked_worktree_has_a_checkout_of_its_own(root, tmp_path):
     services.check_out(tmp_path / "linked", RESOURCES, "croaring")
     assert files(tmp_path / "linked") == ["croaring/d.txt", "record.json"]
     assert files(root) == ["iresearch/b/c.txt", "record.json"]
+
+
+@pytest.mark.parametrize("ci", ["", "true"])
+def test_a_download_that_misses_the_pinned_commit_is_tried_again(root, remote, tmp_path, monkeypatch, ci):
+    monkeypatch.setenv("CI", ci)
+    late = tmp_path / "late"
+    git("clone", "-q", "--branch", "v2026.12.09", str(remote), str(late), cwd=tmp_path)
+    pin(root, commit(late, "iresearch/new.txt"))
+    monkeypatch.setattr(services.time, "sleep",
+                        lambda _: git("fetch", "-q", str(late), "HEAD:refs/heads/late", cwd=remote))
+    services.check_out(root, RESOURCES, "iresearch")
+    assert {"iresearch/b/c.txt", "iresearch/new.txt"} <= set(files(root))
+
+
+def test_a_download_that_never_works_is_an_error(root, remote, monkeypatch):
+    remote.rename(remote.with_name("gone"))
+    waits = []
+    monkeypatch.setattr(services.time, "sleep", waits.append)
+    with pytest.raises(subprocess.CalledProcessError):
+        services.check_out(root, RESOURCES, "iresearch")
+    assert waits == [1, 2, 4]

@@ -28,7 +28,7 @@ namespace duckdb {
 namespace {
 
 void TrySetMinimum(PhysicalOperator& plan,
-                   const std::vector<std::unique_ptr<Expression>>& filters) {
+                   std::span<const std::unique_ptr<Expression>> filters) {
   auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
   if (!aggregate) {
     return;
@@ -52,7 +52,7 @@ void TrySetMinimum(PhysicalOperator& plan,
                                  : left;
     const auto source = PhysicalHashAggregate::AggregateColumn(
       plan, downCast<BoundReferenceExpression>(column).Index());
-    if (!source.column.IsValid() || source.decompressed ||
+    if (!source.column.IsValid() || source.recoded ||
         source.column.GetIndex() < data.groups.size() ||
         source.column.GetIndex() >=
           data.groups.size() + data.aggregates.size()) {

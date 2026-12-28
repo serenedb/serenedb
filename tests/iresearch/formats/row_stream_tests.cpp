@@ -37,7 +37,6 @@
 #include <iresearch/formats/row_input.hpp>
 #include <iresearch/formats/row_stream.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/main/query_result_stream.hpp>
@@ -497,17 +496,6 @@ TEST_F(RowStreamTest, HostStreamRowWindowCountsAgainstTheMemoryLimit) {
     "new_line = '\\n', "
     "max_line_size = 32000000, buffer_size = 32000000)");
   _connection.Query("SET SESSION threads = 1")->ThrowIfError();
-  // memory_limit is global. The embedded database may start with a non-default
-  // limit, and a failed assertion must leave that limit intact too.
-  const auto& config = duckdb::RuntimeConfig::GetConfig(*_connection.context);
-  const auto previous = config.options.maximum_memory;
-  absl::Cleanup restore = [&] {
-    if (config.options.maximum_memory != previous) {
-      auto result =
-        _connection.Query(absl::StrCat("SET memory_limit = '", previous, "B'"));
-      EXPECT_FALSE(result->HasError()) << result->GetError();
-    }
-  };
   _connection.Query("SET memory_limit = '10MiB'")->ThrowIfError();
   {
     // Only the retained result exposes the error type for the failed scan.

@@ -500,8 +500,59 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
+statement error
+SELECT k, min(v::SMALLINT) FROM sbt_narrow GROUP BY k;
+----
+db error: ERROR: Type INT32 with value 40000 can't be cast because the value is out of range for the destination type INT16 when casting from source column v
+
+
 statement ok
 DROP TABLE sbt_narrow;
+
+
+# MIN and MAX of a cast that keeps the order are the cast of the lowest and of the highest value, so a value that does not fit is still an error. mean() is avg().
+statement ok
+CREATE TABLE sbt_ordered WITH (compaction_interval = 0, row_group_size = 2048) AS
+SELECT i // 2048 AS k, DATE '2026-01-01' + (i // 2048)::INTEGER AS day, TIMESTAMP '2026-01-01 22:00' + to_seconds(i * 37) AS moment,
+       CASE WHEN i = 5000 THEN 1e10 ELSE (i % 2048) / 4.0 - 100 END::DOUBLE AS ratio, i % 100 AS v FROM range(6144) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt_ordered;
+
+
+query
+SELECT day::TEXT AS day, min(moment::DATE) AS first, max(moment::DATE) AS last, min(ratio::INTEGER) AS low, max(ratio::DECIMAL(12, 1)) AS high, max(v::DOUBLE) AS v, mean(v) AS mean, count(v::BIGINT) AS c FROM sbt_ordered WHERE k < 2 GROUP BY day::TEXT ORDER BY day;
+----
+day	first	last	low	high	v	mean	c
+2026-01-01	2026-01-01	2026-01-02	-100	411.8	99	48.890625	2048
+2026-01-02	2026-01-02	2026-01-03	-100	411.8	99	50.015625	2048
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT day::TEXT AS day, min(moment::DATE), max(ratio::DECIMAL(12, 1)), mean(v) FROM sbt_ordered WHERE k < 2 GROUP BY day::TEXT;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=614, rows=2, time=0.000000s) Projections: "day, min(CAST(moment AS DATE)), max(CAST(ratio AS DECIMAL(12,1))), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#4 AS DOUBLE))"
+      HASH_GROUP_BY (est=614, rows=2, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#2), sum_no_overflow(#3), count_star()
+        PROJECTION (est=1228, rows=4096, time=0.000000s) Projections: CAST(day AS VARCHAR), CAST(moment AS DATE), CAST(ratio AS DECIMAL(12,1)), v
+          TABLE_SCAN (est=1228, rows=4096, time=0.000000s) Table: sbt_ordered; Projections: day, moment, ratio, v; Answered Blocks: 6 of 6
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Column Filter:
+              Column {Field: k; Check: k < 2}
+
+
+statement error
+SELECT k, max(ratio::INTEGER) FROM sbt_ordered GROUP BY k;
+----
+db error: ERROR: Type DOUBLE with value 10000000000 can't be cast because the value is out of range for the destination type INT32 when casting from source column ratio
+
+
+statement ok
+DROP TABLE sbt_ordered;
 
 
 statement ok
@@ -530,15 +581,15 @@ VACUUM (COMPACT_TABLE) sbt_infinite;
 
 
 query
-SELECT k, min(day) AS d1, max(day) AS d2, min(moment) AS m1, max(moment) AS m2, count(day) AS c FROM sbt_infinite GROUP BY k ORDER BY k;
+SELECT k, min(day) AS d1, max(day) AS d2, min(moment) AS m1, max(moment) AS m2, count(day) AS c, min(moment::DATE) AS d3, max(day::TIMESTAMP) AS m3 FROM sbt_infinite GROUP BY k ORDER BY k;
 ----
-k	d1	d2	m1	m2	c
-0	infinity	infinity	infinity	infinity	2048
-1	-infinity	-infinity	-infinity	-infinity	2048
-2	-infinity	infinity	-infinity	infinity	2048
-3	infinity	infinity	infinity	infinity	1024
-4	2026-01-01	infinity	2026-01-01 00:00:00	infinity	2048
-5	2026-01-01	2026-01-07	2026-01-01 00:00:00	2026-01-07 00:00:00	2048
+k	d1	d2	m1	m2	c	d3	m3
+0	infinity	infinity	infinity	infinity	2048	infinity	infinity
+1	-infinity	-infinity	-infinity	-infinity	2048	-infinity	-infinity
+2	-infinity	infinity	-infinity	infinity	2048	-infinity	infinity
+3	infinity	infinity	infinity	infinity	1024	infinity	infinity
+4	2026-01-01	infinity	2026-01-01 00:00:00	infinity	2048	2026-01-01	infinity
+5	2026-01-01	2026-01-07	2026-01-01 00:00:00	2026-01-07 00:00:00	2048	2026-01-01	2026-01-07 00:00:00
 
 
 statement ok

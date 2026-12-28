@@ -37,11 +37,11 @@
 
 #include "connector/optimizer/iresearch_plan_common.hpp"
 #include "connector/optimizer/plan_index.hpp"
-#include "connector/search_filter_builder.hpp"
 
 namespace sdb::optimizer {
 namespace {
 
+using Cast = duckdb::BoundCastExpression;
 using ColumnRef = duckdb::BoundColumnRefExpression;
 
 bool HidesErrors(const duckdb::Expression& expr) {
@@ -92,14 +92,18 @@ class Inputs {
 using SkipsCast = bool (*)(const duckdb::LogicalType& from,
                            const duckdb::LogicalType& to);
 
-bool BetweenIntegers(const duckdb::LogicalType& from,
-                     const duckdb::LogicalType& to) {
-  return from.IsIntegral() && to.IsIntegral();
+bool KeepsValue(const duckdb::LogicalType& from,
+                const duckdb::LogicalType& to) {
+  return Cast::GetCastFidelity(from, to) == duckdb::CastFidelity::Value;
+}
+
+bool KeepsGroups(const duckdb::LogicalType& from,
+                 const duckdb::LogicalType& to) {
+  return Cast::GetCastFidelity(from, to) >= duckdb::CastFidelity::Distinctness;
 }
 
 const duckdb::Expression& WithoutCasts(const duckdb::Expression& expr,
                                        SkipsCast skips) {
-  using Cast = duckdb::BoundCastExpression;
   const auto* input = &expr;
   while (Cast::IsCast(*input)) {
     const auto& cast =
@@ -136,11 +140,16 @@ bool AsksOneColumn(const duckdb::Expression& expr) {
          !aggregate.GetFilter() && !aggregate.GetOrderBys();
 }
 
+bool AsksBounds(const duckdb::BoundAggregateExpression& aggregate) {
+  const auto name = aggregate.Function().GetPrimaryName();
+  return name == "min" || name == "max";
+}
+
 std::optional<irs::Answer> AnswerOf(
   const duckdb::BoundAggregateExpression& aggregate,
   const irs::ScanColumn& output, const duckdb::LogicalType& type) {
   using enum irs::ColumnOutput;
-  const auto& name = aggregate.Function().GetName();
+  const auto name = aggregate.Function().GetPrimaryName();
   if (name == "count") {
     return irs::Answer{};
   }
@@ -149,7 +158,7 @@ std::optional<irs::Answer> AnswerOf(
   if (!length && output.Output() != Values) {
     return std::nullopt;
   }
-  if ((name == "min" || name == "max") &&
+  if (AsksBounds(aggregate) &&
       (length || type.IsNumeric() || type.IsTemporal() ||
        type == duckdb::LogicalType::VARCHAR)) {
     return irs::Answer{.bounds = true};
@@ -186,10 +195,11 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
                                              : none;
   };
 
-  constexpr SkipsCast widens = connector::IsLosslessWidening;
   const PlanIndex plan{*aggregate.children[0]};
-  const auto asked = [&](const duckdb::Expression& argument) {
-    const auto& input = InputOf(plan, argument, widens);
+  const auto asked = [&](const duckdb::BoundAggregateExpression& function) {
+    const auto& input =
+      InputOf(plan, *function.GetChildren()[0],
+              AsksBounds(function) ? Cast::CastKeepsOrder : KeepsValue);
     if (input.GetExpressionClass() != ColumnRef::TYPE) {
       return none;
     }
@@ -213,8 +223,7 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
     aggregated.Add(*expr);
     const auto& function =
       irs::utils::downCast<duckdb::BoundAggregateExpression>(*expr);
-    const auto column =
-      AsksOneColumn(function) ? asked(*function.GetChildren()[0]) : none;
+    const auto column = AsksOneColumn(function) ? asked(function) : none;
     const auto answer =
       column == none
         ? std::nullopt
@@ -229,7 +238,8 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
   for (const auto* op = aggregate.children[0].get(); op != source;
        op = op->children[0].get()) {
     for (const auto& expr : op->expressions) {
-      if (WithoutCasts(*expr, widens).GetExpressionClass() != ColumnRef::TYPE) {
+      if (WithoutCasts(*expr, Cast::CastKeepsOrder).GetExpressionClass() !=
+          ColumnRef::TYPE) {
         read.Add(*expr);
       }
     }
@@ -239,7 +249,7 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
   std::vector<const duckdb::Expression*> groups;
   Inputs keys{plan};
   for (const auto& group : aggregate.groups) {
-    keys.Add(*groups.emplace_back(&InputOf(plan, *group, BetweenIntegers)));
+    keys.Add(*groups.emplace_back(&InputOf(plan, *group, KeepsGroups)));
   }
   if (keys.Volatile()) {
     return;

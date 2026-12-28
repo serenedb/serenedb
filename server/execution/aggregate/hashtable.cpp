@@ -323,10 +323,15 @@ idx_t GroupedAggregateHashTable::InitialCapacity() {
   return STANDARD_VECTOR_SIZE * 2ULL;
 }
 
-idx_t GroupedAggregateHashTable::GetCapacityForCount(idx_t count) {
-  count = std::max<idx_t>(InitialCapacity(), count);
+static idx_t MinimumCapacityForCount(idx_t count) {
   return std::bit_ceil(
-    LossyNumericCast<uint64_t>(static_cast<double>(count) * LOAD_FACTOR));
+    LossyNumericCast<uint64_t>(static_cast<double>(count) *
+                               GroupedAggregateHashTable::LOAD_FACTOR) +
+    1);
+}
+
+idx_t GroupedAggregateHashTable::GetCapacityForCount(idx_t count) {
+  return MinimumCapacityForCount(std::max<idx_t>(InitialCapacity(), count));
 }
 
 idx_t GroupedAggregateHashTable::RoomyThreshold(const idx_t capacity,
@@ -346,13 +351,6 @@ idx_t GroupedAggregateHashTable::GetRoomyCapacity(const idx_t count,
     capacity *= 2;
   }
   return capacity;
-}
-
-static idx_t MinimumCapacityForCount(idx_t count) {
-  return std::bit_ceil(
-    LossyNumericCast<uint64_t>(static_cast<double>(count) *
-                               GroupedAggregateHashTable::LOAD_FACTOR) +
-    1);
 }
 
 idx_t GroupedAggregateHashTable::ResizeThreshold() const {

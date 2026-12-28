@@ -699,6 +699,16 @@ duckdb::AggregateObject CountOfRows() {
           duckdb::PhysicalType::INT64};
 }
 
+TEST(AggregateHashTableTest, TheSmallestTableForACountHoldsThatMany) {
+  using Table = duckdb::GroupedAggregateHashTable;
+  for (duckdb::idx_t count = Table::InitialCapacity(); count != 1 << 20;
+       ++count) {
+    const auto capacity = Table::GetCapacityForCount(count);
+    ASSERT_LE(count, Table::ResizeThreshold(capacity));
+    ASSERT_GT(count, Table::ResizeThreshold(capacity / 2));
+  }
+}
+
 TEST(AggregateHashTableTest, SlotsStayFreeWhileTheyFitTheCache) {
   using Table = duckdb::GroupedAggregateHashTable;
   constexpr duckdb::idx_t kCachedBytes = duckdb::idx_t{32} << 20;

@@ -22,7 +22,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=3, time=0.000000s) Limit: 3
+    STREAMING_LIMIT (est=3, rows=3, time=0.000000s) Limit: 3
       PROJECTION (est=200000, rows=4, time=0.000000s) Projections: CAST(#0 AS BIGINT)
         HASH_GROUP_BY (est=200000, rows=4, time=0.000000s) Groups: #0; Group Limit: 3
           PROJECTION (est=200000, rows=4, time=0.000000s) Projections: CAST(v AS INTEGER)
@@ -38,7 +38,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=3, time=0.000000s) Limit: 3
+    STREAMING_LIMIT (est=3, rows=3, time=0.000000s) Limit: 3
       PROJECTION (est=200, rows=3, time=0.000000s) Projections: CAST(#0 AS BIGINT)
         HASH_GROUP_BY (est=200, rows=3, time=0.000000s) Groups: #0; Group Limit: 3
           PROJECTION (est=200, rows=3, time=0.000000s) Projections: CAST(v AS INTEGER)
@@ -55,7 +55,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=1000, time=0.000000s) Limit: 1000
+    STREAMING_LIMIT (est=1000, rows=1000, time=0.000000s) Limit: 1000
       PROJECTION (est=1000000, rows=1000, time=0.000000s) Projections: __internal_decompress_string(#0)
         HASH_GROUP_BY (est=1000000, rows=1000, time=0.000000s) Groups: #0; Group Limit: 1000
           PROJECTION (est=1000000, rows=1000, time=0.000000s) Projections: __internal_compress_string_uhugeint(category)

@@ -159,8 +159,8 @@ EXPLAIN (FORMAT compact) WITH c AS (SELECT f.qty, k.n FROM fp_fact f JOIN (SELEC
 SELECT a.qty, b.n FROM c a JOIN c b USING (qty) LIMIT 5;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: qty, n
-  STREAMING_LIMIT (est=0) Limit: 5
+PROJECTION (est=5) Projections: qty, n
+  STREAMING_LIMIT (est=5) Limit: 5
     HASH_JOIN (est=11520000) Join Type: INNER; Conditions: qty = qty
       HASH_JOIN (est=24000) Join Type: INNER; Conditions: qty = id
         IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: qty; Column Filter: (qty <= 9)
@@ -239,7 +239,7 @@ EXPLAIN (FORMAT compact) WITH d AS (SELECT g FROM generate_series('2020-01-01'::
 SELECT g FROM (SELECT g FROM d UNION ALL SELECT g FROM d) u LIMIT 10;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 10
+STREAMING_LIMIT (est=10) Limit: 10
   UNION
     GENERATE_SERIES (est=157852800) Function: GENERATE_SERIES
     GENERATE_SERIES (est=157852800) Function: GENERATE_SERIES

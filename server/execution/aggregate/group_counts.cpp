@@ -172,9 +172,9 @@ const uint64_t* PinnedHashRuns::Of(HashRunBlock& block) {
   return reinterpret_cast<const uint64_t*>(_pin.Ptr());
 }
 
-Winners::Winners(std::vector<KeyCount> keys)
+Winners::Winners(std::span<const KeyCount> keys)
   : _first_slots{std::make_unique_for_overwrite<uint32_t[]>(HashRun::kBins)},
-    _slots{std::move(keys)} {
+    _slots{keys.begin(), keys.end()} {
   absl::c_sort(
     _slots, [](const KeyCount& l, const KeyCount& r) { return l.key < r.key; });
   _slots.emplace_back(std::numeric_limits<uint64_t>::max(), 0);
@@ -390,7 +390,8 @@ void GroupCounts::CollectRuns() {
   }
   static constexpr double kKeys = uint64_t{1} << 52;
   const auto runs = static_cast<double>(_runs);
-  _most_winners = _limit + 16 + static_cast<size_t>(runs * runs / kKeys);
+  _spare_ties = 16 + static_cast<size_t>(runs * runs / kKeys);
+  _found = std::make_unique<KeyCandidates>(_floor, _limit, _spare_ties, true);
 }
 
 void GroupCounts::SumLoads(size_t range) {
@@ -471,7 +472,7 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
     _context.InterruptCheck();
     auto& top = _tops[thread];
     if (!top) {
-      top = std::make_unique<TopKeys>(_limit, _most_winners, _floor);
+      top = std::make_unique<TopKeys>(_limit, _spare_ties, _floor);
     }
     top->Count([&](const auto& use) IRS_FORCE_INLINE {
       for (const auto& divider : pass.dividers) {
@@ -509,30 +510,24 @@ void GroupCounts::EndPass(Pass& pass) {
 bool GroupCounts::Settle() {
   for (const auto& top : _tops) {
     if (top) {
-      absl::c_move(top->Take(), std::back_inserter(_found));
+      auto& candidates = top->Candidates();
+      absl::c_copy(candidates.Items(), _found->RoomAtEnd(candidates.Size()));
+      _found->Added(candidates.Size());
+      candidates.Truncate(0);
     }
   }
-  const auto proven = static_cast<uint64_t>(_floor.Proven());
-  std::erase_if(_found,
-                [&](const KeyCount& key) { return key.count < proven; });
-  absl::c_sort(_found, [](const KeyCount& l, const KeyCount& r) {
-    return l.count > r.count;
-  });
-  auto most_dropped = static_cast<uint64_t>(_floor.LeastKept() - 1);
-  if (_found.size() > _most_winners) {
-    most_dropped = std::max(most_dropped, _found[_most_winners].count);
-    _found.resize(_most_winners);
-  }
-  _most_left_out = std::max(_most_left_out, most_dropped);
-  if (const uint64_t kth =
-        _found.size() < _limit ? 0 : _found[_limit - 1].count;
-      kth < _most_left_out) {
-    _floor.Raise(static_cast<int64_t>(kth), most_dropped == kth);
+  CompactCounts(*_found);
+  const auto left_out = static_cast<uint64_t>(_floor.LeastKept() - 1);
+  const auto kth =
+    _found->CanRaiseFloor() ? static_cast<uint64_t>(_floor.Proven()) : 0;
+  _most_left_out = std::max(_most_left_out, left_out);
+  if (kth < _most_left_out) {
     _rounds.TakeRest();
     TakeBins();
     return false;
   }
-  _winners = std::make_unique<Winners>(std::move(_found));
+  _winners = std::make_unique<Winners>(_found->Items());
+  _found.reset();
   _tops.clear();
   _memory->SetZero();
   return true;

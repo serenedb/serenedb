@@ -2533,7 +2533,7 @@ class RadixHTLocalSourceState : public LocalSourceState {
   std::vector<std::unique_ptr<Vector>> alive_cast_vectors;
   SelectionVector bound_sel{STANDARD_VECTOR_SIZE};
   std::unique_ptr<irs::GroupBoundFilter> bound;
-  std::unique_ptr<TopCandidates> candidates;
+  std::unique_ptr<RowCandidates> candidates;
   idx_t candidates_partition = DConstants::INVALID_INDEX;
   std::unique_ptr<RowBins> bins;
   std::vector<int64_t> top_amounts;
@@ -2692,7 +2692,7 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState& sink,
                                                        sink.partitions.size());
   if (ranks) {
     if (!candidates) {
-      candidates = std::make_unique<TopCandidates>(pruning);
+      candidates = std::make_unique<RowCandidates>(pruning);
     }
     candidates_partition = task_idx;
   }
@@ -3097,14 +3097,13 @@ void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState& sink,
   const auto offered =
     candidates_partition == task_idx && !candidates->GaveUp();
   candidates_partition = DConstants::INVALID_INDEX;
-  idx_t candidate_count = 0;
+  std::span<data_ptr_t> found;
   if (offered) {
-    candidate_count = candidates->Finish();
+    found = candidates->Finish();
     gstate.scanned_rows.fetch_add(partition.group_count,
                                   std::memory_order_relaxed);
-    if (candidate_count <= rank.limit) {
-      const auto candidate_rows = candidates->Rows();
-      source.rows.assign(candidate_rows, candidate_rows + candidate_count);
+    if (found.size() <= rank.limit) {
+      source.rows.assign(found.begin(), found.end());
       NoteAmounts(*sink.pruning, source.rows.data(), source.rows.size());
       PublishFloor(*sink.pruning);
       return;
@@ -3113,13 +3112,12 @@ void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState& sink,
   source.top.Clear();
   auto& data_collection = *partition.data;
   if (offered) {
-    const auto candidate_rows = candidates->Rows();
-    for (idx_t offset = 0; offset < candidate_count;
+    for (idx_t offset = 0; offset < found.size();
          offset += STANDARD_VECTOR_SIZE) {
       const auto count =
-        std::min<idx_t>(STANDARD_VECTOR_SIZE, candidate_count - offset);
+        std::min<idx_t>(STANDARD_VECTOR_SIZE, found.size() - offset);
       Vector candidate_vector(LogicalType::POINTER,
-                              data_ptr_cast(candidate_rows + offset), count);
+                              data_ptr_cast(found.data() + offset), count);
       RankRows(rank, data_collection, candidate_vector, count);
     }
   } else {

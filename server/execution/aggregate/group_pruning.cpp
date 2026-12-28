@@ -235,34 +235,26 @@ void GroupPruning::Reset() {
   unsound = false;
 }
 
-void TopCandidates::Reset(const idx_t partition_rows) {
+void RowCandidates::Reset(const idx_t partition_rows) {
   maximum = std::max<idx_t>(
     std::max<idx_t>(8 * pruning.limit, 2 * STANDARD_VECTOR_SIZE),
     partition_rows / 16);
-  const auto needed =
-    std::min<idx_t>(2 * maximum, partition_rows) + STANDARD_VECTOR_SIZE;
-  if (needed > capacity) {
-    capacity = needed;
-    rows = std::make_unique_for_overwrite<data_ptr_t[]>(capacity);
-    amounts = std::make_unique_for_overwrite<int64_t[]>(capacity);
-  }
-  row_count = 0;
+  top.Truncate(0);
   next_compaction = FirstCompaction();
   filtering = false;
   distinct = true;
   gave_up = false;
 }
 
-void TopCandidates::Offer(const data_ptr_t group_rows[],
+void RowCandidates::Offer(const data_ptr_t group_rows[],
                           const data_ptr_t row_locations[], const idx_t count) {
   if (gave_up) {
     return;
   }
-  D_ASSERT(row_count + count <= capacity);
-  const auto out = rows.get() + row_count;
+  const auto out = top.RoomAtEnd(count);
   idx_t offered = 0;
   if (filtering) {
-    const auto minimum = pruning.LeastKept();
+    const auto minimum = pruning.floor.LeastKept();
     pruning.Resolve(pruning.KeptUnset(), [&](const auto amount_of) {
       for (idx_t i = 0; i < count; i++) {
         const auto row = group_rows[i];
@@ -278,72 +270,41 @@ void TopCandidates::Offer(const data_ptr_t group_rows[],
       offered += row == row_locations[i];
     }
   }
-  row_count += offered;
-  if (row_count >= next_compaction) {
+  top.Added(offered);
+  if (top.Size() >= next_compaction) {
     Shrink();
   }
 }
 
-void TopCandidates::Shrink() {
+void RowCandidates::Shrink() {
   Compact();
-  if (row_count > maximum) {
+  if (top.Size() > maximum) {
     gave_up = true;
-    row_count = 0;
+    top.Truncate(0);
     return;
   }
-  next_compaction = std::max<idx_t>(2 * row_count, FirstCompaction());
+  next_compaction = std::max<idx_t>(2 * top.Size(), FirstCompaction());
 }
 
-void TopCandidates::Compact() {
-  const auto begin = rows.get();
-  auto count = row_count;
+void RowCandidates::Compact() {
   if (!distinct) {
-    irs::ordering::UnstableSort(std::span(begin, count));
-    count = NumericCast<idx_t>(
-      std::ranges::unique(begin, begin + count).begin() - begin);
+    const auto rows = top.Items();
+    irs::ordering::UnstableSort(rows);
+    top.Truncate(std::ranges::unique(rows).begin() - rows.begin());
     distinct = true;
   }
-  static constexpr auto UNKNOWN = std::numeric_limits<int64_t>::min();
-  pruning.ReadAmounts(begin, count, amounts.get(), UNKNOWN);
-  if (count >= pruning.limit) {
-    best.Restart(pruning.limit);
-    for (idx_t i = 0; i < count; i++) {
-      best.Add(amounts[i]);
-    }
-    pruning.RaiseFloor(*best.Worst(), true);
-  }
-  const auto proven = pruning.Proven();
-  const auto minimum = pruning.LeastKept();
-  idx_t kept = 0;
-  idx_t known = 0;
-  for (idx_t i = 0; i < count; i++) {
-    const auto row = begin[i];
-    const auto amount = amounts[i];
-    const auto is_known = amount != UNKNOWN;
-    const auto keeps =
-      is_known ? amount >= minimum : pruning.nulls_first || minimum == UNKNOWN;
-    begin[i] = begin[kept];
-    amounts[i] = amounts[kept];
-    begin[kept] = row;
-    amounts[kept] = amount;
-    kept += keeps;
-    known += keeps && is_known;
-  }
-  for (idx_t i = kept; minimum > proven && i < count && known < pruning.limit;
-       i++) {
-    const auto ties = amounts[i] == proven;
-    begin[kept] = begin[i];
-    kept += ties;
-    known += ties;
-  }
-  row_count = kept;
+  top.Compact(
+    [&](const std::span<const data_ptr_t> rows, int64_t amounts[]) {
+      pruning.ReadAmounts(rows.data(), rows.size(), amounts, top.kUnknown);
+    },
+    pruning.nulls_first);
   filtering = true;
 }
 
-idx_t TopCandidates::Finish() {
+std::span<data_ptr_t> RowCandidates::Finish() {
   D_ASSERT(!gave_up);
   Compact();
-  return row_count;
+  return top.Items();
 }
 
 static constexpr idx_t MINIMUM_BIN_BITS = 6;

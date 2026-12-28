@@ -36,7 +36,7 @@ namespace irs {
 struct PrunedMergeInput {
   duckdb::GroupPruning& pruning;
   duckdb::RowBins& bins;
-  duckdb::TopCandidates* candidates;
+  duckdb::RowCandidates* candidates;
   const duckdb::TupleDataLayout& layout;
   size_t radix_bits;
   size_t most_slice_bits;

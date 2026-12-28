@@ -109,7 +109,7 @@ class PinnedHashRuns {
 
 class Winners {
  public:
-  explicit Winners(std::vector<KeyCount> keys);
+  explicit Winners(std::span<const KeyCount> keys);
 
   std::span<const KeyCount> Slots() const { return _slots; }
   size_t Count() const { return _slots.size() - 1; }
@@ -239,7 +239,7 @@ class GroupCounts {
   std::atomic<size_t> _searching{0};
   std::vector<HashRunBlock*> _blocks;
   size_t _runs = 0;
-  size_t _most_winners = 0;
+  size_t _spare_ties = 0;
   std::vector<uint64_t> _loads;
   uint64_t _rows = 0;
   uint64_t _usual_load = 0;
@@ -253,7 +253,7 @@ class GroupCounts {
   std::unique_ptr<Pass> _first_pass;
   TopFloor _floor{1};
   std::vector<std::unique_ptr<TopKeys>> _tops;
-  std::vector<KeyCount> _found;
+  std::unique_ptr<KeyCandidates> _found;
 
   std::unique_ptr<Winners> _winners;
   std::vector<uint64_t> _live;

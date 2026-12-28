@@ -121,9 +121,9 @@ class GroupPruning {
       nulls_first(nulls_first_p),
       state_offset(state_offset_p),
       limit(limit_p),
+      floor(minimum_p),
       minimum(minimum_p),
       sign_column(sign_column_p),
-      floor(minimum_p),
       sign_type(sign_type_p) {}
 
   int64_t KeptUnset() const {
@@ -161,13 +161,12 @@ class GroupPruning {
                    int64_t unset) const;
   int64_t NthLargest(int64_t amounts[], idx_t count) const;
 
-  int64_t Proven() const { return floor.Proven(); }
-  int64_t LeastKept() const { return floor.LeastKept(); }
   int64_t LeastMerged() const {
-    return value.amount == PrunedAmount::COUNT ? LeastKept() : Proven();
+    return value.amount == PrunedAmount::COUNT ? floor.LeastKept()
+                                               : floor.Proven();
   }
   bool FloorIsAbove(const double amount) const {
-    return double(LeastKept()) - double(strict) > amount;
+    return double(floor.LeastKept()) - double(strict) > amount;
   }
   void RaiseFloor(const int64_t proven, const bool holds_groups) {
     floor.Raise(proven, holds_groups && strict &&
@@ -194,34 +193,35 @@ class GroupPruning {
   const bool nulls_first;
   const idx_t state_offset;
   const idx_t limit;
+  irs::TopFloor floor;
 
  private:
   void FindNegative(const Vector& input, idx_t count);
 
   const int64_t minimum;
   const optional_idx sign_column;
-  irs::TopFloor floor;
   std::atomic<double> sampled_amount{0};
   std::atomic<idx_t> sampled_rows{0};
   std::atomic<bool> unsound{false};
   const PhysicalType sign_type;
 };
 
-class TopCandidates {
+class RowCandidates {
  public:
-  explicit TopCandidates(GroupPruning& pruning_p) : pruning(pruning_p) {}
+  explicit RowCandidates(GroupPruning& pruning_p)
+    : pruning(pruning_p),
+      top(pruning.floor, pruning.limit, 0, pruning.strict) {}
 
   void Reset(idx_t partition_rows);
   void Offer(const data_ptr_t group_rows[], const data_ptr_t row_locations[],
              idx_t count);
   bool GaveUp() const { return gave_up; }
   void Refresh() {
-    if (!gave_up && row_count >= pruning.limit) {
+    if (!gave_up && top.CanRaiseFloor()) {
       Shrink();
     }
   }
-  idx_t Finish();
-  data_ptr_t* Rows() { return rows.get(); }
+  std::span<data_ptr_t> Finish();
 
  private:
   idx_t FirstCompaction() const {
@@ -231,12 +231,8 @@ class TopCandidates {
   void Shrink();
 
   GroupPruning& pruning;
+  irs::TopCandidates<data_ptr_t> top;
   idx_t maximum = 0;
-  idx_t capacity = 0;
-  std::unique_ptr<data_ptr_t[]> rows;
-  std::unique_ptr<int64_t[]> amounts;
-  irs::ordering::BestValues<int64_t> best;
-  idx_t row_count = 0;
   idx_t next_compaction = 0;
   bool filtering = false;
   bool distinct = true;

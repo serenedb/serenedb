@@ -33,7 +33,10 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/select.hpp"
+#include "iresearch/utils/sort/top_k.hpp"
 
 namespace irs {
 
@@ -125,6 +128,101 @@ class HeaviestFirst {
   Round _round = Round::All;
   uint64_t _heaviest = 0;
   std::vector<Word> _heavy;
+};
+
+template<typename Item>
+class TopCandidates {
+ public:
+  static constexpr int64_t kUnknown = std::numeric_limits<int64_t>::min();
+
+  TopCandidates(TopFloor& floor, size_t limit, size_t spare_ties,
+                bool drops_ties)
+    : _floor{floor},
+      _limit{limit},
+      _most_ties{limit + spare_ties},
+      _drops_ties{drops_ties} {}
+
+  size_t Size() const { return _size; }
+  bool CanRaiseFloor() const { return _size >= _limit; }
+  std::span<Item> Items() { return {_items.data(), _size}; }
+
+  Item* RoomAtEnd(size_t count) {
+    if (_size + count > _items.size()) {
+      _items.resize(std::max(_size + count, 2 * _items.size()));
+    }
+    return _items.data() + _size;
+  }
+  void Added(size_t count) { _size += count; }
+  void Add(const Item& item) {
+    *RoomAtEnd(1) = item;
+    Added(1);
+  }
+  void Truncate(size_t size) {
+    SDB_ASSERT(size <= _size);
+    _size = size;
+  }
+
+  template<typename ReadAmounts>
+  void Compact(const ReadAmounts& read_amounts, bool keeps_unknown) {
+    int64_t* const amounts = RoomFor(_amounts, _size);
+    read_amounts(Items(), amounts);
+    if (CanRaiseFloor()) {
+      RaiseFloor({amounts, _size});
+    }
+    const int64_t proven = _floor.Proven();
+    const int64_t least = _floor.LeastKept();
+    Item* const items = _items.data();
+    size_t kept = 0;
+    size_t known = 0;
+    for (size_t i = 0; i < _size; ++i) {
+      const Item item = items[i];
+      const int64_t amount = amounts[i];
+      const bool is_known = amount != kUnknown;
+      const bool keeps =
+        is_known ? amount >= least : keeps_unknown || least == kUnknown;
+      items[i] = items[kept];
+      amounts[i] = amounts[kept];
+      items[kept] = item;
+      amounts[kept] = amount;
+      kept += keeps;
+      known += keeps && is_known;
+    }
+    for (size_t i = kept; least > proven && i < _size && known < _most_ties;
+         ++i) {
+      const bool ties = amounts[i] == proven;
+      items[kept] = items[i];
+      kept += ties;
+      known += ties;
+    }
+    _size = kept;
+  }
+
+ private:
+  void RaiseFloor(std::span<const int64_t> amounts) {
+    _best.Restart(_limit);
+    for (const int64_t amount : amounts) {
+      _best.Add(amount);
+    }
+    const int64_t kth = *_best.Worst();
+    const auto has_enough_ties = [&] {
+      return _most_ties == _limit ||
+             static_cast<size_t>(absl::c_count_if(amounts, [&](int64_t amount) {
+               return amount >= kth;
+             })) >= _most_ties;
+    };
+    _floor.Raise(kth, _drops_ties && kth != kUnknown &&
+                        kth != std::numeric_limits<int64_t>::max() &&
+                        has_enough_ties());
+  }
+
+  TopFloor& _floor;
+  const size_t _limit;
+  const size_t _most_ties;
+  const bool _drops_ties;
+  size_t _size = 0;
+  ScratchVector<Item> _items;
+  ScratchVector<int64_t> _amounts;
+  ordering::BestValues<int64_t> _best;
 };
 
 }  // namespace irs

@@ -186,15 +186,29 @@ struct KeyCount {
   uint64_t count;
 };
 
+using KeyCandidates = TopCandidates<KeyCount>;
+
+inline void CompactCounts(KeyCandidates& candidates) {
+  candidates.Compact(
+    [](std::span<const KeyCount> keys, int64_t* counts) {
+      absl::c_transform(keys, counts, [](const KeyCount& key) {
+        return static_cast<int64_t>(key.count);
+      });
+    },
+    false);
+}
+
 class TopKeys {
  public:
-  TopKeys(size_t limit, size_t most, TopFloor& floor)
-    : _limit{limit}, _most{most}, _floor{floor} {}
+  TopKeys(size_t limit, size_t spare_ties, TopFloor& floor)
+    : _limit{limit},
+      _floor{floor},
+      _candidates{floor, limit, spare_ties, true} {}
 
   template<typename ForEachChunk>
   void Count(const ForEachChunk& for_each_chunk);
 
-  std::vector<KeyCount> Take() { return std::exchange(_found, {}); }
+  KeyCandidates& Candidates() { return _candidates; }
 
  private:
   class Loads {
@@ -219,20 +233,15 @@ class TopKeys {
   uint64_t LeastKept() const {
     return static_cast<uint64_t>(_floor.LeastKept());
   }
-  void CountFrom(uint64_t least, uint64_t* runs, size_t count);
-  void RaiseFloor();
-  void Keep();
+  void CountFrom(uint64_t least, uint64_t below, uint64_t* runs, size_t count);
 
   const size_t _limit;
-  const size_t _most;
   TopFloor& _floor;
   Loads _loads;
   Loads _finer;
   ScratchVector<uint64_t> _left;
   std::vector<KeyCount> _table;
-  std::vector<KeyCount> _new;
-  std::vector<KeyCount> _found;
-  std::vector<uint64_t> _counts;
+  KeyCandidates _candidates;
 };
 
 template<typename ForEachChunk>
@@ -249,20 +258,19 @@ void TopKeys::Count(const ForEachChunk& for_each_chunk) {
     least += _loads.Kth(_limit) / 2;
   }
   const uint64_t most = _loads.Most();
+  uint64_t below = std::numeric_limits<uint64_t>::max();
   while (most >= least) {
     uint64_t* const left = RoomFor(_left, runs);
     size_t count = 0;
     for_each_chunk([&](HashRuns chunk) {
       count += _loads.Select(chunk, least, left + count);
     });
-    CountFrom(least, left, count);
-    RaiseFloor();
+    CountFrom(least, below, left, count);
     if (LeastKept() >= least) {
       break;
     }
-    least = LeastKept();
+    below = std::exchange(least, LeastKept());
   }
-  Keep();
 }
 
 }  // namespace irs

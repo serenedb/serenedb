@@ -191,7 +191,8 @@ uint64_t TopKeys::Loads::Kth(size_t limit) const {
                     scratch);
 }
 
-void TopKeys::CountFrom(uint64_t least, uint64_t* runs, size_t count) {
+void TopKeys::CountFrom(uint64_t least, uint64_t below, uint64_t* runs,
+                        size_t count) {
   for (size_t round = 1; round < kShifts.size() && count > kFewRuns; ++round) {
     _finer.Restart(count, kShifts[round]);
     _finer.Add({runs, count});
@@ -208,41 +209,14 @@ void TopKeys::CountFrom(uint64_t least, uint64_t* runs, size_t count) {
     _table[slot].key = key;
     _table[slot].count += HashRun::LengthOf(run);
   }
-  _new.clear();
-  absl::c_copy_if(_table, std::back_inserter(_new),
-                  [&](const KeyCount& slot) { return slot.count >= least; });
-}
-
-void TopKeys::RaiseFloor() {
-  if (_new.empty() || _found.size() + _new.size() < _limit) {
-    return;
+  const size_t known = _candidates.Size();
+  for (const KeyCount& slot : _table) {
+    if (slot.count >= least && slot.count < below) {
+      _candidates.Add(slot);
+    }
   }
-  _counts.clear();
-  for (const auto& found : _found) {
-    _counts.push_back(found.count);
-  }
-  for (const auto& found : _new) {
-    _counts.push_back(found.count);
-  }
-  ordering::Select(_counts.data(), _counts.size(), _limit - 1, std::greater{});
-  const uint64_t kth = _counts[_limit - 1];
-  _floor.Raise(static_cast<int64_t>(kth),
-               static_cast<size_t>(absl::c_count(_counts, kth)) >= _most);
-}
-
-void TopKeys::Keep() {
-  if (_new.empty()) {
-    return;
-  }
-  const auto kth = static_cast<uint64_t>(_floor.Proven());
-  absl::c_move(_new, std::back_inserter(_found));
-  _new.clear();
-  std::erase_if(_found,
-                [&](const KeyCount& found) { return found.count < kth; });
-  if (_found.size() > _most) {
-    const auto more = absl::c_partition(
-      _found, [&](const KeyCount& found) { return found.count > kth; });
-    _found.resize(std::max(static_cast<size_t>(more - _found.begin()), _most));
+  if (_candidates.Size() != known && _candidates.CanRaiseFloor()) {
+    CompactCounts(_candidates);
   }
 }
 

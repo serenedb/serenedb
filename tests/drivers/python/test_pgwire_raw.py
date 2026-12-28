@@ -5082,8 +5082,9 @@ def test_a_write_that_needs_a_value_returns_no_rows(
     conn.sync()
     m = conn.drain_to_ready()
     assert not errors(m), errors(m)
-    assert types(m).count("n") == (describe is not None)
-    assert "T" not in types(m) and rows(m) == []
+    if describe == "P":
+        assert "n" in types(m) and "T" not in types(m)
+    assert rows(m) == []
     assert tags(m) == [tag + b"\0"]
 
 

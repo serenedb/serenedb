@@ -211,6 +211,7 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
   }
   //! Returns the memory tag.
   MemoryTag GetMemoryTag() const { return tag; }
+  SharedBudget& GetBudget() const { return budget; }
   //! Returns the file buffer type.
   FileBufferType GetBufferType() const { return buffer_type; }
   //! Returns a reference to the unique file buffer pointer while holding the
@@ -362,6 +363,7 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
   //! The memory usage of the block when loaded.
   //! Determines the memory to reserve when pinning/loading an unloaded block.
   std::atomic<idx_t> memory_usage;
+  SharedBudget& budget;
   //! The current memory reservation/usage.
   BufferPoolReservation memory_charge;
   //! Swizzled memory pointers.

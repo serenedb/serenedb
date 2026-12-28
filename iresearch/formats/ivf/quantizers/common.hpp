@@ -43,8 +43,7 @@
 
 namespace irs::quantizers {
 
-inline std::span<const byte_type> FloatSpan(
-  const std::vector<float>& v) noexcept {
+inline std::span<const byte_type> FloatSpan(std::span<const float> v) noexcept {
   return {reinterpret_cast<const byte_type*>(v.data()),
           v.size() * sizeof(float)};
 }

@@ -118,7 +118,7 @@ bool BoundOrderModifier::Equals(
 
 bool BoundOrderModifier::Simplify(
   std::vector<BoundOrderByNode>& orders,
-  const std::vector<std::unique_ptr<Expression>>& groups,
+  std::span<const std::unique_ptr<Expression>> groups,
   optional_ptr<std::vector<GroupingSet>> grouping_sets) {
   // for each ORDER BY - check if it is actually necessary
   // expressions that are in the groups do not need to be ORDERED BY
@@ -159,7 +159,7 @@ bool BoundOrderModifier::Simplify(
 }
 
 bool BoundOrderModifier::Simplify(
-  const std::vector<std::unique_ptr<Expression>>& groups,
+  std::span<const std::unique_ptr<Expression>> groups,
   optional_ptr<std::vector<GroupingSet>> grouping_sets) {
   return Simplify(orders, groups, grouping_sets);
 }

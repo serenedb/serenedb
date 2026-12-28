@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/optimizer/filter_pushdown.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 
 namespace duckdb {
@@ -21,7 +22,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownExpansion(
   for (auto& filter : filters) {
     auto& expr = filter->filter;
     if (filter->bindings.contains(generated) || filter->has_barrier ||
-        expr->IsVolatile() || expr->CanThrow()) {
+        expr->IsVolatile() ||
+        BoundCastExpression::CanThrowBesidesAnnotations(*expr)) {
       remaining.push_back(std::move(expr));
     } else if (child_pushdown.AddFilter(std::move(expr)) ==
                FilterResult::UNSATISFIABLE) {

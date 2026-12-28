@@ -194,21 +194,15 @@ IRS_FORCE_INLINE void ScoreTile(const ScalarWeights* const* w,
   constexpr size_t kN = simd::kLanes<F>;
   constexpr size_t kSteps = NQ == 1 && kN == 4 ? 4 : 1;
   constexpr bool kDistance = L2 && IsHalf(Q);
-  constexpr bool kFolded = L2 && Q == SQ4;
-  constexpr bool kSquares = L2 && !IsHalf(Q) && !kFolded;
-  constexpr bool kOneSquare = kSquares && IsUniform(Q);
+  constexpr bool kSquares = L2 && IsUniform(Q);
+  constexpr bool kFolded = L2 && !IsHalf(Q) && !IsUniform(Q);
   const float* b = w[0]->b.data();
   F acc[NQ][NC] = {};
   F squares[NC] = {};
   const auto step = [&](size_t i, const F* c) IRS_FORCE_INLINE {
-    if constexpr (kOneSquare) {
+    if constexpr (kSquares) {
       for (size_t k = 0; k < NC; ++k) {
         squares[k] += c[k] * c[k];
-      }
-    } else if constexpr (kSquares) {
-      const F vb = simd::Load<F>(b + i);
-      for (size_t k = 0; k < NC; ++k) {
-        squares[k] += vb * c[k] * c[k];
       }
     }
     for (size_t q = 0; q < NQ; ++q) {
@@ -262,10 +256,7 @@ IRS_FORCE_INLINE void ScoreTile(const ScalarWeights* const* w,
   for (size_t k = 0; k < NC; k += kSums) {
     decltype(sum(squares)) shared{};
     if constexpr (kSquares) {
-      shared = sum(squares + k);
-      if constexpr (kOneSquare) {
-        shared *= w[0]->uniform_sq;
-      }
+      shared = sum(squares + k) * w[0]->uniform_sq;
     }
     for (size_t q = 0; q < NQ; ++q) {
       auto score = sum(acc[q] + k) + w[q]->bias;

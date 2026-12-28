@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/internal/endian.h>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -18,48 +20,37 @@ namespace duckdb {
 namespace {
 
 bool PrefixFunction(const string_t& str, const string_t& pattern) {
-  auto str_length = str.GetSize();
-  auto patt_length = pattern.GetSize();
-  if (patt_length > str_length) {
+  const auto size = pattern.GetSize();
+  if (size > str.GetSize()) {
     return false;
   }
-  if (patt_length <= string_t::PREFIX_LENGTH) {
-    // short prefix
-    if (patt_length == 0) {
-      // length = 0, return true
-      return true;
-    }
-
-    // prefix early out
-    const char* str_pref = str.GetPrefix();
-    const char* patt_pref = pattern.GetPrefix();
-    for (idx_t i = 0; i < patt_length; ++i) {
-      if (str_pref[i] != patt_pref[i]) {
-        return false;
-      }
-    }
-    return true;
-  } else {
-    // prefix early out
-    const char* str_pref = str.GetPrefix();
-    const char* patt_pref = pattern.GetPrefix();
-    for (idx_t i = 0; i < string_t::PREFIX_LENGTH; ++i) {
-      if (str_pref[i] != patt_pref[i]) {
-        // early out
-        return false;
-      }
-    }
-    // compare the rest of the prefix
-    const char* str_data = str.GetData();
-    const char* patt_data = pattern.GetData();
-    D_ASSERT(patt_length <= str_length);
-    for (idx_t i = string_t::PREFIX_LENGTH; i < patt_length; ++i) {
-      if (str_data[i] != patt_data[i]) {
-        return false;
-      }
-    }
-    return true;
+  const auto head = absl::little_endian::Load32(str.GetPrefix()) ^
+                    absl::little_endian::Load32(pattern.GetPrefix());
+  if (size <= string_t::PREFIX_LENGTH) {
+    return (head & ((uint64_t{1} << (8 * size)) - 1)) == 0;
   }
+  if (head) {
+    return false;
+  }
+  const auto differences = [text = str.GetData(),
+                            prefix = pattern.GetData()](idx_t at) {
+    return absl::little_endian::Load64(text + at) ^
+           absl::little_endian::Load64(prefix + at);
+  };
+  const auto next = differences(string_t::PREFIX_LENGTH);
+  if (size <= string_t::INLINE_LENGTH) {
+    return next << (8 * (string_t::INLINE_LENGTH - size)) == 0;
+  }
+  if (next) {
+    return false;
+  }
+  const auto last = size - sizeof(uint64_t);
+  for (auto at = string_t::INLINE_LENGTH; at < last; at += sizeof(uint64_t)) {
+    if (differences(at)) {
+      return false;
+    }
+  }
+  return !differences(last);
 }
 
 struct PrefixOperator {

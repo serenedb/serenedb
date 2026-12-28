@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -31,7 +32,12 @@ namespace sdb::pg {
 bool LabelRequiresQuotes(std::string_view label);
 bool RequiresQuotes(std::string_view ident);
 
+void AppendIdentifier(std::string& out, std::string_view ident);
 std::string QuoteIdentifier(std::string_view ident);
+
+size_t QuotedLiteralSize(std::string_view value);
+void WriteQuotedLiteral(std::span<char> out, std::string_view value);
+void AppendLiteral(std::string& out, std::string_view value);
 std::string QuoteLiteral(std::string_view value);
 
 int32_t ParseInt4(std::string_view text);

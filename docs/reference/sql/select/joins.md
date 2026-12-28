@@ -267,6 +267,8 @@ Connecting them using this ordering is called a _positional join:_
 
 </div>
 
+Tables pair their rows in the order of the inserts only with the `preserve_insertion_order` setting on; see [Insertion order](../../postgresql-compatibility/behavior-differences.md#insertion-order).
+
 Positional joins are always `FULL OUTER` joins, i.e., the resulting table has the length of the longer input table and the missing entries are filled with `NULL` values.
 
 ### As-Of Joins

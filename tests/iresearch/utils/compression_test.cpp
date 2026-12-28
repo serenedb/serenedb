@@ -607,8 +607,8 @@ TEST(Compression, ReadFramesRejectsInconsistentFrames) {
   };
   const compression::Frames valid{
     .codec = compression::Codec::Lz4,
-    .raw_bytes = kFrame + 10,
     .frame_bytes = kFrame,
+    .raw_bytes = kFrame + 10,
     .sizes = {100, 10},
   };
   EXPECT_EQ(ReadFrames(packed(valid)).sizes, valid.sizes);

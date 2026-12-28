@@ -40,7 +40,7 @@
 namespace irs {
 namespace {
 
-uint64_t BlockRows(const std::vector<ColumnBlockMeta>& blocks) {
+uint64_t BlockRows(std::span<const ColumnBlockMeta> blocks) {
   uint64_t rows = 0;
   for (const auto& block : blocks) {
     rows += block.tuple_count;

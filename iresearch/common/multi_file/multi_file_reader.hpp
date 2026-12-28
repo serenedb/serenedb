@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/file_glob_options.hpp"
 #include "iresearch/common/multi_file/base_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
@@ -42,14 +44,14 @@ enum class ReaderInitializeType {
 struct MultiFileDynamicPushdownInfo {
   MultiFileDynamicPushdownInfo(ClientContext& context,
                                const MultiFileOptions& options,
-                               const std::vector<Identifier>& column_names,
-                               const std::vector<LogicalType>& column_types,
+                               std::span<const Identifier> column_names,
+                               std::span<const LogicalType> column_types,
                                const std::vector<ColumnIndex>& column_indexes,
                                TableFilterSet& filters);
   ClientContext& context;
   const MultiFileOptions& options;
-  const std::vector<Identifier>& column_names;
-  const std::vector<LogicalType>& column_types;
+  std::span<const Identifier> column_names;
+  std::span<const LogicalType> column_types;
   const std::vector<ColumnIndex>& column_indexes;
   std::vector<column_t> column_ids;
   TableFilterSet& filters;
@@ -182,7 +184,7 @@ struct MultiFileReader {
   //! Parse the named parameters of a multi-file reader
   //! Parse an option of a COPY ... FROM that the multi-file reader handles
   //! itself
-  bool ParseCopyOption(const Identifier& key, const std::vector<Value>& values,
+  bool ParseCopyOption(const Identifier& key, std::span<const Value> values,
                        MultiFileOptions& options);
   virtual bool ParseOption(const Identifier& key, const Value& val,
                            MultiFileOptions& options, ClientContext& context);
@@ -214,7 +216,7 @@ struct MultiFileReader {
   virtual std::unique_ptr<MultiFileReaderGlobalState> InitializeGlobalState(
     ClientContext& context, const MultiFileOptions& file_options,
     const MultiFileReaderBindData& bind_data, const MultiFileList& file_list,
-    const std::vector<MultiFileColumnDefinition>& global_columns,
+    std::span<const MultiFileColumnDefinition> global_columns,
     const std::vector<ColumnIndex>& global_column_ids);
 
   //! Finalize the bind phase of the multi-file reader after we know (1) the
@@ -222,16 +224,16 @@ struct MultiFileReader {
   virtual void FinalizeBind(
     MultiFileReaderData& reader_data, const MultiFileOptions& file_options,
     const MultiFileReaderBindData& options,
-    const std::vector<MultiFileColumnDefinition>& global_columns,
-    const std::vector<ColumnIndex>& global_column_ids, ClientContext& context,
+    std::span<const MultiFileColumnDefinition> global_columns,
+    std::span<const ColumnIndex> global_column_ids, ClientContext& context,
     optional_ptr<MultiFileReaderGlobalState> global_state);
 
   //! Create all required mappings from the global types/names to the file-local
   //! types/names
   ReaderInitializeType CreateMapping(
     ClientContext& context, MultiFileReaderData& reader_data,
-    const std::vector<MultiFileColumnDefinition>& global_columns,
-    const std::vector<ColumnIndex>& global_column_ids,
+    std::span<const MultiFileColumnDefinition> global_columns,
+    std::span<const ColumnIndex> global_column_ids,
     optional_ptr<TableFilterSet> filters, MultiFileList& multi_file_list,
     const MultiFileReaderBindData& bind_data,
     const virtual_column_map_t& virtual_columns,
@@ -239,8 +241,8 @@ struct MultiFileReader {
 
   ReaderInitializeType CreateMapping(
     ClientContext& context, MultiFileReaderData& reader_data,
-    const std::vector<MultiFileColumnDefinition>& global_columns,
-    const std::vector<ColumnIndex>& global_column_ids,
+    std::span<const MultiFileColumnDefinition> global_columns,
+    std::span<const ColumnIndex> global_column_ids,
     optional_ptr<TableFilterSet> filters, MultiFileList& multi_file_list,
     const MultiFileReaderBindData& bind_data,
     const virtual_column_map_t& virtual_columns);
@@ -268,26 +270,6 @@ struct MultiFileReader {
   static virtual_column_map_t FileRowNumberColumns(
     ClientContext& context, optional_ptr<FunctionData> bind_data);
 
-  MultiFileReaderBindData BindUnionReader(
-    ClientContext& context, std::vector<LogicalType>& return_types,
-    std::vector<Identifier>& names, MultiFileList& files,
-    MultiFileBindData& result, TableFunctionFileReaderOptions& options,
-    MultiFileOptions& file_options);
-
-  //! Bind the schema on the first file only
-  MultiFileReaderBindData BindFirstReader(
-    ClientContext& context, std::vector<LogicalType>& return_types,
-    std::vector<Identifier>& names, MultiFileList& files,
-    MultiFileBindData& result, TableFunctionFileReaderOptions& options,
-    MultiFileOptions& file_options);
-  //! Bind the schema on the first "maximum_sample_files" files, combining the
-  //! schemas of the sampled files
-  MultiFileReaderBindData BindSampledReader(
-    ClientContext& context, std::vector<LogicalType>& return_types,
-    std::vector<Identifier>& names, MultiFileList& files,
-    MultiFileBindData& result, TableFunctionFileReaderOptions& options,
-    MultiFileOptions& file_options);
-
   MultiFileReaderBindData BindReader(ClientContext& context,
                                      std::vector<LogicalType>& return_types,
                                      std::vector<Identifier>& names,
@@ -311,7 +293,7 @@ struct MultiFileReader {
     ClientContext& context, const OpenFileInfo& file, idx_t file_list_idx,
     const MultiFileOptions& file_options,
     const MultiFileReaderBindData& reader_bind,
-    const std::vector<ColumnIndex>& global_column_ids,
+    std::span<const ColumnIndex> global_column_ids,
     optional_ptr<TableFilterSet> filters);
 
   std::shared_ptr<BaseFileReader> CreateReader(
@@ -341,7 +323,7 @@ struct MultiFileReader {
   //! Gets an expression to evaluate the given virtual column
   virtual MultiFileReaderVirtualColumnBinding GetVirtualColumnExpression(
     ClientContext& context, MultiFileReaderData& reader_data,
-    const std::vector<MultiFileColumnDefinition>& local_columns,
+    std::span<const MultiFileColumnDefinition> local_columns,
     const idx_t column_id, const LogicalType& type,
     MultiFileLocalIndex local_index);
 

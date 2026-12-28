@@ -89,38 +89,62 @@ id	body	l
 199400	pudge row 199400	{199400,199401}
 199400	pudge row 199400	{199400,199401}
 
-# Until a refresh the index keeps the row ids of the files as they were. A file rewritten since
-# serves the record an id names in it now (1); an id past the records of its block (1), past the
-# file's end (2), inside its header (3), on bytes that read as a negative record count (4), as a
-# block without the file's sync marker after it (5) or as a block running past the file's end (6)
-# fetches nothing.
+# A file that was changed without another size or time is not known to be another one: a row id of
+# the index serves the record it names in it (1), and an id past the records of its block (1),
+# inside its header (3), on bytes that read as a negative record count (4), as a block without the
+# file's sync marker after it (5) or as a block running past the file's end (6) fetches nothing.
 
 statement ok
-COPY (SELECT i AS id, 'pudge row ' || i AS body FROM generate_series(1, 3) t(i)) TO '${__TEST_DIR__}/ivstale_1.avro' (FORMAT avro);
+COPY (SELECT i AS id, 'pudge row ' || i AS body FROM generate_series(1, 3) t(i)) TO '${__TEST_DIR__}/ivstale_old_1.avro' (FORMAT avro);
 
 statement ok
-COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_2.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+COPY (SELECT 1 AS id, rpad('pudge row one', 129, '.') AS body) TO '${__TEST_DIR__}/ivstale_old_3.avro' (FORMAT avro);
 
 statement ok
-COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_3.avro' (FORMAT avro);
+COPY (SELECT 1 AS id, rpad('pudge row one', 874, '.') AS body) TO '${__TEST_DIR__}/ivstale_old_4.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
 
 statement ok
-COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_4.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+COPY (SELECT 1 AS id, rpad('pudge row one', 874, '.') AS body) TO '${__TEST_DIR__}/ivstale_old_5.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
 
 statement ok
-COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_5.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+COPY (SELECT 1 AS id, rpad('pudge row one', 774, '.') AS body) TO '${__TEST_DIR__}/ivstale_old_6.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
 
 statement ok
-COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_6.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+COPY (SELECT 9 AS id, rpad('creep row nine', 41, '.') AS body) TO '${__TEST_DIR__}/ivstale_new_1.avro' (FORMAT avro);
 
 statement ok
-CREATE VIEW ivstale_v AS SELECT * FROM read_avro('${__TEST_DIR__}/ivstale_*.avro');
+COPY (SELECT 9 AS id, 'creep' AS body) TO '${__TEST_DIR__}/ivstale_new_3.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+
+statement ok
+COPY (SELECT 9 AS id, repeat('a', 1000) AS body) TO '${__TEST_DIR__}/ivstale_new_4.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT 9 AS id, repeat('b', 1000) AS body) TO '${__TEST_DIR__}/ivstale_new_5.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT 9 AS id, repeat('Ād', 300) AS body) TO '${__TEST_DIR__}/ivstale_new_6.avro' (FORMAT avro);
+
+query
+SELECT count(*), count(DISTINCT size) FROM read_blob('${__TEST_DIR__}/ivstale_*.avro') GROUP BY right(filename, 6) ORDER BY right(filename, 6);
+----
+count	count
+2	1
+2	1
+2	1
+2	1
+2	1
+
+system ok
+for i in 1 3 4 5 6; do cp -p $__TEST_DIR__/ivstale_old_$i.avro $__TEST_DIR__/ivstale_live_$i.avro; done
+
+statement ok
+CREATE VIEW ivstale_v AS SELECT * FROM read_avro('${__TEST_DIR__}/ivstale_live_*.avro');
 
 statement ok
 CREATE INDEX ivstale_idx ON ivstale_v USING inverted(id, body ivavro_en);
 
 query
-SELECT body FROM ivstale_idx WHERE body @@ ts_phrase('pudge') ORDER BY body;
+SELECT trim(body, '.') AS body FROM ivstale_idx WHERE body @@ ts_phrase('pudge') ORDER BY body;
 ----
 body
 pudge row 1
@@ -130,28 +154,12 @@ pudge row one
 pudge row one
 pudge row one
 pudge row one
-pudge row one
 
-statement ok
-COPY (SELECT 9 AS id, 'creep row nine' AS body) TO '${__TEST_DIR__}/ivstale_1.avro' (FORMAT avro);
-
-statement ok
-COPY (SELECT 9 AS id, 'creep' AS body) TO '${__TEST_DIR__}/ivstale_2.avro' (FORMAT avro);
-
-statement ok
-COPY (SELECT 9 AS id, 'creep' AS body) TO '${__TEST_DIR__}/ivstale_3.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
-
-statement ok
-COPY (SELECT 9 AS id, repeat('a', 1000) AS body) TO '${__TEST_DIR__}/ivstale_4.avro' (FORMAT avro);
-
-statement ok
-COPY (SELECT 9 AS id, repeat('b', 1000) AS body) TO '${__TEST_DIR__}/ivstale_5.avro' (FORMAT avro);
-
-statement ok
-COPY (SELECT 9 AS id, repeat('Ād', 300) AS body) TO '${__TEST_DIR__}/ivstale_6.avro' (FORMAT avro);
+system ok
+for i in 1 3 4 5 6; do cp $__TEST_DIR__/ivstale_new_$i.avro $__TEST_DIR__/ivstale_live_$i.avro && touch -r $__TEST_DIR__/ivstale_old_$i.avro $__TEST_DIR__/ivstale_live_$i.avro; done
 
 query
-SELECT body FROM ivstale_idx WHERE body @@ ts_phrase('pudge');
+SELECT trim(body, '.') AS body FROM ivstale_idx WHERE body @@ ts_phrase('pudge');
 ----
 body
 creep row nine

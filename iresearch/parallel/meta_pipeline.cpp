@@ -202,7 +202,7 @@ static bool PipelineExceedsThreadCount(Pipeline& pipeline,
 }
 
 void MetaPipeline::AddRecursiveDependencies(
-  const std::vector<std::shared_ptr<Pipeline>>& new_dependencies,
+  std::span<const std::shared_ptr<Pipeline>> new_dependencies,
   const MetaPipeline& last_child, RecursiveDependencyMode dependency_mode,
   DataflowDependencyMode dataflow_mode) {
   if (recursive_cte) {

@@ -55,6 +55,8 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_copy_to_file.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -67,7 +69,7 @@ namespace duckdb {
 // Utility Declarations
 //===--------------------------------------------------------------------===//
 struct VectorOfValuesHashFunction {
-  uint64_t operator()(const std::vector<Value>& values) const {
+  uint64_t operator()(std::span<const Value> values) const {
     hash_t result = 0;
     for (auto& val : values) {
       result ^= val.Hash();
@@ -77,8 +79,7 @@ struct VectorOfValuesHashFunction {
 };
 
 struct VectorOfValuesEquality {
-  bool operator()(const std::vector<Value>& a,
-                  const std::vector<Value>& b) const {
+  bool operator()(std::span<const Value> a, std::span<const Value> b) const {
     if (a.size() != b.size()) {
       return false;
     }
@@ -92,8 +93,7 @@ struct VectorOfValuesEquality {
 };
 
 struct VectorOfValuesLess {
-  bool operator()(const std::vector<Value>& a,
-                  const std::vector<Value>& b) const {
+  bool operator()(std::span<const Value> a, std::span<const Value> b) const {
     const auto count = std::min(a.size(), b.size());
     for (idx_t i = 0; i < count; i++) {
       if (ValueOperations::DistinctLessThan(a[i], b[i])) {
@@ -108,7 +108,7 @@ struct VectorOfValuesLess {
 };
 
 template<typename T>
-using vector_of_value_map_t = irs::containers::NodeHashMap<
+using vector_of_value_map_t = irs::containers::FlatHashMap<
   std::vector<Value>, T, VectorOfValuesHashFunction, VectorOfValuesEquality>;
 
 //===--------------------------------------------------------------------===//
@@ -761,7 +761,7 @@ class PartitionWriteManager {
   //! directory
   vector_of_value_map_t<std::string> partition_directories
     ABSL_GUARDED_BY(lock);
-  irs::containers::NodeHashMap<std::string, std::vector<Value>>
+  irs::containers::FlatHashMap<std::string, std::vector<Value>>
     directory_partitions ABSL_GUARDED_BY(lock);
 
   friend class PartitionWriteLease;
@@ -1687,7 +1687,7 @@ static std::unique_ptr<Expression> CreateHivePartitionPath(
 
 //! e.g. "year=2024, month=NULL"
 static std::string PartitionValuesToString(const PhysicalCopyToFile& op,
-                                           const std::vector<Value>& values) {
+                                           std::span<const Value> values) {
   return absl::StrJoin(
     std::views::iota(size_t{0}, values.size()), ", ",
     [&](std::string* out, size_t i) {
@@ -1700,7 +1700,7 @@ static std::string PartitionValuesToString(const PhysicalCopyToFile& op,
 static std::string EvaluatePartitionPath(ClientContext& context,
                                          const PhysicalCopyToFile& op,
                                          const Expression& partition_path,
-                                         const std::vector<Value>& values) {
+                                         std::span<const Value> values) {
   D_ASSERT(values.size() == op.partition_columns.size());
   std::vector<LogicalType> types;
   for (auto& col_idx : op.partition_columns) {
@@ -2972,7 +2972,7 @@ PartitionedCopy::PartitionedCopy(const PhysicalCopyToFile& op_p,
     flushing(false),
     finalized(false),
     locals(0) {
-  irs::containers::NodeHashSet<idx_t> part_col_set(op.partition_columns.begin(),
+  irs::containers::FlatHashSet<idx_t> part_col_set(op.partition_columns.begin(),
                                                    op.partition_columns.end());
   for (idx_t col_idx = 0; col_idx < op.expected_types.size(); col_idx++) {
     raw_columns.push_back(col_idx);

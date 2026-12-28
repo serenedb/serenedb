@@ -19,7 +19,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -524,7 +524,7 @@ void LogicalPlanVerifier::VerifyColumnBindings(
 
 static void VerifyTableIndexes(
   LogicalOperator& op, LogicalPlanVerificationState& verification_state,
-  irs::containers::NodeHashMap<TableIndex, LogicalPlanVerificationPath>&
+  irs::containers::FlatHashMap<TableIndex, LogicalPlanVerificationPath>&
     seen_indexes) {
   for (auto& child : op.children) {
     if (child) {
@@ -562,7 +562,7 @@ LogicalPlanVerifier::VerifyAlwaysInternal(
   ResolveOperatorTypes(op, verification_state);
   VerifyColumnBindings(op, verification_state);
 
-  irs::containers::NodeHashMap<TableIndex, LogicalPlanVerificationPath>
+  irs::containers::FlatHashMap<TableIndex, LogicalPlanVerificationPath>
     seen_indexes;
   VerifyTableIndexes(op, verification_state, seen_indexes);
   if (!verification_state.issues.empty()) {

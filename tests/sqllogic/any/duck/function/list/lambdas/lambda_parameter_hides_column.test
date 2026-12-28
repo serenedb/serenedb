@@ -1,0 +1,139 @@
+show-column-names false
+
+statement ok
+CREATE TABLE lph (k INT PRIMARY KEY, x INT, y INT, word VARCHAR, l INT[], words VARCHAR[]);
+
+statement ok
+INSERT INTO lph VALUES (1, 100, 200, 'column', [1, 2], ['a', 'b']);
+
+query
+SELECT list_transform(l, lambda x: {'a': x}), list_transform(l, lambda x: struct_pack(a := x, b := x + 1)) FROM lph;
+----
+{(1),(2)}	{"(1,2)","(2,3)"}
+
+query
+SELECT list_transform(l, lambda x: list_transform([10], lambda y: {'x': y, 'y': x})) FROM lph;
+----
+{{"(10,1)"},{"(10,2)"}}
+
+query
+SELECT list_transform(l, lambda z: {'z': x, 'x': z}) FROM lph;
+----
+{"(100,1)","(100,2)"}
+
+query
+SELECT list_transform(l, lambda x: struct_insert({'z': 0}, a := x)) FROM lph;
+----
+{"(0,1)","(0,2)"}
+
+query
+SELECT list_reduce(l, lambda x, y: struct_extract({'a': x + y, 'b': y}, 'b')) FROM lph;
+----
+2
+
+query
+SELECT list_transform(l, lambda x: {'a': x}), count(*) FROM lph GROUP BY list_transform(l, lambda x: {'a': x});
+----
+{(1),(2)}	1
+
+query
+SELECT list_transform(l, lambda x: {'a': x}) AS r, count(*) FROM lph GROUP BY r;
+----
+{(1),(2)}	1
+
+query
+SELECT sum(k) FILTER (WHERE list_contains(list_transform(l, lambda x: struct_extract({'a': x}, 'a')), 1)) FROM lph;
+----
+1
+
+query
+SELECT k FROM lph GROUP BY k, l HAVING list_contains(list_transform(l, lambda x: struct_extract({'a': x}, 'a')), 1);
+----
+1
+
+query
+SELECT k FROM lph GROUP BY k, l, x HAVING list_contains(list_transform(l, lambda x: struct_extract({'a': x}, 'a')), 1);
+----
+1
+
+query
+SELECT k FROM lph WHERE list_contains(list_transform(l, lambda x: struct_extract({'a': x}, 'a')), 1);
+----
+1
+
+query
+SELECT (SELECT sum(struct_extract(list_transform([t.v], lambda x: {'a': x})[1], 'a')) FROM (VALUES (1), (2)) t(v)) FROM lph;
+----
+3
+
+query
+SELECT list_transform(words, lambda word: word.upper()) FROM lph;
+----
+{A,B}
+
+query
+SELECT k FROM lph WHERE list_contains(list_transform(words, lambda word: word.upper()), 'A');
+----
+1
+
+query
+SELECT list_transform(words, lambda w: w.concat(word)) FROM lph;
+----
+{acolumn,bcolumn}
+
+statement ok
+CREATE MACRO lph_fields(x, l) AS list_transform(l, lambda x: {'a': x});
+
+statement ok
+CREATE MACRO lph_fields_query(x, l) AS (SELECT list_transform(l, lambda x: {'a': x}));
+
+query
+SELECT lph_fields(5, [1, 2]), lph_fields_query(5, [1, 2]);
+----
+{(1),(2)}	{(1),(2)}
+
+statement ok
+CREATE MACRO lph_argument(x, l) AS list_transform(l, lambda y: {'y': x, 'x': y});
+
+statement ok
+CREATE MACRO lph_argument_query(x, l) AS (SELECT list_transform(l, lambda y: {'y': x, 'x': y}));
+
+query
+SELECT lph_argument(5, [1, 2]), lph_argument_query(5, [1, 2]);
+----
+{"(5,1)","(5,2)"}	{"(5,1)","(5,2)"}
+
+statement ok
+CREATE MACRO lph_upper(x, l) AS list_transform(l, lambda x: x.upper());
+
+statement ok
+CREATE MACRO lph_upper_query(x, l) AS (SELECT list_transform(l, lambda x: x.upper()));
+
+query
+SELECT lph_upper('argument', ['a', 'b']), lph_upper_query('argument', ['a', 'b']);
+----
+{A,B}	{A,B}
+
+statement ok
+CREATE VIEW lph_view AS SELECT list_transform(l, lambda x: {'a': x}) AS r FROM lph;
+
+query
+SELECT r FROM lph_view;
+----
+{(1),(2)}
+
+statement ok
+UPDATE lph SET l = list_transform(l, lambda x: struct_extract({'a': x, 'b': x + 1}, 'a'));
+
+query
+SELECT l FROM lph;
+----
+{1,2}
+
+statement ok
+INSERT INTO lph VALUES (1, 100, 200, 'column', [3, 4], ['a']) ON CONFLICT (k) DO UPDATE SET l = list_transform(excluded.l, lambda x: struct_extract({'a': x, 'b': x + 1}, 'a'));
+
+query
+SELECT l FROM lph;
+----
+{3,4}

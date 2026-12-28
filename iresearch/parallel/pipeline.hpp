@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <set>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/reference_map.hpp"
@@ -116,7 +117,7 @@ class PipelineBuildState {
                                std::shared_ptr<Pipeline> cte_dependency,
                                bool dependency_added);
   void ResolveExternalInputs(
-    const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+    std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
     bool schedule_runtime_filters);
 
  private:
@@ -179,7 +180,6 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   void ResetSource(bool force);
   void PrepareExternalInput();
   void ClearSource();
-  void ClearStates();
   void Schedule(std::shared_ptr<Event>& event);
   void PrepareFinalize();
 
@@ -220,7 +220,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   bool IsOrderDependent() const;
   //! Marks this pipeline as fed externally instead of by scheduled source tasks
   void SetExternalInput(
-    const std::vector<std::reference_wrapper<Pipeline>>& producer_pipelines);
+    std::span<const std::reference_wrapper<Pipeline>> producer_pipelines);
   bool IsExternalInput() const {
     return input_mode == PipelineInputMode::EXTERNAL_INPUT;
   }
@@ -252,12 +252,15 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   //! Tells the progress verifier (if any) that a new run of this pipeline
   //! starts
   void NotifyProgressReset();
+  OperatorPartitionInfo SourcePartitionInfo() const;
 
  private:
   //! Whether or not the pipeline has been readied
   bool ready;
   //! Whether or not the pipeline has been initialized
   std::atomic<bool> initialized;
+  //! How this pipeline receives input chunks
+  PipelineInputMode input_mode = PipelineInputMode::SCHEDULED_SOURCE;
   //! The number of tasks the pipeline was last scheduled with, 0 before it was
   //! scheduled
   std::atomic<idx_t> scheduled_threads;
@@ -292,8 +295,6 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
 
   //! The base batch index of this pipeline
   idx_t base_batch_index = 0;
-  //! How this pipeline receives input chunks
-  PipelineInputMode input_mode = PipelineInputMode::SCHEDULED_SOURCE;
   //! Event that represents execution of an externally fed pipeline
   std::weak_ptr<Event> external_input_event
     ABSL_GUARDED_BY(external_input_lock);
@@ -333,6 +334,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   void PreventBlocking();
 
   bool ReadsInOrder() const;
+  bool SupportsParallelism() const;
   bool TryGetMaxThreads(idx_t& max_threads);
   bool ScheduleParallel(std::shared_ptr<Event>& event);
   void ScheduleExternalInputEvent(std::shared_ptr<Event> event);

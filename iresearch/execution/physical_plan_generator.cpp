@@ -110,11 +110,12 @@ PhysicalOperator& PhysicalPlanGenerator::ResolveAndPlan(
 std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(
   LogicalOperator& op) {
   if (!physical_plan) {
-    physical_plan = std::make_unique<PhysicalPlan>(Allocator::Get(context));
+    physical_plan = std::make_unique<PhysicalPlan>(context.memory);
   }
   op.estimated_cardinality = op.EstimateCardinality(context);
   physical_plan->SetRoot(CreatePlan(op));
   physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
+  DropUnusedCTEOrders();
 
   const auto debug_verify_vector = ArmedDebugVectorVerification();
   if (debug_verify_vector != DebugVectorVerification::NONE) {

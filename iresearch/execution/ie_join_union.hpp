@@ -15,6 +15,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <limits>
+#include <span>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/execution/operator/join/physical_range_join.hpp"
@@ -119,11 +120,11 @@ struct IEJoinUnion {
                             const ChunkRange& range, IEJoinColumn& column);
 
   static idx_t FirstUnmatched(const SortedTable& l2,
-                              const std::vector<JoinCondition>& conditions,
+                              std::span<const JoinCondition> conditions,
                               idx_t row);
-  static irs::DynamicBitset MarkRange(
-    const SortedTable& l2, IEJoinColumn& p,
-    const std::vector<JoinCondition>& conditions, const ChunkRange& range);
+  static irs::DynamicBitset MarkRange(const SortedTable& l2, IEJoinColumn& p,
+                                      std::span<const JoinCondition> conditions,
+                                      const ChunkRange& range);
 
   class UnionIterator {
    public:
@@ -137,12 +138,12 @@ struct IEJoinUnion {
 
   IEJoinUnion(SortedTable& l2, IEJoinColumn& li, IEJoinColumn& p,
               irs::DynamicBitset marked,
-              const std::vector<JoinCondition>& conditions,
+              std::span<const JoinCondition> conditions,
               const ChunkRange& chunks);
 
   static void InitializeTables(ClientContext& client,
                                const PhysicalComparisonJoin& op,
-                               const std::vector<JoinCondition>& conditions,
+                               std::span<const JoinCondition> conditions,
                                idx_t count, std::unique_ptr<SortedTable>& l1,
                                std::unique_ptr<SortedTable>& l2);
 

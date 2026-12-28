@@ -46,12 +46,12 @@ ByteSet CsvWriteSpecials(char delimiter, char quote, char comment = '\0');
 struct CsvQuoting {
   char quote;
   char escape;
-  std::string_view null_str;
-  const ByteSet* specials;
   bool end_marker = false;
   bool force = false;
   bool empty = false;
   bool null_any_case = false;
+  std::string_view null_str;
+  const ByteSet* specials;
 };
 
 static constexpr uint8_t CSV_CHECK_NULL_ANY_CASE = 1;
@@ -159,11 +159,11 @@ struct CsvEncoding {
   char delimiter;
   char quote;
   char escape;
+  bool newline_before;
   const std::string& null_str;
   const std::vector<bool>& force_quote;
   const ByteSet& specials;
   const std::string& newline;
-  bool newline_before;
   const TimestampTzZone* zone = nullptr;
 };
 
@@ -184,7 +184,6 @@ void CsvWriteHeader(CsvQuoting quoting, char delimiter,
                     const std::vector<bool>& force_quote,
                     std::span<const Identifier> names, message::Writer& writer);
 void CsvEncodeHeader(const CsvEncoding& encoding,
-                     const std::vector<Identifier>& names,
-                     message::Buffer& out);
+                     std::span<const Identifier> names, message::Buffer& out);
 
 }  // namespace duckdb

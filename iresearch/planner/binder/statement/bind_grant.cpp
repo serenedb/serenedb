@@ -146,8 +146,8 @@ std::vector<Oid> ObjectsOf(Binder& binder, const GrantInfo& info) {
     const auto found =
       FindTarget(binder, {
                            .type = info.type,
-                           .name = name,
                            .any_relation = info.type == ObjectType::Table,
+                           .name = name,
                          });
     if (found.server) {
       sdb::catalog::ThrowRemoteCannot(*found.server, "change privileges");

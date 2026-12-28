@@ -199,10 +199,10 @@ class ByPhraseOptions {
 
   std::vector<PhrasePartInfo> _phrase;
   PosAttr::value_t _slop{0};
+  bool _explicit_pos{false};
   bstring _word_separator;
   field_id _text{field_limits::invalid()};
   TokenizerFactory _tokenizer;
-  bool _explicit_pos{false};
 };
 
 class ByPhrase : public FilterWithField<ByPhraseOptions> {

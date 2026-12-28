@@ -35,8 +35,8 @@
       {
         "id": 101,
         "name": "properties",
-        "type": "irs::containers::NodeHashMap<std::string, Value>",
-        "default": "irs::containers::NodeHashMap<std::string, Value>()"
+        "type": "irs::containers::FlatHashMap<std::string, Value>",
+        "default": "irs::containers::FlatHashMap<std::string, Value>()"
       }
     ]
   },

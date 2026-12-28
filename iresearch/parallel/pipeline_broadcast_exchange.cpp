@@ -30,7 +30,7 @@ static constexpr const idx_t PIPELINE_BROADCAST_HIGH_WATERMARK_CHUNKS = 32;
 static constexpr const idx_t PIPELINE_BROADCAST_LOW_WATERMARK_CHUNKS =
   PIPELINE_BROADCAST_HIGH_WATERMARK_CHUNKS / 2;
 
-static bool RequiresResetForReuse(const std::vector<LogicalType>& types) {
+static bool RequiresResetForReuse(std::span<const LogicalType> types) {
   for (auto& type : types) {
     if (!TypeIsConstantSize(type.InternalType())) {
       return true;
@@ -111,9 +111,9 @@ struct PipelineBroadcastExchange::ChunkPool
   Allocator& allocator;
   std::vector<LogicalType> types;
   ResetMode reset_mode;
+  bool caching_enabled = false;
   idx_t max_cached_chunks;
   idx_t generation = 0;
-  bool caching_enabled = false;
 
   absl::Mutex lock;
   std::vector<std::unique_ptr<DataChunk>> cached_chunks;
@@ -632,7 +632,7 @@ PipelineBroadcastExchangeLocalState::PipelineBroadcastExchangeLocalState(
     supports_batch_index(exchange.SupportsBatchIndex()) {
   std::vector<std::reference_wrapper<Pipeline>> direct_pipeline_refs;
   {
-    absl::MutexLock guard(exchange.lock);
+    absl::ReaderMutexLock guard(exchange.lock);
     auto summary = exchange.GetConsumerSummaryLocked();
     D_ASSERT(summary.unresolved == 0);
     mode = summary.ExchangeConsumerCount() > 0 && summary.buffered == 0 &&
@@ -668,15 +668,15 @@ PipelineBroadcastExchange::PipelineBroadcastExchange(
   PipelineBroadcastExchangeBufferMode buffer_mode_p)
   : context(context),
     types(std::move(types_p)),
+    max_threads(TaskScheduler::QueryThreads(context)),
     completion_mode(completion_mode_p),
-    buffer_mode(buffer_mode_p),
     order_mode(use_batch_index_p
                  ? PipelineBroadcastExchangeOrderMode::BATCH_INDEX
                : source_order_p == OrderPreservationType::NO_ORDER
                  ? PipelineBroadcastExchangeOrderMode::UNORDERED
                  : PipelineBroadcastExchangeOrderMode::SEQUENTIAL),
     source_order(source_order_p),
-    max_threads(TaskScheduler::QueryThreads(context)) {
+    buffer_mode(buffer_mode_p) {
   D_ASSERT(!use_batch_index_p ||
            source_order_p != OrderPreservationType::NO_ORDER);
   buffer = std::make_unique<BufferState>(context, types, max_threads);
@@ -695,7 +695,7 @@ PipelineBroadcastExchange::GetScanState() const {
 }
 
 void PipelineBroadcastExchange::SetProducerPipelines(
-  const std::vector<std::shared_ptr<Pipeline>>& pipelines) {
+  std::span<const std::shared_ptr<Pipeline>> pipelines) {
   D_ASSERT(!pipelines.empty());
   absl::MutexLock guard(lock);
   producer_pipelines.clear();
@@ -1192,6 +1192,9 @@ PipelineBroadcastExchange::PrepareAppendLocked(
   }
   if (ShouldCreateSharedSpoolLocked()) {
     CreateSharedSpoolLocked(log_entries);
+  }
+  if (ShouldThrottleProducerLocked()) {
+    RetireChunksLocked();
   }
   if (ShouldThrottleProducerLocked()) {
     if (watermark_state == WatermarkState::BELOW_HIGH_WATERMARK) {
@@ -2055,7 +2058,7 @@ PipelineBroadcastExchange::GetConsumerSummaryLocked() const {
 
 PipelineBroadcastExchangeConsumerSummary
 PipelineBroadcastExchange::GetConsumerSummary() const {
-  absl::MutexLock guard(lock);
+  absl::ReaderMutexLock guard(lock);
   return GetConsumerSummaryLocked();
 }
 
@@ -2200,7 +2203,7 @@ void PipelineBroadcastExchange::WakeAppendersLocked(
 }
 
 void PipelineBroadcastExchange::LogTransitions(
-  const std::vector<ExchangeLogEntry>& log_entries) const {
+  std::span<const ExchangeLogEntry> log_entries) const {
   if (!log_operator) {
     return;
   }
@@ -2224,13 +2227,6 @@ void PipelineBroadcastExchange::LogTransitions(
                "PipelineBroadcastExchange", event,
                {{"active_consumers", absl::StrCat(entry.consumer_count)},
                 {"buffered_chunks", absl::StrCat(entry.buffered_chunks)}});
-  }
-}
-
-void PipelineBroadcastExchange::CallbackAll(
-  std::vector<InterruptState>& interrupts) {
-  for (auto& interrupt : interrupts) {
-    interrupt.Callback();
   }
 }
 

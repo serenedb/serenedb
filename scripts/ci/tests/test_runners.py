@@ -629,6 +629,61 @@ def test_a_wake_up_looks_until_every_job_has_a_machine(service, monkeypatch):
     assert service.cloud.told == {5: {"id": 5, "run": "x"}}
 
 
+NIGHTLY = "repos/serenedb/serenedb/actions/workflows/jobs-schedule.yml"
+NIGHTLY_CALLS = [("GET", f"{NIGHTLY}/runs?event=workflow_dispatch&branch=main&created=%3E%3D2026-12-29T03%3A00%3A00Z", None),
+                 ("POST", f"{NIGHTLY}/dispatches", {"ref": "main", "inputs": {"PUBLISH": "true"}})]
+
+
+def nightly_calls(cloud, running, *times):
+    cloud.web.answer = lambda path, full: {"id": 7, "token": "installation", "total_count": running}
+    for hour, minute in times:
+        runners.start_nightly(CONFIG, cloud.github, datetime(2026, 12, 29, hour, minute, 7, tzinfo=timezone.utc).timestamp())
+    return [call[:3] for call in cloud.web.calls if NIGHTLY in call[1]]
+
+
+@pytest.mark.parametrize("times", [[(3, 0), (3, 1), (3, 2)], [(2, 58), (2, 59), (3, 0), (3, 1)], [(5, 59), (6, 0), (6, 1)]])
+def test_the_nightly_starts_once_at_its_hour_or_as_soon_after_as_it_can(cloud, times):
+    assert nightly_calls(cloud, 0, *times) == NIGHTLY_CALLS
+
+
+@pytest.mark.parametrize("time", [(0, 0), (2, 59), (6, 1), (16, 0), (23, 59)])
+def test_the_nightly_does_not_start_at_another_time_of_the_day(cloud, time):
+    assert nightly_calls(cloud, 0, time) == []
+
+
+def test_a_nightly_another_lambda_started_is_not_started_again(cloud):
+    assert nightly_calls(cloud, 1, (3, 1), (3, 2)) == NIGHTLY_CALLS[:1]
+
+
+def test_a_nightly_that_failed_to_start_is_started_by_the_next_look(cloud):
+    post = cloud.web.urlopen
+
+    def refuse(request, timeout):
+        if request.method == "POST" and "dispatches" in request.full_url:
+            raise urllib.error.HTTPError(request.full_url, 403, "", {}, io.BytesIO(b"Resource not accessible by integration"))
+        return post(request, timeout)
+    cloud.github.urlopen = refuse
+    with pytest.raises(RuntimeError, match="HTTP 403"):
+        nightly_calls(cloud, 0, (3, 0))
+    cloud.github.urlopen = post
+    assert nightly_calls(cloud, 0, (3, 1)) == [NIGHTLY_CALLS[0], *NIGHTLY_CALLS]
+
+
+def test_a_nightly_that_cannot_start_does_not_stop_the_pass(service, monkeypatch, capsys):
+    def fail(config, github, now):
+        raise RuntimeError("HTTP 403")
+    monkeypatch.setattr(runners, "start_nightly", fail)
+    monkeypatch.setattr(runners, "keep_serving", lambda config, cloud, remaining: 0)
+    assert service.handle({"Records": [{"body": "{}"}]}, Clock(120)) == {"without a machine": 0}
+    assert "HTTP 403" in capsys.readouterr().err
+
+
+def test_the_nightly_of_the_config_is_a_workflow_with_these_inputs():
+    text = (ROOT / ".github" / "workflows" / CONFIG["nightly"]["workflow"]).read_text()
+    assert "\n  workflow_dispatch:\n" in text and "schedule:" not in text
+    assert all(f"\n      {name}:\n" in text for name in CONFIG["nightly"]["inputs"])
+
+
 def test_it_looks_again_while_a_job_waits_and_after_an_error(monkeypatch, capsys):
     clock, answers = Clock(200), [RuntimeError("GitHub is down"), 3, 0]
 

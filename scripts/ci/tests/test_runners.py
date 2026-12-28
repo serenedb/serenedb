@@ -22,7 +22,7 @@ sys.path[:0] = [str(AWS)]
 import runners  # noqa: E402
 
 CONFIG = runners.load_config()
-MANAGED = {"build", "test", "test-s3"}
+MANAGED = {"build"}
 BUILD, TEST, ARM = {"linux-amd64", "build"}, {"linux-amd64", "test-s3"}, {"linux-arm64", "build"}
 BOX_BENCH = {"linux-amd64", "build", "lan"}
 T0 = 1_800_000_000.0
@@ -110,7 +110,7 @@ def test_a_job_whose_vm_took_another_job_gets_a_new_one():
     assert cloud.started == [("test", "spot")]
 
 
-@pytest.mark.parametrize("labels, name", [(BUILD, "stiralka"), (TEST, "stiralka"), (ARM, "bulavka"), ({"linux-arm64", "test"}, "bulavka")])
+@pytest.mark.parametrize("labels, name", [(BUILD, "stiralka"), (ARM, "bulavka")])
 def test_an_idle_first_box_gets_a_moment_to_take_the_job_and_then_a_vm_starts(labels, name):
     cloud = FakeCloud([(labels, T0)])
     assert runners.serve(CONFIG, cloud, T0 + 2) == 1 and cloud.started == []
@@ -121,9 +121,25 @@ def test_an_idle_first_box_gets_a_moment_to_take_the_job_and_then_a_vm_starts(la
 
 
 def test_one_idle_first_box_covers_one_job_only():
-    cloud = FakeCloud([(BUILD, T0), (TEST, T0 + 1), (ARM, T0)])
+    cloud = FakeCloud([(BUILD, T0), (BUILD, T0 + 1), (ARM, T0)])
     assert runners.serve(CONFIG, cloud, T0 + 2) == 2
-    assert cloud.started == [("test", "spot")]
+    assert cloud.started == [("build-x64", "spot")]
+
+
+@pytest.mark.parametrize("labels, kind", [(TEST, "test"), ({"linux-arm64", "test"}, "build-arm64")])
+def test_a_test_job_runs_on_aws_alone_even_when_every_box_is_idle(labels, kind):
+    cloud = FakeCloud([(labels, T0)])
+    assert runners.serve(CONFIG, cloud, T0) == 0 and cloud.started == [(kind, "spot")]
+    full = FakeCloud([(labels, T0)] * 6, spot=0)
+    assert runners.serve(CONFIG, full, T0 + 60) == 1
+    assert full.started == [(kind, "on-demand")] * 5 and full.relabelled == {}
+
+
+def test_a_box_loses_the_labels_of_test_jobs():
+    tests = {"test", "test-s3"}
+    cloud = FakeCloud([], {name: machine | {"custom": machine["custom"] | tests} for name, machine in boxes().items()})
+    runners.serve(CONFIG, cloud, T0)
+    assert cloud.relabelled == {name: tests for name in boxes()}
 
 
 def test_the_developers_boxes_come_after_spot_and_on_demand_comes_last():
@@ -161,9 +177,9 @@ def test_a_lent_box_gives_the_labels_back_once_it_is_busy_or_spot_has_room():
 
 def test_an_offline_box_loses_the_labels_too_and_a_first_box_always_has_them():
     cloud = FakeCloud([], boxes(parilka={"custom": frozenset({"parilka", "linux-amd64", "lan"} | MANAGED)},
-                                stiralka={"custom": frozenset({"stiralka", "linux-amd64", "build"})}))
+                                stiralka={"custom": frozenset({"stiralka", "linux-amd64"})}))
     runners.serve(CONFIG, cloud, T0)
-    assert cloud.relabelled == {"parilka-1": MANAGED, "stiralka-1": {"test", "test-s3"}}
+    assert cloud.relabelled == {"parilka-1": MANAGED, "stiralka-1": MANAGED}
 
 
 def test_with_nothing_waiting_it_asks_no_more_than_it_must():

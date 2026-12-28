@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 API = "https://api.github.com"
 TAG = "ci-vm"
 QUOTA_ERRORS = {"MaxSpotInstanceCountExceeded", "VcpuLimitExceeded"}
+JOB_LABELS = {"build", "test", "test-s3"}
 HANDOVER = 20
 PAUSE = 15
 LONGEST_PASS = 40
@@ -125,7 +126,7 @@ def serve(config, cloud, now, everywhere=False):
         if name in runners:
             box = runners[name]
             wanted = name in boxes["before_spot"] or name in lent
-            labels = box["custom"] | boxes["labels"] if wanted else box["custom"] - boxes["labels"]
+            labels = box["custom"] - JOB_LABELS | (boxes["labels"] if wanted else frozenset())
             if labels != box["custom"]:
                 cloud.label(box, labels)
     cloud.forget([r for r in runners.values() if r["name"].startswith("aws-") and not r["online"] and not r["busy"]],

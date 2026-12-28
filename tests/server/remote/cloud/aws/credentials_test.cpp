@@ -23,6 +23,7 @@
 #include <absl/time/clock.h>
 #include <gtest/gtest.h>
 #include <openssl/sha.h>
+#include <sys/stat.h>
 
 #include <atomic>
 #include <chrono>
@@ -32,7 +33,7 @@
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/object.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/remote/cloud/aws/credentials.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/cloud/refresh.hpp"
@@ -488,6 +489,9 @@ TEST_F(AwsCredentialsTest, RefreshesTheSsoTokenAndGetsRoleCredentials) {
   EXPECT_EQ(credentials->access_key_id, "sso-key");
   EXPECT_EQ(credentials->expiration, 4070908800);
   EXPECT_EQ(refreshes.load(), 1);
+  struct stat info{};
+  ASSERT_EQ(::stat(cache.c_str(), &info), 0);
+  EXPECT_EQ(info.st_mode & 0777, 0600);
   const auto rewritten = ReadFile(cache);
   ASSERT_TRUE(rewritten);
   auto stored = cloud::Json::Parse(*rewritten);

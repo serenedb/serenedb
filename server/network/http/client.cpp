@@ -290,11 +290,27 @@ bool IsRetryable(uint16_t status) noexcept {
   }
 }
 
+std::optional<std::string_view> FindHeader(
+  std::span<const std::pair<std::string, std::string>> headers,
+  std::string_view name) noexcept {
+  for (const auto& [key, value] : headers) {
+    if (absl::EqualsIgnoreCase(key, name)) {
+      return value;
+    }
+  }
+  return std::nullopt;
+}
+
 Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
   return timeout.count() == 0 ? Clock::duration::max() : timeout;
 }
 
 }  // namespace
+
+std::string BasicCredentials(std::string_view user, std::string_view password) {
+  return absl::StrCat("Basic ",
+                      absl::Base64Escape(absl::StrCat(user, ":", password)));
+}
 
 bool RetryBudget::Allows(bool throttled) const noexcept {
   const auto extra = throttled ? kThrottleExtraRetries : 0;
@@ -355,12 +371,7 @@ std::optional<std::string_view> Headers::Find(
 
 std::optional<std::string_view> Response::Find(
   std::string_view name) const noexcept {
-  for (const auto& [key, value] : headers) {
-    if (absl::EqualsIgnoreCase(key, name)) {
-      return value;
-    }
-  }
-  return std::nullopt;
+  return FindHeader(headers, name);
 }
 
 void HeaderMap::Insert(std::string_view name, std::string_view value) {
@@ -387,12 +398,7 @@ void HeaderMap::Erase(std::string_view name) noexcept {
 
 std::optional<std::string_view> HeaderMap::Find(
   std::string_view name) const noexcept {
-  for (const auto& [key, value] : _entries) {
-    if (absl::EqualsIgnoreCase(key, name)) {
-      return value;
-    }
-  }
-  return std::nullopt;
+  return FindHeader(_entries, name);
 }
 
 std::span<const Header> HeaderMap::View() {
@@ -545,10 +551,10 @@ bool Connection::Open(const Url& url, const Options& options) {
     absl::StrAppend(&head, "CONNECT ", url.host, ":", url.port,
                     " HTTP/1.1\r\nHost: ", url.host, ":", url.port, "\r\n");
     if (!options.proxy.username.empty()) {
-      absl::StrAppend(&head, "Proxy-Authorization: Basic ",
-                      absl::Base64Escape(absl::StrCat(
-                        options.proxy.username, ":", options.proxy.password)),
-                      "\r\n");
+      absl::StrAppend(
+        &head, "Proxy-Authorization: ",
+        BasicCredentials(options.proxy.username, options.proxy.password),
+        "\r\n");
     }
     head += "\r\n";
     const asio_ns::const_buffer piece{head.data(), head.size()};
@@ -629,10 +635,9 @@ void Connection::WriteHead(const Url& url, Method method,
     absl::StrAppend(&head, "Content-Length: ", body_size, "\r\n");
   }
   if (absolute && !options.proxy.username.empty()) {
-    absl::StrAppend(&head, "Proxy-Authorization: Basic ",
-                    absl::Base64Escape(absl::StrCat(options.proxy.username, ":",
-                                                    options.proxy.password)),
-                    "\r\n");
+    absl::StrAppend(
+      &head, "Proxy-Authorization: ",
+      BasicCredentials(options.proxy.username, options.proxy.password), "\r\n");
   }
   head += "\r\n";
 }

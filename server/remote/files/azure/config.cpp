@@ -31,6 +31,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/network/http/client_settings.hpp"
 #include "server/remote/cloud/azure/credentials.hpp"
@@ -304,9 +305,7 @@ ConnectionString ConnectionString::Parse(std::string_view text) {
       absl::StrCat(protocol, "://", result.account, ".blob.", suffix);
   }
   for (auto* endpoint : {&result.blob, &result.dfs}) {
-    while (!endpoint->empty() && endpoint->back() == '/') {
-      endpoint->pop_back();
-    }
+    endpoint->resize(url::WithoutSlashes(*endpoint).size());
   }
   return result;
 }
@@ -315,7 +314,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
                const std::string& path, const Url& url, Service service) {
   Config config;
   config.options = http::ReadOptions(opener);
-  if (!httpfs::Setting(opener, "httpfs_connection_caching", true)) {
+  if (!httpfs::Setting<duckdb::HttpfsConnectionCachingSetting>(opener)) {
     config.options.keep_alive = false;
   }
   if (opener) {

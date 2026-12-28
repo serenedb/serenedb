@@ -37,7 +37,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/network/http/client_settings.hpp"
 #include "server/remote/cloud/aws/credentials.hpp"

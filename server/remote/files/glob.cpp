@@ -35,6 +35,7 @@
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/string/glob.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/remote/files/settings.hpp"
 
@@ -136,10 +137,10 @@ ListingGlob::ListingGlob(ListTarget target, std::string pattern,
     _target{std::move(target)},
     _pattern{std::move(pattern)},
     _max_concurrency{std::max<uint64_t>(
-      Setting<uint64_t>(opener, "s3_list_concurrency", kListConcurrency), 1)} {
+      Setting<duckdb::S3ListConcurrencySetting>(opener), 1)} {
   _parts = SplitPath(_pattern);
   _shared = _pattern.substr(0, _pattern.find_first_of("*[\\"));
-  _recursive = Setting(opener, "s3_allow_recursive_globbing", true);
+  _recursive = Setting<duckdb::S3AllowRecursiveGlobbingSetting>(opener);
 }
 
 bool ListingGlob::ExpandNextPath() const {
@@ -354,9 +355,7 @@ bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
     }
     for (const auto& common : page.prefixes) {
       auto name = child(common);
-      while (!name.empty() && name.back() == '/') {
-        name.pop_back();
-      }
+      name.resize(url::WithoutSlashes(name).size());
       if (name.empty()) {
         continue;
       }

@@ -29,6 +29,7 @@
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/network/http/status.hpp"
 #include "server/remote/cloud/command.hpp"
@@ -42,13 +43,10 @@ namespace {
 constexpr const char* kHttpSecret[] = {"http"};
 
 std::string Join(std::string_view base, std::string_view segment) {
-  while (!base.empty() && base.back() == '/') {
-    base.remove_suffix(1);
-  }
-  while (!segment.empty() && segment.front() == '/') {
+  while (segment.starts_with('/')) {
     segment.remove_prefix(1);
   }
-  return absl::StrCat(base, "/", segment);
+  return absl::StrCat(url::WithoutSlashes(base), "/", segment);
 }
 
 [[noreturn]] void HfUrlError(std::string_view url) {
@@ -85,15 +83,12 @@ std::string NextPage(std::string_view link) {
 HfUrl ParseHf(std::string_view path,
               duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto url = HfUrl::Parse(path);
-  auto endpoint = Setting<std::string>(opener, "hf_endpoint", {});
+  auto endpoint = Setting<duckdb::HfEndpointSetting>(opener);
   if (endpoint.empty()) {
     endpoint = cloud::Env("HF_ENDPOINT");
   }
-  while (endpoint.ends_with('/')) {
-    endpoint.pop_back();
-  }
-  if (!endpoint.empty()) {
-    url.endpoint = std::move(endpoint);
+  if (const auto host = url::WithoutSlashes(endpoint); !host.empty()) {
+    url.endpoint = host;
   }
   return url;
 }
@@ -134,7 +129,7 @@ bool HttpFileSystem::CanHandleFile(const std::string& path) {
 std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   if (path.find('*') != std::string::npos && opener &&
-      !Setting(opener, "allow_asterisks_in_http_paths", false)) {
+      !Setting<duckdb::AllowAsterisksInHttpPathsSetting>(opener)) {
     throw duckdb::InvalidInputException(
       "Globs (`*`) for generic HTTP file is are not supported.\nConsider `SET "
       "allow_asterisks_in_http_paths = true;` to allow this behaviour");
@@ -272,7 +267,7 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   const auto pattern = url.path;
   const auto pattern_parts = SplitPath(pattern);
   auto options = HfOptions(opener, path);
-  const auto limit = Setting<uint64_t>(opener, "hf_max_per_page", 0);
+  const auto limit = Setting<duckdb::HfMaxPerPageSetting>(opener);
   std::vector<std::string> files;
   std::vector<std::string> directories{
     slash == std::string::npos ? std::string{} : url.path.substr(0, slash)};

@@ -21,6 +21,7 @@
 #include "iresearch/utils/system/number_of_cores.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 #include <sched.h>
@@ -29,7 +30,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -39,6 +39,7 @@
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/system/cgroup.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 
 namespace {
 
@@ -90,13 +91,11 @@ irs::containers::FlatHashSet<int64_t> AffinityCpuSet() {
 // /proc/cpuinfo; empty when topology is unavailable (chroot / some VMs).
 irs::containers::FlatHashMap<int64_t, std::pair<int64_t, int64_t>>
 CpuCoreMap() {
-  std::ifstream f("/proc/cpuinfo");
+  const auto content = irs::ReadFile("/proc/cpuinfo").value_or("");
   irs::containers::FlatHashMap<int64_t, std::pair<int64_t, int64_t>> map;
   int64_t cpu = -1;
   int64_t physical_id = 0;
-  std::string line;
-  while (std::getline(f, line)) {
-    const std::string_view sv = line;
+  for (const std::string_view sv : absl::StrSplit(content, '\n')) {
     const auto colon = sv.find(':');
     if (colon == std::string_view::npos) {
       continue;

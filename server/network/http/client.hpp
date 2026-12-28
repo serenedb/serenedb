@@ -58,6 +58,8 @@ struct Header {
   std::string_view value;
 };
 
+std::string BasicCredentials(std::string_view user, std::string_view password);
+
 struct Stats {
   std::atomic<uint64_t> requests[kMethods] = {};
   std::atomic<uint64_t> bytes_sent = 0;

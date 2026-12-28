@@ -313,9 +313,8 @@ IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
     irs::url::AppendParameter(
       body, "scope",
       credentials.scope.empty() ? "PRINCIPAL_ROLE:ALL" : credentials.scope);
-    basic = absl::StrCat(
-      "Basic ", absl::Base64Escape(absl::StrCat(credentials.client_id, ":",
-                                                credentials.client_secret)));
+    basic = irs::http::BasicCredentials(credentials.client_id,
+                                        credentials.client_secret);
     headers.push_back({"Authorization", basic});
   } else {
     irs::url::AppendParameter(body, "grant_type", "refresh_token");
@@ -461,8 +460,8 @@ void IcebergRest::Connect(RemoteCall& call) {
     };
     if (const auto it = config.overrides.find("uri");
         it != config.overrides.end()) {
-      _base =
-        absl::StrCat(WithScheme(WithoutSlashes(it->second), "http://"), "/v1");
+      _base = absl::StrCat(
+        WithScheme(irs::url::WithoutSlashes(it->second), "http://"), "/v1");
     }
     if (const auto* prefix = property("prefix")) {
       const auto decoded = duckdb::StringUtil::URLDecode(*prefix);

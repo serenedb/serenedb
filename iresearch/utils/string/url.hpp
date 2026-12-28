@@ -47,6 +47,10 @@ std::string_view AppendDecoded(std::string& out, std::string_view text,
                                bool plus_is_space);
 std::string Decoded(std::string_view text);
 
+constexpr std::string_view WithoutSlashes(std::string_view text) noexcept {
+  return text.substr(0, text.find_last_not_of('/') + 1);
+}
+
 template<typename Visit>
 void ForEachParameter(std::string_view query, Visit&& visit) {
   for (const std::string_view pair :

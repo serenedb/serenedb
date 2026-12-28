@@ -85,6 +85,7 @@
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "linenoise/highlighting.hpp"
 #include "server/app/build.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -3363,14 +3364,12 @@ std::string ShellState::ReadFileContents(FILE* f) {
 }
 
 std::string ShellState::ReadFileContents(const std::string& filename) {
-  FILE* f = fopen(filename.c_str(), "rb");
-  if (!f) {
+  auto content = irs::ReadFile(filename);
+  if (!content) {
     throw duckdb::IOException("cannot open '%s' for reading: %s\n",
                               filename.c_str(), strerror(errno));
   }
-  std::string result = ReadFileContents(f);
-  fclose(f);
-  return result;
+  return std::move(*content);
 }
 
 /*

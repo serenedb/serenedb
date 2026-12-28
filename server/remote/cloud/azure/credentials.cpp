@@ -46,7 +46,7 @@
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/string/url.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/remote/cloud/command.hpp"
 
 namespace irs::azure {
@@ -68,10 +68,8 @@ std::string TokenUrl(std::string_view tenant) {
   if (authority.empty()) {
     authority = "https://login.microsoftonline.com";
   }
-  while (!authority.empty() && authority.back() == '/') {
-    authority.pop_back();
-  }
-  return absl::StrCat(authority, "/", tenant, "/oauth2/v2.0/token");
+  return absl::StrCat(url::WithoutSlashes(authority), "/", tenant,
+                      "/oauth2/v2.0/token");
 }
 
 cloud::Token Exchange(const http::Proxy& proxy, std::string_view tenant,
@@ -281,11 +279,9 @@ class ManagedSource final : public cloud::TokenSource {
       if (host.empty()) {
         host = "http://169.254.169.254";
       }
-      while (!host.empty() && host.back() == '/') {
-        host.pop_back();
-      }
-      url = absl::StrCat(
-        host, "/metadata/identity/oauth2/token?api-version=2018-02-01");
+      url = absl::StrCat(url::WithoutSlashes(host),
+                         "/metadata/identity/oauth2/token"
+                         "?api-version=2018-02-01");
       url::AppendParameter(url, "resource", kResource);
       AppendIdentity(url, "client_id", "object_id", "msi_res_id");
       headers.push_back({"Metadata", "true"});

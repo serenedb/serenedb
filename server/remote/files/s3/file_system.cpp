@@ -27,6 +27,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/remote/files/glob.hpp"
 #include "server/remote/files/settings.hpp"
 #include "server/remote/files/upload.hpp"
@@ -48,10 +49,7 @@ void ReadOnly(const Version& version) {
 }
 
 std::string DirectoryPath(std::string_view directory) {
-  while (!directory.empty() && directory.back() == '/') {
-    directory.remove_suffix(1);
-  }
-  return absl::StrCat(directory, "/");
+  return absl::StrCat(url::WithoutSlashes(directory), "/");
 }
 
 std::string Fingerprint(const S3Store& store) {
@@ -181,12 +179,12 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     auto config = UploadConfig::Create(
       store->Policy(),
       duckdb::RuntimeConfig::ParseMemoryLimit(
-        Setting<std::string>(opener, "s3_uploader_max_filesize", "80GB")),
-      Setting<uint64_t>(opener, "s3_uploader_max_parts_per_file", 10000));
+        Setting<duckdb::S3UploaderMaxFilesizeSetting>(opener)),
+      Setting<duckdb::S3UploaderMaxPartsPerFileSetting>(opener));
     config.parts_in_flight = static_cast<uint32_t>(
-      Setting<uint64_t>(opener, "s3_uploader_parts_in_flight", kPartsInFlight));
+      Setting<duckdb::S3UploaderPartsInFlightSetting>(opener));
     config.checksum =
-      config.checksum && Setting(opener, "s3_upload_checksum", true);
+      config.checksum && Setting<duckdb::S3UploadChecksumSetting>(opener);
     config.exclusive = flags.ExclusiveCreate();
     handle->upload =
       std::make_unique<Upload>(store, handle->key, _buffers, config);

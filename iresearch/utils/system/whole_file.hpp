@@ -20,11 +20,17 @@
 
 #pragma once
 
+#include <sys/types.h>
+
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace irs {
 
 std::optional<std::string> ReadFile(const std::string& path);
+bool WriteFile(const std::string& path, std::string_view content, mode_t mode);
+bool ReplaceFile(const std::string& path, std::string_view content,
+                 mode_t mode);
 
 }  // namespace irs

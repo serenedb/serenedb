@@ -18,14 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <fcntl.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdio>
 
 namespace irs {
 
@@ -50,6 +52,36 @@ std::optional<std::string> ReadFile(const std::string& path) {
     }
     content.append(buffer, static_cast<size_t>(read));
   }
+}
+
+bool WriteFile(const std::string& path, std::string_view content, mode_t mode) {
+  const int fd =
+    ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode);
+  if (fd < 0) {
+    return false;
+  }
+  while (!content.empty()) {
+    const auto written = ::write(fd, content.data(), content.size());
+    if (written < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      break;
+    }
+    content.remove_prefix(static_cast<size_t>(written));
+  }
+  return ::close(fd) == 0 && content.empty();
+}
+
+bool ReplaceFile(const std::string& path, std::string_view content,
+                 mode_t mode) {
+  const auto temporary = absl::StrCat(path, ".", ::getpid());
+  if (WriteFile(temporary, content, mode) &&
+      ::rename(temporary.c_str(), path.c_str()) == 0) {
+    return true;
+  }
+  ::unlink(temporary.c_str());
+  return false;
 }
 
 }  // namespace irs

@@ -17,6 +17,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/execution/explain/tree_renderer/html.hpp"
 #include "server/execution/explain/tree_renderer/text.hpp"
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
@@ -237,14 +238,11 @@ static std::string WriteProfileAndOpen(ShellState& state,
   // stop tracking it: the rendered profile should persist for the browser to
   // load (and for the user to revisit)
   state.zTempFile.clear();
-  auto out = fopen(path.c_str(), "wb");
-  if (!out) {
+  if (!irs::WriteFile(path, html, 0644)) {
     state.Print(PrintOutput::STDERR,
                 absl::StrCat("Could not write profile to ", path, "\n"));
     return {};
   }
-  fwrite(html.c_str(), 1, html.size(), out);
-  fclose(out);
 
   const char* opener =
 #if defined(_WIN32)

@@ -34,7 +34,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/string/url.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/remote/cloud/command.hpp"
 
 namespace irs::gcp {

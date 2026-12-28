@@ -40,7 +40,7 @@
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/string/url.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/network/http/client.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/cloud/token.hpp"
@@ -248,9 +248,7 @@ std::optional<Credentials> Instance() {
   if (host.empty()) {
     host = "http://169.254.169.254";
   }
-  while (!host.empty() && host.back() == '/') {
-    host.pop_back();
-  }
+  host.resize(url::WithoutSlashes(host).size());
   const http::Header ttl[] = {
     {"X-aws-ec2-metadata-token-ttl-seconds", "21600"}};
   auto token =
@@ -468,16 +466,7 @@ std::string SsoToken(const Files& files, std::string_view profile,
         root.AddString("refreshToken",
                        rotated.empty() ? refresh_token : rotated);
         cache.SetRoot(root);
-        const auto temporary = absl::StrCat(path, ".", ::getpid());
-        if (auto* file = std::fopen(temporary.c_str(), "w")) {
-          const auto content = cache.ToString();
-          const bool written = std::fwrite(content.data(), 1, content.size(),
-                                           file) == content.size();
-          std::fclose(file);
-          if (!written || std::rename(temporary.c_str(), path.c_str()) != 0) {
-            std::remove(temporary.c_str());
-          }
-        }
+        ReplaceFile(path, cache.ToString(), 0600);
         return token;
       }
     }

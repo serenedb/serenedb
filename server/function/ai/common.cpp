@@ -48,6 +48,7 @@
 #include "iresearch/utils/json/builder.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/catalog/secret/secret.hpp"
@@ -151,9 +152,7 @@ bool IsInsecureEndpoint(std::string_view base_url) {
 }
 
 std::string JoinUrl(std::string url, std::string_view path) {
-  while (!url.empty() && url.back() == '/') {
-    url.pop_back();
-  }
+  url.resize(irs::url::WithoutSlashes(url).size());
   if (url.ends_with(absl::StrCat("/", path.substr(path.rfind('/') + 1)))) {
     return url;
   }

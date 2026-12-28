@@ -196,7 +196,8 @@ class Reader final : public duckdb::KeyValueSecretReader {
  public:
   Reader(duckdb::FileOpener& opener, std::string_view path)
     : KeyValueSecretReader{opener, path, kSecretTypes},
-      _environment{Setting(&opener, "enable_global_s3_configuration", true)} {}
+      _environment{
+        Setting<duckdb::EnableGlobalS3ConfigurationSetting>(&opener)} {}
 
   bool Environment() const noexcept { return _environment; }
   bool Anonymous() const noexcept { return Provider() == "none"; }
@@ -710,10 +711,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
           "S3 endpoint paths cannot contain '.' or '..' segments");
       }
     }
-    while (!base.empty() && base.back() == '/') {
-      base.remove_suffix(1);
-    }
-    result.base_path = base;
+    result.base_path = url::WithoutSlashes(base);
   }
   return result;
 }
@@ -774,7 +772,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   }
   auto& config = raw.config;
   config.refresh =
-    Setting(opener, "httpfs_enable_credential_refresh", config.refresh);
+    Setting<duckdb::HttpfsEnableCredentialRefreshSetting>(opener);
   Reader reader{*opener, path};
   if (config.refresh && reader.Uses(refused)) {
     reader.Renew();
@@ -799,7 +797,8 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   }
   reader.Get("url_compatibility_mode", "s3_url_compatibility_mode",
              raw.compatibility);
-  raw.url_parameters = Setting(opener, kUrlParameters, false);
+  raw.url_parameters =
+    Setting<duckdb::S3EnableDeprecatedUrlParametersSetting>(opener);
   reader.Get("requester_pays", "s3_requester_pays", config.requester_pays);
   std::string endpoint;
   auto endpoint_from = reader.Get("endpoint", "s3_endpoint", endpoint);
@@ -833,7 +832,8 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
 
 http::Options RequestOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
                              std::string_view path) {
-  const auto merge = Setting(opener, "merge_http_secret_into_s3_request", true);
+  const bool merge =
+    Setting<duckdb::MergeHttpSecretIntoS3RequestSetting>(opener);
   return HttpOptions(
     opener, path,
     std::span{kRequestSecretTypes, std::size(kRequestSecretTypes) - !merge});

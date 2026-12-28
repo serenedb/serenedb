@@ -32,6 +32,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/catalog/view.hpp"
 #include "server/network/http/client_settings.hpp"
@@ -149,8 +150,8 @@ IcebergCredentials::IcebergCredentials(const catalog::Options& options) {
   }
   server_uri = reader.Text("oauth2_server_uri");
   if (server_uri.empty() && reader.Has("uri")) {
-    server_uri =
-      absl::StrCat(WithoutSlashes(reader.Text("uri")), "/v1/oauth/tokens");
+    server_uri = absl::StrCat(irs::url::WithoutSlashes(reader.Text("uri")),
+                              "/v1/oauth/tokens");
     guessed_server_uri = true;
   }
 }
@@ -189,7 +190,7 @@ IcebergSettings::IcebergSettings(const catalog::Options& options)
   default_region = reader.Text("default_region");
   signing_service = reader.Text("sigv4_service");
   signing_region = reader.Text("sigv4_region");
-  uri = WithoutSlashes(reader.Text("uri"));
+  uri = irs::url::WithoutSlashes(reader.Text("uri"));
   uri_secret = reader.Text(kUriSecret);
   endpoint = reader.Endpoint();
   const bool aws = endpoint != IcebergEndpoint::Rest;
@@ -496,10 +497,6 @@ std::string_view WithoutScheme(std::string_view uri) noexcept {
     }
   }
   return uri;
-}
-
-std::string_view WithoutSlashes(std::string_view uri) noexcept {
-  return uri.substr(0, uri.find_last_not_of('/') + 1);
 }
 
 }  // namespace sdb::remote

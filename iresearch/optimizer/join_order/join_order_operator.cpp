@@ -19,6 +19,9 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -59,7 +62,7 @@ static bool ContainedInUnion(const JoinRelationSet& required,
 static JoinRelationSet& Intersection(JoinRelationSetManager& set_manager,
                                      const JoinRelationSet& left,
                                      const JoinRelationSet& right) {
-  irs::containers::NodeHashSet<RelationIndex> result;
+  irs::containers::FlatHashSet<RelationIndex> result;
   for (idx_t left_idx = 0; left_idx < left.count; left_idx++) {
     for (idx_t right_idx = 0; right_idx < right.count; right_idx++) {
       if (left.relations[left_idx] == right.relations[right_idx]) {
@@ -97,7 +100,7 @@ static bool ContainsRelation(const JoinRelationSet& relations,
 
 static bool ColumnBecomesNull(
   const BoundColumnRefExpression& column, const JoinRelationSet& null_relations,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
   if (column.Depth() != 0) {
     return false;
@@ -113,7 +116,7 @@ static bool ExpressionRejectsNulls(
     column_becomes_null) {
   if (expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND ||
       expression.GetExpressionType() == ExpressionType::CONJUNCTION_OR) {
-    auto& conjunction = expression.Cast<BoundConjunctionExpression>();
+    auto& conjunction = downCast<BoundConjunctionExpression>(expression);
     if (conjunction.GetChildren().empty()) {
       return false;
     }
@@ -129,18 +132,15 @@ static bool ExpressionRejectsNulls(
     return rejects;
   }
   if (expression.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
-    auto& op = expression.Cast<BoundOperatorExpression>();
+    auto& op = downCast<BoundOperatorExpression>(expression);
     return !op.GetChildren().empty() &&
            ExpressionBecomesNull(*op.GetChildren()[0], column_becomes_null);
   }
   if (BoundComparisonExpression::IsComparison(expression)) {
-    if (expression.GetExpressionType() ==
-          ExpressionType::COMPARE_DISTINCT_FROM ||
-        expression.GetExpressionType() ==
-          ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    if (ComparisonAcceptsNulls(expression.GetExpressionType())) {
       return false;
     }
-    auto& comparison = expression.Cast<BoundFunctionExpression>();
+    auto& comparison = downCast<BoundFunctionExpression>(expression);
     return ExpressionBecomesNull(BoundComparisonExpression::Left(comparison),
                                  column_becomes_null) ||
            ExpressionBecomesNull(BoundComparisonExpression::Right(comparison),
@@ -151,19 +151,16 @@ static bool ExpressionRejectsNulls(
 }
 
 static bool PredicateRejectsNulls(
-  const std::vector<JoinCondition>& conditions,
+  std::span<const JoinCondition> conditions,
   const JoinRelationSet& null_relations,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
   auto column_becomes_null = [&](const BoundColumnRefExpression& column) {
     return ColumnBecomesNull(column, null_relations, relation_mapping);
   };
   for (auto& condition : conditions) {
     if (condition.IsComparison()) {
-      if (condition.GetComparisonType() ==
-            ExpressionType::COMPARE_DISTINCT_FROM ||
-          condition.GetComparisonType() ==
-            ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+      if (ComparisonAcceptsNulls(condition.GetComparisonType())) {
         continue;
       }
       if (ExpressionBecomesNull(condition.GetLHS(), column_becomes_null) ||
@@ -181,7 +178,7 @@ static bool PredicateRejectsNulls(
 static bool IsAssociative(
   const JoinOrderOperator& left, const JoinOrderOperator& right,
   const JoinRelationSet& shared_relations,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
   auto left_type = AlgebraicType(left.type);
   auto right_type = AlgebraicType(right.type);
@@ -234,7 +231,7 @@ static JoinRelationSet& PredicateIntersectionOrInput(
 
 static void BuildConflictRules(
   JoinOrderOperator& op, JoinRelationSetManager& set_manager,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
   op.conflict_rules.clear();
   for (auto& child_ref : op.left_operators) {
@@ -295,9 +292,9 @@ static void SimplifyConflictRules(JoinOrderOperator& op,
 }
 
 void JoinOrderConflictDetector::Build(
-  std::vector<std::unique_ptr<JoinOrderOperator>>& operators,
+  std::span<std::unique_ptr<JoinOrderOperator>> operators,
   JoinRelationSetManager& set_manager,
-  const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
+  const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping,
   optional_ptr<ClientContext> context) {
   for (auto& op : operators) {

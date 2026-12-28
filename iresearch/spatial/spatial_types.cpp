@@ -108,7 +108,7 @@ LogicalType GeoTypes::ENUM(sdb::catalog::Oid oid, std::string_view name,
 
 static std::unique_ptr<FunctionData> PropagateTypesInternal(
   ClientContext& context, BoundSimpleFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments) {
+  std::span<const std::unique_ptr<Expression>> arguments) {
   CoordinateReferenceSystem crs;
   auto found_crs = false;
 
@@ -132,9 +132,6 @@ static std::unique_ptr<FunctionData> PropagateTypesInternal(
                                   "(CRS).\n"
                                   "First geometry type is in '%s' which is not "
                                   "compatible with '%s'.\n"
-                                  " * Use 'ST_Transform' to convert geometries "
-                                  "to the same CRS before passing them to this "
-                                  "function.\n"
                                   " * Use 'ST_SetCRS' to explicitly override "
                                   "the CRS of a geometry expression, without "
                                   "performing a "

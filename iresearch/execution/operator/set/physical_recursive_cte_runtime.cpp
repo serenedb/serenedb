@@ -33,6 +33,8 @@
 #include "iresearch/parallel/pipeline_prepare_finish_event.hpp"
 #include "iresearch/parallel/pipeline_schedule.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -416,13 +418,13 @@ static bool IsDirectRecursiveKeyProbe(const PhysicalOperator& op,
   if (op.type != PhysicalOperatorType::RECURSIVE_KEY_JOIN) {
     return false;
   }
-  auto& key_join = op.Cast<PhysicalRecursiveCTEKeyJoin>();
+  auto& key_join = downCast<PhysicalRecursiveCTEKeyJoin>(op);
   return key_join.StateScan().cte_index == cte_index;
 }
 
 static std::unique_ptr<RecursiveCTEPipelineSchedulePlan>
 BuildRecursivePipelineSchedulePlan(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   const PhysicalRecursiveCTE& recursive_cte) {
   // The generic schedule is the single source of truth for pipeline lifecycle
   // and dependencies. Recursive execution projects out initialize/complete
@@ -521,8 +523,8 @@ BuildRecursivePipelineSchedulePlan(
     if (recursive_stage_idx == DConstants::INVALID_INDEX) {
       continue;
     }
-    irs::containers::NodeHashSet<idx_t> visited_dependencies;
-    irs::containers::NodeHashSet<idx_t> resolved_dependencies;
+    irs::containers::FlatHashSet<idx_t> visited_dependencies;
+    irs::containers::FlatHashSet<idx_t> resolved_dependencies;
     std::vector<idx_t> pending_dependencies =
       schedule->stages[stage_idx].dependencies;
     while (!pending_dependencies.empty()) {
@@ -561,7 +563,7 @@ static bool ContainsVisibleRecursiveScanInternal(
   }
   if (op.type == PhysicalOperatorType::RECURSIVE_CTE_SCAN ||
       op.type == PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN) {
-    auto& scan = op.Cast<PhysicalColumnDataScan>();
+    auto& scan = downCast<PhysicalColumnDataScan>(op);
     if (scan.cte_index == cte_index) {
       return true;
     }
@@ -584,7 +586,7 @@ static void CountDirectRecursiveReferences(
   const PhysicalOperator& op, TableIndex cte_index,
   RecursiveCTEReferenceInfo& references) {
   if (IsDirectRecursiveKeyProbe(op, cte_index)) {
-    auto& key_join = op.Cast<PhysicalRecursiveCTEKeyJoin>();
+    auto& key_join = downCast<PhysicalRecursiveCTEKeyJoin>(op);
     if (key_join.Layout().IsPartial()) {
       references.partial_key_probes++;
     } else {
@@ -604,7 +606,7 @@ static void CountDirectRecursiveReferences(
       op.type != PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN) {
     return;
   }
-  auto& scan = op.Cast<PhysicalColumnDataScan>();
+  auto& scan = downCast<PhysicalColumnDataScan>(op);
   if (scan.cte_index != cte_index) {
     return;
   }
@@ -627,7 +629,7 @@ static bool OperatorDirectlyDependsOnRecursiveInput(const PhysicalOperator& op,
   }
   if (op.type == PhysicalOperatorType::LEFT_DELIM_JOIN ||
       op.type == PhysicalOperatorType::RIGHT_DELIM_JOIN) {
-    auto& delim_join = op.Cast<PhysicalDelimJoin>();
+    auto& delim_join = downCast<PhysicalDelimJoin>(op);
     for (auto& scan : delim_join.delim_scans) {
       if (OperatorDirectlyDependsOnRecursiveInput(scan.get(), cte_index)) {
         return true;
@@ -670,7 +672,7 @@ static bool PipelineIsRepeatable(
 }
 
 static reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   TableIndex cte_index,
   const reference_set_t<const PhysicalOperator>& non_repeatable_operators) {
   // By default the recursive executor reruns every meta-pipeline in the
@@ -742,7 +744,7 @@ static reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
     bool can_cache_build = false;
     switch (sink->type) {
       case PhysicalOperatorType::CTE: {
-        auto& cte = sink->Cast<PhysicalCTE>();
+        auto& cte = downCast<PhysicalCTE>(*sink);
         can_cache_build =
           meta_pipeline->Type() == MetaPipelineType::REGULAR &&
           !cte.cte_body_has_side_effects &&
@@ -753,7 +755,7 @@ static reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
         if (meta_pipeline->Type() != MetaPipelineType::JOIN_BUILD) {
           break;
         }
-        auto& hash_join = sink->Cast<PhysicalHashJoin>();
+        auto& hash_join = downCast<PhysicalHashJoin>(*sink);
         can_cache_build = !PropagatesBuildSide(hash_join.join_type);
         break;
       }
@@ -761,7 +763,7 @@ static reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
         if (meta_pipeline->Type() != MetaPipelineType::JOIN_BUILD) {
           break;
         }
-        auto& nested_loop_join = sink->Cast<PhysicalNestedLoopJoin>();
+        auto& nested_loop_join = downCast<PhysicalNestedLoopJoin>(*sink);
         can_cache_build = !PropagatesBuildSide(nested_loop_join.join_type);
         break;
       }
@@ -769,7 +771,7 @@ static reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
         if (meta_pipeline->Type() != MetaPipelineType::JOIN_BUILD) {
           break;
         }
-        auto& blockwise_nl_join = sink->Cast<PhysicalBlockwiseNLJoin>();
+        auto& blockwise_nl_join = downCast<PhysicalBlockwiseNLJoin>(*sink);
         can_cache_build = !PropagatesBuildSide(blockwise_nl_join.join_type);
         break;
       }
@@ -819,7 +821,7 @@ static void ConfigureInvariantRecursiveBuildReuse(
     if (!sink || sink->type != PhysicalOperatorType::HASH_JOIN) {
       continue;
     }
-    sink->Cast<PhysicalHashJoin>().SetPreserveBuildForRecursiveReuse(
+    downCast<PhysicalHashJoin>(*sink).SetPreserveBuildForRecursiveReuse(
       preserve_build);
   }
 }
@@ -837,7 +839,8 @@ static bool InvariantRecursiveBuildsRemainReusable(
     if (!sink || sink->type != PhysicalOperatorType::HASH_JOIN) {
       continue;
     }
-    if (!sink->Cast<PhysicalHashJoin>().CanPreserveBuildForRecursiveReuse()) {
+    if (!downCast<PhysicalHashJoin>(*sink)
+           .CanPreserveBuildForRecursiveReuse()) {
       return false;
     }
   }
@@ -862,8 +865,8 @@ static void ProcessRecursiveExecutorTasks(Executor& executor,
   executor.context.InterruptCheck();
 }
 
-static void WaitForRecursiveEvents(
-  Executor& executor, std::vector<std::shared_ptr<Event>>& events) {
+static void WaitForRecursiveEvents(Executor& executor,
+                                   std::span<std::shared_ptr<Event>> events) {
   const auto finished = [&events] {
     for (auto& event : events) {
       if (!event->IsFinished()) {
@@ -1026,7 +1029,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(
   }
   D_ASSERT(recursive_meta_pipeline->HasRecursiveCTE());
 
-  auto& gstate = sink_state->Cast<RecursiveCTEState>();
+  auto& gstate = downCast<RecursiveCTEState>(*sink_state);
   auto& executor = recursive_meta_pipeline->GetExecutor();
   const auto allow_reuse = gstate.AllowsExecutorReuse();
   const auto collect_metrics = gstate.GetMetrics().Enabled();
@@ -1210,7 +1213,7 @@ static void GatherRecursiveScansInternal(
     return;
   }
   if (op.type == PhysicalOperatorType::RECURSIVE_CTE_SCAN) {
-    auto& scan = op.Cast<PhysicalColumnDataScan>();
+    auto& scan = downCast<PhysicalColumnDataScan>(op);
     if (scan.cte_index == cte_index) {
       recursive_scans.push_back(scan);
     }
@@ -1221,7 +1224,7 @@ static void GatherRecursiveScansInternal(
   }
   if (op.type == PhysicalOperatorType::LEFT_DELIM_JOIN ||
       op.type == PhysicalOperatorType::RIGHT_DELIM_JOIN) {
-    auto& delim_join = op.Cast<PhysicalDelimJoin>();
+    auto& delim_join = downCast<PhysicalDelimJoin>(op);
     GatherRecursiveScansInternal(delim_join.join, cte_index, recursive_scans,
                                  visited);
     GatherRecursiveScansInternal(delim_join.distinct, cte_index,
@@ -1259,10 +1262,8 @@ static RecursiveCTEReferenceInfo CountRecursiveReferences(
   return result;
 }
 
-void PhysicalRecursiveCTE::BuildPipelines(Pipeline& current,
-                                          MetaPipeline& meta_pipeline) {
-  op_state.reset();
-  sink_state.reset();
+void PhysicalRecursiveCTE::ClearStates() {
+  PhysicalOperator::ClearStates();
   recursive_schedule_plan.reset();
   invariant_recursive_schedule_plan.reset();
   recursive_meta_pipeline.reset();
@@ -1274,6 +1275,13 @@ void PhysicalRecursiveCTE::BuildPipelines(Pipeline& current,
   recursive_references = RecursiveCTEReferenceInfo();
   recursive_scans.clear();
   invariant_meta_pipelines.clear();
+  working_table->Reset();
+  recurring_table->Reset();
+}
+
+void PhysicalRecursiveCTE::BuildPipelines(Pipeline& current,
+                                          MetaPipeline& meta_pipeline) {
+  ClearStates();
 
   auto& state = meta_pipeline.GetState();
   state.SetPipelineSource(current, *this);

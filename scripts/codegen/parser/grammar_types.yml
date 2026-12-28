@@ -115,6 +115,7 @@ SetStatement:
     - SetTimeZone
     - StandardAssignment
     - SetTransaction
+    - SetNames
     - SetSessionCharacteristics
     - SetRole
     - SetSessionAuthorization
@@ -481,12 +482,13 @@ Expression:
     - InExpressionList
     - InSelectStatement
     - BetweenClause
+    - LikeAnyAllClause
     - LikeClause
     - EscapeClause
     - OtherOperatorExpression
     - InfixOtherOperatorExpression
     - CustomPrefixExpression
-    - BitwiseExpression
+    - QualifiedPrefixExpression
     - TildeExpression
     - AdditiveExpression
     - MultiplicativeExpression
@@ -498,6 +500,7 @@ Expression:
     - UnaryExpression
     - PrefixExpression
     - PrefixedCustomExpression
+    - PrefixedQualifiedExpression
     - ConstantLiteral
     - Parameter
     - AnonymousParameter
@@ -580,6 +583,7 @@ Expression:
     - ZoneIntervalWithPrecision
     - ZoneLocal
     - ZoneDefault
+    - SetNamesValue
     - ZoneStringLiteral
     - ZoneIdentifier
     - ZoneNumber
@@ -1013,7 +1017,11 @@ ParameterClause:
   rules:
     - MacroParameter
     - SimpleParameter
+    - TypedParameter
+    - LoneParameter
+    - PlainParameter
     - NamedParameter
+    - NameModeParameter
     - ModeParameter
     - DefaultParameter
     - ParameterSignature
@@ -1292,6 +1300,7 @@ String:
     - Identifier
     - ReservedKeyword
     - LikeVariations
+    - LikeAnyAllToken
     - LikeToken
     - ILikeToken
     - GlobToken
@@ -1309,7 +1318,6 @@ String:
     - OtherOperator
     - ColIdDot
     - AnyOperatorLiteral
-    - BitOperator
     - Term
     - ZoneSign
     - Factor
@@ -1318,7 +1326,6 @@ String:
     - MinusPrefixOperator
     - PlusPrefixOperator
     - TildePrefixOperator
-    - DoubleNotPrefixOperator
     - QuestionMarkPrefixOperator
     - Framing
     - RowsFraming
@@ -1336,6 +1343,7 @@ String:
     - RollupKeyword
     - OperatorLiteral
     - CustomPrefixOperator
+    - QualifiedPrefixOperator
     - VacuumOption
     - OptAnalyze
     - OptFull
@@ -1362,6 +1370,7 @@ Bool:
     - WithData
     - WithDataOnly
     - WithNoData
+    - ChainClause
     - CommitAction
     - PreserveOrDelete
     - Generated
@@ -1750,7 +1759,6 @@ MethodArguments:
 BinaryExpressionTail:
   type: "BinaryExpressionTail"
   rules:
-    - BitwiseExpressionTail
     - MultiplicativeExpressionTail
     - ExponentiationExpressionTail
 
@@ -1903,6 +1911,9 @@ overrides:
   AsMacroBody:
     type: "FunctionBodyClause"
     pass_tokens: true
+  TypeOrName:
+    type: "ParameterClause"
+    pass_tokens: true
   ServerOption: "ServerOption"
   IndexOpclass: "OpclassClause"
   MacroDefinition: "FunctionWithType"
@@ -1933,7 +1944,7 @@ overrides:
   RenameEntry: "std::pair<QualifiedColumnName, std::string>"
   CastArguments: "CastArguments"
   TrimArguments: "TrimArguments"
-  WithStatement: "std::pair<Identifier, std::unique_ptr<CommonTableExpressionInfo>>"
+  WithStatement: "WithStatement"
   SampleProperties: "std::pair<SampleMethod, optional_idx>"
   SampleFunction: "SampleMethod"
 
@@ -2041,7 +2052,6 @@ collapsible_rules:
   - BetweenInLikeExpression
   - OtherOperatorExpression
   - InfixOtherOperatorExpression
-  - BitwiseExpression
   - TildeExpression
   - AdditiveExpression
   - MultiplicativeExpression
@@ -2109,5 +2119,4 @@ excluded_rules:
   - SetData
   - ExcludeOrExcept
   - ShowSettingAlias
-  - ChainClause
   - NoChain

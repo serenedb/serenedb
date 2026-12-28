@@ -23,6 +23,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -122,7 +124,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
       std::move(projection_indices), std::move(table_filters),
       op.estimated_cardinality, std::move(op.projected_input));
     table_in_out.children.push_back(child);
-    auto& cast_table_in_out = table_in_out.Cast<PhysicalTableInOutFunction>();
+    auto& cast_table_in_out =
+      downCast<PhysicalTableInOutFunction>(table_in_out);
     cast_table_in_out.ordinality_idx = ordinality_idx;
     cast_table_in_out.scope = op.scope;
     return table_in_out;
@@ -147,12 +150,16 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
                         op.function.supports_pushdown_type)) {
     std::vector<std::unique_ptr<Expression>> select_list;
     std::unique_ptr<Expression> unsupported_filter;
-    irs::containers::NodeHashSet<ProjectionIndex> to_remove;
+    irs::containers::FlatHashSet<ProjectionIndex> to_remove;
 
-    const auto virtual_columns =
-      op.function.get_virtual_columns
-        ? op.function.get_virtual_columns(context, op.bind_data.get())
-        : op.virtual_columns;
+    std::optional<virtual_column_map_t> virtual_columns;
+    const auto virtual_column = [&](column_t id) -> const TableColumn& {
+      if (!virtual_columns) {
+        virtual_columns =
+          op.function.get_virtual_columns(context, op.bind_data.get());
+      }
+      return virtual_columns->at(id);
+    };
     for (auto& entry : *table_filters) {
       auto filter_idx = entry.GetIndex();
       auto& filter_expr = entry.Filter();
@@ -189,7 +196,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
         Identifier column_name;
         LogicalType column_type;
         if (IsVirtualColumn(column_id)) {
-          auto& column = virtual_columns.at(column_id);
+          auto& column = virtual_column(column_id);
           column_name = column.name;
           column_type = column.type;
         } else {
@@ -222,7 +229,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
       for (auto& c : projection_ids) {
         auto column_id = column_ids[c].GetPrimaryIndex();
         if (IsVirtualColumn(column_id)) {
-          auto& column = virtual_columns.at(column_id);
+          auto& column = virtual_column(column_id);
           filter_types.push_back(column.type);
         } else {
           filter_types.push_back(op.returned_types[column_id]);
@@ -253,7 +260,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
       IdentifiersToStrings(op.names), std::move(table_filters),
       op.estimated_cardinality, std::move(op.extra_info),
       std::move(op.parameters), std::move(op.virtual_columns));
-    table_scan.Cast<PhysicalTableScan>().scope = op.scope;
+    downCast<PhysicalTableScan>(table_scan).scope = op.scope;
     // first check if an additional projection is necessary
     if (column_ids.size() == op.returned_types.size()) {
       bool projection_necessary = false;
@@ -309,7 +316,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
     std::move(table_filters), op.estimated_cardinality,
     std::move(op.extra_info), std::move(op.parameters),
     std::move(op.virtual_columns));
-  auto& cast_table_scan = table_scan.Cast<PhysicalTableScan>();
+  auto& cast_table_scan = downCast<PhysicalTableScan>(table_scan);
   cast_table_scan.dynamic_filters = op.dynamic_filters;
   cast_table_scan.scope = op.scope;
   if (filter) {

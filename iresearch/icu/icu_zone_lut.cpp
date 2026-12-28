@@ -26,11 +26,12 @@
 #include <algorithm>
 #include <cstdlib>
 #include <numeric>
+#include <span>
 #include <string>
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/icu/icu_helpers.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
@@ -48,8 +49,7 @@ int64_t DayOf(int64_t micros) {
          DateTruncTable::FIRST_DAY;
 }
 
-void Fill(std::vector<ZoneDay>& days, int64_t& next, int64_t end,
-          int32_t offset) {
+void Fill(std::span<ZoneDay> days, int64_t& next, int64_t end, int32_t offset) {
   const auto limit = std::min<int64_t>(end, DateTruncTable::DAY_COUNT);
   for (; next < limit; next++) {
     days[UnsafeNumericCast<idx_t>(next)] = {ZoneLUT::NO_TRANSITION, offset,
@@ -57,8 +57,8 @@ void Fill(std::vector<ZoneDay>& days, int64_t& next, int64_t end,
   }
 }
 
-void Attach(std::vector<ZoneDay>& days, int64_t& next, int64_t first,
-            int64_t last, const ZoneDay& transition) {
+void Attach(std::span<ZoneDay> days, int64_t& next, int64_t first, int64_t last,
+            const ZoneDay& transition) {
   Fill(days, next, first, transition.before);
   for (auto day = std::max<int64_t>(first, 0);
        day <= last && day < DateTruncTable::DAY_COUNT; day++) {
@@ -71,6 +71,10 @@ void Attach(std::vector<ZoneDay>& days, int64_t& next, int64_t first,
   }
   next = std::max<int64_t>(
     next, std::min<int64_t>(last + 1, DateTruncTable::DAY_COUNT));
+}
+
+bool IsBefore(int64_t instant, const ZoneDay& day) {
+  return instant < day.transition;
 }
 
 }  // namespace
@@ -194,11 +198,8 @@ ZoneOffsets ZoneLUT::Offsets(int64_t first, int64_t last) const {
   if (fixed) {
     return {fixed_offset, fixed_offset, fixed_offset, 0};
   }
-  const auto before = [](int64_t instant, const ZoneDay& day) {
-    return instant < day.transition;
-  };
-  auto next = absl::c_upper_bound(transitions, first, before);
-  const auto end = absl::c_upper_bound(transitions, last, before);
+  auto next = absl::c_upper_bound(transitions, first, IsBefore);
+  const auto end = absl::c_upper_bound(transitions, last, IsBefore);
   if (DayIndex(last) >= DateTruncTable::DAY_COUNT) {
     next = std::min(next, transitions.end() -
                             std::min<ptrdiff_t>(std::ssize(transitions), 2));
@@ -220,6 +221,17 @@ ZoneOffsets ZoneLUT::Offsets(int64_t first, int64_t last) const {
     }
   }
   return result;
+}
+
+bool ZoneLUT::TryCommonOffset(int64_t first, int64_t last,
+                              int64_t& offset) const {
+  int64_t last_offset = 0;
+  if (!TryOffset(first, offset) || !TryOffset(last, last_offset) ||
+      offset != last_offset) {
+    return false;
+  }
+  const auto next = absl::c_upper_bound(transitions, first, IsBefore);
+  return next == transitions.end() || next->transition > last;
 }
 
 bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day,
@@ -265,7 +277,7 @@ std::shared_ptr<const ZoneLUT> ZoneLUT::Get(const TimeZone& tz) {
   };
   static constexpr idx_t CACHE_LIMIT = 16;
   static absl::Mutex lock;
-  static irs::containers::NodeHashMap<std::string, CacheEntry> cache;
+  static irs::containers::FlatHashMap<std::string, CacheEntry> cache;
   static uint64_t clock = 0;
 
   const auto& key = tz.GetId();

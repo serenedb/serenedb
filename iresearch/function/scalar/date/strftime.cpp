@@ -20,6 +20,7 @@
 #include "iresearch/function/scalar/strftime_format.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -43,7 +44,7 @@ struct StrfTimeBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<StrfTimeBindData>();
+    auto& other = downCast<StrfTimeBindData>(other_p);
     return format_string == other.format_string;
   }
 };
@@ -73,8 +74,8 @@ static std::unique_ptr<FunctionData> StrfTimeBindFunction(
 template<bool REVERSED>
 static void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
                                  Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<StrfTimeBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
   if (info.is_null) {
     ConstantVector::SetNull(result, count_t(args.size()));
@@ -86,8 +87,8 @@ static void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
 template<bool REVERSED>
 static void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
                                       Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<StrfTimeBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
   if (info.is_null) {
     ConstantVector::SetNull(result, count_t(args.size()));
@@ -104,8 +105,8 @@ static void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
 template<bool REVERSED>
 static void StrfTimeFunctionTimestampNS(DataChunk& args, ExpressionState& state,
                                         Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<StrfTimeBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
   if (info.is_null) {
     ConstantVector::SetNull(result, count_t(args.size()));
@@ -132,7 +133,7 @@ struct StrpTimeBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<StrpTimeBindData>();
+    auto& other = downCast<StrpTimeBindData>(other_p);
     return format_strings == other.format_strings;
   }
 };
@@ -162,8 +163,8 @@ inline bool StrpTimeTryResult(StrpTimeFormat& format, string_t& input,
 struct StrpTimeFunction {
   template<typename T>
   static void Parse(DataChunk& args, ExpressionState& state, Vector& result) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<StrpTimeBindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<StrpTimeBindData>(*func_expr.BindInfo());
 
     // There is a bizarre situation where the format column is foldable but not
     // constant (i.e., the statistics tell us it has only one value) We have to
@@ -190,8 +191,8 @@ struct StrpTimeFunction {
   template<typename T>
   static void TryParse(DataChunk& args, ExpressionState& state,
                        Vector& result) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<StrpTimeBindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<StrpTimeBindData>(*func_expr.BindInfo());
 
     if (args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR &&
         ConstantVector::IsNull(args.data[1])) {
@@ -219,6 +220,7 @@ struct StrpTimeFunction {
     Value format_value = input.GetConstant(1);
     std::string format_string;
     StrpTimeFormat format;
+    bound_function.SetReturnType(LogicalType::TIMESTAMP);
     if (format_value.IsNull()) {
       return std::make_unique<StrpTimeBindData>(format, format_string);
     } else if (format_value.type().id() == LogicalTypeId::VARCHAR) {
@@ -364,9 +366,9 @@ ScalarFunctionSet StrpTimeFun::GetFunctions() {
   ScalarFunctionSet strptime("strptime");
 
   const auto list_type = LogicalType::LIST(LogicalType::VARCHAR);
-  auto fun = ScalarFunction({}, LogicalType::TIMESTAMP,
-                            StrpTimeFunction::Parse<timestamp_t>,
-                            StrpTimeFunction::Bind);
+  auto fun =
+    ScalarFunction({}, LogicalType::ANY, StrpTimeFunction::Parse<timestamp_t>,
+                   StrpTimeFunction::Bind);
   fun.GetSignature()
     .AddParameter("text", LogicalType::VARCHAR)
     .AddParameter("format", LogicalType::VARCHAR);
@@ -374,9 +376,9 @@ ScalarFunctionSet StrpTimeFun::GetFunctions() {
   fun.SetFallible();
   strptime.AddFunction(fun);
 
-  fun = ScalarFunction({}, LogicalType::TIMESTAMP,
-                       StrpTimeFunction::Parse<timestamp_t>,
-                       StrpTimeFunction::Bind);
+  fun =
+    ScalarFunction({}, LogicalType::ANY, StrpTimeFunction::Parse<timestamp_t>,
+                   StrpTimeFunction::Bind);
   fun.GetSignature()
     .AddParameter("text", LogicalType::VARCHAR)
     .AddParameter("format-list", list_type);
@@ -390,7 +392,7 @@ ScalarFunctionSet TryStrpTimeFun::GetFunctions() {
   ScalarFunctionSet try_strptime("try_strptime");
 
   const auto list_type = LogicalType::LIST(LogicalType::VARCHAR);
-  auto fun = ScalarFunction({}, LogicalType::TIMESTAMP,
+  auto fun = ScalarFunction({}, LogicalType::ANY,
                             StrpTimeFunction::TryParse<timestamp_t>,
                             StrpTimeFunction::Bind);
   fun.GetSignature()
@@ -399,7 +401,7 @@ ScalarFunctionSet TryStrpTimeFun::GetFunctions() {
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   try_strptime.AddFunction(fun);
 
-  fun = ScalarFunction({}, LogicalType::TIMESTAMP,
+  fun = ScalarFunction({}, LogicalType::ANY,
                        StrpTimeFunction::TryParse<timestamp_t>,
                        StrpTimeFunction::Bind);
   fun.GetSignature()

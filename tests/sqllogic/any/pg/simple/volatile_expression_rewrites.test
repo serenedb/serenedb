@@ -211,20 +211,11 @@ f
 f
 
 
-onlyif postgres
 query
 SELECT nextval('vr_or_decided') - 1 AS calls;
 ----
 calls
 0
-
-
-skipif postgres
-query
-SELECT nextval('vr_or_decided') - 1 AS calls;
-----
-calls
-3
 
 
 statement ok
@@ -240,20 +231,11 @@ t
 t
 
 
-onlyif postgres
 query
 SELECT nextval('vr_or_decided') - 1 AS calls;
 ----
 calls
 0
-
-
-skipif postgres
-query
-SELECT nextval('vr_or_decided') - 1 AS calls;
-----
-calls
-3
 
 
 statement ok

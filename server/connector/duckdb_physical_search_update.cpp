@@ -28,6 +28,7 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <ranges>
@@ -72,10 +73,10 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
                                            duckdb::PhysicalOperator& child)
   : TableWrite{plan, table.header.oid, std::move(update.types),
                update.estimated_cardinality, update.return_chunk},
-    _rules{std::move(rules)},
-    _row_id{child.GetTypes().size() - 1},
     _row_id_handling{update.row_id_handling},
-    _patch{!update.update_is_del_and_insert} {
+    _patch{!update.update_is_del_and_insert},
+    _rules{std::move(rules)},
+    _row_id{child.GetTypes().size() - 1} {
   const auto& definition = table.As<catalog::TableDefinition>();
   const auto columns =
     RowColumns(definition) |
@@ -92,8 +93,9 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
   }
   for (size_t i = 0; i != update.columns.size(); ++i) {
     const auto index = update.columns[i].index;
-    const auto input =
-      update.expressions[i]->Cast<duckdb::BoundReferenceExpression>().Index();
+    const auto input = irs::utils::downCast<duckdb::BoundReferenceExpression>(
+                         *update.expressions[i])
+                         .Index();
     if (_patch && i < update.update_column_count) {
       const auto& column = *columns[index];
       _patched.emplace_back(column.storage, column.type, input, column.name);
@@ -164,8 +166,10 @@ std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchUpdate::GetLocalSinkState(
 duckdb::SinkResultType SereneDBSearchUpdate::Sink(
   duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
   duckdb::OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchUpdateGlobalState>();
-  auto& lstate = input.local_state.Cast<SearchUpdateLocalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchUpdateLocalState>(input.local_state);
   if (!gstate.removed.Register(chunk, _row_id)) {
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
@@ -187,8 +191,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
     order.clear();
     irs::containers::ReserveMore(order, num_rows);
     for (duckdb::idx_t i = 0; i < num_rows; ++i) {
-      order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(i)),
-                         static_cast<duckdb::sel_t>(i));
+      order.push_back(
+        {.word = static_cast<uint64_t>(positions.GetValueUnsafe(i)), .row = i});
     }
     search::PatchSegmentRows(
       lstate.patches, _patched,
@@ -229,8 +233,10 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
 duckdb::SinkCombineResultType SereneDBSearchUpdate::Combine(
   duckdb::ExecutionContext& context,
   duckdb::OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchUpdateGlobalState>();
-  auto& lstate = input.local_state.Cast<SearchUpdateLocalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchUpdateLocalState>(input.local_state);
   if (lstate.patches && !lstate.patches->Empty()) {
     context.client.Transaction().Writes().AddPatches(
       gstate.table.store, std::move(*lstate.patches).Finish());
@@ -245,7 +251,8 @@ duckdb::SinkCombineResultType SereneDBSearchUpdate::Combine(
 duckdb::SinkFinalizeType SereneDBSearchUpdate::Finalize(
   duckdb::Pipeline&, duckdb::Event&, duckdb::ClientContext& context,
   duckdb::OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchUpdateGlobalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchUpdateGlobalState>(input.global_state);
   auto& writes = context.Transaction().Writes();
   FinishSearchSink(context, gstate.table);
   if (!_patch) {

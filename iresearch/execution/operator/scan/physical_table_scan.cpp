@@ -23,6 +23,7 @@
 #include "iresearch/execution/physical_table_scan_enum.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -73,6 +74,8 @@ class TableScanGlobalSourceState : public GlobalSourceState {
     }
   }
 
+  PhysicalTableScanExecutionStrategy physical_table_scan_execution_strategy;
+  bool in_out_final = false;
   const PhysicalTableScan& op;
   const OperatorPartitionInfo partition_info;
   idx_t max_threads = 0;
@@ -81,8 +84,6 @@ class TableScanGlobalSourceState : public GlobalSourceState {
   std::unique_ptr<TableFilterSet> table_filters;
   std::unique_ptr<TableFunctionInitInput> local_input;
   std::unique_ptr<GlobalTableFunctionState> global_state;
-  PhysicalTableScanExecutionStrategy physical_table_scan_execution_strategy;
-  bool in_out_final = false;
   DataChunk input_chunk;
 
   optional_ptr<TableFilterSet> GetTableFilters() const {
@@ -143,7 +144,7 @@ class TableScanLocalSourceState : public LocalSourceState {
   bool SupportsReuse() const override { return true; }
 
   void Reset(ExecutionContext& context, GlobalSourceState& gstate) override {
-    Initialize(context, gstate.Cast<TableScanGlobalSourceState>());
+    Initialize(context, downCast<TableScanGlobalSourceState>(gstate));
   }
 
  private:
@@ -160,7 +161,7 @@ class TableScanLocalSourceState : public LocalSourceState {
 std::unique_ptr<LocalSourceState> PhysicalTableScan::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
   return std::make_unique<TableScanLocalSourceState>(
-    context, gstate.Cast<TableScanGlobalSourceState>(), *this);
+    context, downCast<TableScanGlobalSourceState>(gstate), *this);
 }
 
 std::unique_ptr<GlobalSourceState> PhysicalTableScan::GetGlobalSourceState(
@@ -247,8 +248,8 @@ SourceResultType PhysicalTableScan::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
   D_ASSERT(!column_ids.empty());
-  auto& g_state = input.global_state.Cast<TableScanGlobalSourceState>();
-  auto& l_state = input.local_state.Cast<TableScanLocalSourceState>();
+  auto& g_state = downCast<TableScanGlobalSourceState>(input.global_state);
+  auto& l_state = downCast<TableScanLocalSourceState>(input.local_state);
 
   TableFunctionInput data(bind_data.get(), l_state.local_state.get(),
                           g_state.global_state.get());
@@ -260,6 +261,7 @@ SourceResultType PhysicalTableScan::GetDataInternal(
     data.async_result = AsyncResultType::IMPLICIT;
     data.blockable = &g_state;
     data.enough_rows = g_state.enough_rows;
+    data.bound_keeper = context.bound_keeper;
 
     const auto initial_async_result = data.async_result.GetResultType();
     const auto execution_strategy =
@@ -324,7 +326,7 @@ SourceResultType PhysicalTableScan::GetDataInternal(
 
 ProgressData PhysicalTableScan::GetProgress(ClientContext& context,
                                             GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<TableScanGlobalSourceState>();
+  auto& gstate = downCast<TableScanGlobalSourceState>(gstate_p);
   ProgressData res;
   if (function.table_scan_progress) {
     double table_progress = function.table_scan_progress(
@@ -360,8 +362,8 @@ OperatorPartitionData PhysicalTableScan::GetPartitionData(
   LocalSourceState& lstate, const OperatorPartitionInfo& partition_info) const {
   D_ASSERT(SupportsPartitioning(partition_info));
   D_ASSERT(function.get_partition_data);
-  auto& gstate = gstate_p.Cast<TableScanGlobalSourceState>();
-  auto& state = lstate.Cast<TableScanLocalSourceState>();
+  auto& gstate = downCast<TableScanGlobalSourceState>(gstate_p);
+  auto& state = downCast<TableScanLocalSourceState>(lstate);
   TableFunctionGetPartitionInput input(bind_data.get(), state.local_state.get(),
                                        gstate.global_state.get(),
                                        partition_info);
@@ -417,7 +419,7 @@ std::string PhysicalTableScan::GetFilterInfo(
   bool first_item = true;
   for (auto& f : filter_set) {
     auto filter_idx = f.GetIndex();
-    auto& filter = f.Filter().Cast<ExpressionFilter>();
+    auto& filter = downCast<ExpressionFilter>(f.Filter());
     if (filter_idx < column_ids.size()) {
       auto& column_id = column_ids[filter_idx];
       const auto col_id = column_id.GetPrimaryIndex();
@@ -555,7 +557,7 @@ bool PhysicalTableScan::Equals(const PhysicalOperator& other_p) const {
   if (type != other_p.type) {
     return false;
   }
-  auto& other = other_p.Cast<PhysicalTableScan>();
+  auto& other = downCast<PhysicalTableScan>(other_p);
   if (function != other.function) {
     return false;
   }
@@ -583,8 +585,8 @@ void PhysicalTableScan::GetMetrics(ClientContext& context,
   if (!function.get_metrics) {
     return;
   }
-  auto& gstate = gstate_p.Cast<TableScanGlobalSourceState>();
-  auto& state = lstate.Cast<TableScanLocalSourceState>();
+  auto& gstate = downCast<TableScanGlobalSourceState>(gstate_p);
+  auto& state = downCast<TableScanLocalSourceState>(lstate);
   TableFunctionGetMetricsInput input(
     context, bind_data.get(), state.local_state.get(),
     gstate.global_state.get(), operator_metrics);

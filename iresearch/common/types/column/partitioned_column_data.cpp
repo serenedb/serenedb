@@ -14,6 +14,7 @@
 #include "iresearch/common/hive_partitioning.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -35,7 +36,7 @@ std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
   switch (type) {
     case PartitionedColumnDataType::RADIX:
       return std::make_unique<RadixPartitionedColumnData>(
-        Cast<RadixPartitionedColumnData>());
+        downCast<RadixPartitionedColumnData>(*this));
     default:
       throw NotImplementedException(
         "CreateShared for this type of PartitionedColumnData");

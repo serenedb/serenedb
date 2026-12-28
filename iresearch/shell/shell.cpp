@@ -94,6 +94,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/shell/shell_progress_bar.hpp"
 #include "iresearch/shell/shell_prompt.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "linenoise/highlighting.hpp"
 
@@ -140,6 +141,7 @@
 #include "iresearch/shell/shell_manual.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/posix.hpp"
@@ -1168,11 +1170,11 @@ bool AltersInstance(const duckdb::AlterInfo& info) {
     case Subscription:
       return true;
     case Rename:
-      return IsOfInstance(
-        duckdb::KindOf(info.Cast<duckdb::RenameInfo>().target.type));
+      return IsOfInstance(duckdb::KindOf(
+        irs::utils::downCast<duckdb::RenameInfo>(info).target.type));
     case Comment:
-      return IsOfInstance(
-        duckdb::KindOf(info.Cast<duckdb::CommentInfo>().target.type));
+      return IsOfInstance(duckdb::KindOf(
+        irs::utils::downCast<duckdb::CommentInfo>(info).target.type));
     default:
       return false;
   }
@@ -1181,12 +1183,14 @@ bool AltersInstance(const duckdb::AlterInfo& info) {
 bool IsOfInstance(const duckdb::SQLStatement& statement) {
   switch (statement.type) {
     case duckdb::StatementType::CREATE_STATEMENT:
-      return IsOfInstance(statement.Cast<duckdb::CreateStatement>().info->kind);
-    case duckdb::StatementType::ALTER_STATEMENT:
-      return AltersInstance(*statement.Cast<duckdb::AlterStatement>().info);
-    case duckdb::StatementType::DROP_STATEMENT:
       return IsOfInstance(
-        duckdb::KindOf(statement.Cast<duckdb::DropStatement>().info.type));
+        irs::utils::downCast<duckdb::CreateStatement>(statement).info->kind);
+    case duckdb::StatementType::ALTER_STATEMENT:
+      return AltersInstance(
+        *irs::utils::downCast<duckdb::AlterStatement>(statement).info);
+    case duckdb::StatementType::DROP_STATEMENT:
+      return IsOfInstance(duckdb::KindOf(
+        irs::utils::downCast<duckdb::DropStatement>(statement).info.type));
     default:
       return false;
   }
@@ -1211,7 +1215,7 @@ std::optional<SuccessState> ShellState::ForwardInstanceDdl(
 ** set via the supplied callback.
 */
 void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
-  auto& explain = statement.Cast<duckdb::ExplainStatement>();
+  auto& explain = irs::utils::downCast<duckdb::ExplainStatement>(statement);
   last_explain_analyze =
     explain.explain_type == duckdb::ExplainType::EXPLAIN_ANALYZE;
   if (explain.format != duckdb::ProfilerPrintFormat::Default()) {
@@ -1257,7 +1261,7 @@ class CopyStreamScope {
     if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
       return;
     }
-    auto& info = *statement.Cast<duckdb::CopyStatement>().info;
+    auto& info = *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
     if (info.is_from && info.file_path == "/dev/stdin") {
       state.OpenCopyInput(info.format == "binary");
       input = true;
@@ -1365,7 +1369,7 @@ void ShellState::OpenDB() {
     return;
   }
   try {
-    sdb::app::StartEmbedded(false);
+    sdb::app::StartEmbedded(false, unredacted_secrets);
     auto& runtime = irs::Runtime::Get();
     runtime.Files().RegisterSubSystem(MakeCopyFileSystem());
     auto& logs = runtime.Logs();
@@ -1373,11 +1377,6 @@ void ShellState::OpenDB() {
                        std::make_shared<ShellLogStorage>(*this));
     logs.SetEnableLogging(true);
     logs.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
-    if (unredacted_secrets) {
-      runtime.Config().SetOptionByName(
-        duckdb::AllowUnredactedSecretsSetting::Name,
-        duckdb::Value::BOOLEAN(true));
-    }
     conn = std::make_unique<duckdb::Connection>();
     interrupt_context.store(conn->context.get(), std::memory_order_release);
   } catch (std::exception& ex) {
@@ -1761,7 +1760,7 @@ static std::string ErrorToJSON(ErrorData& error,
                                const irs::pg::SqlErrorData& parts) {
   auto type = error.Type();
   auto message = parts.errmsg;
-  irs::containers::NodeHashMap<std::string, std::string> fields;
+  irs::containers::FlatHashMap<std::string, std::string> fields;
   if (type != duckdb::ExceptionType::INVALID) {
     error.ConvertErrorToJSON();
     fields = StringUtil::ParseJSONMap(error.RawMessage(), true);
@@ -1908,8 +1907,8 @@ void ShellState::NewTempFile(const char* zSuffix) {
   }
 }
 
-MetadataResult ShellState::EnableSafeMode(
-  ShellState& state, const std::vector<std::string>& args) {
+MetadataResult ShellState::EnableSafeMode(ShellState& state,
+                                          std::span<const std::string> args) {
   state.safe_mode = true;
   if (state.doXdgOpen) {
     state.ResetOutput();
@@ -1962,20 +1961,20 @@ bool ShellState::SetOutputMode(const std::string& mode_name,
 }
 
 MetadataResult ShellState::SetNullValue(ShellState& state,
-                                        const std::vector<std::string>& args) {
+                                        std::span<const std::string> args) {
   state.nullValue = args[1];
   state.null_value_set = true;
   return MetadataResult::SUCCESS;
 }
 
-bool ShellState::ImportData(const std::vector<std::string>& args) {
+bool ShellState::ImportData(std::span<const std::string> args) {
   if (safe_mode) {
     Print(PrintOutput::STDERR, ".import cannot be used in -safe mode\n");
     return false;
   }
   std::string table_name;
   std::string file_name;
-  irs::containers::NodeHashMap<std::string, std::string> generic_parameters;
+  irs::containers::FlatHashMap<std::string, std::string> generic_parameters;
   std::string function;
 
   for (idx_t i = 1; i < args.size(); i++) {
@@ -2026,7 +2025,7 @@ bool ShellState::ImportData(const std::vector<std::string>& args) {
   if (function.empty()) {
     // derive function to use from file extension
     // FIXME: get this list from the system somehow
-    irs::containers::NodeHashMap<std::string, std::string> function_map;
+    irs::containers::FlatHashMap<std::string, std::string> function_map;
     function_map[".parquet"] = "read_parquet";
     function_map[".csv"] = "read_csv";
     function_map[".tsv"] = "read_csv";
@@ -2135,7 +2134,7 @@ ExecuteSQLSingleValueResult ShellState::ExecuteSQLSingleValue(
 }
 
 MetadataResult ShellState::SetSeparator(ShellState& state,
-                                        const std::vector<std::string>& args) {
+                                        std::span<const std::string> args) {
   if (args.size() < 2 || args.size() > 3) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2146,7 +2145,7 @@ MetadataResult ShellState::SetSeparator(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-bool ShellState::SetOutputFile(const std::vector<std::string>& args,
+bool ShellState::SetOutputFile(std::span<const std::string> args,
                                OutputCommand output_command) {
   if (safe_mode) {
     Print(PrintOutput::STDERR,
@@ -2285,8 +2284,7 @@ bool ShellState::ReadFromFile(const std::string& file) {
   return ProcessInputFile(input, InputMode::FILE) == 0;
 }
 
-MetadataResult ShellState::DisplaySchemas(
-  const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplaySchemas(std::span<const std::string> args) {
   std::optional<std::string_view> pattern;
   bool format = true;
   for (const auto& arg : std::span(args).subspan(1)) {
@@ -2350,7 +2348,7 @@ void ShellState::ShowConfiguration() {
     "\n"));
 }
 
-MetadataResult ShellState::DisplayTables(const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplayTables(std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2434,7 +2432,7 @@ static std::vector<std::string> ManualStringList(const duckdb::Value& value) {
   return result;
 }
 
-MetadataResult ShellState::DisplayManual(const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplayManual(std::span<const std::string> args) {
   if (args.size() != 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2572,8 +2570,7 @@ LIMIT 5)",
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShellState::DisplayIndexes(
-  const std::vector<std::string>& args) {
+MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -2648,14 +2645,12 @@ SuccessState ShellState::ShowDatabases() {
       .column_type = row.GetValue<std::string>(1),
     });
   }
-  std::vector<ShellTableInfo> result_list;
-  result_list.push_back(std::move(result));
-  RenderTableMetadata(result_list);
+  RenderTableMetadata(std::span(&result, 1));
   return SuccessState::SUCCESS;
 }
 
 MetadataResult ShellState::ToggleTimer(ShellState& state,
-                                       const std::vector<std::string>& args) {
+                                       std::span<const std::string> args) {
   if (args.size() < 2 || args.size() > 3) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -3805,7 +3800,7 @@ static void CollectScanEstimates(duckdb::ClientContext& context,
                                  duckdb::LogicalOperator& op,
                                  std::vector<ScanEstimate>& scans) {
   if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.Cast<duckdb::LogicalGet>();
+    auto& get = irs::utils::downCast<duckdb::LogicalGet>(op);
     scans.push_back({
       .name =
         std::string(get.relation ? sdb::connector::NameOf(*get.relation)

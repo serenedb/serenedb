@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/iceberg/planning/iceberg_manifest_read_state.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/bound_iceberg_manifest_entry.hpp"
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_context.hpp"
@@ -33,10 +35,10 @@ class IcebergManifestStore {
   void StartDataManifestScan(const std::vector<bool>& matching_manifests,
                              idx_t filter_count)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void ReadDeleteManifests(const std::vector<idx_t>& manifest_indexes,
+  void ReadDeleteManifests(std::span<const idx_t> manifest_indexes,
                            idx_t filter_count);
   std::vector<IcebergDeleteFileReference> GetDeleteFiles(
-    const std::vector<idx_t>& manifest_indexes)
+    std::span<const idx_t> manifest_indexes)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   bool TryGetNextBatch(IcebergDataViewCursor& cursor)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
@@ -66,6 +68,7 @@ class IcebergManifestStore {
 
   bool manifest_list_loaded ABSL_GUARDED_BY(lock) = false;
   bool data_manifest_scan_started ABSL_GUARDED_BY(lock) = false;
+  bool prefetching ABSL_GUARDED_BY(lock) = false;
 
   std::vector<IcebergManifestListEntry> committed_delete_manifests
     ABSL_GUARDED_BY(lock);
@@ -85,7 +88,6 @@ class IcebergManifestStore {
   std::unique_ptr<IcebergManifestScanningState> data_manifest_read_state
     ABSL_GUARDED_BY(lock);
   idx_t data_manifest_scan_files ABSL_GUARDED_BY(lock) = 0;
-  bool prefetching ABSL_GUARDED_BY(lock) = false;
 };
 
 }  // namespace duckdb

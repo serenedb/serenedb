@@ -16,6 +16,8 @@
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -41,7 +43,7 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
   std::shared_ptr<IcebergTaskExecutor> active;
   //! Cache bound filters by SQL text for this execution; all tasks share the
   //! same schema.
-  irs::containers::NodeHashMap<std::string, std::unique_ptr<Expression>>
+  irs::containers::FlatHashMap<std::string, std::unique_ptr<Expression>>
     row_filters;
 
   idx_t MaxThreads() const override { return MAX_THREADS; }
@@ -141,9 +143,9 @@ static std::unique_ptr<FunctionData> IcebergScanTasksBind(
 static void IcebergScanTasksFunction(ClientContext& context,
                                      TableFunctionInput& data,
                                      DataChunk& output) {
-  auto& bind = data.bind_data->Cast<IcebergScanTasksBindData>();
-  auto& global = data.global_state->Cast<IcebergScanTasksGlobalState>();
-  auto& local = data.local_state->Cast<IcebergScanTasksLocalState>();
+  auto& bind = downCast<IcebergScanTasksBindData>(*data.bind_data);
+  auto& global = downCast<IcebergScanTasksGlobalState>(*data.global_state);
+  auto& local = downCast<IcebergScanTasksLocalState>(*data.local_state);
   while (true) {
     context.InterruptCheck();
     if (!local.active) {

@@ -28,8 +28,8 @@ enum class PromptComponentType {
 
 struct PromptComponent {
   PromptComponentType type;
-  std::string literal;
   PrintColor color;
+  std::string literal;
   PrintIntensity intensity;
   HighlightElementType highlight_element;
 };

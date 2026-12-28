@@ -20,8 +20,19 @@
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
+
+const RecursiveCTENode* RecursiveBody(const CommonTableExpressionInfo& cte) {
+  const auto& body = cte.query_node;
+  return body && body->type == QueryNodeType::RECURSIVE_CTE_NODE
+           ? &downCast<RecursiveCTENode>(*body)
+           : nullptr;
+}
+
+}  // namespace
 
 void CommonTableExpressionMap::PutFirst(CommonTableExpressionMap others) {
   if (others.map.empty()) {
@@ -37,10 +48,8 @@ std::string CommonTableExpressionMap::ToString() const {
   if (map.empty()) {
     return {};
   }
-  const bool has_recursive = absl::c_any_of(map, [](const auto& kv) {
-    return kv.second->query_node &&
-           kv.second->query_node->type == QueryNodeType::RECURSIVE_CTE_NODE;
-  });
+  const bool has_recursive = absl::c_any_of(
+    map, [](const auto& kv) { return RecursiveBody(*kv.second) != nullptr; });
   auto result = absl::StrJoin(map, ", ", [](std::string* out, const auto& kv) {
     auto& cte = *kv.second;
     SQLIdentifierFormatter()(out, kv.first);
@@ -49,9 +58,11 @@ std::string CommonTableExpressionMap::ToString() const {
         out, " (", absl::StrJoin(cte.aliases, ", ", SQLIdentifierFormatter()),
         ")");
     }
-    if (!cte.key_targets.empty()) {
+    if (const auto* recursive = RecursiveBody(cte);
+        recursive && !recursive->key_targets.empty()) {
       absl::StrAppend(out, " USING KEY (",
-                      QueryNode::SelectListToString(cte.key_targets), ") ");
+                      QueryNode::SelectListToString(recursive->key_targets),
+                      ")");
     }
     if (cte.materialized == CTEMaterialize::CTE_MATERIALIZE_ALWAYS) {
       out->append(" AS MATERIALIZED (");
@@ -86,7 +97,7 @@ std::string QueryNode::WithResultModifiers(std::string result) const {
        modifier_idx++) {
     auto& modifier = *modifiers[modifier_idx];
     if (modifier.type == ResultModifierType::ORDER_MODIFIER) {
-      auto& order_modifier = modifier.Cast<OrderModifier>();
+      auto& order_modifier = downCast<OrderModifier>(modifier);
       if (ordered || limited) {
         result = absl::StrCat("(", result, ")");
       }
@@ -96,7 +107,7 @@ std::string QueryNode::WithResultModifiers(std::string result) const {
         &result, " ORDER BY ",
         absl::StrJoin(order_modifier.orders, ", ", ToStringFormatter()));
     } else if (modifier.type == ResultModifierType::LIMIT_MODIFIER) {
-      auto& limit_modifier = modifier.Cast<LimitModifier>();
+      auto& limit_modifier = downCast<LimitModifier>(modifier);
       if (limited) {
         result = absl::StrCat("(", result, ")");
         ordered = false;

@@ -319,6 +319,8 @@ class WindowExpression : public ParsedExpression {
 
  private:
   WindowExpression();
+
+  void VerifyOffsets(const Deserializer& deserializer) const;
 };
 
 }  // namespace duckdb

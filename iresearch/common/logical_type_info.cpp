@@ -20,6 +20,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -122,10 +123,9 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
       (server != 0 && name != other.name)) {
     return false;
   }
-  if (!sdb::catalog::IsBuiltin(oid)) {
-    return true;
-  }
-  if (!ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
+  const bool is_stored = !sdb::catalog::IsBuiltin(oid);
+  if (!is_stored &&
+      !ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
     return false;
   }
   if (!HasEqualityParameters() && !other.HasEqualityParameters()) {
@@ -134,7 +134,8 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
   if (type != other.type) {
     return false;
   }
-  return EqualsInternal(&other);
+  return (is_stored && type == LogicalTypeInfoType::ENUM_TYPE_INFO) ||
+         EqualsInternal(&other);
 }
 
 bool LogicalTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
@@ -156,7 +157,7 @@ DecimalTypeInfo::DecimalTypeInfo(uint8_t width_p, uint8_t scale_p)
 }
 
 bool DecimalTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
-  auto& other = other_p->Cast<DecimalTypeInfo>();
+  auto& other = downCast<DecimalTypeInfo>(*other_p);
   return width == other.width && scale == other.scale;
 }
 
@@ -194,7 +195,7 @@ ListTypeInfo::ListTypeInfo(LogicalType child_type_p)
     child_type(std::move(child_type_p)) {}
 
 bool ListTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
-  auto& other = other_p->Cast<ListTypeInfo>();
+  auto& other = downCast<ListTypeInfo>(*other_p);
   return child_type == other.child_type;
 }
 
@@ -213,7 +214,7 @@ StructTypeInfo::StructTypeInfo(child_list_t<LogicalType> child_types_p)
     child_types(std::move(child_types_p)) {}
 
 bool StructTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
-  auto& other = other_p->Cast<StructTypeInfo>();
+  auto& other = downCast<StructTypeInfo>(*other_p);
   return child_types == other.child_types;
 }
 
@@ -306,13 +307,13 @@ int64_t EnumType::GetPos(const LogicalType& type, const string_t& key) {
   switch (type.InternalType()) {
     case PhysicalType::UINT8:
       return TemplatedGetPos(
-        info.Cast<EnumTypeInfoTemplated<uint8_t>>().GetValues(), key);
+        downCast<EnumTypeInfoTemplated<uint8_t>>(info).GetValues(), key);
     case PhysicalType::UINT16:
       return TemplatedGetPos(
-        info.Cast<EnumTypeInfoTemplated<uint16_t>>().GetValues(), key);
+        downCast<EnumTypeInfoTemplated<uint16_t>>(info).GetValues(), key);
     case PhysicalType::UINT32:
       return TemplatedGetPos(
-        info.Cast<EnumTypeInfoTemplated<uint32_t>>().GetValues(), key);
+        downCast<EnumTypeInfoTemplated<uint32_t>>(info).GetValues(), key);
     default:
       throw InternalException(
         "ENUM can only have unsigned integers (except UINT64) as physical "
@@ -330,9 +331,9 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(
   Deserializer& deserializer) {
   auto values_count = deserializer.ReadProperty<idx_t>(200, "values_count");
   if (values_count > std::numeric_limits<uint32_t>::max()) {
-    throw SerializationException(
-      "Corrupted enum: enum size %llu exceeds maximum %llu", values_count,
-      static_cast<idx_t>(std::numeric_limits<uint32_t>::max()));
+    deserializer.ThrowInvalid(
+      absl::StrCat("Corrupted enum: enum size ", values_count,
+                   " exceeds maximum ", std::numeric_limits<uint32_t>::max()));
   }
   auto enum_internal_type = EnumTypeInfo::DictType(values_count);
   switch (enum_internal_type) {
@@ -352,7 +353,7 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(
 
 // Equalities are only used in enums with different catalog entries
 bool EnumTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
-  auto& other = other_p->Cast<EnumTypeInfo>();
+  auto& other = downCast<EnumTypeInfo>(*other_p);
   if (dict_type != other.dict_type) {
     return false;
   }
@@ -390,11 +391,11 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
   auto result = [&] {
     switch (DictType(dict_size)) {
       case PhysicalType::UINT8:
-        return Cast<EnumTypeInfoTemplated<uint8_t>>().Share();
+        return downCast<EnumTypeInfoTemplated<uint8_t>>(*this).Share();
       case PhysicalType::UINT16:
-        return Cast<EnumTypeInfoTemplated<uint16_t>>().Share();
+        return downCast<EnumTypeInfoTemplated<uint16_t>>(*this).Share();
       case PhysicalType::UINT32:
-        return Cast<EnumTypeInfoTemplated<uint32_t>>().Share();
+        return downCast<EnumTypeInfoTemplated<uint32_t>>(*this).Share();
       default:
         throw InternalException("Invalid Physical Type for ENUMs");
     }
@@ -413,7 +414,7 @@ ArrayTypeInfo::ArrayTypeInfo(LogicalType child_type_p, uint32_t size_p)
     size(size_p) {}
 
 bool ArrayTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
-  auto& other = other_p->Cast<ArrayTypeInfo>();
+  auto& other = downCast<ArrayTypeInfo>(*other_p);
   return child_type == other.child_type && size == other.size;
 }
 
@@ -433,7 +434,7 @@ AnyTypeInfo::AnyTypeInfo(LogicalType target_type_p, idx_t cast_score_p)
     cast_score(cast_score_p) {}
 
 bool AnyTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
-  auto& other = other_p->Cast<AnyTypeInfo>();
+  auto& other = downCast<AnyTypeInfo>(*other_p);
   return target_type == other.target_type && cast_score == other.cast_score;
 }
 
@@ -457,7 +458,7 @@ IntegerLiteralTypeInfo::IntegerLiteralTypeInfo(Value constant_value_p)
 
 bool IntegerLiteralTypeInfo::EqualsInternal(
   const LogicalTypeInfo* other_p) const {
-  auto& other = other_p->Cast<IntegerLiteralTypeInfo>();
+  auto& other = downCast<IntegerLiteralTypeInfo>(*other_p);
   return constant_value == other.constant_value;
 }
 
@@ -476,7 +477,7 @@ TemplateTypeInfo::TemplateTypeInfo(std::string name_p)
     template_name(std::move(name_p)) {}
 
 bool TemplateTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
-  auto& other = other_p->Cast<TemplateTypeInfo>();
+  auto& other = downCast<TemplateTypeInfo>(*other_p);
   return template_name == other.template_name;
 }
 
@@ -492,7 +493,7 @@ GeoTypeInfo::GeoTypeInfo()
 
 bool GeoTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   // No additional info to compare
-  const auto& other = other_p->Cast<GeoTypeInfo>();
+  const auto& other = downCast<GeoTypeInfo>(*other_p);
   return other.crs.Equals(crs);
 }
 
@@ -511,7 +512,7 @@ UnboundTypeInfo::UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p)
     expr(std::move(expr_p)) {}
 
 bool UnboundTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
-  auto& other = other_p->Cast<UnboundTypeInfo>();
+  auto& other = downCast<UnboundTypeInfo>(*other_p);
   if (!expr->Equals(*other.expr)) {
     return false;
   }

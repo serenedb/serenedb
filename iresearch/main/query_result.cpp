@@ -25,6 +25,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,10 +34,10 @@ BaseQueryResult::BaseQueryResult(StatementType statement_type,
                                  std::vector<LogicalType> types_p,
                                  std::vector<Identifier> names_p)
   : statement_type(statement_type),
+    success(true),
     properties(std::move(properties_p)),
     types(std::move(types_p)),
-    names(std::move(names_p)),
-    success(true) {
+    names(std::move(names_p)) {
   D_ASSERT(types.size() == names.size());
 }
 
@@ -150,7 +151,7 @@ QueryResult::QueryResult(ErrorData error)
 
 QueryResult::~QueryResult() { Close(); }
 
-bool QueryResult::DeduplicateColumns(std::vector<std::string>& names,
+bool QueryResult::DeduplicateColumns(std::span<std::string> names,
                                      const std::string& separator) {
   return DeduplicateNames(
     names.size(), [&](idx_t i) -> const std::string& { return names[i]; },
@@ -159,7 +160,7 @@ bool QueryResult::DeduplicateColumns(std::vector<std::string>& names,
 }
 
 bool QueryResult::DeduplicateColumns(
-  std::vector<Identifier>& names,
+  std::span<Identifier> names,
   const std::function<bool(const Identifier&)>& can_rename,
   const std::string& separator) {
   return DeduplicateNames(
@@ -396,7 +397,7 @@ std::unique_ptr<DataChunk> QueryResult::FetchRaw() {
   if (!collection) {
     ThrowNoCollection();
   }
-  return collection->Cast<ChunkRetainedCollection>().FetchRaw();
+  return downCast<ChunkRetainedCollection>(*collection).FetchRaw();
 }
 
 //===--------------------------------------------------------------------===//

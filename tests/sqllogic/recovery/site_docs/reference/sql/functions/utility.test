@@ -247,10 +247,10 @@ sha256
 # DOCS_TEST: stats
 # DOCS_TEST_BODY
 query
-SELECT stats(5) AS stats;
+SELECT stats(x) AS stats FROM t1 LIMIT 1;
 ----
 stats
-{"approx_unique":1,"has_no_null":true,"has_null":false,"max":5,"min":5}
+{"max":2,"min":1,"null_count":0,"sum":3,"value_count":2}
 
 # DOCS_TEST: typeof
 # DOCS_TEST_BODY

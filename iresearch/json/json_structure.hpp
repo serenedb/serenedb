@@ -105,6 +105,9 @@ struct JSONStructureDescription {
  public:
   //! Type of this description
   LogicalTypeId type = LogicalTypeId::INVALID;
+  //! MIXED clears the timestamp candidates (VARCHAR): neither TIMESTAMPTZ nor
+  //! TIMESTAMP is safe
+  TimestampOffsetState timestamp_offset_state = TimestampOffsetState::UNKNOWN;
 
   //! Map to children and children
   irs::containers::FlatHashMap<std::string_view, idx_t> key_map;
@@ -112,10 +115,6 @@ struct JSONStructureDescription {
 
   //! Candidate types (if auto-detecting and type == LogicalTypeId::VARCHAR)
   std::vector<LogicalTypeId> candidate_types;
-
-  //! MIXED clears the timestamp candidates (VARCHAR): neither TIMESTAMPTZ nor
-  //! TIMESTAMP is safe
-  TimestampOffsetState timestamp_offset_state = TimestampOffsetState::UNKNOWN;
 };
 
 struct JSONStructure {

@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/parser/expression_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -73,7 +74,7 @@ struct WindowSharedExpressions {
   //! Evaluate shared expressions
   Shared eval_shared;
   //! Requested collection validity masks
-  irs::containers::NodeHashSet<column_t> coll_validity;
+  irs::containers::FlatHashSet<column_t> coll_validity;
 };
 
 }  // namespace duckdb

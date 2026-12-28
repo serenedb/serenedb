@@ -147,7 +147,8 @@ class FilterCombiner {
  private:
   std::vector<std::unique_ptr<Expression>> remaining_filters;
 
-  expression_map_t<StoredExpression> stored_expressions;
+  irs::containers::NodeHashMap<ExpressionKey<Expression>, StoredExpression>
+    stored_expressions;
   std::map<idx_t, std::vector<ExpressionValueInformation>> constant_values;
   std::map<idx_t, std::vector<std::reference_wrapper<StoredExpression>>>
     equivalence_map;

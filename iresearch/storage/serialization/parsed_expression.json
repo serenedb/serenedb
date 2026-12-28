@@ -83,6 +83,41 @@
     ]
   },
   {
+    "class": "ArrayOperatorExpression",
+    "base": "ParsedExpression",
+    "enum": "ARRAY_OPERATOR",
+    "members": [
+      {
+        "id": 200,
+        "name": "left",
+        "type": "ParsedExpression*",
+        "property": "_left",
+        "accessor_mut": "LeftMutable()",
+        "accessor": "Left()"
+      },
+      {
+        "id": 201,
+        "name": "array",
+        "type": "ParsedExpression*",
+        "property": "_array",
+        "accessor_mut": "ArrayMutable()",
+        "accessor": "Array()"
+      },
+      {
+        "id": 202,
+        "name": "op",
+        "type": "std::string",
+        "property": "_op"
+      },
+      {
+        "id": 203,
+        "name": "quantifier",
+        "type": "ArrayQuantifier",
+        "property": "_quantifier"
+      }
+    ]
+  },
+  {
     "class": "BetweenExpression",
     "base": "ParsedExpression",
     "enum": "BETWEEN",
@@ -276,7 +311,8 @@
     ],
     "constructor": [
       "type"
-    ]
+    ],
+    "verify": "VerifyType"
   },
   {
     "class": "ConjunctionExpression",
@@ -293,7 +329,8 @@
     ],
     "constructor": [
       "type"
-    ]
+    ],
+    "verify": "VerifyType"
   },
   {
     "class": "ConstantExpression",
@@ -581,7 +618,8 @@
         "type": "bool",
         "serialize_skip": true
       }
-    ]
+    ],
+    "verify": "VerifyChild"
   },
   {
     "class": "WindowExpression",
@@ -722,7 +760,8 @@
           "function_name"
         ]
       }
-    ]
+    ],
+    "verify": "VerifyOffsets"
   },
   {
     "class": "TypeExpression",

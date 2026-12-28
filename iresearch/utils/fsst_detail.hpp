@@ -27,10 +27,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::fsst::detail {
@@ -139,23 +142,21 @@ class Candidates {
 
   template<typename Table>
   void Pick(Table& table, uint32_t limit) {
-    _heap.clear();
-    _heap.reserve(_gains.size());
+    _ranked.clear();
+    _ranked.reserve(_gains.size());
     for (const auto& [symbol, gain] : _gains) {
       const auto& [num, length] = symbol;
-      _heap.push_back(Priority{gain} << kGainShift |
-                      Priority{~num} << kNumShift | length);
+      _ranked.push_back(Priority{gain} << kGainShift |
+                        Priority{~num} << kNumShift | length);
     }
     _gains.erase(_gains.begin(), _gains.end());
-    absl::c_make_heap(_heap);
     table.Clear();
-    while (table.count < limit && !_heap.empty()) {
-      absl::c_pop_heap(_heap);
-      const Priority top = _heap.back();
-      _heap.pop_back();
-      table.Add(~static_cast<uint64_t>(top >> kNumShift),
-                static_cast<uint32_t>(top) & kLengthMask);
-    }
+    ordering::VisitBest(std::span{_ranked}, 2 * size_t{limit}, std::greater{},
+                        [&](Priority best) {
+                          table.Add(~static_cast<uint64_t>(best >> kNumShift),
+                                    static_cast<uint32_t>(best) & kLengthMask);
+                          return table.count < limit;
+                        });
   }
 
  private:
@@ -166,7 +167,7 @@ class Candidates {
   static constexpr uint32_t kLengthMask = (1 << kNumShift) - 1;
 
   containers::FlatHashMap<std::pair<uint64_t, uint32_t>, uint32_t> _gains;
-  std::vector<Priority> _heap;
+  std::vector<Priority> _ranked;
 };
 
 }  // namespace irs::fsst::detail

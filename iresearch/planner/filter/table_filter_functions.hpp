@@ -22,6 +22,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/published.hpp"
 
 namespace duckdb {
 
@@ -40,20 +41,20 @@ struct SelectivityOptionalFilterState final : public TableFilterState {
     SelectivityStats(idx_t n_vectors_to_check, float selectivity_threshold);
 
     void Update(idx_t accepted, idx_t processed);
+    void FilterChanged();
     bool IsActive() const;
     double GetSelectivity() const;
 
     //! Configuration
     const idx_t n_vectors_to_check;
     const float selectivity_threshold;
+    //! Whether currently paused
+    FilterStatus status;
 
     //! For computing selectivity stats
     idx_t tuples_accepted;
     idx_t tuples_processed;
     idx_t vectors_processed;
-
-    //! Whether currently paused
-    FilterStatus status;
 
     //! For increasing pause if filter is not selective enough
     idx_t pause_multiplier;
@@ -213,9 +214,9 @@ struct BloomFilterFunctionData : public FunctionData {
   //! own reference at any time
   std::shared_ptr<const BloomFilter> filter;
   bool filters_null_values;
+  float selectivity_threshold;
   std::string key_column_name;
   LogicalType key_type;
-  float selectivity_threshold;
   idx_t n_vectors_to_check;
 
   std::unique_ptr<FunctionData> Copy() const override;
@@ -228,17 +229,6 @@ class PrefixRangeFilter {
  public:
   struct BuildState {
     virtual ~BuildState() = default;
-    template<typename TARGET>
-
-    TARGET& Cast() {
-      DynamicCastCheck<TARGET>(this);
-      return reinterpret_cast<TARGET&>(*this);
-    }
-    template<typename TARGET>
-    const TARGET& Cast() const {
-      DynamicCastCheck<TARGET>(this);
-      return reinterpret_cast<const TARGET&>(*this);
-    }
   };
 
   virtual ~PrefixRangeFilter() = default;
@@ -289,9 +279,9 @@ struct PrefixRangeFunctionData : public FunctionData {
 
   optional_ptr<PrefixRangeFilter> filter;
   bool filters_null_values;
+  float selectivity_threshold;
   std::string key_column_name;
   LogicalType key_type;
-  float selectivity_threshold;
   idx_t n_vectors_to_check;
 
   std::unique_ptr<FunctionData> Copy() const override;
@@ -301,15 +291,17 @@ struct PrefixRangeFunctionData : public FunctionData {
 //! Runtime dynamic-filter state shared by internal tablefilter functions.
 struct DynamicFilterData {
  public:
-  DynamicFilterData(ExpressionType comparison_type, Value constant);
+  DynamicFilterData(ExpressionType comparison_type, LogicalType type);
 
-  absl::Mutex lock;
-  ExpressionType comparison_type;
-  Value constant;
-  std::atomic<idx_t> version = {0};
+  const ExpressionType comparison_type;
+  const LogicalType type;
 
+  const irs::Published<Value>& Constant() const { return constant; }
   void SetValue(Value val);
   void Reset();
+
+ private:
+  irs::Published<Value> constant;
 };
 
 //! FunctionData for dynamic filter internal function

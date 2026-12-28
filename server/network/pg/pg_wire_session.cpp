@@ -55,6 +55,7 @@
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -244,7 +245,8 @@ CopyKind ClassifyCopy(const duckdb::SQLStatement& statement) {
   if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
     return {};
   }
-  const auto& info = *statement.Cast<duckdb::CopyStatement>().info;
+  const auto& info =
+    *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
   CopyFormat format = CopyFormat::Other;
   const bool encoded_out =
     !info.is_from && sdb::connector::HasEncodingOption(info);
@@ -315,9 +317,10 @@ CopiedTable FindCopiedTable(ConnectionContext& context,
 void StagePendingCopyProgress(ConnectionContext& context,
                               const duckdb::SQLStatement& statement) {
   if (statement.type == duckdb::StatementType::CREATE_STATEMENT) {
-    const auto& info = *statement.Cast<duckdb::CreateStatement>().info;
+    const auto& info =
+      *irs::utils::downCast<duckdb::CreateStatement>(statement).info;
     if (info.kind == catalog::Kind::Table &&
-        info.Cast<duckdb::CreateTableInfo>().query) {
+        irs::utils::downCast<duckdb::CreateTableInfo>(info).query) {
       context.pending_copy_command = sdb::pg::ProgressCommand::CreateTableAs;
     }
     return;
@@ -325,7 +328,8 @@ void StagePendingCopyProgress(ConnectionContext& context,
   if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
     return;
   }
-  const auto& info = *statement.Cast<duckdb::CopyStatement>().info;
+  const auto& info =
+    *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
   context.pending_copy_command = info.is_from
                                    ? sdb::pg::ProgressCommand::CopyFrom
                                    : sdb::pg::ProgressCommand::CopyTo;
@@ -616,9 +620,7 @@ bool PgWireSession::DrainWire(WireSinkContext& wire) {
   if (this->SendBroken()) {
     // The client is gone: discard the queue so blocked sinks can finish and the
     // query unwinds instead of wedging on backpressure.
-    while (wire.PopChain()) {
-    }
-    wire.UnblockSinks(true, true);
+    wire.Discard();
     return false;
   }
   if (wire.mode != WireSinkContext::Mode::Direct) {
@@ -1165,6 +1167,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
     }
     const auto type = statement->type;
     const auto tag = TagOf(*statement);
+    const bool ends_block = EndsBlock(statement.get());
     auto wire = MakeWireContext({});
     wire->announce_rowdesc = true;
     ClosingPending pending;
@@ -1186,7 +1189,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
       continue;
     }
     WriteCommandTag(tag, *result);
-    if (Session().AutoCommit()) {
+    if (ends_block || Session().AutoCommit()) {
       _proto.DropTxnPortals();
     }
   }
@@ -1279,7 +1282,8 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   _connection_ctx->copy_stdin_open_count = 0;
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
-  const auto& copy_info = *statement->Cast<duckdb::CopyStatement>().info;
+  const auto& copy_info =
+    *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
   const auto bound_info =
     sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
   if (IsNativeCopyFormat(format)) {
@@ -1358,7 +1362,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
 yaclib::Task<> PgWireSession::RunCopyToStdout(
   std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   const bool binary = format == CopyFormat::Binary;
-  auto& info = *statement->Cast<duckdb::CopyStatement>().info;
+  auto& info = *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
   const auto bound_info =
     sdb::connector::BindCopyOptions(*_connection_ctx, info);
   const auto options = duckdb::ParseCopyFormatOptions(
@@ -1409,7 +1413,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   auto probe = statement->Copy();
   auto prepared = PrepareInternal(std::move(statement));
   const auto query = PrepareInternal(std::make_unique<duckdb::SelectStatement>(
-    probe->Cast<duckdb::CopyStatement>().info->TakeSource()));
+    irs::utils::downCast<duckdb::CopyStatement>(*probe).info->TakeSource()));
 
   WriteCopyOutResponse(this->_send, IsBinaryWireFormat(format),
                        query->ColumnCount());
@@ -1962,7 +1966,7 @@ void PgWireSession::DescribeStatement(Statement& stmt) {
     RequireNotAborted(nullptr);
     irs::pg::CheckColumnCount(prepared.ColumnCount());
   }
-  stmt.MarkDescribed(prepared);
+  stmt.MarkDescribed(*prepared.Plan());
   const auto param_count = prepared.GetNamedParameterMap().size();
   const auto& client_oids = stmt.ParamOids();
   std::vector<uint64_t> oids;
@@ -2002,11 +2006,12 @@ void PgWireSession::DescribePortal(Portal& portal) {
     return;
   }
   RequireNotAborted(nullptr);
+  const auto shape = prepared.Describe(portal.bind_info.param_values);
   // The client now knows this portal's shape, so rows from this plan are no
   // longer ones it would decode against a descriptor it never saw.
-  portal.stmt->MarkDescribed(prepared);
-  WriteRowDescription(this->_send, prepared.GetTypes(), prepared.GetNames(),
-                      prepared.GetOrigins(), portal.bind_info.output_formats);
+  portal.stmt->MarkDescribed(*shape);
+  WriteRowDescription(this->_send, shape->types, shape->names, shape->origins,
+                      portal.bind_info.output_formats);
 }
 
 PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
@@ -2129,7 +2134,7 @@ yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
   }
   if (!transaction) {
     Session().ContinueBlock();
-  } else if (Session().AutoCommit()) {
+  } else if (EndsBlock(statement)) {
     _proto.DropTxnPortals();
   }
   co_return {};
@@ -2160,7 +2165,7 @@ void PgWireSession::PlanPortal(Portal& portal) {
   RevalidatePlan(*portal.stmt);
   portal.plan = ResolvePlan(*portal.stmt, portal.stmt->Plan(),
                             portal.bind_info.param_values);
-  if (!portal.stmt->DescribedShapeMatches(*portal.plan)) {
+  if (!portal.stmt->DescribedShapeMatches(*portal.plan->Plan())) {
     // PG's plancache guard (fixed_result): a re-plan changed the row type
     // away from the one the client was last told, and it has not asked
     // again -- it would decode these rows against a descriptor that no
@@ -2195,6 +2200,7 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
       co_return {};
     }
     auto wire = MakeWireContext(portal.bind_info.output_formats);
+    wire->described = portal.stmt->Described();
     if (max_rows == 0) {
       // Full drain: rows flow executor -> _send via the wire collector; the
       // portal completes within this Execute.
@@ -2674,8 +2680,10 @@ yaclib::Task<> PgWireSession::Serve() {
   _proto.Clear();
   if (_conn) {
     _conn->context->Destroy();
+    ConnectionContext::Get(*_conn->context).LeaveRegistry();
   }
   co_await this->DrainSendOnTask();
+  SDB_PARK_ONCE_ON_FAILURE("pause_session_end");
   co_return {};
 }
 

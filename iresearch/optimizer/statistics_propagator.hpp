@@ -21,7 +21,7 @@
 #include "iresearch/planner/logical_tokens.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/node_statistics.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -106,6 +106,8 @@ class StatisticsPropagator {
   std::unique_ptr<NodeStatistics> PropagateStatistics(
     LogicalOrder& op, std::unique_ptr<LogicalOperator>& node_ptr);
   std::unique_ptr<NodeStatistics> PropagateStatistics(
+    LogicalTopN& op, std::unique_ptr<LogicalOperator>& node_ptr);
+  std::unique_ptr<NodeStatistics> PropagateStatistics(
     LogicalWindow& op, std::unique_ptr<LogicalOperator>& node_ptr);
 
   std::unique_ptr<NodeStatistics> PropagateChildren(
@@ -131,6 +133,8 @@ class StatisticsPropagator {
   FilterPropagateResult ClassifyFilter(Expression& condition);
   //! Simplify conjunctions using filter truth semantics
   bool SimplifyFilter(std::unique_ptr<Expression>& condition);
+  FilterPropagateResult PropagateCondition(
+    std::unique_ptr<Expression>& condition);
   //! Propagate a filter condition
   FilterPropagateResult HandleFilter(std::unique_ptr<Expression>& condition);
   //! Rewrite a join whose condition can never match; returns true if the
@@ -230,7 +234,7 @@ class StatisticsPropagator {
     std::unique_ptr<NodeStatistics> node_stats;
   };
   //! The map of CTE index -> statistics of its definition
-  irs::containers::NodeHashMap<TableIndex, CTEStatistics> cte_stats_map;
+  irs::containers::FlatHashMap<TableIndex, CTEStatistics> cte_stats_map;
   //! Whether any expression, filter or join condition was removed, leaving
   //! columns that may now be unused
   bool removed_expressions = false;
@@ -240,6 +244,7 @@ class StatisticsPropagator {
   bool filter_bindings_changed = false;
   bool inside_try = false;
   bool statistics_hidden = false;
+  bool whole_columns = false;
 };
 
 }  // namespace duckdb

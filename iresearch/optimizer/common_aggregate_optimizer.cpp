@@ -14,6 +14,7 @@
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ void CommonAggregateOptimizer::VisitOperator(LogicalOperator& op) {
 
   StandardVisitOperator(op);
   if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    ExtractCommonAggregates(op.Cast<LogicalAggregate>());
+    ExtractCommonAggregates(downCast<LogicalAggregate>(op));
   }
 }
 

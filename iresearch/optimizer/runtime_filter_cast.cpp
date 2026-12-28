@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -47,7 +48,7 @@ bool RuntimeFilterCastUtil::IsBuiltinCast(const Expression& expr) {
   if (!BoundCastExpression::IsCast(expr)) {
     return false;
   }
-  auto& cast = expr.Cast<BoundFunctionExpression>();
+  auto& cast = downCast<BoundFunctionExpression>(expr);
   if (!BoundCastExpression::HasValidBindData(cast)) {
     return false;
   }
@@ -73,21 +74,18 @@ static bool RuntimeFilterCastNeedsTryCast(const BoundFunctionExpression& cast) {
          !RuntimeFilterCastUtil::IsBuiltinCast(cast);
 }
 
+static bool ExpressionUsesTryCast(const Expression& expr) {
+  if (BoundCastExpression::IsCast(expr) &&
+      RuntimeFilterCastNeedsTryCast(downCast<BoundFunctionExpression>(expr))) {
+    return true;
+  }
+  return ExpressionIterator::AnyChild(expr, ExpressionUsesTryCast);
+}
+
 bool RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(
   const JoinFilterPushdownColumn& column) {
-  if (!column.input_expression) {
-    return false;
-  }
-  bool result = false;
-  ExpressionIterator::VisitExpressionClass(
-    *column.input_expression, ExpressionClass::BOUND_FUNCTION,
-    [&](const Expression& expr) {
-      if (BoundCastExpression::IsCast(expr)) {
-        result |=
-          RuntimeFilterCastNeedsTryCast(expr.Cast<BoundFunctionExpression>());
-      }
-    });
-  return result;
+  return column.input_expression &&
+         ExpressionUsesTryCast(*column.input_expression);
 }
 
 static bool ExpressionPreservesStorageOrdering(const Expression& expr) {
@@ -97,7 +95,7 @@ static bool ExpressionPreservesStorageOrdering(const Expression& expr) {
   if (!BoundCastExpression::IsCast(expr)) {
     return false;
   }
-  auto& cast = expr.Cast<BoundFunctionExpression>();
+  auto& cast = downCast<BoundFunctionExpression>(expr);
   return !RuntimeFilterCastNeedsTryCast(cast) &&
          ExpressionPreservesStorageOrdering(BoundCastExpression::Child(cast));
 }
@@ -133,7 +131,7 @@ static void PreserveRuntimeFilterCastErrors(std::unique_ptr<Expression>& expr,
   if (!BoundCastExpression::IsCast(*expr)) {
     return;
   }
-  auto& cast = expr->Cast<BoundFunctionExpression>();
+  auto& cast = downCast<BoundFunctionExpression>(*expr);
   if (BoundCastExpression::IsTryCast(cast) ||
       !RuntimeFilterCastNeedsTryCast(cast)) {
     return;

@@ -65,6 +65,8 @@ class ComparisonExpression : public ParsedExpression {
  private:
   explicit ComparisonExpression(ExpressionType type);
   ComparisonExpression();
+
+  void VerifyType(const Deserializer& deserializer) const;
 };
 
 }  // namespace duckdb

@@ -379,11 +379,11 @@ class FrameReader {
     const uint8_t* src = Data(m);
     if (m.frame.comp_len != m.frame.raw_len) {
       if (f != _source_frame || _source_len != m.frame.raw_len) {
-        OpenSource(f, m, m.frame.raw_len, true);
+        OpenSource(f, m, m.frame.raw_len, _scan);
       }
       src = _source;
     }
-    return src + (row - m.frame.first_entry) * _f.stored;
+    return src + (row - m.frame.first_entry) * (Shuffled() ? 1 : _f.stored);
   }
 
   Item SourceItem(uint64_t row) {
@@ -432,11 +432,33 @@ class FrameReader {
     return rows;
   }
 
-  const uint8_t* Unshuffled(const uint8_t* src, uint32_t rows) {
+  void DecodeWindow(this auto& self, uint64_t row) {
+    const auto f = self.FrameOf(row);
+    const auto begin = row - (row - self.FirstRow(f)) % STANDARD_VECTOR_SIZE;
+    const auto count =
+      std::min<uint64_t>(self.EndRow(f) - begin, STANDARD_VECTOR_SIZE);
+    auto* rows = self.Rows(count);
+    self._scan = begin == self._next;
+    self.Decode(f, begin, static_cast<uint32_t>(count), rows);
+    self._view_held.reset();
+    self.Window(reinterpret_cast<const uint8_t*>(rows), begin, begin + count);
+    self._next = begin + count;
+  }
+
+  uint64_t DecodeRange(this auto& self, uint64_t row, uint64_t count, U* out) {
+    const auto f = self.FrameOf(row);
+    const auto rows = std::min<uint64_t>(count, self.EndRow(f) - row);
+    self._scan = true;
+    self.Decode(f, row, static_cast<uint32_t>(rows), out);
+    self._next = row + rows;
+    return rows;
+  }
+
+  const uint8_t* Unshuffled(const uint8_t* src, size_t lane, uint32_t rows) {
     if (_shuffled.size() < size_t{rows} * _f.stored) {
       _shuffled.resize(size_t{rows} * _f.stored);
     }
-    Unshuffle(src, rows, _f.stored, _shuffled.data());
+    Unshuffle(src, lane, rows, _f.stored, _shuffled.data());
     return _shuffled.data();
   }
 
@@ -549,7 +571,8 @@ class FrameReader {
   }
 
   IRS_FORCE_INLINE bool NarrowBounds(this auto& self, uint64_t row,
-                                     uint64_t count, T& min, T& max) {
+                                     uint64_t count, bool looks_at_all, T& min,
+                                     T& max) {
     if constexpr (!std::remove_reference_t<decltype(self)>::kPacks) {
       return false;
     } else {
@@ -567,23 +590,28 @@ class FrameReader {
       const U mask = block.bits >= kMaxBits<U>
                        ? std::numeric_limits<U>::max()
                        : static_cast<U>((uint64_t{1} << block.bits) - 1);
-      if (mask > (block.delta ? self._bounds_limit / (kBlockValues - 1)
-                              : self._bounds_limit)) {
+      const bool is_narrow =
+        mask <= (block.delta ? self._bounds_limit / (kBlockValues - 1)
+                             : self._bounds_limit);
+      if (!is_narrow && !looks_at_all) {
         return false;
       }
-      return self.BlockBounds(row, count, min, max);
+      return self.BlockBounds(
+        row, count,
+        looks_at_all ? std::numeric_limits<U>::max() : self._bounds_limit, min,
+        max);
     }
   }
 
   IRS_NO_INLINE bool BlockBounds(this auto& self, uint64_t row, uint64_t count,
-                                 T& min, T& max) {
+                                 U widest, T& min, T& max) {
     using S = std::make_signed_t<U>;
     constexpr absl::int128 kLeast{std::numeric_limits<T>::min()};
     constexpr absl::int128 kMost{std::numeric_limits<T>::max()};
     const auto wide = [](uint64_t bits) {
       return absl::int128{std::bit_cast<T>(static_cast<U>(bits))};
     };
-    const absl::int128 limit{self._bounds_limit};
+    const absl::int128 limit{widest};
     absl::int128 lo = kMost;
     absl::int128 hi = kLeast;
     for (uint64_t at = row, end = row + count; at < end;) {

@@ -34,6 +34,7 @@
 #include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
@@ -52,7 +53,7 @@ struct SequenceBindData final : FunctionData {
   }
   bool Equals(const FunctionData& other) const final {
     return sequence->header.oid ==
-           other.Cast<SequenceBindData>().sequence->header.oid;
+           downCast<SequenceBindData>(other).sequence->header.oid;
   }
 
   catalog::ObjectPtr sequence;
@@ -109,10 +110,12 @@ catalog::ObjectPtr FindSequence(BindScalarFunctionInput& input,
     return nullptr;
   }
   const auto& header = local->object->header;
-  if (Op::kWrites && local->directory) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
-                    ERR_MSG("cannot execute ", Op::kName, "() on \"",
-                            header.name, "\" of another instance"));
+  if (local->directory) {
+    THROW_SQL_ERROR(
+      ERR_CODE(Op::kWrites ? ERRCODE_READ_ONLY_SQL_TRANSACTION
+                           : ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("cannot execute ", Op::kName, "() on \"", header.name,
+              "\" of another instance"));
   }
   return local->version->Find(header.oid);
 }
@@ -145,11 +148,12 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
     return nullptr;
   }
   auto& context = state.GetContext();
-  const auto& bound = bind_data->Cast<SequenceBindData>().sequence;
-  const auto& now = context.View().Find(bound->header.oid);
+  const auto& view = context.View();
+  const auto& bound = downCast<SequenceBindData>(*bind_data).sequence;
+  const auto& now = view.Find(bound->header.oid);
   const auto& sequence = now ? *now : *bound;
-  catalog::Check(context.View(), catalog::RunRole(context, call.Scope().get()),
-                 sequence, Op::kRights)
+  catalog::Check(view, catalog::RunRole(context, call.Scope().get()), sequence,
+                 Op::kRights)
     .Require();
   if (Op::kWrites && context.Transaction().ReadOnly() &&
       !catalog::IsSession(sequence.header.oid)) {
@@ -157,17 +161,18 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
       ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
       ERR_MSG("cannot execute ", Op::kName, "() in a read-only transaction"));
   }
-  return std::make_unique<SequenceState>(context, sequence);
+  return std::make_unique<SequenceState>(context, view.NewestOf(sequence));
 }
 
 SequenceState* StateOf(DataChunk& args, ExpressionState& state,
                        Vector& result) {
-  if (!state.expr.Cast<BoundFunctionExpression>().BindInfo()) {
+  if (!downCast<BoundFunctionExpression>(state.expr).BindInfo()) {
     ConstantVector::SetNull(result, count_t(args.size()));
     return nullptr;
   }
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  return &ExecuteFunctionState::GetFunctionState(state)->Cast<SequenceState>();
+  return &downCast<SequenceState>(
+    *ExecuteFunctionState::GetFunctionState(state));
 }
 
 void ExecuteNext(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -235,7 +240,7 @@ void Serialize(Serializer& serializer, const optional_ptr<FunctionData> data,
                const BoundScalarFunction&) {
   serializer.WritePropertyWithDefault<catalog::Oid>(
     100, "sequence",
-    data ? data->Cast<SequenceBindData>().sequence->header.oid : 0);
+    data ? downCast<SequenceBindData>(*data).sequence->header.oid : 0);
 }
 
 std::unique_ptr<FunctionData> Deserialize(Deserializer& deserializer,

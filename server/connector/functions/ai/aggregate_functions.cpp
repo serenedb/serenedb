@@ -30,6 +30,7 @@
 #include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -86,7 +87,7 @@ struct AggBindData final : public duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<AggBindData>();
+    const auto& o = irs::utils::downCast<AggBindData>(other);
     return endpoint == o.endpoint && chat == o.chat &&
            final_system == o.final_system &&
            partial_system == o.partial_system && max_context == o.max_context;
@@ -168,7 +169,7 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
 
   std::optional<std::string> instruction;
   if (!summarize) {
-    instruction = FoldString(input, 1, name, "instruction");
+    instruction = FoldString(input, 1);
     if (!instruction || absl::StripAsciiWhitespace(*instruction).empty()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -179,8 +180,7 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
   auto bind = std::make_unique<AggBindData>(context);
   bind->chat = BindChat(input, input.GetBinder(), name, summarize ? 1 : 2, 0.0,
                         bind->endpoint);
-  const auto max_context =
-    FoldArgument(input, args.size() - 1, name, "max_context_chars");
+  const auto max_context = FoldArgument(input, args.size() - 1);
   const auto chars =
     max_context ? max_context->GetValue<int64_t>() : kDefaultContextChars;
   if (chars <= 0) {
@@ -197,7 +197,7 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
 std::unique_ptr<duckdb::FunctionLocalState> AggInitLocal(
   const duckdb::BoundAggregateFunction&,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  const auto& bind = bind_data->Cast<AggBindData>();
+  const auto& bind = irs::utils::downCast<AggBindData>(*bind_data);
   return std::make_unique<AILocalState>(bind.context, bind.endpoint);
 }
 
@@ -377,8 +377,9 @@ void AggFinalize(duckdb::Vector& states,
                  duckdb::AggregateFinalizeInputData& input,
                  duckdb::Vector& result, duckdb::idx_t count,
                  duckdb::idx_t offset) {
-  const auto& bind = input.bind_data->Cast<AggBindData>();
-  const auto& exec = input.local_state->Cast<AILocalState>().exec;
+  const auto& bind = irs::utils::downCast<AggBindData>(*input.bind_data);
+  const auto& exec =
+    irs::utils::downCast<AILocalState>(*input.local_state).exec;
   const bool constant =
     states.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
   auto* const* data = constant

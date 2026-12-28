@@ -27,6 +27,8 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,7 +42,7 @@ static bool ExpressionsBecomeFilters(const LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-      return op.Cast<LogicalJoin>().join_type == JoinType::INNER;
+      return downCast<LogicalJoin>(op).join_type == JoinType::INNER;
     default:
       return false;
   }
@@ -48,7 +50,7 @@ static bool ExpressionsBecomeFilters(const LogicalOperator& op) {
 
 void FilterPushdown::CheckMarkToSemi(
   LogicalOperator& op,
-  irs::containers::NodeHashSet<TableIndex>& referenced_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& referenced_bindings) {
   std::vector<TableIndex> added_bindings;
   if (!ExpressionsBecomeFilters(op)) {
     LogicalOperatorVisitor::EnumerateExpressions(
@@ -66,7 +68,7 @@ void FilterPushdown::CheckMarkToSemi(
 
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       if (join.join_type == JoinType::MARK) {
         // Duplicate-eliminated correlated subqueries must keep MARK semantics;
         // converting to SEMI can drop correlation for nested RHS shapes (issue
@@ -76,7 +78,7 @@ void FilterPushdown::CheckMarkToSemi(
       break;
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       if (join.join_type != JoinType::MARK) {
         break;
       }
@@ -121,20 +123,6 @@ bool FilterPushdown::BarrierCanPassThrough(LogicalOperatorType type) {
   }
 }
 
-std::vector<std::unique_ptr<Expression>>
-FilterPushdown::ExtractBarrierFilters() {
-  std::vector<std::unique_ptr<Expression>> result;
-  for (idx_t i = 0; i < filters.size(); i++) {
-    if (!filters[i]->has_barrier) {
-      continue;
-    }
-    result.push_back(std::move(filters[i]->filter));
-    filters.erase(filters.begin() + i);
-    i--;
-  }
-  return result;
-}
-
 std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(
   std::unique_ptr<LogicalOperator> op) {
   StackDepth::Check();
@@ -142,7 +130,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(
   if (!BarrierCanPassThrough(op->type)) {
     // this operator can remove rows - barred expressions must be evaluated on
     // top of it instead of below it
-    auto barrier_expressions = ExtractBarrierFilters();
+    auto barrier_expressions =
+      ExtractFilters([](const Filter& f) { return f.has_barrier; });
     if (!barrier_expressions.empty()) {
       auto result = Rewrite(std::move(op));
       return AddLogicalFilter(std::move(result),
@@ -206,9 +195,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(
            op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
            op->type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
            op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
-  auto& join = op->Cast<LogicalJoin>();
+  auto& join = downCast<LogicalJoin>(*op);
 
-  irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
   LogicalJoin::GetTableReferences(*op->children[0], left_bindings);
   LogicalJoin::GetTableReferences(*op->children[1], right_bindings);
 
@@ -338,7 +327,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(
 
       // check if filter bindings can be applied to the child bindings.
       auto child_bindings = op->children[child_idx]->GetColumnBindings();
-      irs::containers::NodeHashSet<TableIndex> child_bindings_table;
+      irs::containers::FlatHashSet<TableIndex> child_bindings_table;
       for (auto& binding : child_bindings) {
         child_bindings_table.insert(binding.table_index);
       }

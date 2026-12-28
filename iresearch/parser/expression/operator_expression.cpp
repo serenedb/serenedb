@@ -11,9 +11,13 @@
 
 #include "iresearch/parser/expression/operator_expression.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -43,7 +47,7 @@ std::string OperatorExpression::ToString() const {
   }
   const auto& field = *children[1];
   if (field.GetExpressionClass() == ExpressionClass::CONSTANT) {
-    if (const auto& literal = field.Cast<ConstantExpression>().GetLiteral();
+    if (const auto& literal = downCast<ConstantExpression>(field).GetLiteral();
         literal.kind == LiteralKind::STRING) {
       return absl::StrCat("(", children[0]->ToString(), ").",
                           SQLIdentifier::ToString(literal.text));
@@ -53,9 +57,41 @@ std::string OperatorExpression::ToString() const {
                       field.ToString(), ")");
 }
 
-void OperatorExpression::VerifyChildCount() const {
-  if (GetExpressionType() == ExpressionType::ARROW && children.size() != 2) {
-    throw SerializationException("The -> operator must have two operands");
+void OperatorExpression::VerifyChildCount(
+  const Deserializer& deserializer) const {
+  const auto type = GetExpressionType();
+  const auto count = children.size();
+  const auto expected = [&] {
+    switch (type) {
+      case ExpressionType::COMPARE_IN:
+      case ExpressionType::COMPARE_NOT_IN:
+        return count >= 1;
+      case ExpressionType::OPERATOR_NOT:
+      case ExpressionType::OPERATOR_IS_NULL:
+      case ExpressionType::OPERATOR_IS_NOT_NULL:
+      case ExpressionType::OPERATOR_UNPACK:
+      case ExpressionType::OPERATOR_TRY:
+        return count == 1;
+      case ExpressionType::ARROW:
+      case ExpressionType::ARRAY_EXTRACT:
+      case ExpressionType::OPERATOR_NULLIF:
+      case ExpressionType::STRUCT_EXTRACT:
+        return count == 2;
+      case ExpressionType::ARRAY_SLICE:
+        return count == 3 || count == 4;
+      case ExpressionType::ARRAY_CONSTRUCTOR:
+      case ExpressionType::GROUPING_FUNCTION:
+      case ExpressionType::OPERATOR_COALESCE:
+        return true;
+      default:
+        deserializer.ThrowInvalid(absl::StrCat("An operator can't be of type ",
+                                               magic_enum::enum_name(type)));
+    }
+  }();
+  if (!expected) {
+    deserializer.ThrowInvalid(absl::StrCat("Operator ",
+                                           ExpressionTypeToString(type),
+                                           " can't have ", count, " operands"));
   }
 }
 

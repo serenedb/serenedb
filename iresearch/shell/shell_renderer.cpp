@@ -362,8 +362,8 @@ std::string GetTypeName(duckdb::LogicalType& type) {
 }
 
 ResultMetadata::ResultMetadata(
-  const std::vector<duckdb::Identifier>& names,
-  const std::vector<duckdb::LogicalType>& result_types) {
+  std::span<const duckdb::Identifier> names,
+  std::span<const duckdb::LogicalType> result_types) {
   // initialize the result and the column names
   idx_t nCol = names.size();
   column_names.reserve(nCol);
@@ -587,7 +587,7 @@ class ModeTableRenderer : public ColumnRenderer {
   }
 
   void PrintRowSeparator(PrintStream& out, idx_t nArg, const char* zSep,
-                         const std::vector<idx_t>& actualWidth) {
+                         std::span<const idx_t> actualWidth) {
     if (nArg > 0) {
       out.Print(zSep);
       out.PrintDashes(actualWidth[0] + 2);
@@ -905,8 +905,8 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   }
 
   void PrintMarkdownSeparator(PrintStream& out, idx_t nArg, const char* zSep,
-                              const std::vector<duckdb::LogicalType>& colTypes,
-                              const std::vector<idx_t>& actualWidth) {
+                              std::span<const duckdb::LogicalType> colTypes,
+                              std::span<const idx_t> actualWidth) {
     if (nArg > 0) {
       for (idx_t i = 0; i < nArg; i++) {
         out.Print(zSep);
@@ -942,13 +942,13 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   static constexpr idx_t SAMPLE_ROWS = 20;
 
   bool compact;
+  bool complete = true;
   idx_t max_rows;
   idx_t max_bytes;
   idx_t max_cell_width;
   idx_t row_count = 0;
   idx_t head_rows = 0;
   idx_t tail_rows = 0;
-  bool complete = true;
   const char* cap_hint = "";
   duckdb::hash_t result_hash = 0;
 };
@@ -1038,7 +1038,7 @@ class ModeBoxRenderer : public ColumnRenderer {
   */
   void PrintBoxRowSeparator(PrintStream& out, idx_t nArg, const char* zSep1,
                             const char* zSep2, const char* zSep3,
-                            const std::vector<idx_t>& actualWidth) {
+                            std::span<const idx_t> actualWidth) {
     idx_t i;
     if (nArg > 0) {
       out.Print(zSep1);
@@ -1966,7 +1966,6 @@ class ModeDescribeRenderer : public ShellRenderer {
 
 SuccessState ModeDescribeRenderer::RenderQueryResult(
   PrintStream& out, ShellState& state, RenderingQueryResult& res) {
-  std::vector<ShellTableInfo> result;
   ShellTableInfo table;
   table.table_name = state.describe_table_name;
   table.columns.reserve(res.result->RowCount());
@@ -1986,8 +1985,7 @@ SuccessState ModeDescribeRenderer::RenderQueryResult(
     }
     table.columns.push_back(std::move(column));
   }
-  result.push_back(std::move(table));
-  state.RenderTableMetadata(result);
+  state.RenderTableMetadata(std::span(&table, 1));
   return SuccessState::SUCCESS;
 }
 

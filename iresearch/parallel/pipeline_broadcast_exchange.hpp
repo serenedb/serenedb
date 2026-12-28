@@ -16,6 +16,7 @@
 #include <deque>
 #include <map>
 #include <set>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
@@ -148,13 +149,17 @@ class PipelineBroadcastExchange {
   }
   PipelineBroadcastExchangeOrderMode OrderMode() const { return order_mode; }
   OrderPreservationType SourceOrder() const { return source_order; }
+  void DropOrder() {
+    order_mode = PipelineBroadcastExchangeOrderMode::UNORDERED;
+    source_order = OrderPreservationType::NO_ORDER;
+  }
 
   std::unique_ptr<PipelineBroadcastExchangeLocalState> GetLocalState(
     ClientContext& context, idx_t producer_base_batch_index) const;
   std::shared_ptr<PipelineBroadcastExchangeScanState> GetScanState() const;
 
   void SetProducerPipelines(
-    const std::vector<std::shared_ptr<Pipeline>>& pipelines);
+    std::span<const std::shared_ptr<Pipeline>> pipelines);
   idx_t RegisterConsumer();
   bool CanRegisterDirectConsumer(Pipeline& pipeline) const;
   void SelectDirectConsumer(Pipeline& pipeline, idx_t consumer_idx);
@@ -316,7 +321,7 @@ class PipelineBroadcastExchange {
   void DeactivateConsumerLocked(ConsumerState& consumer, idx_t position)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   PipelineBroadcastExchangeConsumerSummary GetConsumerSummaryLocked() const
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+    ABSL_SHARED_LOCKS_REQUIRED(lock);
   AppendAdmission PrepareAppendLocked(
     const InterruptState& interrupt_state,
     std::vector<ExchangeLogEntry>& log_entries)
@@ -383,16 +388,11 @@ class PipelineBroadcastExchange {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void WakeAppendersLocked(std::vector<InterruptState>& appenders)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void LogTransitions(const std::vector<ExchangeLogEntry>& log_entries) const;
-  static void CallbackAll(std::vector<InterruptState>& interrupts);
+  void LogTransitions(std::span<const ExchangeLogEntry> log_entries) const;
 
  private:
   ClientContext& context;
   std::vector<LogicalType> types;
-  PipelineBroadcastExchangeCompletionMode completion_mode;
-  PipelineBroadcastExchangeBufferMode buffer_mode;
-  PipelineBroadcastExchangeOrderMode order_mode;
-  OrderPreservationType source_order;
   idx_t max_threads;
   std::vector<std::reference_wrapper<Pipeline>> producer_pipelines;
   std::unique_ptr<BufferState> buffer;
@@ -408,11 +408,15 @@ class PipelineBroadcastExchange {
   std::vector<InterruptState> blocked_appenders;
   AppendReservationState append_reservation_state ABSL_GUARDED_BY(lock) =
     AppendReservationState::IDLE;
+  PipelineBroadcastExchangeCompletionMode completion_mode;
+  PipelineBroadcastExchangeOrderMode order_mode;
+  OrderPreservationType source_order;
+  PipelineBroadcastExchangeBufferMode buffer_mode;
   idx_t active_consumers = 0;
   bool has_batch_scan_consumer ABSL_GUARDED_BY(lock) = false;
-  std::atomic<idx_t> produced_rows{0};
   ProducerState producer_state = ProducerState::ACTIVE;
   WatermarkState watermark_state = WatermarkState::BELOW_HIGH_WATERMARK;
+  std::atomic<idx_t> produced_rows{0};
   optional_ptr<const PhysicalOperator> log_operator;
 };
 

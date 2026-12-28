@@ -17,6 +17,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -38,18 +39,8 @@ static bool EmitsRowsAsRead(const LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
       break;
-    case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = op.Cast<LogicalGet>();
-      if (get.table_filters.HasFilters() || get.extra_info.sample_options ||
-          get.dynamic_filters) {
-        return false;
-      }
-      if (!get.children.empty()) {
-        // an in-out function decides itself which of the rows it reads it emits
-        return false;
-      }
-      break;
-    }
+    case LogicalOperatorType::LOGICAL_GET:
+      return downCast<LogicalGet>(op).EmitsRowsAsRead();
     default:
       return false;
   }
@@ -77,11 +68,11 @@ LogicalSecureView::LogicalSecureView(std::string view_name_p,
                                      const BoundAtClause* at_clause,
                                      std::unique_ptr<LogicalOperator> child)
   : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW),
-    view_name(std::move(view_name_p)),
     has_source(true),
+    has_at_clause(at_clause != nullptr),
+    view_name(std::move(view_name_p)),
     source_name(std::move(source_name_p)),
-    source_types(std::move(source_types_p)),
-    has_at_clause(at_clause != nullptr) {
+    source_types(std::move(source_types_p)) {
   if (at_clause) {
     at_unit = at_clause->Unit();
     at_value = at_clause->GetValue();
@@ -97,7 +88,7 @@ LogicalSecureView::LogicalSecureView(std::string view_name_p,
 
 void LogicalSecureView::AnalyzeStatistics(LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
-    plan.Cast<LogicalSecureView>().propagate_statistics =
+    downCast<LogicalSecureView>(plan).propagate_statistics =
       EmitsRowsAsRead(*plan.children[0]);
   }
   for (auto& child : plan.children) {

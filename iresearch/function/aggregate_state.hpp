@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -42,6 +44,14 @@ enum class AggregateDistinctDependent : uint8_t {
 enum class AggregateCombineType : uint8_t {
   PRESERVE_INPUT = 1,
   ALLOW_DESTRUCTIVE = 2,
+};
+//! Whether combining the states of rows that follow each other gives the state
+//! of all of them in their order, and whether that state links the memory of
+//! the combined ones or copies it
+enum class AggregateConcatenation : uint8_t {
+  NONE = 1,
+  LINKS = 2,
+  COPIES = 3,
 };
 //! Whether or not we are exporting the state of the aggregate
 enum class AggregateStateExportMode : uint8_t {
@@ -133,6 +143,27 @@ struct AggregateFinalizeInputData : public AggregateInputData {
   std::unique_ptr<FunctionLocalState> owned_state;
 };
 
+void SetStateAddresses(Vector& addresses, data_ptr_t states, idx_t state_size,
+                       idx_t count);
+
+class AggregateStates {
+ public:
+  AggregateStates(const BoundAggregateFunction& function,
+                  optional_ptr<FunctionData> bind_data, Vector& addresses,
+                  idx_t count, ArenaAllocator& allocator);
+  ~AggregateStates();
+
+  AggregateStates(const AggregateStates&) = delete;
+  AggregateStates& operator=(const AggregateStates&) = delete;
+
+ private:
+  const BoundAggregateFunction& _function;
+  const optional_ptr<FunctionData> _bind_data;
+  Vector& _addresses;
+  const idx_t _count;
+  ArenaAllocator& _allocator;
+};
+
 struct AggregateUnaryInput {
   AggregateUnaryInput(AggregateInputData& input_p,
                       const ValidityMask& input_mask_p)
@@ -191,14 +222,14 @@ struct AggregateFinalizeData {
 
 struct AggregateStatisticsInput {
   AggregateStatisticsInput(optional_ptr<FunctionData> bind_data_p,
-                           std::vector<BaseStatistics>& child_stats_p,
+                           std::span<BaseStatistics> child_stats_p,
                            optional_ptr<NodeStatistics> node_stats_p)
     : bind_data(bind_data_p),
       child_stats(child_stats_p),
       node_stats(node_stats_p) {}
 
   optional_ptr<FunctionData> bind_data;
-  std::vector<BaseStatistics>& child_stats;
+  std::span<BaseStatistics> child_stats;
   optional_ptr<NodeStatistics> node_stats;
 };
 

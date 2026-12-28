@@ -28,7 +28,9 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/list.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -56,7 +58,7 @@ static std::vector<ColumnBinding> GetExpandedColumnBindings(
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalJoin>();
+      auto& join = downCast<LogicalJoin>(op);
       auto left_bindings = GetExpandedColumnBindings(*op.children[0]);
       if (join.join_type == JoinType::SEMI ||
           join.join_type == JoinType::ANTI) {
@@ -199,34 +201,36 @@ class PlanSignatureTableIndexMap {
 #endif
     switch (op.type) {
       case LogicalOperatorType::LOGICAL_GET:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalGet>().table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalGet>(op).table_index, 0);
         break;
       case LogicalOperatorType::LOGICAL_CHUNK_GET:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalColumnDataGet>().table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalColumnDataGet>(op).table_index,
+                                0);
         break;
       case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalExpressionGet>().table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalExpressionGet>(op).table_index,
+                                0);
         break;
       case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalDummyScan>().table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalDummyScan>(op).table_index, 0);
         break;
       case LogicalOperatorType::LOGICAL_CTE_REF:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalCTERef>().table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalCTERef>(op).table_index, 0);
         break;
       case LogicalOperatorType::LOGICAL_PROJECTION:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalProjection>().table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalProjection>(op).table_index, 0);
         break;
       case LogicalOperatorType::LOGICAL_PIVOT:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalPivot>().pivot_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalPivot>(op).pivot_index, 0);
         break;
       case LogicalOperatorType::LOGICAL_UNNEST:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalUnnest>().unnest_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalUnnest>(op).unnest_index, 0);
         break;
       case LogicalOperatorType::LOGICAL_WINDOW:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalWindow>().window_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalWindow>(op).window_index, 0);
         break;
       case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-        auto& aggr = op.Cast<LogicalAggregate>();
+        auto& aggr = downCast<LogicalAggregate>(op);
         ConvertTableIndex<TYPE>(aggr.group_index, 0);
         ConvertTableIndex<TYPE>(aggr.aggregate_index, 1);
         if (aggr.groupings_index.IsValid()) {
@@ -236,7 +240,7 @@ class PlanSignatureTableIndexMap {
       }
       case LogicalOperatorType::LOGICAL_ANY_JOIN:
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-        auto& join = op.Cast<LogicalJoin>();
+        auto& join = downCast<LogicalJoin>(op);
         if (join.join_type == JoinType::MARK) {
           ConvertTableIndex<TYPE>(join.mark_index, 0);
         }
@@ -245,7 +249,8 @@ class PlanSignatureTableIndexMap {
       case LogicalOperatorType::LOGICAL_UNION:
       case LogicalOperatorType::LOGICAL_EXCEPT:
       case LogicalOperatorType::LOGICAL_INTERSECT:
-        ConvertTableIndex<TYPE>(op.Cast<LogicalSetOperation>().table_index, 0);
+        ConvertTableIndex<TYPE>(downCast<LogicalSetOperation>(op).table_index,
+                                0);
         break;
       default:
         break;
@@ -262,7 +267,7 @@ class PlanSignatureTableIndexMap {
     switch (op.type) {
       case LogicalOperatorType::LOGICAL_ANY_JOIN:
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-        auto& join = op.Cast<LogicalJoin>();
+        auto& join = downCast<LogicalJoin>(op);
         if (TYPE == ConversionType::TO_CANONICAL) {
           D_ASSERT(projection_maps.empty());
           projection_maps.push_back(std::move(join.left_projection_map));
@@ -276,7 +281,7 @@ class PlanSignatureTableIndexMap {
         break;
       }
       case LogicalOperatorType::LOGICAL_FILTER: {
-        auto& filter = op.Cast<LogicalFilter>();
+        auto& filter = downCast<LogicalFilter>(op);
         if (TYPE == ConversionType::TO_CANONICAL) {
           D_ASSERT(projection_maps.empty());
           projection_maps.push_back(std::move(filter.projection_map));
@@ -288,7 +293,7 @@ class PlanSignatureTableIndexMap {
         break;
       }
       case LogicalOperatorType::LOGICAL_ORDER_BY: {
-        auto& order = op.Cast<LogicalOrder>();
+        auto& order = downCast<LogicalOrder>(op);
         if (TYPE == ConversionType::TO_CANONICAL) {
           D_ASSERT(projection_maps.empty());
           projection_maps.push_back(std::move(order.projection_map));
@@ -325,7 +330,7 @@ class PlanSignatureTableIndexMap {
   template<ConversionType TYPE>
   bool ConvertColumnIndices(LogicalOperator& op) {
     if (op.type == LogicalOperatorType::LOGICAL_GET) {
-      auto& get = op.Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(op);
       switch (TYPE) {
         case ConversionType::TO_CANONICAL: {
           // Source ordinality is represented by the bound operators.
@@ -454,13 +459,13 @@ class PlanSignatureTableIndexMap {
       }
     }
     if (op.type == LogicalOperatorType::LOGICAL_CHUNK_GET) {
-      auto& get = op.Cast<LogicalColumnDataGet>();
+      auto& get = downCast<LogicalColumnDataGet>(op);
       switch (TYPE) {
         case ConversionType::TO_CANONICAL: {
           D_ASSERT(chunk_column_ids.empty());
           chunk_column_ids = get.GetColumnIds();
 
-          irs::containers::NodeHashSet<column_t> selected_columns;
+          irs::containers::FlatHashSet<column_t> selected_columns;
           for (auto column_id : chunk_column_ids) {
             if (!selected_columns.insert(column_id).second) {
               return false;
@@ -520,7 +525,7 @@ class PlanSignatureTableIndexMap {
           });
       });
     if (op.type == LogicalOperatorType::LOGICAL_GET) {
-      auto& get = op.Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(op);
       for (auto& entry : get.table_filters) {
         auto& expression_filter = ExpressionFilter::GetExpressionFilter(
           entry.Filter(), "CommonSubplanOptimizer::ConvertExpressions");
@@ -540,7 +545,7 @@ class PlanSignatureTableIndexMap {
 
     // Replace column binding
     if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-      auto& col_ref = expr.Cast<BoundColumnRefExpression>();
+      auto& col_ref = downCast<BoundColumnRefExpression>(expr);
       const auto lookup_idx =
         TYPE == ConversionType::TO_CANONICAL
           ? col_ref.Binding().table_index
@@ -725,7 +730,7 @@ class PlanSignature {
       case LogicalOperatorType::LOGICAL_INTERSECT:
         return true;
       case LogicalOperatorType::LOGICAL_GET: {
-        auto& get = op.Cast<LogicalGet>();
+        auto& get = downCast<LogicalGet>(op);
         if (get.bind_data && !get.function.serialize &&
             get.parameters.empty()) {
           // Without a serialization callback, the serialized form carries only
@@ -741,7 +746,7 @@ class PlanSignature {
       case LogicalOperatorType::LOGICAL_CHUNK_GET:
         // Avoid serializing massive amounts of data (this is here because of
         // the "Test TPCH arrow roundtrip" test)
-        return op.Cast<LogicalColumnDataGet>().collection->Count() < 1000;
+        return downCast<LogicalColumnDataGet>(op).collection->Count() < 1000;
       default:
         // Unsupported:
         // - case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
@@ -797,7 +802,7 @@ struct SubplanInfo {
 };
 
 using subplan_map_t =
-  irs::containers::NodeHashMap<std::reference_wrapper<PlanSignature>,
+  irs::containers::FlatHashMap<std::reference_wrapper<PlanSignature>,
                                SubplanInfo>;
 
 //===--------------------------------------------------------------------===//
@@ -1189,7 +1194,7 @@ class CommonSubplanFinder {
         auto& rhs_child = current_op.get()->children[1];
         if (rhs_child->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
           const auto child_table_index =
-            rhs_child->Cast<LogicalMaterializedCTE>().table_index;
+            downCast<LogicalMaterializedCTE>(*rhs_child).table_index;
           if (child_table_index >= min_cte_idx &&
               child_table_index < cte_index) {
             auto tmp = std::move(rhs_child->children[1]);
@@ -1375,16 +1380,16 @@ class CommonSubplanFinder {
       case LogicalOperatorType::LOGICAL_ANY_JOIN:
       case LogicalOperatorType::LOGICAL_ASOF_JOIN:
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-        auto& join = op.Cast<LogicalJoin>();
+        auto& join = downCast<LogicalJoin>(op);
         join.left_projection_map.clear();
         join.right_projection_map.clear();
         break;
       }
       case LogicalOperatorType::LOGICAL_FILTER:
-        op.Cast<LogicalFilter>().projection_map.clear();
+        downCast<LogicalFilter>(op).projection_map.clear();
         break;
       case LogicalOperatorType::LOGICAL_ORDER_BY:
-        op.Cast<LogicalOrder>().projection_map.clear();
+        downCast<LogicalOrder>(op).projection_map.clear();
         break;
       default:
         break;
@@ -1471,7 +1476,7 @@ class CommonSubplanFinder {
   //! Mapping from subplan signature to subplan information
   subplan_map_t subplans;
   //! Mapping from original table index to canonical table index
-  irs::containers::NodeHashMap<TableIndex, TableIndex> to_canonical_table_index;
+  irs::containers::FlatHashMap<TableIndex, TableIndex> to_canonical_table_index;
   //! Mapping from generated CTE bindings to the original bindings they replaced
   column_binding_map_t<ColumnBinding> generated_binding_map;
   //! Minimum CTE index created by this optimizer

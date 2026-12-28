@@ -18,9 +18,9 @@
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/json/json_serializer.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -106,8 +106,8 @@ static void JsonSerializeFunction(DataChunk& args, ExpressionState& state,
   auto& local_state = JSONFunctionLocalState::ResetAndGet(state);
   const auto& inputs = args.data[0];
 
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& info = func_expr.BindInfo()->Cast<JsonSerializeBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<JsonSerializeBindData>(*func_expr.BindInfo());
 
   JSONBuilder builder(local_state.arena);
   JSONStringWriter writer(info.format ? JSONCommon::WRITE_PRETTY_FLAG
@@ -129,7 +129,7 @@ static void JsonSerializeFunction(DataChunk& args, ExpressionState& state,
               throw NotImplementedException(
                 "Only SELECT statements can be serialized to json!");
             }
-            auto& select = statement->Cast<SelectStatement>();
+            auto& select = downCast<SelectStatement>(*statement);
 
             auto json = JsonSerializer::Serialize(
               select, builder, info.skip_if_null, info.skip_if_empty,
@@ -199,19 +199,11 @@ static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(
   result.reserve(statements->size);
 
   for (auto& stmt_json : statements->Elements()) {
-    JsonDeserializer deserializer(&stmt_json);
-    auto stmt = SelectStatement::Deserialize(deserializer);
-    if (!stmt->node) {
+    if (!stmt_json.Get("node")) {
       throw ParserException("Error parsing json: no select node found in json");
     }
-    ParsedExpressionIterator::EnumerateQueryNodeChildren(
-      *stmt->node, [](std::unique_ptr<ParsedExpression>& child) {
-        if (!child) {
-          throw ParserException(
-            "Error parsing json: null expression found in json");
-        }
-      });
-    result.push_back(std::move(stmt));
+    JsonDeserializer deserializer(&stmt_json);
+    result.push_back(SelectStatement::Deserialize(deserializer));
   }
 
   return result;

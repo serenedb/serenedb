@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/combine_types_rule.hpp"
 
@@ -57,6 +59,8 @@ class CastFunctionSet {
   BoundCastInfo GetCastFunction(const LogicalType& source,
                                 const LogicalType& target,
                                 GetCastFunctionInput& input);
+  bool HasCast(ClientContext& context, const LogicalType& source,
+               const LogicalType& target);
   //! Returns the implicit cast cost of casting from source -> target
   //! -1 means an implicit cast is not possible
   int64_t ImplicitCastCost(const LogicalType& source,
@@ -77,13 +81,17 @@ class CastFunctionSet {
                               const LogicalType& target) const;
   bool HasExactRegisteredCast(const LogicalType& source,
                               const LogicalType& target) const;
+  //! Whether a registered cast makes another value of the stored one, and
+  //! doesn't only give it another type
+  bool HasRegisteredConversion(const LogicalType& source,
+                               const LogicalType& target) const;
 
   //! Register a combine rule for LogicalType::TryGetMaxLogicalType, consulted
   //! before previously registered rules and the built-in rules
   void RegisterCombineTypesRule(CombineTypesRule rule);
   //! Run `rules` against (left, right); the first matching rule wins and writes
   //! its outcome to `success`. Returns false if no rule matched.
-  static bool TryCombineTypes(const std::vector<CombineTypesRule>& rules,
+  static bool TryCombineTypes(std::span<const CombineTypesRule> rules,
                               LogicalTypeResolver& resolver,
                               const LogicalType& left, const LogicalType& right,
                               LogicalType& result, bool& success);

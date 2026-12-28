@@ -24,6 +24,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -156,32 +157,7 @@ bool WindowSelfJoinOptimizer::CanOptimize(
   // In that case, we will have to move the ordering clauses into the aggregate.
   // ROWS framing is excluded because the frame depends on physical row position
   // even without ORDER BY.
-  switch (w_expr.WindowStart()) {
-    case WindowBoundary::UNBOUNDED_PRECEDING:
-      break;
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      if (!w_expr.OrderBy().empty()) {
-        return false;
-      }
-      break;
-    default:
-      return false;
-  }
-
-  switch (w_expr.WindowEnd()) {
-    case WindowBoundary::UNBOUNDED_FOLLOWING:
-      break;
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      if (!w_expr.OrderBy().empty()) {
-        return false;
-      }
-      break;
-    default:
-      return false;
-  }
-  if (w_expr.WindowExclude() != WindowExcludeMode::NO_OTHER) {
+  if (!w_expr.FramesArePartitions()) {
     return false;
   }
   if (!w_expr.PartitionsAreEquivalent(w_expr0)) {
@@ -218,7 +194,7 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
   std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer& replacer) {
   StackDepth::Check();
   if (op->type == LogicalOperatorType::LOGICAL_WINDOW) {
-    auto& window = op->Cast<LogicalWindow>();
+    auto& window = downCast<LogicalWindow>(*op);
 
     // Check recursively
     window.children[0] =
@@ -233,9 +209,9 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
       return op;
     }
 
-    auto& w_expr0 = window.expressions[0]->Cast<BoundWindowExpression>();
+    auto& w_expr0 = downCast<BoundWindowExpression>(*window.expressions[0]);
     for (auto& expr : window.expressions) {
-      auto& w_expr = expr->Cast<BoundWindowExpression>();
+      auto& w_expr = downCast<BoundWindowExpression>(*expr);
       if (!CanOptimize(w_expr, w_expr0)) {
         return op;
       }
@@ -280,7 +256,7 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
     }
 
     for (auto& expr : window.expressions) {
-      auto& w_expr = expr->Cast<BoundWindowExpression>();
+      auto& w_expr = downCast<BoundWindowExpression>(*expr);
       aggregates.emplace_back(
         TranslateAggregate(optimizer.GetContext(), w_expr));
     }

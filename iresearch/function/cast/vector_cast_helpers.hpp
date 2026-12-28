@@ -14,6 +14,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include <span>
+
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -58,14 +60,22 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
 template<typename OP>
 struct VectorTryCastOperator {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
-                               VectorTryCastData& data) {
+  static RESULT_TYPE Operation(const INPUT_TYPE& input, ValidityMask& mask,
+                               idx_t idx, VectorTryCastData& data) {
     RESULT_TYPE output;
     if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output))
       [[likely]] {
       return output;
     }
     return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
+  }
+
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    VectorTryCastData&)
+    requires requires { OP::Batch(input, count, result); }
+  {
+    return OP::Batch(input, count, result);
   }
 };
 
@@ -134,6 +144,16 @@ struct VectorDecimalCastOperator {
         "Failed to cast decimal value", mask, idx, data.vector_cast_data);
     }
     return result_value;
+  }
+
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    VectorDecimalCastData& data)
+    requires requires {
+      OP::Batch(input, count, result, data.width, data.scale);
+    }
+  {
+    return OP::Batch(input, count, result, data.width, data.scale);
   }
 };
 
@@ -206,6 +226,12 @@ struct IntegerToDecimalOperator {
     return IntegerToDecimalFailure<RESULT_TYPE>(input, mask, idx,
                                                 data.cast_data);
   }
+
+  template<typename INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    IntegerToDecimalData<int64_t>& data) {
+    return irs::casts::ScaleRows(input, count, data.factor, data.limit, result);
+  }
 };
 
 struct VectorCastHelpers {
@@ -273,7 +299,7 @@ struct VectorCastHelpers {
     return input.vector_cast_data.all_converted;
   }
 
-  template<typename SRC, typename T>
+  template<typename SRC, typename T, typename OP>
   static bool NumericToDecimalCast(Vector& source, Vector& result, idx_t count,
                                    CastParameters& parameters, uint8_t width,
                                    uint8_t scale) {
@@ -296,12 +322,12 @@ struct VectorCastHelpers {
         source, result, count, input, parameters.error_message);
       return input.cast_data.vector_cast_data.all_converted;
     } else {
-      return TemplatedDecimalCast<SRC, T, TryCastToDecimal>(
-        source, result, count, parameters, width, scale);
+      return TemplatedDecimalCast<SRC, T, OP>(source, result, count, parameters,
+                                              width, scale);
     }
   }
 
-  template<typename T>
+  template<typename T, typename OP = TryCastToDecimal>
   static bool ToDecimalCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
     auto& result_type = result.GetType();
@@ -309,17 +335,17 @@ struct VectorCastHelpers {
     auto scale = DecimalType::GetScale(result_type);
     switch (result_type.InternalType()) {
       case PhysicalType::INT16:
-        return NumericToDecimalCast<T, int16_t>(source, result, count,
-                                                parameters, width, scale);
+        return NumericToDecimalCast<T, int16_t, OP>(source, result, count,
+                                                    parameters, width, scale);
       case PhysicalType::INT32:
-        return NumericToDecimalCast<T, int32_t>(source, result, count,
-                                                parameters, width, scale);
+        return NumericToDecimalCast<T, int32_t, OP>(source, result, count,
+                                                    parameters, width, scale);
       case PhysicalType::INT64:
-        return NumericToDecimalCast<T, int64_t>(source, result, count,
-                                                parameters, width, scale);
+        return NumericToDecimalCast<T, int64_t, OP>(source, result, count,
+                                                    parameters, width, scale);
       case PhysicalType::INT128:
-        return NumericToDecimalCast<T, hugeint_t>(source, result, count,
-                                                  parameters, width, scale);
+        return NumericToDecimalCast<T, hugeint_t, OP>(source, result, count,
+                                                      parameters, width, scale);
       default:
         throw InternalException("Unimplemented internal type for decimal");
     }
@@ -420,59 +446,46 @@ struct VectorCastHelpers {
 };
 
 struct VectorStringToList {
-  static idx_t CountPartsList(const string_t& input,
-                              const CastParameters& parameters);
-  static idx_t CountPartsList(const string_t& input, char array_delimiter,
-                              const CastParameters& parameters);
-  static bool SplitStringList(const string_t& input, string_t* child_data,
-                              idx_t& child_start, Vector& child,
-                              const CastParameters& parameters);
-  static bool SplitStringList(const string_t& input, char array_delimiter,
-                              string_t* child_data, idx_t& child_start,
+  static bool SplitStringList(const string_t& input, idx_t& child_end,
                               Vector& child, const CastParameters& parameters);
-  static bool StringToNestedTypeCastLoop(const string_t* source_data,
-                                         ValidityMask& source_mask,
-                                         Vector& result,
-                                         ValidityMask& result_mask, idx_t count,
-                                         CastParameters& parameters,
-                                         const SelectionVector* sel);
+  static bool SplitStringList(const string_t& input, char array_delimiter,
+                              idx_t& child_end, Vector& child,
+                              const CastParameters& parameters);
+  static bool StringToNestedTypeCastLoop(
+    const Vector& source, const string_t* source_data,
+    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
+    idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
 struct VectorStringToArray {
-  static bool StringToNestedTypeCastLoop(const string_t* source_data,
-                                         ValidityMask& source_mask,
-                                         Vector& result,
-                                         ValidityMask& result_mask, idx_t count,
-                                         CastParameters& parameters,
-                                         const SelectionVector* sel);
+  static bool SplitStringArray(const string_t& input, idx_t child_begin,
+                               idx_t array_size, idx_t& elements, Vector& child,
+                               const CastParameters& parameters);
+  static bool StringToNestedTypeCastLoop(
+    const Vector& source, const string_t* source_data,
+    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
+    idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
 struct VectorStringToStruct {
   static bool SplitStruct(
-    const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
-    string_map_t<idx_t>& child_names,
-    std::vector<std::reference_wrapper<ValidityMask>>& child_masks);
-  static bool StringToNestedTypeCastLoop(const string_t* source_data,
-                                         ValidityMask& source_mask,
-                                         Vector& result,
-                                         ValidityMask& result_mask, idx_t count,
-                                         CastParameters& parameters,
-                                         const SelectionVector* sel);
+    const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
+    string_map_t<idx_t>& child_names, Vector& key_strings,
+    std::span<const std::reference_wrapper<ValidityMask>> child_masks);
+  static bool StringToNestedTypeCastLoop(
+    const Vector& source, const string_t* source_data,
+    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
+    idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
 struct VectorStringToMap {
-  static idx_t CountPartsMap(const string_t& input,
-                             const CastParameters& parameters);
-  static bool SplitStringMap(const string_t& input, string_t* child_key_data,
-                             string_t* child_val_data, idx_t& child_start,
+  static bool SplitStringMap(const string_t& input, idx_t& child_end,
                              Vector& varchar_key, Vector& varchar_val,
                              const CastParameters& parameters);
-  static bool StringToNestedTypeCastLoop(const string_t* source_data,
-                                         ValidityMask& source_mask,
-                                         Vector& result,
-                                         ValidityMask& result_mask, idx_t count,
-                                         CastParameters& parameters,
-                                         const SelectionVector* sel);
+  static bool StringToNestedTypeCastLoop(
+    const Vector& source, const string_t* source_data,
+    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
+    idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
 }  // namespace duckdb

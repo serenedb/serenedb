@@ -1,0 +1,22 @@
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET memory_limit = '128MB';
+
+
+query
+SELECT list(i) = range(2999999, 2999898, -1) AS newest, count_if(payload = repeat('x', 100) || i) AS intact
+FROM (SELECT i, repeat('x', 100) || i AS payload FROM range(3000000) r(i) ORDER BY i DESC LIMIT 101) q;
+----
+newest	intact
+t	101
+
+
+query
+SELECT count(*) AS rows, count_if(payload = repeat('x', 100) || i) AS intact
+FROM (SELECT i, repeat('x', 100) || i AS payload FROM range(3000000) r(i) ORDER BY payload DESC LIMIT 101) q;
+----
+rows	intact
+101	101

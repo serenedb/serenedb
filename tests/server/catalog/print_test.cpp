@@ -298,9 +298,9 @@ TEST_F(PrintTest, SequencesTypesAndSchemas) {
   const auto rated = [](Oid oid, std::string name, bool validated) {
     return DomainCheck{
       .oid = oid,
+      .validated = validated,
       .name = std::move(name),
       .expression = Call("rate", kRate, Listed(ColumnRef({"value"}))),
-      .validated = validated,
     };
   };
   positive.domain->checks = {rated(Stored(43), "is_rated", true),
@@ -708,7 +708,7 @@ TEST_F(PrintTest, ARenamedColumn) {
             "orders");
   EXPECT_EQ(QueryOf(marked),
             "SELECT number AS id, public.rate(orders.number), "
-            "public.rate(number.id.x) FROM public.orders");
+            "public.rate((number).id.x) FROM public.orders");
 }
 
 TEST_F(PrintTest, AStarKeepsTheColumnsOfItsDay) {

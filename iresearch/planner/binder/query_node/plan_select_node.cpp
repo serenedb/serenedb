@@ -18,6 +18,7 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
@@ -92,8 +93,7 @@ bool Binder::DebugAggregateStateExportVerify(
   FunctionBinder function_binder(*this);
   for (idx_t aggr_idx = 0; aggr_idx < statement.aggregates.size(); aggr_idx++) {
     auto& aggr = statement.aggregates[aggr_idx];
-    auto aggr_expr =
-      irs::utils::downCast<BoundAggregateExpression>(std::move(aggr));
+    auto aggr_expr = downCast<BoundAggregateExpression>(std::move(aggr));
     aggr = ExportAggregateFunction::Bind(std::move(aggr_expr));
 
     // create a reference to the exported aggregate state
@@ -157,7 +157,7 @@ std::vector<LateralReference> CollectReferences(const Expression& expr) {
   column_binding_set_t seen;
   ExpressionIterator::VisitExpressionClass(
     expr, ExpressionClass::BOUND_COLUMN_REF, [&](const Expression& child) {
-      auto& column_ref = child.Cast<BoundColumnRefExpression>();
+      auto& column_ref = downCast<BoundColumnRefExpression>(child);
       if (column_ref.Depth() == 0 && seen.insert(column_ref.Binding()).second) {
         references.push_back(
           {column_ref.Binding(), column_ref.GetReturnType()});
@@ -171,7 +171,7 @@ void RebindColumns(std::unique_ptr<Expression>& expr,
   ExpressionIterator::VisitExpressionClassMutable(
     expr, ExpressionClass::BOUND_COLUMN_REF,
     [&](std::unique_ptr<Expression>& child) {
-      auto& column_ref = child->Cast<BoundColumnRefExpression>();
+      auto& column_ref = downCast<BoundColumnRefExpression>(*child);
       if (column_ref.Depth() != 0) {
         return;
       }
@@ -254,6 +254,21 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralAliases(
   return root;
 }
 
+static std::unique_ptr<LogicalOperator> RepeatRow(
+  Binder& binder, std::unique_ptr<LogicalOperator> row, idx_t count) {
+  std::vector<std::vector<std::unique_ptr<Expression>>> rows(count);
+  for (auto& repeated : rows) {
+    repeated.push_back(
+      std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
+  }
+  auto times = std::make_unique<LogicalExpressionGet>(
+    binder.GenerateTableIndex(), std::vector<LogicalType>{LogicalType::BOOLEAN},
+    std::move(rows));
+  times->AddChild(
+    std::make_unique<LogicalDummyScan>(binder.GenerateTableIndex()));
+  return LogicalCrossProduct::Create(std::move(row), std::move(times));
+}
+
 std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   BoundSelectNode& statement) {
   D_ASSERT(statement.from_table.plan);
@@ -283,6 +298,12 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   // GROUP BY expressions containing UNNEST must expand rows before aggregation.
   plan_unnests(statement.unnests.GroupBy());
 
+  const idx_t empty_grouping_sets = statement.groups.group_expressions.empty()
+                                      ? statement.groups.grouping_sets.size()
+                                      : 0;
+  if (empty_grouping_sets > 1) {
+    statement.groups.grouping_sets.resize(1);
+  }
   if (!statement.aggregates.empty() ||
       !statement.groups.group_expressions.empty() || statement.having) {
     if (!statement.groups.group_expressions.empty()) {
@@ -314,6 +335,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
     // this can only happen if we have e.g. select 1 from tbl group by ();
     // just output a dummy scan
     root = std::make_unique<LogicalDummyScan>(statement.group_index);
+  }
+  if (empty_grouping_sets > 1) {
+    root = RepeatRow(*this, std::move(root), empty_grouping_sets);
   }
 
   if (statement.having) {

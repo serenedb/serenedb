@@ -209,11 +209,11 @@ struct ReadRequest {
 
 struct WriteRequest {
   WriteKind kind = WriteKind::Insert;
+  bool in_merge = false;
   std::span<const uint32_t> given;
   std::span<const uint32_t> defaults;
   const duckdb::OnConflictInfo* on_conflict = nullptr;
   const duckdb::FunctionData* read = nullptr;
-  bool in_merge = false;
 };
 
 class RemoteRows {
@@ -382,7 +382,8 @@ class Descriptions final {
     ABSL_LOCKS_EXCLUDED(_mutex);
   bool Holds(RemoteCall& call, RemoteSession& session, uint64_t number,
              absl::Duration max_staleness) ABSL_LOCKS_EXCLUDED(_mutex);
-  void Forget(const RemotePath& path) ABSL_LOCKS_EXCLUDED(_mutex);
+  void Forget(const RemotePath& path, bool with_types = false)
+    ABSL_LOCKS_EXCLUDED(_mutex);
   void ForgetQuery(std::string_view text) ABSL_LOCKS_EXCLUDED(_mutex);
 
  private:
@@ -490,7 +491,7 @@ class Sources final {
  private:
   std::atomic<bool> _any{false};
   absl::Mutex _mutex;
-  irs::containers::NodeHashMap<std::string, std::weak_ptr<Source>> _sources
+  irs::containers::FlatHashMap<std::string, std::weak_ptr<Source>> _sources
     ABSL_GUARDED_BY(_mutex);
 };
 
@@ -554,6 +555,8 @@ void ChangeRemote(duckdb::ClientContext& context, const Object& server,
                   const duckdb::SQLStatement& statement,
                   const RemotePath& target);
 void RemoteChanged(RemoteSession& session, const RemotePath& path);
+void ForgetRemote(duckdb::ClientContext& context, Source& source,
+                  const RemoteObject& object) noexcept;
 void RequireWritable(const RemoteSession& session);
 
 RemoteCall CallOf(duckdb::ClientContext& context, const Object& server);

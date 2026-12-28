@@ -35,7 +35,7 @@
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -66,7 +66,7 @@ class RejectedFiles final {
   uint64_t _next ABSL_GUARDED_BY(_mutex) = 0;
   irs::containers::FlatHashMap<const void*, uint64_t> _first
     ABSL_GUARDED_BY(_mutex);
-  irs::containers::NodeHashSet<std::pair<std::string, std::string>> _made
+  irs::containers::FlatHashSet<std::pair<std::string, std::string>> _made
     ABSL_GUARDED_BY(_mutex);
 };
 

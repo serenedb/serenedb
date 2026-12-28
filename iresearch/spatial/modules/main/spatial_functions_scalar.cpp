@@ -40,6 +40,7 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 #include "iresearch/spatial/util/geometry_predicate_stats.hpp"
 #include "iresearch/spatial/util/math.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -1809,7 +1810,7 @@ struct ST_DistanceWithin {
     }
 
     bool Equals(const FunctionData& other) const override {
-      auto& other_data = other.Cast<BindData>();
+      auto& other_data = downCast<BindData>(other);
       return is_constant == other_data.is_constant &&
              distance == other_data.distance &&
              GeometryPredicateBindData::Equals(other);
@@ -1818,7 +1819,7 @@ struct ST_DistanceWithin {
     static void Serialize(Serializer& serializer,
                           const optional_ptr<FunctionData> bind_data_p,
                           const BoundScalarFunction& function) {
-      const auto& bind_data = bind_data_p->Cast<BindData>();
+      const auto& bind_data = downCast<BindData>(*bind_data_p);
       serializer.WritePropertyWithDefault<bool>(100, "is_constant",
                                                 bind_data.is_constant);
       serializer.WritePropertyWithDefault(101, "distance", bind_data.distance);
@@ -1865,7 +1866,7 @@ struct ST_DistanceWithin {
     if (!input.bind_data) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
-    const auto& bind_data = input.bind_data->Cast<BindData>();
+    const auto& bind_data = downCast<BindData>(*input.bind_data);
     if (!bind_data.is_constant) {
       // The distance is not known at plan time, so we cannot grow the
       // constant's bounding box.
@@ -1900,8 +1901,8 @@ struct ST_DistanceWithin {
   //------------------------------------------------------------------------------------------------------------------
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
     auto& lstate = GeometryLocalState::ResetAndGet(state);
-    const auto& bind_data =
-      state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<BindData>();
+    const auto& bind_data = downCast<BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 
     const auto is_within = [](const std::optional<double>& distance,
                               double limit) {
@@ -2991,40 +2992,8 @@ struct ST_GeomFromText {
   };
 
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {
-    auto& arguments = input.GetArguments();
-    auto& context = input.GetClientContext();
-
-    if (arguments.empty()) {
-      throw InvalidInputException(
-        "ST_GeomFromText requires at least one argument");
-    }
-    const auto& input_type = arguments[0]->GetReturnType();
-    if (input_type.id() != LogicalTypeId::VARCHAR) {
-      throw InvalidInputException("ST_GeomFromText requires a string argument");
-    }
-
-    bool ignore_invalid = false;
-    for (idx_t i = 1; i < arguments.size(); i++) {
-      auto& arg = arguments[i];
-      if (arg->HasParameter()) {
-        throw InvalidInputException(
-          "Parameters are not supported in ST_GeomFromText optional arguments");
-      }
-      if (!arg->IsFoldable()) {
-        throw InvalidInputException(
-          "Non-constant arguments are not supported in ST_GeomFromText "
-          "optional arguments");
-      }
-      if (arg->GetAlias() == "ignore_invalid") {
-        if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-          throw InvalidInputException(
-            "ST_GeomFromText optional argument 'ignore_invalid' must be a "
-            "boolean");
-        }
-        ignore_invalid =
-          BooleanValue::Get(ExpressionExecutor::EvaluateScalar(context, *arg));
-      }
-    }
+    const bool ignore_invalid = input.GetArguments().size() > 1 &&
+                                BooleanValue::Get(input.GetNonNullConstant(1));
     return std::make_unique<BindData>(ignore_invalid);
   }
 
@@ -3032,10 +3001,10 @@ struct ST_GeomFromText {
   // Execute
   //------------------------------------------------------------------------------------------------------------------
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
-    const auto ignore_invalid = state.expr.Cast<BoundFunctionExpression>()
-                                  .BindInfo()
-                                  ->Cast<BindData>()
-                                  .ignore_invalid;
+    const auto ignore_invalid =
+      downCast<BindData>(
+        *downCast<BoundFunctionExpression>(state.expr).BindInfo())
+        .ignore_invalid;
     auto& heap = StringVector::GetStringHeap(result);
 
     std::string error;
@@ -6511,7 +6480,7 @@ constexpr const char* ST_Z::NAME;
 bool ST_DWithinHelper::TryGetConstDistance(
   const std::unique_ptr<FunctionData>& bind_data, double& result) {
   if (bind_data) {
-    const auto& data = bind_data->Cast<ST_DistanceWithin::BindData>();
+    const auto& data = downCast<ST_DistanceWithin::BindData>(*bind_data);
     if (data.is_constant) {
       result = data.distance;
       return true;

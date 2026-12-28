@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -33,13 +34,13 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalDistinct& op) {
   auto& types = child.get().GetTypes();
   std::vector<std::unique_ptr<Expression>> groups, aggregates, projections;
   idx_t group_count = distinct_targets.size();
-  irs::containers::NodeHashMap<idx_t, idx_t> group_by_references;
+  irs::containers::FlatHashMap<idx_t, idx_t> group_by_references;
   std::vector<LogicalType> aggregate_types;
   // creates one group per distinct_target
   for (idx_t i = 0; i < distinct_targets.size(); i++) {
     auto& target = distinct_targets[i];
     if (target->GetExpressionType() == ExpressionType::BOUND_REF) {
-      auto& bound_ref = target->Cast<BoundReferenceExpression>();
+      auto& bound_ref = downCast<BoundReferenceExpression>(*target);
       group_by_references[bound_ref.Index()] = i;
     }
     aggregate_types.push_back(target->GetReturnType());
@@ -91,7 +92,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalDistinct& op) {
           D_ASSERT(new_expr->GetExpressionType() ==
                    ExpressionType::BOUND_AGGREGATE);
           first_aggregate =
-            irs::utils::downCast<BoundAggregateExpression>(std::move(new_expr));
+            downCast<BoundAggregateExpression>(std::move(new_expr));
         }
       }
       // add the projection
@@ -110,8 +111,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalDistinct& op) {
   // groups
   auto& group_by = Make<PhysicalHashAggregate>(
     context, aggregate_types, std::move(aggregates), std::move(groups),
-    child.get().estimated_cardinality);
-  group_by.Cast<PhysicalHashAggregate>().grouped_aggregate_data.group_limit =
+    op.EstimateCardinality(context));
+  downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data.group_limit =
     std::move(op.group_limit);
   group_by.children.push_back(child);
   if (!requires_projection) {

@@ -73,7 +73,7 @@ IRS_FORCE_INLINE size_t Mismatch(bytes_view lhs, bytes_view rhs) noexcept {
   return at;
 }
 
-void SetBit(std::vector<uint64_t>& bits, uint32_t at) noexcept {
+void SetBit(std::span<uint64_t> bits, uint32_t at) noexcept {
   bits[at / 64] |= uint64_t{1} << (at % 64);
 }
 
@@ -356,14 +356,14 @@ void PrefixTrie::Pack(const Bitmaps& bits) {
 
 bool PrefixTrie::Sized(const Bitmaps& bits) const noexcept {
   const auto words = [](size_t count) { return (count + 63) / 64; };
-  const auto count_bits = [](const std::vector<uint64_t>& v) {
+  const auto count_bits = [](std::span<const uint64_t> v) {
     size_t n = 0;
     for (const auto w : v) {
       n += static_cast<size_t>(std::popcount(w));
     }
     return n;
   };
-  const auto tail_clear = [](const std::vector<uint64_t>& v, size_t count) {
+  const auto tail_clear = [](std::span<const uint64_t> v, size_t count) {
     return count % 64 == 0 || v.empty() || (v.back() >> (count % 64)) == 0;
   };
   if (_nodes == 0 || _dense > _nodes ||
@@ -399,7 +399,7 @@ bool PrefixTrie::Sized(const Bitmaps& bits) const noexcept {
 }
 
 bool PrefixTrie::Valid(const Bitmaps& bits) const noexcept {
-  const auto bit = [](const std::vector<uint64_t>& v, size_t at) {
+  const auto bit = [](std::span<const uint64_t> v, size_t at) {
     return (v[at / 64] >> (at % 64) & 1) != 0;
   };
   if (!Sized(bits)) {
@@ -618,32 +618,35 @@ template<bool kExact>
 uint32_t PrefixTrie::DescendFrom(bytes_view key, Step step,
                                  Finger* finger) const noexcept {
   auto [node, seps, end, depth] = step;
-  if (seps == end) {
-    return seps;
-  }
+  const auto answer = [&](uint32_t block, size_t looked) {
+    if (finger) {
+      finger->looked = looked;
+    }
+    return block;
+  };
+  SDB_ASSERT(seps != end);
   uint32_t self = seps + (Separator(node) ? 1 : 0);
   for (;;) {
     if (depth == key.size()) {
-      if (kExact && !Open(node) && !Terminal(node)) {
-        return kNoBlock;
-      }
-      return self;
+      const bool absent = kExact && !Open(node) && !Terminal(node);
+      return answer(absent ? kNoBlock : self, depth + 1);
     }
     const auto found = FindChild(node, key[depth]);
     if (found.child == kNoNode) {
       if (kExact && !Open(node)) {
-        return kNoBlock;
+        return answer(kNoBlock, depth + 1);
       }
-      return found.next != kNoNode
-               ? self + ReachOf(found.first, found.next).before
-               : end;
+      return answer(found.next != kNoNode
+                      ? self + ReachOf(found.first, found.next).before
+                      : end,
+                    depth + 1);
     }
     const uint32_t child = found.child;
     const auto reach = ReachOf(found.first, child);
     const uint32_t child_seps = self + reach.before;
     if (!reach.routed) {
       SDB_ASSERT(found.next != kNoNode || child_seps == end);
-      return child_seps;
+      return answer(child_seps, depth + 1);
     }
     const uint32_t route = reach.route;
     const uint32_t child_end = self + reach.end;
@@ -654,7 +657,7 @@ uint32_t PrefixTrie::DescendFrom(bytes_view key, Step step,
       const size_t common = Mismatch(rest, edge);
       if (common != edge.size()) {
         const bool below = common == rest.size() || rest[common] < edge[common];
-        return below ? child_seps : child_end;
+        return answer(below ? child_seps : child_end, depth + common + 1);
       }
       depth += static_cast<uint32_t>(common);
     }
@@ -674,6 +677,9 @@ uint32_t PrefixTrie::Descend(bytes_view key, Finger* finger,
   const size_t chain = _chain.size();
   if (const size_t common = Mismatch(key, bytes_view{_chain});
       common != chain) {
+    if (finger) {
+      finger->looked = common + 1;
+    }
     if constexpr (kExact) {
       return kNoBlock;
     }
@@ -702,6 +708,9 @@ uint32_t PrefixTrie::Descend(bytes_view key, Finger* finger,
     const auto rest = key.substr(at);
     const size_t common = Mismatch(rest, edge);
     if (common != edge.size()) {
+      if (finger) {
+        finger->looked = at + common + 1;
+      }
       const bool below = common == rest.size() || rest[common] < edge[common];
       return below ? step.seps : step.end;
     }
@@ -723,17 +732,21 @@ uint32_t PrefixTrie::BlockHolding(bytes_view key) const noexcept {
 
 uint32_t PrefixTrie::BlockHolding(bytes_view key,
                                   Finger& finger) const noexcept {
-  const size_t shared = Mismatch(bytes_view{finger.key}, key);
-  finger.key.assign(key);
+  const size_t shared = Mismatch(finger.key, key);
+  finger.key = key;
+  if (shared >= finger.looked) {
+    return finger.block;
+  }
   auto& steps = finger.steps;
   const size_t recorded = steps.size();
   while (!steps.empty() && steps.back().depth > shared) {
     steps.pop_back();
   }
-  if (!steps.empty() && steps.size() == recorded) {
-    return DescendFrom<true>(key, steps.back(), &finger);
-  }
-  return Descend<true>(key, &finger, steps.empty() ? nullptr : &steps.back());
+  finger.block =
+    !steps.empty() && steps.size() == recorded
+      ? DescendFrom<true>(key, steps.back(), &finger)
+      : Descend<true>(key, &finger, steps.empty() ? nullptr : &steps.back());
+  return finger.block;
 }
 
 PrefixTrie::PrefixTrie(duckdb::ReadStream& in) {

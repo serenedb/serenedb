@@ -204,10 +204,10 @@ void LogManager::Write(LogOrigin& origin, std::string_view type, LogLevel level,
   _storage->Write({
     .timestamp = now,
     .level = level,
+    .first_of_origin = first,
     .type = type,
     .message = message,
     .origin = origin,
-    .first_of_origin = first,
   });
   const bool full = _storage->IsFull();
   _unflushed.store(!full, std::memory_order_relaxed);
@@ -239,7 +239,7 @@ std::unique_ptr<TableRef> LogManager::ReadFile(LogTable table) {
     return nullptr;
   }
   FlushStorage();
-  return irs::utils::downCast<CsvLogStorage>(*_storage).Read(table);
+  return downCast<CsvLogStorage>(*_storage).Read(table);
 }
 
 LogScan LogManager::BeginScan(LogTable table) const {

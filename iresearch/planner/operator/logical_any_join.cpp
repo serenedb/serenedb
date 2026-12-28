@@ -16,6 +16,8 @@
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -26,14 +28,14 @@ void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
   if (op->type != LogicalOperatorType::LOGICAL_ANY_JOIN) {
     return;
   }
-  auto& any_join = op->Cast<LogicalAnyJoin>();
+  auto& any_join = downCast<LogicalAnyJoin>(*op);
   D_ASSERT(any_join.condition);
   if (any_join.condition->IsVolatile()) {
     return;
   }
 
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*any_join.children[0], left_bindings);
   LogicalJoin::GetTableReferences(*any_join.children[1], right_bindings);
 
@@ -44,7 +46,7 @@ void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
   idx_t comparison_count = 0;
   for (auto& expression : expressions) {
     if (BoundComparisonExpression::IsComparison(*expression)) {
-      auto& comparison = expression->Cast<BoundFunctionExpression>();
+      auto& comparison = downCast<BoundFunctionExpression>(*expression);
       auto left_side = JoinSide::GetCurrentJoinSide(
         BoundComparisonExpression::Left(comparison), left_bindings,
         right_bindings);
@@ -80,7 +82,7 @@ void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
     any_join.join_type, JoinRefType::REGULAR, std::move(any_join.children[0]),
     std::move(any_join.children[1]), std::move(conditions));
   D_ASSERT(specialized->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
-  LogicalJoin::MoveJoinState(any_join, specialized->Cast<LogicalJoin>());
+  LogicalJoin::MoveJoinState(any_join, downCast<LogicalJoin>(*specialized));
   op = std::move(specialized);
 }
 

@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
 std::string ExpressionListRef::ToString() const {
@@ -36,7 +38,7 @@ bool ExpressionListRef::Equals(const TableRef& other_p) const {
   if (!TableRef::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<ExpressionListRef>();
+  auto& other = downCast<ExpressionListRef>(other_p);
   return expected_names == other.expected_names &&
          expected_types == other.expected_types &&
          absl::c_equal(values, other.values, ParsedExpression::ListEquals);

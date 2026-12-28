@@ -32,6 +32,9 @@
 
 namespace duckdb {
 
+//! Whether the reader knows a type by its oid
+using KnownType = absl::FunctionRef<bool(const LogicalType&)>;
+
 class Serializer {
  protected:
   bool serialize_enum_as_string = false;
@@ -41,6 +44,8 @@ class Serializer {
   virtual ~Serializer() = default;
 
   bool IsText() const noexcept { return serialize_enum_as_string; }
+
+  std::optional<KnownType> known_type;
 
   class List {
     friend Serializer;
@@ -317,26 +322,13 @@ class Serializer {
     self.OnListEnd();
   }
 
-  // UnorderedSet
-  // Serialized the same way as a list/vector
-  template<typename T, typename HASH, typename CMP>
-  void WriteValue(this auto& self,
-                  const irs::containers::NodeHashSet<T, HASH, CMP>& set) {
-    auto count = set.size();
-    self.OnListBegin(count);
-    for (auto& item : set) {
-      self.WriteValue(item);
-    }
-    self.OnListEnd();
-  }
-
   // Set
   // Serialized the same way as a list/vector
-  template<typename T, typename HASH, typename CMP>
-  void WriteValue(this auto& self, const std::set<T, HASH, CMP>& set) {
-    auto count = set.size();
-    self.OnListBegin(count);
-    for (auto& item : set) {
+  template<typename T>
+    requires(is_set<T>::value)
+  void WriteValue(this auto& self, const T& set) {
+    self.OnListBegin(set.size());
+    for (const auto& item : set) {
       self.WriteValue(item);
     }
     self.OnListEnd();
@@ -344,46 +336,14 @@ class Serializer {
 
   // Map
   // serialized as a list of pairs
-  template<typename K, typename V, typename HASH, typename CMP>
-  void WriteValue(this auto& self,
-                  const irs::containers::NodeHashMap<K, V, HASH, CMP>& map) {
-    auto count = map.size();
-    self.OnListBegin(count);
-    for (auto& item : map) {
+  template<typename T>
+    requires(is_map<T>::value)
+  void WriteValue(this auto& self, const T& map) {
+    self.OnListBegin(map.size());
+    for (const auto& item : map) {
       self.OnObjectBegin();
       self.WriteProperty(0, "key", item.first);
       self.WriteProperty(1, "value", item.second);
-      self.OnObjectEnd();
-    }
-    self.OnListEnd();
-  }
-
-  // Map
-  // serialized as a list of pairs
-  template<typename K, typename V, typename HASH, typename CMP>
-  void WriteValue(this auto& self, const std::map<K, V, HASH, CMP>& map) {
-    auto count = map.size();
-    self.OnListBegin(count);
-    for (auto& item : map) {
-      self.OnObjectBegin();
-      self.WriteProperty(0, "key", item.first);
-      self.WriteProperty(1, "value", item.second);
-      self.OnObjectEnd();
-    }
-    self.OnListEnd();
-  }
-
-  // Insertion Order Preserving Map
-  // serialized as a list of pairs
-  template<typename V, typename KEY>
-  void WriteValue(this auto& self,
-                  const duckdb::InsertionOrderPreservingMap<V, KEY>& map) {
-    auto count = map.size();
-    self.OnListBegin(count);
-    for (auto& entry : map) {
-      self.OnObjectBegin();
-      self.WriteProperty(0, "key", entry.first);
-      self.WriteProperty(1, "value", entry.second);
       self.OnObjectEnd();
     }
     self.OnListEnd();

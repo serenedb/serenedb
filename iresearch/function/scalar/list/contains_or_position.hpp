@@ -20,6 +20,7 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,14 +37,13 @@ struct ListSearchState : public FunctionLocalState {
   }
 
   static ListSearchState& Get(ExpressionState& state) {
-    return ExecuteFunctionState::GetFunctionState(state)
-      ->Cast<ListSearchState>();
+    return downCast<ListSearchState>(
+      *ExecuteFunctionState::GetFunctionState(state));
   }
 
   bool UseMap(const Vector& list_vec, const PhysicalType type,
               const idx_t rows) {
-    if (list_vec.GetVectorType() != VectorType::CONSTANT_VECTOR ||
-        type == PhysicalType::INTERVAL) {
+    if (list_vec.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       return false;
     }
     if (built || type == PhysicalType::STRUCT || type == PhysicalType::LIST ||
@@ -67,8 +67,7 @@ struct ListSearchState : public FunctionLocalState {
   void Build(const Vector& list_vec, const Vector& source_vec) {
     const auto list = ConstantVector::GetData<list_entry_t>(list_vec)[0];
     Vector elements(source_vec, list.offset, list.offset + list.length);
-    const OrderModifiers order_modifiers(OrderType::ASCENDING,
-                                         OrderByNullType::NULLS_LAST);
+    const OrderModifiers order_modifiers;
     positions.clear();
     keys = std::make_unique<Vector>(LogicalType::BLOB, list.length);
     CreateSortKeyHelpers::CreateSortKey(elements, list.length, order_modifiers,
@@ -90,10 +89,10 @@ struct ListSearchState : public FunctionLocalState {
 
   const bool constant_list;
   bool built = false;
+  int32_t null_position = 0;
   idx_t scanned_rows = 0;
   std::unique_ptr<Vector> keys;
   irs::containers::FlatHashMap<string_t, int32_t> positions;
-  int32_t null_position = 0;
 };
 
 template<typename RETURN_TYPE, bool FIND_NULLS>
@@ -113,8 +112,7 @@ idx_t ListSearchMapOp(const Vector& list_vec, const Vector& source_vec,
     state.Build(list_vec, source_vec);
   }
 
-  const OrderModifiers order_modifiers(OrderType::ASCENDING,
-                                       OrderByNullType::NULLS_LAST);
+  const OrderModifiers order_modifiers;
   Vector target_keys(LogicalType::BLOB, target_count);
   CreateSortKeyHelpers::CreateSortKey(target_vec, target_count, order_modifiers,
                                       target_keys);
@@ -244,8 +242,7 @@ idx_t ListSearchNestedOp(const Vector& list_vec, const Vector& source_vec,
   Vector source_sort_key_vec(LogicalType::BLOB, source_count);
   Vector target_sort_key_vec(LogicalType::BLOB, target_count);
 
-  const OrderModifiers order_modifiers(OrderType::ASCENDING,
-                                       OrderByNullType::NULLS_LAST);
+  const OrderModifiers order_modifiers;
   // Pass explicit counts: source_vec and target_vec may have different sizes
   // than source_count/target_count when called via dictionary expression
   // optimization (TryExecuteDictionaryExpression uses the dictionary size as

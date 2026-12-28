@@ -26,6 +26,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/execution/operator/persistent/physical_merge_into.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
@@ -34,6 +35,7 @@
 #include <iresearch/planner/operator/logical_insert.hpp>
 #include <iresearch/planner/operator/logical_update.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <map>
@@ -280,10 +282,12 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                                      duckdb::LogicalInsert& insert,
                                      duckdb::PhysicalOperator& child) {
   const auto* scope = insert.scope.get();
+  const auto order =
+    PlanInsertOrder(context, child, table.As<catalog::TableDefinition>());
   if (insert.action_type == duckdb::OnConflictAction::THROW) {
     auto& result = planner.Make<SereneDBSearchInsert>(
       table, RowRules{context, scope, table}, std::move(insert.types),
-      insert.estimated_cardinality, insert.return_chunk);
+      insert.estimated_cardinality, insert.return_chunk, order);
     result.children.emplace_back(child);
     ShareScanPayloads(child);
     return result;
@@ -304,7 +308,7 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                        : RowRules{context, scope, table};
   auto& result = planner.Make<SereneDBSearchUpsert>(
     table, std::move(rules), std::move(insert.types),
-    insert.estimated_cardinality, insert.return_chunk, replace, in_place,
+    insert.estimated_cardinality, insert.return_chunk, order, replace, in_place,
     std::move(insert.conflict_target), std::move(patched));
   result.children.emplace_back(child);
   return result;
@@ -339,13 +343,15 @@ duckdb::PhysicalOperator& PlanTableWrite(duckdb::ClientContext& context,
   switch (write.type) {
     case duckdb::LogicalOperatorType::LOGICAL_INSERT:
       return PlanInsert(context, planner, table,
-                        write.Cast<duckdb::LogicalInsert>(), child);
+                        irs::utils::downCast<duckdb::LogicalInsert>(write),
+                        child);
     case duckdb::LogicalOperatorType::LOGICAL_UPDATE:
       return PlanUpdate(context, planner, table,
-                        write.Cast<duckdb::LogicalUpdate>(), child);
+                        irs::utils::downCast<duckdb::LogicalUpdate>(write),
+                        child);
     case duckdb::LogicalOperatorType::LOGICAL_DELETE:
       return planner.Make<SereneDBSearchDelete>(
-        table, write.Cast<duckdb::LogicalDelete>(), child);
+        table, irs::utils::downCast<duckdb::LogicalDelete>(write), child);
     default:
       SDB_UNREACHABLE();
   }
@@ -446,9 +452,10 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       insert.return_chunk = merge.return_chunk;
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
-        result->op->Cast<SereneDBSearchInsert>().MarkMergeInsert(
-          action.on_conflict_update ? search::KeyConflict::UpsertUpdate
-                                    : search::KeyConflict::Upsert);
+        irs::utils::downCast<SereneDBSearchInsert>(*result->op)
+          .MarkMergeInsert(action.on_conflict_update
+                             ? search::KeyConflict::UpsertUpdate
+                             : search::KeyConflict::Upsert);
       }
       break;
     }
@@ -559,10 +566,17 @@ RelationScan ScanOf(duckdb::ClientContext& context,
   return std::visit(
     absl::Overload{
       [&](const LocalRelation& local) {
-        return RelationScan{
+        RelationScan scan{
           .function = CreateIResearchScanFunction(),
           .bind_data = BindScan(context, local),
         };
+        if (TableOf(local) &&
+            duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(
+              context)) {
+          scan.function.order_preservation_type =
+            duckdb::OrderPreservationType::INSERTION_ORDER;
+        }
+        return scan;
       },
       [&](const RemoteRelation& remote) {
         return catalog::ScanRemote(context, remote, at);
@@ -580,7 +594,7 @@ duckdb::virtual_column_map_t TableVirtualColumns() {
     result.try_emplace(column, duckdb::Identifier{name}, std::move(type));
   };
   add(kColumnIdentifierTableOid, "tableoid", duckdb::LogicalType::BIGINT);
-  add(kColumnIdentifierDocAddress, "rowid", duckdb::LogicalType::ROW_TYPE);
+  add(kColumnIdentifierRowId, "rowid", duckdb::LogicalType::ROW_TYPE);
   add(duckdb::COLUMN_IDENTIFIER_CTID, "ctid", irs::pg::TID());
   add(duckdb::COLUMN_IDENTIFIER_XMIN, "xmin", irs::pg::XID());
   add(duckdb::COLUMN_IDENTIFIER_XMAX, "xmax", irs::pg::XID());
@@ -606,13 +620,20 @@ std::vector<duckdb::column_t> RowIdOf(const catalog::Relation& relation) {
   using Columns = std::vector<duckdb::column_t>;
   return std::visit(
     absl::Overload{
-      [](const LocalRelation&) { return Columns{kColumnIdentifierDocAddress}; },
+      [](const LocalRelation&) { return Columns{kColumnIdentifierRowId}; },
       [](const RemoteRelation& remote) {
         return remote.object->row_id_columns;
       },
       [](const SystemRelation&) { return Columns{}; },
     },
     relation);
+}
+
+std::vector<duckdb::column_t> RowAddressOf(const catalog::Relation& relation) {
+  if (std::holds_alternative<LocalRelation>(relation)) {
+    return {kColumnIdentifierDocAddress};
+  }
+  return RowIdOf(relation);
 }
 
 std::optional<uint64_t> RowsOf(duckdb::ClientContext& context,

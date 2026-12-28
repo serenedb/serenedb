@@ -17,6 +17,8 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -94,16 +96,6 @@ static void VisitChildNodes(T& expr, const idx_t position,
   });
 }
 
-static bool ShortCircuits(const Expression& expr) {
-  switch (expr.GetExpressionClass()) {
-    case ExpressionClass::BOUND_CONJUNCTION:
-    case ExpressionClass::BOUND_CASE:
-      return true;
-    default:
-      return expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE;
-  }
-}
-
 void CommonSubExpressionOptimizer::CountExpressions(
   const Expression& expr, const idx_t position, const bool conditional,
   CSEReplacementState& state) {
@@ -139,22 +131,17 @@ void CommonSubExpressionOptimizer::CountExpressions(
     }
   }
 
-  // If we have a function that uses short circuiting, then we can only extract
-  // CSEs from the leftmost side of the argument tree (child_no == 0)
-  const bool short_circuits = ShortCircuits(expr);
-  bool short_circuited =
-    expr.GetExpressionType() == ExpressionType::OPERATOR_TRY ||
-    (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-     expr.Cast<BoundFunctionExpression>().Function().GetLazyArguments());
+  idx_t child_no = 0;
   VisitChildNodes(
     expr, position, state.nodes,
     [&](const Expression& child, const idx_t child_position) {
-      if (short_circuited && !conditional) {
+      const bool guarded =
+        ExpressionIterator::IsGuarded(expr, child, child_no++);
+      if (guarded && !conditional) {
         state.conditional_expressions.emplace_back(child, child_position);
       } else {
         CountExpressions(child, child_position, conditional, state);
       }
-      short_circuited |= short_circuits;
     });
 }
 
@@ -163,7 +150,7 @@ void CommonSubExpressionOptimizer::PerformCSEReplacement(
   CSEReplacementState& state) {
   Expression& expr = *expr_ptr;
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& bound_column_ref = expr.Cast<BoundColumnRefExpression>();
+    auto& bound_column_ref = downCast<BoundColumnRefExpression>(expr);
     // bound column ref, check if this one has already been recorded in the
     // expression list
     auto column_entry = state.column_map.find(bound_column_ref.Binding());

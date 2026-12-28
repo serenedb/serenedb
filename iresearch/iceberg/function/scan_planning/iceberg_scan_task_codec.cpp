@@ -11,10 +11,14 @@
 
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+
+#include <utility>
 
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
@@ -104,7 +108,7 @@ IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(
       "iceberg_scan_tasks delete file requires a path and nonnegative size and "
       "record count");
   }
-  irs::containers::NodeHashSet<int32_t> ids;
+  irs::containers::FlatHashSet<int32_t> ids;
   irs::containers::ReserveMore(file.equality_ids,
                                ListValue::GetChildren(values[5]).size());
   for (auto& id : ListValue::GetChildren(values[5])) {
@@ -199,7 +203,7 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
       "iceberg_scan_tasks schema must contain at least one column");
   }
   auto& partition_type = fields[result.columns[PARTITION_CONSTANTS]].second;
-  irs::containers::NodeHashSet<int32_t> field_ids;
+  irs::containers::FlatHashSet<int32_t> field_ids;
   irs::containers::ReserveMore(
     result.partition_ids, StructType::GetChildTypes(partition_type).size());
   for (auto& field : StructType::GetChildTypes(partition_type)) {
@@ -244,7 +248,8 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(
       "iceberg_scan_tasks record_count cannot be negative");
   }
   auto spec = ReadValue(input, bind, PARTITION_SPEC_ID);
-  if (!metadata.partition_specs.count(IntegerValue::Get(spec))) {
+  auto spec_entry = metadata.partition_specs.find(IntegerValue::Get(spec));
+  if (spec_entry == metadata.partition_specs.end()) {
     throw InvalidInputException(
       "iceberg_scan_tasks partition_spec_id is absent from the metadata");
   }
@@ -268,15 +273,23 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(
   auto constants = ReadValue(input, bind, PARTITION_CONSTANTS);
   auto& values = StructValue::GetChildren(constants);
   for (idx_t i = 0; i < values.size(); i++) {
-    auto type = IcebergPartitionConstants::GetType(
-      bind.partition_ids[i], schema, metadata.GetSchemas());
+    auto id = bind.partition_ids[i];
+    auto type =
+      IcebergPartitionConstants::GetType(id, schema, metadata.GetSchemas());
     if (!type || *type != values[i].type()) {
       throw InvalidInputException(
         "iceberg_scan_tasks partition constant %d does not match the table "
         "schemas",
-        bind.partition_ids[i]);
+        id);
     }
-    result.partition_constants.emplace(bind.partition_ids[i], values[i]);
+    auto partitions_by = [&](const IcebergPartitionSpecField& field) {
+      return field.transform == IcebergTransformType::IDENTITY &&
+             std::cmp_equal(field.source_id, id);
+    };
+    if (!values[i].IsNull() ||
+        absl::c_any_of(spec_entry->second.fields, partitions_by)) {
+      result.partition_constants.emplace(id, values[i]);
+    }
   }
   auto deletes = ReadValue(input, bind, DELETE_FILES);
   irs::containers::ReserveMore(result.delete_files,

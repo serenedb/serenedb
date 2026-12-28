@@ -63,6 +63,7 @@
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -70,36 +71,66 @@ namespace duckdb {
 using duckdb_parquet::ConvertedType;
 using duckdb_parquet::Type;
 
+static bool KnowsDeprecatedOrder(
+  const LogicalType& type, const ParquetColumnSchema& schema_ele,
+  const duckdb_parquet::Statistics& parquet_stats) {
+  if (parquet_stats.__isset.min && parquet_stats.__isset.max &&
+      parquet_stats.min == parquet_stats.max) {
+    return true;
+  }
+  switch (schema_ele.parquet_type) {
+    case Type::BOOLEAN:
+    case Type::INT32:
+    case Type::INT64:
+    case Type::FLOAT:
+    case Type::DOUBLE:
+      return !type.IsUnsigned();
+    default:
+      return false;
+  }
+}
+
+static std::optional<std::string_view> FindMin(
+  const LogicalType& type, const ParquetColumnSchema& schema_ele,
+  const duckdb_parquet::Statistics& parquet_stats) {
+  if (parquet_stats.__isset.min_value) {
+    return parquet_stats.min_value;
+  }
+  if (parquet_stats.__isset.min &&
+      KnowsDeprecatedOrder(type, schema_ele, parquet_stats)) {
+    return parquet_stats.min;
+  }
+  return std::nullopt;
+}
+
+static std::optional<std::string_view> FindMax(
+  const LogicalType& type, const ParquetColumnSchema& schema_ele,
+  const duckdb_parquet::Statistics& parquet_stats) {
+  if (parquet_stats.__isset.max_value) {
+    return parquet_stats.max_value;
+  }
+  if (parquet_stats.__isset.max &&
+      KnowsDeprecatedOrder(type, schema_ele, parquet_stats)) {
+    return parquet_stats.max;
+  }
+  return std::nullopt;
+}
+
+static Value ValueOf(const LogicalType& type,
+                     const ParquetColumnSchema& schema_ele,
+                     std::optional<std::string_view> stats) {
+  return stats ? ParquetStatisticsUtils::ConvertValue(type, schema_ele, *stats)
+               : Value(type);
+}
+
 std::unique_ptr<BaseStatistics> ParquetStatisticsUtils::CreateNumericStats(
   const LogicalType& type, const ParquetColumnSchema& schema_ele,
   const duckdb_parquet::Statistics& parquet_stats) {
   auto stats = NumericStats::CreateUnknown(type);
-
-  // for reasons unknown to science, Parquet defines *both* `min` and
-  // `min_value` as well as `max` and `max_value`. All are optional. such
-  // elegance.
-  Value min;
-  Value max;
-  if (parquet_stats.__isset.min_value) {
-    min = ParquetStatisticsUtils::ConvertValue(type, schema_ele,
-                                               parquet_stats.min_value);
-  } else if (parquet_stats.__isset.min) {
-    min =
-      ParquetStatisticsUtils::ConvertValue(type, schema_ele, parquet_stats.min);
-  } else {
-    min = Value(type);
-  }
-  if (parquet_stats.__isset.max_value) {
-    max = ParquetStatisticsUtils::ConvertValue(type, schema_ele,
-                                               parquet_stats.max_value);
-  } else if (parquet_stats.__isset.max) {
-    max =
-      ParquetStatisticsUtils::ConvertValue(type, schema_ele, parquet_stats.max);
-  } else {
-    max = Value(type);
-  }
-  NumericStats::SetMin(stats, min);
-  NumericStats::SetMax(stats, max);
+  NumericStats::SetMin(
+    stats, ValueOf(type, schema_ele, FindMin(type, schema_ele, parquet_stats)));
+  NumericStats::SetMax(
+    stats, ValueOf(type, schema_ele, FindMax(type, schema_ele, parquet_stats)));
   return stats.ToUnique();
 }
 
@@ -110,20 +141,9 @@ static std::unique_ptr<BaseStatistics> CreateFloatingPointStats(
 
   // floating point values can always have NaN values - hence we cannot use the
   // max value from the file
-  Value min;
-  Value max;
-  if (parquet_stats.__isset.min_value) {
-    min = ParquetStatisticsUtils::ConvertValue(type, schema_ele,
-                                               parquet_stats.min_value);
-  } else if (parquet_stats.__isset.min) {
-    min =
-      ParquetStatisticsUtils::ConvertValue(type, schema_ele, parquet_stats.min);
-  } else {
-    min = Value(type);
-  }
-  max = Value("nan").DefaultCastAs(type);
-  NumericStats::SetMin(stats, min);
-  NumericStats::SetMax(stats, max);
+  NumericStats::SetMin(
+    stats, ValueOf(type, schema_ele, FindMin(type, schema_ele, parquet_stats)));
+  NumericStats::SetMax(stats, Value("nan").DefaultCastAs(type));
   return stats.ToUnique();
 }
 
@@ -494,21 +514,6 @@ static bool StringStatsAreValid(std::string_view stats, bool is_varchar,
     stats.data(), UnsafeNumericCast<uint32_t>(stats.size()), is_varchar);
 }
 
-static bool TryGetStringStats(std::string_view value, bool has_value,
-                              std::string_view fallback, bool has_fallback,
-                              bool is_varchar, StringStatsType stats_type,
-                              std::string& result) {
-  if (has_value && StringStatsAreValid(value, is_varchar, stats_type)) {
-    result = value;
-    return true;
-  }
-  if (has_fallback && StringStatsAreValid(fallback, is_varchar, stats_type)) {
-    result = fallback;
-    return true;
-  }
-  return false;
-}
-
 std::unique_ptr<BaseStatistics>
 ParquetStatisticsUtils::TransformParquetStatistics(
   const LogicalType& type, const ParquetColumnSchema& schema,
@@ -560,30 +565,30 @@ ParquetStatisticsUtils::TransformParquetStatistics(
                                 parquet_stats.is_max_value_exact
                               ? StringStatsType::EXACT_STATS
                               : StringStatsType::TRUNCATED_STATS;
-      std::string min_stats;
-      std::string max_stats;
-      const bool has_min_stats = TryGetStringStats(
-        parquet_stats.min_value, parquet_stats.__isset.min_value,
-        parquet_stats.min, parquet_stats.__isset.min, is_varchar,
-        min_stats_type, min_stats);
-      const bool has_max_stats = TryGetStringStats(
-        parquet_stats.max_value, parquet_stats.__isset.max_value,
-        parquet_stats.max, parquet_stats.__isset.max, is_varchar,
-        max_stats_type, max_stats);
-      if (has_min_stats && has_max_stats &&
+      auto min_stats = FindMin(type, schema, parquet_stats);
+      if (min_stats &&
+          !StringStatsAreValid(*min_stats, is_varchar, min_stats_type)) {
+        min_stats.reset();
+      }
+      auto max_stats = FindMax(type, schema, parquet_stats);
+      if (max_stats &&
+          !StringStatsAreValid(*max_stats, is_varchar, max_stats_type)) {
+        max_stats.reset();
+      }
+      if (min_stats && max_stats &&
           min_stats_type == StringStatsType::EXACT_STATS &&
           max_stats_type == StringStatsType::EXACT_STATS &&
-          min_stats == max_stats) {
+          *min_stats == *max_stats) {
         auto constant_stats = StringStats::CreateEmpty(type);
-        StringStats::FromConstant(constant_stats, string_t(min_stats));
+        StringStats::FromConstant(constant_stats, string_t(*min_stats));
         return constant_stats.ToUnique();
       }
       auto string_stats = StringStats::CreateUnknown(type);
-      if (has_min_stats) {
-        StringStats::SetMin(string_stats, string_t(min_stats), min_stats_type);
+      if (min_stats) {
+        StringStats::SetMin(string_stats, string_t(*min_stats), min_stats_type);
       }
-      if (has_max_stats) {
-        StringStats::SetMax(string_stats, string_t(max_stats), max_stats_type);
+      if (max_stats) {
+        StringStats::SetMax(string_stats, string_t(*max_stats), max_stats_type);
       }
       return string_stats.ToUnique();
     }
@@ -741,12 +746,14 @@ ParquetStatisticsUtils::TransformColumnStatistics(
   // null count is generic
   if (row_group_stats) {
     row_group_stats->Set(StatsInfo::CAN_HAVE_NULL_AND_VALID_VALUES);
-    if (parquet_stats.__isset.null_count && parquet_stats.null_count == 0) {
-      row_group_stats->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+    const auto rows = column_chunk.meta_data.num_values;
+    if (const auto nulls = parquet_stats.null_count;
+        parquet_stats.__isset.null_count && nulls >= 0 && nulls <= rows) {
+      row_group_stats->SetCounts(static_cast<idx_t>(nulls),
+                                 static_cast<idx_t>(rows - nulls));
     }
-    if (parquet_stats.__isset.null_count &&
-        parquet_stats.null_count == column_chunk.meta_data.num_values) {
-      row_group_stats->Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
+    if (schema.max_repeat != 0) {
+      row_group_stats->ResetAdditiveStatistics();
     }
   }
   return row_group_stats;
@@ -761,20 +768,20 @@ static bool UsesNormalizedIntervalHash(
 static bool IsBloomFilterColumn(const Expression& expr,
                                 ParquetBloomFilterHashStrategy hash_strategy) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-    return expr.Cast<BoundReferenceExpression>().Index() == 0;
+    return downCast<BoundReferenceExpression>(expr).Index() == 0;
   }
   if (!UsesNormalizedIntervalHash(hash_strategy) ||
       expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& function = expr.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expr);
   if (function.Function().GetName() != "normalized_interval" ||
       function.GetChildren().size() != 1) {
     return false;
   }
   auto& child = *function.GetChildren()[0];
   return child.GetExpressionClass() == ExpressionClass::BOUND_REF &&
-         child.Cast<BoundReferenceExpression>().Index() == 0;
+         downCast<BoundReferenceExpression>(child).Index() == 0;
 }
 
 // Bloom filters can only probe IN lists over this column and constants of the
@@ -785,7 +792,7 @@ static optional_ptr<const BoundOperatorExpression> GetBloomFilterInExpression(
       expr.GetExpressionType() != ExpressionType::COMPARE_IN) {
     return nullptr;
   }
-  auto& in_expr = expr.Cast<BoundOperatorExpression>();
+  auto& in_expr = downCast<BoundOperatorExpression>(expr);
   auto& children = in_expr.GetChildren();
   if (children.size() <= 1 ||
       !IsBloomFilterColumn(*children[0], hash_strategy)) {
@@ -798,7 +805,7 @@ static optional_ptr<const BoundOperatorExpression> GetBloomFilterInExpression(
       return nullptr;
     }
     auto& constant =
-      children[child_idx]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
     if (!constant.IsNull() && column.GetReturnType() != constant.type()) {
       return nullptr;
     }
@@ -811,7 +818,7 @@ static optional_ptr<const BoundConstantExpression> GetBloomFilterConstant(
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return nullptr;
   }
-  auto& comp = expr.Cast<BoundFunctionExpression>();
+  auto& comp = downCast<BoundFunctionExpression>(expr);
   if (comp.GetExpressionType() != ExpressionType::COMPARE_EQUAL &&
       comp.GetExpressionType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
     return nullptr;
@@ -823,11 +830,11 @@ static optional_ptr<const BoundConstantExpression> GetBloomFilterConstant(
   if (IsBloomFilterColumn(left, hash_strategy) &&
       right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
     column = left;
-    constant = right.Cast<BoundConstantExpression>();
+    constant = downCast<BoundConstantExpression>(right);
   } else if (IsBloomFilterColumn(right, hash_strategy) &&
              left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
     column = right;
-    constant = left.Cast<BoundConstantExpression>();
+    constant = downCast<BoundConstantExpression>(left);
   } else {
     return nullptr;
   }
@@ -1096,7 +1103,7 @@ static bool ApplyBloomFilter(const Expression& expr,
     // An IN filter is excluded only when every candidate is absent.
     for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
       auto& constant =
-        children[child_idx]->Cast<BoundConstantExpression>().GetValue();
+        downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
       if (constant.IsNull()) {
         continue;
       }
@@ -1333,14 +1340,15 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
 
 ParquetBloomFilter::ParquetBloomFilter(
   idx_t num_entries, double bloom_filter_false_positive_ratio) {
-  // aim for hit ratio of 0.01%
   // see http://tfk.mit.edu/pdf/bloom.pdf
-  double f = bloom_filter_false_positive_ratio;
-  double k = 8.0;
-  double n = LossyNumericCast<double>(num_entries);
-  double m = -k * n / std::log(1 - std::pow(f, 1 / k));
-  auto b =
-    std::max<idx_t>(std::bit_ceil(LossyNumericCast<idx_t>(m / k)) / 32, 1);
+  constexpr double k = 8.0;
+  const double f = bloom_filter_false_positive_ratio;
+  const double n = LossyNumericCast<double>(num_entries);
+  const double bytes = std::min(-n / std::log1p(-std::pow(f, 1 / k)),
+                                LossyNumericCast<double>(MAXIMUM_SIZE));
+  const auto b = std::max<idx_t>(
+    std::bit_ceil(LossyNumericCast<idx_t>(bytes)) / sizeof(ParquetBloomBlock),
+    1);
 
   D_ASSERT(std::has_single_bit(b));
 

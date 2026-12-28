@@ -25,6 +25,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -57,7 +58,7 @@ static std::unique_ptr<GlobalTableFunctionState> ICUTimeZoneInit(
 
 static void ICUTimeZoneFunction(ClientContext& context,
                                 TableFunctionInput& data_p, DataChunk& output) {
-  auto& data = data_p.global_state->Cast<ICUTimeZoneData>();
+  auto& data = downCast<ICUTimeZoneData>(*data_p.global_state);
   const auto& names = TimeZone::GetAvailableIds();
   idx_t index = 0;
 
@@ -235,8 +236,8 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
   template<typename SRC, typename DST>
   static bool CastFromNaive(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-    auto& cast_data = parameters.cast_data->Cast<CastData>();
-    auto& info = cast_data.info->Cast<BindData>();
+    auto& cast_data = downCast<CastData>(*parameters.cast_data);
+    auto& info = downCast<BindData>(*cast_data.info);
     CalendarPtr calendar;
 
     bool all_converted = true;
@@ -245,8 +246,13 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
         using NAIVE = timestamp_base_t<DST::PRECISION, false>;
         NAIVE naive;
         if (!TryCast::Operation(input, naive)) {
-          HandleCastError::AssignError(CastExceptionText<SRC, NAIVE>(input),
-                                       parameters);
+          if constexpr (std::is_same_v<SRC, date_t>) {
+            HandleCastError::AssignError(CastExceptionText<SRC, NAIVE>(input),
+                                         parameters);
+          } else {
+            HandleCastError::AssignError(
+              "Could not convert Timestamp to higher precision.", parameters);
+          }
           all_converted = false;
           return std::nullopt;
         }
@@ -274,7 +280,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
   static BoundCastInfo BindCastFromNaiveType(BindCastInput& input,
                                              const LogicalType& target) {
     auto cast_data =
-      std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
+      std::make_unique<CastData>(BindData::Gregorian(*input.context));
     switch (target.id()) {
       case LogicalTypeId::TIMESTAMP_TZ:
         return BoundCastInfo(CastFromNaive<SRC, timestamp_tz_t>,
@@ -428,8 +434,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
   template<typename SRC, typename DST>
   static bool CastToNaive(Vector& source, Vector& result, idx_t count,
                           CastParameters& parameters) {
-    auto& cast_data = parameters.cast_data->Cast<CastData>();
-    auto& info = cast_data.info->Cast<BindData>();
+    auto& cast_data = downCast<CastData>(*parameters.cast_data);
+    auto& info = downCast<BindData>(*cast_data.info);
     CalendarPtr calendar;
 
     bool all_converted = true;
@@ -470,7 +476,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
   template<typename SRC, typename DST>
   static bool CastToNaiveFixed(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-    auto& info = parameters.cast_data->Cast<CastData>().info->Cast<BindData>();
+    auto& info =
+      downCast<BindData>(*downCast<CastData>(*parameters.cast_data).info);
     ICUZoneCasts::FixedShiftCast<SRC, DST>(*info.lut, source, result, count);
     return true;
   }
@@ -479,7 +486,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
   static std::unique_ptr<BaseStatistics> CastToNaiveStatistics(
     CastStatisticsInput& input) {
     input.SetFunction(CastToNaive<SRC, DST>);
-    auto& info = input.CastData()->Cast<CastData>().info->Cast<BindData>();
+    auto& info =
+      downCast<BindData>(*downCast<CastData>(*input.CastData()).info);
     if (!info.lut ||
         !ICUZoneCasts::FixedShiftFits<SRC, DST>(*info.lut, input.child_stats)) {
       return nullptr;
@@ -512,7 +520,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
     }
 
     auto cast_data =
-      std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
+      std::make_unique<CastData>(BindData::Gregorian(*input.context));
 
     switch (source.id()) {
       case LogicalTypeId::TIMESTAMP_TZ:
@@ -592,8 +600,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 
 struct ICULocalTimestampFunc : public ICUDateFunc {
   static timestamp_t GetLocalTimestamp(ExpressionState& state) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     CalendarPtr calendar_ptr(info.calendar->Copy());
     return ICUToNaiveTimestamp::Operation(
       calendar_ptr.get(), state.GetContext().Transaction().Start());
@@ -614,8 +622,8 @@ struct ICULocalTimestampFunc : public ICUDateFunc {
 
   static void AddFunction(const Identifier& name, BuiltinFunctions& loader) {
     ScalarFunctionSet set{name};
-    set.AddFunction(
-      WithinQuery(ScalarFunction({}, LogicalType::TIMESTAMP, Execute, Bind)));
+    set.AddFunction(WithinQuery(
+      ScalarFunction({}, LogicalType::TIMESTAMP, Execute, BindGregorian)));
     loader.AddFunction(set);
   }
 };
@@ -633,7 +641,7 @@ struct ICULocalTimeFunc : public ICUDateFunc {
   static void AddFunction(const Identifier& name, BuiltinFunctions& loader) {
     ScalarFunctionSet set{name};
     set.AddFunction(ICULocalTimestampFunc::WithinQuery(
-      ScalarFunction({}, LogicalType::TIME, Execute, Bind)));
+      ScalarFunction({}, LogicalType::TIME, Execute, BindGregorian)));
     loader.AddFunction(set);
   }
 };
@@ -683,8 +691,8 @@ bool ICUToTimeTZ::ToTimeTZ(Calendar* calendar, timestamp_tz_t instant,
 
 bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar(info.calendar->Copy());
 
   bool all_converted = true;
@@ -710,8 +718,8 @@ bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
 
 bool ICUToTimeTZ::CastToTimeTZNs(Vector& source, Vector& result, idx_t count,
                                  CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar(info.calendar->Copy());
 
   bool all_converted = true;
@@ -750,7 +758,7 @@ BoundCastInfo ICUToTimeTZ::BindCastToTimeTZ(BindCastInput& input,
   }
 
   auto cast_data =
-    std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
+    std::make_unique<CastData>(BindData::Gregorian(*input.context));
 
   if (source.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
     return BoundCastInfo(CastToTimeTZNs, std::move(cast_data));
@@ -758,10 +766,11 @@ BoundCastInfo ICUToTimeTZ::BindCastToTimeTZ(BindCastInput& input,
   return BoundCastInfo(CastToTimeTZ, std::move(cast_data));
 }
 
+template<typename SOURCE>
 bool ICUToTimeTZ::CastFromTime(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar_ptr(info.calendar->Copy());
   auto calendar = calendar_ptr.get();
 
@@ -771,18 +780,56 @@ bool ICUToTimeTZ::CastFromTime(Vector& source, Vector& result, idx_t count,
   int32_t offset;
   if (!TryGetTimeTZOffset(calendar, offset)) {
     auto error_message = TimeTZOffsetError(offset);
-    UnaryExecutor::Execute<dtime_t, dtime_tz_t>(
-      source, result, count, [&](dtime_t input) -> std::optional<dtime_tz_t> {
+    bool all_converted = true;
+    UnaryExecutor::Execute<SOURCE, dtime_tz_t>(
+      source, result, count, [&](SOURCE input) -> std::optional<dtime_tz_t> {
         HandleCastError::AssignError(error_message, parameters);
+        all_converted = false;
         return std::nullopt;
       });
-    return false;
+    return all_converted;
   }
 
-  UnaryExecutor::Execute<dtime_t, dtime_tz_t>(
-    source, result, count,
-    [&](dtime_t input) { return dtime_tz_t(input, offset); });
+  UnaryExecutor::Execute<SOURCE, dtime_tz_t>(
+    source, result, count, [&](SOURCE input) {
+      if constexpr (std::is_same_v<SOURCE, dtime_t>) {
+        return dtime_tz_t(input, offset);
+      } else {
+        return dtime_tz_t(Cast::Operation<SOURCE, dtime_t>(input), offset);
+      }
+    });
   return true;
+}
+
+template<typename SOURCE>
+bool ICUToTimeTZ::CastFromTimestamp(Vector& source, Vector& result, idx_t count,
+                                    CastParameters& parameters) {
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
+  CalendarPtr calendar(info.calendar->Copy());
+
+  bool all_converted = true;
+  UnaryExecutor::Execute<SOURCE, dtime_tz_t>(
+    source, result, count, [&](SOURCE input) -> std::optional<dtime_tz_t> {
+      if (!input.IsFinite()) {
+        return std::nullopt;
+      }
+      timestamp_tz_t instant;
+      dtime_tz_t output;
+      std::string error_message;
+      if (ICUFromNaiveTimestamp::TryOperation(
+            calendar.get(), Cast::Operation<SOURCE, timestamp_t>(input),
+            instant, error_message) &&
+          ToTimeTZ(calendar.get(), instant, output, error_message)) {
+        return output;
+      }
+      if (!error_message.empty()) {
+        HandleCastError::AssignError(error_message, parameters);
+        all_converted = false;
+      }
+      return std::nullopt;
+    });
+  return all_converted;
 }
 
 BoundCastInfo ICUToTimeTZ::BindCastFromTime(BindCastInput& input,
@@ -793,9 +840,29 @@ BoundCastInfo ICUToTimeTZ::BindCastFromTime(BindCastInput& input,
   }
 
   auto cast_data =
-    std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
+    std::make_unique<CastData>(BindData::Gregorian(*input.context));
 
-  return BoundCastInfo(CastFromTime, std::move(cast_data));
+  switch (source.id()) {
+    case LogicalTypeId::TIME:
+      return BoundCastInfo(CastFromTime<dtime_t>, std::move(cast_data));
+    case LogicalTypeId::TIME_NS:
+      return BoundCastInfo(CastFromTime<dtime_ns_t>, std::move(cast_data));
+    case LogicalTypeId::TIMESTAMP:
+      return BoundCastInfo(CastFromTimestamp<timestamp_t>,
+                           std::move(cast_data));
+    case LogicalTypeId::TIMESTAMP_SEC:
+      return BoundCastInfo(CastFromTimestamp<timestamp_sec_t>,
+                           std::move(cast_data));
+    case LogicalTypeId::TIMESTAMP_MS:
+      return BoundCastInfo(CastFromTimestamp<timestamp_ms_t>,
+                           std::move(cast_data));
+    case LogicalTypeId::TIMESTAMP_NS:
+      return BoundCastInfo(CastFromTimestamp<timestamp_ns_t>,
+                           std::move(cast_data));
+    default:
+      throw InternalException(
+        "Unimplemented type for local time to TIMETZ cast");
+  }
 }
 
 void ICUToTimeTZ::AddCasts(BuiltinFunctions& loader) {
@@ -809,18 +876,22 @@ void ICUToTimeTZ::AddCasts(BuiltinFunctions& loader) {
   loader.AddCastFunction(LogicalType::TIMESTAMP_TZ_NS, LogicalType::TIME_TZ,
                          BindCastToTimeTZ, ns_implicit_cost);
 
-  const auto time_implicit_cost =
-    CastRules::ImplicitCast(LogicalType::TIME, LogicalType::TIME_TZ);
-  loader.AddCastFunction(LogicalType::TIME, LogicalType::TIME_TZ,
-                         BindCastFromTime, time_implicit_cost);
+  for (const auto& local :
+       {LogicalType::TIME, LogicalType::TIME_NS, LogicalType::TIMESTAMP,
+        LogicalType::TIMESTAMP_S, LogicalType::TIMESTAMP_MS,
+        LogicalType::TIMESTAMP_NS}) {
+    loader.AddCastFunction(
+      local, LogicalType::TIME_TZ, BindCastFromTime,
+      CastRules::ImplicitCast(local, LogicalType::TIME_TZ));
+  }
 }
 
 struct ICUTimeZoneFunc : public ICUDateFunc {
   template<typename OP, typename SRC, typename DST>
   static void Execute(DataChunk& input, ExpressionState& state,
                       Vector& result) {
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
 
     // Two cases: constant TZ, variable TZ
     D_ASSERT(input.ColumnCount() == 2);
@@ -832,9 +903,7 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
       }
       auto calendar =
         cache.GetCalendar(*ConstantVector::GetData<string_t>(tz_vec));
-      const auto lut = std::string_view(calendar->GetType()) == "gregorian"
-                         ? ZoneLUT::Get(calendar->GetTimeZone())
-                         : nullptr;
+      const auto lut = ZoneLUT::Get(calendar->GetTimeZone());
       UnaryExecutor::Execute<SRC, DST>(ts_vec, result, [&](SRC ts) {
         DST converted;
         if (lut && ICUZoneCasts::Try(*lut, ts, converted)) {
@@ -854,26 +923,41 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
     }
   }
 
+  static std::unique_ptr<FunctionData> BindDate(
+    BindScalarFunctionInput& input) {
+    input.GetBoundFunction().GetArguments()[1] = LogicalType::TIMESTAMP_TZ;
+    return BindGregorian(input);
+  }
+
   static void AddFunction(const Identifier& name, BuiltinFunctions& loader) {
     ScalarFunctionSet set{name};
     ScalarFunction ts_fun(
       {}, LogicalType::TIMESTAMP_TZ,
-      Execute<ICUFromNaiveTimestamp, timestamp_t, timestamp_tz_t>, Bind);
+      Execute<ICUFromNaiveTimestamp, timestamp_t, timestamp_tz_t>,
+      BindGregorian);
     ts_fun.GetSignature()
       .AddParameter("timezone", LogicalType::VARCHAR)
       .AddParameter("timestamp", LogicalType::TIMESTAMP);
     set.AddFunction(ts_fun);
     ScalarFunction tstz_fun(
       {}, LogicalType::TIMESTAMP,
-      Execute<ICUToNaiveTimestamp, timestamp_tz_t, timestamp_t>, Bind);
+      Execute<ICUToNaiveTimestamp, timestamp_tz_t, timestamp_t>, BindGregorian);
     tstz_fun.GetSignature()
       .AddParameter("timezone", LogicalType::VARCHAR)
       .AddParameter("timestamp", LogicalType::TIMESTAMP_TZ);
     set.AddFunction(tstz_fun);
 
+    ScalarFunction date_fun(
+      {}, LogicalType::TIMESTAMP,
+      Execute<ICUToNaiveTimestamp, timestamp_tz_t, timestamp_t>, BindDate);
+    date_fun.GetSignature()
+      .AddParameter("timezone", LogicalType::VARCHAR)
+      .AddParameter("timestamp", LogicalType::DATE);
+    set.AddFunction(date_fun);
+
     ScalarFunction timetz_fun({}, LogicalType::TIME_TZ,
                               Execute<ICUToTimeTZ, dtime_tz_t, dtime_tz_t>,
-                              Bind);
+                              BindGregorian);
     timetz_fun.GetSignature()
       .AddParameter("timezone", LogicalType::VARCHAR)
       .AddParameter("timestamp", LogicalType::TIME_TZ);
@@ -881,7 +965,8 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 
     ScalarFunction timens_fun(
       {}, LogicalType::TIMESTAMP_TZ_NS,
-      Execute<ICUFromNaiveTimestamp, timestamp_ns_t, timestamp_tz_ns_t>, Bind);
+      Execute<ICUFromNaiveTimestamp, timestamp_ns_t, timestamp_tz_ns_t>,
+      BindGregorian);
     timens_fun.GetSignature()
       .AddParameter("timezone", LogicalType::VARCHAR)
       .AddParameter("timestamp", LogicalType::TIMESTAMP_NS);
@@ -889,7 +974,8 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 
     ScalarFunction timetzns_fun(
       {}, LogicalType::TIMESTAMP_NS,
-      Execute<ICUToNaiveTimestamp, timestamp_tz_ns_t, timestamp_ns_t>, Bind);
+      Execute<ICUToNaiveTimestamp, timestamp_tz_ns_t, timestamp_ns_t>,
+      BindGregorian);
     timetzns_fun.GetSignature()
       .AddParameter("timezone", LogicalType::VARCHAR)
       .AddParameter("timestamp", LogicalType::TIMESTAMP_TZ_NS);

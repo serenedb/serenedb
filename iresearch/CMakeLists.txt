@@ -1,5 +1,5 @@
 find_package(FLEX)
-find_package(BISON)
+find_package(BISON 3.8)
 if(FLEX_FOUND AND BISON_FOUND)
     set(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY ON)
     add_custom_command(
@@ -41,10 +41,7 @@ target_include_directories(
     INTERFACE
         ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
-        ${CMAKE_SOURCE_DIR}/third_party/pdqsort
-        ${CMAKE_SOURCE_DIR}/third_party/ska_sort
         ${CMAKE_SOURCE_DIR}/third_party/tdigest
-        ${CMAKE_SOURCE_DIR}/third_party/vergesort
 )
 target_compile_definitions(duckdb_deps INTERFACE MAGIC_ENUM_RANGE_MAX=255)
 target_link_libraries(

@@ -14,6 +14,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/operator/join/physical_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -35,25 +36,24 @@ class PositionalJoinGlobalState : public GlobalSinkState {
  public:
   explicit PositionalJoinGlobalState(ClientContext& context,
                                      const PhysicalPositionalJoin& op)
-    : rhs(context, op.children[1].get().GetTypes()),
-      initialized(false),
+    : initialized(false),
+      exhausted(false),
+      rhs(context, op.children[1].get().GetTypes()),
       source_count(0),
       source_offset(0),
-      exhausted(false),
       rows_scanned(0) {
     rhs.InitializeAppend(append_state);
   }
 
+  bool initialized;
+  bool exhausted;
   ColumnDataCollection rhs;
   ColumnDataAppendState append_state;
   absl::Mutex rhs_lock;
-
-  bool initialized;
   ColumnDataScanState scan_state;
   DataChunk source;
   idx_t source_count;
   idx_t source_offset;
-  bool exhausted;
   std::atomic<idx_t> rows_scanned;
 
   void InitializeScan();
@@ -71,7 +71,7 @@ std::unique_ptr<GlobalSinkState> PhysicalPositionalJoin::GetGlobalSinkState(
 SinkResultType PhysicalPositionalJoin::Sink(ExecutionContext& context,
                                             DataChunk& chunk,
                                             OperatorSinkInput& input) const {
-  auto& sink = input.global_state.Cast<PositionalJoinGlobalState>();
+  auto& sink = downCast<PositionalJoinGlobalState>(input.global_state);
   absl::MutexLock client_guard(sink.rhs_lock);
   sink.rhs.Append(sink.append_state, chunk);
   return SinkResultType::NEED_MORE_INPUT;
@@ -170,7 +170,7 @@ void PositionalJoinGlobalState::Execute(DataChunk& input, DataChunk& output) {
 OperatorResultType PhysicalPositionalJoin::Execute(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate, OperatorState& state_p) const {
-  auto& sink = sink_state->Cast<PositionalJoinGlobalState>();
+  auto& sink = downCast<PositionalJoinGlobalState>(*sink_state);
   sink.Execute(input, chunk);
   return OperatorResultType::NEED_MORE_INPUT;
 }
@@ -210,7 +210,7 @@ void PositionalJoinGlobalState::GetData(DataChunk& output) {
 SourceResultType PhysicalPositionalJoin::GetDataInternal(
   ExecutionContext& context, DataChunk& result,
   OperatorSourceInput& input) const {
-  auto& sink = sink_state->Cast<PositionalJoinGlobalState>();
+  auto& sink = downCast<PositionalJoinGlobalState>(*sink_state);
   sink.GetData(result);
 
   return result.size() == 0 ? SourceResultType::FINISHED
@@ -219,7 +219,7 @@ SourceResultType PhysicalPositionalJoin::GetDataInternal(
 
 ProgressData PhysicalPositionalJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  auto& sink = sink_state->Cast<PositionalJoinGlobalState>();
+  auto& sink = downCast<PositionalJoinGlobalState>(*sink_state);
   ProgressData progress;
   progress.total = double(std::max<idx_t>(sink.rhs.Count(), 1));
   progress.done = sink.rhs.Count() == 0
@@ -230,7 +230,7 @@ ProgressData PhysicalPositionalJoin::GetProgress(
 
 void PhysicalPositionalJoin::SourceFinished(ClientContext& context,
                                             GlobalSourceState& gstate) const {
-  auto& sink = sink_state->Cast<PositionalJoinGlobalState>();
+  auto& sink = downCast<PositionalJoinGlobalState>(*sink_state);
   sink.rows_scanned.store(sink.rhs.Count(), std::memory_order_relaxed);
 }
 

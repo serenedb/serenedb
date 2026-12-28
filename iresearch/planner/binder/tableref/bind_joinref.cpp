@@ -46,6 +46,7 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -126,25 +127,29 @@ class NaturalSide final {
   struct Column {
     std::string_view name;
     std::string_view key;
-    const Binding* table;
-    idx_t position;
+    const Binding* table = nullptr;
+    idx_t position = 0;
     optional_ptr<UsingColumnSet> merged;
     bool is_ambiguous = false;
   };
 
   explicit NaturalSide(BindContext& scope) {
-    for (const auto& table : scope.GetBindingsList()) {
+    for (const auto& [table, merged] : scope.Output()) {
+      if (merged) {
+        Add({.name = merged->name, .key = merged->name, .merged = merged});
+        continue;
+      }
       for (idx_t i = 0; i < table->GetColumnCount(); ++i) {
-        if (table->IsHidden(i)) {
+        const auto& bound = table->GetColumnNames()[i];
+        if (table->IsHidden(i) ||
+            scope.GetUsingBinding(bound, table->GetBindingAlias())) {
           continue;
         }
-        const auto& bound = table->GetColumnNames()[i];
-        const auto merged =
-          scope.GetUsingBinding(bound, table->GetBindingAlias());
-        const auto& name =
-          merged ? merged->name : table->GetColumnDisplayNames()[i];
-        Add(
-          {name, table->IsRepeated(i) ? bound : name, table.get(), i, merged});
+        const auto& name = table->GetColumnDisplayNames()[i];
+        Add({.name = name,
+             .key = table->IsRepeated(i) ? bound : name,
+             .table = table,
+             .position = i});
       }
     }
   }
@@ -267,7 +272,7 @@ Identifier NameOfTarget(const TableRef& target) {
     return target.alias;
   }
   if (target.type == TableReferenceType::BASE_TABLE) {
-    return target.Cast<BaseTableRef>().Table();
+    return downCast<BaseTableRef>(target).Table();
   }
   return {};
 }
@@ -413,9 +418,6 @@ BoundStatement Binder::Bind(JoinRef& ref) {
     }
   }();
   bind_context.AddContext(std::move(left_scope));
-  if (ref.is_implicit) {
-    bind_context.BeginFromItem();
-  }
   bind_context.AddContext(std::move(right_scope));
   for (const auto& set : merged_columns) {
     bind_context.NoteRead(set);

@@ -21,6 +21,7 @@
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ std::unique_ptr<FunctionData> VariantExtractBindData::Copy() const {
 }
 
 bool VariantExtractBindData::Equals(const FunctionData& other) const {
-  auto& bind_data = other.Cast<VariantExtractBindData>();
+  auto& bind_data = downCast<VariantExtractBindData>(other);
   return component == bind_data.component;
 }
 
@@ -49,7 +50,7 @@ static std::unique_ptr<BaseStatistics> VariantExtractPropagateStats(
   auto& child_stats = input.child_stats;
   auto& bind_data = input.bind_data;
 
-  auto& info = bind_data->Cast<VariantExtractBindData>();
+  auto& info = downCast<VariantExtractBindData>(*bind_data);
   auto& variant_stats = child_stats[0];
   const bool is_shredded = VariantStats::IsShredded(variant_stats);
   if (!is_shredded) {
@@ -85,6 +86,9 @@ static std::unique_ptr<FunctionData> VariantExtractBind(
       "path");
   }
   const auto& path = *arguments[1];
+  if (path.GetReturnType().IsUnknown()) {
+    throw ParameterNotResolvedException();
+  }
   if (path.GetReturnType().id() != LogicalTypeId::VARCHAR &&
       !path.GetReturnType().IsIntegral()) {
     throw BinderException(
@@ -108,7 +112,7 @@ static std::unique_ptr<FunctionData> VariantExtractBind(
 }
 
 static bool TryShreddedExtractRecursive(
-  const Vector& input, const std::vector<VariantPathComponent>& components,
+  const Vector& input, std::span<const VariantPathComponent> components,
   Vector& result, idx_t count, idx_t path_index = 0) {
   if (path_index >= components.size()) {
     // reached the end of the path - shred
@@ -170,9 +174,8 @@ static bool TryShreddedExtractRecursive(
 }
 
 static bool TryFromShreddedExtract(
-  const Vector& variant_vec,
-  const std::vector<VariantPathComponent>& components, Vector& result,
-  idx_t count) {
+  const Vector& variant_vec, std::span<const VariantPathComponent> components,
+  Vector& result, idx_t count) {
   if (variant_vec.GetVectorType() != VectorType::SHREDDED_VECTOR) {
     // input vector is not shredded
     return false;
@@ -186,9 +189,8 @@ static bool TryFromShreddedExtract(
 }
 
 void VariantUtils::VariantExtract(
-  const Vector& variant_vec,
-  const std::vector<VariantPathComponent>& components, Vector& result,
-  idx_t count) {
+  const Vector& variant_vec, std::span<const VariantPathComponent> components,
+  Vector& result, idx_t count) {
   if (TryFromShreddedExtract(variant_vec, components, result, count)) {
     return;
   }
@@ -336,9 +338,10 @@ static void VariantExtractFunction(DataChunk& input, ExpressionState& state,
   D_ASSERT(path.GetVectorType() == VectorType::CONSTANT_VECTOR);
   (void)path;
 
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<VariantExtractBindData>();
-  VariantUtils::VariantExtract(variant_vec, {info.component}, result, count);
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<VariantExtractBindData>(*func_expr.BindInfo());
+  VariantUtils::VariantExtract(variant_vec, std::span(&info.component, 1),
+                               result, count);
 }
 
 ScalarFunctionSet VariantExtractFun::GetFunctions() {

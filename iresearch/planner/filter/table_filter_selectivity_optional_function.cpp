@@ -9,12 +9,15 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -22,10 +25,10 @@ SelectivityOptionalFilterState::SelectivityStats::SelectivityStats(
   const idx_t n_vectors_to_check, const float selectivity_threshold)
   : n_vectors_to_check(n_vectors_to_check),
     selectivity_threshold(selectivity_threshold),
+    status(FilterStatus::ACTIVE),
     tuples_accepted(0),
     tuples_processed(0),
     vectors_processed(0),
-    status(FilterStatus::ACTIVE),
     pause_multiplier(0) {}
 
 void SelectivityOptionalFilterState::SelectivityStats::Update(idx_t accepted,
@@ -53,6 +56,21 @@ void SelectivityOptionalFilterState::SelectivityStats::Update(idx_t accepted,
       pause_multiplier = 0;  // selective enough, reset the pause duration
     }
   }
+}
+
+void SelectivityOptionalFilterState::SelectivityStats::FilterChanged() {
+  static constexpr idx_t FREE_TRIALS = 4;
+  static constexpr idx_t MAXIMUM_WAIT = 4;
+  const auto trials = std::clamp<idx_t>(pause_multiplier, FREE_TRIALS,
+                                        FREE_TRIALS + MAXIMUM_WAIT);
+  if (vectors_processed < n_vectors_to_check + trials - FREE_TRIALS) {
+    return;
+  }
+  pause_multiplier = std::min(pause_multiplier, trials);
+  vectors_processed = n_vectors_to_check - 1;
+  tuples_accepted = 0;
+  tuples_processed = 0;
+  status = FilterStatus::ACTIVE;
 }
 
 bool SelectivityOptionalFilterState::SelectivityStats::IsActive() const {
@@ -83,7 +101,7 @@ std::unique_ptr<FunctionData> SelectivityOptionalFilterFunctionData::Copy()
 
 bool SelectivityOptionalFilterFunctionData::Equals(
   const FunctionData& other_p) const {
-  auto& other = other_p.Cast<SelectivityOptionalFilterFunctionData>();
+  auto& other = downCast<SelectivityOptionalFilterFunctionData>(other_p);
   if (selectivity_threshold != other.selectivity_threshold ||
       n_vectors_to_check != other.n_vectors_to_check) {
     return false;
@@ -103,7 +121,7 @@ static void SelectivityOptionalFilterSerialize(
   if (!bind_data) {
     return;
   }
-  auto& data = bind_data->Cast<SelectivityOptionalFilterFunctionData>();
+  auto& data = downCast<SelectivityOptionalFilterFunctionData>(*bind_data);
   serializer.WritePropertyWithDefault<std::unique_ptr<Expression>>(
     200, "child_filter_expr", data.child_filter_expr);
   serializer.WritePropertyWithDefault<float>(201, "selectivity_threshold",
@@ -134,7 +152,7 @@ static std::unique_ptr<FunctionLocalState>
 SelectivityOptionalFilterInitLocalState(ExpressionState& state,
                                         const BoundFunctionExpression& expr,
                                         FunctionData* bind_data) {
-  auto& data = bind_data->Cast<SelectivityOptionalFilterFunctionData>();
+  auto& data = downCast<SelectivityOptionalFilterFunctionData>(*bind_data);
   if (!data.child_filter_expr) {
     return nullptr;
   }
@@ -153,7 +171,7 @@ static idx_t SelectivityOptionalFilterSelect(
     return SetAllTrueSelection(args.size(), sel, true_sel, false_sel);
   }
   auto& local_state =
-    local_state_ptr->Cast<SelectivityOptionalFilterLocalState>();
+    downCast<SelectivityOptionalFilterLocalState>(*local_state_ptr);
   auto count = args.size();
   if (!local_state.IsActive()) {
     local_state.Update(0, 0);
@@ -191,7 +209,8 @@ FilterPropagateResult SelectivityOptionalFilterScalarFun::FilterPrune(
   if (!input.bind_data) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& data = input.bind_data->Cast<SelectivityOptionalFilterFunctionData>();
+  auto& data =
+    downCast<SelectivityOptionalFilterFunctionData>(*input.bind_data);
   if (!data.child_filter_expr) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }

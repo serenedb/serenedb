@@ -15,13 +15,14 @@
 
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/types/column/partitioned_column_data.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
 struct MultiFilePushdownInfo;
 
 struct HivePartitioningFilterInfo {
-  irs::containers::NodeHashMap<std::string, column_t> column_map;
+  irs::containers::FlatHashMap<std::string, column_t> column_map;
   bool hive_enabled;
   bool filename_enabled;
 };

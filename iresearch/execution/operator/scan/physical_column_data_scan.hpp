@@ -72,7 +72,9 @@ class PhysicalColumnDataScan : public PhysicalOperator {
   bool SupportsPartitioning(
     const OperatorPartitionInfo& partition_info) const override;
 
-  OrderPreservationType SourceOrder() const override { return source_order; }
+  OrderPreservationType SourceOrder() const override {
+    return cte_source ? cte_source->SourceOrder() : source_order;
+  }
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
   bool ParallelSource() const override { return true; }

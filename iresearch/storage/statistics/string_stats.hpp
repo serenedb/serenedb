@@ -21,7 +21,6 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
-#include "iresearch/storage/statistics/stats_merge_type.hpp"
 
 namespace duckdb {
 
@@ -54,10 +53,10 @@ struct StringStatsData {
   bool has_unicode;
   //! Whether or not the maximum string length is known
   bool has_max_string_length;
-  //! The maximum string length in bytes
-  uint32_t max_string_length;
   //! Whether or not the maximum string length is known
   bool has_min_string_length;
+  //! The maximum string length in bytes
+  uint32_t max_string_length;
   //! The minimum string length in bytes
   uint32_t min_string_length;
   //! WHether or not the total string length is known
@@ -91,8 +90,6 @@ struct StringStats {
   static uint32_t MaxStringLength(const BaseStatistics& stats);
   //! Returns the minimum string length if it is known
   static optional_idx MinStringLength(const BaseStatistics& stats);
-  //! Returns the total string length if known
-  static optional_idx TotalStringLength(const BaseStatistics& stats);
   //! Whether or not the strings can contain unicode
   static bool CanContainUnicode(const BaseStatistics& stats);
   //! Returns the min value
@@ -145,11 +142,9 @@ struct StringStats {
                      StringStatsType type);
   static void SetMax(BaseStatistics& stats, const string_t& value,
                      StringStatsType type);
-  static void Merge(BaseStatistics& stats, const BaseStatistics& other,
-                    StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
+  static void Merge(BaseStatistics& stats, const BaseStatistics& other);
   static void Merge(BaseStatistics& stats, const StatsWriter<string_t>& other);
-  static void Merge(BaseStatistics& stats, const StringStatsData& other_data,
-                    StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
+  static void Merge(BaseStatistics& stats, const StringStatsData& other_data);
   static void Verify(const BaseStatistics& stats, const Vector& vector,
                      const SelectionVector& sel, idx_t count);
   static void Copy(BaseStatistics& stats, const BaseStatistics& other);

@@ -11,9 +11,12 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "re2/literal_finder.h"
 #include "re2/segment_plan.h"
 
@@ -56,9 +59,9 @@ struct LikeMatcher : public FunctionData {
     : like_pattern(std::move(like_pattern_p)),
       has_escape(has_escape),
       escape(escape),
-      segments(std::move(segments)),
       has_start_percentage(has_start_percentage),
       has_end_percentage(has_end_percentage),
+      segments(std::move(segments)),
       plan(std::move(plan_p)) {}
 
   bool HasPlan() const { return plan != nullptr; }
@@ -134,7 +137,7 @@ struct LikeMatcher : public FunctionData {
   }
 
   static std::shared_ptr<LikeMatcher> CreateSegments(
-    const std::vector<std::string>& literals, bool anchored_start,
+    std::span<const std::string> literals, bool anchored_start,
     bool anchored_end) {
     std::vector<LikeSegment> segments;
     for (auto& literal : literals) {
@@ -154,7 +157,7 @@ struct LikeMatcher : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<LikeMatcher>();
+    auto& other = downCast<LikeMatcher>(other_p);
     return like_pattern == other.like_pattern &&
            has_escape == other.has_escape && escape == other.escape;
   }
@@ -215,9 +218,9 @@ struct LikeMatcher : public FunctionData {
   std::string like_pattern;
   bool has_escape;
   char escape;
-  std::vector<LikeSegment> segments;
   bool has_start_percentage;
   bool has_end_percentage;
+  std::vector<LikeSegment> segments;
   std::shared_ptr<const re2::SegmentPlan> plan;
 };
 

@@ -20,8 +20,8 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -78,7 +78,7 @@ using parsed_expression_map_t =
 
 template<typename T, typename V>
 class SubexpressionMap {
-  using Entries = irs::containers::NodeHashMap<ExpressionKey<T>, V>;
+  using Entries = irs::containers::FlatHashMap<ExpressionKey<T>, V>;
 
  public:
   V& operator[](const T& expr) {

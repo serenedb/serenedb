@@ -28,9 +28,9 @@ The function takes two positional arguments and returns `LIST(BLOB)`:
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `tokens` | `LIST(VARCHAR)` or `LIST(BLOB)` | **required** | The token set to summarize. A NULL list yields NULL; NULL elements inside the list are skipped |
-| `num_hashes` | `INTEGER` | **required** | Signature width. Must be a foldable constant and `>= 1` |
+| `num_hashes` | `INTEGER` | **required** | Signature width, `>= 1` |
 
-`num_hashes` is read when the query is bound, so it fails there: `minhash: num_hashes must be a constant` for a non-foldable argument, `minhash: num_hashes must not be NULL`, and `minhash: num_hashes must be >= 1, got <n>`.
+`num_hashes` is read once for the whole query, so it can't come from a column. A constant, an expression over constants and a query parameter all work. `NULL` and values below 1 are errors.
 
 ## Tokenization
 

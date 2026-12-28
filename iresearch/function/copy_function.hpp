@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -92,7 +93,7 @@ struct CopyOptionsInput {
 struct CopyToPropagateStatsInput {
   ClientContext& context;
   FunctionData& bind_data;
-  const std::vector<optional_ptr<BaseStatistics>>& column_stats;
+  std::span<const optional_ptr<BaseStatistics>> column_stats;
 };
 
 struct CopyFunctionFileStatistics {
@@ -168,7 +169,7 @@ using copy_to_get_written_statistics_t =
 using copy_to_select_t =
   std::vector<std::unique_ptr<Expression>> (*)(CopyToSelectInput& input);
 using copy_written_type_t = std::optional<LogicalType> (*)(
-  const LogicalType& type, CopyToType copy_to_type);
+  ClientContext& context, const LogicalType& type, CopyToType copy_to_type);
 using copy_to_initialize_operator_t = void (*)(GlobalFunctionData& gstate,
                                                const PhysicalOperator& op);
 using copy_to_propagate_statistics_t =
@@ -204,7 +205,7 @@ struct CopyFunctionBatchAnalyzer {
 };
 
 template<LogicalTypeId... Lost>
-std::optional<LogicalType> LostInExport(const LogicalType& type,
+std::optional<LogicalType> LostInExport(ClientContext&, const LogicalType& type,
                                         CopyToType copy_to_type) {
   if (copy_to_type == CopyToType::EXPORT_DATABASE &&
       ((type.id() == Lost) || ...)) {

@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "catalog/definition.hpp"
+#include "catalog/names.hpp"
 #include "catalog/object.hpp"
 #include "catalog/oid.hpp"
 #include "catalog/progress.hpp"
@@ -97,9 +98,6 @@ struct OwnType {
 
 OwnType FindOwnType(const Session& session, uint64_t oid);
 
-std::string ArrayTypeName(const catalog::CatalogVersion& version,
-                          const catalog::Object& element);
-
 class ArrayTypeNames final {
  public:
   SystemText Of(const catalog::CatalogVersion& version,
@@ -107,6 +105,7 @@ class ArrayTypeNames final {
 
  private:
   const catalog::CatalogVersion* _version = nullptr;
+  catalog::ArrayNames _known;
   catalog::Oid _schema = 0;
   bool _unprefixed = false;
 };

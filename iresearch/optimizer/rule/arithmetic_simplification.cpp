@@ -16,33 +16,15 @@
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-ArithmeticSimplificationRule::ArithmeticSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // match on an OperatorExpression that has a ConstantExpression as child
-  auto op = std::make_unique<FunctionExpressionMatcher>();
-  op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
-  op->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  op->policy = SetMatcher::Policy::SOME;
-  static constexpr std::string_view kArithmeticFunctions[]{"+", "-", "*", "/",
-                                                           "//"};
-  op->function = std::make_unique<ManyFunctionMatcher>(kArithmeticFunctions);
-  // and only with numeric results
-  op->type = std::make_unique<NumericTypeMatcher>();
-  op->matchers[0]->type = std::make_unique<NumericTypeMatcher>();
-  op->matchers[1]->type = std::make_unique<NumericTypeMatcher>();
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
-  auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
-  auto& constant = bindings[1].get().Cast<BoundConstantExpression>();
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& constant = downCast<BoundConstantExpression>(bindings[1].get());
   idx_t constant_child = root.GetChildren()[0].get() == &constant ? 0 : 1;
   D_ASSERT(root.GetChildren().size() == 2);
   (void)root;
@@ -51,7 +33,7 @@ std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
     return std::make_unique<BoundConstantExpression>(
       Value(root.GetReturnType()));
   }
-  auto& func_name = root.Function().GetName();
+  const auto func_name = root.Function().GetPrimaryName();
   if (func_name == "/") {
     if (constant_child == 1 && constant.GetValue() == 1 &&
         (root.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::FLOAT ||
@@ -91,7 +73,8 @@ std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
     } else if (constant.GetValue() == 0) {
       // multiply by zero: replace with constant or null
       return ExpressionRewriter::ConstantOrNull(
-        GetContext(), std::move(root.GetChildrenMutable()[1 - constant_child]),
+        rewriter.context,
+        std::move(root.GetChildrenMutable()[1 - constant_child]),
         Value::Numeric(root.GetReturnType(), 0));
     }
   } else if (func_name == "//") {

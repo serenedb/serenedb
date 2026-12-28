@@ -12,19 +12,19 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
 template<typename T>
-using type_map_t = irs::containers::NodeHashMap<LogicalType, T>;
+using type_map_t = irs::containers::FlatHashMap<LogicalType, T>;
 
 using type_set_t = irs::containers::NodeHashSet<LogicalType>;
 
 template<typename T>
-using type_id_map_t = irs::containers::NodeHashMap<LogicalTypeId, T>;
+using type_id_map_t = irs::containers::FlatHashMap<LogicalTypeId, T>;
 
-using type_id_set_t = irs::containers::NodeHashSet<LogicalTypeId>;
+using type_id_set_t = irs::containers::FlatHashSet<LogicalTypeId>;
 
 }  // namespace duckdb

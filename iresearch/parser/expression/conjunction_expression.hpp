@@ -63,6 +63,8 @@ class ConjunctionExpression : public ParsedExpression {
  private:
   ConjunctionExpression();
 
+  void VerifyType(const Deserializer& deserializer) const;
+
  private:
   std::vector<std::unique_ptr<ParsedExpression>> children;
 

@@ -13,6 +13,7 @@
 
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -31,11 +32,12 @@ class ColumnAliasBinder {
                  std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
                  bool root_expression, BindResult& result);
   // Check if the column reference is an SELECT item alias.
-  bool DoesColumnAliasExist(const ColumnRefExpression& colref);
+  bool DoesColumnAliasExist(const Binder& binder,
+                            const ColumnRefExpression& colref) const;
 
  private:
   SelectBindState& bind_state;
-  irs::containers::NodeHashSet<idx_t> visited_select_indexes;
+  irs::containers::FlatHashSet<idx_t> visited_select_indexes;
 };
 
 }  // namespace duckdb

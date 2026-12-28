@@ -56,8 +56,15 @@ namespace sdb::catalog {
 class Session;
 
 enum class Isolation : uint8_t {
+  ReadUncommitted,
   ReadCommitted,
   RepeatableRead,
+};
+
+struct TransactionModes {
+  Isolation isolation = Isolation::RepeatableRead;
+  bool read_only = false;
+  bool deferrable = false;
 };
 
 [[noreturn]] void ThrowWritesTwoPlaces();
@@ -81,6 +88,9 @@ class Transaction final {
   void SetReadOnly(bool on) noexcept { _read_only = on; }
   bool Deferrable() const noexcept { return _deferrable; }
   void SetDeferrable(bool on) noexcept { _deferrable = on; }
+  TransactionModes Modes() const noexcept {
+    return {_isolation, _read_only, _deferrable};
+  }
   bool HadQuery() const noexcept { return _queried; }
   void Queried() noexcept { _first_query = !std::exchange(_queried, true); }
   uint64_t Statements() const noexcept { return _statements; }
@@ -157,13 +167,13 @@ class Transaction final {
     Operations operations;
   };
   struct Drawn {
-    const Counter* counter = nullptr;
+    std::shared_ptr<const Counter> counter;
     Oid sequence = 0;
   };
   struct Advanced {
     Oid object = 0;
-    ProgressChange change;
     bool wakes = false;
+    ProgressChange change;
   };
   struct RemotePart {
     Oid server = 0;

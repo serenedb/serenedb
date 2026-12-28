@@ -22,6 +22,7 @@
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -37,6 +38,20 @@ BoundWindowExpression::BoundWindowExpression(
     bind_info(std::move(bind_info)),
     ignore_nulls(false),
     distinct(false) {}
+
+static bool IsPeerBoundary(const WindowBoundary boundary) {
+  return boundary == WindowBoundary::CURRENT_ROW_RANGE ||
+         boundary == WindowBoundary::CURRENT_ROW_GROUPS;
+}
+
+bool BoundWindowExpression::FramesArePartitions() const {
+  const auto all_are_peers = orders.empty();
+  return exclude_clause == WindowExcludeMode::NO_OTHER &&
+         (start == WindowBoundary::UNBOUNDED_PRECEDING ||
+          (all_are_peers && IsPeerBoundary(start))) &&
+         (end == WindowBoundary::UNBOUNDED_FOLLOWING ||
+          (all_are_peers && IsPeerBoundary(end)));
+}
 
 bool BoundWindowExpression::IsNodeVolatile() const {
   auto stability =
@@ -54,7 +69,7 @@ bool BoundWindowExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundWindowExpression>();
+  auto& other = downCast<BoundWindowExpression>(other_p);
   const auto same_function =
     aggregate ? other.aggregate && *aggregate == *other.aggregate
               : other.window && *window == *other.window;
@@ -106,12 +121,12 @@ void BoundWindowExpression::RetainSQLRange(optional_ptr<const Expression> start,
   sql_range_start =
     start && start->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
       ? ConstantExpression::FromValue(
-          start->Cast<BoundConstantExpression>().GetValue())
+          downCast<BoundConstantExpression>(*start).GetValue())
       : nullptr;
   sql_range_end =
     end && end->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
       ? ConstantExpression::FromValue(
-          end->Cast<BoundConstantExpression>().GetValue())
+          downCast<BoundConstantExpression>(*end).GetValue())
       : nullptr;
   sql_range_order_type = order_type;
 }

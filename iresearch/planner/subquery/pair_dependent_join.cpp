@@ -22,6 +22,8 @@
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
 #include "iresearch/planner/subquery/pair_dependent_full_outer_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -29,7 +31,7 @@ std::unique_ptr<LogicalOperator>
 RecursiveDependentJoinPlanner::PlanPairDependentLateralJoin(
   Binder& binder, std::unique_ptr<LogicalOperator> left,
   std::unique_ptr<LogicalOperator> right, std::unique_ptr<Expression> condition,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
   JoinType join_type) {
   auto filter = std::make_unique<LogicalFilter>(std::move(condition));
   filter->AddChild(std::move(right));
@@ -46,8 +48,8 @@ RecursiveDependentJoinPlanner::PlanPairDependentLateralJoin(
 
 static bool HasPairDependentSubquery(
   Expression& expression,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY &&
       JoinSide::GetCurrentJoinSide(expression, left_bindings, right_bindings) ==
         JoinSide::BOTH) {
@@ -67,8 +69,6 @@ static bool SupportsPairDependentRewrite(JoinType join_type) {
     case JoinType::RIGHT:
     case JoinType::SEMI:
     case JoinType::ANTI:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
     case JoinType::OUTER:
       return true;
     default:
@@ -82,12 +82,12 @@ bool RecursiveDependentJoinPlanner::CanRewritePairDependentJoinCondition(
       op.children.size() != 2) {
     return false;
   }
-  auto& join = op.Cast<LogicalAnyJoin>();
+  auto& join = downCast<LogicalAnyJoin>(op);
   if (!join.condition || !SupportsPairDependentRewrite(join.join_type)) {
     return false;
   }
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*op.children[0], left_bindings);
   LogicalJoin::GetTableReferences(*op.children[1], right_bindings);
   return HasPairDependentSubquery(*join.condition, left_bindings,
@@ -128,11 +128,11 @@ bool RecursiveDependentJoinPlanner::TryRewritePairDependentJoinCondition(
     return false;
   }
 
-  auto& join = op->Cast<LogicalAnyJoin>();
+  auto& join = downCast<LogicalAnyJoin>(*op);
   auto join_type = join.join_type;
   auto expected_bindings = op->GetColumnBindings();
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*op->children[0], left_bindings);
   LogicalJoin::GetTableReferences(*op->children[1], right_bindings);
   if (join_type == JoinType::OUTER) {
@@ -163,15 +163,6 @@ bool RecursiveDependentJoinPlanner::TryRewritePairDependentJoinCondition(
       op = RestoreJoinOutput(binder, std::move(op), expected_bindings,
                              replacements);
       return true;
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI: {
-      auto normalized_type =
-        join_type == JoinType::RIGHT_SEMI ? JoinType::SEMI : JoinType::ANTI;
-      op = PlanPairDependentLateralJoin(binder, std::move(right),
-                                        std::move(left), std::move(condition),
-                                        right_bindings, normalized_type);
-      return true;
-    }
     case JoinType::OUTER: {
       auto result = PairDependentFullOuterJoinPlanner::Plan(
         binder, std::move(condition), std::move(left), std::move(right),

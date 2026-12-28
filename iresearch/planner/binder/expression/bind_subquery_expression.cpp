@@ -10,9 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -21,6 +19,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -47,7 +46,7 @@ static void ExtractSubqueryChildren(
     // not a function
     return;
   }
-  auto& function = child->Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(*child);
   if (function.Function().GetName() != "row") {
     // not "ROW"
     return;
@@ -70,8 +69,7 @@ static void ExtractSubqueryChildren(
   // split. Row-valued <> is not element-wise under SQL three-valued logic: e.g.
   // (1, 2) <> (1, NULL) yields NULL, not FALSE.
   if (comparison_type != ExpressionType::COMPARE_EQUAL &&
-      comparison_type != ExpressionType::COMPARE_DISTINCT_FROM &&
-      comparison_type != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+      !ComparisonAcceptsNulls(comparison_type)) {
     // Keep the struct intact for row-valued comparisons with non-element-wise
     // semantics.
     return;
@@ -90,13 +88,13 @@ static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(
   if (node.type != QueryNodeType::SELECT_NODE) {
     return nullptr;
   }
-  auto& select = node.Cast<SelectNode>();
+  auto& select = downCast<SelectNode>(node);
   if (select.select_list.size() != 1 ||
       select.select_list[0]->GetExpressionClass() !=
         ExpressionClass::FUNCTION) {
     return nullptr;
   }
-  auto& unnest = select.select_list[0]->Cast<FunctionExpression>();
+  auto& unnest = downCast<FunctionExpression>(*select.select_list[0]);
   if (unnest.FunctionName() != "unnest" || unnest.GetArguments().size() != 1) {
     return nullptr;
   }
@@ -139,19 +137,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::BindOverParameter(
   if (child.HasError()) {
     return child;
   }
-  const auto element_type = LogicalType::NormalizeType(
-    ExpressionBinder::GetExpressionReturnType(*child.expression));
-  auto parameters = binder.GetParameters();
-  if (parameters && element_type.IsValid() && !element_type.IsUnknown() &&
-      element_type.id() != LogicalTypeId::SQLNULL) {
-    const auto parameter_type = parameters->GetReturnType(
-      parameter->Cast<ParameterExpression>().Identifier());
-    if (parameter_type.IsUnknown() ||
-        parameter_type.id() == LogicalTypeId::STRING_LITERAL) {
-      parameter = std::make_unique<CastExpression>(
-        LogicalType::LIST(element_type), std::move(parameter));
-    }
-  }
+  CastUnknownArray(parameter, GetExpressionReturnType(*child.expression));
   return BindSubquery(expr, std::move(child.expression), depth);
 }
 

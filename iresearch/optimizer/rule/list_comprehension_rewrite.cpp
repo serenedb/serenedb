@@ -11,11 +11,13 @@
 
 #include "iresearch/optimizer/rule/list_comprehension_rewrite.hpp"
 
-#include "catalog/builtin.hpp"
+#include <optional>
+
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/lambda_functions.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -23,30 +25,10 @@
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
-
-bool IsTargetListFunction(const BoundFunctionExpression& expr,
-                          std::string_view target_name) {
-  if (expr.GetChildren().size() < 2 ||
-      expr.GetChildren()[1]->GetExpressionClass() !=
-        ExpressionClass::BOUND_LAMBDA) {
-    return false;
-  }
-  if (expr.Function().GetName() == target_name) {
-    D_ASSERT(
-      expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::LIST ||
-      expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL);
-    return true;
-  }
-
-  const auto* builtin = sdb::catalog::Builtins::Get().Find(
-    sdb::catalog::Kind::ScalarFunction, expr.Function().GetName());
-  return builtin &&
-         builtin->As<sdb::catalog::ScalarFunctionDefinition>().alias_of ==
-           target_name;
-}
 
 bool IsStructPack(const BoundFunctionExpression& expr) {
   return expr.Function().GetName() == "struct_pack";
@@ -65,7 +47,7 @@ optional_ptr<const Expression> FindStructPackChildByName(
 
 bool UsesIndexParameter(const Expression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-    return expr.Cast<BoundReferenceExpression>().Index() == 0;
+    return downCast<BoundReferenceExpression>(expr).Index() == 0;
   }
   return ExpressionIterator::AnyChild(
     expr, [](const Expression& child) { return UsesIndexParameter(child); });
@@ -74,7 +56,7 @@ bool UsesIndexParameter(const Expression& expr) {
 void RemoveIndexInputSlot(std::unique_ptr<Expression>& expr) {
   ExpressionIterator::VisitExpressionClassMutable(
     expr, ExpressionClass::BOUND_REF, [&](std::unique_ptr<Expression>& child) {
-      auto& ref = child->Cast<BoundReferenceExpression>();
+      auto& ref = downCast<BoundReferenceExpression>(*child);
       D_ASSERT(ref.Index() > 0);
       ref.IndexMutable()--;
     });
@@ -86,7 +68,7 @@ bool MatchesStructFieldProjection(const Expression& expr,
   optional_ptr<const Expression> base = expr;
   if (allow_boolean_cast && BoundCastExpression::IsCast(*base) &&
       base->GetReturnType() == LogicalType::BOOLEAN) {
-    auto& cast_expr = base->Cast<BoundFunctionExpression>();
+    auto& cast_expr = downCast<BoundFunctionExpression>(*base);
     if (BoundCastExpression::IsTryCast(cast_expr)) {
       return false;
     }
@@ -96,7 +78,7 @@ bool MatchesStructFieldProjection(const Expression& expr,
   if (base->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& extract_expr = base->Cast<BoundFunctionExpression>();
+  auto& extract_expr = downCast<BoundFunctionExpression>(*base);
   if (extract_expr.Function().GetName() != "struct_extract" ||
       extract_expr.GetChildren().size() != 2) {
     return false;
@@ -106,7 +88,7 @@ bool MatchesStructFieldProjection(const Expression& expr,
   if (struct_arg->GetExpressionClass() != ExpressionClass::BOUND_REF) {
     return false;
   }
-  auto& struct_ref = struct_arg->Cast<BoundReferenceExpression>();
+  auto& struct_ref = downCast<BoundReferenceExpression>(*struct_arg);
   if (struct_ref.Index() != 0) {
     return false;
   }
@@ -115,7 +97,7 @@ bool MatchesStructFieldProjection(const Expression& expr,
   if (field_arg->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  auto& field_constant = field_arg->Cast<BoundConstantExpression>();
+  auto& field_constant = downCast<BoundConstantExpression>(*field_arg);
   if (field_constant.GetValue().IsNull() ||
       field_constant.GetValue().type() != LogicalTypeId::VARCHAR) {
     return false;
@@ -177,91 +159,55 @@ std::vector<Identifier> GetLambdaParameterNames(
   const BoundFunctionExpression& expr) {
   for (auto& child : expr.GetChildren()) {
     if (child->GetReturnType().id() == LogicalTypeId::LAMBDA) {
-      return child->Cast<BoundLambdaExpression>().ParameterNames();
+      return downCast<BoundLambdaExpression>(*child).ParameterNames();
     }
   }
   return std::vector<Identifier>();
 }
 
-std::unique_ptr<ListComprehensionMatch> MatchListComprehensionRewrite(
-  BoundFunctionExpression& root) {
-  // Check if expression has a list_transform -> list_filter -> list_transform
-  // pattern from list comprehension
-  if (!IsTargetListFunction(root, "list_transform")) {
-    return nullptr;
-  }
-  if (root.GetChildren().empty()) {
-    return nullptr;
-  }
-  if (root.GetChildren()[0]->GetExpressionClass() !=
-      ExpressionClass::BOUND_FUNCTION) {
-    return nullptr;
-  }
-  auto& list_filter_expr =
-    root.GetChildren()[0]->Cast<BoundFunctionExpression>();
-  if (!IsTargetListFunction(list_filter_expr, "list_filter")) {
-    return nullptr;
-  }
-  if (!list_filter_expr.BindInfo() || !root.BindInfo()) {
-    return nullptr;
+std::optional<ListComprehensionMatch> MatchListComprehensionRewrite(
+  ExpressionBindings& bindings) {
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& list_filter_expr = downCast<BoundFunctionExpression>(bindings[1].get());
+  auto& inner_apply = downCast<BoundFunctionExpression>(bindings[2].get());
+  if (!list_filter_expr.BindInfo() || !root.BindInfo() ||
+      !inner_apply.BindInfo()) {
+    return std::nullopt;
   }
   auto& list_filter_bind =
-    list_filter_expr.BindInfo()->Cast<ListLambdaBindData>();
-  auto& root_bind = root.BindInfo()->Cast<ListLambdaBindData>();
-  if (!list_filter_bind.lambda_expr || !root_bind.lambda_expr) {
-    return nullptr;
-  }
-  if (!MatchesStructFieldProjection(*list_filter_bind.lambda_expr, "filter",
+    downCast<ListLambdaBindData>(*list_filter_expr.BindInfo());
+  auto& root_bind = downCast<ListLambdaBindData>(*root.BindInfo());
+  if (!list_filter_bind.lambda_expr || !root_bind.lambda_expr ||
+      !MatchesStructFieldProjection(*list_filter_bind.lambda_expr, "filter",
                                     true) ||
       !MatchesStructFieldProjection(*root_bind.lambda_expr, "result")) {
-    return nullptr;
+    return std::nullopt;
   }
-  if (list_filter_expr.GetChildren().empty()) {
-    return nullptr;
+  auto& inner_bind = downCast<ListLambdaBindData>(*inner_apply.BindInfo());
+  if (!inner_bind.lambda_expr || inner_bind.lambda_expr->GetExpressionClass() !=
+                                   ExpressionClass::BOUND_FUNCTION) {
+    return std::nullopt;
   }
-  if (list_filter_expr.GetChildren()[0]->GetExpressionClass() !=
-      ExpressionClass::BOUND_FUNCTION) {
-    return nullptr;
-  }
-  auto& inner_apply =
-    list_filter_expr.GetChildren()[0]->Cast<BoundFunctionExpression>();
-  if (!IsTargetListFunction(inner_apply, "list_transform") ||
-      !inner_apply.BindInfo()) {
-    return nullptr;
-  }
-  auto& inner_bind = inner_apply.BindInfo()->Cast<ListLambdaBindData>();
-  if (!inner_bind.lambda_expr) {
-    return nullptr;
-  }
-  auto& inner_base = inner_bind.lambda_expr;
-  if (inner_base->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    return nullptr;
-  }
-  auto& struct_pack = inner_base->Cast<BoundFunctionExpression>();
+  auto& struct_pack =
+    downCast<BoundFunctionExpression>(*inner_bind.lambda_expr);
   if (!IsStructPack(struct_pack)) {
-    return nullptr;
+    return std::nullopt;
   }
   auto filter_expr = FindStructPackChildByName(struct_pack, "filter");
   auto result_expr = FindStructPackChildByName(struct_pack, "result");
-  if (!filter_expr || !result_expr) {
-    return nullptr;
+  if (!filter_expr || !result_expr || result_expr->IsVolatile() ||
+      (inner_bind.has_index && UsesIndexParameter(*result_expr))) {
+    return std::nullopt;
   }
-  if (inner_bind.has_index && UsesIndexParameter(*result_expr)) {
-    return nullptr;
-  }
-  if (result_expr->IsVolatile()) {
-    return nullptr;
-  }
-
-  auto match = std::make_unique<ListComprehensionMatch>();
-  match->root = root;
-  match->list_filter_expr = list_filter_expr;
-  match->inner_apply = inner_apply;
-  match->inner_bind = inner_bind;
-  match->filter_expr = filter_expr;
-  match->result_expr = result_expr;
-  match->captured_children = CopyCapturedChildren(inner_apply);
-  return match;
+  return ListComprehensionMatch{
+    .root = root,
+    .list_filter_expr = list_filter_expr,
+    .inner_apply = inner_apply,
+    .inner_bind = inner_bind,
+    .filter_expr = filter_expr,
+    .result_expr = result_expr,
+    .captured_children = CopyCapturedChildren(inner_apply),
+  };
 }
 
 std::unique_ptr<Expression> BuildListComprehensionRewrite(
@@ -335,21 +281,14 @@ std::unique_ptr<Expression> BuildListComprehensionRewrite(
 
 }  // namespace
 
-ListComprehensionRewriteRule::ListComprehensionRewriteRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  root = std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_FUNCTION);
-}
-
 std::unique_ptr<Expression> ListComprehensionRewriteRule::Apply(
-  LogicalOperator&, std::vector<std::reference_wrapper<Expression>>& bindings,
-  bool&, bool) {
-  auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
-  auto match = MatchListComprehensionRewrite(root);
+  ExpressionRewriter& rewriter, LogicalOperator&, ExpressionBindings& bindings,
+  bool&, bool) const {
+  auto match = MatchListComprehensionRewrite(bindings);
   if (!match) {
     return nullptr;
   }
-  return BuildListComprehensionRewrite(GetContext(), *match);
+  return BuildListComprehensionRewrite(rewriter.context, *match);
 }
 
 }  // namespace duckdb

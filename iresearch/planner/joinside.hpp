@@ -14,7 +14,7 @@
 #include "iresearch/common/table_index.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -242,21 +242,21 @@ class JoinSide {
   static JoinSide CombineJoinSide(JoinSide left, JoinSide right);
   static JoinSide GetJoinSide(
     TableIndex table_binding,
-    const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    const irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& right_bindings);
   static JoinSide GetJoinSide(
     const Expression& expression,
-    const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    const irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& right_bindings);
   //! Like GetJoinSide, but treats references outside the current join as NONE.
   static JoinSide GetCurrentJoinSide(
     const Expression& expression,
-    const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    const irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& right_bindings);
   static JoinSide GetJoinSide(
-    const irs::containers::NodeHashSet<TableIndex>& bindings,
-    const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    const irs::containers::NodeHashSet<TableIndex>& right_bindings);
+    const irs::containers::FlatHashSet<TableIndex>& bindings,
+    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& right_bindings);
 
  private:
   JoinValue value;

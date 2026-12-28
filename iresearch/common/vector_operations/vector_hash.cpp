@@ -508,6 +508,10 @@ void HashColumns(std::span<const Vector> vectors, Vector& hashes,
                  const SelectionVector* rsel, idx_t count) {
   D_ASSERT(!vectors.empty());
   D_ASSERT(hashes.GetType().id() == LogicalType::HASH);
+  if (count == 0) {
+    FlatVector::SetSize(hashes, count_t(0));
+    return;
+  }
   const auto* rows = rsel ? rsel->data() : nullptr;
   NestedColumns nested;
   absl::InlinedVector<Column, stable::kGroupWords> columns(vectors.size());

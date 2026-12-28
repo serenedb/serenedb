@@ -43,6 +43,8 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -51,8 +53,8 @@ MonotonePredicateRule::zone_transitions_t
 
 namespace {
 
-constexpr idx_t SEARCH_WIDTH = 254;
 constexpr int64_t TRANSITION_MARGIN = 2 * Interval::MICROS_PER_DAY;
+constexpr int64_t KEY_IN_RANGE = 0;
 
 struct Domain {
   LogicalType type;
@@ -131,10 +133,18 @@ struct Chain {
   std::reference_wrapper<Expression> root;
   std::reference_wrapper<Expression> input;
   std::vector<idx_t> path;
+  std::vector<std::string> zones;
   InfinityRule infinity = InfinityRule::PRESERVED;
   bool folds = false;
 
   explicit Chain(Expression& expr) : root(expr), input(expr) {}
+};
+
+enum class OrderRule : uint8_t {
+  ALWAYS,
+  GREGORIAN_YEARS,
+  AS_DECLARED,
+  FIXED_UNITS,
 };
 
 struct MonotoneFunction {
@@ -143,47 +153,75 @@ struct MonotoneFunction {
   idx_t min_arguments;
   idx_t max_arguments;
   InfinityRule infinity;
-  bool counts_years = false;
+  OrderRule order = OrderRule::ALWAYS;
 };
+
+bool KeepsOrder(const BoundFunctionExpression& func, idx_t argument) {
+  return IsMonotonicIncreasing(
+    func.Function().GetArgProperties(argument).monotonicity);
+}
 
 constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
   {"date_trunc", 1, 2, std::numeric_limits<idx_t>::max(),
-   InfinityRule::PRESERVED},
-  {"datetrunc", 1, 2, std::numeric_limits<idx_t>::max(),
-   InfinityRule::PRESERVED},
+   InfinityRule::PRESERVED, OrderRule::FIXED_UNITS},
   {"date_bin", 1, 2, std::numeric_limits<idx_t>::max(),
    InfinityRule::PRESERVED},
-  {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED},
+  {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED, OrderRule::AS_DECLARED},
   {"last_day", 0, 1, 1, InfinityRule::NULLED},
   {"epoch", 0, 1, 1, InfinityRule::NULLED},
   {"epoch_ms", 0, 1, 1, InfinityRule::NULLED},
   {"epoch_us", 0, 1, 1, InfinityRule::NULLED},
   {"epoch_ns", 0, 1, 1, InfinityRule::NULLED},
-  {"year", 0, 1, 1, InfinityRule::NULLED, true},
-  {"isoyear", 0, 1, 1, InfinityRule::NULLED, true},
-  {"decade", 0, 1, 1, InfinityRule::NULLED, true},
-  {"century", 0, 1, 1, InfinityRule::NULLED, true},
-  {"millennium", 0, 1, 1, InfinityRule::NULLED, true},
+  {"year", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
+  {"isoyear", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
+  {"decade", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
+  {"century", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
+  {"millennium", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
 };
 
 bool IsGregorian(const BoundFunctionExpression& func, const Expression& input) {
   return input.GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ ||
-         func.BindInfo()->Cast<ICUDateFunc::BindData>().IsGregorian();
+         downCast<ICUDateFunc::BindData>(*func.BindInfo()).IsGregorian();
+}
+
+DatePartSpecifier ConstantPart(const Expression& expr) {
+  auto part = DatePartSpecifier::INVALID;
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+    const auto& value = downCast<BoundConstantExpression>(expr).GetValue();
+    if (!value.IsNull() && value.type().id() == LogicalTypeId::VARCHAR) {
+      TryGetDatePartSpecifier(StringValue::Get(value), part);
+    }
+  }
+  return part;
+}
+
+bool TruncatesInOrder(const BoundFunctionExpression& func) {
+  auto& children = func.GetChildren();
+  if (children[1]->GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ) {
+    return true;
+  }
+  const auto part = ConstantPart(*children[0]);
+  const auto& zone = downCast<ICUDateFunc::BindData>(*func.BindInfo()).zone;
+  return part != DatePartSpecifier::INVALID &&
+         !ICUDateFunc::IsCalendarUnit(zone.get(), part);
+}
+
+bool KeepsOrder(const BoundFunctionExpression& func,
+                const MonotoneFunction& known) {
+  switch (known.order) {
+    case OrderRule::ALWAYS:
+      return true;
+    case OrderRule::GREGORIAN_YEARS:
+      return IsGregorian(func, *func.GetChildren()[known.input_index]);
+    case OrderRule::AS_DECLARED:
+      return KeepsOrder(func, known.input_index);
+    case OrderRule::FIXED_UNITS:
+      return TruncatesInOrder(func);
+  }
 }
 
 bool MonotoneDatePart(const Expression& part, bool gregorian) {
-  if (part.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& value = part.Cast<BoundConstantExpression>().GetValue();
-  if (value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
-    return false;
-  }
-  DatePartSpecifier specifier;
-  if (!TryGetDatePartSpecifier(StringValue::Get(value), specifier)) {
-    return false;
-  }
-  switch (specifier) {
+  switch (ConstantPart(part)) {
     case DatePartSpecifier::YEAR:
     case DatePartSpecifier::ISOYEAR:
     case DatePartSpecifier::DECADE:
@@ -197,9 +235,10 @@ bool MonotoneDatePart(const Expression& part, bool gregorian) {
   }
 }
 
-optional_idx ArithmeticInput(
-  const std::vector<std::unique_ptr<Expression>>& children,
-  bool allow_constant_left, bool positive, bool integral_handled_elsewhere) {
+optional_idx ArithmeticInput(const BoundFunctionExpression& func,
+                             bool allow_constant_left, bool positive,
+                             bool integral_handled_elsewhere) {
+  auto& children = func.GetChildren();
   if (children.size() != 2) {
     return optional_idx();
   }
@@ -210,7 +249,7 @@ optional_idx ArithmeticInput(
       constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return optional_idx();
   }
-  const auto& value = constant.Cast<BoundConstantExpression>().GetValue();
+  const auto& value = downCast<BoundConstantExpression>(constant).GetValue();
   if (value.IsNull()) {
     return optional_idx();
   }
@@ -225,11 +264,7 @@ optional_idx ArithmeticInput(
     return positive_constant ? optional_idx(input) : optional_idx();
   }
   if (value.type().id() == LogicalTypeId::INTERVAL) {
-    const auto interval = value.GetValueUnsafe<interval_t>();
-    const bool zoned = input_type.id() == LogicalTypeId::TIMESTAMP_TZ;
-    return !zoned || (interval.months == 0 && interval.days == 0)
-             ? optional_idx(input)
-             : optional_idx();
+    return KeepsOrder(func, input) ? optional_idx(input) : optional_idx();
   }
   return value.type().IsNumeric() ? optional_idx(input) : optional_idx();
 }
@@ -270,14 +305,33 @@ bool OthersFoldable(const std::vector<std::unique_ptr<Expression>>& children,
   return true;
 }
 
+bool AddZones(const std::vector<std::unique_ptr<Expression>>& children,
+              idx_t input_index, std::vector<std::string>& zones) {
+  for (idx_t i = input_index + 1; i < children.size(); i++) {
+    if (children[i]->GetReturnType().id() != LogicalTypeId::VARCHAR) {
+      continue;
+    }
+    if (children[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+      return false;
+    }
+    const auto& zone =
+      downCast<BoundConstantExpression>(*children[i]).GetValue();
+    if (zone.IsNull()) {
+      return false;
+    }
+    zones.push_back(StringValue::Get(zone));
+  }
+  return true;
+}
+
 optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
-                       bool& folds) {
+                       bool& folds, std::vector<std::string>& zones) {
   const auto function_step = [&folds](optional_idx index) {
     folds = folds || index.IsValid();
     return index;
   };
   if (BoundCastExpression::IsCast(expr)) {
-    auto& cast = expr.Cast<BoundFunctionExpression>();
+    auto& cast = downCast<BoundFunctionExpression>(expr);
     auto& child = BoundCastExpression::Child(cast);
     if (BoundCastExpression::IsTryCast(cast) ||
         !CastAllowed(child.GetReturnType(), cast.GetReturnType())) {
@@ -290,26 +344,26 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return optional_idx();
   }
-  auto& func = expr.Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(expr);
   auto& children = func.GetChildren();
-  const std::string_view name = func.Function().GetName().GetIdentifierName();
+  const auto name = func.Function().GetPrimaryName();
   auto monotone = absl::c_find_if(
     MONOTONE_FUNCTIONS,
     [&](const MonotoneFunction& entry) { return name == entry.name; });
   if (monotone != std::end(MONOTONE_FUNCTIONS)) {
     if (children.size() < monotone->min_arguments ||
         children.size() > monotone->max_arguments ||
-        !OthersFoldable(children, monotone->input_index)) {
+        !OthersFoldable(children, monotone->input_index) ||
+        !KeepsOrder(func, *monotone)) {
       return optional_idx();
     }
-    if (monotone->counts_years &&
-        !IsGregorian(func, *children[monotone->input_index])) {
+    if (!AddZones(children, monotone->input_index, zones)) {
       return optional_idx();
     }
     infinity = monotone->infinity;
     return function_step(optional_idx(monotone->input_index));
   }
-  if (NameIn(name, {"date_part", "datepart"})) {
+  if (name == "date_part") {
     if (children.size() != 2 ||
         !MonotoneDatePart(*children[0], IsGregorian(func, *children[1]))) {
       return optional_idx();
@@ -317,7 +371,7 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     infinity = InfinityRule::NULLED;
     return function_step(optional_idx(1));
   }
-  if (NameIn(name, {"floor", "ceil", "ceiling", "trunc", "round"})) {
+  if (NameIn(name, {"floor", "ceil", "trunc", "round"})) {
     if (children.empty() || children.size() > 2 ||
         !OthersFoldable(children, 0)) {
       return optional_idx();
@@ -328,16 +382,16 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     return function_step(optional_idx(0));
   }
   if (name == "+") {
-    return function_step(ArithmeticInput(children, true, false, true));
+    return function_step(ArithmeticInput(func, true, false, true));
   }
   if (name == "-") {
-    return function_step(ArithmeticInput(children, false, false, true));
+    return function_step(ArithmeticInput(func, false, false, true));
   }
   if (name == "*") {
-    return function_step(ArithmeticInput(children, true, true, true));
+    return function_step(ArithmeticInput(func, true, true, true));
   }
   if (NameIn(name, {"/", "//"})) {
-    return function_step(ArithmeticInput(children, false, true, false));
+    return function_step(ArithmeticInput(func, false, true, false));
   }
   return optional_idx();
 }
@@ -346,7 +400,7 @@ bool Analyse(Expression& expr, Chain& chain) {
   std::reference_wrapper<Expression> current(expr);
   while (true) {
     InfinityRule infinity = InfinityRule::PRESERVED;
-    auto index = StepInput(current.get(), infinity, chain.folds);
+    auto index = StepInput(current.get(), infinity, chain.folds, chain.zones);
     if (!index.IsValid()) {
       break;
     }
@@ -360,6 +414,12 @@ bool Analyse(Expression& expr, Chain& chain) {
   chain.input = current;
   return true;
 }
+
+enum class Outcome : uint8_t {
+  VALUE,
+  OUT_OF_RANGE,
+  UNKNOWN,
+};
 
 class Evaluator {
  public:
@@ -379,7 +439,7 @@ class Evaluator {
 
   const LogicalType& ResultType() const { return expression->GetReturnType(); }
 
-  bool Evaluate(const std::vector<int64_t>& keys, std::vector<Value>& out) {
+  Outcome Evaluate(const std::vector<int64_t>& keys, std::vector<Value>& out) {
     out.clear();
     try {
       idx_t offset = 0;
@@ -396,25 +456,29 @@ class Evaluator {
         for (idx_t i = 0; i < count; i++) {
           auto value = result.GetValue(i);
           if (value.IsNull()) {
-            return false;
+            return Outcome::UNKNOWN;
           }
           out.push_back(std::move(value));
         }
         offset += count;
       }
+    } catch (const OutOfRangeException&) {
+      return Outcome::OUT_OF_RANGE;
+    } catch (const ConversionException&) {
+      return Outcome::OUT_OF_RANGE;
     } catch (...) {
-      return false;
+      return Outcome::UNKNOWN;
     }
-    return true;
+    return Outcome::VALUE;
   }
 
-  bool Evaluate(int64_t key, Value& out) {
+  Outcome Evaluate(int64_t key, Value& out) {
     single_key.assign(1, key);
-    if (!Evaluate(single_key, single_value)) {
-      return false;
+    const auto outcome = Evaluate(single_key, single_value);
+    if (outcome == Outcome::VALUE) {
+      out = std::move(single_value[0]);
     }
-    out = std::move(single_value[0]);
-    return true;
+    return outcome;
   }
 
  private:
@@ -429,108 +493,54 @@ class Evaluator {
 };
 
 struct Boundary {
+  bool known = true;
   bool found = false;
   bool none = false;
   int64_t key = 0;
 };
 
 template<typename PRED>
-bool Probe(Evaluator& evaluator, PRED& pred, int64_t key, bool& result) {
-  Value value;
-  if (!evaluator.Evaluate(key, value)) {
-    return false;
-  }
-  result = pred(value);
-  return true;
-}
-
-enum class Bracket : uint8_t {
-  FAILED,
-  SETTLED,
-  BRACKETED,
-};
-
-template<typename PRED>
-Bracket BracketBoundary(Evaluator& evaluator, const Domain& domain, PRED& pred,
-                        int64_t guess, int64_t& lo, int64_t& hi,
-                        Boundary& boundary) {
-  bool result = false;
-  if (!Probe(evaluator, pred, guess, result)) {
-    return Bracket::FAILED;
-  }
-  const bool upward = !result;
+Boundary FirstKey(Evaluator& evaluator, const Domain& domain, PRED pred,
+                  int64_t guess) {
+  bool known = true;
+  const auto holds = [&](int64_t key) {
+    Value value;
+    const auto outcome = evaluator.Evaluate(key, value);
+    if (outcome == Outcome::VALUE) {
+      return pred(value);
+    }
+    known = known && outcome == Outcome::OUT_OF_RANGE;
+    const bool past_the_top = key > KEY_IN_RANGE;
+    return past_the_top;
+  };
+  const bool upward = !holds(guess);
   const int64_t limit = upward ? domain.max_key : domain.min_key;
-  lo = guess;
-  hi = guess;
-  int64_t key = guess;
+  int64_t lo = guess;
+  int64_t hi = guess;
   for (uint64_t step = 1;; step *= 2) {
+    const int64_t key = upward ? lo : hi;
     if (key == limit) {
-      boundary.none = upward;
-      boundary.found = !upward;
-      boundary.key = domain.min_key;
-      return Bracket::SETTLED;
+      return {.known = known,
+              .found = !upward,
+              .none = upward,
+              .key = domain.min_key};
     }
     const uint64_t room = upward ? uint64_t(limit) - uint64_t(key)
                                  : uint64_t(key) - uint64_t(limit);
     const int64_t next = room > step ? int64_t(upward ? uint64_t(key) + step
                                                       : uint64_t(key) - step)
                                      : limit;
-    if (!Probe(evaluator, pred, next, result)) {
-      return Bracket::FAILED;
+    const bool next_holds = holds(next);
+    (next_holds ? hi : lo) = next;
+    if (next_holds == upward) {
+      break;
     }
-    (result ? hi : lo) = next;
-    if (result == upward) {
-      return Bracket::BRACKETED;
-    }
-    key = next;
   }
-}
-
-template<typename PRED>
-bool RefineBoundary(Evaluator& evaluator, PRED& pred, int64_t lo, int64_t hi,
-                    Boundary& boundary) {
-  std::vector<int64_t> keys;
-  std::vector<Value> values;
   while (uint64_t(hi) - uint64_t(lo) > 1) {
-    const uint64_t span = uint64_t(hi) - uint64_t(lo);
-    const uint64_t points = std::min<uint64_t>(span - 1, SEARCH_WIDTH);
-    keys.clear();
-    for (uint64_t i = 1; i <= points; i++) {
-      keys.push_back(int64_t(uint64_t(lo) + (span / (points + 1)) * i));
-    }
-    if (!evaluator.Evaluate(keys, values)) {
-      return false;
-    }
-    auto first_true =
-      absl::c_find_if(values, [&](const Value& value) { return pred(value); });
-    if (first_true == values.end()) {
-      lo = keys.back();
-    } else {
-      const auto index = idx_t(first_true - values.begin());
-      hi = keys[index];
-      if (index > 0) {
-        lo = keys[index - 1];
-      }
-    }
+    const auto middle = std::midpoint(lo, hi);
+    (holds(middle) ? hi : lo) = middle;
   }
-  boundary.found = true;
-  boundary.key = hi;
-  return true;
-}
-
-template<typename PRED>
-bool FirstKey(Evaluator& evaluator, const Domain& domain, PRED pred,
-              int64_t guess, Boundary& boundary) {
-  int64_t lo = 0;
-  int64_t hi = 0;
-  switch (BracketBoundary(evaluator, domain, pred, guess, lo, hi, boundary)) {
-    case Bracket::FAILED:
-      return false;
-    case Bracket::SETTLED:
-      return true;
-    default:
-      return RefineBoundary(evaluator, pred, lo, hi, boundary);
-  }
+  return {.known = known, .found = true, .key = hi};
 }
 
 struct Bounds {
@@ -538,8 +548,9 @@ struct Bounds {
   Boundary upper;
 };
 
-bool ZoneMonotone(ClientContext& context, Evaluator& evaluator,
-                  const Domain& domain, const Bounds& bounds) {
+bool ZoneMonotone(ClientContext& context, const std::vector<std::string>& zones,
+                  Evaluator& evaluator, const Domain& domain,
+                  const Bounds& bounds) {
   if (domain.type.id() != LogicalTypeId::TIMESTAMP_TZ) {
     return true;
   }
@@ -560,7 +571,7 @@ bool ZoneMonotone(ClientContext& context, Evaluator& evaluator,
   }
   std::vector<int64_t> transitions;
   if (!MonotonePredicateRule::zone_transitions(
-        context, std::saturating_sub(from, TRANSITION_MARGIN),
+        context, zones, std::saturating_sub(from, TRANSITION_MARGIN),
         std::saturating_add(to, TRANSITION_MARGIN), transitions)) {
     return false;
   }
@@ -570,7 +581,7 @@ bool ZoneMonotone(ClientContext& context, Evaluator& evaluator,
     keys.push_back(transition);
   }
   std::vector<Value> values;
-  if (!evaluator.Evaluate(keys, values)) {
+  if (evaluator.Evaluate(keys, values) != Outcome::VALUE) {
     return false;
   }
   for (idx_t i = 0; i < values.size(); i += 2) {
@@ -595,6 +606,11 @@ std::unique_ptr<Expression> Combine(ExpressionType type,
     return right;
   }
   if (!right) {
+    return left;
+  }
+  if (left->GetExpressionType() == type) {
+    downCast<BoundConjunctionExpression>(*left).GetChildrenMutable().push_back(
+      std::move(right));
     return left;
   }
   return std::make_unique<BoundConjunctionExpression>(type, std::move(left),
@@ -688,8 +704,8 @@ struct RangeBuilder {
 
   std::unique_ptr<Expression> Outside(const Boundary& lower,
                                       const Boundary& upper) const {
-    if (lower.none) {
-      return Below(lower);
+    if (lower.none && InhabitedInfinity() && !domain.floating) {
+      return Infinite(ExpressionType::COMPARE_LESSTHANOREQUALTO);
     }
     if (upper.none) {
       return Disjoin(Below(lower), Top());
@@ -716,6 +732,27 @@ struct RangeBuilder {
     }
     return Conjoin(std::move(result),
                    Key(ExpressionType::COMPARE_LESSTHAN, upper.key));
+  }
+
+  std::unique_ptr<Expression> NullCheck(ExpressionType type) const {
+    return ExpressionFilter::CreateNullCheckExpression(input.Copy(), type);
+  }
+
+  std::unique_ptr<Expression> NullSafe(ExpressionType type,
+                                       const Boundary& lower,
+                                       const Boundary& upper) const {
+    const bool distinct = type == ExpressionType::COMPARE_DISTINCT_FROM;
+    if (lower.none || (!upper.none && upper.key == lower.key)) {
+      return std::make_unique<BoundConstantExpression>(
+        Value::BOOLEAN(distinct));
+    }
+    if (!upper.none && upper.key == lower.key + 1) {
+      return Key(type, lower.key);
+    }
+    return distinct ? Disjoin(Disjoin(AtLeast(upper), Below(lower)),
+                              NullCheck(ExpressionType::OPERATOR_IS_NULL))
+                    : Conjoin(Between(lower, upper),
+                              NullCheck(ExpressionType::OPERATOR_IS_NOT_NULL));
   }
 };
 
@@ -752,20 +789,19 @@ struct Search {
     }
   }
 
-  bool Lower(const Value& constant, int64_t guess, Boundary& boundary) {
+  Boundary Lower(const Value& constant, int64_t guess) {
     return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v >= constant; }, guess,
-      boundary);
+      evaluator, domain, [&](const Value& v) { return v >= constant; }, guess);
   }
 
-  bool Upper(const Value& constant, int64_t guess, Boundary& boundary) {
+  Boundary Upper(const Value& constant, int64_t guess) {
     return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v > constant; }, guess,
-      boundary);
+      evaluator, domain, [&](const Value& v) { return v > constant; }, guess);
   }
 
   bool Verified(const Bounds& bounds) {
-    return ZoneMonotone(context, evaluator, domain, bounds);
+    return bounds.lower.known && bounds.upper.known &&
+           ZoneMonotone(context, chain.zones, evaluator, domain, bounds);
   }
 
   ClientContext& context;
@@ -774,6 +810,34 @@ struct Search {
   Evaluator evaluator;
 };
 
+bool IsBucket(const BoundFunctionExpression& func,
+              std::initializer_list<std::string_view> names) {
+  return func.GetChildren().size() == 2 &&
+         NameIn(func.Function().GetPrimaryName(), names);
+}
+
+bool OnlyCastsAndBuckets(const Chain& chain) {
+  std::reference_wrapper<Expression> step(chain.root);
+  for (const auto input : chain.path) {
+    auto& func = downCast<BoundFunctionExpression>(step.get());
+    if (!BoundCastExpression::IsCast(func) &&
+        !IsBucket(func, {"date_trunc", "time_bucket"})) {
+      return false;
+    }
+    step = *BucketRewriteInput(step.get(), input);
+  }
+  return true;
+}
+
+bool TruncatesColumn(const Chain& chain) {
+  const auto& input = chain.input.get();
+  return chain.path.size() == 1 &&
+         input.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+         input.GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ &&
+         IsBucket(downCast<BoundFunctionExpression>(chain.root.get()),
+                  {"date_trunc"});
+}
+
 class Rewriter {
  public:
   Rewriter(ClientContext& context, bool filter_context)
@@ -781,15 +845,15 @@ class Rewriter {
 
   std::unique_ptr<Expression> Rewrite(Expression& expr) {
     if (BoundComparisonExpression::IsComparison(expr)) {
-      return Comparison(expr.Cast<BoundFunctionExpression>());
+      return Comparison(downCast<BoundFunctionExpression>(expr));
     }
     if (expr.GetExpressionType() == ExpressionType::COMPARE_BETWEEN &&
         expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-      return Between(expr.Cast<BoundFunctionExpression>());
+      return Between(downCast<BoundFunctionExpression>(expr));
     }
     if (expr.GetExpressionType() == ExpressionType::COMPARE_IN &&
         expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR) {
-      return InList(expr.Cast<BoundOperatorExpression>());
+      return InList(downCast<BoundOperatorExpression>(expr));
     }
     return nullptr;
   }
@@ -809,8 +873,12 @@ class Rewriter {
     if (!domain.valid) {
       return nullptr;
     }
-    return std::make_unique<Search>(context, std::move(chain),
-                                    std::move(domain));
+    auto search =
+      std::make_unique<Search>(context, std::move(chain), std::move(domain));
+    Value value;
+    return search->evaluator.Evaluate(KEY_IN_RANGE, value) == Outcome::VALUE
+             ? std::move(search)
+             : nullptr;
   }
 
   static bool IsInfinite(const Value& value) {
@@ -869,9 +937,6 @@ class Rewriter {
         return Compare(positive ? ExpressionType::COMPARE_LESSTHAN
                                 : ExpressionType::COMPARE_GREATERTHAN,
                        input, infinity);
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        return Compare(ExpressionType::COMPARE_GREATERTHANOREQUALTO, input,
-                       infinity);
       case ExpressionType::COMPARE_GREATERTHAN:
         return positive ? search.Builder().Empty()
                         : Compare(ExpressionType::COMPARE_GREATERTHAN, input,
@@ -880,11 +945,8 @@ class Rewriter {
         return positive
                  ? Compare(ExpressionType::COMPARE_LESSTHAN, input, infinity)
                  : search.Builder().Empty();
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        return Compare(ExpressionType::COMPARE_LESSTHANOREQUALTO, input,
-                       infinity);
       default:
-        return nullptr;
+        return Compare(type, input, infinity);
     }
   }
 
@@ -901,22 +963,28 @@ class Rewriter {
     } else if (!right->IsFoldable()) {
       return nullptr;
     }
-    switch (type) {
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHAN:
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        break;
-      default:
-        return nullptr;
-    }
     auto search = Prepare(function.get());
     if (!search) {
       return nullptr;
     }
     Value constant;
+    if (ComparisonAcceptsNulls(type)) {
+      const bool distinct = type == ExpressionType::COMPARE_DISTINCT_FROM;
+      if (!OnlyCastsAndBuckets(search->chain)) {
+        return nullptr;
+      }
+      if (TryFoldConstant(context, constant_expr.get(), constant) &&
+          constant.IsNull()) {
+        return search->Builder().NullCheck(
+          distinct ? ExpressionType::OPERATOR_IS_NOT_NULL
+                   : ExpressionType::OPERATOR_IS_NULL);
+      }
+      if (filter_context && !distinct) {
+        type = ExpressionType::COMPARE_EQUAL;
+      } else if (!TruncatesColumn(search->chain)) {
+        return nullptr;
+      }
+    }
     bool infinite = false;
     if (!Constant(constant_expr.get(), search->ResultType(), constant,
                   infinite)) {
@@ -932,9 +1000,13 @@ class Rewriter {
       type != ExpressionType::COMPARE_GREATERTHANOREQUALTO &&
       type != ExpressionType::COMPARE_LESSTHAN;
     const auto guess = search->Guess(constant);
-    if ((need_lower && !search->Lower(constant, guess, bounds.lower)) ||
-        (need_upper && !search->Upper(constant, guess, bounds.upper)) ||
-        !search->Verified(bounds)) {
+    if (need_lower) {
+      bounds.lower = search->Lower(constant, guess);
+    }
+    if (need_upper) {
+      bounds.upper = search->Upper(constant, guess);
+    }
+    if (!search->Verified(bounds)) {
       return nullptr;
     }
     auto builder = search->Builder();
@@ -943,6 +1015,9 @@ class Rewriter {
         return builder.Between(bounds.lower, bounds.upper);
       case ExpressionType::COMPARE_NOTEQUAL:
         return builder.Outside(bounds.lower, bounds.upper);
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return builder.NullSafe(type, bounds.lower, bounds.upper);
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
         return builder.AtLeast(bounds.lower);
       case ExpressionType::COMPARE_GREATERTHAN:
@@ -968,16 +1043,17 @@ class Rewriter {
                   high)) {
       return nullptr;
     }
-    Bounds bounds;
     const auto low_guess = search->Guess(low);
     const auto high_guess = search->Guess(high);
-    const bool lower_ok = BoundBetweenExpression::LowerInclusive(between)
-                            ? search->Lower(low, low_guess, bounds.lower)
-                            : search->Upper(low, low_guess, bounds.lower);
-    const bool upper_ok = BoundBetweenExpression::UpperInclusive(between)
-                            ? search->Upper(high, high_guess, bounds.upper)
-                            : search->Lower(high, high_guess, bounds.upper);
-    if (!lower_ok || !upper_ok || !search->Verified(bounds)) {
+    const Bounds bounds{
+      .lower = BoundBetweenExpression::LowerInclusive(between)
+                 ? search->Lower(low, low_guess)
+                 : search->Upper(low, low_guess),
+      .upper = BoundBetweenExpression::UpperInclusive(between)
+                 ? search->Upper(high, high_guess)
+                 : search->Lower(high, high_guess),
+    };
+    if (!search->Verified(bounds)) {
       return nullptr;
     }
     return search->Builder().Between(bounds.lower, bounds.upper);
@@ -1011,11 +1087,10 @@ class Rewriter {
     auto result = std::make_unique<BoundConjunctionExpression>(
       ExpressionType::CONJUNCTION_OR);
     for (auto& constant : constants) {
-      Bounds bounds;
       const auto guess = search->Guess(constant);
-      if (!search->Lower(constant, guess, bounds.lower) ||
-          !search->Upper(constant, guess, bounds.upper) ||
-          !search->Verified(bounds)) {
+      const Bounds bounds{.lower = search->Lower(constant, guess),
+                          .upper = search->Upper(constant, guess)};
+      if (!search->Verified(bounds)) {
         return nullptr;
       }
       auto range = search->Builder().Between(bounds.lower, bounds.upper);
@@ -1039,7 +1114,7 @@ void CollectLeafSlots(
   std::vector<std::reference_wrapper<std::unique_ptr<Expression>>>& slots) {
   for (auto& child : conjunction.GetChildrenMutable()) {
     if (child->GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
-      CollectLeafSlots(child->Cast<BoundConjunctionExpression>(), slots);
+      CollectLeafSlots(downCast<BoundConjunctionExpression>(*child), slots);
     } else {
       slots.emplace_back(child);
     }
@@ -1061,7 +1136,7 @@ std::unique_ptr<Expression> RewriteConjunction(
   }
   auto copy = conjunction.Copy();
   std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> slots;
-  CollectLeafSlots(copy->Cast<BoundConjunctionExpression>(), slots);
+  CollectLeafSlots(downCast<BoundConjunctionExpression>(*copy), slots);
   for (idx_t i = 0; i < slots.size(); i++) {
     if (replacements[i]) {
       slots[i].get() = std::move(replacements[i]);
@@ -1070,56 +1145,21 @@ std::unique_ptr<Expression> RewriteConjunction(
   return copy;
 }
 
-class MonotonePredicateMatcher : public ExpressionMatcher {
- public:
-  bool Match(
-    Expression& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings) override {
-    if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType(),
-                  nullptr)) {
-      return false;
-    }
-    bindings.push_back(expr);
-    return true;
-  }
-  bool CanMatch(ExpressionClass expression_class,
-                ExpressionType expression_type,
-                optional_ptr<const Identifier> function_name) const override {
-    switch (expression_class) {
-      case ExpressionClass::BOUND_FUNCTION:
-        return BoundComparisonExpression::IsComparison(expression_type) ||
-               expression_type == ExpressionType::COMPARE_BETWEEN;
-      case ExpressionClass::BOUND_OPERATOR:
-        return expression_type == ExpressionType::COMPARE_IN;
-      case ExpressionClass::BOUND_CONJUNCTION:
-        return true;
-      default:
-        return false;
-    }
-  }
-};
-
 }  // namespace
 
-MonotonePredicateRule::MonotonePredicateRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  root = std::make_unique<MonotonePredicateMatcher>();
-}
-
 std::unique_ptr<Expression> MonotonePredicateRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& expr = bindings[0].get();
   const bool filter_context =
     is_root && op.type == LogicalOperatorType::LOGICAL_FILTER;
-  Rewriter rewriter(GetContext(), filter_context);
+  Rewriter predicates(rewriter.context, filter_context);
   if (filter_context &&
       expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
-    return RewriteConjunction(rewriter,
-                              expr.Cast<BoundConjunctionExpression>());
+    return RewriteConjunction(predicates,
+                              downCast<BoundConjunctionExpression>(expr));
   }
-  return rewriter.Rewrite(expr);
+  return predicates.Rewrite(expr);
 }
 
 }  // namespace duckdb

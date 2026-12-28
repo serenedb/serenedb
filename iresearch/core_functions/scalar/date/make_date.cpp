@@ -33,35 +33,36 @@ void MakeDateFromEpoch(DataChunk& input, ExpressionState& state,
   result.Reinterpret(input.data[0]);
 }
 
-struct MakeDateOperator {
-  template<typename YYYY, typename MM, typename DD, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(YYYY yyyy, MM mm, DD dd) {
-    return Date::FromDate(Cast::Operation<YYYY, int32_t>(yyyy),
-                          Cast::Operation<MM, int32_t>(mm),
-                          Cast::Operation<DD, int32_t>(dd));
+template<typename T>
+[[noreturn]] IRS_NO_INLINE void ThrowDateOutOfRange(T year, T month, T day) {
+  for (const auto field : {year, month, day}) {
+    Cast::Operation<T, int32_t>(field);
   }
-};
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+    ERR_MSG(absl::StrFormat("date field value out of range: %d-%02d-%02d", year,
+                            month, day)));
+}
+
+template<typename T>
+date_t DateOf(T year, T month, T day) {
+  date_t result;
+  if (month < 1 || month > 12 || day < 1 || day > 31 ||
+      !std::in_range<int32_t>(year) ||
+      !Date::TryFromDate(Date::ToAstronomicalYear(static_cast<int32_t>(year)),
+                         static_cast<int32_t>(month), static_cast<int32_t>(day),
+                         result)) {
+    ThrowDateOutOfRange(year, month, day);
+  }
+  return result;
+}
 
 template<typename T>
 void ExecuteMakeDate(DataChunk& input, ExpressionState& state, Vector& result) {
   D_ASSERT(input.ColumnCount() == 3);
-  const auto& yyyy = input.data[0];
-  const auto& mm = input.data[1];
-  const auto& dd = input.data[2];
-
   TernaryExecutor::Execute<T, T, T, date_t>(
-    yyyy, mm, dd, result, MakeDateOperator::Operation<T, T, T, date_t>);
-}
-
-template<typename T>
-date_t FromDateCast(T year, T month, T day) {
-  date_t result;
-  if (!Date::TryFromDate(Cast::Operation<T, int32_t>(year),
-                         Cast::Operation<T, int32_t>(month),
-                         Cast::Operation<T, int32_t>(day), result)) {
-    throw ConversionException("Date out of range: %d-%d-%d", year, month, day);
-  }
-  return result;
+    input.data[0], input.data[1], input.data[2], result,
+    [](T year, T month, T day) { return DateOf(year, month, day); });
 }
 
 template<typename T>
@@ -82,60 +83,43 @@ void ExecuteStructMakeDate(DataChunk& input, ExpressionState& state,
       writer.WriteNull();
       continue;
     }
-    writer.WriteValue(FromDateCast<T>(y.GetValueUnsafe(), m.GetValueUnsafe(),
-                                      d.GetValueUnsafe()));
+    writer.WriteValue(
+      DateOf(y.GetValueUnsafe(), m.GetValueUnsafe(), d.GetValueUnsafe()));
   }
 }
 
-struct MakeTimeOperator {
-  template<typename HH, typename MM, typename SS, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(HH hh, MM mm, SS ss) {
-    auto hh_32 = Cast::Operation<HH, int32_t>(hh);
-    auto mm_32 = Cast::Operation<MM, int32_t>(mm);
-    // Have to check this separately because safe casting of DOUBLE => INT32 can
-    // round.
-    int32_t ss_32 = 0;
-    if (ss < 0 || ss > Interval::SECS_PER_MINUTE) {
-      ss_32 = Cast::Operation<SS, int32_t>(ss);
-    } else {
-      ss_32 = LossyNumericCast<int32_t>(ss);
-    }
-    auto micros = LossyNumericCast<int32_t>(
-      std::round((ss - ss_32) * Interval::MICROS_PER_SEC));
+template<typename T>
+[[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange(T hour, T minute,
+                                                    double seconds) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+    ERR_MSG(absl::StrFormat("time field value out of range: %d:%02d:%02g", hour,
+                            minute, seconds)));
+}
 
-    if (!Time::IsValidTime(hh_32, mm_32, ss_32, micros)) {
-      throw ConversionException("Time out of range: %d:%d:%d.%d", hh_32, mm_32,
-                                ss_32, micros);
-    }
-    return Time::FromTime(hh_32, mm_32, ss_32, micros);
+template<typename T>
+dtime_t TimeOf(T hour, T minute, double seconds) {
+  const auto micros = std::rint(seconds * Interval::MICROS_PER_SEC);
+  if (hour < 0 || hour > 24 || minute < 0 || minute > 59 ||
+      !(micros >= 0 && micros <= Interval::MICROS_PER_MINUTE)) {
+    ThrowTimeOutOfRange(hour, minute, seconds);
   }
-};
+  const dtime_t time((hour * 60 + minute) * Interval::MICROS_PER_MINUTE +
+                     static_cast<int64_t>(micros));
+  if (time.value > Interval::MICROS_PER_DAY) {
+    ThrowTimeOutOfRange(hour, minute, seconds);
+  }
+  return time;
+}
 
 template<typename T>
 void ExecuteMakeTime(DataChunk& input, ExpressionState& state, Vector& result) {
   D_ASSERT(input.ColumnCount() == 3);
-  const auto& yyyy = input.data[0];
-  const auto& mm = input.data[1];
-  const auto& dd = input.data[2];
-
   TernaryExecutor::Execute<T, T, double, dtime_t>(
-    yyyy, mm, dd, result, MakeTimeOperator::Operation<T, T, double, dtime_t>);
-}
-
-template<typename T>
-[[noreturn]] IRS_NO_INLINE void ThrowDateOutOfRange(T year, T month, T day) {
-  for (const auto field : {year, month, day}) {
-    Cast::Operation<T, int32_t>(field);
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-    ERR_MSG(absl::StrFormat("date field value out of range: %d-%02d-%02d", year,
-                            month, day)));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-                  ERR_MSG("date/time field value out of range"));
+    input.data[0], input.data[1], input.data[2], result,
+    [](T hour, T minute, double seconds) {
+      return TimeOf(hour, minute, seconds);
+    });
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowTimestampOutOfRange() {
@@ -147,26 +131,10 @@ struct MakeTimestampOperator {
   template<typename T>
   static timestamp_t Operation(T year, T month, T day, T hour, T minute,
                                double seconds) {
-    date_t date;
-    if (!std::in_range<int32_t>(year) || !std::in_range<int32_t>(month) ||
-        !std::in_range<int32_t>(day) ||
-        !Date::TryFromDate(static_cast<int32_t>(year),
-                           static_cast<int32_t>(month),
-                           static_cast<int32_t>(day), date)) {
-      ThrowDateOutOfRange(year, month, day);
-    }
-    const auto micros = std::rint(seconds * Interval::MICROS_PER_SEC);
-    if (hour < 0 || hour > 24 || minute < 0 || minute > 59 ||
-        !(micros >= 0 && micros <= Interval::MICROS_PER_MINUTE)) {
-      ThrowTimeOutOfRange();
-    }
-    const dtime_t time((hour * 60 + minute) * Interval::MICROS_PER_MINUTE +
-                       static_cast<int64_t>(micros));
-    if (time.value > Interval::MICROS_PER_DAY) {
-      ThrowTimeOutOfRange();
-    }
+    const auto date = DateOf(year, month, day);
     timestamp_t result;
-    if (!Timestamp::TryFromDatetime(date, time, result)) {
+    if (!Timestamp::TryFromDatetime(date, TimeOf(hour, minute, seconds),
+                                    result)) {
       ThrowTimestampOutOfRange();
     }
     return result;

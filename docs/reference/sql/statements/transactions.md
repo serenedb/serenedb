@@ -28,7 +28,7 @@ To start a transaction, run:
 
 <SqlLogicTest id="reference/sql/statements/transactions/example_006" />
 
-`SET TRANSACTION` takes the same modes for a transaction that has begun but hasn't run a query, and `SET SESSION CHARACTERISTICS AS TRANSACTION` for the later transactions of the session. `DEFERRABLE` is accepted and changes nothing.
+`SET TRANSACTION` takes the same modes for a transaction that has begun but hasn't run a query, and `SET SESSION CHARACTERISTICS AS TRANSACTION` for the later transactions of the session. `SET LOCAL TRANSACTION` and `SET SESSION TRANSACTION` mean the same as `SET TRANSACTION`. `DEFERRABLE` is accepted and changes nothing.
 
 ### Committing a Transaction
 
@@ -55,6 +55,14 @@ If you are not in an active transaction, `ROLLBACK` and `ABORT` do nothing and w
 
 A statement that fails inside a transaction aborts the whole transaction: every later statement answers `current transaction is aborted, commands ignored until end of transaction block` until `ROLLBACK` (a `COMMIT` then rolls back as well). There are no savepoints, so no part of the transaction can be kept.
 
+### Starting the Next Transaction at Once
+
+`COMMIT AND CHAIN` and `ROLLBACK AND CHAIN` end the transaction and start the next one, with the same isolation level and the same `READ ONLY` or `READ WRITE`:
+
+<SqlLogicTest id="reference/sql/statements/transactions/chain" />
+
+Outside a transaction they fail. `AND NO CHAIN` is the default.
+
 ## Multi-Statement Transactions
 
 When multiple SQL statements are submitted together (e.g., separated by semicolons), they are executed within a single implicit transaction. If any statement fails, all preceding statements in the batch are rolled back. This also applies to a single statement that does the work of many, such as `COPY FROM DATABASE` or `IMPORT DATABASE`.
@@ -76,7 +84,7 @@ Two of [PostgreSQL's transaction isolation levels](https://www.postgresql.org/do
 -   `REPEATABLE READ`, the default: the transaction reads one snapshot to its end, taken by its first query or change. `SET` and `SHOW` of a setting take none.
 -   `READ COMMITTED`: each statement sees the data committed before it started, and the transaction's own changes. From the transaction's first DDL statement on, it keeps one snapshot to its end.
 
-Pick one with `BEGIN ISOLATION LEVEL READ COMMITTED`. `SERIALIZABLE` is refused with `transaction isolation level "serializable" is not supported`.
+Pick one with `BEGIN ISOLATION LEVEL READ COMMITTED`. `READ UNCOMMITTED` behaves as `READ COMMITTED`, as in PostgreSQL: no transaction reads what another one hasn't committed. `SERIALIZABLE` is refused with `transaction isolation level "serializable" is not supported`.
 
 Two transactions that update or delete the same row conflict: the first to commit wins, and the other fails with `could not serialize access due to concurrent update`, at the latest at its `COMMIT`. Under `READ COMMITTED`, a row conflicts when another transaction committed a change to it after the statement that updated or deleted it started, even if a later statement of the transaction saw that change; PostgreSQL would wait for the other writer and re-check the row instead.
 

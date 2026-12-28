@@ -18,6 +18,7 @@
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -62,7 +63,7 @@ std::string BoundAggregateExpression::ToString() const {
 
 void AggregateNameFormatter::operator()(
   std::string* out, const std::unique_ptr<Expression>& expression) const {
-  auto& aggregate = expression->Cast<BoundAggregateExpression>();
+  auto& aggregate = downCast<BoundAggregateExpression>(*expression);
   absl::StrAppend(out, aggregate.GetName().GetIdentifierName());
   if (aggregate.GetFilter()) {
     absl::StrAppend(
@@ -84,7 +85,7 @@ bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundAggregateExpression>();
+  auto& other = downCast<BoundAggregateExpression>(other_p);
   return aggr_type == other.aggr_type &&
          state_export_mode == other.state_export_mode &&
          function == other.function &&

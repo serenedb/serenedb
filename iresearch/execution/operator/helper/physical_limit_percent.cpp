@@ -20,6 +20,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -86,7 +87,7 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext& context,
                                           DataChunk& chunk,
                                           OperatorSinkInput& input) const {
   D_ASSERT(chunk.size() > 0);
-  auto& state = input.global_state.Cast<LimitPercentGlobalState>();
+  auto& state = downCast<LimitPercentGlobalState>(input.global_state);
   auto& limit_percent = state.limit_percent;
   auto& offset = state.offset;
 
@@ -128,12 +129,14 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext& context,
 class LimitPercentOperatorState : public GlobalSourceState {
  public:
   explicit LimitPercentOperatorState(const PhysicalLimitPercent& op)
-    : current_offset(0), limit_validated(false) {
+    : limit_validated(false), current_offset(0) {
     D_ASSERT(op.sink_state);
-    auto& gstate = op.sink_state->Cast<LimitPercentGlobalState>();
+    auto& gstate = downCast<LimitPercentGlobalState>(*op.sink_state);
     gstate.data.InitializeScan(scan_state);
   }
 
+  std::atomic<bool> finished{false};
+  std::atomic<bool> limit_validated;
   ColumnDataScanState scan_state;
   optional_idx limit;
   idx_t current_offset;
@@ -141,8 +144,6 @@ class LimitPercentOperatorState : public GlobalSourceState {
   //! whether the source finished
   std::atomic<idx_t> total_rows{0};
   std::atomic<idx_t> scanned_rows{0};
-  std::atomic<bool> finished{false};
-  std::atomic<bool> limit_validated;
 };
 
 std::unique_ptr<GlobalSourceState> PhysicalLimitPercent::GetGlobalSourceState(
@@ -152,7 +153,7 @@ std::unique_ptr<GlobalSourceState> PhysicalLimitPercent::GetGlobalSourceState(
 
 ProgressData PhysicalLimitPercent::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<LimitPercentOperatorState>();
+  auto& state = downCast<LimitPercentOperatorState>(gstate);
   if (state.finished.load(std::memory_order_relaxed)) {
     return ProgressData{1.0, 1.0, false};
   }
@@ -167,7 +168,7 @@ ProgressData PhysicalLimitPercent::GetProgress(
 
 void PhysicalLimitPercent::SourceFinished(ClientContext& context,
                                           GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<LimitPercentOperatorState>();
+  auto& state = downCast<LimitPercentOperatorState>(gstate);
   if (state.limit_validated.load(std::memory_order_relaxed)) {
     state.finished.store(true, std::memory_order_relaxed);
   }
@@ -176,8 +177,8 @@ void PhysicalLimitPercent::SourceFinished(ClientContext& context,
 SourceResultType PhysicalLimitPercent::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = sink_state->Cast<LimitPercentGlobalState>();
-  auto& state = input.global_state.Cast<LimitPercentOperatorState>();
+  auto& gstate = downCast<LimitPercentGlobalState>(*sink_state);
+  auto& state = downCast<LimitPercentOperatorState>(input.global_state);
   auto& percent_limit = gstate.limit_percent;
   auto& offset = gstate.offset;
   auto& limit = state.limit;

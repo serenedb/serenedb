@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
 BoundLambdaRefExpression::BoundLambdaRefExpression(Identifier alias_p,
@@ -50,7 +52,7 @@ bool BoundLambdaRefExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundLambdaRefExpression>();
+  auto& other = downCast<BoundLambdaRefExpression>(other_p);
   return other.binding == binding && other.lambda_idx == lambda_idx &&
          other.depth == depth;
 }

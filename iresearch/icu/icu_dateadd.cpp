@@ -11,14 +11,18 @@
 
 #include "iresearch/icu/icu_dateadd.hpp"
 
+#include <optional>
+
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/scalar/interval_shift.hpp"
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/icu/icu_helpers.hpp"
 #include "iresearch/icu/icu_scalar_fast.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -26,7 +30,7 @@ static std::unique_ptr<FunctionData> ICUBindIntervalMonths(
   BindScalarFunctionInput& input) {
   auto result = ICUDateFunc::Bind(input);
 
-  auto& info = result->Cast<ICUDateFunc::BindData>();
+  auto& info = downCast<ICUDateFunc::BindData>(*result);
   TZCalendar calendar(*info.calendar, info.cal_setting);
   if (!calendar.SupportsIntervals()) {
     throw NotImplementedException(
@@ -52,7 +56,8 @@ struct ICUCalendarSub : public ICUDateFunc {
 
 struct ICUCalendarAge : public ICUDateFunc {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right, TZCalendar& calendar_p) {
+  static inline std::optional<TR> Operation(TA left, TB right,
+                                            TZCalendar& calendar_p) {
     throw InternalException("Unimplemented type for ICUCalendarAge");
   }
 };
@@ -168,51 +173,12 @@ timestamp_tz_t ICUCalendarSub::Operation(timestamp_tz_t timestamp,
 }
 
 template<>
-interval_t ICUCalendarSub::Operation(timestamp_tz_t end_date,
-                                     timestamp_tz_t start_date,
-                                     TZCalendar& calendar_p) {
+std::optional<interval_t>
+ICUCalendarAge::Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(
+  timestamp_tz_t end_date, timestamp_tz_t start_date, TZCalendar& calendar_p) {
   if (!end_date.IsFinite() || !start_date.IsFinite()) {
-    throw InvalidInputException("Cannot subtract infinite timestamps");
+    return std::nullopt;
   }
-  if (start_date > end_date) {
-    auto negated = Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(
-      start_date, end_date, calendar_p);
-    return {-negated.months, -negated.days, -negated.micros};
-  }
-  auto calendar = calendar_p.GetCalendar();
-
-  auto start_micros = ICUDateFunc::SetTime(calendar, start_date);
-  auto end_micros = (uint64_t)(end_date.value % Interval::MICROS_PER_MSEC);
-
-  // Borrow 1ms from end_date if we wrap. This works because start_date <=
-  // end_date and if the µs are out of order, then there must be an extra ms.
-  if (start_micros > (idx_t)end_micros) {
-    end_date.value -= Interval::MICROS_PER_MSEC;
-    end_micros += Interval::MICROS_PER_MSEC;
-  }
-
-  // Timestamp differences do not use months, so start with days
-  interval_t result;
-  result.months = 0;
-  result.days = SubtractField(calendar, CAL_DATE, end_date);
-
-  auto hour_diff = SubtractField(calendar, CAL_HOUR_OF_DAY, end_date);
-  auto min_diff = SubtractField(calendar, CAL_MINUTE, end_date);
-  auto sec_diff = SubtractField(calendar, CAL_SECOND, end_date);
-  auto ms_diff = SubtractField(calendar, CAL_MILLISECOND, end_date);
-  auto micros_diff = UnsafeNumericCast<int32_t>(
-    ms_diff * Interval::MICROS_PER_MSEC +
-    (static_cast<int64_t>(end_micros) - static_cast<int64_t>(start_micros)));
-  result.micros =
-    Time::FromTime(hour_diff, min_diff, sec_diff, micros_diff).value;
-
-  return result;
-}
-
-template<>
-interval_t ICUCalendarAge::Operation(timestamp_tz_t end_date,
-                                     timestamp_tz_t start_date,
-                                     TZCalendar& calendar_p) {
   auto calendar = calendar_p.GetCalendar();
   if (calendar_p.IsGregorian()) {
     auto start_data = ICUHelpers::GetComponents(start_date, calendar);
@@ -222,9 +188,9 @@ interval_t ICUCalendarAge::Operation(timestamp_tz_t end_date,
   // fallback for non-gregorian calendars, since Interval::GetAge does not
   // handle
   if (start_date > end_date) {
-    auto negated = Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(
+    const auto negated = Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(
       start_date, end_date, calendar_p);
-    return {-negated.months, -negated.days, -negated.micros};
+    return interval_t{-negated->months, -negated->days, -negated->micros};
   }
 
   auto start_micros = ICUDateFunc::SetTime(calendar, start_date);
@@ -262,8 +228,8 @@ struct ICUDateAdd : public ICUDateFunc {
                            Vector& result) {
     D_ASSERT(args.ColumnCount() == 1);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     TZCalendar calendar(*info.calendar, info.cal_setting);
 
     // Subtract argument from current_date (at midnight)
@@ -287,8 +253,8 @@ struct ICUDateAdd : public ICUDateFunc {
                             Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     TZCalendar calendar(*info.calendar, info.cal_setting);
 
     const auto operation = std::is_same<OP, ICUCalendarAdd>::value
@@ -315,11 +281,22 @@ struct ICUDateAdd : public ICUDateFunc {
                           ExecuteBinary<TA, TB, TR, OP>, ICUBindIntervalMonths);
   }
 
+  template<idx_t INTERVAL>
+  static std::unique_ptr<FunctionData> BindShift(
+    BindScalarFunctionInput& input) {
+    CheckOrderUnderShift(input, INTERVAL, DayLength::ByClock);
+    return ICUBindIntervalMonths(input);
+  }
+
   template<typename TA, typename TB, typename OP>
   static ScalarFunction GetDateAddFunction(const LogicalTypeId& left_type,
                                            const LogicalTypeId& right_type) {
-    return GetBinaryDateFunction<TA, TB, timestamp_tz_t, OP>(
+    auto function = GetBinaryDateFunction<TA, TB, timestamp_tz_t, OP>(
       left_type, right_type, LogicalType::TIMESTAMP_TZ);
+    constexpr idx_t TIMESTAMP = std::is_same_v<TA, timestamp_tz_t> ? 0 : 1;
+    function.SetArgProperties(TIMESTAMP, ArgProperties().StrictlyIncreasing());
+    function.SetBindCallback(BindShift<1 - TIMESTAMP>);
+    return function;
   }
 
   static void AddDateAddOperators(const Identifier& name,
@@ -366,14 +343,6 @@ struct ICUDateAdd : public ICUDateFunc {
     tstz_interval_fun.GetSignature().GetParameter(0).SetName("left");
     tstz_interval_fun.GetSignature().GetParameter(1).SetName("right");
     set.AddFunction(tstz_interval_fun);
-
-    // temporal - temporal
-    auto tstz_tstz_fun =
-      GetBinaryAgeFunction<timestamp_tz_t, timestamp_tz_t, ICUCalendarSub>(
-        LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ);
-    tstz_tstz_fun.GetSignature().GetParameter(0).SetName("left");
-    tstz_tstz_fun.GetSignature().GetParameter(1).SetName("right");
-    set.AddFunction(tstz_tstz_fun);
     // throws for dates that overflow the timestamp range
     set.SetFallible();
     loader.AddFunction(set);

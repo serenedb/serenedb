@@ -13,6 +13,7 @@
 
 #include <compare>
 #include <numeric>
+#include <span>
 
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/open_file_info.hpp"
@@ -65,6 +66,7 @@ struct HivePartitioningIndex {
 
 struct MultiFileColumnDefinition {
  public:
+  MultiFileColumnDefinition() = default;
   MultiFileColumnDefinition(Identifier name_p, LogicalType type_p)
     : name(std::move(name_p)), type(std::move(type_p)) {}
   MultiFileColumnDefinition(const char* name, const LogicalType& type)
@@ -92,6 +94,14 @@ struct MultiFileColumnDefinition {
     return *this;
   }
 
+  bool operator==(const MultiFileColumnDefinition& other) const {
+    return name == other.name && type == other.type &&
+           children == other.children &&
+           ParsedExpression::Equals(default_expression,
+                                    other.default_expression) &&
+           Value::NotDistinctFrom(identifier, other.identifier);
+  }
+
  public:
   static MultiFileColumnDefinition CreateFromNameAndType(
     const Identifier& name, const LogicalType& type) {
@@ -109,8 +119,7 @@ struct MultiFileColumnDefinition {
   }
 
   static std::vector<MultiFileColumnDefinition> ColumnsFromNamesAndTypes(
-    const std::vector<Identifier>& names,
-    const std::vector<LogicalType>& types) {
+    std::span<const Identifier> names, std::span<const LogicalType> types) {
     std::vector<MultiFileColumnDefinition> columns;
     D_ASSERT(names.size() == types.size());
     columns.reserve(names.size());
@@ -123,7 +132,7 @@ struct MultiFileColumnDefinition {
   }
 
   static void ExtractNamesAndTypes(
-    const std::vector<MultiFileColumnDefinition>& columns,
+    std::span<const MultiFileColumnDefinition> columns,
     std::vector<std::string>& names, std::vector<LogicalType>& types) {
     D_ASSERT(names.empty());
     D_ASSERT(types.empty());
@@ -140,6 +149,9 @@ struct MultiFileColumnDefinition {
     D_ASSERT(identifier.type().id() == LogicalTypeId::INTEGER);
     return identifier.GetValue<int32_t>();
   }
+
+  void Serialize(Serializer& serializer) const;
+  static MultiFileColumnDefinition Deserialize(Deserializer& deserializer);
 
   std::string GetIdentifierName() const {
     if (identifier.IsNull()) {

@@ -24,6 +24,7 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/physical_plan_generator.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <optional>
 #include <utility>
 
@@ -73,8 +74,9 @@ struct SearchUpsertLocalState final : SearchInsertLocalState {
 void AppendChunk(duckdb::ExecutionContext& context,
                  SearchInsertGlobalState& gstate,
                  SearchInsertLocalState& lstate, duckdb::DataChunk& chunk) {
-  lstate.rows.Append(context.client, gstate.table, chunk);
-  lstate.written.Add(chunk);
+  const auto& batch = lstate.partition_info.batch_index;
+  lstate.rows.Append(context.client, gstate.table, chunk, batch);
+  lstate.written.Add(chunk, batch);
 }
 
 }  // namespace
@@ -100,9 +102,13 @@ void AppendRows(duckdb::ClientContext& context, const catalog::Object& table,
 SereneDBSearchInsert::SereneDBSearchInsert(
   duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk)
-  : TableWrite{plan, table.header.oid, std::move(types), estimated_cardinality,
-               return_chunk},
+  bool return_chunk, InsertOrder order)
+  : TableWrite{plan,
+               table.header.oid,
+               std::move(types),
+               estimated_cardinality,
+               return_chunk,
+               order},
     _rules{std::move(rules)} {}
 
 std::unique_ptr<duckdb::GlobalSinkState>
@@ -124,8 +130,10 @@ std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchInsert::GetLocalSinkState(
 duckdb::SinkResultType SereneDBSearchInsert::Sink(
   duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
   duckdb::OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchInsertGlobalState>();
-  auto& lstate = input.local_state.Cast<SearchInsertLocalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchInsertGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchInsertLocalState>(input.local_state);
   if (chunk.size() == 0) {
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
@@ -138,8 +146,10 @@ duckdb::SinkResultType SereneDBSearchInsert::Sink(
 duckdb::SinkCombineResultType SereneDBSearchInsert::Combine(
   duckdb::ExecutionContext& context,
   duckdb::OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchInsertGlobalState>();
-  auto& lstate = input.local_state.Cast<SearchInsertLocalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchInsertGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchInsertLocalState>(input.local_state);
   lstate.rows.Combine(context.client, gstate.table);
   absl::MutexLock lock{&gstate.mutex};
   gstate.written.Take(lstate.written);
@@ -149,7 +159,8 @@ duckdb::SinkCombineResultType SereneDBSearchInsert::Combine(
 duckdb::SinkFinalizeType SereneDBSearchInsert::Finalize(
   duckdb::Pipeline&, duckdb::Event&, duckdb::ClientContext& context,
   duckdb::OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchInsertGlobalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchInsertGlobalState>(input.global_state);
   FinishSearchSink(context, gstate.table);
   context.Transaction().Writes().CheckKeys(context, *gstate.table.store,
                                            _conflict);
@@ -159,14 +170,15 @@ duckdb::SinkFinalizeType SereneDBSearchInsert::Finalize(
 SereneDBSearchUpsert::SereneDBSearchUpsert(
   duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk, bool replace, bool in_place, search::ConflictTarget target,
-  std::vector<PatchedColumn> patched)
+  bool return_chunk, InsertOrder order, bool replace, bool in_place,
+  search::ConflictTarget target, std::vector<PatchedColumn> patched)
   : SereneDBSearchInsert{plan,
                          table,
                          std::move(rules),
                          std::move(types),
                          estimated_cardinality,
-                         return_chunk},
+                         return_chunk,
+                         order},
     _replace{replace},
     _in_place{in_place},
     _target{std::move(target)},
@@ -210,8 +222,10 @@ std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchUpsert::GetLocalSinkState(
 duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
   duckdb::OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchUpsertGlobalState>();
-  auto& lstate = input.local_state.Cast<SearchUpsertLocalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchUpsertGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchUpsertLocalState>(input.local_state);
   ReportProgress(context.client, chunk);
   lstate.checker.Check(chunk);
   const auto& column_ids = gstate.table.column_ids;
@@ -242,16 +256,17 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   gstate.arbiter->Replace(
     chunk, column_ids,
     [&](duckdb::idx_t row, const search::KeyHolder& holder) {
-      order.emplace_back(
-        MakeRowPosition(static_cast<uint32_t>(holder.segment), holder.doc),
-        static_cast<duckdb::sel_t>(row));
+      order.push_back({.word = MakeRowPosition(
+                         static_cast<uint32_t>(holder.segment), holder.doc),
+                       .row = row});
     },
     lstate.conflict);
   if (order.empty()) {
     AppendChunk(context, gstate, lstate, chunk);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
-  lstate.written.Add(chunk);
+  const auto& batch = lstate.partition_info.batch_index;
+  lstate.written.Add(chunk, batch);
   std::bitset<STANDARD_VECTOR_SIZE> patched_rows;
   for (const auto& [position, row] : order) {
     patched_rows.set(row);
@@ -270,7 +285,7 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   }
   if (inserted != 0) {
     chunk.Slice(lstate.kept, inserted);
-    lstate.rows.Append(context.client, gstate.table, chunk);
+    lstate.rows.Append(context.client, gstate.table, chunk, batch);
   }
   return duckdb::SinkResultType::NEED_MORE_INPUT;
 }
@@ -278,8 +293,10 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
 duckdb::SinkCombineResultType SereneDBSearchUpsert::Combine(
   duckdb::ExecutionContext& context,
   duckdb::OperatorSinkCombineInput& input) const {
-  auto& lstate = input.local_state.Cast<SearchUpsertLocalState>();
-  auto& gstate = input.global_state.Cast<SearchUpsertGlobalState>();
+  auto& lstate =
+    irs::utils::downCast<SearchUpsertLocalState>(input.local_state);
+  auto& gstate =
+    irs::utils::downCast<SearchUpsertGlobalState>(input.global_state);
   auto& writes = context.client.Transaction().Writes();
   if (!lstate.replaced.Empty()) {
     writes.AddRemoval(context.client, gstate.table.store,
@@ -294,7 +311,8 @@ duckdb::SinkCombineResultType SereneDBSearchUpsert::Combine(
 duckdb::SinkFinalizeType SereneDBSearchUpsert::Finalize(
   duckdb::Pipeline&, duckdb::Event&, duckdb::ClientContext& context,
   duckdb::OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchUpsertGlobalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchUpsertGlobalState>(input.global_state);
   auto& writes = context.Transaction().Writes();
   FinishSearchSink(context, gstate.table);
   if (_in_place) {

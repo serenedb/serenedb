@@ -39,6 +39,7 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -84,7 +85,8 @@ bool ReadsCatalog(const duckdb::Expression& expression) {
   if (expression.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_LAMBDA) {
     return ReadsCatalog(
-      *expression.Cast<duckdb::BoundLambdaExpression>().LambdaExpr());
+      *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
+         .LambdaExpr());
   }
   bool reads = false;
   duckdb::ExpressionIterator::EnumerateChildren(
@@ -99,7 +101,8 @@ void EvaluateConstants(duckdb::ClientContext& context,
   if (expression.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_LAMBDA) {
     EvaluateConstants(
-      context, *expression.Cast<duckdb::BoundLambdaExpression>().LambdaExpr());
+      context, *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
+                  .LambdaExpr());
     return;
   }
   if (expression.IsFoldable()) {
@@ -571,13 +574,20 @@ class FormBuilder final {
       NormalizedConjuncts(std::move(predicate), _columns, _context);
   }
 
-  std::optional<duckdb::LogicalType> KeyOfRows() const {
+  std::optional<duckdb::LogicalType> KeyOfRows() {
     if (_table) {
       return duckdb::LogicalType::ROW_TYPE;
     }
     const auto source = ResolveViewFastPath(
       _context, _relation.As<catalog::ViewDefinition>(), _index.options);
-    return source ? std::optional{source->GeneratedPkType()} : std::nullopt;
+    if (!source) {
+      return std::nullopt;
+    }
+    _form.remote_key = source->remote_key;
+    SDB_IF_FAILURE("index_without_remote_key") {
+      _form.remote_key = duckdb::LogicalType{};
+    }
+    return source->GeneratedPkType();
   }
 
   const catalog::Change& _change;

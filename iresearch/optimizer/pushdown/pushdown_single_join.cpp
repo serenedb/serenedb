@@ -11,6 +11,8 @@
 
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -18,9 +20,9 @@ using Filter = FilterPushdown::Filter;
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSingleJoin(
   std::unique_ptr<LogicalOperator> op,
-  irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
-  D_ASSERT(op->Cast<LogicalJoin>().join_type == JoinType::SINGLE);
+  irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  D_ASSERT(downCast<LogicalJoin>(*op).join_type == JoinType::SINGLE);
   FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
   FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
   // now check the set of filters

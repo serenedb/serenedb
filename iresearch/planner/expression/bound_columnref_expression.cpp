@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -50,7 +51,7 @@ bool BoundColumnRefExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundColumnRefExpression>();
+  auto& other = downCast<BoundColumnRefExpression>(other_p);
   return other.binding == binding && other.depth == depth;
 }
 

@@ -14,11 +14,9 @@
 #include "iresearch/common/enums/tuple_data_layout_enums.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
-
-enum class SortKeyType : uint8_t;
-struct BoundOrderByNode;
 
 class TupleDataLayout {
  public:
@@ -46,17 +44,6 @@ class TupleDataLayout {
   //! Initializes the TupleDataLayout with the specified aggregates to an empty
   //! TupleDataLayout
   void Initialize(Aggregates aggregates_p);
-  //! Initializes a TupleDataLayout with the specified ORDER BY to an empty
-  //! TupleDataLayout
-  void Initialize(const std::vector<BoundOrderByNode>& orders,
-                  const LogicalType& type, bool has_payload);
-  static SortKeyType GetSortKeyType(const std::vector<BoundOrderByNode>& orders,
-                                    const LogicalType& type, bool has_payload);
-  static SortKeyType GetSortKeyType(idx_t sort_width, const LogicalType& type,
-                                    bool has_payload);
-  static idx_t GetSortKeyWidth(const std::vector<BoundOrderByNode>& orders);
-  static idx_t GetSortKeyWidth(const std::vector<LogicalType>& types);
-  static idx_t GetSortKeyWidth(const LogicalType& type);
 
   //! Returns the number of data columns
   inline idx_t ColumnCount() const { return types.size(); }
@@ -67,11 +54,6 @@ class TupleDataLayout {
   //! Returns a list of the aggregates for this data chunk
   inline Aggregates& GetAggregates() { return aggregates; }
   const inline Aggregates& GetAggregates() const { return aggregates; }
-  //! Gets the sort key type of this layout (if applicable)
-  inline SortKeyType GetSortKeyType() const { return sort_key_type; }
-  //! Returns whether this is a sort key layout (in implementation file to avoid
-  //! including here)
-  bool IsSortKeyLayout() const;
   //! Returns a map from column id to the struct TupleDataLayout
   const inline TupleDataLayout& GetStructLayout(idx_t col_idx) const {
     D_ASSERT(struct_layouts->find(col_idx) != struct_layouts->end());
@@ -87,15 +69,6 @@ class TupleDataLayout {
   inline idx_t GetAggrOffset() const { return flag_width + data_width; }
   //! Returns the total width required for the aggregates, including padding
   inline idx_t GetAggrWidth() const { return aggr_width; }
-  //! Returns the total width required for sorting
-  inline idx_t GetSortWidth() const {
-    D_ASSERT(IsSortKeyLayout());
-    return sort_width;
-  }
-  inline const std::vector<idx_t>& GetSortSkippableBytes() const {
-    D_ASSERT(IsSortKeyLayout());
-    return sort_skippable_bytes;
-  }
   //! Returns the column offsets into each row
   inline const std::vector<idx_t>& GetOffsets() const { return offsets; }
   //! Returns whether all columns in this layout are constant size
@@ -133,10 +106,12 @@ class TupleDataLayout {
   std::vector<LogicalType> types;
   //! The aggregate functions
   Aggregates aggregates;
-  //! The sort key type associated with orders
-  SortKeyType sort_key_type;
+  //! Whether all columns in this layout are constant size
+  bool all_constant;
+  //! Whether none of the columns have NULLs
+  TupleDataValidityType validity_type;
   //! Structs are a recursive TupleDataLayout
-  std::unique_ptr<irs::containers::NodeHashMap<idx_t, TupleDataLayout>>
+  std::unique_ptr<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>
     struct_layouts;
   //! The width of the validity header
   idx_t flag_width;
@@ -144,24 +119,16 @@ class TupleDataLayout {
   idx_t data_width;
   //! The width of the aggregate state portion
   idx_t aggr_width;
-  //! The width of the sort key
-  idx_t sort_width;
-  //! Bytes that are skippable during sorting
-  std::vector<idx_t> sort_skippable_bytes;
   //! The width of the entire row
   idx_t row_width;
   //! The offsets to the columns and aggregate data in each row
   std::vector<idx_t> offsets;
-  //! Whether all columns in this layout are constant size
-  bool all_constant;
   //! Indices of the variable columns
   std::vector<idx_t> variable_columns;
   //! Offset to the heap size of every row
   idx_t heap_size_offset;
   //! Indices of aggregate functions that have a destructor
   std::vector<idx_t> aggr_destructor_idxs;
-  //! Whether none of the columns have NULLs
-  TupleDataValidityType validity_type;
 };
 
 }  // namespace duckdb

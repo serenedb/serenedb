@@ -23,6 +23,7 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
@@ -37,6 +38,7 @@ namespace {
 
 struct SearchDeleteGlobalState final : TableWriteState {
   std::shared_ptr<search::Store> store;
+  const search::StoreVersion* version = nullptr;
   RemovedRows removed;
 };
 
@@ -46,7 +48,22 @@ struct SearchDeleteLocalState final : duckdb::LocalSinkState {
 };
 
 duckdb::idx_t InputOf(const duckdb::Expression& expression) {
-  return expression.Cast<duckdb::BoundReferenceExpression>().Index();
+  return irs::utils::downCast<duckdb::BoundReferenceExpression>(expression)
+    .Index();
+}
+
+duckdb::Vector PlacesOf(const search::StoreVersion& version,
+                        const duckdb::Vector& addresses) {
+  const auto rows = addresses.Values<int64_t>();
+  duckdb::Vector places{duckdb::LogicalType::ROW_TYPE, rows.size()};
+  duckdb::FlatVector::SetSize(places, rows.size());
+  auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(places);
+  search::RowPlaces place{version};
+  for (duckdb::idx_t i = 0; i != rows.size(); ++i) {
+    const auto address = static_cast<uint64_t>(rows.GetValueUnsafe(i));
+    out[i] = static_cast<int64_t>(place.Of(address));
+  }
+  return places;
 }
 
 }  // namespace
@@ -57,9 +74,9 @@ SereneDBSearchDelete::SereneDBSearchDelete(duckdb::PhysicalPlan& plan,
                                            duckdb::PhysicalOperator& child)
   : TableWrite{plan, table.header.oid, std::move(del.types),
                del.estimated_cardinality, del.return_chunk},
+    _row_id_handling{del.row_id_handling},
     _name{table.header.name},
-    _row_id{InputOf(*del.expressions.front())},
-    _row_id_handling{del.row_id_handling} {
+    _row_id{InputOf(*del.expressions.front())} {
   if (_return_chunk) {
     _returned.reserve(GetTypes().size());
     for (const auto column : del.return_columns) {
@@ -67,11 +84,13 @@ SereneDBSearchDelete::SereneDBSearchDelete(duckdb::PhysicalPlan& plan,
       _returned.push_back(InputOf(*del.expressions[column]));
     }
     for (const auto column : del.returning_virtual_columns) {
-      SDB_ASSERT(column == kColumnIdentifierDocAddress ||
-                 column == kColumnIdentifierTableOid);
-      _returned.push_back(column == kColumnIdentifierDocAddress
-                            ? _row_id
-                            : duckdb::DConstants::INVALID_INDEX);
+      if (column == kColumnIdentifierRowId) {
+        _returned_row_id = _returned.size();
+        _returned.push_back(_row_id);
+        continue;
+      }
+      SDB_ASSERT(column == kColumnIdentifierTableOid);
+      _returned.push_back(duckdb::DConstants::INVALID_INDEX);
     }
     SDB_ASSERT(_returned.size() == GetTypes().size());
   }
@@ -91,7 +110,11 @@ SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
   const auto& table = context.View().Get(_table);
   auto state = std::make_unique<SearchDeleteGlobalState>();
   state->store = std::static_pointer_cast<search::Store>(table.running);
-  context.Transaction().Writes().RegisterWriter(state->store, table, false);
+  auto& writes = context.Transaction().Writes();
+  writes.RegisterWriter(state->store, table, false);
+  if (_return_chunk) {
+    state->version = &writes.PinnedVersion(context, *state->store);
+  }
   state->removed.Start(context, *state->store, _row_id_handling);
   Start(context, state->written);
   return state;
@@ -107,8 +130,10 @@ std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchDelete::GetLocalSinkState(
 duckdb::SinkResultType SereneDBSearchDelete::Sink(
   duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
   duckdb::OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchDeleteGlobalState>();
-  auto& lstate = input.local_state.Cast<SearchDeleteLocalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchDeleteLocalState>(input.local_state);
   if (!gstate.removed.Register(chunk, _row_id)) {
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
@@ -122,12 +147,14 @@ duckdb::SinkResultType SereneDBSearchDelete::Sink(
   duckdb::DataChunk row;
   row.InitializeEmpty(GetTypes());
   for (duckdb::idx_t i = 0; i < row.ColumnCount(); ++i) {
-    if (const auto from = _returned[i];
-        from != duckdb::DConstants::INVALID_INDEX) {
-      row.data[i].Reference(chunk.data[from]);
-    } else {
+    const auto from = _returned[i];
+    if (from == duckdb::DConstants::INVALID_INDEX) {
       row.data[i].Reference(duckdb::Value::BIGINT(static_cast<int64_t>(_table)),
                             duckdb::count_t(chunk.size()));
+    } else if (i == _returned_row_id && gstate.version->insertion_order) {
+      row.data[i].Reference(PlacesOf(*gstate.version, chunk.data[from]));
+    } else {
+      row.data[i].Reference(chunk.data[from]);
     }
   }
   row.SetCardinalityUnsafe(chunk.size());
@@ -137,8 +164,10 @@ duckdb::SinkResultType SereneDBSearchDelete::Sink(
 
 duckdb::SinkCombineResultType SereneDBSearchDelete::Combine(
   duckdb::ExecutionContext&, duckdb::OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchDeleteGlobalState>();
-  auto& lstate = input.local_state.Cast<SearchDeleteLocalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
+  auto& lstate =
+    irs::utils::downCast<SearchDeleteLocalState>(input.local_state);
   absl::MutexLock lock{&gstate.mutex};
   gstate.removed.Take(lstate.positions);
   gstate.written.Take(lstate.written);
@@ -148,7 +177,8 @@ duckdb::SinkCombineResultType SereneDBSearchDelete::Combine(
 duckdb::SinkFinalizeType SereneDBSearchDelete::Finalize(
   duckdb::Pipeline&, duckdb::Event&, duckdb::ClientContext& context,
   duckdb::OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<SearchDeleteGlobalState>();
+  auto& gstate =
+    irs::utils::downCast<SearchDeleteGlobalState>(input.global_state);
   gstate.removed.Remove(context, gstate.store);
   context.Transaction().Writes().CheckKeys(context, *gstate.store,
                                            search::KeyConflict::Unique);

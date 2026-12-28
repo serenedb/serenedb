@@ -18,6 +18,7 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/execution/constant_in_list.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -42,6 +43,7 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -203,6 +205,9 @@ void FilterCombiner::GenerateEquivalentFilters(
   std::vector<const StoredExpression*> candidate_columns;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     filter, [&](const BoundColumnRefExpression& col) {
+      if (TypeVisitor::EqualValuesCanDiffer(col.GetReturnType())) {
+        return;
+      }
       const auto entry = stored_expressions.find(ExpressionKey(col));
       if (entry != stored_expressions.end() &&
           entry->second.equivalence_set.IsValid() &&
@@ -222,6 +227,9 @@ void FilterCombiner::GenerateEquivalentFilters(
       }
       auto equivalent =
         ExpressionIterator::ReplaceExpression(filter, *col->expr, *item.expr);
+      if (equivalent->CanThrow()) {
+        continue;
+      }
       equivalent->SetRewriteGuard(RewriteGuard::DERIVED);
       callback(std::move(equivalent));
     }
@@ -371,12 +379,12 @@ static bool TryGetProjectionIndex(const Expression& expr,
                                   ProjectionIndex& result) {
   switch (expr.GetExpressionType()) {
     case ExpressionType::BOUND_COLUMN_REF: {
-      auto& ref = expr.Cast<BoundColumnRefExpression>();
+      auto& ref = downCast<BoundColumnRefExpression>(expr);
       result = ref.Binding().column_index;
       return true;
     }
     case ExpressionType::BOUND_FUNCTION: {
-      auto& func = expr.Cast<BoundFunctionExpression>();
+      auto& func = downCast<BoundFunctionExpression>(expr);
       if (func.Function().GetName() == "struct_extract" ||
           func.Function().GetName() == "struct_extract_at") {
         auto& child_expr = func.GetChildren()[0];
@@ -631,10 +639,9 @@ FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto& func = expr.Cast<BoundFunctionExpression>();
-  auto& function_name = func.Function().GetName();
-  if (function_name != "prefix" && function_name != "starts_with" &&
-      function_name != "^@") {
+  auto& func = downCast<BoundFunctionExpression>(expr);
+  const auto function_name = func.Function().GetPrimaryName();
+  if (function_name != "prefix" && function_name != "^@") {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   if (func.GetChildren()[0]->GetExpressionClass() !=
@@ -644,9 +651,9 @@ FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(
     // we need prefix(col, 'literal') in order to push this down
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto& column_ref = func.GetChildren()[0]->Cast<BoundColumnRefExpression>();
+  auto& column_ref = downCast<BoundColumnRefExpression>(*func.GetChildren()[0]);
   auto& constant_value_expr =
-    func.GetChildren()[1]->Cast<BoundConstantExpression>();
+    downCast<BoundConstantExpression>(*func.GetChildren()[1]);
   if (constant_value_expr.GetValue().IsNull()) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
@@ -708,7 +715,7 @@ FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto& func = expr.Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(expr);
   auto& function_name = func.Function().GetName();
   const bool case_insensitive = function_name == "~~*";
   const bool glob = function_name == "~~~";
@@ -732,7 +739,7 @@ FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(
       return FilterPushdownResult::NO_PUSHDOWN;
     }
     auto& escape_value =
-      func.GetChildren()[2]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*func.GetChildren()[2]).GetValue();
     if (escape_value.IsNull() || StringValue::Get(escape_value).size() > 1) {
       return FilterPushdownResult::NO_PUSHDOWN;
     }
@@ -741,9 +748,9 @@ FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(
   }
 
   //! This is a like function.
-  auto& column_ref = func.GetChildren()[0]->Cast<BoundColumnRefExpression>();
+  auto& column_ref = downCast<BoundColumnRefExpression>(*func.GetChildren()[0]);
   auto& constant_value_expr =
-    func.GetChildren()[1]->Cast<BoundConstantExpression>();
+    downCast<BoundConstantExpression>(*func.GetChildren()[1]);
   auto proj_index = column_ref.Binding().column_index;
 
   if (constant_value_expr.GetValue().IsNull()) {
@@ -823,14 +830,14 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
   if (expr.GetExpressionType() != ExpressionType::COMPARE_IN) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto& func = expr.Cast<BoundOperatorExpression>();
+  auto& func = downCast<BoundOperatorExpression>(expr);
   D_ASSERT(func.GetChildren().size() > 1);
   if (func.GetChildren()[0]->GetExpressionClass() !=
       ExpressionClass::BOUND_COLUMN_REF) {
     // we need col IN (...) to be able to push this down
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto& column_ref = func.GetChildren()[0]->Cast<BoundColumnRefExpression>();
+  auto& column_ref = downCast<BoundColumnRefExpression>(*func.GetChildren()[0]);
   auto proj_index = column_ref.Binding().column_index;
 
   //! check if all children are const expr
@@ -842,7 +849,7 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
       break;
     }
     auto& const_value_expr =
-      func.GetChildren()[i]->Cast<BoundConstantExpression>();
+      downCast<BoundConstantExpression>(*func.GetChildren()[i]);
     if (const_value_expr.GetValue().IsNull()) {
       // cannot simplify NULL values
       children_constant = false;
@@ -854,7 +861,7 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   auto& fst_const_value_expr =
-    func.GetChildren()[1]->Cast<BoundConstantExpression>();
+    downCast<BoundConstantExpression>(*func.GetChildren()[1]);
   auto& type = fst_const_value_expr.GetValue().type();
 
   if (func.GetChildren().size() == 2 && TypeSupportsConstantFilter(type)) {
@@ -874,7 +881,7 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
   std::vector<Value> in_list;
   for (idx_t i = 1; i < func.GetChildren().size(); i++) {
     auto& const_value_expr =
-      func.GetChildren()[i]->Cast<BoundConstantExpression>();
+      downCast<BoundConstantExpression>(*func.GetChildren()[i]);
     D_ASSERT(!const_value_expr.GetValue().IsNull());
     in_list.push_back(const_value_expr.GetValue());
   }
@@ -916,7 +923,7 @@ FilterPushdownResult FilterCombiner::TryPushdownOrClause(
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto& conj = expr.Cast<BoundConjunctionExpression>();
+  auto& conj = downCast<BoundConjunctionExpression>(expr);
   if (conj.GetExpressionType() != ExpressionType::CONJUNCTION_OR) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
@@ -934,19 +941,19 @@ FilterPushdownResult FilterCombiner::TryPushdownOrClause(
     }
     optional_ptr<const BoundColumnRefExpression> column_ref;
     optional_ptr<const BoundConstantExpression> const_val;
-    auto& comp = child->Cast<BoundFunctionExpression>();
+    auto& comp = downCast<BoundFunctionExpression>(*child);
     auto& left = BoundComparisonExpression::Left(comp);
     auto& right = BoundComparisonExpression::Right(comp);
     bool invert = false;
     if (left.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
         right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      column_ref = left.Cast<BoundColumnRefExpression>();
-      const_val = right.Cast<BoundConstantExpression>();
+      column_ref = downCast<BoundColumnRefExpression>(left);
+      const_val = downCast<BoundConstantExpression>(right);
     } else if (left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
                right.GetExpressionClass() ==
                  ExpressionClass::BOUND_COLUMN_REF) {
-      column_ref = right.Cast<BoundColumnRefExpression>();
-      const_val = left.Cast<BoundConstantExpression>();
+      column_ref = downCast<BoundColumnRefExpression>(right);
+      const_val = downCast<BoundConstantExpression>(left);
       invert = true;
     } else {
       // child of OR filter is not simple so we do not push the or filter down
@@ -1170,7 +1177,7 @@ FilterPushdownResult FilterCombiner::TryPushdownTemporalCastFilter(
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto& comp = expr.Cast<BoundFunctionExpression>();
+  auto& comp = downCast<BoundFunctionExpression>(expr);
   if (!SupportedFilterComparison(comp.GetExpressionType())) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
@@ -1191,7 +1198,7 @@ FilterPushdownResult FilterCombiner::TryPushdownTemporalCastFilter(
   }
   auto& cast_side = invert ? right : left;
   auto& const_side = invert ? left : right;
-  auto& cast_expr = cast_side.Cast<BoundFunctionExpression>();
+  auto& cast_expr = downCast<BoundFunctionExpression>(cast_side);
   auto source_type = BoundCastExpression::SourceType(cast_expr);
   auto& target_type = cast_expr.GetReturnType();
   int64_t margin = GetTemporalCastMargin(source_type.id(), target_type.id());
@@ -1328,7 +1335,7 @@ TableFilterSet FilterCombiner::GenerateTableScanFilters(
 }
 
 FilterResult FilterCombiner::AddBoundComparisonFilter(Expression& expr) {
-  auto& comparison = expr.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
   if (!SupportedFilterComparison(comparison.GetExpressionType())) {
     // only support [>, >=, <, <=, ==, !=] expressions
     return FilterResult::UNSUPPORTED;
@@ -1376,7 +1383,7 @@ FilterResult FilterCombiner::AddBoundComparisonFilter(Expression& expr) {
     if (transitive_filter != nullptr) {
       // try to add transitive filters
       auto& transitive_cast =
-        transitive_filter->Cast<BoundFunctionExpression>();
+        downCast<BoundFunctionExpression>(*transitive_filter);
       auto transitive_result = AddTransitiveFilters(transitive_cast);
       if (transitive_result == FilterResult::UNSUPPORTED) {
         // in case of unsuccessful re-add filter into remaining ones
@@ -1463,7 +1470,7 @@ FilterResult FilterCombiner::AddFilter(Expression& expr) {
   }
   D_ASSERT(!expr.IsFoldable());
   if (expr.GetExpressionType() == ExpressionType::COMPARE_BETWEEN) {
-    auto& between = expr.Cast<BoundFunctionExpression>();
+    auto& between = downCast<BoundFunctionExpression>(expr);
     //! check if one of the sides is a scalar value
     auto& input = BoundBetweenExpression::Input(between);
     auto& lower_bound = BoundBetweenExpression::LowerBound(between);
@@ -1680,7 +1687,7 @@ FilterResult FilterCombiner::AddTransitiveFilters(
       if (transitive_filter != nullptr) {
         // try to add transitive filters
         auto& transitive_cast =
-          transitive_filter->Cast<BoundFunctionExpression>();
+          downCast<BoundFunctionExpression>(*transitive_filter);
         auto transitive_result = AddTransitiveFilters(transitive_cast, false);
         if (transitive_result == FilterResult::UNSUPPORTED) {
           // in case of unsuccessful re-add filter into remaining ones
@@ -1713,7 +1720,8 @@ std::unique_ptr<Expression> FilterCombiner::FindTransitiveFilter(
   }
   for (idx_t i = 0; i < remaining_filters.size(); i++) {
     if (BoundComparisonExpression::IsComparison(*remaining_filters[i])) {
-      auto& comparison = remaining_filters[i]->Cast<BoundFunctionExpression>();
+      auto& comparison =
+        downCast<BoundFunctionExpression>(*remaining_filters[i]);
       auto& right = BoundComparisonExpression::Right(comparison);
       if (expr.Equals(right) &&
           comparison.GetExpressionType() != ExpressionType::COMPARE_NOTEQUAL) {

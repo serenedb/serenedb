@@ -12,14 +12,14 @@
 #pragma once
 
 #include "iresearch/common/column_index.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
 template<typename T>
-using column_index_map = irs::containers::NodeHashMap<ColumnIndex, T>;
+using column_index_map = irs::containers::FlatHashMap<ColumnIndex, T>;
 
-using column_index_set = irs::containers::NodeHashSet<ColumnIndex>;
+using column_index_set = irs::containers::FlatHashSet<ColumnIndex>;
 
 }  // namespace duckdb

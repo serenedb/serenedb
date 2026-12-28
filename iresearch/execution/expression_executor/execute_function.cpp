@@ -15,9 +15,9 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,24 +33,13 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
       expr.GetReturnType().InternalType() == PhysicalType::STRUCT) {
     return;  // FIXME: get this working for STRUCT
   }
-  auto& bound_function = expr.Cast<BoundFunctionExpression>();
-  auto& function = bound_function.Function();
-  if (function.GetStability() != FunctionStability::CONSISTENT) {
+  if (expr.IsVolatile()) {
     return;
-  }
-  if (function.HasBindLambdaCallback()) {
-    auto lambda_expr = bound_function.BindInfo()
-                         ->Cast<LambdaFunctionData>()
-                         .GetLambdaExpression();
-    if (lambda_expr &&
-        (!lambda_expr->IsConsistent() || lambda_expr->IsVolatile())) {
-      return;
-    }
   }
 
   // Set input_col_idx accordingly, marking the expression as eligible for
   // dictionary optimization
-  auto& children = bound_function.GetChildren();
+  auto& children = downCast<BoundFunctionExpression>(expr).GetChildren();
   for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
     auto& child = *children[child_idx];
     if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT ||
@@ -81,17 +70,6 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
   return input_col_idx.IsValid() &&
          args.data[input_col_idx.GetIndex()].GetVectorType() ==
            VectorType::DICTIONARY_VECTOR;
-}
-
-static bool IsSystemError(const std::exception& ex) {
-  switch (ErrorData(ex).Type()) {
-    case ExceptionType::INTERRUPT:
-    case ExceptionType::FATAL:
-    case ExceptionType::OUT_OF_MEMORY:
-      return true;
-    default:
-      return false;
-  }
 }
 
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(
@@ -173,7 +151,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
       }
     } catch (std::exception& ex) {
       args.SetChildCardinality(args.size());
-      if (IsSystemError(ex)) {
+      if (Exception::IsSystemError(ErrorData(ex).Type())) {
         throw;
       }
       failed_input_dictionary_id = input_dictionary_id;
@@ -283,8 +261,8 @@ static void ExecuteConstantSelectFunction(const BoundFunctionExpression& expr,
 void ExpressionExecutor::ExecuteArgument(ExpressionState& state, idx_t child,
                                          const SelectionVector* sel,
                                          idx_t count, Vector& result) {
-  auto& function = state.expr.Cast<BoundFunctionExpression>();
-  auto input_sel = state.Cast<ExecuteFunctionState>().input_sel;
+  auto& function = downCast<BoundFunctionExpression>(state.expr);
+  auto input_sel = downCast<ExecuteFunctionState>(state).input_sel;
   if (!input_sel) {
     Execute(*function.GetChildren()[child], state.child_states[child].get(),
             sel, count, result);
@@ -312,7 +290,7 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
   const auto lazy_arguments = expr.Function().GetLazyArguments();
   if (lazy_arguments ||
       (lazy_columns && expr.Function().HasBindLambdaCallback())) {
-    state->Cast<ExecuteFunctionState>().input_sel = sel;
+    downCast<ExecuteFunctionState>(*state).input_sel = sel;
     arguments.SetCardinalityUnsafe(count);
     if (lazy_arguments) {
       expr.Function().GetFunctionCallback()(arguments, *state, result);
@@ -354,7 +332,7 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
   }
   arguments.Verify();
 
-  auto& execute_function_state = state->Cast<ExecuteFunctionState>();
+  auto& execute_function_state = downCast<ExecuteFunctionState>(*state);
   auto dictionary_executed =
     expr.Function().HasFunctionCallback() && !all_constant &&
     execute_function_state.MayExecuteDictionaryExpression(arguments) &&
@@ -396,7 +374,7 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression& expr,
   state->intermediate_chunk.Reset();
   auto& arguments = state->intermediate_chunk;
   if (expr.Function().GetLazyArguments()) {
-    state->Cast<ExecuteFunctionState>().input_sel = sel;
+    downCast<ExecuteFunctionState>(*state).input_sel = sel;
     arguments.SetCardinalityUnsafe(count);
     return expr.Function().GetCallbacks().select_function(
       arguments, *state, sel, true_sel, false_sel);
@@ -443,7 +421,7 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression& expr,
     arguments.SetChildCardinality(count);
     return SelectBooleanResult(result, sel, count, true_sel, false_sel);
   }
-  auto& execute_function_state = state->Cast<ExecuteFunctionState>();
+  auto& execute_function_state = downCast<ExecuteFunctionState>(*state);
   if (expr.Function().HasFunctionCallback() &&
       execute_function_state.MayExecuteDictionaryExpression(arguments)) {
     Vector result(LogicalType::BOOLEAN);

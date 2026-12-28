@@ -17,6 +17,8 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -24,7 +26,7 @@ FilterStatisticsOptimizer::FilterStatisticsOptimizer(Optimizer& optimizer)
   : optimizer(optimizer) {}
 
 static bool HasMultipleBindings(const Expression& expr) {
-  irs::containers::NodeHashSet<TableIndex> bindings;
+  irs::containers::FlatHashSet<TableIndex> bindings;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& ref) {
       if (ref.Depth() == 0) {
@@ -37,7 +39,7 @@ static bool HasMultipleBindings(const Expression& expr) {
 bool FilterStatisticsOptimizer::HasMultiBindingFilter(
   const LogicalOperator& op) const {
   if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
-    for (auto& expr : op.Cast<LogicalFilter>().expressions) {
+    for (auto& expr : downCast<LogicalFilter>(op).expressions) {
       if (HasMultipleBindings(*expr)) {
         return true;
       }
@@ -83,7 +85,7 @@ void FilterStatisticsOptimizer::Optimize(
 
   optimizer.RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&] {
     FilterPushdown filter_pushdown(optimizer);
-    irs::containers::NodeHashSet<TableIndex> top_bindings;
+    irs::containers::FlatHashSet<TableIndex> top_bindings;
     filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
     plan = filter_pushdown.Rewrite(std::move(plan));
   });

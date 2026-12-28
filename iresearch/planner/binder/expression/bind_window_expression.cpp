@@ -26,17 +26,18 @@
 #include "iresearch/planner/expression_binder/base_select_binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/routine.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
 static std::unique_ptr<Expression> CastWindowExpression(
-  std::unique_ptr<Expression> bound, const LogicalType& type) {
+  Binder& binder, std::unique_ptr<Expression> bound, const LogicalType& type) {
   if (!bound) {
     return nullptr;
   }
-  return BoundCastExpression::AddDefaultCastToType(std::move(bound), type);
+  return BoundCastExpression::AddCastToType(binder, std::move(bound), type);
 }
 
 static bool IsRangeType(const LogicalType& type) {
@@ -147,7 +148,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   // Check for macros pretending to be aggregates
   if (!found.routines.empty()) {
     auto copy = window.Copy();
-    auto& call = copy->Cast<WindowExpression>();
+    auto& call = downCast<WindowExpression>(*copy);
     FunctionExpression macro(
       window.GetQualifiedName(), std::move(call.GetArgumentsMutable()),
       std::move(call.FilterMutable()), nullptr, window.Distinct());
@@ -161,9 +162,10 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
       return BindMacro(macro, routines, depth, macro_expr);
     }
   }
+  binder.CountRowOfOuterTable(window);
   auto count_star = binder.TryRewriteQualifiedCountStar(window, this);
   if (count_star) {
-    return BindWindowExpression(count_star->Cast<WindowExpression>(), depth);
+    return BindWindowExpression(downCast<WindowExpression>(*count_star), depth);
   }
 
   auto name = window.GetAlias();
@@ -494,13 +496,13 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   }
 
   result->FilterMutable() =
-    CastWindowExpression(std::move(bound_filter), LogicalType::BOOLEAN);
+    CastWindowExpression(binder, std::move(bound_filter), LogicalType::BOOLEAN);
   optional_ptr<const Expression> original_start = bound_start.get();
   optional_ptr<const Expression> original_end = bound_end.get();
   result->StartExprMutable() =
-    CastWindowExpression(std::move(bound_start), start_type);
+    CastWindowExpression(binder, std::move(bound_start), start_type);
   result->EndExprMutable() =
-    CastWindowExpression(std::move(bound_end), end_type);
+    CastWindowExpression(binder, std::move(bound_end), end_type);
   if (result->SQLRangeStartBoundary() &&
       !WindowRangeCast::Capture(
         *result->StartExpr(), original_start,

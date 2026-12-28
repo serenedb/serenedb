@@ -17,6 +17,7 @@
 #include "iresearch/core_functions/scalar/fast_trim.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -28,7 +29,7 @@ static void UnaryTrimFunction(DataChunk& args, ExpressionState& state,
 
 static void GetIgnoredCodepoints(
   const string_t& ignored,
-  irs::containers::NodeHashSet<int32_t>& ignored_codepoints) {
+  irs::containers::FlatHashSet<int32_t>& ignored_codepoints) {
   auto dataptr = ignored.GetData();
   auto size = ignored.GetSize();
   idx_t pos = 0;
@@ -48,7 +49,7 @@ static void BinaryTrimFunction(DataChunk& input, ExpressionState& state,
       auto data = input.GetData();
       auto size = input.GetSize();
 
-      irs::containers::NodeHashSet<int32_t> ignored_codepoints;
+      irs::containers::FlatHashSet<int32_t> ignored_codepoints;
       GetIgnoredCodepoints(ignored, ignored_codepoints);
 
       int32_t codepoint;

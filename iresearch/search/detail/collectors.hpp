@@ -37,7 +37,7 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -59,7 +59,7 @@ struct FieldCollector {
 };
 
 template<typename T>
-using TermMap = irs::containers::NodeHashMap<
+using TermMap = irs::containers::FlatHashMap<
   bstring, T, absl::TransparentHash<bstring, bytes_view>, std::equal_to<>>;
 
 struct TermCollector {

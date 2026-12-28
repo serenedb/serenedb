@@ -130,8 +130,10 @@ add_library(
     duckdb/parquet_decoder_tests.cpp
     duckdb/partitioned_column_data_tests.cpp
     duckdb/path_tests.cpp
+    duckdb/progress_verifier_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/scalar_executor_tests.cpp
+    duckdb/stack_trace_tests.cpp
     duckdb/string_type_tests.cpp
     duckdb/string_view_tests.cpp
     duckdb/table_function_tests.cpp
@@ -290,11 +292,13 @@ add_library(
     search/verified_batch_test.cpp
     search/wildcard_filter_test.cpp
     search/wildcard_ngram_filter_test.cpp
+    storage/block_copy_store_test.cpp
     storage/buffer_pool_test.cpp
     store/directory_tests.cpp
     store/index_input_tests.cpp
     store/simulated_object_store_tests.cpp
     store/store_utils_tests.cpp
+    utils/bit_tree_test.cpp
     utils/bit_utils_tests.cpp
     utils/bitpack_test.cpp
     utils/bitset_tests.cpp
@@ -302,6 +306,7 @@ add_library(
     utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
+    utils/down_cast_test.cpp
     utils/fsst_batch_tests.cpp
     utils/fsst_test.cpp
     utils/group_commit_test.cpp
@@ -314,7 +319,10 @@ add_library(
     utils/ngram_match_utils_tests.cpp
     utils/numeric_utils_test.cpp
     utils/object_pool_tests.cpp
+    utils/ordering_test.cpp
+    utils/pairwise_merge_test.cpp
     utils/pg_errcodes_test.cpp
+    utils/published_test.cpp
     utils/ranked_multiset_test.cpp
     utils/re2_literal_finder_test.cpp
     utils/re2_owned_dfa_test.cpp
@@ -334,6 +342,7 @@ add_library(
     pg/scram_test.cpp
     pg/wire_test.cpp
     utils/cgroup_test.cpp
+    utils/cpu_groups_test.cpp
     utils/number_of_cores_test.cpp
     utils/registry_test.cpp
     utils/remap_executable_test.cpp

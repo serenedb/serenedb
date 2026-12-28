@@ -44,8 +44,9 @@
 #include <iresearch/iceberg/storage/statistics/iceberg_data_file_stats.hpp>
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
@@ -63,7 +64,7 @@ using Files = duckdb::MultiFileReader;
 
 class DeletedRows final {
  public:
-  using ByFile = irs::containers::NodeHashMap<std::string, IcebergRowSet>;
+  using ByFile = irs::containers::FlatHashMap<std::string, IcebergRowSet>;
 
   void Add(duckdb::DataChunk& row_ids) {
     const auto width = row_ids.ColumnCount();
@@ -88,6 +89,7 @@ class DeletedRows final {
   }
 
   void Take(DeletedRows& other) {
+    _current = nullptr;
     for (auto& [file, rows] : other._by_file) {
       auto& known = _by_file[file];
       if (known) {
@@ -136,8 +138,10 @@ class IcebergSink final : public catalog::RemoteSink {
       _session{session},
       _table{table},
       _kind{request.kind},
-      _scan{request.read ? &request.read->Cast<duckdb::MultiFileBindData>()
-                              .file_list->Cast<duckdb::IcebergMultiFileList>()
+      _scan{request.read ? &irs::utils::downCast<duckdb::IcebergMultiFileList>(
+                             *irs::utils::downCast<duckdb::MultiFileBindData>(
+                                *request.read)
+                                .file_list)
                          : nullptr} {}
 
   std::unique_ptr<catalog::RemoteSink> Another() final {

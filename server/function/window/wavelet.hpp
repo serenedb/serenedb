@@ -30,6 +30,7 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/wavelet_matrix.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "server/function/aggregate/executor.hpp"
 
@@ -80,6 +81,7 @@ class WindowWavelet {
 
   template<typename L, typename F>
   void Build(ClientContext& client, L& values, F&& finish) {
+    SDB_PARK_ONCE_ON_FAILURE("pause_window_tree_build");
     const auto levels = matrix.Levels();
     if (chunk_zeros.size() <= 1) {
       steps.Run(0, 1, [&](idx_t) {

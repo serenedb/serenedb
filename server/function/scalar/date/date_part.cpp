@@ -2359,6 +2359,13 @@ struct DayNameOperator {
   }
 };
 
+struct NoZoneOperator {
+  template<typename TA, typename TR>
+  static TR Operation(TA) {
+    return 0;
+  }
+};
+
 struct StructDatePart {
   using part_codes_t = std::vector<DatePartSpecifier>;
 
@@ -2379,6 +2386,17 @@ struct StructDatePart {
                                       std::move(part_codes));
   }
 
+  static scalar_function_t PartCallback(DatePartSpecifier part,
+                                        LogicalTypeId type) {
+    const bool is_zone = part == DatePartSpecifier::TIMEZONE ||
+                         part == DatePartSpecifier::TIMEZONE_HOUR ||
+                         part == DatePartSpecifier::TIMEZONE_MINUTE;
+    if (is_zone && type == LogicalTypeId::DATE) {
+      return DatePart::UnaryFunction<date_t, int64_t, NoZoneOperator>;
+    }
+    return DatePartUnaryCallback(part, type);
+  }
+
   static void Function(DataChunk& args, ExpressionState& state,
                        Vector& result) {
     const auto& info = downCast<BindData>(
@@ -2386,7 +2404,7 @@ struct StructDatePart {
     const auto& input = args.data.back();
     const auto type = input.GetType().id();
     StructDateParts::Execute(input, result, [&](idx_t part, Vector& values) {
-      DatePartUnaryCallback(info.part_codes[part], type)(args, state, values);
+      PartCallback(info.part_codes[part], type)(args, state, values);
     });
   }
 

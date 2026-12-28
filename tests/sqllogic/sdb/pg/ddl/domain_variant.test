@@ -1,0 +1,237 @@
+# A cast from VARIANT checks the constraints of the domains at any depth of the target type.
+
+statement ok
+CREATE DOMAIN dv_pos AS int4 CHECK (VALUE > 0);
+
+statement ok
+CREATE DOMAIN dv_nn AS int4 NOT NULL;
+
+statement ok
+CREATE DOMAIN dv_text AS text CHECK (length(VALUE) < 20);
+
+statement ok
+CREATE DOMAIN dv_plain AS int4;
+
+statement ok
+CREATE DOMAIN dv_list AS dv_pos[] CHECK (cardinality(VALUE) < 3);
+
+statement ok
+CREATE TYPE dv_pair AS (x dv_pos, y text);
+
+query
+SELECT ([1, 2]::VARIANT)::dv_pos[] AS l, ([1, 2]::VARIANT)::dv_pos[2] AS a, ([[1], [2]]::VARIANT)::dv_pos[][] AS n, ([1, -1]::VARIANT)::dv_plain[] AS p;
+----
+l	a	n	p
+{1,2}	{1,2}	{{1},{2}}	{1,-1}
+
+query
+SELECT ([1, 2]::VARIANT)::dv_list AS d, (({'x': 1, 'y': 'q'}::VARIANT)::dv_pair).x AS x, ((MAP {1: 2}::VARIANT)::MAP(dv_pos, dv_pos))[1] AS m;
+----
+d	x	m
+{1,2}	1	2
+
+query
+SELECT (['a string longer than twenty']::VARIANT)::text[] AS t, (['longer than twelve']::VARIANT)::dv_text[] AS d;
+----
+t	d
+{"a string longer than twenty"}	{"longer than twelve"}
+
+query
+SELECT pg_typeof(([1, 2]::VARIANT)::dv_pos[])::text AS t;
+----
+t
+dv_pos[]
+
+statement error
+SELECT ([1, -1]::VARIANT)::dv_pos[];
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT ([1::int8, -1]::VARIANT)::dv_pos[];
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT ([1, -1]::VARIANT)::dv_pos[2];
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT ([[1], [-1]]::VARIANT)::dv_pos[][];
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT ({'a': -1}::VARIANT)::STRUCT(a dv_pos);
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT ({'a': [{'b': -1}]}::VARIANT)::STRUCT(a STRUCT(b dv_pos)[]);
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT ({'x': -1, 'y': 'q'}::VARIANT)::dv_pair;
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT (MAP {1: -1}::VARIANT)::MAP(int4, dv_pos);
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT (MAP {-1: 1}::VARIANT)::MAP(dv_pos, int4);
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT (['a string longer than twenty']::VARIANT)::dv_text[];
+----
+db error: ERROR: value for domain dv_text violates check constraint "dv_text_check"
+
+
+statement error
+SELECT ([1, NULL]::VARIANT)::dv_nn[];
+----
+db error: ERROR: domain dv_nn does not allow null values
+
+
+# A domain over an array of a domain checks both.
+
+statement error
+SELECT ([1, -1]::VARIANT)::dv_list;
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT ([1, 2, 3]::VARIANT)::dv_list;
+----
+db error: ERROR: value for domain dv_list violates check constraint "dv_list_check"
+
+
+# A VARIANT inside another type.
+
+query
+SELECT ([[1, 2]::VARIANT]::VARIANT[])::dv_pos[][] AS l, (({'v': [1, 2]::VARIANT})::STRUCT(v dv_pos[])).v AS s;
+----
+l	s
+{{1,2}}	{1,2}
+
+statement error
+SELECT ([[1, -1]::VARIANT]::VARIANT[])::dv_pos[][];
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+SELECT ({'v': [1, -1]::VARIANT})::STRUCT(v dv_pos[]);
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+# TRY_CAST gives what it gives for the same value that is not a VARIANT.
+
+query
+SELECT TRY_CAST([1, -1]::VARIANT AS dv_pos[]) AS v, TRY_CAST([1, -1] AS dv_pos[]) AS l;
+----
+v	l
+{1,NULL}	{1,NULL}
+
+query
+SELECT (TRY_CAST({'a': -1, 'b': 2}::VARIANT AS STRUCT(a dv_pos, b dv_pos))).a AS a, (TRY_CAST({'a': -1, 'b': 2}::VARIANT AS STRUCT(a dv_pos, b dv_pos))).b AS b;
+----
+a	b
+NULL	2
+
+query
+SELECT TRY_CAST(['x']::VARIANT AS dv_pos[]) IS NULL AS v, TRY_CAST(MAP {-1: 1}::VARIANT AS MAP(dv_pos, int4)) IS NULL AS m;
+----
+v	m
+t	t
+
+# Tables, with more rows than one vector and a violation far from the first row.
+
+statement error
+CREATE TABLE dv_ctas AS SELECT ([1, -1]::VARIANT)::dv_pos[] AS v;
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement ok
+CREATE TABLE dv_src (id int4, v VARIANT);
+
+statement ok
+INSERT INTO dv_src SELECT i, {'a': [i, 4999 - i], 'b': i} FROM generate_series(1, 5000) g(i);
+
+query
+SELECT count(*) AS n, sum(c.a[2]) AS s, max(c.b) AS m FROM (SELECT v::STRUCT(a dv_pos[], b dv_pos) AS c FROM dv_src WHERE id < 4999) s;
+----
+n	s	m
+4998	12492501	4998
+
+statement error
+SELECT count(c.a) FROM (SELECT v::STRUCT(a dv_pos[], b dv_pos) AS c FROM dv_src) s;
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement error
+CREATE TABLE dv_ctas AS SELECT v.a::dv_pos[] AS a FROM dv_src;
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+query
+SELECT id, TRY_CAST(v.a AS dv_pos[]) AS a FROM dv_src WHERE id IN (1, 4998, 4999, 5000) ORDER BY id;
+----
+id	a
+1	{1,4998}
+4998	{4998,1}
+4999	{4999,NULL}
+5000	{5000,NULL}
+
+statement ok
+CREATE TABLE dv_dst (v dv_pos[]);
+
+statement error
+INSERT INTO dv_dst SELECT v.a FROM dv_src;
+----
+db error: ERROR: value for domain dv_pos violates check constraint "dv_pos_check"
+
+
+statement ok
+INSERT INTO dv_dst SELECT v.a FROM dv_src WHERE id < 4999;
+
+query
+SELECT count(*) AS n, min(v[2]) AS m FROM dv_dst;
+----
+n	m
+4998	1
+
+# A NULL VARIANT is a NULL array, whose elements a NOT NULL domain does not reject.
+
+statement ok
+CREATE TABLE dv_nulls (id int4, v VARIANT);
+
+statement ok
+INSERT INTO dv_nulls VALUES (1, NULL), (2, [5, 6]);
+
+query
+SELECT id, v::dv_nn[] AS v FROM dv_nulls ORDER BY id;
+----
+id	v
+1	NULL
+2	{5,6}

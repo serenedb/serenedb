@@ -1713,10 +1713,7 @@ void CsvScan::CheckDomain(const CsvScanColumn& column, idx_t from, idx_t count,
   if (decoded_count == 0) {
     return;
   }
-  const auto base_type =
-    TypeVisitor::VisitReplace(*column.domain, [](const LogicalType& type) {
-      return type.IsDomain() ? type.Base() : type;
-    });
+  const auto base_type = column.domain->WithoutDomains();
   Vector values(output.data[column.output_column], decoded, decoded_count);
   Vector base(base_type, decoded_count);
   VectorOperations::Cast(global.context, values, base, decoded_count);

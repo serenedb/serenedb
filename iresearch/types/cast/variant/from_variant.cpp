@@ -88,11 +88,16 @@ struct ToVariantCastData : public BoundCastData {
     : client(client) {}
 
   std::unique_ptr<BoundCastData> Copy() const override {
-    return std::make_unique<ToVariantCastData>(client);
+    auto copy = std::make_unique<ToVariantCastData>(client);
+    copy->base_type = base_type;
+    copy->domain_cast = domain_cast.Copy();
+    return copy;
   }
 
  public:
   optional_ptr<ClientContext> client;
+  LogicalType base_type;
+  BoundCastInfo domain_cast{nullptr};
 };
 
 }  // namespace
@@ -942,11 +947,43 @@ static bool CastFromVARIANT(Vector& variant_vec, Vector& result, idx_t count,
   return true;
 }
 
+namespace {
+
+std::unique_ptr<FunctionLocalState> InitVariantToDomainCast(
+  CastLocalStateParameters& parameters) {
+  const auto& domain_cast =
+    downCast<ToVariantCastData>(*parameters.cast_data).domain_cast;
+  if (!domain_cast.HasInitLocalState()) {
+    return nullptr;
+  }
+  CastLocalStateParameters domain{parameters, domain_cast.GetCastData()};
+  return domain_cast.InitLocalState(domain);
+}
+
+bool VariantToDomainCast(Vector& source, Vector& result, idx_t count,
+                         CastParameters& parameters) {
+  const auto& data = downCast<ToVariantCastData>(*parameters.cast_data);
+  Vector value{data.base_type, count};
+  const bool converted = CastFromVARIANT(source, value, count, parameters);
+  FlatVector::SetSize(value, count);
+  CastParameters domain{parameters, data.domain_cast.GetCastData(),
+                        parameters.local_state};
+  return data.domain_cast.Cast(value, result, count, domain) && converted;
+}
+
+}  // namespace
+
 BoundCastInfo DefaultCasts::VariantCastSwitch(BindCastInput& input,
                                               const LogicalType& source,
                                               const LogicalType& target) {
   auto cast_data = std::make_unique<ToVariantCastData>(input.context);
   D_ASSERT(source.id() == LogicalTypeId::VARIANT);
+  if (target.IsNested() && target.ContainsDomain()) {
+    cast_data->base_type = target.WithoutDomains();
+    cast_data->domain_cast =
+      input.GetCastFunction(cast_data->base_type, target);
+    return {VariantToDomainCast, std::move(cast_data), InitVariantToDomainCast};
+  }
   switch (target.id()) {
     case LogicalTypeId::BOOLEAN:
     case LogicalTypeId::TINYINT:

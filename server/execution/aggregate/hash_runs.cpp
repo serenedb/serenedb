@@ -91,8 +91,7 @@ void HashRunDivider::Divide(HashRuns runs, const BinSet& joined,
   const size_t slot_mask = _join_slots.size() - 1;
   const auto join = [&](uint64_t run) IRS_FORCE_INLINE {
     uint64_t& joined_run = slots[HashRun::BinOf(run) & slot_mask];
-    if (HashRun::Joins(joined_run, run)) {
-      joined_run += HashRun::LengthOf(run);
+    if (HashRun::Join(joined_run, run)) {
       return;
     }
     if (joined_run != 0) {

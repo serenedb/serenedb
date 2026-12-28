@@ -52,9 +52,13 @@ class HashRun {
     return static_cast<uint32_t>(run & kLengthMask);
   }
   static uint64_t KeyOf(uint64_t run) { return run | kLengthMask; }
-  static bool Joins(uint64_t run, uint64_t next) {
-    return KeyOf(run) == KeyOf(next) &&
-           LengthOf(run) + LengthOf(next) <= kLengthMask;
+  static bool Join(uint64_t& run, uint64_t next) {
+    const uint64_t sum = run + LengthOf(next);
+    if (((run ^ next) | (sum ^ next)) > kLengthMask) {
+      return false;
+    }
+    run = sum;
+    return true;
   }
   static size_t BinOf(uint64_t run) { return run >> 48; }
   static size_t PartOf(uint64_t run) { return run >> kLengthBits; }
@@ -91,17 +95,15 @@ class BinSet {
     size_t i = 0;
     for (; i + kBlock <= runs.size(); i += kBlock) {
       if (HasAny(runs.subspan(i, kBlock))) {
-        uint32_t hits = 0;
-        for (size_t j = 0; j < kBlock; ++j) {
-          hits |= uint32_t{_has[HashRun::BinOf(runs[i + j])]} << j;
-        }
-        for (; hits != 0; hits &= hits - 1) {
-          use(i + static_cast<size_t>(std::countr_zero(hits)));
+        for (size_t j = i; j < i + kBlock; ++j) {
+          if (Has(runs[j])) {
+            use(j);
+          }
         }
       }
     }
     for (; i < runs.size(); ++i) {
-      if (_has[HashRun::BinOf(runs[i])] != 0) {
+      if (Has(runs[i])) {
         use(i);
       }
     }

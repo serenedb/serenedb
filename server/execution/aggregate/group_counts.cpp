@@ -268,38 +268,44 @@ size_t WinnerReader::Select(size_t window_index, size_t offset, size_t rows,
   }
   const auto* const words = _runs.Of(*window.block);
   const HashRuns runs{words + window.begin, window.runs};
-  const duckdb::sel_t* passed = nullptr;
+  const bool has_all = _winner_keys.Count() == _winners.Count();
+  auto* const selected = sel.data();
+  size_t count = 0;
+  const auto take = [&](size_t at, size_t slot) IRS_FORCE_INLINE {
+    if (!has_all && !_winner_keys.Has(slot)) {
+      _new_winners.emplace_back(count, slot);
+    }
+    selected[count++] = at;
+  };
+  if (window.has_single_rows) {
+    _winners.ForEachIn(runs, take);
+  } else {
+    size_t next = 0;
+    size_t at = 0;
+    _winners.ForEachIn(runs, [&](size_t i, size_t slot) IRS_FORCE_INLINE {
+      for (; next < i; ++next) {
+        at += HashRun::LengthOf(runs[next]);
+      }
+      for (const size_t end = at + HashRun::LengthOf(runs[next++]); at < end;
+           ++at) {
+        take(at, slot);
+      }
+    });
+  }
   if (window.passed_rows != 0) {
     _passed_rows.SelectMask(words + window.passed_rows, STANDARD_VECTOR_SIZE);
-    passed = _passed_rows.data();
+    const auto* const passed = _passed_rows.data();
+    for (size_t i = 0; i < count; ++i) {
+      selected[i] = passed[selected[i]] - offset;
+    }
+  } else if (window.offset != offset) {
+    for (size_t i = 0; i < count; ++i) {
+      selected[i] += window.offset - offset;
+    }
   }
-  const bool has_all = _winner_keys.Count() == _winners.Count();
-  size_t selected = 0;
-  const auto take = [&](size_t at, size_t slot) IRS_FORCE_INLINE {
-    const size_t row = (passed ? passed[at] : window.offset + at) - offset;
-    if (row < rows) {
-      if (!has_all && !_winner_keys.Has(slot)) {
-        _new_winners.emplace_back(selected, slot);
-      }
-      sel.set_index(selected++, row);
-    }
-  };
-  size_t next = 0;
-  size_t at = 0;
-  _winners.ForEachIn(runs, [&](size_t i, size_t slot) IRS_FORCE_INLINE {
-    if (window.has_single_rows) {
-      take(i, slot);
-      return;
-    }
-    for (; next < i; ++next) {
-      at += HashRun::LengthOf(runs[next]);
-    }
-    for (const size_t end = at + HashRun::LengthOf(runs[next++]); at < end;
-         ++at) {
-      take(at, slot);
-    }
-  });
-  return selected;
+  SDB_ASSERT(absl::c_all_of(std::span{selected, count},
+                            [&](duckdb::sel_t row) { return row < rows; }));
+  return count;
 }
 
 void WinnerReader::NoteKeys(duckdb::DataChunk& rows) {

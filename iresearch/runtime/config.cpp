@@ -42,8 +42,8 @@
 
 #include "iresearch/io/files/path.hpp"
 #include "iresearch/io/files/virtual_file_system.hpp"
-#include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"

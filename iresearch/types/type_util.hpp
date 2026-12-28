@@ -11,11 +11,11 @@
 
 #pragma once
 
-#include "iresearch/types/interval_exact.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/double_na_equal.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/interval_exact.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uhugeint_t.hpp"

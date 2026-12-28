@@ -313,11 +313,10 @@ void SessionSettings::CheckLock(const duckdb::ClientContext& context,
   }
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
   const auto& allowed = config.options.allowed_configs;
-  if (option &&
-      (option->name == duckdb::SearchPathSetting::Name ||
-       option->name == duckdb::SchemaSetting::Name ||
-       allowed.contains(option->index) ||
-       allowed.contains(StoredAs(*option).index))) {
+  if (option && (option->name == duckdb::SearchPathSetting::Name ||
+                 option->name == duckdb::SchemaSetting::Name ||
+                 allowed.contains(option->index) ||
+                 allowed.contains(StoredAs(*option).index))) {
     return;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),

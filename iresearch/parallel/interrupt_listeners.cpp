@@ -24,14 +24,11 @@
 #include <absl/base/thread_annotations.h>
 
 #include <atomic>
-#include <chrono>
-#include <optional>
 #include <vector>
 
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/system/time_point.hpp"
-#include "server/app/async_runtime.hpp"
-#include "server/network/io/asio_ns.hpp"
 
 namespace duckdb {
 
@@ -55,17 +52,12 @@ struct InterruptListeners::State final
       return;
     }
     armed = ticks.GetIndex();
-    if (!timer) {
-      timer.emplace(irs::AsyncRuntime::Get().IoPool().Next().Context());
-    }
-    timer->expires_after(std::chrono::nanoseconds(
-      TimePoint::ToNanos(static_cast<int64_t>(armed) - TimePoint::Now())));
-    timer->async_wait(
-      [state = weak_from_this()](const asio_ns::error_code& canceled) {
-        if (const auto self = canceled ? nullptr : state.lock()) {
-          self->Ring();
-        }
-      });
+    timer = irs::Runtime::Get().CallAt(static_cast<int64_t>(armed),
+                                       [state = weak_from_this()] {
+                                         if (const auto self = state.lock()) {
+                                           self->Ring();
+                                         }
+                                       });
   }
 
   void Ring() {
@@ -83,7 +75,7 @@ struct InterruptListeners::State final
   std::vector<InterruptListener*> listeners ABSL_GUARDED_BY(lock);
   std::atomic<optional_idx> deadline{};
   idx_t armed ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
-  std::optional<asio_ns::steady_timer> timer ABSL_GUARDED_BY(lock);
+  std::shared_ptr<void> timer ABSL_GUARDED_BY(lock);
 };
 
 InterruptListeners::InterruptListeners() : state(std::make_shared<State>()) {}

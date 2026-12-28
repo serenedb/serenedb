@@ -24,6 +24,7 @@
 
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/bit.hpp"
+#include "iresearch/types/blob.hpp"
 #include "iresearch/types/cast/variant/json_writer.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -35,7 +36,6 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "server/formats/values/serialize.hpp"
 #include "simdutf.h"
 
 namespace duckdb {
@@ -186,7 +186,7 @@ struct JSONConverterBase {
   static void VisitBlob(const string_t& str, VariantJSONWriter& json) {
     const auto size = 2 + 2 * str.GetSize();
     const auto buffer = json.ScalarBuffer(size);
-    irs::pg::ByteaOutHex(buffer, str.AsView());
+    Blob::ToHex(str.AsView(), buffer);
     WriteString(std::string_view(buffer, size), json);
   }
 

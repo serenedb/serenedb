@@ -38,6 +38,7 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/bit.hpp"
+#include "iresearch/types/blob.hpp"
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/time.hpp"
@@ -2314,11 +2315,7 @@ void ThrowTooManyParameters(size_t parameters, size_t limit) {
 }
 
 void ByteaOutHex(char* buf, std::string_view value) {
-  *buf++ = '\\';
-  *buf++ = 'x';
-
-  absl::BytesToHexStringInternal(
-    reinterpret_cast<const unsigned char*>(value.data()), buf, value.size());
+  duckdb::Blob::ToHex(value, buf);
 }
 
 size_t ByteaOutEscapeLength(std::string_view value, ByteaEscape form) {

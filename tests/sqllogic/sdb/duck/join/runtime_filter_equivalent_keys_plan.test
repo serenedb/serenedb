@@ -40,7 +40,7 @@ EXPLAIN ANALYZE SELECT count(*),sum(rn) FROM (
     FROM a JOIN b ON a.id=b.id AND a.inferred_key IS NOT DISTINCT FROM b.k
 ) p JOIN c ON p.k=c.k;
 ----
-analyzed_plan	<!REGEX>:(?s).*Column Filter.*inferred_key = 42.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*inferred_key IS NULL.*inferred_key = 42.*
 
 statement ok
 RESET disabled_optimizers;

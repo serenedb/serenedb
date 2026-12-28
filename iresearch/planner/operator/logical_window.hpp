@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
@@ -32,6 +33,7 @@ class LogicalWindow : public LogicalOperator {
       window_index(window_index) {}
 
   TableIndex window_index;
+  column_binding_set_t never_null_inputs;
 
  public:
   std::vector<ColumnBinding> GetColumnBindings() override;

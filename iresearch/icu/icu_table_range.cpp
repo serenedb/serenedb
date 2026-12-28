@@ -306,6 +306,7 @@ struct ICUTableRange {
     range_function.in_out_function = ICUTableRangeFunction<false>;
     range_function.table_scan_progress = Progress;
     range_function.cardinality = Cardinality;
+    range_function.stability = FunctionStability::CONSISTENT;
     range_function.return_type =
       TableFunctionReturnType::SET_RETURNING_FUNCTION;
     range.AddFunction(range_function);
@@ -321,6 +322,7 @@ struct ICUTableRange {
     generate_series_function.in_out_function = ICUTableRangeFunction<true>;
     generate_series_function.table_scan_progress = Progress;
     generate_series_function.cardinality = Cardinality;
+    generate_series_function.stability = FunctionStability::CONSISTENT;
     generate_series_function.return_type =
       TableFunctionReturnType::SET_RETURNING_FUNCTION;
     generate_series.AddFunction(generate_series_function);

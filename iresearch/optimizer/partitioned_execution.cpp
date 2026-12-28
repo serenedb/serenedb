@@ -71,7 +71,7 @@ static bool PartitionedExecutionGetColumns(
       const auto& agg = downCast<LogicalAggregate>(op);
       if (agg.grouping_sets.size() > 1 || !agg.grouping_functions.empty() ||
           agg.groups.empty() || agg.group_limit.limit.IsValid() ||
-          agg.group_limit.filter) {
+          agg.group_limit.needs_order || agg.group_limit.filter) {
         return false;  // Only regular grouped aggregations
       }
       for (auto& group : agg.groups) {
@@ -503,7 +503,7 @@ static void PartitionedExecutionSplitPipeline(
   std::vector<std::unique_ptr<LogicalOperator>> children;
   for (const auto& range : split.ranges) {
     LogicalOperatorDeepCopy deep_copy(optimizer.binder);
-    auto copy = deep_copy.DeepCopy(*op);
+    auto copy = deep_copy.TryDeepCopy(*op, PlanCopyRows::MAY_DIFFER);
     if (!copy) {
       return;  // Cannot copy this operator
     }
@@ -542,7 +542,8 @@ static void PartitionedExecutionSplitPipeline(
     copy->children[0] = std::move(filter);
 
     // Now push it down
-    FilterPushdown filter_pushdown(optimizer, false);
+    FilterPushdown filter_pushdown(
+      optimizer, {.convert_mark_joins = false, .extends_scan_filters = true});
     copy = filter_pushdown.Rewrite(std::move(copy));
 
     // Add cardinality estimates for the operators of this range

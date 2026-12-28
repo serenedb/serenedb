@@ -183,7 +183,7 @@ TEST(GeoDistanceFilterTest, equal) {
     *q1.mutable_field_id() = kFieldFieldId;
 
     ASSERT_NE(q, q1);
-    ASSERT_TRUE(q.Equals(q1, irs::FilterComparison::Documents));
+    ASSERT_TRUE(q.SameClause(q1));
   }
 
   {

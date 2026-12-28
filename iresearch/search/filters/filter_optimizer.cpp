@@ -81,7 +81,10 @@ namespace {
 
 void RunPass(Filter::ptr& root, const OptimizeContext& ctx) {
   if (!ctx.scored) {
-    TraverseFilter(root, [&](Filter::ptr& slot, bool) { RunRules(slot, ctx); });
+    TraverseFilter(root, [&](Filter::ptr& slot, bool) {
+      slot->SetBoost(kNoBoost);
+      RunRules(slot, ctx);
+    });
     return;
   }
   auto negated_ctx = ctx;

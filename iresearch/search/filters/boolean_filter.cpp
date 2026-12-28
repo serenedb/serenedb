@@ -335,26 +335,22 @@ bool BooleanFilter::Valid() const noexcept {
   return !_must.empty() || _should.empty() || _min_should_match >= 1;
 }
 
-bool BooleanFilter::Equals(const Filter& rhs,
-                           FilterComparison what) const noexcept {
-  if (!Filter::Equals(rhs, what)) {
+bool BooleanFilter::equals(const Filter& rhs) const noexcept {
+  if (!Filter::equals(rhs)) {
     return false;
   }
   const auto& typed_rhs = irs::utils::downCast<BooleanFilter>(rhs);
-  const bool by_docs = what == FilterComparison::Documents;
   if (_min_should_match != typed_rhs._min_should_match ||
-      (!by_docs && _merge_type != typed_rhs._merge_type)) {
+      _merge_type != typed_rhs._merge_type) {
     return false;
   }
-  const auto same = [&](const Filter::ptr& lhs, const Filter::ptr& rhs) {
-    return (lhs == nullptr) == (rhs == nullptr) &&
-           (!lhs || lhs->Equals(*rhs, ComparisonOfChildren(what)));
+  const auto same = [](const Filter::ptr& lhs, const Filter::ptr& rhs) {
+    return (lhs == nullptr) == (rhs == nullptr) && (!lhs || *lhs == *rhs);
   };
   return absl::c_all_of(kAllOccur, [&](Occur occur) {
     const auto& lhs = Bucket(occur);
     const auto& other = typed_rhs.Bucket(occur);
-    return (by_docs ? absl::c_equal(lhs.terms, other.terms, SamePosting)
-                    : lhs.terms == other.terms) &&
+    return lhs.terms == other.terms &&
            absl::c_equal(lhs.filters, other.filters, same);
   });
 }

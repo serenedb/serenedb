@@ -550,8 +550,7 @@ struct Boosted : public irs::FilterWithType<Boosted> {
     return std::make_unique<irs::AllCollector>(scorer, stats);
   }
 
-  bool Equals(const irs::Filter& rhs,
-              irs::FilterComparison) const noexcept final {
+  bool equals(const irs::Filter& rhs) const noexcept final {
     return this == &rhs;
   }
 
@@ -619,8 +618,7 @@ struct Unestimated : public irs::FilterWithType<Unestimated> {
     return std::make_unique<Unestimated::Prepared>(segment);
   }
 
-  bool Equals(const irs::Filter& rhs,
-              irs::FilterComparison) const noexcept final {
+  bool equals(const irs::Filter& rhs) const noexcept final {
     return this == &rhs;
   }
 };
@@ -686,8 +684,7 @@ struct Estimated : public irs::FilterWithType<Estimated> {
                                                  &evaluated);
   }
 
-  bool Equals(const irs::Filter& rhs,
-              irs::FilterComparison) const noexcept final {
+  bool equals(const irs::Filter& rhs) const noexcept final {
     return this == &rhs;
   }
 
@@ -2251,15 +2248,14 @@ TEST(BooleanFilter_test, equal) {
     auto rhs = build(irs::field_limits::invalid());
     rhs.SetMergeType(irs::ScoreMergeType::Max);
     ASSERT_NE(lhs, rhs);
-    ASSERT_TRUE(lhs.Equals(rhs, irs::FilterComparison::Documents));
+    ASSERT_TRUE(lhs.SameClause(rhs));
   }
 
   {
     auto rhs = build(irs::field_limits::invalid());
     rhs.SetBoost(2.f);
     ASSERT_NE(lhs, rhs);
-    ASSERT_TRUE(lhs.Equals(rhs, irs::FilterComparison::AllButOwnBoost));
-    ASSERT_TRUE(lhs.Equals(rhs, irs::FilterComparison::Documents));
+    ASSERT_TRUE(lhs.SameClause(rhs));
   }
 
   const auto* const scorer = &irs::Unscored::Instance();
@@ -2276,8 +2272,7 @@ TEST(BooleanFilter_test, equal) {
     change(irs::utils::downCast<irs::BooleanFilter>(
       *rhs.Bucket(irs::Occur::Must).filters.front()));
     ASSERT_NE(lhs, rhs);
-    ASSERT_FALSE(lhs.Equals(rhs, irs::FilterComparison::AllButOwnBoost));
-    ASSERT_TRUE(lhs.Equals(rhs, irs::FilterComparison::Documents));
+    ASSERT_FALSE(lhs.SameClause(rhs));
   }
 }
 
@@ -2320,7 +2315,7 @@ TEST(BooleanDedup_test, a_scored_copy_with_other_boosts_inside_stays) {
 TEST(BooleanDedup_test, boosts_inside_do_not_hide_a_contradiction) {
   const irs::Scorer::ptr scorer{std::make_unique<tests::sort::CustomSort>()};
   EXPECT_EQ(irs::Type<irs::Empty>::id(),
-            OptimizedPair(irs::Occur::MustNot, 5.f, scorer.get())->type());
+            OptimizedPair(irs::Occur::MustNot, 2.f, scorer.get())->type());
   EXPECT_EQ(irs::Type<irs::Empty>::id(),
             OptimizedPair(irs::Occur::MustNot, 5.f, nullptr)->type());
 }

@@ -93,7 +93,7 @@ endloop
 
 endloop
 
-foreach threads,starts 1,true 4,false
+foreach threads,least,starts 1,95,true 1,96,false 4,95,false
 
 statement ok
 SET threads = ${threads};
@@ -102,7 +102,7 @@ statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';
 
 query
-SELECT count(*) AS rows FROM (SELECT rare, count(*) FROM shapes WHERE percent >= 95 GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
+SELECT count(*) AS rows FROM (SELECT rare, count(*) FROM shapes WHERE percent >= ${least} GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
 ----
 rows
 10

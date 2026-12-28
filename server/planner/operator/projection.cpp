@@ -101,7 +101,7 @@ optional_ptr<LogicalProjection> LogicalProjection::Writable(
     return nullptr;
   }
   auto& projection = downCast<LogicalProjection>(*op);
-  if (projection.ReachesExpressionPushdown()) {
+  if (projection.ReachesCastPushdown()) {
     return nullptr;
   }
   return projection;
@@ -196,12 +196,11 @@ bool LogicalProjection::TryInlineChild(
  * See tests/sqllogic/any/duck/copy/csv/test_insert_into_types.test (cast not
  * pushed past a join)
  */
-bool LogicalProjection::ReachesExpressionPushdown() const {
+bool LogicalProjection::ReachesCastPushdown() const {
   for (const LogicalOperator* op = children[0].get();;
        op = op->children[0].get()) {
     if (op->type == LogicalOperatorType::LOGICAL_GET) {
-      return downCast<LogicalGet>(*op)
-               .function.projection_expression_pushdown != nullptr;
+      return downCast<LogicalGet>(*op).function.TakesPushedCasts();
     }
     if (op->type != LogicalOperatorType::LOGICAL_PROJECTION) {
       return false;

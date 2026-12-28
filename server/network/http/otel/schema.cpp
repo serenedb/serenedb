@@ -36,7 +36,6 @@
 #include <vector>
 
 #include "catalog/rights.hpp"
-#include "catalog/session.hpp"
 #include "catalog/transactions.hpp"
 #include "catalog/view.hpp"
 #include "connector/functions/otel.hpp"

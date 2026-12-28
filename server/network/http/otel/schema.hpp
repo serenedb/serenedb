@@ -25,11 +25,7 @@
 #include <string>
 #include <string_view>
 
-namespace sdb::catalog {
-
-class Session;
-
-}  // namespace sdb::catalog
+#include "catalog/session.hpp"
 
 namespace sdb::otel {
 

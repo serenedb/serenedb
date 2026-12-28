@@ -459,15 +459,10 @@ std::unique_ptr<BaseStatistics> SubstringPropagateStats(
 
 std::unique_ptr<BaseStatistics> SubstringGraphemePropagateStats(
   ClientContext& context, FunctionStatisticsInput& input) {
-  auto& child_stats = input.child_stats;
-  auto& expr = input.expr;
-  if (!StringStats::CanContainUnicode(child_stats[0])) {
-    expr.FunctionMutable().SetFunctionCallback(SubstringFunctionASCII);
-  }
   if (!StringStats::HasMaxStringLength(input.child_stats[0])) {
     return nullptr;
   }
-  auto result = StringStats::CreateUnknown(expr.GetReturnType());
+  auto result = StringStats::CreateUnknown(input.expr.GetReturnType());
   StringStats::SetMaxStringLength(
     result, StringStats::MaxStringLength(input.child_stats[0]));
   PropagateStrictFunctionValidity(result, input.child_stats);

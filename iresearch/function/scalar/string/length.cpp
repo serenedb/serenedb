@@ -79,15 +79,13 @@ std::unique_ptr<BaseStatistics> LengthPropagateStats(
   auto& child_stats = input.child_stats;
   auto& expr = input.expr;
   D_ASSERT(child_stats.size() == 1);
-  const bool can_contain_unicode =
-    StringStats::CanContainUnicode(child_stats[0]);
-  if (!can_contain_unicode) {
+  if (COUNTS_CODEPOINTS && !StringStats::CanContainUnicode(child_stats[0])) {
     expr.FunctionMutable().SetFunctionCallback(
       ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>);
   }
   auto result = NumericStats::CreateUnknown(expr.GetReturnType());
   if (auto range = StringStats::TryGetCodePointRange(child_stats[0])) {
-    if (!COUNTS_CODEPOINTS && can_contain_unicode) {
+    if (!COUNTS_CODEPOINTS) {
       range->min = std::min<idx_t>(range->min, 1);
     }
     NumericStats::SetMin(result,

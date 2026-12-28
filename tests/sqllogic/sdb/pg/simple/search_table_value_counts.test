@@ -459,3 +459,9 @@ SELECT v, count(*) AS n FROM vf WHERE v::INTEGER > 47 GROUP BY v ORDER BY n DESC
 ----
 v	n
 48	400
+
+query
+SELECT v IS NULL AS missing, count(*) AS n FROM vf GROUP BY missing;
+----
+missing	n
+f	19999

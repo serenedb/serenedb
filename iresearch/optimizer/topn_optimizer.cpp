@@ -11,8 +11,6 @@
 
 #include "iresearch/optimizer/topn_optimizer.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <limits>
 
 #include "iresearch/common/operator/add.hpp"
@@ -31,7 +29,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
+#include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -212,17 +210,11 @@ static bool SplitsAggregate(ClientContext& context,
 }
 
 void TopN::PushdownGroupLimitFilter(LogicalLimit& limit) {
-  if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
-      (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE &&
-       limit.offset_val.Type() != LimitNodeType::UNSET)) {
+  const auto total_rows = limit.TotalRows();
+  if (!total_rows.IsValid()) {
     return;
   }
-  idx_t total = limit.limit_val.GetConstantValue();
-  if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
-      !TryAddOperator::Operation(total, limit.offset_val.GetConstantValue(),
-                                 total)) {
-    return;
-  }
+  const auto total = total_rows.GetIndex();
   auto aggregate = GroupLimitAggregate(limit);
   if (total == 0 || !aggregate) {
     return;
@@ -230,7 +222,7 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit& limit) {
   auto& group_limit = aggregate->group_limit;
   const auto groups = aggregate->EstimateCardinality(context);
   const auto rows = aggregate->children[0]->EstimateCardinality(context);
-  if (aggregate->expressions.empty()) {
+  if (aggregate->expressions.empty() || aggregate->removes_duplicates) {
     if (GroupedAggregateData::LimitCutsGroups(context, total, groups)) {
       group_limit.limit = total;
     }
@@ -275,48 +267,6 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit& limit) {
                             total);
 }
 
-bool TopN::PushdownDistinctOrderBound(LogicalTopN& op) {
-  if (op.children[0]->type != LogicalOperatorType::LOGICAL_DISTINCT) {
-    return false;
-  }
-  auto& distinct = downCast<LogicalDistinct>(*op.children[0]);
-  if (distinct.distinct_type != DistinctType::DISTINCT) {
-    return false;
-  }
-  auto& targets = distinct.distinct_targets;
-  optional_idx leading;
-  for (auto& node : op.orders) {
-    if (node.expression->GetExpressionType() !=
-        ExpressionType::BOUND_COLUMN_REF) {
-      return false;
-    }
-    const auto binding =
-      downCast<BoundColumnRefExpression>(*node.expression).Binding();
-    const auto target =
-      absl::c_find_if(targets, [&](const std::unique_ptr<Expression>& expr) {
-        return expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
-               downCast<BoundColumnRefExpression>(*expr).Binding() == binding;
-      });
-    if (target == targets.end()) {
-      return false;
-    }
-    if (!leading.IsValid()) {
-      leading = NumericCast<idx_t>(target - targets.begin());
-    }
-  }
-  if (op.limit + op.offset >
-      GroupedAggregateData::MostUnpartitionedGroups(context, true)) {
-    RelationStatsExtractor extractor(context);
-    if (const auto stats = extractor.Extract(distinct)) {
-      distinct.SetEstimatedCardinality(stats->cardinality);
-    }
-  }
-  BoundGroups(op, distinct,
-              downCast<BoundColumnRefExpression>(*op.orders[0].expression),
-              leading.GetIndex(), distinct.group_limit);
-  return true;
-}
-
 void TopN::BoundGroups(const LogicalTopN& op, LogicalOperator& groups,
                        const BoundColumnRefExpression& key, const idx_t column,
                        GroupLimit& group_limit) {
@@ -345,7 +295,7 @@ void TopN::BoundGroups(const LogicalTopN& op, LogicalOperator& groups,
 bool TopN::PushdownGroupOrderBound(LogicalTopN& op) {
   auto aggregate = GroupLimitAggregate(op);
   if (!aggregate) {
-    return PushdownDistinctOrderBound(op);
+    return false;
   }
   optional_idx leading;
   for (auto& node : op.orders) {
@@ -365,6 +315,15 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN& op) {
       aggregate->group_limit.largest = largest;
     }
     return true;
+  }
+  aggregate->group_limit.needs_order = aggregate->removes_duplicates;
+  if (aggregate->removes_duplicates &&
+      op.limit + op.offset >
+        GroupedAggregateData::MostUnpartitionedGroups(context, true)) {
+    RelationStatsExtractor extractor(context);
+    if (const auto stats = extractor.Extract(*aggregate)) {
+      aggregate->SetEstimatedCardinality(stats->cardinality);
+    }
   }
   BoundGroups(op, *aggregate, GroupReference(*aggregate, group), group,
               aggregate->group_limit);
@@ -469,6 +428,15 @@ static bool ComputesNarrowerRows(const LogicalProjection& proj) {
   return result_width < input_width;
 }
 
+static bool SelectsFirstColumns(const std::vector<ProjectionIndex>& columns) {
+  for (idx_t i = 0; i < columns.size(); i++) {
+    if (columns[i].GetIndex() != i) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Lift the TopN's child projection above the TopN so its computed expressions
 // run on the K survivors instead of every input row. Only fires when every sort
 // key is a plain passthrough (col-ref) output of the projection, so the TopN
@@ -481,43 +449,12 @@ static bool LiftProjectionThroughTopN(
   std::vector<std::unique_ptr<LogicalOperator>>& projections) {
   auto& proj = downCast<LogicalProjection>(*topn.children[0]);
 
-  for (auto& order : topn.orders) {
-    if (order.expression->GetExpressionType() !=
-        ExpressionType::BOUND_COLUMN_REF) {
-      return false;  // compound sort key -- cannot rebind onto the child
-    }
-    auto col = downCast<BoundColumnRefExpression>(*order.expression).Binding();
-    if (col.table_index != proj.table_index ||
-        proj.expressions[col.column_index]->GetExpressionType() !=
-          ExpressionType::BOUND_COLUMN_REF) {
-      return false;  // computed sort-key output -- would need to split the
-                     // projection (#910)
-    }
-  }
-
-  bool has_computed = false;
-  for (auto& expr : proj.expressions) {
-    if (expr->IsVolatile()) {
-      return false;  // a volatile expr must not be evaluated fewer times
-    }
-    has_computed |=
-      expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF;
-  }
-  if (!has_computed) {
-    return false;  // nothing to defer past the limit
-  }
   if (!topn.KeepsFewRows(context) &&
       (!OneReaderKeepsUp(context, topn) || ComputesNarrowerRows(proj))) {
     return false;
   }
-
-  // Sort on the projection's inputs directly (the col-refs the keys passed
-  // through).
-  for (auto& order : topn.orders) {
-    auto col = downCast<BoundColumnRefExpression>(*order.expression)
-                 .Binding()
-                 .column_index;
-    order.expression = proj.expressions[col]->Copy();
+  if (!proj.TryLiftAboveSort(topn.orders)) {
+    return false;
   }
 
   // The TopN's incoming projection_map (from the ORDER BY) lists the outputs
@@ -525,9 +462,10 @@ static bool LiftProjectionThroughTopN(
   // passthroughs the binder appended for the ORDER BY (e.g. the raw score),
   // vestigial now that the sort reads the child directly. Drop them so no dead
   // column is materialized.
-  if (!topn.projection_map.empty()) {
+  auto outputs = std::move(topn.projection_map);
+  if (!outputs.empty()) {
     idx_t keep = 0;
-    for (auto& pi : topn.projection_map) {
+    for (auto& pi : outputs) {
       if (pi.GetIndex() + 1 > keep) {
         keep = pi.GetIndex() + 1;
       }
@@ -559,6 +497,12 @@ static bool LiftProjectionThroughTopN(
   auto projection = std::move(topn.children[0]);
   topn.children[0] =
     std::move(projection->children[0]);  // TopN now reads the scan directly
+  if (!SelectsFirstColumns(outputs)) {
+    auto selection = std::make_unique<LogicalFilter>();
+    selection->projection_map = std::move(outputs);
+    selection->children.emplace_back();
+    projections.push_back(std::move(selection));
+  }
   projections.push_back(std::move(projection));
   return true;
 }

@@ -101,6 +101,24 @@ n
 2
 
 
+# the value of a subquery, also one that reads only columns of the view
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible o WHERE (SELECT o.typmod::BIGINT + 9223372036854775000 FROM (SELECT count(*) FROM generate_series(1, 3) g(i) WHERE g.i = o.id) s) > 0;
+----
+n
+2
+
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible o WHERE (SELECT max(g.i) + o.typmod::BIGINT + 9223372036854775000 FROM generate_series(1, 3) g(i) WHERE g.i = o.id) > 0;
+----
+n
+2
+
+
 # the same condition over the table itself fails
 
 statement error

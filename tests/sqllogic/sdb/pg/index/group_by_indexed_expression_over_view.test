@@ -44,23 +44,19 @@ query
 EXPLAIN SELECT lower(d) AS k, count(*) AS n FROM gev_same GROUP BY lower(d);
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ───────────────╮
-│ Groups: #0                    │
-│ Aggregates: count_star(#1)    │
-│ ~2 rows                       │
-╰───────────────┬───────────────╯
-╭─ PROJECTION ──┴───────────────╮
-│ Projections: lower(d),        │
-│              sdb_value_count  │
-│ ~4 rows                       │
-╰───────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ──────────────╮
-│ Table: gev                    │
-│ Value Counts: all             │
-│ Projections: d,               │
-│              sdb_value_count  │
-│ ~4 rows                       │
-╰───────────────────────────────╯
+╭─ HASH_GROUP_BY ─────────────────────────╮
+│ Groups: #0                              │
+│ Aggregates: count_star(#1)              │
+│ ~1 row                                  │
+╰────────────────────┬────────────────────╯
+╭─ IRESEARCH_SCAN ───┴────────────────────╮
+│ Table: gev                              │
+│ TsDict: lower(d)                        │
+│ Projections:                            │
+│ sdb_inverted_index_term$lower(d),       │
+│ sdb_inverted_index_term_count$lower(d)  │
+│ ~2 rows                                 │
+╰─────────────────────────────────────────╯
 
 
 query

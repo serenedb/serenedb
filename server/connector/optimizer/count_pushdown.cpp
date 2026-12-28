@@ -60,6 +60,12 @@ bool IsVolatile(const std::unique_ptr<duckdb::Expression>& expr) {
   return expr->IsVolatile();
 }
 
+std::unique_ptr<duckdb::Expression> CountAt(duckdb::ColumnBinding binding) {
+  return std::make_unique<duckdb::BoundColumnRefExpression>(
+    duckdb::Identifier{connector::kValueCountName}, duckdb::LogicalType::BIGINT,
+    binding);
+}
+
 bool IsOneToOne(const std::unique_ptr<duckdb::Expression>& expr) {
   const auto* input = duckdb::CMUtils::GetWrappedInput(*expr).get();
   return (input ? *input : *expr).GetExpressionType() ==
@@ -155,19 +161,22 @@ void CountInScan(duckdb::LogicalAggregate& aggregate,
     .minimum =
       one_to_one && having ? LeastCount(*having, aggregate.aggregate_index) : 0,
   };
-  const auto type = duckdb::LogicalType::BIGINT;
   const auto column =
-    scan.Append(connector::kValueCountId, type, connector::kValueCountName);
-  const auto count =
-    index.Expose(below.GetTableIndex().front(), scan, column.get_column,
-                 connector::kValueCountName, type);
+    scan.Append(connector::kValueCountId, duckdb::LogicalType::BIGINT,
+                connector::kValueCountName);
+  duckdb::ColumnBinding count{get.table_index,
+                              duckdb::ProjectionIndex{column.get_column}};
+  if (projects) {
+    below.expressions.push_back(CountAt(count));
+    count = {below.GetTableIndex().front(),
+             duckdb::ProjectionIndex{below.expressions.size() - 1}};
+  }
   for (auto& expr : aggregate.expressions) {
-    auto counted = duckdb::CountFunctionBase::AddCounts(
-      std::make_unique<duckdb::BoundColumnRefExpression>(
-        duckdb::Identifier{connector::kValueCountName}, type, count));
+    auto counted = duckdb::CountFunctionBase::AddCounts(CountAt(count));
     counted->SetAlias(expr->GetAlias());
     expr = std::move(counted);
   }
+  aggregate.ResolveOperatorTypes();
 }
 
 }  // namespace

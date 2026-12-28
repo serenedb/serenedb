@@ -130,6 +130,7 @@ void SimulatedObjectStore::Request(std::atomic<uint64_t>& counter) const {
       latency != 0) {
     std::this_thread::sleep_for(std::chrono::microseconds{latency});
   }
+  const absl::ReaderMutexLock open{&_gate};
 }
 
 std::shared_ptr<const SimulatedObjectStore::Object> SimulatedObjectStore::Find(

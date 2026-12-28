@@ -9,6 +9,7 @@ import collections
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -324,6 +325,18 @@ def test_a_cold_column_scan_skips_the_row_groups_its_filter_rules_out(tmp_path: 
     assert 0 < fetched * 4 < stored, (fetched, stored)
 
 
+def _describe_reads(reads: list[dict], others: list[dict]) -> str:
+    def first_byte(entry: dict) -> int:
+        return int(entry["range"].removeprefix("bytes=").partition("-")[0])
+
+    start = min((entry["began"] for entry in reads), default=0)
+    begins = {first_byte(entry) for entry in others}
+    return "\n".join(
+        f"{entry['range']} from {entry['began'] - start:.4f} to {entry['ended'] - start:.4f} s"
+        + ("" if first_byte(entry) in begins else ", only here")
+        for entry in sorted(reads, key=first_byte))
+
+
 def test_a_cold_filtered_scan_asks_for_the_projected_columns_of_a_row_group_together(
         tmp_path: Path) -> None:
     location = f"s3://bucket/projected-{tmp_path.name}"
@@ -361,7 +374,57 @@ def test_a_cold_filtered_scan_asks_for_the_projected_columns_of_a_row_group_toge
     one, four = ([entry for entry in log if entry["key"].endswith(".col")]
                  for log in logs)
     assert len({entry["key"] for entry in four}) == 1, four
-    assert 0 < len(one) == len(four), (one, four)
+    assert 0 < len(one) == len(four), (
+        f"one column:\n{_describe_reads(one, four)}\nfour columns:\n{_describe_reads(four, one)}")
+
+
+def test_sessions_that_run_a_cold_filtered_scan_at_once_send_its_requests_once(
+        tmp_path: Path) -> None:
+    location = f"s3://bucket/sessions-{tmp_path.name}"
+    query = ("SELECT sum(a % 7), sum(b % 7), sum(c % 7), sum(d % 7) FROM cols "
+             "WHERE k > 9223372036854775807")
+    logs = []
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+
+        def run(start: threading.Barrier) -> list[tuple]:
+            with server.connect() as session:
+                session.execute("SET threads = 2")
+                start.wait()
+                return session.execute(query).fetchall()
+
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret",
+                                          "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                conn.execute(
+                    "CREATE TABLE cols WITH (compaction_interval = 0) "
+                    "TABLESPACE idx AS SELECT hash(i) AS k, hash(i + 1) AS a, hash(i + 2) AS b, "
+                    "hash(i + 3) AS c, hash(i + 4) AS d FROM range(1500000) t(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) cols")
+                expected = conn.execute(query).fetchall()
+                fake.latency = 0.02
+                for sessions in [1] + [4] * 10:
+                    conn.execute("SET GLOBAL enable_external_file_cache = false")
+                    conn.execute("SET GLOBAL enable_external_file_cache = true")
+                    fake.log = []
+                    start = threading.Barrier(sessions, timeout=60)
+                    with ThreadPoolExecutor(sessions) as pool:
+                        rows = list(pool.map(run, [start] * sessions))
+                    log, fake.log = fake.log, None
+                    assert rows == [expected] * sessions
+                    logs.append([entry for entry in log if entry["key"].endswith(".col")])
+        finally:
+            server.stop()
+    alone, *together = logs
+    assert alone
+    for reads in together:
+        assert sorted(entry["range"] for entry in reads) == sorted(
+            entry["range"] for entry in alone), (
+                f"one session:\n{_describe_reads(alone, reads)}\n"
+                f"four sessions:\n{_describe_reads(reads, alone)}")
 
 
 def test_a_cold_filtered_scan_asks_ahead_only_for_the_rows_its_filter_leaves(

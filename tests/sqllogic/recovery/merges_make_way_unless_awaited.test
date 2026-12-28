@@ -5,7 +5,7 @@ control substitution on
 
 
 statement ok
-SET threads = 1;
+SET GLOBAL threads = 1;
 
 
 statement ok

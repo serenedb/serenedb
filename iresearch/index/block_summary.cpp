@@ -89,11 +89,17 @@ void BlockSummary::BeginUnit(uint64_t begin, uint64_t end) {
     return;
   }
   const CoveringBlocks unit{&_column, begin, end};
-  SDB_ASSERT(unit.HoldOnly(begin, end));
+  const bool begun_elsewhere = unit.first.begin != begin;
+  if (begun_elsewhere) {
+    reads[unit.first.block] = BlockRead::Full;
+  }
+  if (unit.last.end != end) {
+    reads[unit.last.block] = BlockRead::Full;
+  }
   if (_counts) {
     const std::span known{reads.data() + unit.first.block,
                           unit.Blocks().size()};
-    _counts->blocks += known.size();
+    _counts->blocks += known.size() - begun_elsewhere;
     _counts->answered += absl::c_count_if(known, Answered);
   }
 }

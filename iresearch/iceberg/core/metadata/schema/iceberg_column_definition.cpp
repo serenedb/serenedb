@@ -12,11 +12,15 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
+#include <array>
+#include <magic_enum/magic_enum.hpp>
 #include <utility>
 
 #include "iresearch/common/multi_file/multi_file_data.hpp"
@@ -165,6 +169,36 @@ LogicalType IcebergColumnDefinition::ParseDecimalType(
   return LogicalType::DECIMAL(width, scale);
 }
 
+static LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
+                                std::string_view parameters) {
+  if (parameters.empty()) {
+    return GeoType::WithCRS(id, IcebergConstants::DefaultGeometryCRS);
+  }
+  if (!absl::ConsumePrefix(&parameters, "(") ||
+      !absl::ConsumeSuffix(&parameters, ")")) {
+    throw InvalidConfigurationException("Invalid %s type format: %s",
+                                        magic_enum::enum_name(id), type_str);
+  }
+  if (id == LogicalTypeId::GEOGRAPHY) {
+    constexpr std::array<std::string_view, 5> kEdgeAlgorithms = {
+      "spherical", "vincenty", "thomas", "andoyer", "karney"};
+    const std::pair<std::string_view, std::string_view> split =
+      absl::StrSplit(parameters, absl::MaxSplits(',', 1));
+    const auto algorithm = absl::StripAsciiWhitespace(split.second);
+    if (absl::c_any_of(kEdgeAlgorithms, [&](std::string_view known) {
+          return absl::EqualsIgnoreCase(algorithm, known);
+        })) {
+      parameters = absl::StripAsciiWhitespace(split.first);
+    }
+  }
+  // Catalogs can serialize the default CRS as either geometry or
+  // geometry(ogc:crs84).
+  return GeoType::WithCRS(
+    id, absl::EqualsIgnoreCase(parameters, IcebergConstants::DefaultGeometryCRS)
+          ? IcebergConstants::DefaultGeometryCRS
+          : parameters);
+}
+
 LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(
   const std::string& type_str) {
   if (type_str == "boolean") {
@@ -222,28 +256,13 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(
   if (type_str == "unknown") {
     return LogicalType::SQLNULL;
   }
-  if (absl::StartsWith(type_str, "geometry")) {
-    // Geometry is an Iceberg v3 type stored as WKB binary in parquet.
-    // The type string may include a CRS parameter: geometry(<crs>)
-    if (type_str == "geometry") {
-      // An omitted Iceberg CRS means OGC:CRS84, not DuckDB's unspecified CRS.
-      return LogicalType::GEOMETRY(IcebergConstants::DefaultGeometryCRS);
-    }
-    if (type_str.size() > 9 && type_str[8] == '(' && type_str.back() == ')') {
-      auto crs_str = type_str.substr(9, type_str.size() - 10);
-      // Catalogs can serialize the default CRS as either geometry or
-      // geometry(ogc:crs84).
-      if (absl::EqualsIgnoreCase(crs_str,
-                                 IcebergConstants::DefaultGeometryCRS)) {
-        return LogicalType::GEOMETRY(IcebergConstants::DefaultGeometryCRS);
-      }
-      return LogicalType::GEOMETRY(crs_str);
-    }
-    throw InvalidConfigurationException("Invalid geometry type format: %s",
-                                        type_str);
+  if (std::string_view parameters = type_str;
+      absl::ConsumePrefix(&parameters, "geometry")) {
+    return ParseGeoType(LogicalTypeId::GEOMETRY, type_str, parameters);
   }
-  if (absl::StartsWith(type_str, "geography")) {
-    throw NotImplementedException("Geography support");
+  if (std::string_view parameters = type_str;
+      absl::ConsumePrefix(&parameters, "geography")) {
+    return ParseGeoType(LogicalTypeId::GEOGRAPHY, type_str, parameters);
   }
   throw InvalidConfigurationException("Unrecognized primitive type: %s",
                                       type_str);
@@ -356,6 +375,7 @@ bool IcebergColumnDefinition::IsIcebergPrimitiveType() const {
     case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::VARIANT:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
     case LogicalTypeId::SQLNULL:
       return true;
     default:

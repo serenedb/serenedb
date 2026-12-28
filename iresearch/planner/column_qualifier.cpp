@@ -88,6 +88,7 @@ bool HasFields(const LogicalType& type) {
     case LogicalTypeId::MAP:
     case LogicalTypeId::VARIANT:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
     case LogicalTypeId::SQLNULL:
       return true;
     default:

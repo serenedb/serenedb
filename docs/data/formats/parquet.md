@@ -348,7 +348,7 @@ Each file holds at most `ROW_GROUPS_PER_FILE` row groups, also while several thr
 | `BLOOM_FILTER_FALSE_POSITIVE_RATIO` | `0.01` | The share of lookups for an absent value that a bloom filter lets through, above 0 and up to 1. A lower ratio makes larger filters, up to 128 MiB for a column chunk. |
 | `WRITE_TIMESTAMP_AS_INT96` | `false` | Writes timestamps as 96-bit `INT96` values, which SereneDB reads back as timestamps. |
 | `TIMESTAMP_IS_ADJUSTED_TO_UTC` | `auto` | Marks timestamp columns as UTC. `auto` marks only `timestamptz` columns. With `true`, a `timestamp` column reads back as `timestamptz`. |
-| `GEOPARQUET_VERSION` | `V1` | How `GEOMETRY` columns are described: `V1` writes GeoParquet 1.0 metadata, `V2` writes GeoParquet 2.0 metadata and the Parquet geometry type, `'BOTH'` writes GeoParquet 1.0 metadata and the Parquet geometry type, and `NONE` writes the Parquet geometry type alone. |
+| `GEOPARQUET_VERSION` | `V1` | How `GEOMETRY` and [`GEOGRAPHY`](../../reference/sql/types/geography.md) columns are described: `V1` writes GeoParquet 1.0 metadata, `V2` writes GeoParquet 2.0 metadata and the Parquet geometry or geography type, `'BOTH'` writes GeoParquet 1.0 metadata and the Parquet type, and `NONE` writes the Parquet type alone. Only the Parquet type has a bounding box per row group, which lets a query with `&&` skip row groups. |
 | `SHREDDING` | automatic | The types in which `VARIANT` columns are stored, as a struct such as `{v: 'INTEGER'}`; see [`VARIANT`](../../reference/sql/types/variant.md). |
 | `ENCRYPTION_CONFIG` | none | Encrypts the file; see [Parquet Encryption](./parquet-metadata-and-encryption.md). |
 

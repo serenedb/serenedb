@@ -38,7 +38,7 @@ A geometry also casts to and from `BLOB` (`bytea`) in the [Well-Known Binary (WK
 
 <SqlLogicTest id="reference/sql/types/geometry/example_013" />
 
-A PostgreSQL client gets geometries as hexadecimal WKB, both in query results as text and in the output of `COPY`. A two-dimensional geometry comes in the form PostGIS sends. A geometry with `Z` or `M` coordinates comes as ISO WKB, which marks those coordinates in the type code; PostGIS's EWKB marks them with flag bits instead. A string with hexadecimal WKB in any of these forms casts to `GEOMETRY` as WKT does, so `COPY ... FROM` loads what `COPY ... TO` wrote. In an array literal `{...}`, colons separate the elements, because WKT uses commas:
+A PostgreSQL client gets geometries as hexadecimal EWKB, the form PostGIS sends, both in query results as text and in the output of `COPY`. EWKB marks `Z` and `M` coordinates with flag bits in the type code, where the ISO WKB of [`ST_AsWKB`](../functions/geometry.md#st_aswkb-function) adds 1000, 2000 or 3000 to it. A string with hexadecimal WKB in either form casts to `GEOMETRY` as WKT does, so `COPY ... FROM` loads what `COPY ... TO` wrote. In an array literal `{...}`, colons separate the elements, because WKT uses commas:
 
 <SqlLogicTest id="reference/sql/types/geometry/hex_wkb" />
 

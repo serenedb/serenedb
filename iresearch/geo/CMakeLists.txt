@@ -5,5 +5,6 @@ target_sources(
         boxes.cpp
         geometry_rows.cpp
         shredding.cpp
+        sphere.cpp
         statistics.cpp
 )

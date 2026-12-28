@@ -488,8 +488,7 @@ void Vector::Sequence(int64_t start, int64_t increment, idx_t count) {
 }
 
 void Vector::Shred(Vector& shredded_data, idx_t capacity) {
-  if (GetType().id() != LogicalTypeId::VARIANT &&
-      GetType().id() != LogicalTypeId::GEOMETRY) {
+  if (GetType().id() != LogicalTypeId::VARIANT && !GeoType::IsGeo(GetType())) {
     throw InternalException(
       "Vector::Shred can only be used on variant and geometry vectors");
   }
@@ -513,7 +512,7 @@ struct SerializedPart {
 
 bool IsSerializedFlat(const LogicalType& type) {
   const auto physical = type.InternalType();
-  return type.id() != LogicalTypeId::GEOMETRY &&
+  return !GeoType::IsGeo(type) &&
          (TypeIsConstantSize(physical) || physical == PhysicalType::VARCHAR);
 }
 
@@ -696,7 +695,7 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
     return;
   }
 
-  if (logical_type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(logical_type)) {
     serializer.WriteProperty<GeometryStorageType>(99, "geometry_format",
                                                   GeometryStorageType::WKB);
   }
@@ -714,7 +713,7 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
                              const_data_ptr_cast(flat_mask.GetData()),
                              flat_mask.ValidityMaskSize(count));
   }
-  if (logical_type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(logical_type)) {
     auto geoms = UnifiedVectorFormat::GetData<string_t>(vdata);
 
     // Serialize as WKB format
@@ -817,7 +816,7 @@ void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
     return;
   }
 
-  if (logical_type.id() == LogicalTypeId::GEOMETRY &&
+  if (GeoType::IsGeo(logical_type) &&
       deserializer.ReadProperty<GeometryStorageType>(99, "geometry_format") !=
         GeometryStorageType::WKB) {
     throw InternalException(
@@ -842,7 +841,7 @@ void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
     FlatVector::SetSize(*this, count);
     deserializer.ReadProperty(102, "data", FlatVector::GetDataMutable(*this),
                               column_size);
-  } else if (logical_type.id() == LogicalTypeId::GEOMETRY) {
+  } else if (GeoType::IsGeo(logical_type)) {
     auto blobs = FlatVector::GetDataMutable<string_t>(*this);
     deserializer.ReadList(102, "data", [&](Deserializer::List& list, idx_t i) {
       auto geom = list.ReadElement<std::string>();

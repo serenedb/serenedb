@@ -11,16 +11,21 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <magic_enum/magic_enum.hpp>
+
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/geo/sphere.hpp"
 
 namespace duckdb {
+namespace {
 
-static bool GeometryToVarcharCast(Vector& source, Vector& result, idx_t count,
-                                  CastParameters& parameters) {
+bool GeometryToVarcharCast(Vector& source, Vector& result, idx_t count,
+                           CastParameters& parameters) {
   auto& heap = StringVector::GetStringHeap(result);
   UnaryExecutor::Execute<string_t, string_t>(
     source, result, count, [&](const string_t& input) -> string_t {
@@ -29,9 +34,15 @@ static bool GeometryToVarcharCast(Vector& source, Vector& result, idx_t count,
   return true;
 }
 
-static bool GeometryToBlobCast(Vector& source, Vector& result, idx_t count,
-                               CastParameters& parameters) {
+bool GeometryToBlobCast(Vector& source, Vector& result, idx_t count,
+                        CastParameters& parameters) {
   Geometry::ToBinary(source, result);
+  return true;
+}
+
+bool GeometryToGeographyCast(Vector& source, Vector& result, idx_t count,
+                             CastParameters& parameters) {
+  irs::geo::OntoGlobe(source, count, result);
   return true;
 }
 
@@ -45,48 +56,86 @@ struct TryCastBlobToGeometry {
       return true;
     }
     HandleCastError::AssignError(
-      absl::StrCat("Could not convert BLOB to GEOMETRY: ", error), parameters);
+      absl::StrCat("Could not convert BLOB to ",
+                   magic_enum::enum_name(result_vector.GetType().id()), ": ",
+                   error),
+      parameters);
     return false;
   }
 };
 
+template<typename ToGeometry>
+struct OntoGlobe {
+  template<typename SRC, typename DST>
+  static bool Operation(SRC input, DST& result, Vector& result_vector,
+                        CastParameters& parameters) {
+    if (irs::geo::HasProjectedSrid(input.AsView())) {
+      HandleCastError::AssignError(std::string{irs::geo::kOnlyLonLat},
+                                   parameters);
+      return false;
+    }
+    if (!ToGeometry::template Operation<SRC, DST>(input, result, result_vector,
+                                                  parameters)) {
+      return false;
+    }
+    result =
+      irs::geo::OntoGlobe(result, StringVector::GetStringHeap(result_vector));
+    return true;
+  }
+};
+
+template<typename ToGeometry>
+BoundCastInfo ToGeoCast(const LogicalType& target) {
+  if (target.id() == LogicalTypeId::GEOGRAPHY) {
+    return BoundCastInfo(
+      &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
+                                            OntoGlobe<ToGeometry>>);
+  }
+  return BoundCastInfo(
+    &VectorCastHelpers::TryCastStringLoop<string_t, string_t, ToGeometry>);
+}
+
+void CheckCRS(const LogicalType& source, const LogicalType& target) {
+  const auto* from = GeoType::GetCRS(source);
+  const auto* to = GeoType::GetCRS(target);
+  // TODO: Use client context (and allow extensions) to determine if the
+  // cast is okay (crs's are equivalent)
+  if (from && to && !from->SharesCoordinates(*to)) {
+    throw BinderException(absl::StrCat(
+      "Cannot cast ", magic_enum::enum_name(source.id()), " with CRS '",
+      from->GetIdentifier(), "' to ", magic_enum::enum_name(target.id()),
+      " with different CRS '", to->GetIdentifier(), "'"));
+  }
+}
+
+}  // namespace
+
+BoundCastInfo DefaultCasts::StringToGeoCast(const LogicalType& target) {
+  return ToGeoCast<TryCastToGeometry>(target);
+}
+
 BoundCastInfo DefaultCasts::BlobToGeoCast(BindCastInput& input,
                                           const LogicalType& source,
                                           const LogicalType& target) {
-  return BoundCastInfo(
-    &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
-                                          TryCastBlobToGeometry>);
+  return ToGeoCast<TryCastBlobToGeometry>(target);
 }
 
 BoundCastInfo DefaultCasts::GeoCastSwitch(BindCastInput& input,
                                           const LogicalType& source,
                                           const LogicalType& target) {
-  // now switch on the result type
   switch (target.id()) {
     case LogicalTypeId::VARCHAR:
       return GeometryToVarcharCast;
     case LogicalTypeId::BLOB:
       return GeometryToBlobCast;
-    case LogicalTypeId::GEOMETRY: {
-      // If the coordinate reference systems differ, we may not be able to cast
-      if (GeoType::HasCRS(source) && GeoType::HasCRS(target)) {
-        auto& target_crs = GeoType::GetCRS(target);
-        auto& source_crs = GeoType::GetCRS(source);
-
-        // TODO: Use client context (and allow extensions) to determine if the
-        // cast is okay (crs's are equivalent)
-
-        if (!source_crs.Equals(target_crs)) {
-          throw BinderException(absl::StrCat(
-            "Cannot cast GEOMETRY with CRS '", source_crs.GetIdentifier(),
-            "' to GEOMETRY with different CRS '", target_crs.GetIdentifier(),
-            "'"));
-        }
+    case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
+      CheckCRS(source, target);
+      if (source.id() == LogicalTypeId::GEOMETRY &&
+          target.id() == LogicalTypeId::GEOGRAPHY) {
+        return GeometryToGeographyCast;
       }
-      // The actual data representation stays the same, so we can do a
-      // reinterpret cast
       return DefaultCasts::ReinterpretCast;
-    }
     default:
       return TryVectorNullCast;
   }

@@ -280,6 +280,8 @@ const char* BuiltinTypeName(LogicalTypeId id) {
       return "variant";
     case LogicalTypeId::GEOMETRY:
       return "geometry";
+    case LogicalTypeId::GEOGRAPHY:
+      return "geography";
     case LogicalTypeId::DECIMAL:
       return "decimal";
     case LogicalTypeId::ENUM:
@@ -355,9 +357,10 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(
       break;
     }
     case LogicalTypeId::GEOMETRY:
-      if (GeoType::HasCRS(type)) {
+    case LogicalTypeId::GEOGRAPHY:
+      if (GeoType::NamesCRS(type)) {
         children.push_back(LiteralChild(
-          ConstantExpression::String(GeoType::GetCRS(type).GetDefinition())));
+          ConstantExpression::String(GeoType::GetCRS(type)->GetDefinition())));
       }
       break;
     case LogicalTypeId::ENUM:

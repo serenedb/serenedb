@@ -39,6 +39,7 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/geo/sphere.hpp"
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/parquet/parquet_decimal_utils.hpp"
@@ -592,19 +593,25 @@ ParquetStatisticsUtils::TransformParquetStatistics(
       }
       return string_stats.ToUnique();
     }
-    case LogicalTypeId::GEOMETRY: {
+    case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY: {
       if (!column_chunk) {
         break;
       }
+      const bool sphere = ModelOf(type) == GeometryModel::SPHERE;
       auto geo_stats = GeometryStats::CreateUnknown(type);
+      auto& stats_bbox = GeometryStats::GetExtent(geo_stats);
       if (column_chunk->meta_data.__isset.geospatial_statistics) {
         if (column_chunk->meta_data.geospatial_statistics.__isset.bbox) {
           auto& bbox = column_chunk->meta_data.geospatial_statistics.bbox;
-          auto& stats_bbox = GeometryStats::GetExtent(geo_stats);
 
-          // xmin > xmax is allowed if the geometry crosses the antimeridian,
-          // but we don't handle this right now
-          if (bbox.xmin <= bbox.xmax) {
+          // xmin > xmax is allowed if the geometry crosses the antimeridian
+          const bool valid_x = sphere ? bbox.xmin >= irs::geo::kWestmost &&
+                                          bbox.xmin <= irs::geo::kEastmost &&
+                                          bbox.xmax >= irs::geo::kWestmost &&
+                                          bbox.xmax <= irs::geo::kEastmost
+                                      : bbox.xmin <= bbox.xmax;
+          if (valid_x) {
             stats_bbox.x_min = bbox.xmin;
             stats_bbox.x_max = bbox.xmax;
           }
@@ -643,6 +650,10 @@ ParquetStatisticsUtils::TransformParquetStatistics(
             }
           }
         }
+      }
+      if (sphere && !schema.boxes_cover_arcs &&
+          !GeometryStats::GetTypes(geo_stats).HasOnly(GeometryType::POINT)) {
+        stats_bbox = irs::geo::CoverArcs(stats_bbox);
       }
       return geo_stats.ToUnique();
     }

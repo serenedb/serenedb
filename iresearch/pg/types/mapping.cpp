@@ -118,6 +118,7 @@ constexpr PgTypeMapping kMappings[] = {
   {kVariant, []() -> duckdb::LogicalType { return duckdb::LogicalType::VARIANT(); }, false},
   {kUnion, []() -> duckdb::LogicalType { return duckdb::LogicalType::VARCHAR; }, false},
   {kGeometry, []() -> duckdb::LogicalType { return duckdb::LogicalType::GEOMETRY(); }, false},
+  {kGeography, []() -> duckdb::LogicalType { return duckdb::LogicalType::GEOGRAPHY(); }, false},
 };
 // clang-format on
 
@@ -268,6 +269,8 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
       return element(duckdb::ArrayType::GetChildType(type));
     case GEOMETRY:
       return make(kGeometry);
+    case GEOGRAPHY:
+      return make(kGeography);
     case VARIANT:
       return make(kVariant);
     case UNION:

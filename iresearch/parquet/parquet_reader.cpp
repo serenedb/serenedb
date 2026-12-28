@@ -1005,12 +1005,12 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
   }
 }
 
-static bool IsGeometryType(const SchemaElement& s_ele,
-                           const ParquetFileMetadataCache& metadata,
-                           idx_t depth, std::string& crs) {
+static LogicalTypeId GeoTypeOf(const SchemaElement& s_ele,
+                               const ParquetFileMetadataCache& metadata,
+                               idx_t depth, std::string& crs) {
   const auto is_blob = s_ele.__isset.type && s_ele.type == Type::BYTE_ARRAY;
   if (!is_blob) {
-    return false;
+    return LogicalTypeId::INVALID;
   }
 
   // TODO: Handle CRS in the future
@@ -1020,7 +1020,7 @@ static bool IsGeometryType(const SchemaElement& s_ele,
     if (s_ele.logicalType.GEOMETRY.__isset.crs) {
       crs = s_ele.logicalType.GEOMETRY.crs;
     }
-    return true;
+    return LogicalTypeId::GEOMETRY;
   }
 
   const auto is_native_geog =
@@ -1029,7 +1029,7 @@ static bool IsGeometryType(const SchemaElement& s_ele,
     if (s_ele.logicalType.GEOGRAPHY.__isset.crs) {
       crs = s_ele.logicalType.GEOGRAPHY.crs;
     }
-    return true;
+    return LogicalTypeId::GEOGRAPHY;
   }
 
   // geoparquet types have to be at the root of the schema, and have to be
@@ -1046,11 +1046,14 @@ static bool IsGeometryType(const SchemaElement& s_ele,
     auto meta_ptr = metadata.geo_metadata->GetColumnMeta(s_ele.name);
     if (meta_ptr) {
       crs = meta_ptr->projjson;
+      if (meta_ptr->model == GeometryModel::SPHERE) {
+        return LogicalTypeId::GEOGRAPHY;
+      }
     }
-    return true;
+    return LogicalTypeId::GEOMETRY;
   }
 
-  return false;
+  return LogicalTypeId::INVALID;
 }
 
 ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
@@ -1079,7 +1082,8 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
 
   // Check for geometry type
   std::string crs;
-  if (IsGeometryType(s_ele, *metadata, depth, crs)) {
+  const LogicalType geo_type = GeoTypeOf(s_ele, *metadata, depth, crs);
+  if (GeoType::IsGeo(geo_type)) {
     // Geometries in both GeoParquet and native parquet are stored as a
     // WKB-encoded BLOB. Because we don't just want to validate that the WKB
     // encoding is correct, but also transform it into little-endian if
@@ -1093,14 +1097,9 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
     // the future.
 
     // Try to parse the CRS
-    LogicalType target_type;
-
-    auto lookup = CoordinateReferenceSystem::TryIdentify(crs);
-    if (lookup) {
-      target_type = LogicalType::GEOMETRY(*lookup);
-    } else {
-      target_type = LogicalType::GEOMETRY();
-    }
+    const auto lookup = CoordinateReferenceSystem::TryIdentify(crs);
+    const auto target_type =
+      lookup ? GeoType::WithCRS(geo_type, *lookup) : geo_type;
 
     // Inner BLOB schema
     std::vector<ParquetColumnSchema> geometry_child;
@@ -1108,10 +1107,14 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
                                                   this_idx, next_file_idx));
 
     // Wrap in geometry schema
-    return ParquetColumnSchema::FromChildSchemas(
+    auto geo_schema = ParquetColumnSchema::FromChildSchemas(
       s_ele.name, target_type, max_define, max_repeat, this_idx,
       next_file_idx++, std::move(geometry_child),
       ParquetColumnSchemaType::GEOMETRY);
+    const std::string_view writer = file_meta_data->created_by;
+    geo_schema.boxes_cover_arcs =
+      writer.starts_with("SereneDB ") || writer.starts_with("DuckDB ");
+    return geo_schema;
   }
 
   // Determine if this is an inner node

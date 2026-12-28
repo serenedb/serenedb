@@ -175,7 +175,8 @@ struct JSONConverterBase {
     json.Writer().Raw(Bignum::BignumToVarchar(bignum_t(str)));
   }
 
-  static void VisitGeometry(const string_t& str, VariantJSONWriter& json) {
+  static void VisitGeo(VariantLogicalType, const string_t& str,
+                       VariantJSONWriter& json) {
     auto& writer = json.Writer();
     char* cursor = writer.RawSpace(Geometry::TextBound(str) + 2);
     if constexpr (!TEXT) {

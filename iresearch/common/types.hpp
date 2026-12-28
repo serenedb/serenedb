@@ -248,6 +248,7 @@ enum class LogicalTypeId : uint8_t {
   UUID = 54,
 
   GEOMETRY = 60,
+  GEOGRAPHY = 61,
 
   STRUCT = 100,
   LIST = 101,
@@ -616,6 +617,9 @@ struct LogicalType {
   static LogicalType GEOMETRY();                                    // NOLINT
   static LogicalType GEOMETRY(std::string_view crs);
   static LogicalType GEOMETRY(const CoordinateReferenceSystem& crs);
+  static LogicalType GEOGRAPHY();  // NOLINT
+  static LogicalType GEOGRAPHY(std::string_view crs);
+  static LogicalType GEOGRAPHY(const CoordinateReferenceSystem& crs);
   // ANY but with special rules (default is LogicalType::ANY, 5)
   static LogicalType ANY_PARAMS(LogicalType target,
                                 idx_t cast_score = 5);   // NOLINT
@@ -755,8 +759,16 @@ struct TemplateType {
 };
 
 struct GeoType {
-  static bool HasCRS(const LogicalType& type);
-  static const CoordinateReferenceSystem& GetCRS(const LogicalType& type);
+  static constexpr bool IsGeo(LogicalTypeId id) {
+    return id == LogicalTypeId::GEOMETRY || id == LogicalTypeId::GEOGRAPHY;
+  }
+  static bool IsGeo(const LogicalType& type) { return IsGeo(type.id()); }
+  static LogicalType WithCRS(const LogicalType& type, std::string_view crs);
+  static LogicalType WithCRS(const LogicalType& type,
+                             const CoordinateReferenceSystem& crs);
+  static bool NamesCRS(const LogicalType& type);
+  static const CoordinateReferenceSystem* GetCRS(const LogicalType& type);
+  static uint32_t GetSrid(const LogicalType& type);
 };
 
 LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);

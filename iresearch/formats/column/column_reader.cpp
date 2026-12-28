@@ -2177,6 +2177,7 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
         meta.list_parts);
       break;
     case duckdb::LogicalTypeId::GEOMETRY:
+    case duckdb::LogicalTypeId::GEOGRAPHY:
       if (!meta.row_groups.empty()) {
         SDB_ASSERT(!validity && children.empty());
         col = std::make_unique<GeometryColumnReader>(meta.id, meta.type,

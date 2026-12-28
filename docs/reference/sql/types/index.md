@@ -34,6 +34,7 @@ A domain is a named type over one of these types with constraints that every val
 | `DOUBLE` | `FLOAT8` | Floating-point number, 8 bytes |
 | `ENUM` | | Value from a fixed set of names, declared with [`CREATE TYPE`](../statements/create-type.md), see [Enum](./enum.md) |
 | `FLOAT` | `FLOAT4`, `REAL` | Floating-point number, 4 bytes |
+| `GEOGRAPHY` | | Shape on the globe, in longitudes and latitudes, see [Geography](./geography.md) |
 | `GEOMETRY` | | Planar geometry with an optional coordinate reference system, see [Geometry](./geometry.md) |
 | `HUGEINT` | `INT128` | Signed integer, 16 bytes |
 | `INET` | | IPv4 or IPv6 host address with an optional netmask, see [Inet](./inet.md) |

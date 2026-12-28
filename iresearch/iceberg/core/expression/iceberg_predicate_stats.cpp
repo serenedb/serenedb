@@ -70,7 +70,7 @@ IcebergPredicateStats IcebergPredicateStats::DeserializeBounds(
   ClientContext& context, const Value& lower_bound, const Value& upper_bound,
   const std::string& name, const LogicalType& type) {
   IcebergPredicateStats result;
-  if (type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(type)) {
     result.geometry_stats = BuildGeometryStats(lower_bound, upper_bound, type);
     if (!result.geometry_stats) {
       result.lower_bound.reset();

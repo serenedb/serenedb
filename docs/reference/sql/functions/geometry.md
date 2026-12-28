@@ -14,9 +14,11 @@ This section describes the built-in functions for examining and manipulating [`G
 
 Geometry operations run on [Boost.Geometry](https://www.boost.org/doc/libs/release/libs/geometry/). Function names and argument order follow PostGIS, but the set of functions is smaller and a few behaviours differ; see [Differences from PostGIS](#differences-from-postgis) at the end of this page.
 
+A [`GEOGRAPHY`](../types/geography.md) goes into the `&&` operator, `ST_AsWKT`, `ST_AsWKB`, `ST_AsGeoJSON`, `ST_Intersects_Extent`, `ST_CRS` and `ST_SetCRS`, and gives its coordinates as a `GEOMETRY` does, as in `(place).x`. For the other functions, cast it to `GEOMETRY`: they then compute on the flat plane, in degrees.
+
 ## Geometry Operators
 
-The table below lists the operators that can be used with `GEOMETRY` values.
+The table below lists the operators that can be used with `GEOMETRY` and `GEOGRAPHY` values.
 
 | Operator | Description | Example | Result |
 | :------- | :---------- | :------ | :----- |
@@ -88,6 +90,8 @@ Wraps a single geometry in the matching multi-geometry. A geometry that is alrea
 | [`ST_GeomFromText(wkt[, ignore_invalid])`](#st_geomfromtext-function) | Creates a geometry from Well-Known Text (WKT) | |
 | [`ST_GeomFromWKB(wkb)`](#st_geomfromwkb-function) | Creates a geometry from Well-Known Binary (WKB) | |
 | [`ST_GeomFromGeoJSON(geojson)`](#st_geomfromgeojson-function) | Creates a geometry from a GeoJSON object | |
+| [`ST_GeogFromText(wkt)`](#st_geogfromtext-function) | Creates a geography from Well-Known Text (WKT) | `ST_GeographyFromText` |
+| [`ST_GeogFromWKB(wkb)`](#st_geogfromwkb-function) | Creates a geography from Well-Known Binary (WKB) | |
 | [`ST_AsWKT(geom)`](#st_aswkt-function) | Returns the Well-Known Text (WKT) representation | `ST_AsText` |
 | [`ST_AsWKB(geom)`](#st_aswkb-function) | Returns the Well-Known Binary (WKB) representation | `ST_AsBinary` |
 | [`ST_AsHEXWKB(geom)`](#st_ashexwkb-function) | Returns the WKB representation as a hexadecimal string | |
@@ -115,6 +119,18 @@ Creates a geometry from Well-Known Binary (WKB) representation. WKB whose parts 
 Creates a geometry from a GeoJSON object.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromgeojson" />
+
+#### `ST_GeogFromText(wkt)` {#st_geogfromtext-function}
+
+Creates a [`GEOGRAPHY`](../types/geography.md) from Well-Known Text (WKT), which may start with `SRID=4326;`. Longitudes and latitudes beyond the globe wrap onto it. Alias: `ST_GeographyFromText`.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_geogfromtext" />
+
+#### `ST_GeogFromWKB(wkb)` {#st_geogfromwkb-function}
+
+Creates a [`GEOGRAPHY`](../types/geography.md) from Well-Known Binary (WKB), as `ST_GeogFromText` does from WKT.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_geogfromwkb" />
 
 #### `ST_AsWKT(geom)` {#st_aswkt-function}
 
@@ -739,7 +755,7 @@ A CRS is a label that SereneDB tracks and checks. It does not reproject: there i
 
 #### `ST_CRS(geom)` {#st_crs-function}
 
-Returns the Coordinate Reference System (CRS) identifier of the geometry.
+Returns the Coordinate Reference System (CRS) identifier of the geometry, and `NULL` when its type names none. A `GEOGRAPHY` whose type names none is in `OGC:CRS84`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_crs" />
 
@@ -826,7 +842,7 @@ Returns the extent of an XYZ tile as a polygon in Web Mercator coordinates.
 
 ### How geometries are displayed
 
-A `GEOMETRY` sent to a client is rendered as upper-case hexadecimal WKB, byte for byte what PostGIS sends:
+A `GEOMETRY` sent to a client is rendered as upper-case hexadecimal EWKB, byte for byte what PostGIS sends for a geometry without an SRID:
 
 ```sql
 SELECT 'POINT(1 2)'::GEOMETRY;
@@ -834,8 +850,6 @@ SELECT 'POINT(1 2)'::GEOMETRY;
 ```
 
 Wrap the value in `ST_AsText` for the readable spelling, as the examples on this page do.
-
-The hex agrees with PostGIS for two-dimensional geometries. Geometries carrying `Z` or `M` do not: SereneDB writes the ISO WKB type codes (`POINT Z` is `01E9030000...`) where PostGIS sets the EWKB high-bit flags (`0101000080...`).
 
 ### Identifying the coordinate reference system
 

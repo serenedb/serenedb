@@ -29,6 +29,7 @@
 #include <iresearch/common/logical_type_info.hpp>
 #include <iresearch/common/operator/date_trunc_operators.hpp>
 #include <iresearch/common/types/bit.hpp>
+#include <iresearch/common/types/geometry.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/formats/byte_escaper.hpp>
@@ -135,9 +136,24 @@ struct CharBinCore {
   }
 };
 
-using GeometryBinCore = VarcharBinCore;
 using JsonBinCore = VarcharBinCore;
 using ByteaBinCore = VarcharBinCore;
+
+struct GeoBinCore {
+  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
+                                      const RUVF& vdata, duckdb::idx_t idx) {
+    const auto& geo =
+      duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(
+        vdata.unified)[idx];
+    const auto srid = duckdb::GeoType::GetSrid(vdata.logical_type);
+    if (duckdb::Geometry::IsExtended(geo, srid)) {
+      ctx.writer->Write(geo.AsView());
+      return;
+    }
+    auto* out = ctx.writer->Alloc(duckdb::Geometry::ExtendedSize(geo, srid));
+    duckdb::Geometry::WriteExtended(geo, srid, reinterpret_cast<char*>(out));
+  }
+};
 
 template<typename Index>
 struct EnumBinCore {
@@ -1224,7 +1240,9 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
     case BLOB:
       return visit.template operator()<ByteaBinCore, kBytea>();
     case GEOMETRY:
-      return visit.template operator()<GeometryBinCore, kGeometry>();
+      return visit.template operator()<GeoBinCore, kGeometry>();
+    case GEOGRAPHY:
+      return visit.template operator()<GeoBinCore, kGeography>();
     case DATE:
       return visit.template operator()<DateBinCore, kDate>();
     case TIME:
@@ -1698,15 +1716,34 @@ struct ByteaEscapeRender : StringRender {
   }
 };
 
-struct GeometryRender : StringRender {
-  using StringRender::StringRender;
-  size_t Size(duckdb::idx_t idx) const { return 2 * At(idx).size(); }
+struct GeoRender : StringRender {
+  explicit GeoRender(const RUVF& data)
+    : StringRender{data}, srid{duckdb::GeoType::GetSrid(data.logical_type)} {}
+
+  size_t Size(duckdb::idx_t idx) const {
+    return 2 * duckdb::Geometry::ExtendedSize(strings[idx], srid);
+  }
   char* Write(duckdb::idx_t idx, char* out) const {
-    const auto bytes = At(idx);
+    const auto bytes = Extended(strings[idx]);
     absl::BytesToHexStringInternal<true>(
       reinterpret_cast<const unsigned char*>(bytes.data()), out, bytes.size());
     return out + 2 * bytes.size();
   }
+
+  std::string_view Extended(const duckdb::string_t& geo) const {
+    if (duckdb::Geometry::IsExtended(geo, srid)) {
+      return geo.AsView();
+    }
+    extended.resize_and_overwrite(
+      duckdb::Geometry::ExtendedSize(geo, srid), [&](char* data, size_t size) {
+        duckdb::Geometry::WriteExtended(geo, srid, data);
+        return size;
+      });
+    return extended;
+  }
+
+  uint32_t srid;
+  mutable std::string extended;
 };
 
 template<typename Index>
@@ -2147,7 +2184,8 @@ class TextBuilder {
         }
         return Exact<ByteaEscapeRender>(std::move(null_text));
       case GEOMETRY:
-        return Exact<GeometryRender>(std::move(null_text));
+      case GEOGRAPHY:
+        return Exact<GeoRender>(std::move(null_text));
       case ENUM:
         return VisitEnumIndex(type, [&]<typename Index>() {
           return Exact<EnumRender<Index>>(std::move(null_text));

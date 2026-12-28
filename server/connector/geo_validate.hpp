@@ -27,15 +27,6 @@
 
 namespace sdb::connector {
 
-// CRS84 covers GeoJSON / S2 / our index encoding. Compare by identifier
-// rather than attempting semantic CRS equivalence (which would need a
-// PROJ-style library): PROJJSON / WKT2 CRS84 definitions that don't hand
-// us a matching short identifier are rejected -- users should declare
-// with the short form.
-inline bool IsCRS84Identifier(std::string_view id) noexcept {
-  return id == "OGC:CRS84" || id == "EPSG:4326" || id == "4326";
-}
-
 // Validate that a GEOMETRY-typed value or column declares a CRS84-compatible
 // CRS; throws THROW_SQL_ERROR with `subject` as the message prefix (e.g.
 // "Column 'foo'", "GEOMETRY constant"). Single point of truth for the CRS
@@ -43,17 +34,18 @@ inline bool IsCRS84Identifier(std::string_view id) noexcept {
 // knobs, etc.) live here.
 inline void ValidateGeometryCRS84(const duckdb::LogicalType& type,
                                   std::string_view subject) {
-  if (!duckdb::GeoType::HasCRS(type)) {
+  const auto* crs = duckdb::GeoType::GetCRS(type);
+  if (!crs) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(subject,
                             ": GEOMETRY type has no CRS attached; declare it "
                             "with ::GEOMETRY('OGC:CRS84')"));
   }
-  const auto& crs = duckdb::GeoType::GetCRS(type);
-  if (!IsCRS84Identifier(crs.GetIdentifier())) {
+  if (!crs->IsWgs84()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(subject, ": GEOMETRY type has invalid CRS '", crs.GetIdentifier(),
+      ERR_MSG(subject, ": GEOMETRY type has invalid CRS '",
+              crs->GetIdentifier(),
               "'; only CRS84 is supported (EPSG:4326, OGC:CRS84, 4326)"));
   }
 }

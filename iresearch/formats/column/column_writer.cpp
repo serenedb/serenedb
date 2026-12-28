@@ -628,7 +628,7 @@ void ColumnWriter::SealColumn(
     SealVariant(type, rows, skip_validity, meta, state);
     return;
   }
-  if (type.id() == duckdb::LogicalTypeId::GEOMETRY) {
+  if (duckdb::GeoType::IsGeo(type)) {
     SealGeometry(type, rows, skip_validity, meta, state);
     return;
   }
@@ -1006,7 +1006,7 @@ void ColumnWriter::Append(const duckdb::Vector& vec, duckdb::idx_t count) {
   }
   const bool shapes =
     vec.GetVectorType() == duckdb::VectorType::SHREDDED_VECTOR &&
-    _type.id() == duckdb::LogicalTypeId::GEOMETRY && !_deferred &&
+    duckdb::GeoType::IsGeo(_type) && !_deferred &&
     _options.distinct == DistinctStats::None;
   const auto& rows = shapes ? duckdb::ShreddedVector::GetData(vec) : vec;
   Stage(shapes ? rows.GetType() : _staged_type, count,

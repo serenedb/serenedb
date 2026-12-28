@@ -151,7 +151,8 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 
   explicit StatsWriter(const LogicalType& type)
     : is_varchar(type.id() == LogicalTypeId::VARCHAR),
-      is_geometry(type.id() == LogicalTypeId::GEOMETRY) {
+      is_geometry(GeoType::IsGeo(type)),
+      model(ModelOf(type)) {
     Clear();
   }
 
@@ -173,7 +174,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
   inline void Update(const string_t& value) {
     AddValues();
     if (is_geometry) {
-      geometry_stats.Update(value);
+      geometry_stats.Update(value, model);
       return;
     }
     auto data = const_data_ptr_cast(value.GetData());
@@ -238,7 +239,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
   void Merge(BaseStatistics& other) const {
     MergeBase(other, Hugeint::Convert(total_string_length));
     if (is_geometry) {
-      GeometryStats::GetDataUnsafe(other).Merge(geometry_stats);
+      GeometryStats::GetDataUnsafe(other).Merge(geometry_stats, model);
     } else {
       StringStats::Merge(other, *this);
     }
@@ -256,6 +257,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
   idx_t total_string_length;
   bool is_varchar;
   bool is_geometry;
+  GeometryModel model;
   GeometryStatsData geometry_stats;
 };
 

@@ -405,6 +405,9 @@ CastFidelity BoundCastExpression::GetCastFidelity(
     case LogicalTypeId::GEOMETRY:
       return target == LogicalTypeId::GEOMETRY ? CastFidelity::Value
                                                : CastFidelity::Nothing;
+    case LogicalTypeId::GEOGRAPHY:
+      return GeoType::IsGeo(target) ? CastFidelity::Value
+                                    : CastFidelity::Nothing;
     case LogicalTypeId::LIST:
     case LogicalTypeId::ARRAY:
     case LogicalTypeId::MAP:

@@ -134,6 +134,22 @@ SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}')) AS 
 geom
 POINT (1 2)
 
+# DOCS_TEST: st_geogfromtext
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_GeogFromText('SRID=4326;POINT(190 10)')) AS geog;
+----
+geog
+POINT (-170 10)
+
+# DOCS_TEST: st_geogfromwkb
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_GeogFromWKB('\x0101000000000000000000f03f0000000000000040'::BLOB)) AS geog;
+----
+geog
+POINT (1 2)
+
 # DOCS_TEST: st_asgeojson
 # DOCS_TEST_BODY
 query

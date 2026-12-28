@@ -17,6 +17,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/geo/sphere.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
@@ -166,9 +167,28 @@ child_list_t<Value> GeometryStats::ToStruct(const BaseStatistics& stats) {
   return result;
 }
 
+void GeometryStatsData::Update(const string_t& geom_blob, GeometryModel model) {
+  const auto [type, vertex] = Geometry::GetType(geom_blob);
+  types.Add(type, vertex);
+  bool has_any_empty = false;
+  const auto vertices =
+    model == GeometryModel::SPHERE
+      ? irs::geo::ExtendOnSphere(geom_blob, extent, has_any_empty)
+      : Geometry::GetExtent(geom_blob, extent, has_any_empty);
+  if (has_any_empty) {
+    flags.SetHasEmptyPart();
+  } else {
+    flags.SetHasNonEmptyPart();
+  }
+  if (vertices == 0) {
+    flags.SetHasEmptyGeometry();
+  } else {
+    flags.SetHasNonEmptyGeometry();
+  }
+}
+
 void GeometryStats::Update(BaseStatistics& stats, const string_t& value) {
-  auto& data = GetDataUnsafe(stats);
-  data.Update(value);
+  GetDataUnsafe(stats).Update(value, ModelOf(stats.GetType()));
 }
 
 void GeometryStats::Merge(BaseStatistics& stats, const BaseStatistics& other) {
@@ -181,7 +201,7 @@ void GeometryStats::Merge(BaseStatistics& stats, const BaseStatistics& other) {
 
   auto& target = GetDataUnsafe(stats);
   auto& source = GetDataUnsafe(other);
-  target.Merge(source);
+  target.Merge(source, ModelOf(stats.GetType()));
 }
 
 void GeometryStats::Verify(const BaseStatistics& stats, const Vector& vector,

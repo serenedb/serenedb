@@ -25,6 +25,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/function/table/arrow/arrow_type_info.hpp"
+#include "iresearch/geo/sphere.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -397,6 +398,7 @@ struct ArrowGeometry {
       schema_metadata.GetOption(ArrowSchemaMetadata::ARROW_METADATA_KEY);
 
     std::unique_ptr<CoordinateReferenceSystem> duckdb_crs;
+    auto geo_type = LogicalType::GEOMETRY();
 
     if (!extension_metadata.empty()) {
       JSONParseError error;
@@ -414,7 +416,7 @@ struct ArrowGeometry {
 
       auto edges = val.GetMember("edges");
       if (edges.IsString() && edges.GetString() != "planar") {
-        throw NotImplementedException("Can't import non-planar edges");
+        geo_type = LogicalType::GEOGRAPHY();
       }
 
       // Pick out the CRS if present
@@ -428,9 +430,9 @@ struct ArrowGeometry {
       }
     }
 
-    // Create the geometry type, with or without CRS
-    auto geo_type =
-      duckdb_crs ? LogicalType::GEOMETRY(*duckdb_crs) : LogicalType::GEOMETRY();
+    if (duckdb_crs) {
+      geo_type = GeoType::WithCRS(geo_type, *duckdb_crs);
+    }
 
     const std::string_view format = schema.format;
     if (format == "z") {
@@ -512,8 +514,12 @@ struct ArrowGeometry {
     // Make a CRS entry if the type has a CRS
     JSONStringWriter writer(JSONWriteFlags::NONE);
     writer.StartObject();
-    if (GeoType::HasCRS(type)) {
-      WriteCRS(writer, GeoType::GetCRS(type));
+    if (type.id() == LogicalTypeId::GEOGRAPHY) {
+      writer.Key("edges");
+      writer.String("spherical");
+    }
+    if (const auto* crs = GeoType::GetCRS(type)) {
+      WriteCRS(writer, *crs);
     }
     writer.EndObject();
 
@@ -536,7 +542,13 @@ struct ArrowGeometry {
 
   static void ArrowToDuck(ClientContext&, Vector& source, Vector& result,
                           idx_t count) {
-    Geometry::FromBinary(source, result, count, true);
+    if (result.GetType().id() == LogicalTypeId::GEOMETRY) {
+      Geometry::FromBinary(source, result, count, true);
+      return;
+    }
+    Vector geometries{LogicalType::GEOMETRY(), count};
+    Geometry::FromBinary(source, geometries, count, true);
+    irs::geo::OntoGlobe(geometries, count, result);
   }
 
   static void DuckToArrow(ClientContext& context, const Vector& source,
@@ -820,6 +832,12 @@ const ArrowTypeExtensionSet& ArrowExtensions() {
                 ArrowGeometry::GetType,
                 std::make_shared<ArrowTypeExtensionData>(
                   LogicalType::GEOMETRY(), LogicalType::BLOB,
+                  ArrowGeometry::ArrowToDuck, ArrowGeometry::DuckToArrow)});
+
+    result.Add({"geoarrow.wkb.geography", ArrowGeometry::PopulateSchema,
+                ArrowGeometry::GetType,
+                std::make_shared<ArrowTypeExtensionData>(
+                  LogicalType::GEOGRAPHY(), LogicalType::BLOB,
                   ArrowGeometry::ArrowToDuck, ArrowGeometry::DuckToArrow)});
 
     // Types that are 1:n

@@ -142,9 +142,13 @@ void VertexCounts(const duckdb::Vector& vector, idx_t count,
                   duckdb::Vector& result) {
   const GeometryRows rows{vector};
   MapRows<uint32_t>(vector, rows, count, result, [&](idx_t row) {
-    CountSink sink;
-    rows.Read(row, sink);
-    return std::optional{sink.count};
+    auto vertices = rows.LineVertices(row);
+    if (!vertices) {
+      CountSink sink;
+      rows.Read(row, sink);
+      vertices = sink.count;
+    }
+    return vertices;
   });
 }
 

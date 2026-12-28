@@ -219,9 +219,7 @@ class Value {
   static Value BIGNUM(const_data_ptr_t data, idx_t len);
   static Value BIGNUM(std::string data);
 
-  static Value GEOMETRY(const_data_ptr_t data, idx_t len);
-  static Value GEOMETRY(const_data_ptr_t data, idx_t len,
-                        const CoordinateReferenceSystem& crs);
+  static Value GEO(const_data_ptr_t data, idx_t len, LogicalType type);
 
   static Value TYPE(const LogicalType& type);
   static Value TYPE(const string_t& serialized_type);

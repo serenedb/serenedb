@@ -133,7 +133,7 @@ void ParseGeoConstant(const duckdb::Value& value,
       return;
     }
     case duckdb::LogicalTypeId::GEOMETRY: {
-      if (duckdb::GeoType::HasCRS(value.type())) {
+      if (duckdb::GeoType::GetCRS(value.type())) {
         ValidateGeometryCRS84(value.type(), "GEOMETRY constant");
       }
       const auto& wkb_str = duckdb::StringValue::Get(value);

@@ -116,8 +116,9 @@ struct VariantToVariantSizeAnalyzer {
   static uint32_t VisitBignum(const string_t& bignum, AnalyzeState& state) {
     return VisitString(bignum, state);
   }
-  static uint32_t VisitGeometry(const string_t& geom, AnalyzeState& state) {
-    return VisitString(geom, state);
+  static uint32_t VisitGeo(VariantLogicalType, const string_t& geo,
+                           AnalyzeState& state) {
+    return VisitString(geo, state);
   }
   static uint32_t VisitBitstring(const string_t& bits, AnalyzeState& state) {
     return VisitString(bits, state);
@@ -223,8 +224,9 @@ struct VariantToVariantDataWriter {
   static void VisitBignum(const string_t& bignum, WriteState& state) {
     return VisitString(bignum, state);
   }
-  static void VisitGeometry(const string_t& geom, WriteState& state) {
-    return VisitString(geom, state);
+  static void VisitGeo(VariantLogicalType, const string_t& geo,
+                       WriteState& state) {
+    return VisitString(geo, state);
   }
   static void VisitBitstring(const string_t& bits, WriteState& state) {
     return VisitString(bits, state);

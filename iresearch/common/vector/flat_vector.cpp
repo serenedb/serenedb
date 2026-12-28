@@ -547,13 +547,11 @@ Value StandardVectorBuffer::GetValue(const LogicalType& type,
       return Value::BIGNUM(const_data_ptr_cast(str.data.GetData()),
                            str.data.GetSize());
     }
-    case LogicalTypeId::GEOMETRY: {
+    case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY: {
       auto str = reinterpret_cast<const string_t*>(data_ptr)[index];
-      if (GeoType::HasCRS(type)) {
-        return Value::GEOMETRY(const_data_ptr_cast(str.GetData()),
-                               str.GetSize(), GeoType::GetCRS(type));
-      }
-      return Value::GEOMETRY(const_data_ptr_cast(str.GetData()), str.GetSize());
+      return Value::GEO(const_data_ptr_cast(str.GetData()), str.GetSize(),
+                        type);
     }
     case LogicalTypeId::BIT: {
       auto str = reinterpret_cast<const string_t*>(data_ptr)[index];

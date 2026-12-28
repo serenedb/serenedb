@@ -35,6 +35,7 @@
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/function/default_types.hpp"
 #include "iresearch/function/type_constructor.hpp"
+#include "iresearch/geo/sphere.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
@@ -114,6 +115,7 @@ static bool TryGetBuiltinPhysicalType(LogicalTypeId id,
     case LogicalTypeId::BIT:
     case LogicalTypeId::TYPE:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       result = PhysicalType::VARCHAR;
       return true;
     case LogicalTypeId::INTERVAL:
@@ -316,6 +318,7 @@ bool LogicalType::HasParameters() const {
     case LogicalTypeId::TEMPLATE:
       return info_type == LogicalTypeInfoType::TEMPLATE_TYPE_INFO;
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       return info_type == LogicalTypeInfoType::GEO_TYPE_INFO;
     case LogicalTypeId::UNBOUND:
       return info_type == LogicalTypeInfoType::UNBOUND_TYPE_INFO;
@@ -415,10 +418,11 @@ const std::vector<LogicalType> LogicalType::AllTypes() {
     LogicalTypeId::BIT,          LogicalTypeId::BIGNUM,
     LogicalTypeId::UHUGEINT,     LogicalTypeId::HUGEINT,
     LogicalTypeId::UUID,         LogicalTypeId::GEOMETRY,
-    LogicalTypeId::STRUCT,       LogicalTypeId::TUPLE,
-    LogicalTypeId::LIST,         LogicalTypeId::MAP,
-    LogicalTypeId::ENUM,         LogicalTypeId::UNION,
-    LogicalTypeId::ARRAY,        LogicalTypeId::VARIANT,
+    LogicalTypeId::GEOGRAPHY,    LogicalTypeId::STRUCT,
+    LogicalTypeId::TUPLE,        LogicalTypeId::LIST,
+    LogicalTypeId::MAP,          LogicalTypeId::ENUM,
+    LogicalTypeId::UNION,        LogicalTypeId::ARRAY,
+    LogicalTypeId::VARIANT,
   };
   return types;
 }
@@ -649,14 +653,14 @@ std::string LogicalType::ToString() const {
         result += TemplateType::GetName(type);
         break;
       }
-      case LogicalTypeId::GEOMETRY: {
-        if (!GeoType::HasCRS(type)) {
-          result += "GEOMETRY";
-          break;
+      case LogicalTypeId::GEOMETRY:
+      case LogicalTypeId::GEOGRAPHY: {
+        absl::StrAppend(&result, magic_enum::enum_name(type.id()));
+        if (GeoType::NamesCRS(type)) {
+          absl::StrAppend(
+            &result, "(",
+            SQLString::ToString(GeoType::GetCRS(type)->GetDefinition()), ")");
         }
-        auto& crs = GeoType::GetCRS(type);
-        absl::StrAppend(&result, "GEOMETRY(",
-                        SQLString::ToString(crs.GetDefinition()), ")");
         break;
       }
       default:
@@ -919,6 +923,7 @@ bool LogicalType::SupportsRegularUpdate() const {
     case LogicalTypeId::GEOMETRY:  // If geometry is shredded, its parts
                                    // (lists/structs) can't be regularly
                                    // updated.
+    case LogicalTypeId::GEOGRAPHY:
       return false;
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
@@ -1325,6 +1330,8 @@ static idx_t GetLogicalTypeScore(const LogicalType& type) {
       return 103;
     case LogicalTypeId::GEOMETRY:
       return 104;
+    case LogicalTypeId::GEOGRAPHY:
+      return 105;
     // nested types
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE:
@@ -2184,45 +2191,77 @@ LogicalType LogicalType::VARIANT() {
 // Spatial Types
 //===--------------------------------------------------------------------===//
 
+static LogicalType GeoTypeOf(LogicalTypeId id,
+                             const CoordinateReferenceSystem& crs) {
+  if (crs.GetType() == CoordinateReferenceSystemType::INVALID ||
+      (id == LogicalTypeId::GEOGRAPHY && crs.IsWgs84())) {
+    return LogicalType(id);
+  }
+  if (id == LogicalTypeId::GEOGRAPHY && crs.IsProjected()) {
+    throw BinderException(std::string{irs::geo::kOnlyLonLat});
+  }
+  auto info = std::make_unique<GeoTypeInfo>();
+  info->crs = crs;
+  return LogicalType(id, std::move(info));
+}
+
+static LogicalType GeoTypeOf(LogicalTypeId id, std::string_view crs) {
+  return crs.empty() ? LogicalType(id)
+                     : GeoTypeOf(id, CoordinateReferenceSystem(crs));
+}
+
 LogicalType LogicalType::GEOMETRY() {
   return LogicalType(LogicalTypeId::GEOMETRY);
 }
 
 LogicalType LogicalType::GEOMETRY(std::string_view crs) {
-  if (crs.empty()) {
-    return LogicalType::GEOMETRY();
-  }
-  auto info = std::make_unique<GeoTypeInfo>();
-  info->crs = CoordinateReferenceSystem(crs);
-  return LogicalType(LogicalTypeId::GEOMETRY, std::move(info));
+  return GeoTypeOf(LogicalTypeId::GEOMETRY, crs);
 }
 
 LogicalType LogicalType::GEOMETRY(const CoordinateReferenceSystem& crs) {
-  auto info = std::make_unique<GeoTypeInfo>();
-  info->crs = crs;
-  return LogicalType(LogicalTypeId::GEOMETRY, std::move(info));
+  return GeoTypeOf(LogicalTypeId::GEOMETRY, crs);
 }
 
-bool GeoType::HasCRS(const LogicalType& type) {
-  D_ASSERT(type.id() == LogicalTypeId::GEOMETRY);
-  auto& info = type.GetTypeInfo();
-  if (info.type != LogicalTypeInfoType::GEO_TYPE_INFO) {
-    return false;
-  }
-  const auto& geo_info = downCast<GeoTypeInfo>(info);
-
-  return geo_info.crs.GetType() != CoordinateReferenceSystemType::INVALID;
+LogicalType LogicalType::GEOGRAPHY() {
+  return LogicalType(LogicalTypeId::GEOGRAPHY);
 }
 
-const CoordinateReferenceSystem& GeoType::GetCRS(const LogicalType& type) {
-  D_ASSERT(type.id() == LogicalTypeId::GEOMETRY);
-  auto& info = type.GetTypeInfo();
-  if (info.type != LogicalTypeInfoType::GEO_TYPE_INFO) {
-    throw InternalException("Geometry type has no CRS information");
-  }
-  auto& geo_info = downCast<GeoTypeInfo>(info);
+LogicalType LogicalType::GEOGRAPHY(std::string_view crs) {
+  return GeoTypeOf(LogicalTypeId::GEOGRAPHY, crs);
+}
 
-  return geo_info.crs;
+LogicalType LogicalType::GEOGRAPHY(const CoordinateReferenceSystem& crs) {
+  return GeoTypeOf(LogicalTypeId::GEOGRAPHY, crs);
+}
+
+LogicalType GeoType::WithCRS(const LogicalType& type, std::string_view crs) {
+  D_ASSERT(IsGeo(type));
+  return GeoTypeOf(type.id(), crs);
+}
+
+LogicalType GeoType::WithCRS(const LogicalType& type,
+                             const CoordinateReferenceSystem& crs) {
+  D_ASSERT(IsGeo(type));
+  return GeoTypeOf(type.id(), crs);
+}
+
+bool GeoType::NamesCRS(const LogicalType& type) {
+  D_ASSERT(IsGeo(type));
+  return type.GetTypeInfo().type == LogicalTypeInfoType::GEO_TYPE_INFO;
+}
+
+const CoordinateReferenceSystem* GeoType::GetCRS(const LogicalType& type) {
+  if (NamesCRS(type)) {
+    return &downCast<GeoTypeInfo>(type.GetTypeInfo()).crs;
+  }
+  return type.id() == LogicalTypeId::GEOGRAPHY
+           ? &CoordinateReferenceSystem::Wgs84()
+           : nullptr;
+}
+
+uint32_t GeoType::GetSrid(const LogicalType& type) {
+  const auto* crs = GetCRS(type);
+  return crs ? crs->GetSrid() : 0;
 }
 
 //===--------------------------------------------------------------------===//

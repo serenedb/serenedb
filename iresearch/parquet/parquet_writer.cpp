@@ -142,6 +142,7 @@ bool ParquetWriter::TryGetParquetType(const LogicalType& duckdb_type,
     case LogicalTypeId::BLOB:
     case LogicalTypeId::VARCHAR:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       parquet_type = Type::BYTE_ARRAY;
       break;
     case LogicalTypeId::TIME:
@@ -362,29 +363,38 @@ void ParquetWriter::SetSchemaProperties(
       schema_ele.logicalType.DECIMAL.scale = schema_ele.scale;
       break;
     case LogicalTypeId::GEOMETRY:
-      if (allow_geometry) {  // Don't set this if we write GeoParquet V1
-        schema_ele.__isset.logicalType = true;
-        schema_ele.logicalType.__isset.GEOMETRY = true;
-        if (GeoType::HasCRS(duckdb_type)) {
-          const auto& crs = GeoType::GetCRS(duckdb_type);
-
-          if (crs.GetType() != CoordinateReferenceSystemType::PROJJSON) {
-            // Try to convert to GeoJSON
-            const auto lookup = CoordinateReferenceSystem::TryConvert(
-              crs, CoordinateReferenceSystemType::PROJJSON);
-            if (lookup) {
-              schema_ele.logicalType.GEOMETRY.__isset.crs = true;
-              schema_ele.logicalType.GEOMETRY.crs =
-                KeepString(lookup->GetDefinition());
-              break;
-            }
-          }
-
-          schema_ele.logicalType.GEOMETRY.__isset.crs = true;
-          schema_ele.logicalType.GEOMETRY.crs = KeepString(crs.GetDefinition());
+    case LogicalTypeId::GEOGRAPHY: {
+      if (!allow_geometry) {  // Don't set this if we write GeoParquet V1
+        break;
+      }
+      const auto set_crs = [&](auto& geo_type) {
+        if (!GeoType::NamesCRS(duckdb_type)) {
+          return;
         }
+        const auto& crs = *GeoType::GetCRS(duckdb_type);
+        const auto projjson =
+          crs.GetType() == CoordinateReferenceSystemType::PROJJSON
+            ? nullptr
+            : CoordinateReferenceSystem::TryConvert(
+                crs, CoordinateReferenceSystemType::PROJJSON);
+        geo_type.__isset.crs = true;
+        geo_type.crs = KeepString(projjson ? projjson->GetDefinition()
+                                           : crs.GetDefinition());
+      };
+      auto& logical_type = schema_ele.logicalType;
+      schema_ele.__isset.logicalType = true;
+      if (duckdb_type.id() == LogicalTypeId::GEOGRAPHY) {
+        logical_type.__isset.GEOGRAPHY = true;
+        logical_type.GEOGRAPHY.__isset.algorithm = true;
+        logical_type.GEOGRAPHY.algorithm =
+          duckdb_parquet::EdgeInterpolationAlgorithm::SPHERICAL;
+        set_crs(logical_type.GEOGRAPHY);
+      } else {
+        logical_type.__isset.GEOMETRY = true;
+        set_crs(logical_type.GEOMETRY);
       }
       break;
+    }
     case LogicalTypeId::SQLNULL:
       schema_ele.__isset.logicalType = true;
       schema_ele.logicalType.__set_UNKNOWN(duckdb_parquet::NullType());
@@ -1073,9 +1083,13 @@ struct BlobStatsUnifier : public BaseStringStatsUnifier {
 };
 
 struct GeoStatsUnifier : public ColumnStatsUnifier {
+  explicit GeoStatsUnifier(GeometryModel model_p) : model(model_p) {}
+
+  GeometryModel model;
+
   void UnifyGeoStats(const GeometryStatsData& other) override {
     if (geo_stats) {
-      geo_stats->Merge(other);
+      geo_stats->Merge(other, model);
     } else {
       // Make copy
       geo_stats = std::make_unique<GeometryStatsData>();
@@ -1199,7 +1213,8 @@ static std::unique_ptr<ColumnStatsUnifier> GetBaseStatsUnifier(
     case LogicalTypeId::BLOB:
       return std::make_unique<BlobStatsUnifier>();
     case LogicalTypeId::GEOMETRY:
-      return std::make_unique<GeoStatsUnifier>();
+    case LogicalTypeId::GEOGRAPHY:
+      return std::make_unique<GeoStatsUnifier>(ModelOf(type));
     case LogicalTypeId::VARCHAR:
       return std::make_unique<StringStatsUnifier>();
     case LogicalTypeId::UUID:

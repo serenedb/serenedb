@@ -1091,6 +1091,49 @@ void Geometry::ToBinary(const Vector& source, Vector& result) {
   result.Reinterpret(source);
 }
 
+void Geometry::WriteExtended(const string_t& geom, uint32_t srid, char* out) {
+  constexpr auto kType = sizeof(uint8_t);
+  constexpr auto kHeader = kType + sizeof(uint32_t);
+  const auto size = static_cast<uint32_t>(geom.GetSize());
+  const auto* in = geom.GetData();
+  auto* const body = out + (srid == 0 ? 0 : sizeof(uint32_t));
+  memcpy(out, in, kHeader);
+  memcpy(body + kHeader, in + kHeader, size - kHeader);
+  WKBReader reader(in, size);
+  const auto [root, vertex] = reader.ReadHeader();
+  const auto code = WKBTypeCode::EncodeExtended(root, vertex);
+  if (srid == 0) {
+    absl::little_endian::Store32(out + kType, code);
+  } else {
+    absl::little_endian::Store32(out + kType,
+                                 code | WKBTypeCode::EXTENDED_SRID);
+    absl::little_endian::Store32(out + kHeader, srid);
+  }
+  if (vertex == VertexType::XY || root <= GeometryType::POLYGON) {
+    return;
+  }
+  const size_t width = GetDimensions(vertex) * sizeof(double);
+  reader.Skip(sizeof(uint32_t));
+  while (!reader.IsAtEnd()) {
+    const auto at = reader.GetPosition();
+    const auto type = reader.ReadHeader().first;
+    absl::little_endian::Store32(body + at + kType,
+                                 WKBTypeCode::EncodeExtended(type, vertex));
+    if (type == GeometryType::POINT) {
+      reader.Skip(width);
+      continue;
+    }
+    const auto parts = reader.Read<uint32_t>();
+    if (type == GeometryType::LINESTRING) {
+      reader.Skip(parts * width);
+    } else if (type == GeometryType::POLYGON) {
+      for (uint32_t ring = 0; ring != parts; ++ring) {
+        reader.Skip(reader.Read<uint32_t>() * width);
+      }
+    }
+  }
+}
+
 bool Geometry::TryFromWKT(const string_t& wkt, string_t& result,
                           StringHeap& heap, std::string& error_message) {
   return GeometryTextParser(wkt, heap.GetAllocator(), error_message)

@@ -173,8 +173,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(
       }
     }
     //! Iceberg v3 Appendix D geometry bounding-box encoding.
-    if (write_bounds && column_info.type.id() == LogicalTypeId::GEOMETRY &&
-        stats.has_bbox_xy) {
+    if (write_bounds && GeoType::IsGeo(column_info.type) && stats.has_bbox_xy) {
       std::vector<double> lower{stats.bbox_xmin, stats.bbox_ymin};
       std::vector<double> upper{stats.bbox_xmax, stats.bbox_ymax};
       if (stats.has_bbox_z) {

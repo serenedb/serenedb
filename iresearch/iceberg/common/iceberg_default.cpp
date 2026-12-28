@@ -43,7 +43,7 @@ using duckdb::LogicalTypeId;
 
 bool HoldsOnlyNull(LogicalTypeId type) noexcept {
   return type == LogicalTypeId::SQLNULL || type == LogicalTypeId::VARIANT ||
-         type == LogicalTypeId::GEOMETRY;
+         duckdb::GeoType::IsGeo(type);
 }
 
 const duckdb::LogicalType* TypeOfField(const duckdb::LogicalType& type,

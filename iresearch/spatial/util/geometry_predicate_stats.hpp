@@ -137,9 +137,11 @@ inline bool TryCaptureGeometryPredicateConstant(
   bind.has_const = true;
   bind.column_idx = 0;
   bind.const_extent = GeometryExtent::Empty();
-  if (!constant.IsNull() && constant.type().id() == LogicalTypeId::GEOMETRY) {
-    const auto& wkb = StringValue::Get(constant);
-    Geometry::GetExtent(string_t(wkb), bind.const_extent);
+  if (!constant.IsNull() && GeoType::IsGeo(constant.type())) {
+    auto stats =
+      GeometryStats::CreateEmpty(input.GetBoundFunction().GetArguments()[1]);
+    GeometryStats::Update(stats, string_t(StringValue::Get(constant)));
+    bind.const_extent = GeometryStats::GetExtent(stats);
   }
   return true;
 }
@@ -216,6 +218,7 @@ inline FilterPropagateResult ExecuteGeometryPredicatePrune(
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
   const auto& col_extent = GeometryStats::GetExtent(stats);
+  const auto model = ModelOf(stats.GetType());
 
   // The containment check is only trustworthy when both bounding boxes are
   // fully finite: an unknown axis would make ContainsXY() fail and wrongly
@@ -224,7 +227,7 @@ inline FilterPropagateResult ExecuteGeometryPredicatePrune(
       const_extent.HasXY()) {
     // Every matching row's bbox contains the constant, so the union (zonemap)
     // must contain it too.
-    return col_extent.ContainsXY(const_extent)
+    return col_extent.ContainsXY(const_extent, model)
              ? FilterPropagateResult::NO_PRUNING_POSSIBLE
              : FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
@@ -234,7 +237,7 @@ inline FilterPropagateResult ExecuteGeometryPredicatePrune(
   // reports an intersection with them, degrading to no pruning. An empty column
   // extent (all rows NULL or empty geometries) is disjoint from the non-empty
   // constant and prunes.
-  return col_extent.IntersectsXY(const_extent)
+  return col_extent.IntersectsXY(const_extent, model)
            ? FilterPropagateResult::NO_PRUNING_POSSIBLE
            : FilterPropagateResult::FILTER_ALWAYS_FALSE;
 }

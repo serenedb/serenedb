@@ -98,8 +98,9 @@ struct VariantStatsVisitor {
                         idx_t stats_column_index) {}
   static void VisitBignum(const string_t& bignum, VariantShreddingStats& stats,
                           idx_t stats_column_index) {}
-  static void VisitGeometry(const string_t& geom, VariantShreddingStats& stats,
-                            idx_t stats_column_index) {}
+  static void VisitGeo(VariantLogicalType type, const string_t& geo,
+                       VariantShreddingStats& stats, idx_t stats_column_index) {
+  }
   static void VisitBitstring(const string_t& bits, VariantShreddingStats& stats,
                              idx_t stats_column_index) {}
 
@@ -247,6 +248,8 @@ static irs::containers::FlatHashSet<VariantLogicalType> GetVariantType(
       return {VariantLogicalType::BITSTRING};
     case LogicalTypeId::GEOMETRY:
       return {VariantLogicalType::GEOMETRY};
+    case LogicalTypeId::GEOGRAPHY:
+      return {VariantLogicalType::GEOGRAPHY};
     default:
       throw BinderException("Type '%s' can't be translated to a VARIANT type",
                             type.ToString());
@@ -424,6 +427,8 @@ static LogicalType ProduceShreddedType(VariantLogicalType type_id) {
       return LogicalTypeId::BIT;
     case VariantLogicalType::GEOMETRY:
       return LogicalTypeId::GEOMETRY;
+    case VariantLogicalType::GEOGRAPHY:
+      return LogicalTypeId::GEOGRAPHY;
     case VariantLogicalType::OBJECT:
     case VariantLogicalType::ARRAY:
       throw InternalException("Already handled above");
@@ -841,6 +846,7 @@ LogicalType VariantShredding::ForcedShreddingType(
       case LogicalTypeId::INTERVAL:
       case LogicalTypeId::BIT:
       case LogicalTypeId::GEOMETRY:
+      case LogicalTypeId::GEOGRAPHY:
         break;
       default:
         throw InvalidInputException("Variants can not be shredded on type: %s",

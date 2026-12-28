@@ -91,6 +91,8 @@ struct GeoParquetColumnMetadata {
   // The encoding of the geometry column
   GeoParquetColumnEncoding geometry_encoding;
 
+  GeometryModel model = GeometryModel::PLANE;
+
   // The statistics of the geometry column
   GeometryStatsData stats;
 

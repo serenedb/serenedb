@@ -255,6 +255,7 @@ static LogicalType GetJSONType(const CastFunctionSet& casts,
     case LogicalTypeId::BIGNUM:
     case LogicalTypeId::DECIMAL:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       return type;
     case LogicalTypeId::VARIANT:
       return LogicalType::JSON();
@@ -1241,6 +1242,7 @@ static JSONTexts EncodeValues(JSONEncodeContext& ctx, Vector& value_v,
     case LogicalTypeId::ENUM:
       return EncodeCastStrings(ctx, value_v, count, text_arena);
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       if (ctx.options.geometry_format == JSONGeometryFormat::GEOJSON) {
         return EncodeGeoJSON(ctx, value_v, count, text_arena);
       }
@@ -1608,8 +1610,7 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
     if (!geometry_column->empty()) {
       geometry_index =
         FindGeoJSONColumn(child_types, *geometry_column, "GEOMETRY_COLUMN");
-      if (child_types[geometry_index.GetIndex()].second.id() !=
-          LogicalTypeId::GEOMETRY) {
+      if (!GeoType::IsGeo(child_types[geometry_index.GetIndex()].second)) {
         throw BinderException(
           "COPY ... TO ... (FORMAT GEOJSON) option GEOMETRY_COLUMN refers to "
           "column "
@@ -1620,7 +1621,7 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
     }
   } else {
     for (idx_t i = 0; i < child_types.size(); i++) {
-      if (child_types[i].second.id() == LogicalTypeId::GEOMETRY) {
+      if (GeoType::IsGeo(child_types[i].second)) {
         geometry_index = i;
         break;
       }

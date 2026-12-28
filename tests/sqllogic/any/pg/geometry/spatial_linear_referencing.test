@@ -21,9 +21,9 @@ z
 2
 
 query
-SELECT ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10)'::geometry, 2, 4), 'LINESTRING(2 0, 4 0)'::geometry) AS ascending,
-       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 10, 10 0 0)'::geometry, 2, 4), 'LINESTRING(6 0, 8 0)'::geometry) AS descending,
-       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10, 20 0 0)'::geometry, 2, 4), 'MULTILINESTRING((2 0, 4 0), (16 0, 18 0))'::geometry) AS both_ways,
+SELECT ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 8 0 8)'::geometry, 2, 4), 'LINESTRING(2 0, 4 0)'::geometry) AS ascending,
+       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 8, 8 0 0)'::geometry, 2, 4), 'LINESTRING(4 0, 6 0)'::geometry) AS descending,
+       ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 8 0 8, 16 0 0)'::geometry, 2, 4), 'MULTILINESTRING((2 0, 4 0), (12 0, 14 0))'::geometry) AS both_ways,
        ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10, 20 0 0)'::geometry, 8, 20), 'LINESTRING(8 0, 10 0, 12 0)'::geometry) AS around_the_turn,
        ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 5, 20 0 10, 30 0 0)'::geometry, 0, 5), 'MULTILINESTRING((0 0, 10 0), (25 0, 30 0))'::geometry) AS leaves_at_a_vertex,
        ST_Equals(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 5, 10 0 5)'::geometry, 2, 9), 'LINESTRING(4 0, 10 0)'::geometry) AS repeated_last_vertex,

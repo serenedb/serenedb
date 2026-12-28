@@ -69,6 +69,14 @@ class CoordinateReferenceSystem {
     }
   }
 
+  static constexpr uint32_t kWgs84 = 4326;
+
+  static const CoordinateReferenceSystem& Wgs84();
+
+  uint32_t GetSrid() const { return srid; }
+  bool IsProjected() const;
+  bool IsWgs84() const { return srid == kWgs84; }
+
   //! Attempt to determine if this CRS is equivalent to another CRS
   //! This is currently not very precise, and may yield false negatives
   //! We consider two CRSs equal if one of the following is true:
@@ -92,6 +100,10 @@ class CoordinateReferenceSystem {
     // 2. Allow extensions to inject a CRS handling library (e.g. PROJ) to
     // perform proper _semantic_ comparisons
     return type == other.type && definition == other.definition;
+  }
+
+  bool SharesCoordinates(const CoordinateReferenceSystem& other) const {
+    return (srid != 0 && srid == other.srid) || Equals(other);
   }
 
   //! Try to identify a CRS from a string
@@ -138,6 +150,8 @@ class CoordinateReferenceSystem {
   //! This can usually be derived from the text definition, but is cached here
   //! for convenience
   std::string identifier;
+
+  uint32_t srid = 0;
 };
 
 }  // namespace duckdb

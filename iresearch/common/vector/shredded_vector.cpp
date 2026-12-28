@@ -85,8 +85,7 @@ void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
 bool ShreddedVectorBuffer::TrySerialize(Serializer& serializer,
                                         const LogicalType& type,
                                         bool compressed_serialization) const {
-  if (type.id() != LogicalTypeId::VARIANT &&
-      type.id() != LogicalTypeId::GEOMETRY) {
+  if (type.id() != LogicalTypeId::VARIANT && !GeoType::IsGeo(type)) {
     return false;
   }
   serializer.WriteProperty(90, "vector_type", VectorType::SHREDDED_VECTOR);
@@ -102,15 +101,15 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
   Deserializer& deserializer, const LogicalType& type, idx_t count) {
   auto shredded_type =
     deserializer.ReadProperty<LogicalType>(91, "shredded_type");
-  if (type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(type)) {
     if (!irs::geo::IsShredded(shredded_type)) {
       throw SerializationException(
         "Shredded GEOMETRY vector data must be a struct of shapes");
     }
   } else if (type.id() != LogicalTypeId::VARIANT) {
     throw SerializationException(
-      "Shredded vectors can only be deserialized as VARIANT or GEOMETRY "
-      "vectors");
+      "Shredded vectors can only be deserialized as VARIANT, GEOMETRY or "
+      "GEOGRAPHY vectors");
   } else if (shredded_type.id() != LogicalTypeId::STRUCT ||
              StructType::GetChildCount(shredded_type) != 2) {
     throw SerializationException(
@@ -122,7 +121,7 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
     shredded_data.Deserialize(obj, count);
   });
   FlatVector::SetSize(shredded_data, count);
-  if (type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(type)) {
     irs::geo::Check(irs::geo::ShreddedRows{shredded_data}, count);
   }
   return std::make_shared<ShreddedVectorBuffer>(shredded_data, count_t(count));

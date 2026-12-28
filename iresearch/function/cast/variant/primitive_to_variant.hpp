@@ -466,6 +466,11 @@ bool ConvertPrimitiveToVariant(
                                        VariantLogicalType::GEOMETRY, string_t>(
         source, result, count, selvec, values_index_selvec, empty_payload,
         is_root);
+    case LogicalTypeId::GEOGRAPHY:
+      return ConvertPrimitiveTemplated<WRITE_DATA, IGNORE_NULLS,
+                                       VariantLogicalType::GEOGRAPHY, string_t>(
+        source, result, count, selvec, values_index_selvec, empty_payload,
+        is_root);
     case LogicalTypeId::BLOB:
       return ConvertPrimitiveTemplated<WRITE_DATA, IGNORE_NULLS,
                                        VariantLogicalType::BLOB, string_t>(

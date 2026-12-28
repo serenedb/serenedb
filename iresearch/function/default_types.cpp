@@ -24,6 +24,7 @@
 #include <absl/strings/ascii.h>
 
 #include <iterator>
+#include <magic_enum/magic_enum.hpp>
 #include <utility>
 #include <vector>
 
@@ -278,17 +279,19 @@ void AddUnion(TypeConstructorSet& constructors) {
     }});
 }
 
-LogicalType BindGeometry(BindLogicalTypeInput& input) {
+template<LogicalTypeId ID>
+LogicalType BindGeo(BindLogicalTypeInput& input) {
   const auto& text = StringValue::Get(input.modifiers[0].GetValue());
   if (const auto crs = CoordinateReferenceSystem::TryIdentify(text)) {
-    return LogicalType::GEOMETRY(crs->GetDefinition());
+    return GeoType::WithCRS(ID, crs->GetDefinition());
   }
   if (input.context && Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
-    return LogicalType::GEOMETRY();
+    return ID;
   }
   ThrowInvalidModifier(
     input.GetLocation(0), "Encountered unrecognized coordinate system '", text,
-    "' when trying to create GEOMETRY type\n"
+    "' when trying to create ", magic_enum::enum_name(ID),
+    " type\n"
     "The coordinate system definition may be incomplete or invalid. Your "
     "options are as follows:\n"
     "* Provide a full coordinate system definition in e.g. \"PROJJSON\" or "
@@ -298,10 +301,11 @@ LogicalType BindGeometry(BindLogicalTypeInput& input) {
     "go away");
 }
 
-void AddGeometry(TypeConstructorSet& constructors) {
+template<LogicalTypeId ID>
+void AddGeo(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
   constructors.AddFunction(
-    TypeConstructor{Modifier("crs", LogicalType::VARCHAR), BindGeometry});
+    TypeConstructor{Modifier("crs", LogicalType::VARCHAR), BindGeo<ID>});
 }
 
 struct NamedType {
@@ -348,7 +352,10 @@ class DefaultTypes final {
       {pg::kVoid, "void", pg::VOID()},
       {pg::kVariant, "variant", LogicalType::VARIANT()},
       {pg::kUnion, "union", LogicalTypeId::UNION, AddUnion},
-      {pg::kGeometry, "geometry", LogicalType::GEOMETRY(), AddGeometry},
+      {pg::kGeometry, "geometry", LogicalType::GEOMETRY(),
+       AddGeo<LogicalTypeId::GEOMETRY>},
+      {pg::kGeography, "geography", LogicalType::GEOGRAPHY(),
+       AddGeo<LogicalTypeId::GEOGRAPHY>},
       {pg::kSdbHugeint, "hugeint", LogicalType::HUGEINT},
       {pg::kSdbUhugeint, "uhugeint", LogicalType::UHUGEINT},
       {pg::kSdbTinyint, "tinyint", LogicalType::TINYINT},

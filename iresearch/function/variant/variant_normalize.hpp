@@ -84,8 +84,8 @@ struct VariantNormalizer {
   static void VisitBlob(const string_t& blob, VariantNormalizerState& state);
   static void VisitBignum(const string_t& bignum,
                           VariantNormalizerState& state);
-  static void VisitGeometry(const string_t& geom,
-                            VariantNormalizerState& state);
+  static void VisitGeo(VariantLogicalType type, const string_t& geo,
+                       VariantNormalizerState& state);
   static void VisitBitstring(const string_t& bits,
                              VariantNormalizerState& state);
 

@@ -246,14 +246,18 @@ class UUIDStatisticsState : public ColumnWriterStatistics {
 
 class GeoStatisticsState final : public ColumnWriterStatistics {
  public:
-  explicit GeoStatisticsState() : has_stats(false) { geo_stats.SetEmpty(); }
+  explicit GeoStatisticsState(GeometryModel model_p)
+    : has_stats(false), model(model_p) {
+    geo_stats.SetEmpty();
+  }
 
   bool has_stats;
+  GeometryModel model;
   GeometryStatsData geo_stats;
 
  public:
   void Update(const string_t& val) {
-    geo_stats.Update(val);
+    geo_stats.Update(val, model);
     has_stats = true;
   }
   bool HasGeoStats() override { return has_stats; }

@@ -67,11 +67,11 @@ TO '${__TEST_DIR__}/data-polygon-out.parquet' (FORMAT PARQUET)
 #------------------------------------------------------------------------------
 
 query rowsort multipoint_result
-SELECT col, geometry::GEOMETRY FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-wkt.csv'
+SELECT col, st_astext(geometry::GEOMETRY) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-wkt.csv'
 ----
 
 query rowsort multipoint_result
-SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-encoding_wkb.parquet'
+SELECT col, st_astext(geometry) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-encoding_wkb.parquet'
 ----
 
 # Now write it back to parquet
@@ -81,7 +81,7 @@ TO '${__TEST_DIR__}/data-multipoint-out.parquet' (FORMAT PARQUET)
 
 # Test that the data is the same
 query rowsort multipoint_result
-SELECT col, geometry FROM '${__TEST_DIR__}/data-multipoint-out.parquet'
+SELECT col, st_astext(geometry) FROM '${__TEST_DIR__}/data-multipoint-out.parquet'
 ----
 
 #------------------------------------------------------------------------------

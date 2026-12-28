@@ -20,6 +20,7 @@
 #include "iresearch/common/types/string_heap.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/geo/sphere.hpp"
 #include "iresearch/json/json_functions.hpp"
 
 namespace duckdb {
@@ -395,8 +396,12 @@ bool JSONGeometry::FromGeoJSON(const JSONNode* val, string_t& result,
     const auto& buffer = writer.GetBuffer();
     const string_t wkb(buffer.data(), NumericCast<uint32_t>(buffer.size()));
     // Let the core geometry code validate and normalize what we produced
-    return Geometry::FromBinary(
-      wkb, result, StringVector::GetStringHeap(result_vector), true);
+    auto& heap = StringVector::GetStringHeap(result_vector);
+    Geometry::FromBinary(wkb, result, heap, true);
+    if (result_vector.GetType().id() == LogicalTypeId::GEOGRAPHY) {
+      result = irs::geo::OntoGlobe(result, heap);
+    }
+    return true;
   } catch (InvalidInputException& ex) {
     ErrorData error_data(ex);
     error = error_data.RawMessage();
@@ -454,11 +459,13 @@ static void GeomFromGeoJSONFunction(DataChunk& args, ExpressionState& state,
 
 ScalarFunctionSet JSONFunctions::GetAsGeoJSONFunction() {
   ScalarFunctionSet set("st_asgeojson");
-  ScalarFunction fun({}, LogicalType::JSON(), AsGeoJSONFunction, nullptr,
-                     nullptr, JSONFunctionLocalState::Init);
-  fun.GetSignature().AddParameter("geom", LogicalType::GEOMETRY());
-  fun.SetFallible();
-  set.AddFunction(fun);
+  for (const auto id : {LogicalTypeId::GEOMETRY, LogicalTypeId::GEOGRAPHY}) {
+    ScalarFunction fun({}, LogicalType::JSON(), AsGeoJSONFunction, nullptr,
+                       nullptr, JSONFunctionLocalState::Init);
+    fun.GetSignature().AddParameter("geom", id);
+    fun.SetFallible();
+    set.AddFunction(fun);
+  }
   return set;
 }
 

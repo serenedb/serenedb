@@ -165,9 +165,13 @@ struct ParquetTimestampNSInt96Operator : public BaseParquetOperator {
   }
 };
 
-// We will need a different operator for GEOGRAPHY later, so we define a base
-// geo operator
-struct ParquetBaseGeoOperator : public BaseParquetOperator {
+template<GeometryModel MODEL>
+struct ParquetGeoOperator : public BaseParquetOperator {
+  template<typename SRC, typename TGT>
+  static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+    return std::make_unique<GeoStatisticsState>(MODEL);
+  }
+
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     return input;
@@ -203,13 +207,6 @@ struct ParquetBaseGeoOperator : public BaseParquetOperator {
     // mostly by making it very inconsistent (see internal issue #4990)
     return sizeof(uint32_t) +
            FlatVector::GetData<string_t>(vector)[index].GetSize();
-  }
-};
-
-struct ParquetGeometryOperator : public ParquetBaseGeoOperator {
-  template<typename SRC, typename TGT>
-  static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    return std::make_unique<GeoStatisticsState>();
   }
 };
 

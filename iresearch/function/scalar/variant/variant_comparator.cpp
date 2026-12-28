@@ -106,6 +106,7 @@ void EncodeVariantValue(const VariantNode& it, std::string& key) {
       break;
     case VariantComparisonType::BLOB:
     case VariantComparisonType::GEOMETRY:
+    case VariantComparisonType::GEOGRAPHY:
       VariantEncodeString<SortKeyBlobOperator>(it.GetString(), key);
       break;
     case VariantComparisonType::BITSTRING: {

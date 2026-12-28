@@ -216,6 +216,7 @@ struct DefaultCasts {
   static BoundCastInfo StringToListCast(BindCastInput& input,
                                         const LogicalType& target,
                                         char array_delimiter);
+  static BoundCastInfo StringToGeoCast(const LogicalType& target);
   static BoundCastInfo BlobToGeoCast(BindCastInput& input,
                                      const LogicalType& source,
                                      const LogicalType& target);

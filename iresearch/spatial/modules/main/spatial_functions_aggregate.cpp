@@ -29,7 +29,7 @@ struct ExtentAggFunction {
 
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    target.Merge(source);
+    target.Merge(source, GeometryModel::PLANE);
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>

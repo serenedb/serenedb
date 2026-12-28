@@ -20,6 +20,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/geo/accessors.hpp"
 #include "iresearch/geo/boxes.hpp"
+#include "iresearch/geo/sphere.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
@@ -30,9 +31,49 @@
 
 namespace duckdb {
 
+template<typename MakeFunction>
+static ScalarFunctionSet ForEachGeoType(MakeFunction&& make_function) {
+  ScalarFunctionSet set;
+  for (const auto id : {LogicalTypeId::GEOMETRY, LogicalTypeId::GEOGRAPHY}) {
+    set.AddFunction(make_function(LogicalType{id}));
+  }
+  return set;
+}
+
 static void FromWKBFunction(DataChunk& input, ExpressionState& state,
                             Vector& result) {
   Geometry::FromBinary(input.data[0], result, input.size(), true);
+}
+
+template<typename ToGeometry>
+static void GeogFrom(DataChunk& input, Vector& result,
+                     ToGeometry&& to_geometry) {
+  auto& heap = StringVector::GetStringHeap(result);
+  UnaryExecutor::Execute<string_t, string_t>(
+    input.data[0], result, [&](const string_t& value) {
+      if (irs::geo::HasProjectedSrid(value.AsView())) {
+        throw InvalidInputException(std::string{irs::geo::kOnlyLonLat});
+      }
+      string_t geometry;
+      to_geometry(value, geometry, heap);
+      return irs::geo::OntoGlobe(geometry, heap);
+    });
+}
+
+static void GeogFromWKBFunction(DataChunk& input, ExpressionState& state,
+                                Vector& result) {
+  GeogFrom(input, result,
+           [](const string_t& wkb, string_t& geometry, StringHeap& heap) {
+             Geometry::FromBinary(wkb, geometry, heap, true);
+           });
+}
+
+static void GeogFromTextFunction(DataChunk& input, ExpressionState& state,
+                                 Vector& result) {
+  GeogFrom(input, result,
+           [](const string_t& text, string_t& geometry, StringHeap& heap) {
+             Geometry::FromString(text, geometry, heap, true, QueryLocation());
+           });
 }
 
 static auto FromWKBStats(ClientContext& context, FunctionStatisticsInput& input)
@@ -116,15 +157,32 @@ ScalarFunction StGeomfromwkbFun::GetFunction() {
   return function;
 }
 
+ScalarFunction StGeogfromwkbFun::GetFunction() {
+  ScalarFunction function({}, LogicalType::GEOGRAPHY(), GeogFromWKBFunction);
+  function.GetSignature().AddParameter("wkb", LogicalType::BLOB);
+  function.SetStatisticsCallback(FromWKBStats);
+  function.SetFallible();
+  return function;
+}
+
+ScalarFunction StGeogfromtextFun::GetFunction() {
+  ScalarFunction function({}, LogicalType::GEOGRAPHY(), GeogFromTextFunction);
+  function.GetSignature().AddParameter("text", LogicalType::VARCHAR);
+  function.SetFallible();
+  return function;
+}
+
 static void ToWKBFunction(DataChunk& input, ExpressionState& state,
                           Vector& result) {
   Geometry::ToBinary(input.data[0], result);
 }
 
-ScalarFunction StAswkbFun::GetFunction() {
-  ScalarFunction function({}, LogicalType::BLOB, ToWKBFunction);
-  function.GetSignature().AddParameter("geom", LogicalType::GEOMETRY());
-  return function;
+ScalarFunctionSet StAswkbFun::GetFunctions() {
+  return ForEachGeoType([](const LogicalType& type) {
+    ScalarFunction function({}, LogicalType::BLOB, ToWKBFunction);
+    function.GetSignature().AddParameter("geom", type);
+    return function;
+  });
 }
 
 static void ToWKTFunction(DataChunk& input, ExpressionState& state,
@@ -135,10 +193,12 @@ static void ToWKTFunction(DataChunk& input, ExpressionState& state,
     [&](const string_t& geom) { return Geometry::ToString(heap, geom); });
 }
 
-ScalarFunction StAstextFun::GetFunction() {
-  ScalarFunction function({}, LogicalType::VARCHAR, ToWKTFunction);
-  function.GetSignature().AddParameter("geom", LogicalType::GEOMETRY());
-  return function;
+ScalarFunctionSet StAstextFun::GetFunctions() {
+  return ForEachGeoType([](const LogicalType& type) {
+    ScalarFunction function({}, LogicalType::VARCHAR, ToWKTFunction);
+    function.GetSignature().AddParameter("geom", type);
+    return function;
+  });
 }
 
 static void IntersectsExtentFunction(DataChunk& input, ExpressionState& state,
@@ -195,11 +255,12 @@ static FilterPropagateResult IntersectsExtentFilterPrune(
     // An empty constant geometry never intersects anything.
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
-  if (!const_extent.IntersectsXY(col_extent)) {
+  const auto model = ModelOf(column_stats->GetType());
+  if (!const_extent.IntersectsXY(col_extent, model)) {
     // The column zonemap does not intersect the constant: no row can match.
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
-  if (const_extent.ContainsXY(col_extent)) {
+  if (const_extent.ContainsXY(col_extent, model)) {
     // The constant fully covers the column zonemap, so every row that is
     // represented in the zonemap matches. Rows that are not represented in it
     // do not: NULL rows (the predicate evaluates to NULL for them) and empty
@@ -214,31 +275,29 @@ static FilterPropagateResult IntersectsExtentFilterPrune(
   return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-static ScalarFunction IntersectsExtent(bind_scalar_function_t bind) {
-  ScalarFunction function({}, LogicalType::BOOLEAN, IntersectsExtentFunction,
-                          bind);
-  function.GetSignature()
-    .AddParameter("geom1", LogicalType::GEOMETRY())
-    .AddParameter("geom2", LogicalType::GEOMETRY());
-  function.SetFilterPruneCallback(IntersectsExtentFilterPrune);
-  return function;
+static ScalarFunctionSet IntersectsExtent(bind_scalar_function_t bind) {
+  return ForEachGeoType([&](const LogicalType& type) {
+    ScalarFunction function({}, LogicalType::BOOLEAN, IntersectsExtentFunction,
+                            bind);
+    function.GetSignature()
+      .AddParameter("geom1", type)
+      .AddParameter("geom2", type);
+    function.SetFilterPruneCallback(IntersectsExtentFilterPrune);
+    return function;
+  });
 }
 
-ScalarFunction StIntersectsExtentFun::GetFunction() {
+ScalarFunctionSet StIntersectsExtentFun::GetFunctions() {
   return IntersectsExtent(GeoTypes::PropagateCRS);
 }
 
-ScalarFunction ExtentsOverlapFun::GetFunction() {
+ScalarFunctionSet ExtentsOverlapFun::GetFunctions() {
   return IntersectsExtent(nullptr);
 }
 
 static Value GetCRSValue(const LogicalType& logical_type) {
-  if (!GeoType::HasCRS(logical_type)) {
-    // Return null
-    return Value(LogicalTypeId::VARCHAR);
-  }
-  auto& crs = GeoType::GetCRS(logical_type);
-  return Value(crs.GetDefinition());
+  const auto* crs = GeoType::GetCRS(logical_type);
+  return crs ? Value(crs->GetDefinition()) : Value(LogicalTypeId::VARCHAR);
 }
 
 static void CRSFunction(DataChunk& args, ExpressionState& state,
@@ -250,7 +309,7 @@ static void CRSFunction(DataChunk& args, ExpressionState& state,
 static std::unique_ptr<Expression> BindCRSFunctionExpression(
   FunctionBindExpressionInput& input) {
   const auto& return_type = input.children[0]->GetReturnType();
-  if (return_type.id() != LogicalTypeId::GEOMETRY) {
+  if (!GeoType::IsGeo(return_type)) {
     // parameter - unknown return type
     return nullptr;
   }
@@ -263,7 +322,7 @@ static std::unique_ptr<FunctionData> BindCRSFunction(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
 
-  if (arguments[0]->GetReturnType().id() != LogicalTypeId::GEOMETRY) {
+  if (!GeoType::IsGeo(arguments[0]->GetReturnType())) {
     return nullptr;
   }
 
@@ -272,13 +331,15 @@ static std::unique_ptr<FunctionData> BindCRSFunction(
   return nullptr;
 }
 
-ScalarFunction StCrsFun::GetFunction() {
-  ScalarFunction geom_func({}, LogicalType::VARCHAR, CRSFunction,
-                           BindCRSFunction);
-  geom_func.GetSignature().AddParameter("geom", LogicalType::GEOMETRY());
-  geom_func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  geom_func.SetBindExpressionCallback(BindCRSFunctionExpression);
-  return geom_func;
+ScalarFunctionSet StCrsFun::GetFunctions() {
+  return ForEachGeoType([](const LogicalType& type) {
+    ScalarFunction function({}, LogicalType::VARCHAR, CRSFunction,
+                            BindCRSFunction);
+    function.GetSignature().AddParameter("geom", type);
+    function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+    function.SetBindExpressionCallback(BindCRSFunctionExpression);
+    return function;
+  });
 }
 
 static std::unique_ptr<FunctionData> SetCRSBind(
@@ -293,15 +354,11 @@ static std::unique_ptr<FunctionData> SetCRSBind(
 
   const auto& crs_str = StringValue::Get(crs_val);
 
-  // Try to convert to identify
+  // Try to convert to identify, or pass on the raw string (better than nothing)
   const auto lookup = CoordinateReferenceSystem::TryIdentify(crs_str);
-  if (lookup) {
-    bound_function.SetReturnType(
-      LogicalType::GEOMETRY(lookup->GetDefinition()));
-  } else {
-    // Pass on the raw string (better than nothing)
-    bound_function.SetReturnType(LogicalType::GEOMETRY(crs_str));
-  }
+  bound_function.SetReturnType(
+    GeoType::WithCRS(bound_function.GetReturnType(),
+                     lookup ? lookup->GetDefinition() : crs_str));
   return nullptr;
 }
 
@@ -310,13 +367,14 @@ static void SetCRSFunction(DataChunk& args, ExpressionState& state,
   result.Reinterpret(args.data[0]);
 }
 
-ScalarFunction StSetcrsFun::GetFunction() {
-  ScalarFunction geom_func({}, LogicalType::GEOMETRY(), SetCRSFunction,
-                           SetCRSBind);
-  geom_func.GetSignature()
-    .AddParameter("geom", LogicalType::GEOMETRY())
-    .AddParameter("crs", LogicalType::VARCHAR);
-  return geom_func;
+ScalarFunctionSet StSetcrsFun::GetFunctions() {
+  return ForEachGeoType([](const LogicalType& type) {
+    ScalarFunction function({}, type, SetCRSFunction, SetCRSBind);
+    function.GetSignature()
+      .AddParameter("geom", type)
+      .AddParameter("crs", LogicalType::VARCHAR);
+    return function;
+  });
 }
 
 namespace {
@@ -367,7 +425,10 @@ static auto VertexExtractStats(ClientContext& context,
   const auto& child_stats = input.child_stats;
   const auto& bind_data = downCast<VertexExtractBindData>(*input.bind_data);
 
-  const auto& extent = GeometryStats::GetExtent(child_stats[0]);
+  const auto& box = GeometryStats::GetExtent(child_stats[0]);
+  const auto extent = ModelOf(child_stats[0].GetType()) == GeometryModel::SPHERE
+                        ? irs::geo::SphereToPlane(box)
+                        : box;
   const auto& types = GeometryStats::GetTypes(child_stats[0]);
   const auto& flags = GeometryStats::GetFlags(child_stats[0]);
 
@@ -461,16 +522,17 @@ static auto VertexExtractFunction(DataChunk& input, ExpressionState& state,
                             result);
 }
 
-ScalarFunction VertexExtractFun::GetFunction() {
-  auto fun = ScalarFunction({}, LogicalTypeId::DOUBLE, VertexExtractFunction,
+ScalarFunctionSet VertexExtractFun::GetFunctions() {
+  return ForEachGeoType([](const LogicalType& type) {
+    ScalarFunction function({}, LogicalTypeId::DOUBLE, VertexExtractFunction,
                             VertexExtractBind, VertexExtractStats);
-  fun.GetSignature()
-    .AddParameter("geom", LogicalType::GEOMETRY())
-    .AddParameter("coordinate", LogicalTypeId::VARCHAR)
-    .SetReturnType(LogicalType::DOUBLE);
-
-  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return fun;
+    function.GetSignature()
+      .AddParameter("geom", type)
+      .AddParameter("coordinate", LogicalTypeId::VARCHAR)
+      .SetReturnType(LogicalType::DOUBLE);
+    function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+    return function;
+  });
 }
 
 }  // namespace duckdb

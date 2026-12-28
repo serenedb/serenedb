@@ -36,7 +36,7 @@ statement ok
 insert into t2 select st_setcrs(g, '') from t1;
 
 query
-select * from t2;
+select hex(g::BLOB) from t2;
 ----
 01010000000000000000000000000000000000F03F
 

@@ -13,6 +13,7 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
@@ -342,7 +343,44 @@ static std::string TryExtractIDFromWKTNode(const WKTKeyword& keyword) {
   return std::string();
 }
 
+uint32_t SridOf(std::string_view identifier) {
+  constexpr uint32_t kNad83 = 4269;
+  if (absl::EqualsIgnoreCase(identifier, "OGC:CRS84")) {
+    return CoordinateReferenceSystem::kWgs84;
+  }
+  if (absl::EqualsIgnoreCase(identifier, "OGC:CRS83")) {
+    return kNad83;
+  }
+  uint32_t srid = 0;
+  return absl::SimpleAtoi(identifier.substr(identifier.find(':') + 1), &srid)
+           ? srid
+           : 0;
+}
+
 }  // namespace
+
+const CoordinateReferenceSystem& CoordinateReferenceSystem::Wgs84() {
+  static const CoordinateReferenceSystem crs{"OGC:CRS84"};
+  return crs;
+}
+
+bool CoordinateReferenceSystem::IsProjected() const {
+  switch (type) {
+    case CoordinateReferenceSystemType::WKT2_2019:
+      return absl::StartsWithIgnoreCase(definition, "PROJCRS") ||
+             absl::StartsWithIgnoreCase(definition, "PROJECTEDCRS");
+    case CoordinateReferenceSystemType::PROJJSON: {
+      JSONParseError error;
+      const auto doc =
+        JSONDocument::TryParse(definition.data(), definition.size(), error);
+      return doc &&
+             absl::EqualsIgnoreCase(
+               doc->GetRoot().GetMember("type").GetString(), "ProjectedCRS");
+    }
+    default:
+      return false;
+  }
+}
 
 bool CoordinateReferenceSystem::TryParseWKT2(
   std::string_view text, CoordinateReferenceSystem& result) {
@@ -625,22 +663,16 @@ void CoordinateReferenceSystem::ParseDefinition(
     return;
   }
 
-  if (TryParsePROJJSON(definition, result)) {
-    return;
-  }
-
-  if (TryParseAuthCode(definition, result)) {
-    return;
-  }
-
   // TODO: Also strip formatting
-  if (TryParseWKT2(definition, result)) {
-    return;
+  if (!TryParsePROJJSON(definition, result) &&
+      !TryParseAuthCode(definition, result) &&
+      !TryParseWKT2(definition, result)) {
+    // Otherwise, treat this as an opaque identifier, and don't set an explicit
+    // id
+    result.type = CoordinateReferenceSystemType::SRID;
+    result.definition = definition;
   }
-
-  // Otherwise, treat this as an opaque identifier, and don't set an explicit id
-  result.type = CoordinateReferenceSystemType::SRID;
-  result.definition = definition;
+  result.srid = SridOf(result.GetIdentifier());
 }
 
 void CoordinateReferenceSystem::Serialize(Serializer& serializer) const {

@@ -34,7 +34,6 @@
 #include "iresearch/parquet/reader/expression_column_reader.hpp"
 #include "iresearch/parquet/reader/string_column_reader.hpp"
 #include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -141,6 +140,17 @@ std::unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(
             "Geoparquet column '%s' does not have geometry types", column_name);
         }
 
+        const auto edges_val = column_val.Get("edges");
+        if (edges_val && edges_val->type != JSONValueType::JSON_NULL) {
+          if (edges_val->type != JSONValueType::STRING) {
+            throw InvalidInputException(
+              "Geoparquet column '%s' has invalid edges", column_name);
+          }
+          if (edges_val->GetString() != "planar") {
+            column.model = GeometryModel::SPHERE;
+          }
+        }
+
         // Parse the CRS
         const auto crs_val = column_val.Get("crs");
         if (crs_val && crs_val->type != JSONValueType::JSON_NULL) {
@@ -224,18 +234,19 @@ void GeoParquetFileMetadata::AddGeoParquetStats(const std::string& column_name,
   if (it == geometry_columns.end()) {
     // Add a new column to the metadata
     auto& column = geometry_columns[column_name];
+    column.model = ModelOf(type);
 
     // Attempt to convert the CRS to PROJJSON
-    if (GeoType::HasCRS(type)) {
-      ConvertCRS(column, column_name, GeoType::GetCRS(type), version);
+    if (const auto* crs = GeoType::GetCRS(type)) {
+      ConvertCRS(column, column_name, *crs, version);
     }
 
     // Merge the stats
-    column.stats.Merge(stats);
+    column.stats.Merge(stats, column.model);
     column.insertion_index = geometry_columns.size() - 1;
 
   } else {
-    it->second.stats.Merge(stats);
+    it->second.stats.Merge(stats, it->second.model);
   }
 }
 
@@ -312,6 +323,11 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
       writer.String(type_name);
     }
     writer.EndArray();
+
+    if (column.second.model == GeometryModel::SPHERE) {
+      writer.Key("edges");
+      writer.String("spherical");
+    }
 
     const auto& bbox = column.second.stats.extent;
 
@@ -395,7 +411,7 @@ GeoParquetFileMetadata::GetColumnMeta(std::string_view column_name) const {
 std::unique_ptr<ColumnReader> GeometryColumnReader::Create(
   const ParquetReader& reader, const ParquetColumnSchema& schema,
   ClientContext& context) {
-  D_ASSERT(schema.type.id() == LogicalTypeId::GEOMETRY);
+  D_ASSERT(GeoType::IsGeo(schema.type));
   D_ASSERT(schema.children.size() == 1 &&
            schema.children[0].type.id() == LogicalTypeId::BLOB);
 
@@ -409,16 +425,16 @@ std::unique_ptr<ColumnReader> GeometryColumnReader::Create(
     std::make_unique<BoundReferenceExpression>(LogicalTypeId::BLOB, 0);
   args.push_back(std::move(ref));
 
-  // TODO: Pass the actual target type here so we get the CRS information too
-  auto func = StGeomfromwkbFun::GetFunction();
-  func.SetName("ST_GeomFromWKB");
+  const bool geography = schema.type.id() == LogicalTypeId::GEOGRAPHY;
+  auto func = geography ? StGeogfromwkbFun::GetFunction()
+                        : StGeomfromwkbFun::GetFunction();
+  func.SetName(geography ? "ST_GeogFromWKB" : "ST_GeomFromWKB");
+  func.SetReturnType(schema.type);
   auto read_expr = func.Bind(context, std::move(args));
-  auto type_expr = BoundCastExpression::AddCastToType(
-    context, std::move(read_expr), schema.type);
   std::vector<std::unique_ptr<ColumnReader>> expression_children;
   expression_children.push_back(std::move(string_reader));
   return std::make_unique<ExpressionColumnReader>(
-    context, std::move(expression_children), std::move(type_expr), schema);
+    context, std::move(expression_children), std::move(read_expr), schema);
 }
 
 }  // namespace duckdb

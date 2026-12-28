@@ -448,7 +448,7 @@ void ExpressionExecutor::Verify(const Expression& expr, Vector& vector,
       VariantShredding::DebugShred(vector, count);
       vector.Verify();
     }
-    if (vector.GetType().id() == LogicalTypeId::GEOMETRY &&
+    if (GeoType::IsGeo(vector.GetType()) &&
         vector.GetVectorType() != VectorType::CONSTANT_VECTOR &&
         vector.GetVectorType() != VectorType::SHREDDED_VECTOR && count != 0) {
       irs::geo::ShredVector(vector, count);

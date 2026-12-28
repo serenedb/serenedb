@@ -136,9 +136,9 @@ void VariantNormalizer::VisitBignum(const string_t& bignum,
                                     VariantNormalizerState& state) {
   return VisitString(bignum, state);
 }
-void VariantNormalizer::VisitGeometry(const string_t& geom,
-                                      VariantNormalizerState& state) {
-  return VisitString(geom, state);
+void VariantNormalizer::VisitGeo(VariantLogicalType, const string_t& geo,
+                                 VariantNormalizerState& state) {
+  return VisitString(geo, state);
 }
 void VariantNormalizer::VisitBitstring(const string_t& bits,
                                        VariantNormalizerState& state) {

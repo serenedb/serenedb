@@ -91,15 +91,15 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(
     case LogicalTypeId::VARIANT: {
       return "variant";
     }
-    case LogicalTypeId::GEOMETRY: {
-      if (GeoType::HasCRS(type)) {
-        return absl::StrCat("geometry(", GeoType::GetCRS(type).GetIdentifier(),
-                            ")");
-      }
-      // use default coordinate system
-      return absl::StrCat(
-        "geometry(",
-        absl::AsciiStrToLower(IcebergConstants::DefaultGeometryCRS), ")");
+    case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY: {
+      const auto* crs = GeoType::GetCRS(type);
+      const auto name =
+        crs ? crs->GetIdentifier()
+            : absl::AsciiStrToLower(IcebergConstants::DefaultGeometryCRS);
+      return type.id() == LogicalTypeId::GEOGRAPHY
+               ? absl::StrCat("geography(", name, ", spherical)")
+               : absl::StrCat("geometry(", name, ")");
     }
     case LogicalTypeId::SQLNULL: {
       return "unknown";
@@ -263,6 +263,7 @@ int32_t IcebergTypeHelper::MinimumFormatVersion(const LogicalType& type) {
     case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::VARIANT:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
     case LogicalTypeId::SQLNULL:
       return 3;
     case LogicalTypeId::STRUCT: {

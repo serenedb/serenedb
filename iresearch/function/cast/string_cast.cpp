@@ -657,9 +657,8 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
         &VectorCastHelpers::TryCastStringLoop<string_t, hugeint_t,
                                               duckdb::TryCastToUUID>);
     case LogicalTypeId::GEOMETRY:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
-                                              duckdb::TryCastToGeometry>);
+    case LogicalTypeId::GEOGRAPHY:
+      return StringToGeoCast(target);
     case LogicalTypeId::SQLNULL:
       return &DefaultCasts::TryVectorNullCast;
     case LogicalTypeId::VARCHAR:
@@ -667,8 +666,7 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
     case LogicalTypeId::LIST:
       return StringToListCast(
         input, target,
-        ListType::GetChildType(target).id() == LogicalTypeId::GEOMETRY ? ':'
-                                                                       : ',');
+        GeoType::IsGeo(ListType::GetChildType(target)) ? ':' : ',');
     case LogicalTypeId::ARRAY:
       // the second argument allows for a secondary casting function to be
       // passed in the CastParameters

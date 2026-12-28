@@ -56,6 +56,7 @@
 #include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
+#include <iresearch/geo/sphere.hpp>
 #include <iresearch/icu/icu_datefunc.hpp>
 #include <iresearch/icu/icu_helpers.hpp>
 #include <iresearch/icu/icu_zone_lut.hpp>
@@ -1299,25 +1300,42 @@ struct DefaultText {
   }
 };
 
-struct GeometryText {
+bool ReadGeometryText(std::string_view data, duckdb::string_t& geometry,
+                      duckdb::StringHeap& heap) {
+  std::string error;
+  return duckdb::Geometry::TryFromString(duckdb::string_t::Unsafe(data),
+                                         geometry, heap, error);
+}
+
+bool ReadGeometryBinary(std::string_view data, duckdb::string_t& geometry,
+                        duckdb::StringHeap& heap) {
+  return duckdb::Geometry::FromBinary(duckdb::string_t::Unsafe(data), geometry,
+                                      heap, /*strict=*/false);
+}
+
+template<auto ReadGeometry>
+struct GeometryValue {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     return sink.Geometry(
       [&](duckdb::string_t& geometry, duckdb::StringHeap& heap) {
-        std::string error;
-        return duckdb::Geometry::TryFromString(duckdb::string_t::Unsafe(data),
-                                               geometry, heap, error);
+        return ReadGeometry(data, geometry, heap);
       });
   }
 };
 
-struct GeometryBin {
+template<auto ReadGeometry>
+struct GeographyValue {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     return sink.Geometry(
-      [&](duckdb::string_t& geometry, duckdb::StringHeap& heap) {
-        return duckdb::Geometry::FromBinary(duckdb::string_t::Unsafe(data),
-                                            geometry, heap, /*strict=*/false);
+      [&](duckdb::string_t& geography, duckdb::StringHeap& heap) {
+        if (irs::geo::HasProjectedSrid(data) ||
+            !ReadGeometry(data, geography, heap)) {
+          return false;
+        }
+        geography = irs::geo::OntoGlobe(geography, heap);
+        return true;
       });
   }
 };
@@ -2715,7 +2733,11 @@ DeserializationFunction<Sink> GetDeserialization(
       return SelectDecoder<Nested<DeserializeBinaryMap>,
                            Nested<DeserializeTextMap>, Sink>(binary);
     case GEOMETRY:
-      return SelectDecoder<GeometryBin, GeometryText, Sink>(binary);
+      return SelectDecoder<GeometryValue<ReadGeometryBinary>,
+                           GeometryValue<ReadGeometryText>, Sink>(binary);
+    case GEOGRAPHY:
+      return SelectDecoder<GeographyValue<ReadGeometryBinary>,
+                           GeographyValue<ReadGeometryText>, Sink>(binary);
     default:
       return SelectDecoder<DefaultBin, DefaultText, Sink>(binary);
   }

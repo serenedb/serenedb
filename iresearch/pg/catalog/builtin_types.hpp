@@ -40,6 +40,8 @@ enum PgTypeOID : int32_t {
   kUnionArray = kMinSystem + 105,
   kGeometry = kMinSystem + 106,
   kGeometryArray = kMinSystem + 107,
+  kGeography = kMinSystem + 108,
+  kGeographyArray = kMinSystem + 109,
 
   kSdbHugeint = kMinSystem + 1000,
   kSdbUhugeint = kMinSystem + 1001,
@@ -91,7 +93,7 @@ enum PgTypeOID : int32_t {
   kSdbTypeAliases = kMinSystem + 1200,
 };
 
-inline constexpr int32_t kBuiltinTypeOidLimit = kGeometryArray + 1;
+inline constexpr int32_t kBuiltinTypeOidLimit = kGeographyArray + 1;
 
 inline constexpr auto kByOid = [](const auto& lhs, const auto& rhs) {
   return lhs.oid < rhs.oid;
@@ -195,6 +197,8 @@ inline constexpr BuiltinType kSdbTypes[] = {
   SdbArray(kUnionArray, "_union", kUnion),
   SdbType(kGeometry, "geometry", kGeometryArray, ':'),
   SdbArray(kGeometryArray, "_geometry", kGeometry, ':'),
+  SdbType(kGeography, "geography", kGeographyArray, ':'),
+  SdbArray(kGeographyArray, "_geography", kGeography, ':'),
 };
 
 inline constexpr auto kBuiltinTypes = [] {

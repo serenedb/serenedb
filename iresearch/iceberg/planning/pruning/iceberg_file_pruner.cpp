@@ -12,6 +12,7 @@
 #include "iresearch/iceberg/planning/pruning/iceberg_file_pruner.hpp"
 
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/geo/sphere.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 #include "iresearch/iceberg/planning/pruning/iceberg_predicate.hpp"
@@ -207,9 +208,14 @@ bool IcebergFilePruner::FileMatchesFilter(
     } else {
       stats = IcebergPredicateStats::DeserializeBounds(
         context, lower_bound, upper_bound, column.name, column.type);
+      if (stats.geometry_stats &&
+          ModelOf(column.type) == GeometryModel::SPHERE) {
+        auto& box = GeometryStats::GetExtent(*stats.geometry_stats);
+        box = irs::geo::CoverArcs(box);
+      }
     }
 
-    if (column.type.id() == LogicalTypeId::GEOMETRY && !stats.geometry_stats) {
+    if (GeoType::IsGeo(column.type) && !stats.geometry_stats) {
       // A missing bbox is unknown, but the null counts can still prove that no
       // geometry matches.
       stats.geometry_stats = std::make_shared<BaseStatistics>(

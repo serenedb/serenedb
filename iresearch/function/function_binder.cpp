@@ -215,6 +215,9 @@ bool NeedsCast(const LogicalType& source, const LogicalType& target) {
     case LogicalTypeId::ARRAY:
       return NeedsCast(ArrayType::GetChildType(source),
                        ArrayType::GetChildType(target));
+    case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
+      return GeoType::NamesCRS(target);
     default:
       return true;
   }

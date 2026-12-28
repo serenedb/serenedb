@@ -103,7 +103,7 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
   for (const auto& c : meta.children) {
     CheckColumnRanges(c, data_size);
   }
-  const bool geometry = meta.type.id() == duckdb::LogicalTypeId::GEOMETRY;
+  const bool geometry = duckdb::GeoType::IsGeo(meta.type);
   for (const auto& rg : meta.row_groups) {
     if (!rg.unshredded && !(geometry && rg.shredded)) [[unlikely]] {
       ThrowCorruptedMeta(".col reader: a row group of column id ", meta.id,

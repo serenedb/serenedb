@@ -70,8 +70,11 @@ struct ValueConverter {
   static Value VisitBignum(const string_t& str) {
     return Value::BIGNUM(const_data_ptr_cast(str.GetData()), str.GetSize());
   }
-  static Value VisitGeometry(const string_t& str) {
-    return Value::GEOMETRY(const_data_ptr_cast(str.GetData()), str.GetSize());
+  static Value VisitGeo(VariantLogicalType type, const string_t& str) {
+    return Value::GEO(const_data_ptr_cast(str.GetData()), str.GetSize(),
+                      type == VariantLogicalType::GEOGRAPHY
+                        ? LogicalType::GEOGRAPHY()
+                        : LogicalType::GEOMETRY());
   }
   static Value VisitBitstring(const string_t& str) {
     return Value::BIT(const_data_ptr_cast(str.GetData()), str.GetSize());

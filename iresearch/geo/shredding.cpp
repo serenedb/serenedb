@@ -30,6 +30,7 @@
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -805,36 +806,41 @@ void Unshred(const ShreddedRows& shredded, idx_t count, duckdb::Vector& blobs,
 }
 
 void Check(const ShreddedRows& shredded, idx_t count) {
+  constexpr uint8_t kUnknown = kMostLists + 1;
   const ArrayRows rows{shredded};
   const auto& arrays = rows.Arrays();
-  const auto fits = [&](uint8_t code) {
+  std::array<uint8_t, std::numeric_limits<uint8_t>::max() + 1> wraps_of;
+  wraps_of.fill(kUnknown);
+  wraps_of[0] = 0;
+  for (const auto code : kShapeCodes) {
     const auto shape = GeometryShape::Of(code);
-    return absl::c_linear_search(kShapeCodes, code) &&
-           ListsOf(shape.type) <= arrays.layout.lists &&
-           (std::to_underlying(shape.vertex) &
-            ~std::to_underlying(arrays.layout.vertex)) == 0;
-  };
-  uint32_t known = 1;
+    const auto own = ListsOf(shape.type);
+    if (own <= arrays.layout.lists &&
+        (std::to_underlying(shape.vertex) &
+         ~std::to_underlying(arrays.layout.vertex)) == 0) {
+      wraps_of[code] = static_cast<uint8_t>(arrays.layout.lists - own);
+    }
+  }
+  uint8_t most = 0;
   for (idx_t row = 0; row != count; ++row) {
-    const auto code = rows.CodeAt(row);
-    if (code >= 32 || (known >> code & 1) == 0) {
-      if (!fits(code)) {
-        codecs::ThrowCorrupted("geometry", "shape of unknown kind");
+    most = std::max(most, wraps_of[rows.CodeAt(row)]);
+  }
+  if (most == kUnknown) {
+    codecs::ThrowCorrupted("geometry", "shape of unknown kind");
+  }
+  for (uint8_t level = 0; level != most; ++level) {
+    const auto* lists = arrays.lists[level];
+    bool single = true;
+    for (idx_t row = 0; row != count; ++row) {
+      const bool wrapped = wraps_of[rows.CodeAt(row)] > level;
+      auto at = arrays.rows.sel->get_index(row);
+      for (uint8_t above = 0; above != level; ++above) {
+        at = wrapped ? arrays.lists[above][at].offset : 0;
       }
-      known |= uint32_t{1} << code;
+      single &= !wrapped | (lists[at].length == 1);
     }
-    if (code == 0) {
-      continue;
-    }
-    auto at = arrays.rows.sel->get_index(row);
-    const auto wraps = static_cast<size_t>(
-      arrays.layout.lists - ListsOf(GeometryShape::Of(code).type));
-    for (size_t level = 0; level != wraps; ++level) {
-      const auto& list = arrays.lists[level][at];
-      if (list.length != 1) {
-        codecs::ThrowCorrupted("geometry", "shape of another kind");
-      }
-      at = list.offset;
+    if (!single) {
+      codecs::ThrowCorrupted("geometry", "shape of another kind");
     }
   }
 }

@@ -122,6 +122,7 @@ class VariantVisitor {
       case VariantLogicalType::BITSTRING:
       case VariantLogicalType::BIGNUM:
       case VariantLogicalType::GEOMETRY:
+      case VariantLogicalType::GEOGRAPHY:
         return VisitString(type_id, variant, row, values_idx,
                            std::forward<Args>(args)...);
       case VariantLogicalType::DECIMAL:
@@ -240,6 +241,7 @@ class VariantVisitor {
       case VariantLogicalType::BITSTRING:
       case VariantLogicalType::BIGNUM:
       case VariantLogicalType::GEOMETRY:
+      case VariantLogicalType::GEOGRAPHY:
         return VisitString(type_id, node.GetString(),
                            std::forward<Args>(args)...);
       case VariantLogicalType::DECIMAL:
@@ -387,27 +389,9 @@ class VariantVisitor {
                                 const UnifiedVariantVectorData& variant,
                                 idx_t row, uint32_t values_idx,
                                 Args&&... args) {
-    auto decoded_string =
-      VariantUtils::DecodeStringData(variant, row, values_idx);
-    if (type_id == VariantLogicalType::VARCHAR) {
-      return Visitor::VisitString(decoded_string, std::forward<Args>(args)...);
-    }
-    if (type_id == VariantLogicalType::BLOB) {
-      return Visitor::VisitBlob(decoded_string, std::forward<Args>(args)...);
-    }
-    if (type_id == VariantLogicalType::BIGNUM) {
-      return Visitor::VisitBignum(decoded_string, std::forward<Args>(args)...);
-    }
-    if (type_id == VariantLogicalType::GEOMETRY) {
-      return Visitor::VisitGeometry(decoded_string,
-                                    std::forward<Args>(args)...);
-    }
-    if (type_id == VariantLogicalType::BITSTRING) {
-      return Visitor::VisitBitstring(decoded_string,
-                                     std::forward<Args>(args)...);
-    }
-    throw InternalException("String-backed variant type (%s) not handled",
-                            magic_enum::enum_name(type_id));
+    return VisitString(type_id,
+                       VariantUtils::DecodeStringData(variant, row, values_idx),
+                       std::forward<Args>(args)...);
   }
 
   template<typename... Args>
@@ -422,8 +406,9 @@ class VariantVisitor {
     if (type_id == VariantLogicalType::BIGNUM) {
       return Visitor::VisitBignum(value, std::forward<Args>(args)...);
     }
-    if (type_id == VariantLogicalType::GEOMETRY) {
-      return Visitor::VisitGeometry(value, std::forward<Args>(args)...);
+    if (type_id == VariantLogicalType::GEOMETRY ||
+        type_id == VariantLogicalType::GEOGRAPHY) {
+      return Visitor::VisitGeo(type_id, value, std::forward<Args>(args)...);
     }
     if (type_id == VariantLogicalType::BITSTRING) {
       return Visitor::VisitBitstring(value, std::forward<Args>(args)...);

@@ -938,21 +938,9 @@ Value Value::BIGNUM(std::string data) {
   return result;
 }
 
-Value Value::GEOMETRY(const_data_ptr_t data, idx_t len,
-                      const CoordinateReferenceSystem& crs) {
-  Value result;
-  result.type_ = LogicalType::GEOMETRY(
-    crs);  // construct type explicitly so that we get the LogicalTypeInfo
-  result.is_null = false;
-  result.value_info_ = std::make_shared<StringValueInfo>(
-    std::string(const_char_ptr_cast(data), len));
-  return result;
-}
-
-Value Value::GEOMETRY(const_data_ptr_t data, idx_t len) {
-  Value result;
-  result.type_ = LogicalType::GEOMETRY();  // construct type explicitly so that
-                                           // we get the LogicalTypeInfo
+Value Value::GEO(const_data_ptr_t data, idx_t len, LogicalType type) {
+  D_ASSERT(GeoType::IsGeo(type));
+  Value result{std::move(type)};
   result.is_null = false;
   result.value_info_ = std::make_shared<StringValueInfo>(
     std::string(const_char_ptr_cast(data), len));
@@ -1724,6 +1712,7 @@ std::string Value::ToSQLString() const {
     case LogicalTypeId::INTERVAL:
     case LogicalTypeId::BIT:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       return absl::StrCat("'", ToString(), "'::", type_.ToString());
     case LogicalTypeId::BLOB:
       return absl::StrCat("'\\x",
@@ -2283,7 +2272,7 @@ void Value::SerializeInternal(Serializer& serializer,
       if (type_.id() == LogicalTypeId::BLOB) {
         auto blob_str = Blob::ToString(StringValue::Get(*this));
         serializer.WriteProperty(102, "value", blob_str);
-      } else if (type_.id() == LogicalTypeId::GEOMETRY) {
+      } else if (GeoType::IsGeo(type_)) {
         auto text = Blob::ToString(StringValue::Get(*this));
         serializer.WriteProperty(102, "value", text);
         serializer.WriteProperty(103, "geometry_format",
@@ -2393,7 +2382,7 @@ Value Value::Deserialize(Deserializer& deserializer) {
         auto str = deserializer.ReadProperty<std::string>(102, "value");
         new_value.value_info_ =
           std::make_shared<StringValueInfo>(Blob::ToBlob(str));
-      } else if (type.id() == LogicalTypeId::GEOMETRY) {
+      } else if (GeoType::IsGeo(type)) {
         auto text = deserializer.ReadProperty<std::string>(102, "value");
         auto type = deserializer.ReadProperty<GeometryStorageType>(
           103, "geometry_format");

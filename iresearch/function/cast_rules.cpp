@@ -61,6 +61,8 @@ static int64_t TargetTypeCost(const LogicalType& type) {
       return 160;
     case LogicalTypeId::ANY:
       return int64_t(AnyType::GetCastScore(type));
+    case LogicalTypeId::GEOGRAPHY:
+      return 111;
     case LogicalTypeId::TEMPLATE:
       // we can cast anything to a template type, but prefer to cast to anything
       // else!
@@ -552,6 +554,8 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
       case LogicalTypeId::DOUBLE:
       case LogicalTypeId::DECIMAL:
         return 19;
+      case LogicalTypeId::GEOGRAPHY:
+        return 21;
       default:
         return 20;
     }
@@ -752,6 +756,8 @@ static int64_t ImplicitCastBaseType(const LogicalType& from,
       return ImplicitCastBignum(to);
     case LogicalTypeId::VARIANT:
       return ImplicitCastVariant(to);
+    case LogicalTypeId::GEOMETRY:
+      return to.id() == LogicalTypeId::GEOGRAPHY ? TargetTypeCost(to) : -1;
     default:
       return -1;
   }

@@ -42,6 +42,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/formats/value_parsers.hpp"
+#include "iresearch/geo/sphere.hpp"
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_geojson.hpp"
 #include "iresearch/json/json_scalar.hpp"
@@ -238,6 +239,7 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
         node.kind = JsonDirectKind::VALUE;
         break;
       case LogicalTypeId::GEOMETRY:
+      case LogicalTypeId::GEOGRAPHY:
         node.kind = JsonDirectKind::GEOMETRY;
         break;
       case LogicalTypeId::BIGNUM:
@@ -1500,6 +1502,8 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
   auto& string_validity = FlatVector::Validity(*state.strings);
   auto results = reinterpret_cast<string_t*>(state.data);
   auto& heap = StringVector::GetStringHeap(*state.target);
+  const bool geography =
+    state.target->GetType().id() == LogicalTypeId::GEOGRAPHY;
   std::string error;
   bool success = true;
   for (idx_t i = 0; i < count; i++) {
@@ -1507,6 +1511,9 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
       continue;
     }
     if (Geometry::TryFromString(strings[i], results[i], heap, error)) {
+      if (geography) {
+        results[i] = irs::geo::OntoGlobe(results[i], heap);
+      }
       state.validity->SetValid(i);
       continue;
     }

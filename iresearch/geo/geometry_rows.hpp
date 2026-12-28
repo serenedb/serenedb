@@ -44,8 +44,12 @@ class Vertices {
 
   bool Has(size_t axis) const noexcept { return _axes[axis] != nullptr; }
 
+  duckdb::const_data_ptr_t DataAt(size_t axis,
+                                  duckdb::idx_t vertex) const noexcept {
+    return _axes[axis] + vertex * _stride;
+  }
   double At(size_t axis, duckdb::idx_t vertex) const noexcept {
-    return duckdb::Load<double>(_axes[axis] + vertex * _stride);
+    return duckdb::Load<double>(DataAt(axis, vertex));
   }
   const double* Column(size_t axis) const noexcept {
     SDB_ASSERT(_stride == sizeof(double));
@@ -176,6 +180,11 @@ class GeometryRows {
     }
   }
 
+  std::optional<uint32_t> LineVertices(duckdb::idx_t row) const {
+    return _rows && _rows->HasShape(row) ? _rows->LineVertices(row)
+                                         : std::nullopt;
+  }
+
   const ShapeArrays* Points() const;
 
   const duckdb::Vector* PointAxis(size_t axis) const;
@@ -186,6 +195,34 @@ class GeometryRows {
 
     bool HasShape(duckdb::idx_t row) const {
       return arrays.rows.validity.RowIsValid(arrays.rows.sel->get_index(row));
+    }
+
+    std::optional<uint32_t> LineVertices(duckdb::idx_t row) const {
+      using enum duckdb::GeometryType;
+      const auto type =
+        duckdb::GeometryShape::Of(codes[kinds.sel->get_index(row)]).type;
+      if (type == POINT || type == MULTIPOINT) {
+        return std::nullopt;
+      }
+      const auto parts = arrays.lists[0][arrays.rows.sel->get_index(row)];
+      const auto levels = arrays.layout.lists;
+      if (levels == 1) {
+        return static_cast<uint32_t>(parts.length);
+      }
+      duckdb::idx_t vertices = 0;
+      for (auto part = parts.offset; part != parts.offset + parts.length;
+           ++part) {
+        const auto lines = arrays.lists[1][part];
+        if (levels == 2) {
+          vertices += lines.length;
+          continue;
+        }
+        for (auto line = lines.offset; line != lines.offset + lines.length;
+             ++line) {
+          vertices += arrays.lists[2][line].length;
+        }
+      }
+      return static_cast<uint32_t>(vertices);
     }
 
     template<typename Sink>

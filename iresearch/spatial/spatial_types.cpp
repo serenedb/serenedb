@@ -106,6 +106,18 @@ LogicalType GeoTypes::ENUM(sdb::catalog::Oid oid, std::string_view name,
                               std::string(name));
 }
 
+static bool HasGeo(const LogicalType& type) {
+  return TypeVisitor::Contains(
+    type, [](const LogicalType& child) { return GeoType::IsGeo(child); });
+}
+
+static LogicalType WithCRS(const LogicalType& type,
+                           const CoordinateReferenceSystem& crs) {
+  return TypeVisitor::VisitReplace(type, [&](const LogicalType& child) {
+    return GeoType::IsGeo(child) ? GeoType::WithCRS(child, crs) : child;
+  });
+}
+
 static std::unique_ptr<FunctionData> PropagateTypesInternal(
   ClientContext& context, BoundSimpleFunction& bound_function,
   std::span<const std::unique_ptr<Expression>> arguments) {
@@ -118,49 +130,40 @@ static std::unique_ptr<FunctionData> PropagateTypesInternal(
     auto has_crs = false;
 
     TypeVisitor::Contains(arg->GetReturnType(), [&](const LogicalType& type) {
-      if (type.id() == LogicalTypeId::GEOMETRY && GeoType::HasCRS(type)) {
-        has_crs = true;
-        if (!found_crs) {
-          found_crs = true;
-          crs = GeoType::GetCRS(type);
-        } else {
-          auto& type_crs = GeoType::GetCRS(type);
-          if (!crs.Equals(type_crs)) {
-            throw BinderException(arg->GetQueryLocation(),
-                                  "Cannot call function %s with geometries of "
-                                  "different coordinate reference systems "
-                                  "(CRS).\n"
-                                  "First geometry type is in '%s' which is not "
-                                  "compatible with '%s'.\n"
-                                  " * Use 'ST_SetCRS' to explicitly override "
-                                  "the CRS of a geometry expression, without "
-                                  "performing a "
-                                  "transformation.\n",
-                                  bound_function.GetName(), crs.GetIdentifier(),
-                                  type_crs.GetIdentifier());
-          }
-        }
+      const auto* type_crs =
+        GeoType::IsGeo(type) ? GeoType::GetCRS(type) : nullptr;
+      if (!type_crs) {
+        return false;
+      }
+      has_crs = true;
+      if (!found_crs) {
+        found_crs = true;
+        crs = *type_crs;
+      } else if (!crs.SharesCoordinates(*type_crs)) {
+        throw BinderException(
+          arg->GetQueryLocation(),
+          "Cannot call function %s with geometries of different coordinate "
+          "reference systems (CRS).\n"
+          "First geometry type is in '%s' which is not compatible with '%s'.\n"
+          " * Use 'ST_SetCRS' to explicitly override the CRS of a geometry "
+          "expression, without performing a transformation.\n",
+          bound_function.GetName(), crs.GetIdentifier(),
+          type_crs->GetIdentifier());
       }
       return false;
     });
 
     if (has_crs) {
       // Override the type so that we set the CRS
-      bound_function.GetArguments()[arg_idx] = arg->GetReturnType();
+      auto& parameter = bound_function.GetArguments()[arg_idx];
+      parameter =
+        HasGeo(parameter) ? WithCRS(parameter, crs) : arg->GetReturnType();
     }
   }
 
-  const auto return_has_geom = TypeVisitor::Contains(
-    bound_function.GetReturnType(), LogicalTypeId::GEOMETRY);
-  if (found_crs && return_has_geom) {
+  if (found_crs && HasGeo(bound_function.GetReturnType())) {
     // If the return type is geometry, we need to set the CRS on it as well
-    bound_function.SetReturnType(TypeVisitor::VisitReplace(
-      bound_function.GetReturnType(), [&](const LogicalType& type) {
-        if (type.id() == LogicalTypeId::GEOMETRY) {
-          return LogicalType::GEOMETRY(crs);
-        }
-        return type;
-      }));
+    bound_function.SetReturnType(WithCRS(bound_function.GetReturnType(), crs));
   }
 
   return nullptr;

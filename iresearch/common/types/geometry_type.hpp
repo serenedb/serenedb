@@ -34,6 +34,11 @@ enum class VertexType : uint8_t {
   XYZM = 3,
 };
 
+enum class GeometryModel : uint8_t {
+  PLANE,
+  SPHERE,
+};
+
 constexpr bool HasZ(VertexType type) {
   return type == VertexType::XYZ || type == VertexType::XYZM;
 }

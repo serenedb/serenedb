@@ -2977,6 +2977,7 @@ std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type) {
 char ArrayDelimiter(const duckdb::LogicalType& element) {
   switch (element.id()) {
     case duckdb::LogicalTypeId::GEOMETRY:
+    case duckdb::LogicalTypeId::GEOGRAPHY:
       return ':';
     case duckdb::LogicalTypeId::STRUCT:
       return GeometricOf(element) == Geometric::Box ? ';' : ',';

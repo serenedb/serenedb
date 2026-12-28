@@ -54,6 +54,8 @@ static bool KeepsRows(const PhysicalOperator& sink) {
     case PhysicalOperatorType::ASOF_JOIN:
     case PhysicalOperatorType::ORDER_BY:
     case PhysicalOperatorType::WINDOW:
+    case PhysicalOperatorType::COPY_TO_FILE:
+    case PhysicalOperatorType::BATCH_COPY_TO_FILE:
       return true;
     case PhysicalOperatorType::UNGROUPED_AGGREGATE:
       return bool(downCast<PhysicalUngroupedAggregate>(sink).distinct_data);

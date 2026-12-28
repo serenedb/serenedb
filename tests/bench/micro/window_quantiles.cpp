@@ -26,9 +26,6 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <iresearch/core_functions/aggregate/quantile_state.hpp>
-#include <iresearch/execution/merge_sort_tree.hpp>
-#include <iresearch/utils/wavelet_matrix.hpp>
 #include <map>
 #include <memory>
 #include <numeric>
@@ -38,6 +35,10 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "iresearch/utils/containers/wavelet_matrix.hpp"
+#include "server/function/aggregate/quantile_state.hpp"
+#include "server/function/window/merge_sort_tree.hpp"
 
 namespace {
 

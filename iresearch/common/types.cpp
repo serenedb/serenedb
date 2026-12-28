@@ -2188,15 +2188,13 @@ LogicalType LogicalType::GEOMETRY() {
 }
 
 LogicalType LogicalType::GEOMETRY(std::string_view crs) {
-  if (crs.empty()) {
-    return LogicalType::GEOMETRY();
-  }
-  auto info = std::make_unique<GeoTypeInfo>();
-  info->crs = CoordinateReferenceSystem(crs);
-  return LogicalType(LogicalTypeId::GEOMETRY, std::move(info));
+  return GEOMETRY(CoordinateReferenceSystem(crs));
 }
 
 LogicalType LogicalType::GEOMETRY(const CoordinateReferenceSystem& crs) {
+  if (crs.GetType() == CoordinateReferenceSystemType::INVALID) {
+    return GEOMETRY();
+  }
   auto info = std::make_unique<GeoTypeInfo>();
   info->crs = crs;
   return LogicalType(LogicalTypeId::GEOMETRY, std::move(info));

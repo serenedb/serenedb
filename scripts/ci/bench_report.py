@@ -30,6 +30,7 @@ MONTH_HOURS = 730
 GP3_FREE_IOPS = 3000
 GP3_FREE_MIBPS = 125
 BURSTABLE = re.compile(r"t\d+[a-z]*")
+NUMBERED = re.compile(r"Q\d+")
 GITHUB = "https://github.com"
 TITLE_CHARS = 200
 
@@ -79,13 +80,20 @@ def md_row(*cells):
     return "|" + "|".join(f" {x} " if x else " " for x in cells) + "|"
 
 
-def query_cell(q):
+def query_names(comparisons):
+    names = {q["query"] for c in comparisons for q in c.get("queries", [])}
+    width = max((len(name) - 1 for name in names if NUMBERED.fullmatch(name)), default=0)
+    return {name: f"Q{name[1:]:0>{width}}" if NUMBERED.fullmatch(name) else name for name in names}
+
+
+def query_cell(q, names):
+    name = names[q["query"]]
     if not q.get("url"):
-        return q["query"]
+        return name
     sql = " ".join(q.get("sql", "").split())
     sql = sql if len(sql) <= TITLE_CHARS else sql[:TITLE_CHARS] + "..."
     title = sql.replace("\\", "\\\\").replace('"', '\\"')
-    return f'[{q["query"]}]({q["url"]} "{title}")'
+    return f'[{name}]({q["url"]} "{title}")'
 
 
 def links(repo, commit, sources):
@@ -120,9 +128,10 @@ def markdown(c):
     worst = [q for part in dict.fromkeys(q["part"] for q in slower)
              for q in sorted((q for q in slower if q["part"] == part), key=lambda q: -q["ratio"])[:WORST]]
     if worst:
+        names = query_names([c])
         lines += ["Slowest against the best other system:\n", f"| query | | {OURS} | the best other system | x |",
                   "| --- | --- | ---: | --- | ---: |"]
-        lines += [md_row(query_cell(q), q["part"], number(q["ours"], q.get("unit", "s")),
+        lines += [md_row(query_cell(q, names), q["part"], number(q["ours"], q.get("unit", "s")),
                          f"{q['best_system']} {number(q['best'], q.get('unit', 's'))}", number(q["ratio"], "x"))
                   for q in worst]
     return "\n".join(lines) + "\n"
@@ -314,16 +323,16 @@ def slower(args):
                     cells.setdefault((q["query"], q["part"]), {})[machine] = (q["ratio"], q["best_system"])
                     named.setdefault(q["query"], q)
         if cells:
-            blocks.append((name, sorted(compared), cells, named))
+            blocks.append((name, sorted(compared), cells, named, query_names(compared.values())))
     rows = max(SLOWER_MIN_ROWS, SLOWER_ROWS // max(1, len(blocks)))
     lines = []
-    for name, machines, cells, named in blocks:
+    for name, machines, cells, named, names in blocks:
         shown = f", the {rows} slowest below" if len(cells) > rows else ""
         count = f"{len(cells)} {'query' if len(cells) == 1 else 'queries'}"
         lines += [f"<details><summary>{name}: {count} slower than {bar} against the fastest other system{shown}"
                   "</summary>\n", "| query | " + " | ".join(machines) + " |", "| --- |" + " ---: |" * len(machines)]
         for (q, part), by in sorted(cells.items(), key=lambda kv: -max(r for r, _ in kv[1].values()))[:rows]:
-            lines.append(md_row(f"{query_cell(named[q])} {PART_MARKS.get(part, part)}",
+            lines.append(md_row(f"{query_cell(named[q], names)} {PART_MARKS.get(part, part)}",
                                 *(f"{number(by[m][0], 'x')} {by[m][1]}" if m in by else "" for m in machines)))
         lines += ["", "</details>", ""]
     if lines:

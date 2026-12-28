@@ -21,12 +21,12 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <string_view>
 
 #include "iresearch/formats/column/codecs/text/segment_buffer.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace irs::codecs::text {
 

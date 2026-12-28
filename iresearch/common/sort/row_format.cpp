@@ -36,6 +36,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/math_utils.hpp"
@@ -102,7 +103,7 @@ void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
 }  // namespace
 
 RowFormat::RowFormat(duckdb::ClientContext& context, const KeyedRows& rows)
-  : _allocator{duckdb::BufferAllocator::Get(duckdb::MemoryTag::ORDER_BY)},
+  : _allocator{context.memory->sort_allocator},
     _columns{rows},
     _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY},
     _width{_rows.GetLayout().GetRowWidth()},

@@ -68,6 +68,16 @@ explain select * from (select a, b, c, sum(a) OVER (PARTITION BY b, c), sum(b) O
 ----
 logical_opt	<REGEX>:.*WINDOW.*c = 20.*
 
+query
+explain select * from (select a, b, c, sum(a) OVER (PARTITION BY b, c), sum(b) OVER (PARTITION BY a, c) from t2) where b > c;
+----
+logical_opt	<REGEX>:.*FILTER.*WINDOW.*
+
+query
+explain select * from (select a, b, c, sum(a) OVER (PARTITION BY b, c), sum(b) OVER (PARTITION BY a, b, c) from t2) where b > c;
+----
+logical_opt	<REGEX>:.*WINDOW.*FILTER.*
+
 #
 # Push down auxillary monotonic filters
 #

@@ -130,7 +130,7 @@ void CachingFileSystemWrapper::SyncDirectory(const std::string& directory,
   underlying_file_system.SyncDirectory(directory, opener);
 }
 
-void CachingFileSystemWrapper::SyncFiles(const std::vector<std::string>& paths,
+void CachingFileSystemWrapper::SyncFiles(std::span<const std::string> paths,
                                          optional_ptr<FileOpener> opener) {
   underlying_file_system.SyncFiles(paths, opener);
 }

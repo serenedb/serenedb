@@ -321,14 +321,20 @@ struct LocalState final : LocalTableFunctionState {
     auto reader_copy = block_reader;
 
     // Read the granularity and optional offsets
-    if (reader_copy.Next(17)) {
-      granularity = reader_copy.ReadInt32();
-    }
-    if (reader_copy.Next(19)) {
-      lat_offset = reader_copy.ReadInt64();
-    }
-    if (reader_copy.Next(20)) {
-      lon_offset = reader_copy.ReadInt64();
+    while (reader_copy.Next()) {
+      switch (reader_copy.Tag()) {
+        case 17:
+          granularity = reader_copy.ReadInt32();
+          break;
+        case 19:
+          lat_offset = reader_copy.ReadInt64();
+          break;
+        case 20:
+          lon_offset = reader_copy.ReadInt64();
+          break;
+        default:
+          reader_copy.Skip();
+      }
     }
 
     state = ParseState::Block;

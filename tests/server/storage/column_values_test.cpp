@@ -856,7 +856,7 @@ TEST_F(ColumnValuesTest, RepeatedListsAreStoredOnceHoweverTheirRowsArrive) {
   duckdb::Connection con;
   auto result = con.Query(
     "SELECT CASE WHEN i % 17 = 0 THEN NULL WHEN i < 4096 THEN ['u' || i] "
-    "ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i)");
+    "ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i) ORDER BY i");
   ASSERT_FALSE(result->HasError()) << result->GetError();
   std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
   while (auto chunk = result->Fetch()) {
@@ -1062,7 +1062,7 @@ TEST_F(ColumnValuesTest, ListsTurningRepetitiveAreDeduplicatedAgain) {
   WriteViaSql(
     dir, "aseg", 64, type,
     "SELECT CASE WHEN i % 17 = 0 THEN NULL WHEN i < 4096 THEN ['u' || "
-    "i] ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i)",
+    "i] ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i) ORDER BY i",
     32768, expected);
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "aseg");
   const auto* col = r.Column(64);

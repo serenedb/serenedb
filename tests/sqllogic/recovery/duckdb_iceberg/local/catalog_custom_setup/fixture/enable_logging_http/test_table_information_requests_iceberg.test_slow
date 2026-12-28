@@ -80,7 +80,7 @@ t
 # private namespaces, removing only the per-run suffix for comparison.
 query
 WITH paths AS (
-    SELECT split(request.url, 'v1')[2] AS path FROM sdb_logs_parsed('HTTP')
+    SELECT split(request.url, '/v1')[2] AS path FROM sdb_logs_parsed('HTTP')
 )
 SELECT replace(path, '_${__DATABASE__}', '') AS path FROM paths
 WHERE NOT starts_with(path, '/namespaces/')
@@ -140,7 +140,7 @@ commit;
 
 query
 WITH paths AS (
-    SELECT split(request.url, 'v1')[2] AS path FROM sdb_logs_parsed('HTTP')
+    SELECT split(request.url, '/v1')[2] AS path FROM sdb_logs_parsed('HTTP')
 )
 SELECT count(*) FROM paths
 WHERE NOT starts_with(path, '/namespaces/')

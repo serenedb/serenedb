@@ -115,8 +115,8 @@ class GroupKeys {
   std::vector<const ColumnReader*> _columns;
   std::vector<KeyBlock> _blocks;
   bool _changes = false;
-  uint64_t _known_end = 0;
   std::optional<Groups> _proved;
+  uint64_t _known_end = 0;
   std::unique_ptr<KeyScan> _scan;
   uint64_t _read_begin = 0;
   uint64_t _read_end = 0;

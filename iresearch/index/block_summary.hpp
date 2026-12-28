@@ -55,11 +55,11 @@ class BlockSummary final : public BlockChoice {
   const ColumnReader& _column;
   const ScanColumn _output;
   const Answer _answer;
+  bool _keeps_non_empty = false;
   GroupKeys& _keys;
   SummaryWork::Wait& _wait;
   SummaryCounts* const _counts;
   std::vector<ColFilterChain::Col*> _others;
-  bool _keeps_non_empty = false;
   BlockWindow _window;
   uint64_t _unit_end = 0;
 };

@@ -222,10 +222,8 @@ BlockChoice* Summaries::Add(const ColumnReader& column,
     return filter.field == projection.column_id;
   };
   const bool whole = column.DataBlocks().size() == 1;
-  if (whole && !absl::c_all_of(filters, on_column)) {
-    return nullptr;
-  }
-  if (!MayHoldOneGroup(whole, _work.waits[projection.output_slot])) {
+  if ((whole && !absl::c_all_of(filters, on_column)) ||
+      !MayHoldOneGroup(whole, _work.waits[projection.output_slot])) {
     return nullptr;
   }
   if (!_keys) {

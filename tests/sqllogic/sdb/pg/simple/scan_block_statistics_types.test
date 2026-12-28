@@ -512,9 +512,9 @@ DROP TABLE sbt_narrow;
 
 # MIN and MAX of a cast that keeps the order are the cast of the lowest and of the highest value, so a value that does not fit is still an error. mean() is avg(), which stays an aggregate of its own beside grouping().
 statement ok
-CREATE TABLE sbt_ordered WITH (compaction_interval = 0, row_group_size = 2048) AS
-SELECT i // 2048 AS k, DATE '2026-01-01' + (i // 2048)::INTEGER AS day, TIMESTAMP '2026-01-01 22:00' + to_seconds(i * 37) AS moment,
-       CASE WHEN i = 5000 THEN 1e10 ELSE (i % 2048) / 4.0 - 100 END::DOUBLE AS ratio, i % 100 AS v FROM range(6144) r(i) ORDER BY i;
+CREATE TABLE sbt_ordered WITH (compaction_interval = 0, row_group_size = 4096) AS
+SELECT i // 4096 AS k, DATE '2026-01-01' + (i // 4096)::INTEGER AS day, TIMESTAMP '2026-01-01' + to_seconds(i * 20) AS moment,
+       CASE WHEN i = 9000 THEN 1e10 ELSE (i % 2048) / 4.0 - 100 END::DOUBLE AS ratio, i % 100 AS v FROM range(12288) r(i) ORDER BY i;
 
 
 statement ok
@@ -525,8 +525,8 @@ query
 SELECT day::TEXT AS day, min(moment::DATE) AS first, max(moment::DATE) AS last, min(ratio::INTEGER) AS low, max(ratio::DECIMAL(12, 1)) AS high, max(v::DOUBLE) AS v, mean(v) AS mean, count(v::BIGINT) AS c FROM sbt_ordered WHERE k < 2 GROUP BY day::TEXT ORDER BY day;
 ----
 day	first	last	low	high	v	mean	c
-2026-01-01	2026-01-01	2026-01-02	-100	411.8	99	48.890625	2048
-2026-01-02	2026-01-02	2026-01-03	-100	411.8	99	50.015625	2048
+2026-01-01	2026-01-01	2026-01-01	-100	411.8	99	49.453125	4096
+2026-01-02	2026-01-01	2026-01-02	-100	411.8	99	49.45703125	4096
 
 
 query
@@ -536,13 +536,41 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=614, rows=2, time=0.000000s) Projections: day, level, min(CAST(moment AS DATE)), max(CAST(ratio AS DECIMAL(12,1))), mean(v)
-      HASH_GROUP_BY (est=614, rows=2, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#2), mean(#3)
-        PROJECTION (est=1228, rows=4096, time=0.000000s) Projections: CAST(day AS VARCHAR), CAST(moment AS DATE), CAST(ratio AS DECIMAL(12,1)), v
-          TABLE_SCAN (est=1228, rows=4096, time=0.000000s) Table: sbt_ordered; Projections: day, moment, ratio, v; Answered Blocks: 6 of 6
+    PROJECTION (est=1228, rows=2, time=0.000000s) Projections: day, level, min(CAST(moment AS DATE)), max(CAST(ratio AS DECIMAL(12,1))), mean(v)
+      HASH_GROUP_BY (est=1228, rows=2, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#2), mean(#3)
+        PROJECTION (est=2457, rows=8192, time=0.000000s) Projections: CAST(day AS VARCHAR), CAST(moment AS DATE), CAST(ratio AS DECIMAL(12,1)), v
+          TABLE_SCAN (est=2457, rows=8192, time=0.000000s) Table: sbt_ordered; Projections: day, moment, ratio, v; Answered Blocks: 6 of 6
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
             Column Filter:
               Column {Field: k; Check: k < 2}
+
+
+# The same casts below a projection, and a key whose cast keeps the order only: its values say more than those of the column, the first block holds one day.
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, min(d), max(d) FROM (SELECT k, moment::DATE AS d FROM sbt_ordered) GROUP BY k;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=3, rows=3, time=0.000000s) Projections: CAST(#0 AS BIGINT), min(d), max(d)
+      PERFECT_HASH_GROUP_BY (est=3, rows=3, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#1)
+        PROJECTION (est=12288, rows=12288, time=0.000000s) Projections: CAST(k AS TINYINT), d
+          TABLE_SCAN (est=12288, rows=12288, time=0.000000s) Table: sbt_ordered; Projections: k, moment; Answered Blocks: 3 of 3
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT moment::DATE AS day, sum(v) FROM sbt_ordered GROUP BY moment::DATE;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PERFECT_HASH_GROUP_BY (est=6144, rows=3, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
+      PROJECTION (est=12288, rows=12288, time=0.000000s) Projections: CAST(moment AS DATE), v
+        TABLE_SCAN (est=12288, rows=12288, time=0.000000s) Table: sbt_ordered; Projections: moment, v; Answered Blocks: 1 of 3
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
 statement error

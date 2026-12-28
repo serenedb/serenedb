@@ -18,16 +18,40 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <limits>
+#include <optional>
+
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/optimizer/column_lifetime_analyzer.hpp"
+#include "server/optimizer/type_pushdown.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/get.hpp"
 
 namespace sdb::connector {
 namespace {
+
+std::optional<irs::ScanColumn> PushedOutputOf(const duckdb::Expression& expr) {
+  const auto function = duckdb::ExpressionFilter::GetColumnFunction(expr);
+  if (!function) {
+    return std::nullopt;
+  }
+  if (function->output != irs::ColumnOutput::Substring) {
+    return irs::ScanColumn{function->output};
+  }
+  constexpr int64_t kMax = std::numeric_limits<uint32_t>::max();
+  const auto first = function->first;
+  const auto count = function->count;
+  if (first < 1 || first > kMax || count < 0 || first - 1 > kMax - count) {
+    return std::nullopt;
+  }
+  return irs::ScanColumn{irs::ColumnOutput::Substring,
+                         static_cast<uint32_t>(first - 1),
+                         static_cast<uint32_t>(count)};
+}
 
 bool ScoreFloorApplies(const ScanBindData& bind) {
   if (bind.score.text) {
@@ -162,10 +186,38 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
   if (col_id == kInvertedIndexScoreId) {
     return true;
   }
-  if (col_id > kMaxRealColumnIdValue) {
-    return bind.relation.StoresExpression(col_id);
+  return bind.relation.Reads(col_id);
+}
+
+bool IResearchPushdownProjectionExpression(
+  duckdb::ClientContext&,
+  const duckdb::TableFunctionProjectionExpressionInput& input) {
+  auto& bind = irs::utils::downCast<ScanBindData>(*input.get.bind_data);
+  if (bind.ts_dict.Active() || bind.IsViewBacked()) {
+    return false;
   }
-  return bind.relation.Stores(col_id);
+  const auto output = PushedOutputOf(input.expr);
+  const auto& column = input.get.GetColumnIds()[input.column_index];
+  if (!output || column.HasChildren()) {
+    return false;
+  }
+  const auto filter =
+    input.get.table_filters.TryGetFilterByColumnIndex(input.column_index);
+  if (filter && !AnswersFilter(*output, *filter)) {
+    return false;
+  }
+  const auto bind_column = column.GetPrimaryIndex();
+  auto& columns = bind.columns;
+  if (bind_column >= columns.ids.size() ||
+      !bind.relation.Reads(columns.ids[bind_column])) {
+    return false;
+  }
+  SDB_ASSERT(!columns.Output(bind_column).Derived());
+  columns.pushed.resize(columns.ids.size());
+  columns.pushed[bind_column] = {
+    .output = *output,
+    .name = duckdb::PushedColumnName(input.expr, input.get.names[bind_column])};
+  return true;
 }
 
 }  // namespace sdb::connector

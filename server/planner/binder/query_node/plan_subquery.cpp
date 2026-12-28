@@ -246,9 +246,23 @@ static std::unique_ptr<Expression> CheckSingleRow(
           "return a single row.")));
   auto error =
     BindBuiltinScalarFunction(context, ErrorFun::Name, std::move(message));
+  ErrorFun::SetSubtype(downCast<BoundFunctionExpression>(*error),
+                       "CARDINALITY_VIOLATION");
   error->SetReturnType(value->GetReturnType());
   return std::make_unique<BoundCaseExpression>(
     std::move(several_rows), std::move(error), std::move(value));
+}
+
+static void ForgetVolatileValues(LogicalOperator& plan) {
+  if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION) {
+    return;
+  }
+  for (auto& expr : plan.expressions) {
+    if (expr->IsVolatile()) {
+      expr =
+        std::make_unique<BoundConstantExpression>(Value(expr->GetReturnType()));
+    }
+  }
 }
 
 static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
@@ -1582,6 +1596,9 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
 
   // now we actually flatten the subquery
   auto plan = std::move(subquery_root);
+  if (expr.GetSubqueryType() == SubqueryType::EXISTS) {
+    ForgetVolatileValues(*plan);
+  }
   const bool is_once = !expr.IsCorrelated() && root->ReturnsOneRow();
   if (ModifiesData(*plan) && !is_once) {
     throw BinderException(

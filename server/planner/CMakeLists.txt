@@ -196,15 +196,6 @@ sdb_unity_sources(
 
 sdb_unity_sources(
     sereneserver
-    planner_filter
-    filter/compile_zonemap.cpp
-    filter/expression_filter.cpp
-    filter/set.cpp
-    filter/state.cpp
-)
-
-sdb_unity_sources(
-    sereneserver
     planner_operator
     operator/aggregate.cpp
     operator/any_join.cpp

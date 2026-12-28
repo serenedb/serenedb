@@ -13,6 +13,7 @@
 
 #include <compare>
 #include <numeric>
+#include <optional>
 #include <span>
 
 #include "iresearch/io/files/open_file_info.hpp"
@@ -79,7 +80,8 @@ struct MultiFileColumnDefinition {
       children(other.children),
       default_expression(
         other.default_expression ? other.default_expression->Copy() : nullptr),
-      identifier(other.identifier) {}
+      identifier(other.identifier),
+      length_of(other.length_of) {}
 
   MultiFileColumnDefinition& operator=(const MultiFileColumnDefinition& other) {
     if (this != &other) {
@@ -89,6 +91,7 @@ struct MultiFileColumnDefinition {
       default_expression =
         other.default_expression ? other.default_expression->Copy() : nullptr;
       identifier = other.identifier;
+      length_of = other.length_of;
     }
     return *this;
   }
@@ -98,7 +101,8 @@ struct MultiFileColumnDefinition {
            children == other.children &&
            ParsedExpression::Equals(default_expression,
                                     other.default_expression) &&
-           Value::NotDistinctFrom(identifier, other.identifier);
+           Value::NotDistinctFrom(identifier, other.identifier) &&
+           length_of == other.length_of;
   }
 
  public:
@@ -175,6 +179,7 @@ struct MultiFileColumnDefinition {
 
   //! Either the field_id or the name to map on
   Value identifier;
+  std::optional<LogicalType> length_of;
 };
 
 //! fwd declare

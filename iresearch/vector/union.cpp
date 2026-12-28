@@ -29,6 +29,10 @@ Vector& UnionVector::GetMember(Vector& vector, idx_t member_index) {
   return entries[member_index + 1];  // skip the "tag" entry
 }
 
+const Vector& UnionVector::GetTags(const Vector& vector) {
+  return StructVector::GetEntries(vector)[0];
+}
+
 Vector& UnionVector::GetTags(Vector& vector) {
   // the tag vector is always the first struct child.
   return StructVector::GetEntries(vector)[0];

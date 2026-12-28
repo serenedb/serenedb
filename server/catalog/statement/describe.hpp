@@ -23,14 +23,14 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/function/function.hpp>
 #include <string>
 #include <string_view>
 
-#include "catalog/lookup.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/catalog/lookup.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/function/function.hpp"
 
 namespace sdb::catalog {
 

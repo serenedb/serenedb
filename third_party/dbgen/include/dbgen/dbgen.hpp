@@ -25,8 +25,8 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/tpch/tpc_tables.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "server/function/table/tpc_tables.hpp"
 
 namespace tpch {
 

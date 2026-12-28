@@ -65,7 +65,7 @@ Values of two different enum types are equal when they have the same label:
 
 <SqlLogicTest id="reference/sql/types/enum/example_010" />
 
-Wherever else values of two enum types meet, in a comparison with `<` or `>`, a `CASE`, a `COALESCE`, a list or a `UNION`, they become `TEXT` too, so they sort by their letters and not in the order of either type. In a `CASE`, a `COALESCE`, a list or a `UNION`, an enum also becomes `TEXT` beside a text column, while a string constant beside it converts to the enum type:
+Wherever else values of two enum types meet, in a comparison with `<` or `>`, a `CASE`, a `COALESCE`, a list or a `UNION`, they become `TEXT` too, so they sort by their letters and not in the order of either type. In a `CASE`, a `COALESCE`, a list or a `UNION`, an enum also becomes `TEXT` beside a text column, while a string constant beside it converts to the enum type. Beside a number or a date it becomes `TEXT` in a `UNION`, and the others fail with an error that asks for a cast:
 
 <SqlLogicTest id="reference/sql/types/enum/beside_text" />
 

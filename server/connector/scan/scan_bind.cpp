@@ -155,10 +155,11 @@ std::optional<uint64_t> UniqueMatches(
     }
   }
   if (bound || node.Size(irs::Occur::Must) != 0 ||
-      node.Size(irs::Occur::Should) == 0 || node.MinShouldMatch() == 0 ||
+      node.Size(irs::Occur::Should) == 0 ||
       node.Size(irs::Occur::Should) > limit) {
     return bound;
   }
+  SDB_ASSERT(node.MinShouldMatch() != 0);
   uint64_t rows = 0;
   for (const auto& term : node.Terms(irs::Occur::Should)) {
     if (!unique.contains(term.field)) {

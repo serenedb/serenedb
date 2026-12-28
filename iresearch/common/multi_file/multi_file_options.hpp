@@ -45,15 +45,15 @@ struct MultiFileOptions {
   //! itself
   bool sampled_schema_is_union = true;
   MultiFileColumnMappingMode mapping = MultiFileColumnMappingMode::BY_NAME;
+  //! Whether to add a "file_row_number" column with the row number of each row
+  //! within its file - it is read from the row number virtual column of the
+  //! reader
+  bool file_row_number = false;
   //! (Optional) The schema of the scan, given by the "schema" option. Every
   //! file is mapped onto it - by field id when its columns are identified by
   //! INTEGER, by name otherwise - instead of the schema being read from the
   //! files
   std::vector<MultiFileColumnDefinition> schema;
-  //! Whether to add a "file_row_number" column with the row number of each row
-  //! within its file - it is read from the row number virtual column of the
-  //! reader
-  bool file_row_number = false;
 
   identifier_map_t<LogicalType> hive_types_schema;
 

@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -188,7 +189,7 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(
   };
   auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(cte);
   idx_t expression_ordinal = 0;
-  irs::containers::NodeHashSet<ProjectionIndex> key_columns;
+  irs::containers::FlatHashSet<ProjectionIndex> key_columns;
   for (auto& key : cte.key_targets) {
     auto exported = export_context.ExportExpression(
       cte, expressions, expression_ordinal++, key_context, path);

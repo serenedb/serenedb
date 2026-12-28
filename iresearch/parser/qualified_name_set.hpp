@@ -23,8 +23,8 @@
 #include <cstdint>
 
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -48,14 +48,14 @@ struct QualifiedColumnEquality {
 };
 
 using qualified_column_set_t =
-  irs::containers::NodeHashSet<QualifiedColumnName, QualifiedColumnHashFunction,
+  irs::containers::FlatHashSet<QualifiedColumnName, QualifiedColumnHashFunction,
                                QualifiedColumnEquality>;
 
 template<typename T>
-using qualified_name_map_t = irs::containers::NodeHashMap<QualifiedName, T>;
+using qualified_name_map_t = irs::containers::FlatHashMap<QualifiedName, T>;
 
 template<typename T>
-using qualified_column_map_t = irs::containers::NodeHashMap<
+using qualified_column_map_t = irs::containers::FlatHashMap<
   QualifiedColumnName, T, QualifiedColumnHashFunction, QualifiedColumnEquality>;
 
 }  // namespace duckdb

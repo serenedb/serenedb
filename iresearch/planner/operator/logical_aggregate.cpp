@@ -23,9 +23,9 @@ LogicalAggregate::LogicalAggregate(
   std::vector<std::unique_ptr<Expression>> select_list)
   : LogicalOperator(LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY,
                     std::move(select_list)),
+    distinct_validity(TupleDataValidityType::CAN_HAVE_NULL_VALUES),
     group_index(group_index),
-    aggregate_index(aggregate_index),
-    distinct_validity(TupleDataValidityType::CAN_HAVE_NULL_VALUES) {}
+    aggregate_index(aggregate_index) {}
 
 const Expression& LogicalAggregate::GetExpression(ColumnBinding binding) const {
   if (binding.table_index == group_index) {

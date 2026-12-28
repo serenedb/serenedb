@@ -99,3 +99,29 @@ SELECT z,x,w FROM repeated_data WHERE y >= 20 ORDER BY w;
 ----
 2	2	2
 3	3	3
+
+statement ok
+CREATE TABLE words(id INTEGER, plain VARCHAR, folded VARCHAR COLLATE nocase);
+
+statement ok
+INSERT INTO words VALUES (1,'b','B'), (2,'a','A');
+
+statement ok
+CREATE SECURE VIEW plain_first AS SELECT id, plain AS word FROM words UNION ALL SELECT id, folded FROM words;
+
+statement error
+EXPLAIN (SQL) SELECT word FROM plain_first;
+----
+<slt:ignore>The secure view output mapping is incomplete<slt:ignore>
+
+
+query
+EXPLAIN (SQL) SELECT id FROM plain_first;
+----
+sql	<REGEX>:SELECT r0[.]c0 AS id FROM .*plain_first AS r0[(]c0, c1[)]
+
+query rowsort
+SELECT id, word FROM plain_first WHERE word = 'a';
+----
+2	A
+2	a

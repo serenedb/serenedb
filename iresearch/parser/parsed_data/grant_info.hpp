@@ -53,10 +53,10 @@ struct GrantInfo final : AlterInfoOf<GrantInfo, AlterType::Grant> {
   std::string ToString() const final;
 
   ObjectType type = ObjectType::Table;
+  bool all_in_schema = false;
   std::vector<ObjectName> objects;
   ParsedGrant grant;
   RoleSpec granted_by;
-  bool all_in_schema = false;
 };
 
 struct DefaultPrivilegesInfo final

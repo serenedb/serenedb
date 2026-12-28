@@ -2316,7 +2316,7 @@ bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
     inet.address.upper = 0;
     inet.address.lower = absl::big_endian::Load<uint32_t>(addr);
   }
-  if (Cidr && ipaddress_has_host_bits(&inet)) {
+  if (Cidr && ipaddress_has_host_bits(inet)) {
     return false;
   }
   StoreInet(vec, row, inet.type, inet.address.upper, inet.address.lower,
@@ -2327,21 +2327,12 @@ bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
 template<bool Cidr>
 bool DeserializeTextInet(DeserializeContext&, std::string_view data,
                          duckdb::Vector& vec, duckdb::idx_t row) {
-  INET_IPAddress inet;
-  try {
-    inet = Cidr ? cidr_from_string(data.data(), data.size())
-                : ipaddress_from_string(data.data(), data.size());
-  } catch (...) {
+  const auto inet = Cidr ? cidr_from_string(data) : ipaddress_from_string(data);
+  if (!inet || (Cidr && ipaddress_has_host_bits(*inet))) {
     return false;
   }
-  if (inet.type == INET_IP_ADDRESS_INVALID) {
-    return false;
-  }
-  if (Cidr && ipaddress_has_host_bits(&inet)) {
-    return false;
-  }
-  StoreInet(vec, row, inet.type, inet.address.upper, inet.address.lower,
-            inet.mask);
+  StoreInet(vec, row, inet->type, inet->address.upper, inet->address.lower,
+            inet->mask);
   return true;
 }
 

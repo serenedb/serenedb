@@ -204,9 +204,9 @@ TEST(RegexpNGramTest, code_points) {
   EXPECT_EQ(8U, zhuk.children.size());
   const irs::GramQuery lower{
     .kind = irs::GramQuery::Kind::Literal,
-    .literal = irs::bstring{Bytes("\xFF\xD0\xB6\xD1\x83\xD0\xBA\xFF")},
     .begin = true,
     .end = true,
+    .literal = irs::bstring{Bytes("\xFF\xD0\xB6\xD1\x83\xD0\xBA\xFF")},
   };
   EXPECT_NE(zhuk.children.end(), absl::c_find(zhuk.children, lower));
 }

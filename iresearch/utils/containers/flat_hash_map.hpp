@@ -32,13 +32,12 @@ char IsCompleteHelper(char (*)[sizeof(T)]);
 template<typename T>
 int IsCompleteHelper(...);
 
-template<size_t SizeofK, size_t SizeofT, typename K, typename V>
+template<size_t Sizeof, typename K, typename V>
 constexpr bool MapSizeofChecker() noexcept {
   if constexpr (sizeof(IsCompleteHelper<K>(nullptr)) == sizeof(char) &&
                 sizeof(IsCompleteHelper<V>(nullptr)) == sizeof(char)) {
-    static_assert(sizeof(K) <= SizeofK && sizeof(K) + sizeof(V) <= SizeofT,
-                  "For large K better to use NodeHashMap. "
-                  "For large V better to use FlatHashMap<K, some_ptr<V>>. "
+    static_assert(sizeof(K) + sizeof(V) <= Sizeof,
+                  "For large K and V better to use NodeHashMap. "
                   "If you really sure what do you do,"
                   " please use absl::flat_hash_map directly.");
   }
@@ -57,8 +56,8 @@ template<
     typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultAlloc
 #if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \
   !defined(ABSL_HAVE_MEMORY_SANITIZER)
-  ,  // TODO(mbkkt) After additional benchmarks change Sizeof
-  typename = std::enable_if_t<detail::MapSizeofChecker<32, 80, K, V>()>
+  ,
+  typename = std::enable_if_t<detail::MapSizeofChecker<128, K, V>()>
 #endif
   >
 using FlatHashMap = absl::flat_hash_map<K, V, Hash, Eq, Allocator>;

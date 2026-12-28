@@ -24,7 +24,7 @@
 
 #include <deque>
 #include <iresearch/common/enums/role_capability.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <span>
 #include <vector>
 
@@ -98,7 +98,7 @@ struct RoleAccesses {
 
   RoleList everywhere;
   std::deque<RoleList> members_of_owners;
-  irs::containers::NodeHashMap<Oid, InDatabase> in_databases;
+  irs::containers::FlatHashMap<Oid, InDatabase> in_databases;
 };
 
 RoleAccesses CommonOf(const RoleAccesses& one, const RoleAccesses& other);

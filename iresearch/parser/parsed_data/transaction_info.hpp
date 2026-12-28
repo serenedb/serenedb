@@ -58,6 +58,7 @@ struct TransactionInfo {
   TransactionIsolationLevel isolation_level =
     TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION;
   std::optional<bool> deferrable;
+  bool chain = false;
 };
 
 }  // namespace duckdb

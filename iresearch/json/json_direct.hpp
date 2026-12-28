@@ -32,6 +32,7 @@
 #include "iresearch/formats/value_parsers.hpp"
 #include "iresearch/json/json_scalar.hpp"
 #include "iresearch/json/json_transform.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "simdjson.h"
 
 namespace duckdb {
@@ -142,19 +143,19 @@ class JsonKeyMap {
                                         std::string_view key) const;
   void Classify(std::string_view key, JsonKeyHint& hint) const;
 
-  irs::containers::NodeHashMap<std::string, idx_t> keys;
+  irs::containers::FlatHashMap<std::string, idx_t> keys;
   case_insensitive_map_t<idx_t> folded_keys;
 };
 
 struct JsonDirectNode {
   JsonDirectKind kind = JsonDirectKind::VALUE;
   JsonDirectFast fast = JsonDirectFast::NONE;
+  bool unknown_key_error = false;
   std::vector<idx_t> children;
   std::vector<idx_t> slots;
   std::vector<idx_t> unprojected;
   std::vector<std::string> names;
   JsonKeyMap keys;
-  bool unknown_key_error = false;
   idx_t child = DConstants::INVALID_INDEX;
   idx_t key = DConstants::INVALID_INDEX;
   idx_t size = 0;

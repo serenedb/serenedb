@@ -43,9 +43,11 @@ class SortKeyBoundary {
 
   const irs::Published<std::string>& Key() const { return key; }
   void Update(string_t new_key);
+  void TryUpdate(string_t new_key) ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void Reset();
 
  private:
+  bool Tighten(string_t new_key) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void UpdateFilter();
   void SetFilter();
 

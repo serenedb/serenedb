@@ -13,6 +13,7 @@
 
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ ConversionException::ConversionException(QueryLocation error_location,
               ExceptionType::CONVERSION, msg) {}
 
 ConversionException::ConversionException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   const std::string& msg)
   : Exception(extra_info, ExceptionType::CONVERSION, msg) {}
 

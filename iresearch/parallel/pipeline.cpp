@@ -558,9 +558,7 @@ void Pipeline::FinishSourceAndPreventBlocking(ClientContext& context) {
     return;
   }
   source->SourceFinished(context, *source_state);
-  absl::MutexLock state_guard(source_state->lock);
-  source_state->PreventBlocking();
-  source_state->UnblockTasks();
+  source_state->StopBlocking();
 }
 
 void Pipeline::StopClaiming(idx_t last_batch) {
@@ -574,13 +572,9 @@ void Pipeline::StopClaiming(idx_t last_batch) {
 }
 
 void Pipeline::PreventSourceBlocking() {
-  auto source_state = GetSourceState();
-  if (!source_state) {
-    return;
+  if (const auto source_state = GetSourceState()) {
+    source_state->StopBlocking();
   }
-  absl::MutexLock state_guard(source_state->lock);
-  source_state->PreventBlocking();
-  source_state->UnblockTasks();
 }
 
 void Pipeline::PreventSinkBlocking() {
@@ -588,13 +582,10 @@ void Pipeline::PreventSinkBlocking() {
   if (!sink) {
     return;
   }
-  absl::MutexLock sink_guard(sink->lock);
-  if (!sink->sink_state) {
-    return;
+  absl::ReaderMutexLock sink_guard(sink->lock);
+  if (sink->sink_state) {
+    sink->sink_state->StopBlocking();
   }
-  absl::MutexLock state_guard(sink->sink_state->lock);
-  sink->sink_state->PreventBlocking();
-  sink->sink_state->UnblockTasks();
 }
 
 void Pipeline::PreventBlocking() {
@@ -875,24 +866,6 @@ void Pipeline::ClearSource() {
   }
   state.reset();
   ResetBatchIndexes();
-}
-
-void Pipeline::ClearStates() {
-  for (auto& op_ref : operators) {
-    auto& op = op_ref.get();
-    std::unique_ptr<GlobalOperatorState> state;
-    {
-      absl::MutexLock guard(op.lock);
-      std::swap(op.op_state, state);
-    }
-  }
-  if (sink) {
-    std::unique_ptr<GlobalSinkState> state;
-    {
-      absl::MutexLock guard(sink->lock);
-      std::swap(sink->sink_state, state);
-    }
-  }
 }
 
 void Pipeline::ResetBatchIndexes() {

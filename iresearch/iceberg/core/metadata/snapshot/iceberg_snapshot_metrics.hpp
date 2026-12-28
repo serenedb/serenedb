@@ -12,7 +12,7 @@
 #pragma once
 
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -101,14 +101,14 @@ enum class IcebergSnapshotMetricType : uint8_t {
 };
 
 using metrics_map_t =
-  irs::containers::NodeHashMap<IcebergSnapshotMetricType, int64_t>;
+  irs::containers::FlatHashMap<IcebergSnapshotMetricType, int64_t>;
 
 struct IcebergSnapshotMetrics {
  public:
   IcebergSnapshotMetrics();
   IcebergSnapshotMetrics(const IcebergSnapshot& parent_snapshot);
   IcebergSnapshotMetrics(
-    const irs::containers::NodeHashMap<std::string, std::string>& summary);
+    const irs::containers::FlatHashMap<std::string, std::string>& summary);
 
  public:
   void AddManifestListEntry(
@@ -116,7 +116,7 @@ struct IcebergSnapshotMetrics {
   void RemoveManifestEntry(const IcebergManifestEntry& manifest_entry);
   bool HasTotalFilesSize() const;
   void SetTotalFilesSize(int64_t total_files_size);
-  irs::containers::NodeHashMap<std::string, std::string> ToString() const;
+  irs::containers::FlatHashMap<std::string, std::string> ToString() const;
 
  private:
   void AddSizeMetric(IcebergSnapshotMetricType type, int64_t value);

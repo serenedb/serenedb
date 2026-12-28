@@ -16,6 +16,7 @@
 #include <string>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -61,10 +62,10 @@ class HTTPException : public Exception {
                 ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
 
   template<typename HEADERS>
-  static irs::containers::NodeHashMap<std::string, std::string> HTTPExtraInfo(
+  static irs::containers::FlatHashMap<std::string, std::string> HTTPExtraInfo(
     int status_code, const std::string& response_body, const HEADERS& headers,
     const std::string& reason) {
-    irs::containers::NodeHashMap<std::string, std::string> extra_info;
+    irs::containers::FlatHashMap<std::string, std::string> extra_info;
     extra_info["status_code"] = absl::StrCat(status_code);
     extra_info["reason"] = reason;
     extra_info["response_body"] = response_body;

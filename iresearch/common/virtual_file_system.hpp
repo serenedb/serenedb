@@ -15,6 +15,7 @@
 
 #include <array>
 #include <map>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -53,7 +54,7 @@ class VirtualFileSystem : public FileSystem {
   std::unique_ptr<FileWriter> OpenFileWriter(
     const std::string& path,
     optional_ptr<FileOpener> opener = nullptr) override;
-  void Compact(const std::vector<std::string>& paths) override;
+  void Compact(std::span<const std::string> paths) override;
 
   int64_t GetFileSize(FileHandle& handle) override;
   timestamp_t GetLastModifiedTime(FileHandle& handle) override;
@@ -71,7 +72,7 @@ class VirtualFileSystem : public FileSystem {
                      idx_t nr_bytes) override;
   void SyncDirectory(const std::string& directory,
                      optional_ptr<FileOpener> opener = nullptr) override;
-  void SyncFiles(const std::vector<std::string>& paths,
+  void SyncFiles(std::span<const std::string> paths,
                  optional_ptr<FileOpener> opener = nullptr) override;
 
   // need to look up correct fs for this
@@ -108,7 +109,7 @@ class VirtualFileSystem : public FileSystem {
                   optional_ptr<FileOpener> opener) override;
   bool TryRemoveFile(const std::string& filename,
                      optional_ptr<FileOpener> opener) override;
-  void RemoveFiles(const std::vector<std::string>& filenames,
+  void RemoveFiles(std::span<const std::string> filenames,
                    optional_ptr<FileOpener> opener) override;
 
   void RegisterSubSystem(std::unique_ptr<FileSystem> fs) override;

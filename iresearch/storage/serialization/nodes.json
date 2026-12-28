@@ -17,11 +17,6 @@
         "type": "CTEMaterialize"
       },
       {
-        "id": 103,
-        "name": "key_targets",
-        "type": "std::vector<ParsedExpression*>"
-      },
-      {
         "id": 104,
         "name": "payload_aggregates",
         "type": "std::vector<ParsedExpression*>"
@@ -362,7 +357,8 @@
       {
         "id": 104,
         "name": "subquery",
-        "type": "QueryNode*"
+        "type": "QueryNode*",
+        "nullable": true
       }
     ],
     "pointer_type": "none"
@@ -379,7 +375,8 @@
         "id": 101,
         "name": "star_expr",
         "type": "ParsedExpression*",
-        "property": "expr"
+        "property": "expr",
+        "nullable": true
       },
       {
         "id": 102,
@@ -727,6 +724,41 @@
         "id": 104,
         "name": "complete",
         "type": "bool"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "MultiFileColumnDefinition",
+    "includes": [
+      "iresearch/common/multi_file/multi_file_data.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 102,
+        "name": "children",
+        "type": "std::vector<MultiFileColumnDefinition>"
+      },
+      {
+        "id": 103,
+        "name": "default_expression",
+        "type": "std::unique_ptr<ParsedExpression>",
+        "nullable": true
+      },
+      {
+        "id": 104,
+        "name": "identifier",
+        "type": "Value"
       }
     ],
     "pointer_type": "none"

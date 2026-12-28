@@ -13,6 +13,7 @@
 
 #include <absl/strings/match.h>
 
+#include <span>
 #include <vector>
 
 #include "iresearch/common/string_util.hpp"
@@ -76,6 +77,7 @@ class Path {
   static bool IsSegment(std::string_view name);
   //! Whether FromString(path).IsRemote(), parsing no URL
   static bool IsRemote(std::string_view path);
+  static std::string_view WithoutQuery(std::string_view path);
 
   std::string ToString() const;
 
@@ -128,7 +130,7 @@ class Path {
     return Join(first).Join(rest...);
   }
 
-  Path Join(const std::vector<std::string>& paths) const {
+  Path Join(std::span<const std::string> paths) const {
     Path result = *this;
     for (const auto& rhs : paths) {
       result = result.Join(rhs);

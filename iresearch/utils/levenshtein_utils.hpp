@@ -111,9 +111,9 @@ class ParametricDescription {
   std::vector<transition_t> _transitions;  // transition table
   std::vector<byte_type> _distance;        // distances per state and offset
   uint32_t _chi_size{};                    // 2*max_distance_+1
+  uint8_t _max_distance{};                 // max allowed distance
   uint64_t _chi_max{};                     // 1 << chi_size
   size_t _num_states{};                    // number of parametric states
-  uint8_t _max_distance{};                 // max allowed distance
 };
 
 /// @brief builds parametric description of Levenshtein automaton

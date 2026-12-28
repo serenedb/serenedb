@@ -30,10 +30,10 @@
 namespace duckdb_shell {
 
 MetadataResult ShowDocumentation(ShellState& state,
-                                 const std::vector<std::string>& args);
+                                 std::span<const std::string> args);
 
 MetadataResult ToggleAbout(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   std::string about_text =
     "SereneDB is a real-time search and analytics database with Postgres wire "
     "protocol support.\n\n"
@@ -49,7 +49,7 @@ MetadataResult ToggleAbout(ShellState& state,
 }
 
 MetadataResult ToggleBail(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   if (args[1] == "auto") {
     state.bail = BailOnError::AUTOMATIC;
   } else if (state.StringToBool(args[1])) {
@@ -61,7 +61,7 @@ MetadataResult ToggleBail(ShellState& state,
 }
 
 MetadataResult ToggleBinary(ShellState& state,
-                            const std::vector<std::string>& args) {
+                            std::span<const std::string> args) {
   if (state.StringToBool(args[1])) {
     state.SetBinaryMode();
   } else {
@@ -71,7 +71,7 @@ MetadataResult ToggleBinary(ShellState& state,
 }
 
 MetadataResult ChangeDirectory(ShellState& state,
-                               const std::vector<std::string>& args) {
+                               std::span<const std::string> args) {
   if (state.safe_mode) {
     state.Print(PrintOutput::STDERR, ".cd cannot be used in -safe mode\n");
     return MetadataResult::FAIL;
@@ -82,20 +82,20 @@ MetadataResult ChangeDirectory(ShellState& state,
 }
 
 MetadataResult ToggleChanges(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   state.SetOrClearFlag(ShellFlags::SHFLG_CountChanges, args[1]);
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult ShowDatabases(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   auto result = state.ShowDatabases();
   return result == SuccessState::SUCCESS ? MetadataResult::SUCCESS
                                          : MetadataResult::FAIL;
 }
 
 MetadataResult SetSeparator(ShellState& state,
-                            const std::vector<std::string>& args,
+                            std::span<const std::string> args,
                             const char* separator_name, char& separator) {
   if (args.size() == 1) {
     state.Print(absl::StrCat("current ", separator_name, " separator: ",
@@ -119,17 +119,17 @@ MetadataResult SetSeparator(ShellState& state,
 }
 
 MetadataResult SetDecimalSep(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   return SetSeparator(state, args, "decimal", state.decimal_separator);
 }
 
 MetadataResult SetThousandSep(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   return SetSeparator(state, args, "thousand", state.thousand_separator);
 }
 
 MetadataResult SetLargeNumberRendering(ShellState& state,
-                                       const std::vector<std::string>& args) {
+                                       std::span<const std::string> args) {
   if (args[1] == "all") {
     state.large_number_rendering = LargeNumberRendering::ALL;
   } else if (args[1] == "footer") {
@@ -144,8 +144,7 @@ MetadataResult SetLargeNumberRendering(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult DumpTable(ShellState& state,
-                         const std::vector<std::string>& args) {
+MetadataResult DumpTable(ShellState& state, std::span<const std::string> args) {
   std::vector<std::string> patterns;
   const absl::Cleanup restore = [&state, flags = state.shellFlgs] {
     state.shellFlgs = flags;
@@ -180,13 +179,13 @@ MetadataResult DumpTable(ShellState& state,
 }
 
 MetadataResult ToggleEcho(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   state.SetOrClearFlag(ShellFlags::SHFLG_Echo, args[1]);
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult ToggleAutoFormat(ShellState& state,
-                                const std::vector<std::string>& args) {
+                                std::span<const std::string> args) {
   if (state.StringToBool(args[1])) {
     state.auto_format = AutoFormatMode::AUTO_FORMAT_COMPLETE_STATEMENTS;
   } else {
@@ -196,7 +195,7 @@ MetadataResult ToggleAutoFormat(ShellState& state,
 }
 
 MetadataResult ExitProcess(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -208,14 +207,14 @@ MetadataResult ExitProcess(ShellState& state,
 }
 
 MetadataResult ToggleHeaders(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   state.showHeader = state.StringToBool(args[1]);
   state.ShellSetFlag(ShellFlags::SHFLG_HeaderSet);
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult SetHighlightColors(ShellState& state,
-                                  const std::vector<std::string>& args) {
+                                  std::span<const std::string> args) {
   if (args.size() < 3 || args.size() > 4) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -228,14 +227,14 @@ MetadataResult SetHighlightColors(ShellState& state,
 }
 
 MetadataResult ToggleHighlightErrors(ShellState& state,
-                                     const std::vector<std::string>& args) {
+                                     std::span<const std::string> args) {
   state.highlight_errors =
     state.StringToBool(args[1]) ? OptionType::ON : OptionType::OFF;
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult ToggleHighlightMode(ShellState& state,
-                                   const std::vector<std::string>& args) {
+                                   std::span<const std::string> args) {
   if (args[1] == "mixed") {
     state.highlight_mode = HighlightMode::MIXED_MODE;
   } else if (args[1] == "dark") {
@@ -253,14 +252,13 @@ MetadataResult ToggleHighlightMode(ShellState& state,
 }
 
 MetadataResult ToggleHighlightResult(ShellState& state,
-                                     const std::vector<std::string>& args) {
+                                     std::span<const std::string> args) {
   state.highlight_results =
     state.StringToBool(args[1]) ? OptionType::ON : OptionType::OFF;
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShowHelp(ShellState& state,
-                        const std::vector<std::string>& args) {
+MetadataResult ShowHelp(ShellState& state, std::span<const std::string> args) {
   if (args.size() >= 2) {
     if (absl::EqualsIgnoreCase(args[1], "agent")) {
       state.PrintAgentHelp(PrintOutput::STDOUT, false);
@@ -302,7 +300,7 @@ MetadataResult ShowHelp(ShellState& state,
 }
 
 MetadataResult OpenProfileWeb(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   if (state.safe_mode) {
     state.Print(PrintOutput::STDERR, ".web cannot be used in -safe mode\n");
     return MetadataResult::FAIL;
@@ -312,7 +310,7 @@ MetadataResult OpenProfileWeb(ShellState& state,
 }
 
 MetadataResult RenderLastResult(ShellState& state,
-                                const std::vector<std::string>& args) {
+                                std::span<const std::string> args) {
   // if the last query produced a profiling tree (e.g. EXPLAIN ANALYZE), show
   // the full expanded query tree
   if (RenderExpandedQueryTree(state)) {
@@ -330,7 +328,7 @@ MetadataResult RenderLastResult(ShellState& state,
 }
 
 MetadataResult PrintHistory(ShellState& state,
-                            const std::vector<std::string>& args) {
+                            std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -368,8 +366,7 @@ MetadataResult PrintHistory(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleLog(ShellState& state,
-                         const std::vector<std::string>& args) {
+MetadataResult ToggleLog(ShellState& state, std::span<const std::string> args) {
   if (state.safe_mode) {
     state.Print(PrintOutput::STDERR, ".log cannot be used in -safe mode\n");
     return MetadataResult::FAIL;
@@ -381,7 +378,7 @@ MetadataResult ToggleLog(ShellState& state,
 }
 
 MetadataResult SetMaxBytes(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -394,7 +391,7 @@ MetadataResult SetMaxBytes(ShellState& state,
 }
 
 MetadataResult SetMaxCellWidth(ShellState& state,
-                               const std::vector<std::string>& args) {
+                               std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -408,7 +405,7 @@ MetadataResult SetMaxCellWidth(ShellState& state,
 }
 
 MetadataResult SetMaxRows(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   if (args.size() > 3) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -425,7 +422,7 @@ MetadataResult SetMaxRows(ShellState& state,
 }
 
 MetadataResult SetMaxWidth(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   if (args.size() > 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -438,19 +435,19 @@ MetadataResult SetMaxWidth(ShellState& state,
 }
 
 MetadataResult SetColumnRendering(ShellState& state,
-                                  const std::vector<std::string>& args) {
+                                  std::span<const std::string> args) {
   state.columns = 1;
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult SetRowRendering(ShellState& state,
-                               const std::vector<std::string>& args) {
+                               std::span<const std::string> args) {
   state.columns = 0;
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult ImportData(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   if (!state.ImportData(args)) {
     return MetadataResult::FAIL;
   }
@@ -458,7 +455,7 @@ MetadataResult ImportData(ShellState& state,
 }
 
 MetadataResult PrintArguments(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   state.Print(
     absl::StrCat(absl::StrJoin(args.begin() + 1, args.end(), " "), "\n"));
   return MetadataResult::SUCCESS;
@@ -469,8 +466,7 @@ void ShellState::SetPrompt(char* prompt, const std::string& new_value) {
   prompt[MAX_PROMPT_SIZE - 1] = '\0';
 }
 
-MetadataResult SetPrompt(ShellState& state,
-                         const std::vector<std::string>& args) {
+MetadataResult SetPrompt(ShellState& state, std::span<const std::string> args) {
   if (args.size() >= 2) {
     auto new_prompt = std::make_unique<Prompt>();
     new_prompt->ParsePrompt(args[1]);
@@ -492,7 +488,7 @@ MetadataResult SetPrompt(ShellState& state,
 }
 
 MetadataResult ConfigureProgressBar(ShellState& state,
-                                    const std::vector<std::string>& args) {
+                                    std::span<const std::string> args) {
   if (args.size() < 2 || args.size() > 3) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -513,7 +509,7 @@ MetadataResult ConfigureProgressBar(ShellState& state,
 }
 
 MetadataResult SetOutputMode(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   if (args.size() > 3) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -529,12 +525,11 @@ MetadataResult SetOutputMode(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult QuitProcess(ShellState&, const std::vector<std::string>& args) {
+MetadataResult QuitProcess(ShellState&, std::span<const std::string> args) {
   return MetadataResult::EXIT;
 }
 
-MetadataResult SetOutput(ShellState& state,
-                         const std::vector<std::string>& args) {
+MetadataResult SetOutput(ShellState& state, std::span<const std::string> args) {
   if (!state.SetOutputFile(args, OutputCommand::OUTPUT)) {
     return MetadataResult::FAIL;
   }
@@ -542,7 +537,7 @@ MetadataResult SetOutput(ShellState& state,
 }
 
 MetadataResult SetOutputOnce(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   if (!state.SetOutputFile(args, OutputCommand::ONCE)) {
     return MetadataResult::FAIL;
   }
@@ -550,7 +545,7 @@ MetadataResult SetOutputOnce(ShellState& state,
 }
 
 MetadataResult SetOutputExcel(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   if (!state.SetOutputFile(args, OutputCommand::EXCEL)) {
     return MetadataResult::FAIL;
   }
@@ -558,7 +553,7 @@ MetadataResult SetOutputExcel(ShellState& state,
 }
 
 MetadataResult ReadFromFile(ShellState& state,
-                            const std::vector<std::string>& args) {
+                            std::span<const std::string> args) {
   if (!state.ReadFromFile(args[1])) {
     return MetadataResult::FAIL;
   }
@@ -566,12 +561,11 @@ MetadataResult ReadFromFile(ShellState& state,
 }
 
 MetadataResult DisplaySchemas(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   return state.DisplaySchemas(args);
 }
 
-MetadataResult EditQuery(ShellState& state,
-                         const std::vector<std::string>& args) {
+MetadataResult EditQuery(ShellState& state, std::span<const std::string> args) {
   if (state.safe_mode) {
     state.Print(PrintOutput::STDERR, ".edit cannot be used in -safe mode\n");
     return MetadataResult::FAIL;
@@ -583,7 +577,7 @@ MetadataResult EditQuery(ShellState& state,
 }
 
 MetadataResult RunShellCommand(ShellState& state,
-                               const std::vector<std::string>& args) {
+                               std::span<const std::string> args) {
   if (args.size() < 2) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -592,13 +586,13 @@ MetadataResult RunShellCommand(ShellState& state,
 }
 
 MetadataResult ShowConfiguration(ShellState& state,
-                                 const std::vector<std::string>& args) {
+                                 std::span<const std::string> args) {
   state.ShowConfiguration();
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult SetStartupText(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   auto prev_display = state.startup_text;
   if (args[1] == "all") {
     state.startup_text = StartupText::ALL;
@@ -625,7 +619,7 @@ MetadataResult SetStartupText(ShellState& state,
 }
 
 MetadataResult ShowVersion(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   state.Print(absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n"));
 #define CTIMEOPT_VAL_(opt) #opt
 #define CTIMEOPT_VAL(opt) CTIMEOPT_VAL_(opt)
@@ -640,8 +634,7 @@ MetadataResult ShowVersion(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetWidths(ShellState& state,
-                         const std::vector<std::string>& args) {
+MetadataResult SetWidths(ShellState& state, std::span<const std::string> args) {
   std::vector<int> widths;
   widths.reserve(args.size() - 1);
   for (idx_t j = 1; j < args.size(); j++) {
@@ -652,41 +645,41 @@ MetadataResult SetWidths(ShellState& state,
 }
 
 MetadataResult ShowIndexes(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   return state.DisplayIndexes(args);
 }
 
 MetadataResult ShowManual(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   return state.DisplayManual(args);
 }
 
 MetadataResult ShowTables(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   return state.DisplayTables(args);
 }
 
 MetadataResult ToggleHighlighting(ShellState& state,
-                                  const std::vector<std::string>& args) {
+                                  std::span<const std::string> args) {
   ShellHighlight::SetHighlighting(state.StringToBool(args[1]));
   return MetadataResult::SUCCESS;
 }
 
 #ifdef HAVE_LINENOISE
 MetadataResult ToggleErrorRendering(ShellState& state,
-                                    const std::vector<std::string>& args) {
+                                    std::span<const std::string> args) {
   linenoiseSetErrorRendering(state.StringToBool(args[1]));
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult ToggleCompletionRendering(ShellState& state,
-                                         const std::vector<std::string>& args) {
+                                         std::span<const std::string> args) {
   linenoiseSetCompletionRendering(state.StringToBool(args[1]));
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult ToggleMultiLine(ShellState& state,
-                               const std::vector<std::string>& args) {
+                               std::span<const std::string> args) {
   if (args.size() != 1) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -695,7 +688,7 @@ MetadataResult ToggleMultiLine(ShellState& state,
 }
 
 MetadataResult ToggleSingleLine(ShellState& state,
-                                const std::vector<std::string>& args) {
+                                std::span<const std::string> args) {
   if (args.size() != 1) {
     return MetadataResult::PRINT_USAGE;
   }
@@ -736,7 +729,7 @@ double GetLum(const HighlightColorInfo& input) {
   return sqrt(0.241 * input.r + 0.691 * input.g + 0.068 * input.b);
 }
 
-idx_t FindColorGroup(const std::vector<std::vector<std::string>>& groups,
+idx_t FindColorGroup(std::span<const std::vector<std::string>> groups,
                      const std::string& name) {
   optional_idx group_idx;
   for (idx_t grp_idx = 0; grp_idx < groups.size(); grp_idx++) {
@@ -754,7 +747,7 @@ idx_t FindColorGroup(const std::vector<std::vector<std::string>>& groups,
 }
 
 MetadataResult DisplayColors(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   bool bold = false;
   bool underline = false;
   for (idx_t i = 1; i < args.size(); i++) {
@@ -785,7 +778,7 @@ MetadataResult DisplayColors(ShellState& state,
   // group and sort the colors
   // groups color by whether or not their name contains certain words
   // this is the order in which colors are displayed
-  std::vector<std::vector<std::string>> color_groups{
+  const std::vector<std::string> color_groups[] = {
     {"red", "maroon", "coral"},
     {"orange"},
     {"yellow", "gold", "khaki", "wheat"},
@@ -829,7 +822,7 @@ MetadataResult DisplayColors(ShellState& state,
 }
 
 MetadataResult SetReadLineVersion(ShellState& state,
-                                  const std::vector<std::string>& args) {
+                                  std::span<const std::string> args) {
   if (args[1] == "linenoise") {
 #ifdef HAVE_LINENOISE
     state.rl_version = ReadLineVersion::LINENOISE;
@@ -845,8 +838,7 @@ MetadataResult SetReadLineVersion(ShellState& state,
   return MetadataResult::PRINT_USAGE;
 }
 
-MetadataResult SetPager(ShellState& state,
-                        const std::vector<std::string>& args) {
+MetadataResult SetPager(ShellState& state, std::span<const std::string> args) {
   if (args.size() == 1) {
     // Show current pager status
     const auto mode_str = [&]() -> std::string_view {

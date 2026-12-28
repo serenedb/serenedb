@@ -218,11 +218,11 @@ void ExtractAnyAllOfArgs(
              duckdb::ExpressionClass::BOUND_FUNCTION) {
     const auto& list_fn =
       irs::utils::downCast<duckdb::BoundFunctionExpression>(list_expr);
-    const auto& list_fn_name = list_fn.Function().GetName().GetIdentifierName();
+    const auto list_fn_name = list_fn.Function().GetPrimaryName();
     if (list_fn_name != "list_value" && list_fn_name != "array_value") {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("list arg must be a literal list or array (got: ",
-                              list_fn_name, ")"),
+                              list_fn.Function().GetName(), ")"),
                       ERR_HINT(kSyntaxHint));
     }
     for (const auto& e : list_fn.GetChildren()) {

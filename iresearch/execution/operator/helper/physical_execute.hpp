@@ -40,6 +40,7 @@ class PhysicalExecute : public PhysicalOperator {
 
  public:
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
+  void ClearStates() override;
 };
 
 }  // namespace duckdb

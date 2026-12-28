@@ -326,9 +326,8 @@ bool PhysicalLimit::HandleOffset(DataChunk& input, idx_t& current_offset,
 Value PhysicalLimit::GetDelimiter(ExecutionContext& context, DataChunk& input,
                                   const Expression& expr) {
   DataChunk limit_chunk;
-  std::vector<LogicalType> types{expr.GetReturnType()};
   auto& allocator = Allocator::Get(context.client);
-  limit_chunk.Initialize(allocator, types);
+  limit_chunk.Initialize(allocator, {expr.GetReturnType()});
   ExpressionExecutor limit_executor(context.client, &expr);
   // only evaluate the expression on the first row of the input
   DataChunk single_row_input;

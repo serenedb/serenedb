@@ -28,10 +28,6 @@
 #include "iresearch/execution/join_hashtable.hpp"
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
-#include "iresearch/function/aggregate/distributive_function_utils.hpp"
-#include "iresearch/function/aggregate/distributive_functions.hpp"
-#include "iresearch/function/builtin_function_lookup.hpp"
-#include "iresearch/function/function_binder.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -42,21 +38,23 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/number_of_cores.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
 
 namespace duckdb {
 
 PhysicalHashJoin::PhysicalHashJoin(
   PhysicalPlan& physical_plan, LogicalOperator& op, PhysicalOperator& left,
   PhysicalOperator& right, std::vector<JoinCondition> conds, JoinType join_type,
-  const std::vector<ProjectionIndex>& left_projection_map,
-  const std::vector<ProjectionIndex>& right_projection_map,
+  std::span<const ProjectionIndex> left_projection_map,
+  std::span<const ProjectionIndex> right_projection_map,
   std::vector<LogicalType> delim_types, idx_t estimated_cardinality,
   std::unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
   : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::HASH_JOIN,
@@ -125,8 +123,8 @@ PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan& physical_plan,
 void PhysicalHashJoin::ExtractResidualPredicateColumns(
   std::unique_ptr<Expression>& predicate, idx_t probe_column_count,
   std::vector<idx_t>& probe_column_ids, std::vector<idx_t>& build_column_ids) {
-  irs::containers::NodeHashSet<idx_t> probe_cols;
-  irs::containers::NodeHashSet<idx_t> build_cols;
+  irs::containers::FlatHashSet<idx_t> probe_cols;
+  irs::containers::FlatHashSet<idx_t> build_cols;
 
   ExpressionIterator::EnumerateExpression(
     predicate, [&](std::unique_ptr<Expression>& expr) {
@@ -149,11 +147,11 @@ void PhysicalHashJoin::ExtractResidualPredicateColumns(
 }
 
 void PhysicalHashJoin::InitializeResidualPredicate(
-  const std::vector<LogicalType>& lhs_input_types,
-  const std::vector<idx_t>& probe_cols) {
+  std::span<const LogicalType> lhs_input_types,
+  std::span<const idx_t> probe_cols) {
   D_ASSERT(residual_info);
   // build lhs_probe_columns (output + predicate columns)
-  irs::containers::NodeHashSet<idx_t> required_probe_cols;
+  irs::containers::FlatHashSet<idx_t> required_probe_cols;
   for (auto col : lhs_output_columns.col_idxs) {
     required_probe_cols.insert(col);
   }
@@ -192,12 +190,12 @@ void PhysicalHashJoin::InitializeResidualPredicate(
 }
 
 void PhysicalHashJoin::InitializeBuildSide(
-  const std::vector<LogicalType>& lhs_input_types,
-  const std::vector<LogicalType>& rhs_input_types,
-  const std::vector<ProjectionIndex>& right_projection_map,
-  const std::vector<idx_t>& build_cols) {
-  irs::containers::NodeHashMap<idx_t, idx_t> build_columns_in_conditions;
-  irs::containers::NodeHashMap<idx_t, idx_t> build_input_to_layout;
+  std::span<const LogicalType> lhs_input_types,
+  std::span<const LogicalType> rhs_input_types,
+  std::span<const ProjectionIndex> right_projection_map,
+  std::span<const idx_t> build_cols) {
+  irs::containers::FlatHashMap<idx_t, idx_t> build_columns_in_conditions;
+  irs::containers::FlatHashMap<idx_t, idx_t> build_input_to_layout;
 
   // Only consider comparison conditions for the hash join conditions
   idx_t cond_idx = 0;
@@ -263,11 +261,11 @@ void PhysicalHashJoin::InitializeBuildSide(
 }
 
 void PhysicalHashJoin::MapResidualBuildColumns(
-  const std::vector<LogicalType>& lhs_input_types,
-  const std::vector<LogicalType>& rhs_input_types,
-  const std::vector<idx_t>& build_cols,
-  const irs::containers::NodeHashMap<idx_t, idx_t>& build_columns_in_conditions,
-  irs::containers::NodeHashMap<idx_t, idx_t>& build_input_to_layout) {
+  std::span<const LogicalType> lhs_input_types,
+  std::span<const LogicalType> rhs_input_types,
+  std::span<const idx_t> build_cols,
+  const irs::containers::FlatHashMap<idx_t, idx_t>& build_columns_in_conditions,
+  irs::containers::FlatHashMap<idx_t, idx_t>& build_input_to_layout) {
   if (!residual_info) {
     return;
   }
@@ -402,7 +400,7 @@ struct LayoutGate {
 //! Shared by publisher and empty-input fallback to avoid drift.
 static std::shared_ptr<TupleDataLayout> BuildJoinLayout(
   const std::vector<LogicalType>& cond_types,
-  const std::vector<LogicalType>& build_types, JoinType join_type,
+  std::span<const LogicalType> build_types, JoinType join_type,
   optional_ptr<const DictSurvivingInfo> dict_info) {
   std::vector<LogicalType> layout_types(cond_types);
   layout_types.reserve(cond_types.size() + build_types.size() + 2);
@@ -611,6 +609,8 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
   //! Local hash tables whose ownership has been transferred during the normal
   //! one-shot finalize path
   std::vector<std::unique_ptr<JoinHashTable>> owned_local_hash_tables;
+  irs::PairwiseMerge<std::unique_ptr<JoinHashTable::CorrelatedKeys>>
+    correlated_keys;
 
   //! Excess probe data gathered during Sink
   std::vector<LogicalType> probe_types;
@@ -785,51 +785,15 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(
       // the correlated MARK join has one more condition than the amount of
       // correlated columns this is the case in a correlated ANY() expression in
       // this case we need to keep track of additional entries, namely:
-      // - (1) the total amount of elements per group
-      // - (2) the amount of non-null elements per group
+      // - (1) the groups with a value that isn't NULL
+      // - (2) the groups with a NULL value
       // we need these to correctly deal with the cases of either:
       // - (1) the group being empty [in which case the result is always false,
       // even if the comparison is NULL]
       // - (2) the group containing a NULL value [in which case FALSE becomes
       // NULL]
-      auto& info = result->mark_join_info;
-
-      std::vector<LogicalType> delim_payload_types;
-      std::vector<AggregateObject> correlated_aggregates;
-      std::unique_ptr<BoundAggregateExpression> aggr;
-
-      // jury-rigging the GroupedAggregateHashTable
-      // we need a count_star and a count to get counts with and without NULLs
-
-      FunctionBinder function_binder(context);
-      aggr = function_binder.BindAggregateFunction(
-        GetBuiltinAggregateFunction(context, CountStarFun::Name, {}), {},
-        nullptr, AggregateType::NON_DISTINCT);
-      correlated_aggregates.emplace_back(*aggr);
-      delim_payload_types.push_back(aggr->GetReturnType());
-      info.correlated_aggregates.push_back(std::move(aggr));
-
-      auto count_fun = GetBuiltinAggregateFunction(context, CountFun::Name,
-                                                   {LogicalType::BIGINT});
-      std::vector<std::unique_ptr<Expression>> children;
-      // this is a dummy but we need it to make the hash table understand whats
-      // going on
-      children.push_back(std::make_unique<BoundReferenceExpression>(
-        count_fun->GetReturnType(), 0U));
-      aggr = function_binder.BindAggregateFunction(std::move(count_fun),
-                                                   std::move(children), nullptr,
-                                                   AggregateType::NON_DISTINCT);
-      correlated_aggregates.emplace_back(*aggr);
-      delim_payload_types.push_back(aggr->GetReturnType());
-      info.correlated_aggregates.push_back(std::move(aggr));
-
-      auto& allocator = BufferAllocator::Get(context);
-      info.correlated_counts = std::make_unique<GroupedAggregateHashTable>(
-        context, allocator, delim_types, delim_payload_types,
-        std::move(correlated_aggregates));
-      info.correlated_types = delim_types;
-      info.group_chunk.InitializeEmpty(delim_types);
-      info.result_chunk.Initialize(allocator, delim_payload_types);
+      result->mark_join_info.correlated_types = delim_types;
+      result->InitializeCorrelatedMarkJoin();
     }
   }
   const bool has_row_equality =
@@ -932,6 +896,11 @@ SinkCombineResultType PhysicalHashJoin::Combine(
   if (has_layout) {
     lstate.hash_table->GetSinkCollection().FlushAppendState(
       lstate.append_state);
+    if (auto& keys = lstate.hash_table->mark_join_info.correlated_keys) {
+      gstate.correlated_keys.Add(std::move(keys), [](auto& own, auto& waiting) {
+        own->Combine(*waiting);
+      });
+    }
   }
   {
     absl::MutexLock guard(gstate.lock);
@@ -1564,6 +1533,9 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
   auto& sink = downCast<HashJoinGlobalSinkState>(input.global_state);
   auto& ht = *sink.hash_table;
 
+  if (auto keys = sink.correlated_keys.Take()) {
+    ht.mark_join_info.correlated_keys = std::move(keys);
+  }
   // the filter covers the whole build side once Sink is done
   ht.SealBloomFilters();
 
@@ -1711,9 +1683,8 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
 //! Structural gate for the compressed-vector probe paths; evaluated once per
 //! operator state. Decides whether to allocate ProbeState::dict_state; Probe()
 //! dispatches into the fast paths whenever that allocation is present.
-static bool CanUseCompressedProbe(
-  const HashJoinGlobalSinkState& sink,
-  const std::vector<JoinCondition>& conditions) {
+static bool CanUseCompressedProbe(const HashJoinGlobalSinkState& sink,
+                                  std::span<const JoinCondition> conditions) {
   if (sink.external) {
     // external joins re-finalize the HT mid-probe, invalidating the per-id
     // pointer cache
@@ -1851,12 +1822,12 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(
   D_ASSERT(!sink.scanned_data);
 
   if (sink.hash_table->Count() == 0) {
-    if (sink.hash_table->HasUncorrelatedMarkJoin()) {
+    if (sink.hash_table->MarkCanBeUnknown()) {
       state.lhs_join_keys.Reset();
       state.probe_executor.Execute(input, state.lhs_join_keys);
       state.lhs_probe_data.ReferenceColumns(input, lhs_probe_columns.col_idxs);
-      sink.hash_table->ConstructMarkJoinResult(state.lhs_join_keys,
-                                               state.lhs_probe_data, chunk);
+      state.scan_structure.ConstructMarkJoinResult(
+        state.lhs_join_keys, state.lhs_probe_data, chunk, nullptr);
       return OperatorResultType::NEED_MORE_INPUT;
     }
     if (EmptyResultIfRHSIsEmpty()) {
@@ -1958,10 +1929,9 @@ class HashJoinGlobalSourceState : public GlobalSourceState {
   bool SupportsReuse() const override { return true; }
 
  public:
-  const PhysicalHashJoin& op;
-
   //! For synchronizing the external hash join
   std::atomic<HashJoinSourceStage> global_stage;
+  const PhysicalHashJoin& op;
 
   //! For HT build synchronization
   idx_t build_chunk_idx = DConstants::INVALID_INDEX;
@@ -2391,10 +2361,9 @@ void HashJoinLocalSourceState::ExternalProbe(HashJoinGlobalSinkState& sink,
   lhs_probe_data.ReferenceColumns(lhs_probe_chunk,
                                   gstate.op.lhs_probe_columns.col_idxs);
 
-  if (sink.hash_table->Count() == 0 &&
-      sink.hash_table->HasUncorrelatedMarkJoin()) {
-    sink.hash_table->ConstructMarkJoinResult(lhs_join_keys, lhs_probe_data,
-                                             chunk);
+  if (sink.hash_table->Count() == 0 && sink.hash_table->MarkCanBeUnknown()) {
+    scan_structure.ConstructMarkJoinResult(lhs_join_keys, lhs_probe_data, chunk,
+                                           nullptr);
     empty_ht_probe_in_progress = true;
     return;
   }

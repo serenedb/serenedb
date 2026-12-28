@@ -1,0 +1,89 @@
+# Comparisons of a truncated time or of its date with a constant give the same
+# in a list of columns, in the filter of an aggregate and in WHERE.
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE dcp (id int, ts timestamp, dt date, i int);
+
+statement ok
+INSERT INTO dcp VALUES
+  (1, '2020-01-01 00:00', '2020-01-01', 1), (2, '2020-01-15 00:00', '2020-01-15', 2), (3, '2020-01-15 23:59:59.999999', '2020-01-31', 3),
+  (4, '2020-02-01 00:00', '2020-02-01', 4), (5, NULL, NULL, NULL), (6, 'infinity', 'infinity', 5), (7, '-infinity', '-infinity', 6);
+
+query
+SELECT id, date_trunc('month', ts) = TIMESTAMP '2020-01-15' AS never, date_trunc('month', ts) <> TIMESTAMP '2020-01-15' AS always,
+       date_trunc('month', ts) = TIMESTAMP '2020-01-01' AS january, date_trunc('month', ts) <> TIMESTAMP '2020-01-01' AS another
+FROM dcp ORDER BY id;
+----
+id	never	always	january	another
+1	f	t	t	f
+2	f	t	t	f
+3	f	t	t	f
+4	f	t	f	t
+5	NULL	NULL	NULL	NULL
+6	f	t	f	t
+7	f	t	f	t
+
+query
+SELECT id, date_trunc('month', dt) < TIMESTAMP '2020-01-15' AS less, date_trunc('month', dt) >= TIMESTAMP '2020-01-15' AS not_less,
+       date_trunc('month', dt) < TIMESTAMP '2020-02-01' AS less_first, date_trunc('month', dt) >= TIMESTAMP '2020-02-01' AS not_less_first,
+       date_trunc('month', dt) <= TIMESTAMP '2020-01-15' AS not_more, date_trunc('month', dt) > TIMESTAMP '2020-01-15' AS more
+FROM dcp ORDER BY id;
+----
+id	less	not_less	less_first	not_less_first	not_more	more
+1	t	f	t	f	t	f
+2	t	f	t	f	t	f
+3	t	f	t	f	t	f
+4	f	t	f	t	f	t
+5	NULL	NULL	NULL	NULL	NULL	NULL
+6	f	t	f	t	f	t
+7	t	f	t	f	t	f
+
+query
+SELECT id, ts::date = DATE '2020-01-15' AS that_day, ts::date = DATE 'infinity' AS never_ends, ts::date = DATE '-infinity' AS never_began
+FROM dcp ORDER BY id;
+----
+id	that_day	never_ends	never_began
+1	f	f	f
+2	t	f	f
+3	t	f	f
+4	f	f	f
+5	NULL	NULL	NULL
+6	f	t	f
+7	f	f	t
+
+query
+SELECT count(*) FILTER (WHERE ts::date = DATE '2020-01-15') AS that_day, count(*) FILTER (WHERE date_trunc('month', ts) = TIMESTAMP '2020-01-01') AS january,
+       count(*) FILTER (WHERE ts::date = DATE 'infinity') AS never_ends, count(*) FILTER (WHERE date_trunc('month', ts) <> TIMESTAMP '2020-01-15') AS always
+FROM dcp;
+----
+that_day	january	never_ends	always
+2	3	1	6
+
+query
+SELECT (SELECT count(*) FROM dcp WHERE ts::date = DATE '2020-01-15') AS that_day, (SELECT count(*) FROM dcp WHERE date_trunc('month', ts) = TIMESTAMP '2020-01-01') AS january,
+       (SELECT count(*) FROM dcp WHERE ts::date = DATE 'infinity') AS never_ends, (SELECT count(*) FROM dcp WHERE date_trunc('month', ts) <> TIMESTAMP '2020-01-15') AS always;
+----
+that_day	january	never_ends	always
+2	3	1	6
+
+query
+SELECT (SELECT count(*) FROM dcp WHERE i::float8 = 1.5) AS between_two, (SELECT count(*) FROM dcp WHERE i::float8 = 2) AS one, count(*) FILTER (WHERE i::float8 = 1.5) AS filtered FROM dcp;
+----
+between_two	one	filtered
+0	1	0
+
+query
+SELECT id, date_part('ye' || 'ar', ts) AS year FROM dcp WHERE id < 6 ORDER BY id;
+----
+id	year
+1	2020
+2	2020
+3	2020
+4	2020
+5	NULL
+
+statement ok
+RESET TimeZone;

@@ -173,11 +173,11 @@ class ColFilterChain {
     bool row_gather = false;
     bool lasting = false;
     bool slow = false;
+    duckdb::FilterPropagateResult verdict =
+      duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
-    duckdb::FilterPropagateResult verdict =
-      duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;

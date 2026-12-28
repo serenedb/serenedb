@@ -1,0 +1,102 @@
+# A document that is read as blocks and written back is the same document. The
+# second column is what is written when the source spells the same thing in
+# another way.
+
+statement ok
+CREATE TABLE mrd AS SELECT id, source, coalesce(written, source) AS written FROM (VALUES
+  (1, E'- [ ] write tests\n- [x] fix bug', NULL),
+  (2, E'See the note[^1].\n\n[^1]: The note.', NULL),
+  (3, E'A [[Wiki Page]] and array[0].', NULL),
+  (4, E'#tag at the start, <b>raw</b> &amp;lt; AT&T', E'#tag at the start, <b>raw</b> \\&lt; AT&T'),
+  (5, E'1\\. Not a list\n\n\\- not a list\n\n\\+ not a list', NULL),
+  (6, E'Hello\\\n\\- world', E'Hello  \n\\- world'),
+  (7, E'## 1. Introduction\n\n**1. Bold**', NULL),
+  (8, E'## C\\#\n\n## C \\#\n\n### a ##\\#', E'## C#\n\n## C \\#\n\n### a ##\\#'),
+  (9, E'Two  \nlines\n===', E'# Two lines'),
+  (10, E'[manual](<my file.pdf>) and [a](b "say \\"hi\\" \\\\ &amp;amp;")', E'[manual](<my file.pdf>) and [a](b "say \\"hi\\" \\\\ &amp;amp;")'),
+  (11, E'[set](https://en.wikipedia.org/wiki/Set_(math)) [half](<a(b>) [empty](<> "title")', NULL),
+  (12, E'![Figure \\[1\\]](x.png) ![a \\*b\\*](y.png) ![half\\]](z.png)', E'![Figure [1]](x.png) ![a \\*b\\*](y.png) ![half\\]](z.png)'),
+  (13, E'![a [link](u) in an image](x.png)', E'![a link in an image](x.png)'),
+  (14, E'wow\\![x](y) and wow![x](y)', NULL),
+  (15, E'` `` ` and ``` a``b`c ```', E'``` `` ``` and ``` a``b`c ```'),
+  (16, E'***\n\n# Title\n\n***', E'***\n\n# Title\n\n---'),
+  (17, E'- a\n- ***\n- b', NULL),
+  (18, E'**Note:**_text_ *a*__b__*c*', NULL),
+  (19, E'*_a_* ***b*** _*c* d_', E'_*a*_ ***b*** _*c* d_'),
+  (20, E'- a\n  ```\n  c\n  ```\n  more\n- b', NULL),
+  (21, E'- # A\n  text\n- > q\n\n  p', E'- # A\n\n  text\n\n- > q\n\n  p'),
+  (22, E'- # A\n  text\n- b\n  > q\n  - c', NULL),
+  (23, E'- a\n\n+ b\n\n- c\n\n1. d\n\n1) e\n\n1. f', NULL),
+  (24, E'0. zero\n1. one', NULL),
+  (25, E'>\n\nafter', NULL),
+  (26, E'```\ncode\n\n\n```\n\n```\n```\n\n```py\n```', NULL),
+  (27, E'~~~~ a`b\n~~~\n~~~~', NULL),
+  (28, E'| a |\n|---|\n| x<br>y\\|z |\n| [x](<my url>) |\n| [docs/a.md](docs/a.md) |\n| <https://a.b> |\n| [a\\]b](c) |', NULL),
+  (29, E'<?php echo 1 ?>\n\ntext <?php 1 ?> more, \\<?php 2 ?>', NULL),
+  (30, E'Foo\n    ***\n\n\\~~~ \\` \\* \\_ \\\\', E'Foo \\*\\*\\*\n\n\\~~~ \\` \\* \\_ \\\\'),
+  (31, E'| `Name` | *Meaning* | c |\n|:---:|---:|---|\n| `<release>` | **bold** and *it*_al_ | - |\n| \\*x\\* | [`a\\|b`](u) \\_y\\_ \\\\ | 1. x |\n| <b>raw</b> | \\<b> \\&lt; ![i](j.png) | # |', NULL),
+  (32, E'Name | `Value`\n--- | ---\na | b', E'| Name | `Value` |\n|---|---|\n| a | b |')) v(id, source, written);
+
+
+query
+SELECT id, to_json(md_blocks_to_md(parse_markdown_to_md_blocks(source)))::TEXT AS written, to_json(written || E'\n\n')::TEXT AS expected FROM mrd
+WHERE md_blocks_to_md(parse_markdown_to_md_blocks(source)) IS DISTINCT FROM written || E'\n\n' ORDER BY id;
+----
+id	written	expected
+
+
+query
+SELECT id FROM mrd WHERE md_blocks_to_md(parse_markdown_to_md_blocks(written)) IS DISTINCT FROM written || E'\n\n' ORDER BY id;
+----
+id
+
+
+statement ok
+DROP TABLE mrd;
+
+
+query
+SELECT b.content, b.attributes FROM (SELECT unnest(parse_markdown_to_md_blocks(E'| a | b |\n|---|---|\n| 1 | [x](y) |\n')) AS b) q;
+----
+content	attributes
+{"headers":["a","b"],"rows":[["1","[x](y)"]]}	{}
+
+
+query
+SELECT b.content, to_json(b.attributes['markdown'])::TEXT AS markdown FROM (SELECT unnest(parse_markdown_to_md_blocks(E'| a | b |\n|---|--:|\n| `1` | *x* |\n')) AS b) q;
+----
+content	markdown
+{"headers":["a","b"],"rows":[["1","x"]]}	"| a | b |\\n|---|---:|\\n| `1` | *x* |\\n"
+
+
+query
+SELECT to_json(md_blocks_to_md([{kind: b.kind, element_type: b.element_type, content: changed, level: b.level, encoding: b.encoding, attributes: b.attributes, element_order: b.element_order}]))::TEXT AS written
+FROM (SELECT unnest(parse_markdown_to_md_blocks(E'| Name | `Value` |\n|---|--:|\n| `a<b>` | 1 |\n| `c` | 2 |\n| **d** | 3 |\n')) AS b) q,
+     (VALUES (1, '{"headers":["Name","Value"],"rows":[["c","20"],["d","3"]]}'), (2, '{"headers":["Value","Name"],"rows":[["1","a<b>"]]}'), (3, '{"headers":["Name","Value"],"rows":[]}')) v(id, changed) ORDER BY id;
+----
+written
+"| Name | `Value` |\\n|---|---:|\\n| `c` | 20 |\\n| **d** | 3 |\\n\\n"
+"| `Value` | Name |\\n|---|---|\\n| 1 | `a<b>` |\\n\\n"
+"| Name | `Value` |\\n|---|---:|\\n\\n"
+
+
+query
+SELECT md_blocks_to_md([
+  {kind: 'block', element_type: 'table', content: '{"headers": [], "rows": [["a"], ["b", "c"]]}', level: 1, encoding: 'json', attributes: MAP {}::MAP(VARCHAR, VARCHAR), element_order: 0}]) = E'|  |  |\n|---|---|\n| a |\n| b | c |\n\n' AS headerless_table,
+  md_blocks_to_md([
+  {kind: 'block', element_type: 'heading', content: 'Rc<T> and __init__', level: 1, encoding: 'text', attributes: MAP {'heading_level': '2'}, element_order: 0}]) = E'## Rc\\<T> and \\_\\_init\\_\\_\n\n' AS plain_heading,
+  md_blocks_to_md([
+  {kind: 'block', element_type: 'paragraph', content: '', level: 1, encoding: 'text', attributes: MAP {}::MAP(VARCHAR, VARCHAR), element_order: 0},
+  {kind: 'inline', element_type: 'text', content: E'      indented  \n      twice', level: 2, encoding: 'text', attributes: MAP {}::MAP(VARCHAR, VARCHAR), element_order: 1}]) = E' indented\ntwice\n\n' AS indented_text;
+----
+headerless_table	plain_heading	indented_text
+t	t	t
+
+
+query
+SELECT md_block_to_md({kind: 'block', element_type: 'blockquote', level: NULL, encoding: 'json', attributes: MAP {}::MAP(VARCHAR, VARCHAR), element_order: 0,
+  content: '[{"t":"Para","c":[{"t":"Str","c":"1."},{"t":"Space"},{"t":"Span","c":[["id",["class"],[["k","v"]]],[{"t":"Str","c":"a*b*c"}]]},{"t":"Space"},{"t":"Code","c":[["",[],[]],"x`y"]},{"t":"Space"},{"t":"Link","c":[["",[],[]],[{"t":"Str","c":"l"}],["my url","a \"title\""]]}]}]'})
+  = E'> 1\\. a\\*b\\*c `` x`y `` [l](<my url> "a \\"title\\"")\n\n' AS pandoc;
+----
+pandoc
+t

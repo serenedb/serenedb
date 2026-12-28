@@ -24,6 +24,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <span>
 
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
@@ -42,9 +43,11 @@ class SortKeyBoundary {
 
   const irs::Published<std::string>& Key() const { return key; }
   void Update(string_t new_key);
+  void TryUpdate(string_t new_key) ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void Reset();
 
  private:
+  bool Tighten(string_t new_key) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void UpdateFilter();
   void SetFilter();
 
@@ -61,7 +64,7 @@ class SortKeyBoundary {
 class SortKeyBoundaryFilter {
  public:
   SortKeyBoundaryFilter(Allocator& allocator,
-                        const std::vector<LogicalType>& types,
+                        std::span<const LogicalType> types,
                         std::vector<OrderModifiers> modifiers);
 
   idx_t Select(const SortKeyBoundary& boundary, DataChunk& keys, bool inclusive,

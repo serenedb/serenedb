@@ -38,10 +38,9 @@
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/math_utils.hpp>
 #include <iresearch/utils/number_of_cores.hpp>
-#include <numeric>
 #include <optional>
-#include <tuple>
 #include <vector>
 
 #include "connector/scan/scan_function.hpp"
@@ -101,31 +100,35 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
 
 void ScanUnits::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
   SDB_ASSERT(keys.size() == _runs.size());
-  _run_keys = std::move(keys);
-  _orders = std::make_unique<RunOrder[]>(_runs.size());
-  absl::MutexLock lock{&_order_mutex};
-  _run_next.assign(_runs.size(), kUnsorted);
-  _heap.clear();
-  _heap.reserve(_runs.size());
-  for (uint32_t run = 0; run != _runs.size(); ++run) {
-    _heap.push_back({_run_keys[run], run});
+  _sorted_runs.reserve(keys.size());
+  for (uint32_t run = 0; run != keys.size(); ++run) {
+    _sorted_runs.push_back({keys[run], run});
   }
-  absl::c_make_heap(_heap, std::greater{});
+  absl::c_sort(_sorted_runs);
+  _orders = std::make_unique<RunOrder[]>(keys.size());
 }
 
-void ScanUnits::SortRun(std::span<const ScanUnit> units, RunOrder& order) {
-  order.offsets.resize(units.size());
-  std::iota(order.offsets.begin(), order.offsets.end(), 0);
-  absl::c_sort(order.offsets, [&](uint32_t l, uint32_t r) {
-    return std::tie(order.keys[l], units[l].rg_begin) <
-           std::tie(order.keys[r], units[r].rg_begin);
-  });
-  std::vector<duckdb::RowGroupOrderKey> keys;
-  keys.reserve(units.size());
-  for (const auto i : order.offsets) {
-    keys.push_back(order.keys[i]);
+bool ScanUnits::TakeUnit(const OrderEntry& expected, OrderCursor& cursor,
+                         Range& range) {
+  auto& order = _orders[expected.index];
+  const auto& units = order.units;
+  const auto seen = order.next.load(std::memory_order_relaxed);
+  if (seen >= units.size()) {
+    return false;
   }
-  order.keys = std::move(keys);
+  if (units[seen].key != expected.key) {
+    cursor.runs.push({units[seen].key, expected.index});
+    return false;
+  }
+  const auto taken = order.next.fetch_add(1, std::memory_order_relaxed);
+  if (taken + 1 < units.size()) {
+    cursor.runs.push({units[taken + 1].key, expected.index});
+  }
+  if (taken >= units.size()) {
+    return false;
+  }
+  range = {units[taken].index, units[taken].index + 1};
+  return true;
 }
 
 void ScanUnits::Slice() {
@@ -464,6 +467,20 @@ void OrderUnits(ScanGlobalState& g,
   }
 }
 
+uint64_t WindowsFor(const ScanGlobalState& g, uint64_t rows) {
+  uint64_t windows = 0;
+  for (const auto seg : g.segment_order) {
+    const auto& sub = g.reader[seg];
+    const uint64_t live = sub.LiveDocs();
+    if (const auto found = std::min(rows, live)) {
+      windows +=
+        irs::math::DivCeil64(found * sub.Docs(), live * STANDARD_VECTOR_SIZE);
+      rows -= found;
+    }
+  }
+  return windows;
+}
+
 bool ConstantCount(const irs::Filter& filter) {
   if (filter.type() == irs::Type<irs::ByTerm>::id()) {
     return true;
@@ -731,6 +748,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   if (single) {
     parallel = 1;
   }
+  if (g.row_limit.IsValid() && !bind.partitions_to_scan &&
+      EveryRowQualifies(g)) {
+    parallel = std::min(parallel, WindowsFor(g, g.row_limit.GetIndex()));
+  }
   g.workers = static_cast<uint32_t>(std::clamp<uint64_t>(
     std::min(threads, parallel), 1, std::numeric_limits<uint32_t>::max()));
   if (g.sampling.do_system_sample && g.sampling.is_percentage &&
@@ -766,10 +787,8 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
     bool more = false;
     if (g.Ordered()) {
       g.units.Finished(std::exchange(l.finished, 0));
-      more = g.units.ClaimOrdered(
-        claimed, l.claimed_run, KeysOfRuns(g),
-        [&](const duckdb::RowGroupOrderKey& key) { return IsNullKey(g, key); },
-        OrderPruned(g, l));
+      more = g.units.ClaimOrdered(l.order_cursor, claimed, l.claimed_run,
+                                  KeysOfRuns(g), OrderPruned(g, l));
     } else {
       if (!l.slot) {
         l.slot = g.units.SlotOf(l.worker);

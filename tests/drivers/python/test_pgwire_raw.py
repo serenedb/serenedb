@@ -2256,6 +2256,36 @@ def test_declared_numeric_parameter_keeps_the_described_row_type(conn):
     conn.run_ok("deallocate dnum")
 
 
+@pytest.mark.parametrize(
+    "query, params, expected",
+    [
+        ("select $1 * 2 as v", (None, b"1.4", b"3"), [None, 2.8, 6]),
+        ("select coalesce($1, 0) as v", (b"1.5", None), [1.5, 0]),
+        ("select greatest($1, 2) as v", (b"1.5", b"2.5"), [2, 2.5]),
+        ("select round($1, 1) as v", (b"1.44", b"7"), [1.4, 7]),
+        (
+            "select sum(i * $1) as v from generate_series(1, 2) g(i)",
+            (b"1.5", b"2"),
+            [4.5, 6],
+        ),
+    ],
+)
+def test_a_parameter_declared_numeric_is_described_as_numeric(
+        conn, query, params, expected):
+    conn.parse("dnum", query, oids=(1700,))
+    conn.describe("S", "dnum")
+    for value in params:
+        conn.bind("", "dnum", params=(value,))
+        conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert [(name, oid) for name, oid, _ in row_description(m)] == [("v", 1700)]
+    values = [_data_row(row)[0] for row in rows(m)]
+    assert [value and float(value) for value in values] == expected
+    conn.run_ok("deallocate dnum")
+
+
 def test_binary_jsonb_parameter(conn):
     conn.parse("", "select $1::text", oids=(3802,))
     conn.bind("", "", params=(b'\x01{"a": [1, "x"]}',), formats=(1,))

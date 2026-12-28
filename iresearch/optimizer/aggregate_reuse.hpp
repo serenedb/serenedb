@@ -13,6 +13,7 @@
 
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -38,7 +39,7 @@ class AggregateReuseOptimizer : public LogicalOperatorVisitor {
  private:
   Optimizer& optimizer;
   column_binding_map_t<ColumnBinding> replacement_map;
-  irs::containers::NodeHashMap<idx_t,
+  irs::containers::FlatHashMap<idx_t,
                                std::reference_wrapper<LogicalMaterializedCTE>>
     cte_definitions;
 };

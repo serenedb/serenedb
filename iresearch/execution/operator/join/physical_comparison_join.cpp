@@ -65,6 +65,13 @@ PhysicalComparisonJoin::ParamsToString() const {
   return result;
 }
 
+void PhysicalComparisonJoin::ClearStates() {
+  PhysicalJoin::ClearStates();
+  if (filter_pushdown) {
+    filter_pushdown->ClearFilters(*this);
+  }
+}
+
 void PhysicalComparisonJoin::ReorderConditions(
   std::vector<JoinCondition>& conditions) {
   // we reorder conditions so the ones with COMPARE_EQUAL occur first

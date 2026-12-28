@@ -118,13 +118,7 @@ while read -r sha fork version; do
 done < <(sed -n -e 's/^.*: gitlink \([0-9a-f]*\) is pending: head of \([^ ]*\) \(v[0-9.]*\)-wip$/\1 \2 \3/p' \
 	-e 's/^.*: gitlink \([0-9a-f]*\) is on v[0-9.]*, and \([^ ]*\) \(v[0-9.]*\)-wip still heads it$/\1 \2 \3/p' <<<"$out")
 
-run=
-if ((${#landings[@]} + ${#wips[@]})) || [[ -n "$waiting" ]]; then
-	run=$(gh run list -R "$repo" --workflow simple.yml --event pull_request --commit "$head" --limit 1 \
-		--json databaseId --jq '.[0].databaseId')
-	[[ -n "$run" ]] || die "#$pr: no pre-commit run for $head"
-	echo "rerun pre-commit run $run"
-fi
+[[ -z "$waiting" ]] || echo "turn the pre-commit status of $head green"
 echo "squash-merge #$pr at $head"
 for wip in "${wips[@]}"; do
 	read -r fork branch _ <<<"$wip"
@@ -158,19 +152,26 @@ for wip in "${wips[@]}"; do
 	fi
 done
 
-if [[ -n "$run" ]]; then
-	attempt=$(gh api "repos/$repo/actions/runs/$run" --jq .run_attempt)
-	gh run rerun "$run" -R "$repo"
-	now=$attempt
-	status=
+out=$(python3 scripts/check_submodule_pointers.py --rev "$head" --base "$base" 2>&1) ||
+	die "#$pr: its gitlinks are not on version branches after landing:"$'\n'"$out"
+
+pre_commit_status() {
+	gh api "repos/$repo/commits/$head/status" \
+		--jq '.statuses[] | select(.context == "pre-commit") | "\(.id) \(.state) \(.target_url)"'
+}
+
+if [[ -n "$waiting" ]]; then
+	before=$(pre_commit_status)
+	gh workflow run gitlink-status.yml -R "$repo" -f SHA="$head"
+	now=$before
 	for _ in $(seq 120); do
 		sleep 5
-		read -r now status conclusion < <(gh api "repos/$repo/actions/runs/$run" \
-			--jq '"\(.run_attempt) \(.status) \(.conclusion)"') || continue
-		[[ "$now" -gt "$attempt" && "$status" == completed ]] && break
+		now=$(pre_commit_status) || now=$before
+		[[ "$now" == "$before" ]] || break
 	done
-	[[ "$now" -gt "$attempt" && "$status" == completed ]] || die "#$pr: pre-commit run $run did not finish within 10 minutes"
-	[[ "$conclusion" == success ]] || die "#$pr: pre-commit run $run failed after landing"
+	[[ "$now" != "$before" ]] || die "#$pr: no new pre-commit status within 10 minutes: see the runs of gitlink-status.yml"
+	read -r _ state url <<<"$now"
+	[[ "$state" == success ]] || die "#$pr: its pre-commit status is $state after landing: see $url"
 fi
 
 gh api -X PUT "repos/$repo/pulls/$pr/merge" -f merge_method=squash -f sha="$head" --jq .message

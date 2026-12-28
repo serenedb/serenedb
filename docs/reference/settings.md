@@ -283,7 +283,7 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 `enable_logging` turns the [logger](../operate/logging.md) on, `logging_level` sets the lowest level it records, and `logging_storage` sets where it keeps the messages. `CALL enable_logging(...)` sets them in one call. With the storage `memory`, `sdb_logs` returns the messages.
 
-`write_log(message, level := ..., scope := ...)` adds a message to the log and returns `NULL`. Its `log_type` parameter gives the message a type:
+`write_log(message, level := ..., scope := ...)` adds a message to the log and returns `NULL`. A `NULL` message adds nothing. Its `log_type` parameter gives the message a type:
 
 <SqlLogicTest id="reference/settings/write_log" />
 
@@ -589,7 +589,7 @@ Planning, join methods and the order of query results.
 | `partitioned_write_flush_threshold` | How many rows a thread of a write with `PARTITION_BY` collects before it writes them out. | `UBIGINT` | `SESSION` | `user` | `524288` |
 | `partitioned_write_max_open_files` | The most files a write with `PARTITION_BY` keeps open before it writes data out. | `UBIGINT` | `SESSION` | `user` | `100` |
 | `prefer_range_joins` | Uses range joins for join conditions that mix equality and range comparisons. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `preserve_insertion_order` | Whether the results of queries without `ORDER BY` keep the order of their input. Off, rows may come back in any order. A table returns its rows in the order it stores them either way; see [Order preservation](./postgresql-compatibility/behavior-differences.md#insertion-order). | `BOOLEAN` | `GLOBAL` | `user` | `off` |
+| `preserve_insertion_order` | Whether the results of queries without `ORDER BY` keep the order of their input, and whether a table stores the rows written to it in the order of their source. Off, rows may come back and be stored in any order; see [Order preservation](./postgresql-compatibility/behavior-differences.md#insertion-order). | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `read_ahead_depth` | How many scan jobs are prepared ahead of decoding. `-1` picks the number within a memory budget, and `0` turns read-ahead off. | `BIGINT` | `GLOBAL` | `superuser` | `-1` |
 | `sdb_job_max_depth` | The most job runs one chain of `EXECUTE JOB` calls may hold, where a job's body runs another job. A run that would go deeper fails. | `UINTEGER` | `GLOBAL` | `superuser` | `16` |
 | `standard_vector_size` | The number of rows the engine processes as one vector, fixed when the server is built. | `UBIGINT` | read-only | `superuser` | `2048` |
@@ -826,7 +826,7 @@ For tests and diagnosis only. Several of them can corrupt data.
 | `force_download_threshold` | Downloads files smaller than this many bytes in full before reading them. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `iceberg_test_force_token_expiry` | For testing: makes the OAuth2 tokens of Iceberg catalogs expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `iceberg_unsafe_skip_puffin_verification` | Skips the structure check of Puffin deletion vector files, to read the invalid files some other Iceberg writers produce. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `unsafe_disable_etag_checks` | Turns off the check that the ETag of a remote file stays the same while it is read. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `unsafe_disable_etag_checks` | Turns off the check that the ETag of a remote file stays the same while it is read, and since it was [indexed](../search/views.md#materializing-real-columns). | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 
 ### Other
 

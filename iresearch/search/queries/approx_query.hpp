@@ -31,8 +31,8 @@ class ApproxQuery : public QueryBuilderImpl<ApproxQuery> {
   ApproxQuery(const SegmentView& segment, QueryBuilder::ptr&& approx,
               score_t boost)
     : QueryBuilderImpl{segment, approx->EstimateMax(), QueryKind::Other},
-      _approx{std::move(approx)},
-      _boost{boost} {
+      _boost{boost},
+      _approx{std::move(approx)} {
     SDB_ASSERT(!QueryBuilder::IsEmpty(*_approx));
     SDB_ASSERT(!_approx->Scores());
     _estimate_matches = _approx->EstimateMatches();
@@ -46,8 +46,8 @@ class ApproxQuery : public QueryBuilderImpl<ApproxQuery> {
   score_t Boost() const noexcept final { return _boost; }
 
  private:
-  QueryBuilder::ptr _approx;
   score_t _boost;
+  QueryBuilder::ptr _approx;
 };
 
 extern template class QueryBuilderImpl<ApproxQuery>;

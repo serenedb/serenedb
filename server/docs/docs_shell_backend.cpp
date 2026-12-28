@@ -397,9 +397,9 @@ struct Options {
   bool search = false;
   bool list = false;
   bool all = false;
+  bool url = false;
   std::string kind;
   std::string term;
-  bool url = false;
 };
 
 std::optional<Options> ParseOptions(std::span<const std::string> args,
@@ -453,7 +453,7 @@ class Session {
     if (!options) {
       return false;
     }
-    const auto& [search, list, all, kind, term, url] = *options;
+    const auto& [search, list, all, url, kind, term] = *options;
 
     if (list) {
       const auto hits = ListPrefix(term, /*pages_only=*/term.empty());

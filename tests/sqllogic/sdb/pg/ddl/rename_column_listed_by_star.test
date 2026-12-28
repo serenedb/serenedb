@@ -1,0 +1,98 @@
+statement ok
+CREATE TABLE rcl (id INT, a INT, g TEXT);
+
+
+statement ok
+INSERT INTO rcl VALUES (1, 10, 'x'), (2, 20, 'y');
+
+
+statement ok
+CREATE TABLE rcl_other (id INT, note TEXT);
+
+
+statement ok
+INSERT INTO rcl_other VALUES (1, 'one'), (2, 'two');
+
+
+statement ok
+CREATE VIEW rcl_exclude AS SELECT * EXCLUDE (id) FROM rcl;
+
+
+statement ok
+CREATE VIEW rcl_exclude_qualified AS SELECT q.* EXCLUDE (id), id FROM (SELECT * FROM rcl) q;
+
+
+statement ok
+CREATE VIEW rcl_exclude_both AS SELECT * EXCLUDE (id) FROM rcl JOIN rcl_other ON rcl.id = rcl_other.id;
+
+
+statement ok
+CREATE VIEW rcl_replace AS SELECT id FROM (SELECT * REPLACE (id + 100 AS id) FROM rcl) q;
+
+
+statement ok
+CREATE VIEW rcl_rename AS SELECT key, a FROM (SELECT * RENAME (id AS key) FROM rcl) q;
+
+
+statement ok
+CREATE VIEW rcl_from_first AS SELECT id, a FROM (FROM rcl);
+
+
+statement ok
+ALTER TABLE rcl RENAME COLUMN id TO ident;
+
+
+query
+SELECT * FROM rcl_exclude ORDER BY a;
+----
+a	g
+10	x
+20	y
+
+
+query
+SELECT * FROM rcl_exclude_qualified ORDER BY a;
+----
+a	g	id
+10	x	1
+20	y	2
+
+
+query
+SELECT * FROM rcl_exclude_both ORDER BY a;
+----
+a	g	note
+10	x	one
+20	y	two
+
+
+query
+SELECT * FROM rcl_replace ORDER BY id;
+----
+id
+101
+102
+
+
+query
+SELECT * FROM rcl_rename ORDER BY key;
+----
+key	a
+1	10
+2	20
+
+
+query
+SELECT * FROM rcl_from_first ORDER BY id;
+----
+id	a
+1	10
+2	20
+
+
+statement ok
+DROP TABLE rcl CASCADE;
+
+
+statement ok
+DROP TABLE rcl_other;

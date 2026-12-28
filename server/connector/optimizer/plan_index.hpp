@@ -24,10 +24,14 @@
 #include <iresearch/planner/column_binding.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/logical_operator.hpp>
+#include <iresearch/planner/operator/logical_aggregate.hpp>
+#include <iresearch/planner/operator/logical_cteref.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_materialized_cte.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -35,10 +39,17 @@
 #include "connector/column_id.hpp"
 #include "connector/scan/scan_bind.hpp"
 
+namespace duckdb {
+
+class ClientContext;
+
+}  // namespace duckdb
 namespace sdb::optimizer {
 
 duckdb::column_t PrimaryColumn(duckdb::ColumnBinding binding,
                                const duckdb::LogicalGet& get);
+
+duckdb::ColumnBinding AnyColumn(const duckdb::Expression& expr);
 
 connector::ScanBindData* SearchBindOf(duckdb::LogicalOperator& op);
 
@@ -59,6 +70,11 @@ class PlannedScan {
   std::span<const connector::ColumnId> Ids();
   duckdb::idx_t GetColumnOf(duckdb::idx_t bind_column);
 
+  void MarkScored() noexcept { _scored = true; }
+  bool Scored() const noexcept { return _scored; }
+  void MarkOffsets() noexcept { _gives_offsets = true; }
+  bool GivesOffsets() const noexcept { return _gives_offsets; }
+
   AppendedColumn Append(connector::ColumnId id, const duckdb::LogicalType& type,
                         std::string_view name);
   duckdb::idx_t Ensure(connector::ColumnId id, const duckdb::LogicalType& type,
@@ -77,6 +93,8 @@ class PlannedScan {
   irs::containers::FlatHashMap<connector::ColumnId, duckdb::idx_t>
     _columns_by_id;
   bool _indexed = false;
+  bool _scored = false;
+  bool _gives_offsets = false;
 };
 
 struct ScanColumn {
@@ -95,6 +113,7 @@ inline bool SameSource(const ScanColumn& lhs, const ScanColumn& rhs) noexcept {
 struct ForwardedBinding {
   duckdb::ColumnBinding binding;
   const duckdb::Expression* stop_expr = nullptr;
+  duckdb::idx_t cte_ref = duckdb::DConstants::INVALID_INDEX;
 };
 
 class PlanIndex {
@@ -104,19 +123,18 @@ class PlanIndex {
   PlannedScan* Scan(duckdb::TableIndex index);
   const duckdb::LogicalProjection* Projection(duckdb::TableIndex index) const;
   ForwardedBinding Walk(duckdb::ColumnBinding binding) const;
-  ScanColumn Column(duckdb::ColumnBinding binding);
-  ScanColumn ColumnThroughCtes(
-    duckdb::ColumnBinding binding,
-    duckdb::idx_t cte_ref = duckdb::DConstants::INVALID_INDEX);
+  ScanColumn Column(duckdb::ColumnBinding binding,
+                    duckdb::idx_t cte_ref = duckdb::DConstants::INVALID_INDEX);
   bool NullPadded(const duckdb::LogicalOperator& op,
                   const PlannedScan& scan) const;
   bool AnyScan() const noexcept { return !_scans.empty(); }
-  bool Emptied(duckdb::TableIndex index) const {
-    return _emptied.contains(index.index);
+  bool Emptied(duckdb::ColumnBinding binding) const {
+    return _emptied.contains(Walk(binding).binding.table_index.index);
   }
   bool StoresExpressions() const noexcept { return _stores_expressions; }
 
-  duckdb::ColumnBinding Expose(duckdb::TableIndex anchor,
+  duckdb::ColumnBinding Expose(duckdb::ClientContext& context,
+                               duckdb::ColumnBinding anchor,
                                const PlannedScan& scan,
                                duckdb::idx_t get_column, std::string_view name,
                                const duckdb::LogicalType& type);
@@ -130,14 +148,23 @@ class PlanIndex {
     PlannedScan* scan = nullptr;
     bool padded = false;
   };
+  struct Cte {
+    duckdb::LogicalMaterializedCTE* definition = nullptr;
+    std::vector<duckdb::LogicalCTERef*> refs;
+  };
 
+  const duckdb::Expression* Shown(duckdb::ColumnBinding binding) const;
+  const Cte* CteOf(duckdb::TableIndex ref) const;
+  std::optional<duckdb::ColumnBinding> InDefinition(
+    duckdb::ColumnBinding binding) const;
   void Visit(duckdb::LogicalOperator& op, bool padded);
   void Register(duckdb::LogicalOperator& op, bool padded);
   PlannedScan* AddScan(duckdb::LogicalGet& get, bool padded);
 
+  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::LogicalAggregate*>
+    _distincts;
   irs::containers::FlatHashMap<duckdb::idx_t, Producer> _producers;
-  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::LogicalOperator*>
-    _cte_definitions;
+  irs::containers::FlatHashMap<duckdb::idx_t, Cte> _ctes;
   irs::containers::FlatHashMap<duckdb::idx_t, duckdb::idx_t> _cte_refs;
   irs::containers::FlatHashSet<duckdb::idx_t> _emptied;
   std::deque<PlannedScan> _scans;

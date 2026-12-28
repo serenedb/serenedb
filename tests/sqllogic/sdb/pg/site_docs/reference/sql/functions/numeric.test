@@ -399,6 +399,14 @@ SELECT radians(90) AS radians;
 radians
 1.5707963267948966
 
+# DOCS_TEST: random_between
+# DOCS_TEST_BODY
+query
+SELECT bool_and(random(1, 6) BETWEEN 1 AND 6) AS a_die, count(DISTINCT random(1, 6)) AS sides FROM generate_series(1, 1000);
+----
+a_die	sides
+t	6
+
 # DOCS_TEST: round_even
 # DOCS_TEST_BODY
 query

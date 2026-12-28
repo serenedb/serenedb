@@ -23,6 +23,7 @@
 #include <iresearch/utils/blocking_once.hpp>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -83,4 +84,33 @@ TEST(BlockingOnceTest, ACallThatThrowsLetsAWaiterRunInstead) {
   }
   EXPECT_EQ(failed.load(), 1);
   EXPECT_EQ(runs.load(), 2);
+}
+
+TEST(BlockingOnceTest, TryCallDoesNotWaitForARunningCall) {
+  irs::BlockingOnce once;
+  std::atomic_bool started{false};
+  std::atomic_bool release{false};
+  std::thread caller{[&] {
+    EXPECT_TRUE(once.TryCall([&] {
+      started = true;
+      started.notify_all();
+      release.wait(false);
+    }));
+  }};
+  started.wait(false);
+  EXPECT_FALSE(once.TryCall([] { ADD_FAILURE(); }));
+  release = true;
+  release.notify_all();
+  caller.join();
+  EXPECT_TRUE(once.TryCall([] { ADD_FAILURE(); }));
+}
+
+TEST(BlockingOnceTest, TryCallRunsAgainAfterACallThatThrew) {
+  irs::BlockingOnce once;
+  EXPECT_THROW(
+    std::ignore = once.TryCall([] { throw std::runtime_error("call fails"); }),
+    std::runtime_error);
+  EXPECT_FALSE(once.Done());
+  EXPECT_TRUE(once.TryCall([] {}));
+  EXPECT_TRUE(once.Done());
 }

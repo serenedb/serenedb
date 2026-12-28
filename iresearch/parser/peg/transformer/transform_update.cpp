@@ -14,12 +14,35 @@
 #include <iterator>
 
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
+#include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/statement/update_statement.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
+
+bool MaySelectSeveralColumns(const ParsedExpression& value) {
+  if (value.GetExpressionClass() != ExpressionClass::SUBQUERY) {
+    return false;
+  }
+  const auto& subquery = downCast<SubqueryExpression>(value);
+  if (subquery.GetSubqueryType() != SubqueryType::SCALAR) {
+    return false;
+  }
+  const auto& node = *subquery.Subquery()->node;
+  if (node.type != QueryNodeType::SELECT_NODE) {
+    return true;
+  }
+  const auto& items = downCast<SelectNode>(node).select_list;
+  return items.size() != 1 ||
+         items.front()->GetExpressionClass() == ExpressionClass::STAR;
+}
+
+}  // namespace
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUpdateStatement(
   PEGTransformer& transformer,
@@ -74,6 +97,11 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(
   std::unique_ptr<ParsedExpression> expression) {
   auto result = std::make_unique<UpdateSetInfo>();
   result->columns = column_name;
+  if (result->columns.size() > 1 && MaySelectSeveralColumns(*expression)) {
+    expression = UpdateSetInfo::RowOf(
+      result->columns.front(),
+      std::move(downCast<SubqueryExpression>(*expression).SubqueryMutable()));
+  }
 
   bool is_row_assignment = false;
   if (expression->GetExpressionClass() == ExpressionClass::FUNCTION) {

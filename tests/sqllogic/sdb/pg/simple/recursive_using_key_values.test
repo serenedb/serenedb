@@ -1,0 +1,315 @@
+# USING KEY with aggregates of every width, strings, NULLs that replace values, and many rows per iteration, with and
+# without a step that reads the whole state.
+
+statement ok
+CREATE TABLE uk_rows AS SELECT i, i % 1000 AS m, 'text number ' || i AS s FROM range(1000000) r(i);
+
+
+query
+WITH RECURSIVE t(k, b, s, u, n) USING KEY (k, max(b), min(s), last(u), max(n)) AS (SELECT i::INT, false, 300::SMALLINT, 1::TINYINT, 0 FROM range(5) r(i)
+  UNION SELECT k, n >= 1, (s - 7 * k)::SMALLINT, CASE WHEN n % 2 = 0 THEN NULL ELSE (n + 1)::TINYINT END, n + 1 FROM t WHERE n < 4)
+SELECT * FROM t ORDER BY k;
+----
+k	b	s	u	n
+0	t	300	4	4
+1	t	272	4	4
+2	t	244	4	4
+3	t	216	4	4
+4	t	188	4	4
+
+
+query
+WITH RECURSIVE t(k, a, m, x, n) USING KEY (k, arg_max(a, n), arg_max(m, n), arg_min(x, n), max(n)) AS (SELECT i::INT, true, 1::SMALLINT, 7::TINYINT, 0 FROM range(5) r(i)
+  UNION SELECT k, CASE WHEN n = 1 THEN NULL ELSE n % 2 = 0 END, CASE WHEN n = 2 THEN NULL ELSE (n * 100)::SMALLINT END, (n + 1)::TINYINT, n + 1 FROM t WHERE n < k)
+SELECT * FROM t ORDER BY k;
+----
+k	a	m	x	n
+0	t	1	7	0
+1	t	0	7	1
+2	t	100	7	2
+3	t	100	7	3
+4	f	300	7	4
+
+
+query
+WITH RECURSIVE t(k, a, m, n) USING KEY (k, arg_max(a, n), arg_max(m, n), max(n)) AS (SELECT i::INT, true, 1::SMALLINT, 0 FROM range(5) r(i)
+  UNION SELECT k, n % 2 = 0, (n * 100)::SMALLINT, n + 1 FROM t WHERE n < k AND (SELECT sum(m) + count(*) FILTER (WHERE a) FROM recurring.t) >= 0)
+SELECT * FROM t ORDER BY k;
+----
+k	a	m	n
+0	t	1	0
+1	t	0	1
+2	f	100	2
+3	t	200	3
+4	f	300	4
+
+
+query
+WITH RECURSIVE t(k, s, n) USING KEY (k, arg_max(s, n), max(n)) AS (SELECT i::INT, repeat('long value ', 4) || i, 0 FROM range(4) r(i)
+  UNION SELECT k, CASE WHEN n % 2 = 0 THEN NULL WHEN n % 3 = 0 THEN 'short' ELSE repeat('other value ', n + 2) END, n + 1 FROM t WHERE n < 3 + k)
+SELECT k, s, n FROM t ORDER BY k;
+----
+k	s	n
+0	other value other value other value 	3
+1	short	4
+2	short	5
+3	other value other value other value other value other value other value other value 	6
+
+
+query
+WITH RECURSIVE t(k, s, n) USING KEY (k, last(s), max(n)) AS (SELECT i::INT, repeat('long value ', 4) || i, 0 FROM range(4) r(i)
+  UNION SELECT k, CASE WHEN n % 2 = 0 THEN NULL ELSE repeat('other value ', n + 2) END, n + 1 FROM t WHERE n < 3 + k)
+SELECT k, s, n FROM t ORDER BY k;
+----
+k	s	n
+0	NULL	3
+1	other value other value other value other value other value 	4
+2	NULL	5
+3	other value other value other value other value other value other value other value 	6
+
+
+query
+WITH RECURSIVE t(k, s) USING KEY (k, max(s)) AS (SELECT i, repeat('a', 20) || 1 FROM range(3000) r(i)
+  UNION SELECT k, repeat('a', 20) || (right(s, 1)::INT + 1) FROM t WHERE right(s, 1)::INT < 5)
+SELECT count(*), min(s), max(s) FROM t;
+----
+count	min	max
+3000	aaaaaaaaaaaaaaaaaaaa5	aaaaaaaaaaaaaaaaaaaa5
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v)) AS (SELECT i, 1::DECIMAL(4,0) FROM range(3000) r(i)
+  UNION SELECT k, (v + 1)::DECIMAL(4,0) FROM t WHERE v < 5)
+SELECT count(*), min(v), max(v) FROM t;
+----
+count	min	max
+3000	5	5
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v)) AS (SELECT i, 0 FROM range(100) r(i)
+  UNION SELECT (k * 7 + j) % 100, v + 1 FROM t, range(300) s(j) WHERE v < 4)
+SELECT count(*), min(v), max(v) FROM t;
+----
+count	min	max
+100	4	4
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, sum(v)) AS (SELECT i, 1 FROM range(100) r(i)
+  UNION SELECT k, 1 FROM t, range(300) s(j) WHERE v < 400)
+SELECT count(*), min(v), max(v) FROM t;
+----
+count	min	max
+100	601	601
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, 0
+  UNION SELECT k + 1, v + (SELECT count(*) FROM recurring.t) FROM t WHERE k < 6)
+SELECT * FROM t ORDER BY k;
+----
+k	v
+1	0
+2	1
+3	3
+4	6
+5	10
+6	15
+
+
+query
+WITH RECURSIVE t(k, s, n) USING KEY (k, last(s), max(n)) AS (SELECT i::INT, repeat('long value ', 4) || i, 0 FROM range(4) r(i)
+  UNION SELECT k, CASE WHEN n % 2 = 0 THEN NULL ELSE repeat('other value ', n + 2) END, n + 1 FROM t WHERE n < 3 + k AND (SELECT count(s) FROM recurring.t) >= 0)
+SELECT k, s, n FROM t ORDER BY k;
+----
+k	s	n
+0	NULL	3
+1	other value other value other value other value other value 	4
+2	NULL	5
+3	other value other value other value other value other value other value other value 	6
+
+
+query
+WITH RECURSIVE t(k, b, s, n) USING KEY (k, max(b), min(s), max(n)) AS (SELECT i::INT, 1::TINYINT, 300::SMALLINT, 0 FROM range(5) r(i)
+  UNION SELECT k, (b + 1)::TINYINT, (s - 7 * k)::SMALLINT, n + 1 FROM t WHERE n < 4 AND (SELECT sum(b) + sum(s) FROM recurring.t) > 0)
+SELECT * FROM t ORDER BY k;
+----
+k	b	s	n
+0	5	300	4
+1	5	272	4
+2	5	244	4
+3	5	216	4
+4	5	188	4
+
+
+query
+WITH RECURSIVE t(k, a, m, n) USING KEY (k, arg_max(a, n), arg_max(m, n), max(n)) AS (SELECT i::INT, true, 1::SMALLINT, 0 FROM range(5) r(i)
+  UNION SELECT k, n % 2 = 0, (n * 100)::SMALLINT, n + 1 FROM t WHERE n < k AND (SELECT count(a) + count(m) FROM recurring.t) > 0)
+SELECT * FROM t ORDER BY k;
+----
+k	a	m	n
+0	t	1	0
+1	t	0	1
+2	f	100	2
+3	t	200	3
+4	f	300	4
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v)) AS (SELECT i::INT, 0 FROM range(100) r(i)
+  UNION SELECT w.m::INT % 100, t.v + 1 FROM t, uk_rows w WHERE w.i % 250 = 3 AND t.k = w.m % 7 AND t.v < 3)
+SELECT count(*), min(v), max(v), sum(v) FROM t;
+----
+count	min	max	sum
+100	0	3	4
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, min(v)) AS (SELECT i, 100::BIGINT FROM range(3000) r(i)
+  UNION SELECT k, v - 1 FROM t WHERE v > 95 AND (SELECT min(v) FROM recurring.t) > 0)
+SELECT count(*), min(v), max(v) FROM t;
+----
+count	min	max
+3000	95	95
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, min(v)) AS (SELECT i, 100::DECIMAL(4,0) FROM range(3000) r(i)
+  UNION SELECT k, (v - 1)::DECIMAL(4,0) FROM t WHERE v > 95)
+SELECT count(*), min(v), max(v) FROM t;
+----
+count	min	max
+3000	95	95
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, first(v)) AS (SELECT i, 100::BIGINT FROM range(50) r(i)
+  UNION SELECT k, v - 1 FROM t WHERE v > 95)
+SELECT count(*), min(v), max(v) FROM t;
+----
+count	min	max
+50	100	100
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, min(v)) AS (SELECT i, 'a long enough value ' || 9 FROM range(5000) r(i)
+  UNION SELECT k, 'a long enough value ' || (right(v, 1)::INT - 1) FROM t WHERE right(v, 1) > '5' AND (SELECT count(v) FROM recurring.t) > 0)
+SELECT count(*), min(v), max(v) FROM t;
+----
+count	min	max
+5000	a long enough value 5	a long enough value 5
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v)) AS (SELECT i, 1::DOUBLE FROM range(5000) r(i)
+  UNION SELECT k, v + 1 FROM t WHERE v < 5)
+SELECT count(*), min(v), max(v) FROM t;
+----
+count	min	max
+5000	5	5
+
+
+# Recursion without a key: a step that reads the state, groups, numbers or joins its rows.
+
+query
+WITH RECURSIVE t(k) AS (SELECT 1
+  UNION SELECT k + 1 FROM t WHERE k < 6 AND (SELECT count(*) FROM recurring.t) < 100)
+SELECT count(*), sum(k) FROM t;
+----
+count	sum
+6	21
+
+
+query
+WITH RECURSIVE t(k) AS (SELECT i FROM range(20000) r(i)
+  UNION ALL SELECT k + 20000 FROM t WHERE k < 60000)
+SELECT count(*), sum(k) FROM t;
+----
+count	sum
+80000	3199960000
+
+
+query
+WITH RECURSIVE t(k) AS (SELECT i FROM range(3000) r(i)
+  UNION SELECT k + 3000 FROM t WHERE k < 9000 AND EXISTS (SELECT 1 FROM recurring.t r WHERE r.k = t.k))
+SELECT count(*), sum(k) FROM t;
+----
+count	sum
+12000	71994000
+
+
+query
+WITH RECURSIVE t(k, n, c) AS (SELECT i % 5, 0, 0::BIGINT FROM range(5) r(i)
+  UNION ALL SELECT k, n + 1, c FROM (SELECT t.k, t.n, count(DISTINCT w.m) AS c FROM t JOIN uk_rows w ON w.m % 5 = t.k WHERE w.i < 5000 GROUP BY t.k, t.n) q WHERE n < 3)
+SELECT k, n, c FROM t ORDER BY 1, 2;
+----
+k	n	c
+0	0	0
+0	1	200
+0	2	200
+0	3	200
+1	0	0
+1	1	200
+1	2	200
+1	3	200
+2	0	0
+2	1	200
+2	2	200
+2	3	200
+3	0	0
+3	1	200
+3	2	200
+3	3	200
+4	0	0
+4	1	200
+4	2	200
+4	3	200
+
+
+query
+WITH RECURSIVE t(k, n) AS (SELECT i, 0 FROM range(50) r(i)
+  UNION ALL SELECT k, n + 1 FROM (SELECT t.k, t.n, row_number() OVER (PARTITION BY t.k % 5 ORDER BY t.k) AS r FROM t) q WHERE r <= 2 AND n < 4)
+SELECT count(*), sum(k) FROM t;
+----
+count	sum
+90	1405
+
+
+query
+WITH RECURSIVE t(root, n) AS (SELECT i, 0 FROM range(10) r(i)
+  UNION ALL SELECT root, n + 1 FROM t WHERE n < 3 AND EXISTS (SELECT 1 FROM uk_rows w WHERE w.i = t.root))
+SELECT * FROM t WHERE root = 4 ORDER BY n;
+----
+root	n
+4	0
+4	1
+4	2
+4	3
+
+
+query
+WITH RECURSIVE t(k, v, n) AS (SELECT m, i, 0 FROM uk_rows WHERE i < 300000
+  UNION ALL SELECT k, v, n + 1 FROM (SELECT k, v, n, row_number() OVER (PARTITION BY k % 100 ORDER BY v) AS r FROM t) q WHERE r <= 3 AND n < 3)
+SELECT n, count(*), sum(v) FROM t GROUP BY n ORDER BY n;
+----
+n	count	sum
+0	300000	44999850000
+1	300	44850
+2	300	44850
+3	300	44850
+
+
+query
+WITH RECURSIVE t(root, n) AS (SELECT i, 0 FROM range(200000) r(i)
+  UNION ALL SELECT w.i, t.n + 1 FROM uk_rows w SEMI JOIN (SELECT root FROM t WHERE n < 2) s ON w.i = s.root, (SELECT max(n) AS n FROM t) t WHERE t.n < 2)
+SELECT * FROM t WHERE root = 4 ORDER BY n;
+----
+root	n
+4	0
+4	1
+4	2
+
+
+statement ok
+DROP TABLE uk_rows;

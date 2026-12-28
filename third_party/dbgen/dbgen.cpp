@@ -687,38 +687,9 @@ const LogicalType LineitemInfo::Types[] = {
     LogicalType(LogicalTypeId::DATE),    LogicalType(LogicalTypeId::VARCHAR), LogicalType(LogicalTypeId::VARCHAR),
     LogicalType(LogicalTypeId::VARCHAR)};
 
-[[noreturn]] static void ThrowIncompatible(const sdb::catalog::Object &table, std::string_view reason) {
-	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-	                ERR_MSG("TPC-H table \"", table.header.name, "\" has an incompatible schema: ", reason));
-}
-
-template <class T>
-static void ValidateTPCHTableSchema(const sdb::catalog::Object &table) {
-	const auto &columns = table.As<sdb::catalog::TableDefinition>().columns;
-	if (columns.size() != T::ColumnCount) {
-		ThrowIncompatible(table,
-		                  absl::StrCat("expected ", T::ColumnCount, " columns but found ", columns.size()));
-	}
-	for (idx_t i = 0; i < T::ColumnCount; i++) {
-		const auto &column = columns[i];
-		if (column.name != T::Columns[i]) {
-			ThrowIncompatible(table, absl::StrCat("expected column \"", T::Columns[i], "\" at position ", i,
-			                                      " but found \"", column.name, "\""));
-		}
-		if (column.type != T::Types[i]) {
-			ThrowIncompatible(table, absl::StrCat("column \"", column.name, "\" has type ", column.type.ToString(),
-			                                      " but expected ", T::Types[i].ToString()));
-		}
-		if (column.IsGenerated()) {
-			ThrowIncompatible(table, absl::StrCat("column \"", column.name, "\" is a generated column"));
-		}
-	}
-}
-
 template <class T>
 static void CreateTPCHTable(ClientContext &context, const TpcOptions &options) {
-	const auto name = options.TableNamed(T::Name);
-	auto table = NewTpcTable(name, {T::Columns, T::ColumnCount}, {T::Types, T::ColumnCount},
+	auto table = NewTpcTable(options.TableNamed(T::Name), {T::Columns, T::ColumnCount}, {T::Types, T::ColumnCount},
 	                         OnCreateConflict::IGNORE_ON_CONFLICT);
 	table->constraints.reserve(T::ColumnCount);
 	for (idx_t i = 0; i < T::ColumnCount; i++) {
@@ -727,9 +698,7 @@ static void CreateTPCHTable(ClientContext &context, const TpcOptions &options) {
 		    .columns = {T::Columns[i]},
 		});
 	}
-	CreateTpcTable(context, std::move(table));
-	// Validate both newly created and pre-existing TPC-H tables before appending.
-	ValidateTPCHTableSchema<T>(TpcTableNamed(context, name));
+	CreateTpcTable(context, "TPC-H", std::move(table));
 }
 
 static void CreateTPCHSchema(ClientContext &context, const TpcOptions &options) {

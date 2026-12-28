@@ -48,7 +48,6 @@ class PhysicalColumnDataScan : public PhysicalOperator {
   std::vector<column_t> column_ids;
 
   TableIndex cte_index;
-  optional_idx delim_index;
 
  public:
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
@@ -71,7 +70,9 @@ class PhysicalColumnDataScan : public PhysicalOperator {
   bool SupportsPartitioning(
     const OperatorPartitionInfo& partition_info) const override;
 
-  OrderPreservationType SourceOrder() const override { return source_order; }
+  OrderPreservationType SourceOrder() const override {
+    return cte_source ? cte_source->SourceOrder() : source_order;
+  }
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
   bool ParallelSource() const override { return true; }

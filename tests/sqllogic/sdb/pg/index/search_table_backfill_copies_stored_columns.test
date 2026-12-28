@@ -133,14 +133,21 @@ SET threads = 1;
 
 statement ok
 INSERT INTO bsc_layout
-SELECT i, 'word' || (i % 100), 'layout_' || (i % 41) FROM range(0, 25000) r(i);
+SELECT i, 'word' || (i % 100), 'layout_' || (i % 41) FROM range(0, 15000) r(i);
 
 statement ok
 VACUUM (FLUSH_TABLE) bsc_layout;
 
 statement ok
 INSERT INTO bsc_layout
-SELECT i, 'word' || (i % 100), 'layout_' || (i % 41) FROM range(25000, 50000) r(i);
+SELECT i, 'word' || (i % 100), 'layout_' || (i % 41) FROM range(15000, 30000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) bsc_layout;
+
+statement ok
+INSERT INTO bsc_layout
+SELECT i, 'word' || (i % 100), 'layout_' || (i % 41) FROM range(30000, 45000) r(i);
 
 statement ok
 VACUUM (FLUSH_TABLE) bsc_layout;
@@ -164,7 +171,7 @@ segments	off_row_groups
 1	t
 
 statement ok
-SET threads = 4;
+SET threads = 3;
 
 statement ok
 CREATE INDEX bsc_layout_idx ON bsc_layout USING inverted (body);

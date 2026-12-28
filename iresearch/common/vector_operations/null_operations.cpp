@@ -28,6 +28,9 @@ static void IsNullLoop(const Vector& input, Vector& result) {
     auto result_data = ConstantVector::GetData<bool>(result);
     *result_data =
       INVERSE ? !ConstantVector::IsNull(input) : ConstantVector::IsNull(input);
+  } else if (!input.Validity().CanHaveNull()) {
+    result.SetVectorType(VectorType::CONSTANT_VECTOR);
+    *ConstantVector::GetData<bool>(result) = INVERSE;
   } else {
     result.SetVectorType(VectorType::FLAT_VECTOR);
     auto result_data = FlatVector::Writer<bool>(result, count);

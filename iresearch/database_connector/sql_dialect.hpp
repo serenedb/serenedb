@@ -66,7 +66,6 @@ struct SqlSyntax {
   bool renames_by_path = false;
   bool comments_by_alter = false;
   bool truncates_division = true;
-  bool names_trimmed_characters = false;
 };
 
 struct SqlDialect {

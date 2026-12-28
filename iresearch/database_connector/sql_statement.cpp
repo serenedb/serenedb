@@ -124,15 +124,12 @@ duckdb::identifier_set_t CtesOf(const Tree& tree) {
 
 class Localizer final {
  public:
-  struct Options {
-    Escape escape = Escape::Double;
-    bool of_table = false;
-    bool truncates_division = false;
-    bool names_trimmed_characters = false;
-  };
-
-  Localizer(const catalog::RemoteCall& call, Options options) noexcept
-    : _call{call}, _options{options} {}
+  Localizer(const catalog::RemoteCall& call, Escape escape, bool of_table,
+            bool truncates_division) noexcept
+    : _call{call},
+      _escape{escape},
+      _of_table{of_table},
+      _truncates_division{truncates_division} {}
 
   template<typename Tree>
   std::string Text(const Tree& tree) const {
@@ -177,15 +174,9 @@ class Localizer final {
       case duckdb::ExpressionClass::FUNCTION: {
         auto& function = irs::utils::downCast<duckdb::FunctionExpression>(node);
         LocalizeCall(function);
-        if (_options.truncates_division && function.IsOperator() &&
+        if (_truncates_division && function.IsOperator() &&
             function.FunctionName() == "//") {
           function.SetFunctionName(duckdb::Identifier{"/"});
-        }
-        if (_options.names_trimmed_characters &&
-            function.FunctionName() == "trim" &&
-            function.GetArguments().size() == 1) {
-          function.GetArgumentsMutable().emplace_back(
-            duckdb::ConstantExpression::String(" "));
         }
         return;
       }
@@ -201,7 +192,7 @@ class Localizer final {
         if (auto& names =
               irs::utils::downCast<duckdb::ColumnRefExpression>(node)
                 .ColumnNamesMutable();
-            _options.of_table && names.size() > 1) {
+            _of_table && names.size() > 1) {
           names.erase(names.begin(), names.end() - 1);
         }
         return;
@@ -210,7 +201,7 @@ class Localizer final {
               irs::utils::downCast<duckdb::ConstantExpression>(node)
                 .GetLiteralMutable();
             literal.kind == duckdb::LiteralKind::STRING &&
-            _options.escape == Escape::Backslash) {
+            _escape == Escape::Backslash) {
           absl::StrReplaceAll({{"\\", "\\\\"}}, &literal.text);
         }
         return;
@@ -220,7 +211,9 @@ class Localizer final {
   }
 
   const catalog::RemoteCall& _call;
-  const Options _options;
+  const Escape _escape;
+  const bool _of_table;
+  const bool _truncates_division;
 };
 
 bool IsConstant(const duckdb::ParsedExpression& expression) {
@@ -345,16 +338,10 @@ class StatementWriter final {
     Name(name.name);
   }
 
-  Localizer LocalizerFor(bool of_table) const {
-    return {_call,
-            {.escape = _dialect.escape,
-             .of_table = of_table,
-             .truncates_division = _syntax.truncates_division,
-             .names_trimmed_characters = _syntax.names_trimmed_characters}};
-  }
-
   void Expression(const duckdb::ParsedExpression& expression) {
-    Add(LocalizerFor(true).Text(expression));
+    Add(
+      Localizer{_call, _dialect.escape, true, _syntax.truncates_division}.Text(
+        expression));
   }
 
   void Value(const duckdb::ParsedExpression& expression,
@@ -478,27 +465,28 @@ class StatementWriter final {
 
   void Column(const duckdb::ParsedColumn& column,
               std::span<const duckdb::ParsedConstraint> constraints) {
-    bool nullable = true;
-    const duckdb::ParsedConstraint* named = nullptr;
-    for (const auto& constraint : constraints) {
-      if (!ForbidsNull(constraint) ||
-          !absl::c_linear_search(constraint.columns, column.name)) {
-        continue;
-      }
-      nullable = false;
-      if (constraint.type == ConstraintType::NotNull &&
-          !constraint.name.empty() && _syntax.constraints) {
-        named = &constraint;
-      }
-    }
+    const auto of_column = [&](const auto& constraint) {
+      return absl::c_linear_search(constraint.columns, column.name);
+    };
+    const auto named =
+      absl::c_find_if(constraints, [&](const auto& constraint) {
+        return _syntax.constraints && !constraint.name.empty() &&
+               constraint.type == ConstraintType::NotNull &&
+               of_column(constraint);
+      });
+    const bool is_named = named != constraints.end();
+    const bool nullable =
+      is_named || absl::c_none_of(constraints, [&](const auto& constraint) {
+        return ForbidsNull(constraint) && of_column(constraint);
+      });
     Name(column.name);
     if (column.serial) {
       Require(_syntax.serials, "create sequences");
       Add(" ", SerialName(column.type));
       return;
     }
-    Add(" ", _dialect.type_name(column.type, nullable || named));
-    if (named) {
+    Add(" ", _dialect.type_name(column.type, nullable));
+    if (is_named) {
       Add(" CONSTRAINT ");
       Name(named->name);
       Add(" NOT NULL");
@@ -618,8 +606,10 @@ class StatementWriter final {
     Head(view, ObjectType::View,
          {.replace = true, .look = _syntax.conditional_views});
     Names(" ", view.columns);
-    Add(view.security_invoker ? _syntax.security_invoker : "", " AS ",
-        LocalizerFor(false).Text(*view.query));
+    Add(
+      view.security_invoker ? _syntax.security_invoker : "", " AS ",
+      Localizer{_call, _dialect.escape, false, _syntax.truncates_division}.Text(
+        *view.query));
   }
 
   void Key(const duckdb::ParsedIndexKey& key) {
@@ -919,7 +909,7 @@ std::string StatementText(const SqlDialect& dialect,
 
 std::string QueryText(const catalog::RemoteCall& call,
                       const duckdb::QueryNode& query) {
-  return Localizer{call, {}}.Text(query);
+  return Localizer{call, Escape::Double, false, false}.Text(query);
 }
 
 }  // namespace sdb::remote

@@ -79,19 +79,13 @@ constexpr OperatorFunction kOperatorFunctions[]{
    .operands = 1},
 };
 
-constexpr std::string_view kCalledByKeyword[]{"greatest", "least", "nullif",
-                                              "row"};
+constexpr std::string_view kSyntaxOnly[]{"greatest", "least", "nullif", "row",
+                                         "trim"};
 
-struct OrderedSetFunction {
-  std::string_view name;
-  std::string_view function;
-  size_t arguments = 1;
-};
-
-constexpr OrderedSetFunction kOrderedSetFunctions[]{
-  {.name = "mode", .function = "mode", .arguments = 0},
-  {.name = "percentile_cont", .function = "quantile_cont"},
-  {.name = "percentile_disc", .function = "quantile_disc"},
+constexpr FunctionWord kOrderedSetWords[]{
+  {"mode", "mode"},
+  {"percentile_cont", "quantile_cont"},
+  {"percentile_disc", "quantile_disc"},
 };
 
 constexpr std::string_view kSimilar = "SIMILAR TO";
@@ -137,28 +131,11 @@ std::string AsOperator(const FunctionExpression& call) {
   return OperatorToString(call.GetQualifiedName(), operands);
 }
 
-std::string AsTrim(const FunctionExpression& call) {
-  const auto& arguments = call.GetArguments();
-  if (call.FunctionName() != "trim" || call.Distinct() || call.Filter() ||
-      arguments.empty() || arguments.size() > 2 ||
-      call.PositionalArgumentCount() != arguments.size()) {
-    return {};
-  }
-  return absl::StrCat(
-    "TRIM(BOTH ", arguments.size() == 2 ? arguments[1].ToString() : "",
-    arguments.size() == 2 ? " " : "", "FROM ", arguments[0].ToString(), ")");
-}
-
-const OrderedSetFunction* AsOrderedSet(const FunctionExpression& call) {
-  if (call.Distinct() || call.OrderBy()->orders.size() != 1) {
-    return nullptr;
-  }
-  const auto* known =
-    absl::c_find_if(kOrderedSetFunctions, [&](const OrderedSetFunction& entry) {
-      return entry.function == call.FunctionName() &&
-             entry.arguments == call.GetArguments().size();
-    });
-  return known == std::end(kOrderedSetFunctions) ? nullptr : known;
+const FunctionWord* FindWord(std::span<const FunctionWord> words,
+                             std::string_view name) {
+  const auto found = absl::c_find_if(
+    words, [&](const FunctionWord& word) { return word.name == name; });
+  return found == words.end() ? nullptr : &*found;
 }
 
 }  // namespace
@@ -314,10 +291,7 @@ std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
 std::string FunctionExpression::ToString() const {
   const std::string_view name = qualified_name.name;
   if (from_keyword) {
-    return absl::AsciiStrToUpper(
-      absl::c_find_if(kFunctionWords, [&](const FunctionWord& function) {
-        return function.name == name;
-      })->word);
+    return absl::AsciiStrToUpper(FindWord(kFunctionWords, name)->word);
   }
   if (is_operator) {
     SDB_ASSERT(!distinct);
@@ -327,24 +301,26 @@ std::string FunctionExpression::ToString() const {
   }
   const bool is_ours =
     IsBuiltin() || (reference.oid == 0 && !qualified_name.IsQualified());
-  if (is_ours) {
-    if (auto text = AsTrim(*this); !text.empty()) {
-      return text;
-    }
-  }
   const bool ordered = order_bys && !order_bys->orders.empty();
-  const auto* ordered_set = is_ours && ordered ? AsOrderedSet(*this) : nullptr;
+  const auto* ordered_set =
+    is_ours && ordered && arguments.size() == (name == "mode" ? 0 : 1)
+      ? FindWord(kOrderedSetWords, name)
+      : nullptr;
   const bool counts_rows =
     IsBuiltin() && name == "count_star" && arguments.empty();
+  const bool trims_characters =
+    is_ours && name == "trim" && PositionalArgumentCount() == 2;
   return absl::StrCat(
-    ordered_set   ? std::string{ordered_set->name}
+    ordered_set   ? std::string{ordered_set->word}
     : counts_rows ? "count"
-    : is_ours && absl::c_contains(kCalledByKeyword, name)
+    : is_ours && absl::c_contains(kSyntaxOnly, name)
       ? absl::AsciiStrToUpper(name)
     : IsBuiltin() ? qualified_name.ToBuiltinString()
                   : qualified_name.ToString(),
     "(", distinct ? "DISTINCT " : "", counts_rows && !ordered ? "*" : "",
-    absl::StrJoin(arguments, ", ", ToStringFormatter()),
+    trims_characters ? absl::StrCat("BOTH ", arguments[1].ToString(), " FROM ",
+                                    arguments[0].ToString())
+                     : absl::StrJoin(arguments, ", ", ToStringFormatter()),
     ordered_set                     ? ") WITHIN GROUP ("
     : ordered && !arguments.empty() ? " "
                                     : "",

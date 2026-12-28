@@ -1,6 +1,6 @@
 control substitution on
 
-# description: The rows that GROUP BY ... ORDER BY count(*) DESC LIMIT counts first and groups then: those that pass the WHERE, before a key that fails for the others is computed; an aggregate that fails on a row of a rare group still fails; every run of a prepared statement counts anew; one thread keeps the order of the rows
+# description: The rows that GROUP BY ... ORDER BY count(*) DESC LIMIT counts first and groups then: those that pass the WHERE, before a key that fails for the others is computed; an aggregate that fails on a row of a rare group still fails; every run of a prepared statement counts anew; one thread keeps the order of the rows; a key with the greatest of all hashes is one like any other
 
 statement ok
 SET threads = 1;
@@ -43,6 +43,9 @@ visitor	c	first	last
 312	625	389376	391872
 311	623	386884	389372
 
+statement ok
+CREATE TABLE greatest_hash AS SELECT i, CASE i % 100 WHEN 0 THEN 8273811411650234755 WHEN 1 THEN -6774320697062352532 ELSE i END AS k FROM range(300000) r(i);
+
 foreach threads 1 4
 
 statement ok
@@ -53,6 +56,13 @@ SELECT count(*) AS rows, min(c) AS fewest, max(c) AS most FROM (SELECT number::I
 ----
 rows	fewest	most
 20	3	3
+
+query
+SELECT * FROM (SELECT k, count(*) AS c, min(i) AS first, max(i) AS last FROM greatest_hash GROUP BY k ORDER BY count(*) DESC LIMIT 2) q ORDER BY k;
+----
+k	c	first	last
+-6774320697062352532	3000	1	299901
+8273811411650234755	3000	0	299900
 
 statement error
 SELECT number::INTEGER + 1 AS k, count(*) FROM events GROUP BY k ORDER BY count(*) DESC LIMIT 20;

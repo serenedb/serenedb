@@ -1,6 +1,6 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones, which are cheap to group and would be read twice, sooner where the key has to be computed, where a selective WHERE leaves little to group, and where the table is small
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones, which are cheap to group and would be read twice, sooner where the key has to be computed, where a selective WHERE leaves little to group, and where the table is small; a rare key with the greatest of all hashes doesn't bring a second plain read
 
 statement ok
 CREATE TABLE shapes AS
@@ -144,3 +144,29 @@ as_expected
 t
 
 endloop
+
+foreach name,key ordinary,150002 greatest_hash,8273811411650234755
+
+statement ok
+CREATE TABLE ${name} AS SELECT CASE WHEN i % 100 = 0 THEN -6774320697062352532 WHEN i = 150002 THEN ${key} ELSE i END AS k FROM range(300000) r(i);
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${name}.json';
+
+query
+SELECT k, count(*) FROM ${name} GROUP BY k ORDER BY count(*) DESC LIMIT 1;
+----
+k	count
+-6774320697062352532	3000
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/other.json';
+
+endloop
+
+query
+SELECT count(DISTINCT rows) AS numbers_of_rows, max(rows::BIGINT) < 300000 AS fewer_than_all
+FROM (SELECT regexp_extract(content, '"total_rows_scanned": *(\d+)', 1) AS rows FROM read_text(['${__TEST_DIR__}/ordinary.json', '${__TEST_DIR__}/greatest_hash.json'])) q;
+----
+numbers_of_rows	fewer_than_all
+1	t

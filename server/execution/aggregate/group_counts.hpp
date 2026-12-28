@@ -133,7 +133,8 @@ class Winners {
     while (_slots[slot].key < key) {
       ++slot;
     }
-    return _slots[slot].key == key ? slot : kNone;
+    const auto& winner = _slots[slot];
+    return winner.key == key && winner.count != 0 ? slot : kNone;
   }
 
   BinSet _bins;

@@ -15,7 +15,6 @@ add_library_unity(
   to_base.cpp
   pad.cpp
   fast_reverse.cpp
-  fast_trim.cpp
   ascii_translate.cpp
   simple_printf.cpp
   trim.cpp

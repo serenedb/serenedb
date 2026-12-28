@@ -10,7 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <utility>
+#include <array>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
@@ -20,75 +20,99 @@
 #include "iresearch/function/scalar/string_common.hpp"
 
 namespace duckdb {
+namespace {
 
-static idx_t PaddingByteCount(const idx_t len, const string_t& pad) {
-  //  Count the bytes InsertPadding will write
-  auto data = pad.GetData();
-  auto size = pad.GetSize();
-  if (len == 0 || size == 0) {
-    return 0;
+class Padding {
+ public:
+  void Load(ExpressionState& state, const string_t& fill) {
+    if (fill == _fill) {
+      return;
+    }
+    _fill = fill;
+    const idx_t size = fill.GetSize();
+    _characters = Utf8CharacterCount(fill.GetData(), size);
+    if (size == 0 || size > _repeated.size()) {
+      return;
+    }
+    _repeated_size = _repeated.size() - _repeated.size() % size;
+    memcpy(_repeated.data(), fill.GetData(), size);
+    FillRepeated(state, _repeated.data(), size, _repeated_size);
   }
-  auto pad_chars =
-    Utf8PrefixCount(std::numeric_limits<idx_t>::max(), data, size).second;
-  auto remainder = Utf8PrefixCount(len % pad_chars, data, size).first;
-  return (len / pad_chars) * size + remainder;
-}
+
+  idx_t Bytes(idx_t characters) const {
+    const idx_t size = _fill.GetSize();
+    if (size == _characters) {
+      return size == 0 ? 0 : characters;
+    }
+    return characters / _characters * size +
+           Utf8PrefixCount(characters % _characters, _fill.GetData(), size)
+             .first;
+  }
+
+  void Write(ExpressionState& state, char* target, idx_t bytes) const {
+    const bool is_short = _fill.GetSize() <= _repeated.size();
+    const char* const source = is_short ? _repeated.data() : _fill.GetData();
+    const idx_t size = is_short ? _repeated_size : _fill.GetSize();
+    memcpy(target, source, std::min(bytes, size));
+    if (bytes > size) {
+      FillRepeated(state, target, size, bytes);
+    }
+  }
+
+ private:
+  string_t _fill{uint32_t{0}};
+  idx_t _characters = 0;
+  idx_t _repeated_size = 0;
+  std::array<char, 64> _repeated;
+};
 
 template<bool LEFT>
-static string_t PadString(ExpressionState& state, Vector& result,
-                          const string_t& str, const idx_t len,
-                          const string_t& pad) {
-  const char* name = LEFT ? "LPAD" : "RPAD";
-  auto data_str = str.GetData();
-  auto written = Utf8PrefixCount(len, data_str, str.GetSize());
-  auto padding_chars = len - written.second;
-  auto padding_size = PaddingByteCount(padding_chars, pad);
-  auto result_size = written.first + padding_size;
-  if (result_size > string_t::MAX_STRING_SIZE) {
-    throw ObjectSizeException(
-      "Cannot create a string of size: '%d' in %s, the maximum supported "
-      "string size is: '%d'",
-      result_size, name, string_t::MAX_STRING_SIZE);
-  }
-  auto target = StringVector::EmptyString(result, result_size);
-  auto target_data = target.GetDataWriteable();
-  auto padding_data = LEFT ? target_data : target_data + written.first;
-  memcpy(LEFT ? target_data + padding_size : target_data, data_str,
-         written.first);
-  if (padding_size > 0) {
-    memcpy(padding_data, pad.GetData(),
-           std::min<idx_t>(pad.GetSize(), padding_size));
-    FillRepeated(state, padding_data, pad.GetSize(), padding_size);
-  }
-  target.Finalize();
-  return target;
-}
-
-static idx_t PadLength(int32_t count) {
-  return UnsafeNumericCast<idx_t>(std::max<int32_t>(count, 0));
-}
-
-template<bool LEFT>
-static void PadFunction(DataChunk& args, ExpressionState& state,
-                        Vector& result) {
+void PadFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  Padding padding;
+  bool borrows = false;
+  const auto pad = [&](const string_t& text, int32_t count,
+                       const string_t& fill) {
+    padding.Load(state, fill);
+    const idx_t length = std::max<int32_t>(count, 0);
+    const char* const data = text.GetData();
+    const auto [kept, characters] =
+      Utf8PrefixCount(length, data, text.GetSize());
+    const auto added = padding.Bytes(length - characters);
+    if (added == 0) {
+      borrows |= kept > string_t::INLINE_LENGTH;
+      return string_t(data, UnsafeNumericCast<uint32_t>(kept));
+    }
+    const auto size = kept + added;
+    if (size > string_t::MAX_STRING_SIZE) {
+      throw ObjectSizeException(
+        "Cannot create a string of size: '%d' in %s, the maximum supported "
+        "string size is: '%d'",
+        size, LEFT ? "LPAD" : "RPAD", string_t::MAX_STRING_SIZE);
+    }
+    auto target = StringVector::EmptyString(result, size);
+    char* const output = target.GetDataWriteable();
+    padding.Write(state, LEFT ? output : output + kept, added);
+    memcpy(LEFT ? output + added : output, data, kept);
+    target.Finalize();
+    return target;
+  };
   if (args.ColumnCount() == 2) {
     BinaryExecutor::Execute<string_t, int32_t, string_t>(
       args.data[0], args.data[1], result,
-      [&](const string_t& str, int32_t count) {
-        return PadString<LEFT>(state, result, str, PadLength(count),
-                               string_t(" ", 1));
+      [&](const string_t& text, int32_t count) {
+        return pad(text, count, string_t(" ", 1));
       });
-    return;
+  } else {
+    TernaryExecutor::Execute<string_t, int32_t, string_t, string_t>(
+      args.data[0], args.data[1], args.data[2], result, pad);
   }
-  TernaryExecutor::Execute<string_t, int32_t, string_t, string_t>(
-    args.data[0], args.data[1], args.data[2], result,
-    [&](const string_t& str, int32_t count, const string_t& pad) {
-      return PadString<LEFT>(state, result, str, PadLength(count), pad);
-    });
+  if (borrows) {
+    StringVector::AddHeapReference(result, args.data[0]);
+  }
 }
 
 template<bool LEFT>
-static ScalarFunctionSet PadFunctions() {
+ScalarFunctionSet PadFunctions() {
   ScalarFunction func({}, LogicalType::VARCHAR, PadFunction<LEFT>);
   func.GetSignature()
     .AddParameter("string", LogicalType::VARCHAR)
@@ -100,6 +124,8 @@ static ScalarFunctionSet PadFunctions() {
   set.AddFunction(func);
   return set;
 }
+
+}  // namespace
 
 ScalarFunctionSet LpadFun::GetFunctions() { return PadFunctions<true>(); }
 

@@ -226,6 +226,15 @@ class Store {
   [[noreturn]] void Throw(const Call& call, const Failure& failure) const;
 
  protected:
+  virtual bool AlreadyExists(const Failure& failure) const;
+  [[noreturn]] void ThrowCreate(const Call& call, const Failure& failure,
+                                bool exclusive) const;
+  std::string Must(const Call& call);
+  bool Try(const Call& call, uint16_t tolerated);
+  std::string MustReturn(const Call& call, std::string_view header,
+                         bool exclusive);
+  bool CreateMarker(Call& call, std::string_view id_header);
+
   [[noreturn]] void Unsupported(std::string_view what) const;
 
   http::Options _options;
@@ -279,11 +288,15 @@ class Capture {
   bool _passing = false;
 };
 
-struct HeadSink {
-  ObjectMeta& meta;
+struct HeaderSink {
+  std::string_view name;
+  std::string value;
   char scratch[256];
 
-  bool OnHead(const http::Head& head);
+  bool OnHead(const http::Head& head) {
+    value = head.headers.Find(name).value_or("");
+    return true;
+  }
   std::span<char> Body(uint64_t) { return scratch; }
   void Commit(size_t) {}
 };

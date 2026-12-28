@@ -30,27 +30,17 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/string/url.hpp"
 
 namespace sdb::network {
 namespace {
 
 std::string_view Decode(std::string_view raw, bool plus_is_space,
                         std::string& decoded) {
-  const size_t percent = raw.find('%');
-  const bool plus = plus_is_space && raw.contains('+');
-  if (percent == std::string_view::npos && !plus) {
+  if (!raw.contains('%') && !(plus_is_space && raw.contains('+'))) {
     return raw;
   }
-  std::string value{raw};
-  if (plus) {
-    absl::c_replace(value, '+', ' ');
-  }
-  if (percent != std::string_view::npos) {
-    value = ada::unicode::percent_decode(value, percent);
-  }
-  const size_t begin = decoded.size();
-  decoded.append(value);
-  return std::string_view{decoded}.substr(begin);
+  return irs::url::AppendDecoded(decoded, raw, plus_is_space);
 }
 
 }  // namespace
@@ -98,15 +88,12 @@ RouteTarget HttpRouter::Match(HttpRequest& request,
   if (cut != std::string_view::npos && target[cut] == '?') {
     auto raw = target.substr(cut + 1);
     raw = raw.substr(0, raw.find('#'));
-    for (const std::string_view pair :
-         absl::StrSplit(raw, '&', absl::SkipEmpty())) {
-      const size_t eq = pair.find('=');
-      scratch.query.push_back(
-        {.name = Decode(pair.substr(0, eq), true, scratch.decoded),
-         .value = eq == std::string_view::npos
-                    ? std::string_view{""}
-                    : Decode(pair.substr(eq + 1), true, scratch.decoded)});
-    }
+    irs::url::ForEachParameter(
+      raw, [&](std::string_view name, std::optional<std::string_view> value) {
+        scratch.query.push_back(
+          {.name = Decode(name, true, scratch.decoded),
+           .value = Decode(value.value_or(""), true, scratch.decoded)});
+      });
   }
   request.query = scratch.query;
   request.params = {};

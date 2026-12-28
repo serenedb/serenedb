@@ -89,4 +89,32 @@ bool ReadXml(std::string_view body,
   return status == 0;
 }
 
+std::optional<XmlRoot> ParseXmlRoot(std::string_view body,
+                                    std::string_view value) {
+  XmlRoot root;
+  const bool parsed = ReadXml(
+    body,
+    [&](int depth, std::string_view name) {
+      if (depth == 0) {
+        root.name = name;
+      }
+    },
+    [&](int depth, std::string_view name, std::string_view text) {
+      if (depth != 1) {
+        return;
+      }
+      if (name == "Code") {
+        root.code = text;
+      } else if (name == "Message") {
+        root.message = text;
+      } else if (name == value) {
+        root.value = text;
+      }
+    });
+  if (!parsed) {
+    return std::nullopt;
+  }
+  return root;
+}
+
 }  // namespace irs::cloud

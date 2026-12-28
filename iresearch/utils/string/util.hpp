@@ -90,18 +90,11 @@ class StringUtil {
                                    std::string& result, char quote = '"');
 
   //! Encode special URL characters in a string
-  static std::string URLEncode(std::string_view str, bool encode_slash = true);
-  static idx_t URLEncodeSize(const char* input, idx_t input_size,
-                             bool encode_slash = true);
-  static void URLEncodeBuffer(const char* input, idx_t input_size, char* output,
-                              bool encode_slash = true);
+  static std::string URLEncode(std::string_view str);
   //! Decode URL escape sequences (e.g. %20) in a string
   static std::string URLDecode(std::string_view str,
                                bool plus_to_space = false);
-  static idx_t URLDecodeSize(const char* input, idx_t input_size,
-                             bool plus_to_space = false);
-  static void URLDecodeBuffer(const char* input, idx_t input_size, char* output,
-                              bool plus_to_space = false);
+  static void CheckURLDecoded(std::string_view decoded, std::string_view input);
 
   //! BOM skipping (https://en.wikipedia.org/wiki/Byte_order_mark)
   static void SkipBOM(const char* buffer_ptr, const idx_t& buffer_size,

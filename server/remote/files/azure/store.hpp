@@ -75,13 +75,13 @@ class AzureStore final : public Store {
   std::string Put(std::string_view key, Body body, uint32_t crc, bool checksum,
                   bool exclusive) final;
 
+ protected:
+  bool AlreadyExists(const Failure& failure) const final;
+
  private:
   void Sign(const Config& config, const Call& call, std::string_view path,
             std::string_view query, http::HeaderMap& headers) const;
   bool Refresh(const Config& failed, const void* used);
-  std::string Send(Call& call, Failure& failure, bool& ok);
-  std::string Must(Call& call);
-  void Exclusive(const Call& call, const Failure& failure) const;
   std::string Create(std::string_view key, bool exclusive);
   std::string Flush(std::string_view key, uint64_t size, bool close);
   void ListBlobs(std::string_view prefix, bool delimited,

@@ -97,6 +97,7 @@ sdb_unity_sources(
     string/byte_escaper.cpp
     string/csv_quoting.cpp
     string/glob.cpp
+    string/url.cpp
     string/util.cpp
 )
 

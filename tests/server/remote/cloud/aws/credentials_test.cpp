@@ -401,8 +401,8 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   }
   env.Set("AWS_ACCESS_KEY_ID", "key-env");
   env.Set("AWS_SECRET_ACCESS_KEY", "secret-env");
-  const auto cached = DefaultProvider().Current();
-  DefaultProvider().Refresh(cached.get());
+  const auto cached = SharedProvider({})->Current();
+  SharedProvider({})->Refresh(cached.get());
   requests.clear();
   credentials = Fetch({.chain = "sts",
                        .assume_role_arn = "arn:aws:iam::1:role/direct",

@@ -46,6 +46,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/system/posix.hpp"
 #include "server/network/io/await.hpp"
 #include "server/network/io/thread_pool.hpp"
@@ -235,12 +236,6 @@ bool AppendFile(std::string& key, std::string_view path) {
   return true;
 }
 
-std::string LastSslError() {
-  char reason[256];
-  ERR_error_string_n(ERR_get_error(), reason, sizeof(reason));
-  return reason;
-}
-
 SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
                       std::string& error) {
   key = absl::StrCat(options.verify ? "1" : "0", options.min_version, ".",
@@ -331,7 +326,7 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
     if (SSL_CTX_use_certificate_chain_file(
           context, std::string{options.cert_file}.c_str()) != 1) {
       return fail(absl::StrCat("could not read certificate file \"",
-                               options.cert_file, "\": ", LastSslError()));
+                               options.cert_file, "\": ", LastOpenSslError()));
     }
     auto password = options.key_password;
     SSL_CTX_set_default_passwd_cb_userdata(context, &password);
@@ -341,11 +336,11 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
     SSL_CTX_set_default_passwd_cb_userdata(context, nullptr);
     if (!loaded) {
       return fail(absl::StrCat("could not load private key file \"",
-                               options.key_file, "\": ", LastSslError()));
+                               options.key_file, "\": ", LastOpenSslError()));
     }
     if (SSL_CTX_check_private_key(context) != 1) {
       return fail(absl::StrCat("certificate does not match private key file \"",
-                               options.key_file, "\": ", LastSslError()));
+                               options.key_file, "\": ", LastOpenSslError()));
     }
   }
   contexts.emplace(key, context);
@@ -851,9 +846,7 @@ Stream::Status Stream::RunTls(int result) {
     Fail(absl::StrCat("SSL certificate problem: ",
                       X509_verify_cert_error_string(verify)));
   } else {
-    char reason[256];
-    ERR_error_string_n(ERR_get_error(), reason, sizeof(reason));
-    Fail(absl::StrCat("SSL error: ", reason));
+    Fail(absl::StrCat("SSL error: ", LastOpenSslError()));
   }
   return Status::Failed;
 }

@@ -316,7 +316,6 @@ class Sender {
     const auto& target = _exec.target;
     const auto& endpoint = target.endpoint;
     const auto& settings = _exec.query.settings;
-    const std::span<const char> piece{body};
     Response response;
     for (uint32_t attempt = 0;; ++attempt) {
       _exec.context.InterruptCheck();
@@ -325,9 +324,8 @@ class Sender {
       }
       auto result = irs::http::Fetch({.method = irs::http::Method::Post,
                                       .url = endpoint.url,
-                                      .headers = target.headers,
-                                      .body = {&piece, 1}},
-                                     target.options);
+                                      .headers = target.headers},
+                                     body, target.options);
       response.status = result.status;
       std::string retry_after;
       if (result.status == 0) {

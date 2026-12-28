@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace irs {
@@ -41,6 +42,8 @@ std::array<char, 2 * Size> ToHex(const Digest<Size>& digest) noexcept {
   absl::BytesToHexStringInternal(digest.data(), hex.data(), Size);
   return hex;
 }
+
+std::string LastOpenSslError();
 
 inline std::string_view AsChars(std::span<const uint8_t> bytes) noexcept {
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};

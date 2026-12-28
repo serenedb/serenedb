@@ -37,6 +37,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/remote/cloud/gcp/credentials.hpp"
 #include "server/remote/files/settings.hpp"
@@ -278,33 +279,22 @@ void ApplyGoogle(duckdb::FileOpener& opener, std::string_view path,
   }
 }
 
-std::string_view NextParameter(std::string_view& query) {
-  const auto amp = query.find('&');
-  auto parameter = query.substr(0, amp);
-  query =
-    amp == std::string_view::npos ? std::string_view{} : query.substr(amp + 1);
-  return parameter;
-}
-
 containers::FlatHashMap<std::string, std::string> QueryParameters(
   std::string_view query) {
   containers::FlatHashMap<std::string, std::string> result;
-  while (!query.empty()) {
-    const auto parameter = NextParameter(query);
-    const auto equals = parameter.find('=');
-    if (equals == 0 || parameter.empty()) {
-      continue;
-    }
-    auto key = duckdb::StringUtil::URLDecode(
-      std::string{parameter.substr(0, equals)}, true);
-    auto value = equals == std::string_view::npos
-                   ? std::string{}
-                   : duckdb::StringUtil::URLDecode(
-                       std::string{parameter.substr(equals + 1)}, true);
-    if (!result.try_emplace(key, std::move(value)).second) {
-      throw duckdb::IOException("Duplicate S3 URL query parameter '%s'", key);
-    }
-  }
+  url::ForEachParameter(
+    query, [&](std::string_view name, std::optional<std::string_view> value) {
+      if (name.empty()) {
+        return;
+      }
+      auto key = duckdb::StringUtil::URLDecode(name, true);
+      if (!result
+             .try_emplace(
+               key, duckdb::StringUtil::URLDecode(value.value_or(""), true))
+             .second) {
+        throw duckdb::IOException("Duplicate S3 URL query parameter '%s'", key);
+      }
+    });
   return result;
 }
 

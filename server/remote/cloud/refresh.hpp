@@ -31,6 +31,7 @@
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/remote/cloud/command.hpp"
 
@@ -140,6 +141,33 @@ class Refreshing {
   int64_t _retry_at ABSL_GUARDED_BY(_mutex) = 0;
   int64_t _backoff ABSL_GUARDED_BY(_mutex) = kRetryAfter;
   std::exception_ptr _failure ABSL_GUARDED_BY(_mutex);
+};
+
+template<typename Key, typename Source>
+class SharedSources {
+ public:
+  template<typename Make>
+  std::shared_ptr<Source> Get(const Key& key, Make&& make) {
+    {
+      absl::MutexLock lock{&_mutex};
+      if (auto source = _sources[key].lock()) {
+        return source;
+      }
+    }
+    auto source = make();
+    absl::MutexLock lock{&_mutex};
+    auto& slot = _sources[key];
+    if (auto existing = slot.lock()) {
+      return existing;
+    }
+    slot = source;
+    return source;
+  }
+
+ private:
+  absl::Mutex _mutex;
+  containers::NodeHashMap<Key, std::weak_ptr<Source>> _sources
+    ABSL_GUARDED_BY(_mutex);
 };
 
 }  // namespace irs::cloud

@@ -177,14 +177,4 @@ std::array<char, 2 * Sha256::kDigestSize> PayloadHash(
   return ToHex(hash.Finish());
 }
 
-void AppendUriEncoded(std::string& out, std::string_view value,
-                      bool encode_slash) {
-  const auto size =
-    duckdb::StringUtil::URLEncodeSize(value.data(), value.size(), encode_slash);
-  const auto offset = out.size();
-  out.resize(offset + size);
-  duckdb::StringUtil::URLEncodeBuffer(value.data(), value.size(),
-                                      out.data() + offset, encode_slash);
-}
-
 }  // namespace irs::aws

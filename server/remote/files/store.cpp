@@ -28,6 +28,7 @@
 #include <absl/strings/str_split.h>
 
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
@@ -148,6 +149,74 @@ std::string Store::Explain(const Call&, const Failure& failure) const {
 bool Store::Execute(const Call& call, std::string& body, Failure& failure) {
   http::StringSink sink{body};
   return Execute(call, sink, failure);
+}
+
+bool Store::AlreadyExists(const Failure& failure) const {
+  return failure.status == 412;
+}
+
+void Store::ThrowCreate(const Call& call, const Failure& failure,
+                        bool exclusive) const {
+  if (exclusive && AlreadyExists(failure)) {
+    throw duckdb::IOException("Cannot create file \"%s\": File exists",
+                              Display(call.key));
+  }
+  Throw(call, failure);
+}
+
+std::string Store::Must(const Call& call) {
+  std::string body;
+  Failure failure;
+  if (!Execute(call, body, failure)) {
+    Throw(call, failure);
+  }
+  return body;
+}
+
+bool Store::Try(const Call& call, uint16_t tolerated) {
+  std::string body;
+  Failure failure;
+  if (Execute(call, body, failure)) {
+    return true;
+  }
+  if (failure.status != tolerated) {
+    Throw(call, failure);
+  }
+  return false;
+}
+
+std::string Store::MustReturn(const Call& call, std::string_view header,
+                              bool exclusive) {
+  HeaderSink sink{.name = header};
+  Failure failure;
+  if (!Execute(call, sink, failure)) {
+    ThrowCreate(call, failure, exclusive);
+  }
+  return std::move(sink.value);
+}
+
+bool Store::CreateMarker(Call& call, std::string_view id_header) {
+  const auto id = duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID());
+  call.headers.Set("If-None-Match", "*");
+  call.headers.Set(id_header, id);
+  std::string body;
+  Failure failure;
+  if (Execute(call, body, failure)) {
+    return true;
+  }
+  if (!AlreadyExists(failure)) {
+    Throw(call, failure);
+  }
+  HeaderSink sink{.name = id_header};
+  const Call head{
+    .method = http::Method::Head, .op = Op::Head, .key = call.key};
+  if (Execute(head, sink, failure)) {
+    return sink.value == id;
+  }
+  if (failure.status == 404) {
+    return false;
+  }
+  Throw(head, failure);
 }
 
 void Store::Throw(const Call& call, const Failure& failure) const {
@@ -288,11 +357,6 @@ void ReadMeta(const http::Head& head, ObjectMeta& meta) {
     meta.ranges =
       absl::EqualsIgnoreCase(absl::StripAsciiWhitespace(*ranges), "bytes");
   }
-}
-
-bool HeadSink::OnHead(const http::Head& head) {
-  ReadMeta(head, meta);
-  return true;
 }
 
 }  // namespace irs::httpfs

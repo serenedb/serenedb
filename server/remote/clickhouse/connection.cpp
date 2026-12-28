@@ -38,10 +38,10 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 #include "server/network/http/client_settings.hpp"
-#include "server/remote/cloud/aws/sigv4.hpp"
 #include "server/remote/query_log.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
@@ -292,7 +292,7 @@ ClickHouseSettings::ClickHouseSettings(const catalog::Options& options) {
                      "&output_format_arrow_string_as_string=1"
                      "&output_format_arrow_low_cardinality_as_dictionary=1"
                      "&input_format_null_as_default=0&database=");
-  irs::aws::AppendUriEncoded(url, database, true);
+  irs::url::AppendEncoded(url, database);
 }
 
 ClickHouseExchange::ClickHouseExchange(const ClickHouseChannel& channel,

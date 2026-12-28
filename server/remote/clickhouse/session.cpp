@@ -41,12 +41,12 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/parser/statement/drop.hpp"
 #include "server/remote/clickhouse/dialect.hpp"
 #include "server/remote/clickhouse/types.hpp"
 #include "server/remote/clickhouse/writer.hpp"
-#include "server/remote/cloud/aws/sigv4.hpp"
 #include "server/remote/sql/session.hpp"
 #include "server/remote/sql/statement.hpp"
 #include "server/remote/sql/writer.hpp"
@@ -493,9 +493,9 @@ class ClickHouseSession final : public SqlSession {
       .timed = true,
       .bulk = true,
     };
-    irs::aws::AppendUriEncoded(request.params, sql, true);
+    irs::url::AppendEncoded(request.params, sql);
     request.params += "&lookup_structure=";
-    irs::aws::AppendUriEncoded(request.params, table.structure, true);
+    irs::url::AppendEncoded(request.params, table.structure);
     const auto batches = writer.Body();
     request.body.reserve(batches.size() + 2);
     request.body.emplace_back(head);

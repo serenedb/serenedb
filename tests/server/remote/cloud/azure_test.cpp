@@ -187,8 +187,8 @@ TEST_F(AzureCredentialsTest, SignsClientCertificateAssertions) {
       EXPECT_TRUE(parsed_header && parsed);
       if (parsed_header && parsed) {
         EXPECT_EQ(parsed_header->Text("x5t"), thumbprint);
-        EXPECT_EQ(parsed->Text("iss"), "client-3");
-        EXPECT_EQ(parsed->Text("sub"), "client-3");
+        EXPECT_EQ(parsed->Text("iss"), "client-\"3\"");
+        EXPECT_EQ(parsed->Text("sub"), "client-\"3\"");
         EXPECT_TRUE(
           absl::EndsWith(parsed->Text("aud"), "/tenant-2/oauth2/v2.0/token"));
       }
@@ -209,9 +209,10 @@ TEST_F(AzureCredentialsTest, SignsClientCertificateAssertions) {
     return Reply{Token("certificate-token")};
   }};
   env.Set("AZURE_AUTHORITY_HOST", server.Url(""));
-  EXPECT_EQ(ClientCertificate("tenant-2", "client-3", path)->Current()->value,
-            "certificate-token");
-  EXPECT_THROW(ClientCertificate("tenant-2", "client-3",
+  EXPECT_EQ(
+    ClientCertificate("tenant-2", "client-\"3\"", path)->Current()->value,
+    "certificate-token");
+  EXPECT_THROW(ClientCertificate("tenant-2", "client-\"3\"",
                                  directory.Write("empty.pem", "nothing")),
                duckdb::InvalidConfigurationException);
 }

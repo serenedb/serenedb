@@ -47,6 +47,7 @@
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/string/url.hpp"
 
 namespace duckdb {
 
@@ -691,113 +692,25 @@ std::string_view StringUtil::GetFilePath(std::string_view file_path) {
   return file_path.substr(0, pos + 1);
 }
 
-struct URLEncodeLength {
-  using RESULT_TYPE = idx_t;
-
-  static void ProcessCharacter(idx_t& result, char) { result++; }
-
-  static void ProcessHex(idx_t& result, const char*, idx_t) { result++; }
-};
-
-struct URLEncodeWrite {
-  using RESULT_TYPE = char*;
-
-  static void ProcessCharacter(char*& result, char c) {
-    *result = c;
-    result++;
-  }
-
-  static void ProcessHex(char*& result, const char* input, idx_t idx) {
-    uint32_t hex_first = StringUtil::GetHexValue(input[idx + 1]);
-    uint32_t hex_second = StringUtil::GetHexValue(input[idx + 2]);
-    uint32_t hex_value = (hex_first << 4) + hex_second;
-    ProcessCharacter(result, static_cast<char>(hex_value));
-  }
-};
-
-template<typename OP>
-void URLEncodeInternal(const char* input, idx_t input_size,
-                       typename OP::RESULT_TYPE& result, bool encode_slash) {
-  // https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
-  for (idx_t i = 0; i < input_size; i++) {
-    char ch = input[i];
-    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
-        (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '~' ||
-        ch == '.') {
-      OP::ProcessCharacter(result, ch);
-    } else if (ch == '/' && !encode_slash) {
-      OP::ProcessCharacter(result, ch);
-    } else {
-      const auto byte = static_cast<unsigned char>(ch);
-      char digits[2];
-      absl::BytesToHexStringInternal<true>(&byte, digits, 1);
-      OP::ProcessCharacter(result, '%');
-      OP::ProcessCharacter(result, digits[0]);
-      OP::ProcessCharacter(result, digits[1]);
-    }
-  }
-}
-
-idx_t StringUtil::URLEncodeSize(const char* input, idx_t input_size,
-                                bool encode_slash) {
-  idx_t result_length = 0;
-  URLEncodeInternal<URLEncodeLength>(input, input_size, result_length,
-                                     encode_slash);
-  return result_length;
-}
-
-void StringUtil::URLEncodeBuffer(const char* input, idx_t input_size,
-                                 char* output, bool encode_slash) {
-  URLEncodeInternal<URLEncodeWrite>(input, input_size, output, encode_slash);
-}
-
-std::string StringUtil::URLEncode(std::string_view input, bool encode_slash) {
+std::string StringUtil::URLEncode(std::string_view input) {
   std::string result;
-  result.resize_and_overwrite(
-    URLEncodeSize(input.data(), input.size(), encode_slash),
-    [&](char* data, size_t n) {
-      URLEncodeBuffer(input.data(), input.size(), data, encode_slash);
-      return n;
-    });
+  irs::url::AppendEncoded(result, input);
   return result;
 }
 
-template<typename OP>
-void URLDecodeInternal(const char* input, idx_t input_size,
-                       typename OP::RESULT_TYPE& result, bool plus_to_space) {
-  for (idx_t i = 0; i < input_size; i++) {
-    char ch = input[i];
-    if (plus_to_space && ch == '+') {
-      OP::ProcessCharacter(result, ' ');
-    } else if (ch == '%' && i + 2 < input_size &&
-               absl::ascii_isxdigit(input[i + 1]) &&
-               absl::ascii_isxdigit(input[i + 2])) {
-      OP::ProcessHex(result, input, i);
-      i += 2;
-    } else {
-      OP::ProcessCharacter(result, ch);
-    }
-  }
+std::string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
+  std::string result;
+  CheckURLDecoded(irs::url::AppendDecoded(result, input, plus_to_space), input);
+  return result;
 }
 
-idx_t StringUtil::URLDecodeSize(const char* input, idx_t input_size,
-                                bool plus_to_space) {
-  idx_t result_length = 0;
-  URLDecodeInternal<URLEncodeLength>(input, input_size, result_length,
-                                     plus_to_space);
-  return result_length;
-}
-
-void StringUtil::URLDecodeBuffer(const char* input, idx_t input_size,
-                                 char* output, bool plus_to_space) {
-  char* output_start = output;
-  URLDecodeInternal<URLEncodeWrite>(input, input_size, output, plus_to_space);
-  if (!irs::utf8_utils::IsValid(output_start,
-                                NumericCast<idx_t>(output - output_start))) {
+void StringUtil::CheckURLDecoded(std::string_view decoded,
+                                 std::string_view input) {
+  if (!irs::utf8_utils::IsValid(decoded.data(), decoded.size())) {
     throw InvalidInputException(
       "Failed to decode string \"%s\" using URL decoding - decoded value is "
       "invalid UTF8",
-      std::string_view(input, input_size));
+      input);
   }
 }
 
@@ -807,15 +720,6 @@ void StringUtil::SkipBOM(const char* buffer_ptr, const idx_t& buffer_size,
       StartsWithBOM(std::string_view(buffer_ptr, buffer_size))) {
     buffer_pos = 3;
   }
-}
-
-std::string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
-  std::string result;
-  result.resize_and_overwrite(
-    URLDecodeSize(input.data(), input.size(), plus_to_space),
-    [](char*, size_t n) { return n; });
-  URLDecodeBuffer(input.data(), input.size(), result.data(), plus_to_space);
-  return result;
 }
 
 }  // namespace duckdb

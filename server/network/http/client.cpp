@@ -49,6 +49,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "iresearch/utils/system/timeout.hpp"
 #include "server/app/async_runtime.hpp"
@@ -81,24 +82,8 @@ struct Url {
 constexpr auto kUrlBytes =
   absl::CharSet::AsciiPrintable() & ~absl::CharSet(" \"<>");
 
-bool IsUrlByte(char c) { return kUrlBytes.contains(c); }
-
 bool SplitsRequestLine(char c) {
   return absl::ascii_iscntrl(c) || absl::ascii_isspace(c);
-}
-
-void AppendTarget(std::string& head, std::string_view target) {
-  while (true) {
-    const auto plain = static_cast<size_t>(
-      absl::c_find_if_not(target, IsUrlByte) - target.begin());
-    absl::StrAppend(&head, target.substr(0, plain));
-    if (plain == target.size()) {
-      return;
-    }
-    absl::StrAppendFormat(&head, "%%%02X",
-                          static_cast<unsigned char>(target[plain]));
-    target.remove_prefix(plain + 1);
-  }
 }
 
 bool ParseUrl(std::string_view url, Url& out) {
@@ -600,7 +585,7 @@ void Connection::WriteHead(const Url& url, Method method,
   if (!url.target.starts_with('/')) {
     head += '/';
   }
-  AppendTarget(head, url.target);
+  irs::url::AppendEncoded(head, url.target, kUrlBytes);
   head += " HTTP/1.1\r\n";
   bool has_host = false;
   bool has_accept = false;
@@ -1444,6 +1429,12 @@ Response Fetch(const Request& request, const Options& options) {
   response.unsent = result.unsent;
   response.error = std::move(result.error);
   return response;
+}
+
+Response Fetch(Request request, std::string_view body, const Options& options) {
+  const std::span<const char> piece{body};
+  request.body = {&piece, body.empty() ? size_t{0} : size_t{1}};
+  return Fetch(request, options);
 }
 
 }  // namespace irs::http

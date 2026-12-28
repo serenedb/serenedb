@@ -34,6 +34,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/network/listen_protocol.hpp"
 
 namespace sdb::network {
@@ -59,11 +60,11 @@ void ApplyParam(ListenSpec& spec, std::string_view key, std::string_view value,
                 "'");
     }
     if (key == "cert") {
-      spec.cert = PercentDecode(value);
+      spec.cert = irs::url::Decoded(value);
     } else if (key == "key") {
-      spec.key = PercentDecode(value);
+      spec.key = irs::url::Decoded(value);
     } else {
-      spec.ca = PercentDecode(value);
+      spec.ca = irs::url::Decoded(value);
     }
   } else if (key == "mode") {
     if (!is_unix) {
@@ -75,7 +76,7 @@ void ApplyParam(ListenSpec& spec, std::string_view key, std::string_view value,
       SDB_FATAL(GENERAL, "'group' is only valid on a unix endpoint '", url,
                 "'");
     }
-    spec.unix_group = PercentDecode(value);
+    spec.unix_group = irs::url::Decoded(value);
   } else if (key == "backlog") {
     spec.backlog = static_cast<int>(ParseUintParam(value, key, url));
   } else if (key == "reuseport") {
@@ -110,7 +111,7 @@ void ApplyParam(ListenSpec& spec, std::string_view key, std::string_view value,
       SDB_FATAL(GENERAL, "'proxy_from' is not valid on a unix endpoint '", url,
                 "'");
     }
-    auto subnet = pg::hba::ParseSubnet(PercentDecode(value));
+    auto subnet = pg::hba::ParseSubnet(irs::url::Decoded(value));
     if (!subnet) {
       SDB_FATAL(GENERAL, "invalid proxy_from in endpoint '", url, "': '", value,
                 "' (an address or a CIDR block)");
@@ -187,16 +188,14 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
     std::string_view search = parsed->get_search();
     search.remove_prefix(std::min<size_t>(search.size(), 1));
     std::vector<ListenParam> own;
-    for (std::string_view pair :
-         absl::StrSplit(search, '&', absl::SkipEmpty())) {
-      const auto eq = pair.find('=');
-      if (eq == std::string_view::npos) {
-        SDB_FATAL(GENERAL, "malformed parameter '", pair, "' in endpoint '",
-                  url, "'");
-      }
-      ApplyParam(base, PercentDecode(pair.substr(0, eq)), pair.substr(eq + 1),
-                 own);
-    }
+    irs::url::ForEachParameter(
+      search, [&](std::string_view key, std::optional<std::string_view> value) {
+        if (!value) {
+          SDB_FATAL(GENERAL, "malformed parameter '", key, "' in endpoint '",
+                    url, "'");
+        }
+        ApplyParam(base, irs::url::Decoded(key), *value, own);
+      });
     base.options = base.protocol->parse(base, own);
     if (base.proxy == ProxyMode::Off && !base.proxy_from.empty()) {
       SDB_FATAL(GENERAL, "'proxy_from' needs proxy_protocol in endpoint '", url,
@@ -213,7 +212,7 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
   if (parsed->has_empty_hostname()) {
     base.transport = ListenTransport::Unix;
     parse_query();
-    std::string path = PercentDecode(parsed->get_pathname());
+    std::string path = irs::url::Decoded(parsed->get_pathname());
     if (path.size() >= 2 && path[0] == '/' && path[1] == '@') {
       base.unix_abstract = true;
       base.unix_path = path.substr(2);
@@ -248,10 +247,6 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
 }
 
 }  // namespace
-
-std::string PercentDecode(std::string_view value) {
-  return ada::unicode::percent_decode(value, value.find('%'));
-}
 
 bool ParseBoolParam(std::string_view value, std::string_view key,
                     std::string_view url) {

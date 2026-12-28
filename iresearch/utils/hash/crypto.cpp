@@ -21,7 +21,11 @@
 #include "iresearch/utils/hash/crypto.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <openssl/crypto.h>
+#include <openssl/err.h>
+
+#include <cstring>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/hash/multi_buffer.hpp"
@@ -96,6 +100,18 @@ IRS_TARGET_AVX512 void Sha256Avx512(
 #endif
 
 }  // namespace
+
+std::string LastOpenSslError() {
+  const auto code = ERR_get_error();
+  ERR_clear_error();
+  if (const auto* reason = ERR_reason_error_string(code)) {
+    return reason;
+  }
+  if (ERR_SYSTEM_ERROR(code)) {
+    return std::strerror(ERR_GET_REASON(code));
+  }
+  return absl::StrCat("SSL error code ", code);
+}
 
 void multi_buffer::Md5Baseline(std::span<const std::string_view> messages,
                                std::span<Digest<Md5::kDigestSize>> digests) {

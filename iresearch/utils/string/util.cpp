@@ -51,14 +51,6 @@
 
 namespace duckdb {
 
-uint8_t StringUtil::GetHexValue(char c) {
-  if (!absl::IsHexDigit(c)) {
-    throw InvalidInputException("Invalid input for hex digit: %s",
-                                std::string_view(&c, 1));
-  }
-  return static_cast<uint8_t>(absl::HexDigitValue(c));
-}
-
 idx_t StringUtil::ToUnsigned(std::string_view str) {
   uint64_t result;
   auto res =

@@ -11,6 +11,7 @@
 
 #include "server/function/types/ip_address.hpp"
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <stdlib.h>
@@ -31,25 +32,8 @@ static const size_t IPV6_QUIBBLE_BITS = 16;
 #define INET_IPV6_NUM_QUIBBLE (8)
 
 // Helper functions
-static int is_hex_char(char c) {
-  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
-         (c >= 'A' && c <= 'F');
-}
 
 static int is_digit_char(char c) { return c >= '0' && c <= '9'; }
-
-static int hex_char_to_value(char c) {
-  if (c >= '0' && c <= '9') {
-    return c - '0';
-  }
-  if (c >= 'a' && c <= 'f') {
-    return c - 'a' + 10;
-  }
-  if (c >= 'A' && c <= 'F') {
-    return c - 'A' + 10;
-  }
-  return 0;
-}
 
 static int try_cast_string_to_uint8(const char* str, size_t len,
                                     uint8_t* result) {
@@ -75,7 +59,7 @@ static int try_cast_string_to_uint8(const char* str, size_t len,
 static void parse_quibble(uint16_t* result, const char* buf, size_t len) {
   *result = 0;
   for (size_t c = 0; c < len; c++) {
-    *result = (*result << HEX_BITSIZE) + hex_char_to_value(buf[c]);
+    *result = (*result << HEX_BITSIZE) + absl::HexDigitValue(buf[c]);
   }
 }
 
@@ -165,7 +149,7 @@ static INET_IPAddress parse_ipv6(const char* data, size_t size) {
 
   while (c < size && parsed_quibble_count < INET_IPV6_NUM_QUIBBLE) {
     size_t start = c;
-    while (c < size && is_hex_char(data[c])) {
+    while (c < size && absl::IsHexDigit(data[c])) {
       c++;
     }
     size_t len = c - start;
@@ -280,7 +264,7 @@ INET_IPAddress ipaddress_from_string(const char* data, size_t size) {
   size_t c = 0;
 
   // Detect IPv4 vs IPv6
-  while (c < size && is_hex_char(data[c])) {
+  while (c < size && absl::IsHexDigit(data[c])) {
     c++;
   }
 

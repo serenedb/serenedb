@@ -1254,8 +1254,7 @@ struct BitBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     // PG bit binary: int32 nbits + ceil(nbits/8) bytes, bits MSB-first from
-    // bit 0 with trailing zero padding in the last byte. Read them out into a
-    // "0101" string and let the bit cast build the DuckDB bitstring.
+    // bit 0 with trailing zero padding in the last byte.
     if (data.size() < 4) {
       return false;
     }
@@ -1267,13 +1266,9 @@ struct BitBin {
     if (data.size() < 4 + nbytes) {
       return false;
     }
-    std::string bits;
-    bits.reserve(static_cast<size_t>(nbits));
-    for (int32_t b = 0; b < nbits; ++b) {
-      const auto byte = static_cast<uint8_t>(data[4 + b / 8]);
-      bits += ((byte >> (7 - b % 8)) & 1) ? '1' : '0';
-    }
-    return sink.Bit(bits);
+    sink.BitBytes(reinterpret_cast<const uint8_t*>(data.data()) + 4,
+                  static_cast<duckdb::idx_t>(nbits));
+    return true;
   }
 };
 

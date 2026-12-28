@@ -235,6 +235,7 @@ add_library(
     utils/automaton/regexp_pattern_test.cpp
     utils/automaton/wildcard_pattern_test.cpp
     utils/bits/bytes_io_test.cpp
+    utils/bits/digits_test.cpp
     utils/bits/encoding_test.cpp
     utils/bits/simd_test.cpp
     utils/bits/words_test.cpp

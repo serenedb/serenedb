@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -99,7 +100,7 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
   const char* const end = begin + trimmed.size();
   const bool hex = trimmed.size() > 2 &&
                    absl::StartsWithIgnoreCase(trimmed, "0x") &&
-                   absl::ascii_isxdigit(trimmed[2]);
+                   absl::IsHexDigit(trimmed[2]);
   const auto octal_digits =
     std::min(trimmed.find_first_not_of("01234567"), trimmed.size());
   const bool octal =

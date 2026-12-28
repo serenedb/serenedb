@@ -647,9 +647,8 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
           "S3 endpoint paths cannot contain backslashes");
       }
       if (base[i] == '%' &&
-          (i + 2 >= base.size() ||
-           !absl::ascii_isxdigit(static_cast<unsigned char>(base[i + 1])) ||
-           !absl::ascii_isxdigit(static_cast<unsigned char>(base[i + 2])))) {
+          (i + 2 >= base.size() || !absl::IsHexDigit(base[i + 1]) ||
+           !absl::IsHexDigit(base[i + 2]))) {
         throw duckdb::InvalidInputException(
           "S3 endpoint paths contain an invalid percent escape");
       }

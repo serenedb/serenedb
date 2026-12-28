@@ -32,6 +32,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/types/bit.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -148,6 +149,13 @@ struct VectorSink {
     return true;
   }
 
+  void BitBytes(const uint8_t* bytes, duckdb::idx_t bits) {
+    auto target = duckdb::StringVector::EmptyString(
+      vec, duckdb::Bit::ComputeBitstringLen(bits));
+    duckdb::Bit::FromLeftAligned(bytes, bits, target);
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = target;
+  }
+
   template<typename Read>
   bool Geometry(Read&& read) {
     return read(duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row],
@@ -208,6 +216,14 @@ struct ValueSink {
     out = duckdb::Value::BIT(duckdb::const_data_ptr_cast(result.GetData()),
                              result.GetSize());
     return true;
+  }
+
+  void BitBytes(const uint8_t* bytes, duckdb::idx_t bits) {
+    duckdb::StringHeap heap;
+    auto target = heap.EmptyString(duckdb::Bit::ComputeBitstringLen(bits));
+    duckdb::Bit::FromLeftAligned(bytes, bits, target);
+    out = duckdb::Value::BIT(duckdb::const_data_ptr_cast(target.GetData()),
+                             target.GetSize());
   }
 
   template<typename Read>

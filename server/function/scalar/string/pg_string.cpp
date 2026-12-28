@@ -61,6 +61,7 @@
 #include "server/formats/encoding/names.hpp"
 #include "server/formats/values/serialize.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/function/scalar/string/digits.hpp"
 #include "server/function/scalar/string/regexp.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/function/scalar_function.hpp"
@@ -71,38 +72,6 @@
 
 namespace sdb::connector {
 namespace {
-
-template<int DigitBits>
-uint64_t EightDigits(uint64_t bits) {
-  constexpr auto kDigits = [](int count, uint64_t copies) {
-    return ((uint64_t{1} << count * DigitBits) - 1) * copies;
-  };
-  bits &= kDigits(8, 1);
-  bits = (bits | bits << (32 - 4 * DigitBits)) & kDigits(4, 0x0000000100000001);
-  bits = (bits | bits << (16 - 2 * DigitBits)) & kDigits(2, 0x0001000100010001);
-  bits = (bits | bits << (8 - DigitBits)) & kDigits(1, 0x0101010101010101);
-  return bits | 0x3030303030303030;
-}
-
-template<typename T, int DigitBits>
-void ToDigitsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                      duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](T value) -> duckdb::string_t {
-      uint64_t bits = static_cast<std::make_unsigned_t<T>>(value);
-      const auto size =
-        std::max((std::bit_width(bits) + DigitBits - 1) / DigitBits, 1);
-      std::array<char, 64> digits;
-      auto* const end = digits.data() + digits.size();
-      auto* out = end;
-      do {
-        out -= sizeof(uint64_t);
-        absl::big_endian::Store64(out, EightDigits<DigitBits>(bits));
-        bits >>= 8 * DigitBits;
-      } while (bits != 0);
-      return duckdb::StringVector::AddString(result, end - size, size);
-    });
-}
 
 // get_byte(bytea, offset) -> integer -- ported from PgGetByte
 void BlobPositionFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
@@ -1608,10 +1577,10 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
                                             OctetLengthFunction});
 
   for (const auto& [name, integer, bigint] :
-       {std::tuple{"to_bin", ToDigitsFunction<int32_t, 1>,
-                   ToDigitsFunction<int64_t, 1>},
-        std::tuple{"to_oct", ToDigitsFunction<int32_t, 3>,
-                   ToDigitsFunction<int64_t, 3>}}) {
+       {std::tuple{"to_bin", duckdb::DigitsFunction<int32_t, 1>,
+                   duckdb::DigitsFunction<int64_t, 1>},
+        std::tuple{"to_oct", duckdb::DigitsFunction<int32_t, 3>,
+                   duckdb::DigitsFunction<int64_t, 3>}}) {
     duckdb::ScalarFunctionSet set{name};
     set.AddFunction(duckdb::ScalarFunction{name,
                                            {duckdb::LogicalType::INTEGER},

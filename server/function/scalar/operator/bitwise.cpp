@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <functional>
+
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
@@ -18,140 +20,71 @@
 namespace duckdb {
 
 template<typename OP>
-static scalar_function_t GetScalarIntegerBinaryFunction(
-  const LogicalType& type) {
-  return irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
-    return &ScalarFunction::BinaryFunction<T, T, T, OP>;
-  });
+static ScalarFunctionSet IntegerAndBitFunctions(const Identifier& left,
+                                                const Identifier& right,
+                                                scalar_function_t bit_function,
+                                                const LogicalType& bit_right) {
+  ScalarFunctionSet functions;
+  for (auto& type : LogicalType::Integral()) {
+    ScalarFunction function(
+      {}, type,
+      irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
+        return &ScalarFunction::BinaryFunction<T, T, T, OP>;
+      }));
+    function.GetSignature().AddParameter(left, type).AddParameter(right, type);
+    functions.AddFunction(function);
+  }
+  ScalarFunction function({}, LogicalType::BIT, bit_function);
+  function.GetSignature()
+    .AddParameter(left, LogicalType::BIT)
+    .AddParameter(right, bit_right);
+  functions.AddFunction(function);
+  functions.SetFallible();
+  return functions;
 }
 
 //===--------------------------------------------------------------------===//
-// & [bitwise_and]
+// & [bitwise_and], | [bitwise_or], # [bitwise_xor]
 //===--------------------------------------------------------------------===//
 namespace {
 
-struct BitwiseANDOperator {
+template<typename OP>
+struct BitwiseOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    return left & right;
+  static TR Operation(TA left, TB right) {
+    return static_cast<TR>(OP{}(left, right));
   }
 };
 
-void BitwiseANDOperation(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
+template<typename OP, irs::utils::detail::FixedString VERB>
+void BitStringFunction(DataChunk& args, ExpressionState&, Vector& result) {
   auto& heap = StringVector::GetStringHeap(result);
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     args.data[0], args.data[1], result, [&](string_t rhs, string_t lhs) {
       string_t target = heap.EmptyString(rhs.GetSize());
-
-      Bit::BitwiseAnd(rhs, lhs, target);
+      Bit::Bitwise<OP, VERB>(rhs, lhs, target);
       return target;
     });
+}
+
+template<typename OP, irs::utils::detail::FixedString VERB>
+ScalarFunctionSet BitwiseFunctions() {
+  return IntegerAndBitFunctions<BitwiseOperator<OP>>(
+    "left", "right", BitStringFunction<OP, VERB>, LogicalType::BIT);
 }
 
 }  // namespace
 
 ScalarFunctionSet BitwiseAndFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun(
-      {}, type, GetScalarIntegerBinaryFunction<BitwiseANDOperator>(type));
-    fun.GetSignature().AddParameter("left", type).AddParameter("right", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseANDOperation);
-  bit_fun.GetSignature()
-    .AddParameter("left", LogicalType::BIT)
-    .AddParameter("right", LogicalType::BIT);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return BitwiseFunctions<std::bit_and<>, "AND">();
 }
-
-//===--------------------------------------------------------------------===//
-// | [bitwise_or]
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct BitwiseOROperator {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    return left | right;
-  }
-};
-
-void BitwiseOROperation(DataChunk& args, ExpressionState& state,
-                        Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  BinaryExecutor::Execute<string_t, string_t, string_t>(
-    args.data[0], args.data[1], result, [&](string_t rhs, string_t lhs) {
-      string_t target = heap.EmptyString(rhs.GetSize());
-
-      Bit::BitwiseOr(rhs, lhs, target);
-      return target;
-    });
-}
-
-}  // namespace
 
 ScalarFunctionSet BitwiseOrFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun({}, type,
-                       GetScalarIntegerBinaryFunction<BitwiseOROperator>(type));
-    fun.GetSignature().AddParameter("left", type).AddParameter("right", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseOROperation);
-  bit_fun.GetSignature()
-    .AddParameter("left", LogicalType::BIT)
-    .AddParameter("right", LogicalType::BIT);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return BitwiseFunctions<std::bit_or<>, "OR">();
 }
-
-//===--------------------------------------------------------------------===//
-// # [bitwise_xor]
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct BitwiseXOROperator {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    return left ^ right;
-  }
-};
-
-void BitwiseXOROperation(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  BinaryExecutor::Execute<string_t, string_t, string_t>(
-    args.data[0], args.data[1], result, [&](string_t rhs, string_t lhs) {
-      string_t target = heap.EmptyString(rhs.GetSize());
-
-      Bit::BitwiseXor(rhs, lhs, target);
-      return target;
-    });
-}
-
-}  // namespace
 
 ScalarFunctionSet BitwiseXorFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun(
-      {}, type, GetScalarIntegerBinaryFunction<BitwiseXOROperator>(type));
-    fun.GetSignature().AddParameter("left", type).AddParameter("right", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseXOROperation);
-  bit_fun.GetSignature()
-    .AddParameter("left", LogicalType::BIT)
-    .AddParameter("right", LogicalType::BIT);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return BitwiseFunctions<std::bit_xor<>, "XOR">();
 }
 
 //===--------------------------------------------------------------------===//
@@ -280,20 +213,8 @@ void BitwiseShiftLeftOperation(DataChunk& args, ExpressionState& state,
 }  // namespace
 
 ScalarFunctionSet LeftShiftFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun(
-      {}, type, GetScalarIntegerBinaryFunction<BitwiseShiftLeftOperator>(type));
-    fun.GetSignature().AddParameter("input", type).AddParameter("shift", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseShiftLeftOperation);
-  bit_fun.GetSignature()
-    .AddParameter("input", LogicalType::BIT)
-    .AddParameter("shift", LogicalType::INTEGER);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return IntegerAndBitFunctions<BitwiseShiftLeftOperator>(
+    "input", "shift", BitwiseShiftLeftOperation, LogicalType::INTEGER);
 }
 
 //===--------------------------------------------------------------------===//
@@ -334,21 +255,8 @@ void BitwiseShiftRightOperation(DataChunk& args, ExpressionState& state,
 }  // namespace
 
 ScalarFunctionSet RightShiftFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun(
-      {}, type,
-      GetScalarIntegerBinaryFunction<BitwiseShiftRightOperator>(type));
-    fun.GetSignature().AddParameter("input", type).AddParameter("shift", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseShiftRightOperation);
-  bit_fun.GetSignature()
-    .AddParameter("input", LogicalType::BIT)
-    .AddParameter("shift", LogicalType::INTEGER);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return IntegerAndBitFunctions<BitwiseShiftRightOperator>(
+    "input", "shift", BitwiseShiftRightOperation, LogicalType::INTEGER);
 }
 
 }  // namespace duckdb

@@ -38,16 +38,6 @@ struct string_t;
  */
 class StringUtil {
  public:
-  static uint8_t GetHexValue(char c);
-
-  static uint8_t GetBinaryValue(char c) {
-    if (c >= '0' && c <= '1') {
-      return UnsafeNumericCast<uint8_t>(c - '0');
-    }
-    throw InvalidInputException("Invalid input for binary digit: %s",
-                                std::string_view(&c, 1));
-  }
-
   static bool CharacterIsNewline(char c) { return c == '\n' || c == '\r'; }
   static bool CharacterIsOperator(char c) {
     if (c == '_') {

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <util/utf.h>
 
@@ -649,19 +650,6 @@ struct ParserContext {
     return EndPhrase();
   }
 
-  static uint32_t Hex(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-      return static_cast<uint32_t>(c - '0');
-    }
-    if (c >= 'a' && c <= 'f') {
-      return static_cast<uint32_t>(c - 'a') + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-      return static_cast<uint32_t>(c - 'A') + 10;
-    }
-    return 16;
-  }
-
   static irs::bstring Unescape(std::string_view word) {
     irs::bstring out;
     out.reserve(word.size());
@@ -678,11 +666,11 @@ struct ParserContext {
       uint32_t code = 0;
       size_t digits = 0;
       for (; digits != 4; ++digits) {
-        const auto digit = Hex(word[i + 1 + digits]);
-        if (digit > 15) {
+        const auto digit = word[i + 1 + digits];
+        if (!absl::IsHexDigit(digit)) {
           break;
         }
-        code = code * 16 + digit;
+        code = code * 16 + static_cast<uint32_t>(absl::HexDigitValue(digit));
       }
       if (digits != 4) {
         out += static_cast<irs::byte_type>(next);

@@ -11,6 +11,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
@@ -901,11 +902,7 @@ static void AppendEscape(std::string& result, std::string_view pattern,
     case 'u':
     case 'U': {
       const idx_t digits = static_cast<idx_t>(
-        absl::c_find_if_not(rest,
-                            [](char c) {
-                              return absl::ascii_isxdigit(
-                                static_cast<unsigned char>(c));
-                            }) -
+        absl::c_find_if_not(rest, [](char c) { return absl::IsHexDigit(c); }) -
         rest.begin());
       const idx_t wanted = escaped == 'x'   ? std::min<idx_t>(digits, 8)
                            : escaped == 'u' ? 4

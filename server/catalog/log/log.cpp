@@ -24,6 +24,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
@@ -435,7 +436,7 @@ std::vector<std::string> LogFiles(duckdb::FileSystem& fs,
                [&](duckdb::OpenFileInfo& info) {
                  if (!duckdb::FileSystem::IsDirectory(info) &&
                      info.path.size() == kChunkNameBytes &&
-                     absl::c_all_of(info.path, absl::ascii_isxdigit)) {
+                     absl::c_all_of(info.path, absl::IsHexDigit)) {
                    files.push_back(std::move(info.path));
                  }
                },

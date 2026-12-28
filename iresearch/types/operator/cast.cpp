@@ -12,6 +12,7 @@
 #include "iresearch/types/operator/cast.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <cctype>
@@ -827,12 +828,12 @@ uintptr_t CastToPointer::Operation(string_t input) {
   }
   uint64_t address = 0;
   for (idx_t i = 2; i < size; i++) {
-    if (!absl::ascii_isxdigit(data[i]) ||
+    if (!absl::IsHexDigit(data[i]) ||
         address > (std::numeric_limits<uint64_t>::max() >> 4)) {
       throw ConversionException("Could not convert string '%s' to a pointer",
                                 input.AsView());
     }
-    address = (address << 4) | StringUtil::GetHexValue(data[i]);
+    address = (address << 4) | absl::HexDigitValue(data[i]);
   }
   return NumericCast<uintptr_t>(address);
 }
@@ -878,12 +879,7 @@ template<>
 bool TryCastToBit::Operation(string_t input, string_t& result,
                              Vector& result_vector,
                              CastParameters& parameters) {
-  idx_t result_size;
-  if (!Bit::TryGetBitStringSize(input, result_size, parameters.error_message)) {
-    return false;
-  }
-
-  result = StringVector::EmptyString(result_vector, result_size);
+  result = StringVector::EmptyString(result_vector, Bit::BitStringSize(input));
   if (!Bit::ToBit(input, result, parameters.error_message)) {
     return false;
   }

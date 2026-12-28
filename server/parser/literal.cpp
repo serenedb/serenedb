@@ -31,6 +31,7 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
@@ -372,7 +373,7 @@ Literal Literal::Hex(std::string text) {
       "Hex string literal must have an even number of hex digits");
   }
   for (auto c : text) {
-    if (!absl::ascii_isxdigit(c)) {
+    if (!absl::IsHexDigit(c)) {
       throw ParserException(
         "Hex string literal contains a non-hexadecimal character '%c'", c);
     }
@@ -484,12 +485,10 @@ Value Literal::ToValue() const {
       return Value(text);
     case LiteralKind::HEX: {
       std::string bytes;
-      bytes.reserve(text.size() / 2);
-      for (idx_t i = 0; i + 1 < text.size(); i += 2) {
-        auto byte = StringUtil::GetHexValue(text[i]) * 16 +
-                    StringUtil::GetHexValue(text[i + 1]);
-        bytes.push_back(static_cast<char>(byte));
-      }
+      bytes.resize_and_overwrite(text.size() / 2, [&](char* data, size_t size) {
+        irs::HexToBytes(text, data_ptr_cast(data));
+        return size;
+      });
       return Value::BLOB_RAW(std::move(bytes));
     }
     case LiteralKind::BIT:

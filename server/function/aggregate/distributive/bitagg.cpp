@@ -262,21 +262,21 @@ struct BitStringBitwiseOperation : public BitwiseOperation {
 struct BitStringAndOperation : public BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::BitwiseAnd(input, state.value, state.value);
+    Bit::Bitwise<std::bit_and<>, "AND">(input, state.value, state.value);
   }
 };
 
 struct BitStringOrOperation : public BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::BitwiseOr(input, state.value, state.value);
+    Bit::Bitwise<std::bit_or<>, "OR">(input, state.value, state.value);
   }
 };
 
 struct BitStringXorOperation : public BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::BitwiseXor(input, state.value, state.value);
+    Bit::Bitwise<std::bit_xor<>, "XOR">(input, state.value, state.value);
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>

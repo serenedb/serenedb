@@ -134,9 +134,9 @@ class BackslashLine {
       } else if (c == 'f') {
         argument += '\f';
       } else if (c == 'x' && position < line.size() &&
-                 absl::ascii_isxdigit(line[position])) {
+                 absl::IsHexDigit(line[position])) {
         int value = absl::HexDigitValue(line[position++]);
-        if (position < line.size() && absl::ascii_isxdigit(line[position])) {
+        if (position < line.size() && absl::IsHexDigit(line[position])) {
           value = value * 16 + absl::HexDigitValue(line[position++]);
         }
         argument += static_cast<char>(value);

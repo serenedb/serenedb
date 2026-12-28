@@ -135,6 +135,18 @@ SELECT nextval('sfx_snap.public.sfx_seq');
 db error: ERROR: cannot execute nextval() on "sfx_seq" of another instance
 
 
+statement error
+SELECT currval('sfx_snap.public.sfx_seq');
+----
+db error: ERROR: cannot execute currval() on "sfx_seq" of another instance
+
+
+statement error
+SELECT setval('sfx_snap.public.sfx_seq', 5);
+----
+db error: ERROR: cannot execute setval() on "sfx_seq" of another instance
+
+
 system ok
 echo 3,delta > $__TEST_DIR__/sfx_rows.csv
 

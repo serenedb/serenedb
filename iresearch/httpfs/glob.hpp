@@ -28,6 +28,7 @@
 #include <iresearch/httpfs/store.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -84,20 +85,20 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
   void Adapt(std::span<const Result> results) const;
   void Append(ListPage& page) const;
   bool Dense(const ListPage& page) const;
-  void Emit(std::vector<duckdb::OpenFileInfo>& files) const;
+  void Emit(std::span<duckdb::OpenFileInfo> files) const;
 
   ListTarget _target;
   std::string _pattern;
   std::vector<std::string_view> _parts;
   std::string _shared;
   bool _recursive = true;
-  uint64_t _max_concurrency;
   mutable bool _finished = false;
+  mutable Mode _mode = Mode::Unknown;
+  uint64_t _max_concurrency;
   mutable std::string _token;
   mutable std::vector<Entry> _entries;
   mutable uint64_t _prefetched = 0;
   mutable uint64_t _window = 0;
-  mutable Mode _mode = Mode::Unknown;
 };
 
 bool ListDirectory(Store& store, std::string_view prefix, bool recursive,

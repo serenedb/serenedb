@@ -71,8 +71,8 @@ struct CopyRowsGlobal final : public CopyFileGlobalState {
 
   std::unique_ptr<CopyFileWriter> file;
   std::optional<TextEncoding> encoding;
-  size_t strip = 0;
   std::atomic<bool> rows{false};
+  size_t strip = 0;
   absl::Mutex batch_locals_lock;
   std::vector<std::unique_ptr<CopyRowsLocal>> batch_locals;
   std::unique_ptr<CopyRowsLocal> document;

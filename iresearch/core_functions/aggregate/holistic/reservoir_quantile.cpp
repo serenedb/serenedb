@@ -25,6 +25,7 @@
 #include "iresearch/execution/reservoir_sample.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/ordering/select.hpp"
 
 namespace duckdb {
 namespace {
@@ -179,6 +180,13 @@ struct ReservoirQuantileOperation {
   static bool IgnoreNull() { return true; }
 };
 
+template<typename T>
+void SelectOffset(T* values, const idx_t count, const idx_t offset) {
+  irs::ordering::Select(values, count, offset, [](const T& lhs, const T& rhs) {
+    return LessThan::Operation(lhs, rhs);
+  });
+}
+
 struct ReservoirQuantileScalarOperation : public ReservoirQuantileOperation {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
@@ -194,7 +202,7 @@ struct ReservoirQuantileScalarOperation : public ReservoirQuantileOperation {
     auto v_t = state.v;
     D_ASSERT(bind_data.quantiles.size() == 1);
     auto offset = (idx_t)((double)(state.pos - 1) * bind_data.quantiles[0]);
-    std::nth_element(v_t, v_t + offset, v_t + state.pos);
+    SelectOffset(v_t, state.pos, offset);
     target = v_t[offset];
   }
 };
@@ -274,7 +282,7 @@ struct ReservoirQuantileListOperation : public ReservoirQuantileOperation {
     for (size_t q = 0; q < entry.length; ++q) {
       const auto& quantile = bind_data.quantiles[q];
       auto offset = (idx_t)((double)(state.pos - 1) * quantile);
-      std::nth_element(v_t, v_t + offset, v_t + state.pos);
+      SelectOffset(v_t, state.pos, offset);
       rdata[ridx + q] = v_t[offset];
     }
 
@@ -480,7 +488,7 @@ std::unique_ptr<FunctionData> BindReservoirQuantileDecimal(
   auto& arguments = input.GetArguments();
 
   auto decimal_type = arguments[0]->GetReturnType();
-  bool is_list = arguments[1]->GetReturnType().id() == LogicalTypeId::LIST;
+  bool is_list = function.GetArguments()[1].id() == LogicalTypeId::LIST;
 
   auto bind_data_ptr = BindReservoirQuantile(input);
   auto& bind_data = downCast<ReservoirQuantileBindData>(*bind_data_ptr);
@@ -529,9 +537,9 @@ void DefineReservoirQuantile(AggregateFunctionSet& set,
   set.AddFunction(fun);
 }
 
-void GetReservoirQuantileDecimalFunction(
-  AggregateFunctionSet& set, const std::vector<LogicalType>& arguments,
-  const LogicalType& return_value) {
+void GetReservoirQuantileDecimalFunction(AggregateFunctionSet& set,
+                                         std::span<const LogicalType> arguments,
+                                         const LogicalType& return_value) {
   auto fun =
     AggregateFunction::UnaryAggregate<ReservoirQuantileState<int64_t>, int64_t,
                                       int64_t,

@@ -36,7 +36,6 @@ struct CsvGrammar {
   char EscapeProbe() const { return quoted_escape ? escape : quote; }
 
   char delimiter[4] = {};
-  idx_t delimiter_size = 1;
   char quote = '\0';
   char escape = '\0';
   char comment = '\0';
@@ -48,6 +47,7 @@ struct CsvGrammar {
   bool quoted_escape = false;
   bool unquoted_escape = false;
   bool distinct_delimiter = true;
+  idx_t delimiter_size = 1;
 };
 
 enum CsvFieldFlags : uint8_t {

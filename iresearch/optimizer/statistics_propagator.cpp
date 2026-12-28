@@ -36,6 +36,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -55,6 +56,7 @@ void StatisticsPropagator::ReplaceWithEmptyResult(
   std::unique_ptr<LogicalOperator>& node) {
   node = std::make_unique<LogicalEmptyResult>(std::move(node));
   node->ResolveOperatorTypes();
+  emptied_operators = true;
 }
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateChildren(
@@ -103,7 +105,6 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
       result = PropagateStatistics(downCast<LogicalJoin>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_LIMIT:
@@ -121,6 +122,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
       break;
     case LogicalOperatorType::LOGICAL_ORDER_BY:
       result = PropagateStatistics(downCast<LogicalOrder>(node), node_ptr);
+      break;
+    case LogicalOperatorType::LOGICAL_TOP_N:
+      result = PropagateStatistics(downCast<LogicalTopN>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_WINDOW:
       result = PropagateStatistics(downCast<LogicalWindow>(node), node_ptr);

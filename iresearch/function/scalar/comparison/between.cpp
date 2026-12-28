@@ -11,6 +11,7 @@
 
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/comparison_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
@@ -44,6 +45,26 @@ static bool TryBetweenExecute(const Vector& input, const Vector& lower,
                               const Vector& upper, Vector& result,
                               bool lower_inclusive, bool upper_inclusive);
 
+static void CompareLower(const BoundFunctionExpression& between,
+                         const Vector& input, const Vector& lower,
+                         Vector& result) {
+  if (BoundBetweenExpression::LowerInclusive(between)) {
+    VectorOperations::GreaterThanEquals(input, lower, result);
+  } else {
+    VectorOperations::GreaterThan(input, lower, result);
+  }
+}
+
+static void CompareUpper(const BoundFunctionExpression& between,
+                         const Vector& input, const Vector& upper,
+                         Vector& result) {
+  if (BoundBetweenExpression::UpperInclusive(between)) {
+    VectorOperations::LessThanEquals(input, upper, result);
+  } else {
+    VectorOperations::LessThan(input, upper, result);
+  }
+}
+
 void BetweenFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& between_expr = downCast<BoundFunctionExpression>(state.expr);
   bool upper_inclusive = BoundBetweenExpression::UpperInclusive(between_expr);
@@ -59,21 +80,46 @@ void BetweenFunction(DataChunk& args, ExpressionState& state, Vector& result) {
 
   Vector intermediate1(LogicalType::BOOLEAN);
   Vector intermediate2(LogicalType::BOOLEAN);
-
-  if (upper_inclusive && lower_inclusive) {
-    VectorOperations::GreaterThanEquals(input, lower, intermediate1);
-    VectorOperations::LessThanEquals(input, upper, intermediate2);
-  } else if (lower_inclusive) {
-    VectorOperations::GreaterThanEquals(input, lower, intermediate1);
-    VectorOperations::LessThan(input, upper, intermediate2);
-  } else if (upper_inclusive) {
-    VectorOperations::GreaterThan(input, lower, intermediate1);
-    VectorOperations::LessThanEquals(input, upper, intermediate2);
-  } else {
-    VectorOperations::GreaterThan(input, lower, intermediate1);
-    VectorOperations::LessThan(input, upper, intermediate2);
-  }
+  CompareLower(between_expr, input, lower, intermediate1);
+  CompareUpper(between_expr, input, upper, intermediate2);
   VectorOperations::And(intermediate1, intermediate2, result);
+}
+
+struct GuardedBetweenState final : public FunctionLocalState {
+  explicit GuardedBetweenState(const Expression& between) : open(between) {}
+
+  static std::unique_ptr<FunctionLocalState> Init(
+    ExpressionState& state, const BoundFunctionExpression& expr,
+    FunctionData* bind_data) {
+    return std::make_unique<GuardedBetweenState>(expr);
+  }
+
+  UndecidedRows open;
+};
+
+void GuardedBetweenFunction(DataChunk& args, ExpressionState& state,
+                            Vector& result) {
+  auto& between = downCast<BoundFunctionExpression>(state.expr);
+  auto& open = downCast<GuardedBetweenState>(
+                 *ExecuteFunctionState::GetFunctionState(state))
+                 .open;
+  auto& executor = *state.root.executor;
+  const auto count = args.size();
+  auto& input = args.data[0];
+  auto& lower = args.data[1];
+  executor.ExecuteArgument(state, 0, nullptr, count, input);
+  executor.ExecuteArgument(state, 1, nullptr, count, lower);
+  Vector above(LogicalType::BOOLEAN);
+  CompareLower(between, input, lower, above);
+  if (!executor.ExecuteUndecided(
+        state, 2, open, above, downCast<ExecuteFunctionState>(state).input_sel,
+        count)) {
+    result.Reference(above);
+    return;
+  }
+  Vector below(LogicalType::BOOLEAN);
+  CompareUpper(between, input, args.data[2], below);
+  VectorOperations::And(above, below, result);
 }
 
 struct BothInclusiveBetweenOperator {
@@ -279,6 +325,14 @@ std::unique_ptr<Expression> BoundBetweenExpression::Create(
   std::unique_ptr<Expression> input, std::unique_ptr<Expression> lower,
   std::unique_ptr<Expression> upper, bool lower_inclusive,
   bool upper_inclusive) {
+  auto function = BetweenFun::GetFunction();
+  if (upper->IsObservable()) {
+    function.SetLazyArguments(true);
+    function.SetFunctionCallback(GuardedBetweenFunction);
+    function.SetSelectCallback(nullptr);
+    function.SetInitStateCallback(GuardedBetweenState::Init);
+  }
+
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(input));
   children.push_back(std::move(lower));
@@ -288,7 +342,7 @@ std::unique_ptr<Expression> BoundBetweenExpression::Create(
     std::make_unique<BetweenFunctionData>(lower_inclusive, upper_inclusive);
 
   auto result = std::make_unique<BoundFunctionExpression>(
-    BoundScalarFunction(BetweenFun::GetFunction()), std::move(children),
+    BoundScalarFunction(std::move(function)), std::move(children),
     std::move(function_data), false);
   return std::move(result);
 }
@@ -298,8 +352,16 @@ std::unique_ptr<FunctionData> BindBetweenFun(BindScalarFunctionInput& input) {
 }
 
 std::string BetweenToString(FunctionToStringInput& input) {
-  return BetweenExpression::ToString(*input.children[0], *input.children[1],
-                                     *input.children[2]);
+  const auto& range = downCast<BetweenFunctionData>(*input.bind_data);
+  if (range.lower_inclusive && range.upper_inclusive) {
+    return BetweenExpression::ToString(*input.children[0], *input.children[1],
+                                       *input.children[2]);
+  }
+  const auto value = input.children[0]->ToString();
+  return absl::StrCat("(", value, range.lower_inclusive ? " >= " : " > ",
+                      input.children[1]->ToString(), " AND ", value,
+                      range.upper_inclusive ? " <= " : " < ",
+                      input.children[2]->ToString(), ")");
 }
 
 ExpressionType BetweenGetExpressionType(FunctionToStringInput& input) {

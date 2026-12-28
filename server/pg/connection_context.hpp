@@ -147,6 +147,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   void StartWith(std::string_view setting, std::string_view value,
                  const catalog::RoleAccess& role);
   void WorkForServer();
+  void LeaveRegistry();
 
   auto* GetSendBuffer() const noexcept { return _send_buffer; }
   auto* GetSendGate() const noexcept { return _send_gate; }
@@ -220,7 +221,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   void AddNotice(irs::pg::SqlErrorData notice) final;
   void WarnUserNoThrow(irs::pg::SqlErrorData warning) noexcept final;
   void OnSettingChange(std::string_view name, duckdb::SetScope scope,
-                       const duckdb::Value& previous) final;
+                       duckdb::OwnSetting previous) final;
   void OnQueryBegin() final;
   void OnQueryEnd() final;
   void OnBoundPlan(std::unique_ptr<duckdb::LogicalOperator>& plan) final;
@@ -236,7 +237,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   };
 
   struct SavedSetting {
-    duckdb::Value value;
+    duckdb::OwnSetting own;
     catalog::Oid session_role = 0;
     catalog::Oid chosen_role = 0;
   };
@@ -256,7 +257,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   std::string LogText(const irs::pg::SqlErrorData& notice) const;
   void QueueForClient(irs::pg::SqlErrorData notice);
 
-  void Save(std::string_view name, bool is_local, duckdb::Value previous);
+  void Save(std::string_view name, bool is_local, duckdb::OwnSetting previous);
   void Restore(std::string_view name, const SavedSetting& saved) noexcept;
 
   const std::string _user;
@@ -269,7 +270,10 @@ class ConnectionContext final : public duckdb::ClientContext {
   SideChannel _side_channel;
   std::atomic<NoticeNode*> _notices{nullptr};
   std::shared_ptr<pg::ProgressSource> _progress;
-  duckdb::case_insensitive_map_t<ChangedSetting> _changed_settings;
+  irs::containers::NodeHashMap<std::string, ChangedSetting,
+                               duckdb::CaseInsensitiveStringHashFunction,
+                               duckdb::CaseInsensitiveStringEquality>
+    _changed_settings;
   uint64_t _published_settings = 0;
   uint32_t _internal_statements = 0;
   bool _query_in_transaction = false;

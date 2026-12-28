@@ -1,0 +1,125 @@
+# A constant that can't be computed fails the condition with an index as it does without one
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY fci_dict AS split_text() WITH (frequency, position, offset);
+
+
+statement ok
+CREATE TABLE fci (id INT PRIMARY KEY, w TEXT, body TEXT, amount DECIMAL(10, 1));
+
+
+statement ok
+CREATE INDEX fci_idx ON fci USING inverted (id, w, body fci_dict, amount);
+
+
+statement ok
+INSERT INTO fci VALUES (1, 'abc', 'a 1 01 b', 99999.5), (2, '1', 'x', 1.5);
+
+
+foreach source fci fci_idx
+
+foreach condition w='abc'::int::text w<>'abc'::int::text w~~'abc'::int::text body@@ts_phrase('abc'::int::text)
+
+statement error
+SELECT id FROM ${source} WHERE ${condition};
+----
+db error: ERROR: Could not convert string 'abc' to INT32<slt:ignore>
+
+
+endloop
+
+statement error
+SELECT id FROM ${source} WHERE w IN ('abc'::int::text, '1');
+----
+db error: ERROR: Could not convert string 'abc' to INT32<slt:ignore>
+
+
+query
+SELECT id FROM ${source} WHERE w = '01'::int::text;
+----
+id
+2
+
+
+query
+SELECT id FROM ${source} WHERE body @@ ts_phrase('01'::int::text, 0, '01');
+----
+id
+1
+
+
+foreach condition amount=5000000000::int amount<>5000000000::int amount<5000000000::int id=5000000000::int id<>5000000000::int id<5000000000::int
+
+statement error
+SELECT id FROM ${source} WHERE ${condition};
+----
+db error: ERROR: Type INT64 with value 5000000000 can't be cast<slt:ignore>
+
+
+endloop
+
+
+endloop
+
+
+statement ok
+PREPARE fci_find AS SELECT id FROM fci WHERE w = $1::int::text;
+
+
+query
+EXECUTE fci_find('01');
+----
+id
+2
+
+
+statement error
+EXECUTE fci_find('abc');
+----
+db error: ERROR: Could not convert string 'abc' to INT32<slt:ignore>
+
+
+query
+SELECT id FROM fci WHERE w = 'abc'::name::text AND amount = 99999.5::DECIMAL(10, 1);
+----
+id
+1
+
+
+statement ok
+PREPARE fci_match AS SELECT id FROM fci WHERE body @@ ts_phrase($1::int::text);
+
+
+query
+EXECUTE fci_match('01');
+----
+id
+1
+
+
+statement error
+EXECUTE fci_match('abc');
+----
+db error: ERROR: Could not convert string 'abc' to INT32<slt:ignore>
+
+
+query
+SELECT ts_offsets('fci_dict', 'a 1 01 b', ts_phrase('01'::int::text)) AS offsets, ts_offsets('fci_dict', 'a 1 01 b', ts_phrase('01')) AS as_written, ts_offsets('fci_dict', 'a 1 01 b', '01'::int::text::tsquery) AS query;
+----
+offsets	as_written	query
+{2,3}	{4,6}	{2,3}
+
+
+statement error
+SELECT ts_offsets('fci_dict', 'a 1 01 b', ts_phrase('abc'::int::text));
+----
+db error: ERROR: Could not convert string 'abc' to INT32<slt:ignore>
+
+
+statement ok
+DROP TABLE fci;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY fci_dict;

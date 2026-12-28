@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/constants.hpp"
+#include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/vector.hpp"
 
 namespace duckdb {
@@ -24,6 +27,21 @@ struct ListSegment {
   uint16_t capacity;
   ListSegment* next;
 };
+
+template<typename T>
+idx_t GetValuesOffset(uint16_t capacity) {
+  return sizeof(ListSegment) +
+         AlignValue<idx_t, alignof(T)>(capacity * sizeof(bool));
+}
+
+template<typename T>
+const T* GetPrimitiveData(const ListSegment* segment) {
+  const auto values =
+    const_data_ptr_cast(segment) + GetValuesOffset<T>(segment->capacity);
+  D_ASSERT(cast_pointer_to_uint64(values) % alignof(T) == 0);
+  return reinterpret_cast<const T*>(values);
+}
+
 struct LinkedList {
   LinkedList()
     : total_capacity(0), first_segment(nullptr), last_segment(nullptr) {};
@@ -63,11 +81,15 @@ typedef void (*write_data_to_segment_t)(
 typedef idx_t (*scan_data_t)(const ListSegmentFunctions& functions,
                              ListSegmentScanState& state, idx_t count,
                              Vector& result, idx_t result_offset);
+typedef idx_t (*nested_bytes_t)(const ListSegmentFunctions& functions,
+                                const ListSegment* segment);
 
 struct ListSegmentFunctions {
   create_segment_t create_segment;
   write_data_to_segment_t write_data;
   scan_data_t scan_data;
+  nested_bytes_t nested_bytes = nullptr;
+  idx_t value_bytes = 0;
   uint16_t initial_capacity = ListSegment::INITIAL_CAPACITY;
 
   std::vector<ListSegmentFunctions> child_functions;
@@ -85,6 +107,8 @@ struct ListSegmentFunctions {
   void BuildListVector(const LinkedList& linked_list, Vector& result,
                        idx_t total_count) const;
 
+  idx_t NestedBytes(const LinkedList& linked_list) const;
+
   void InitializeScan(const LinkedList& linked_list,
                       ListSegmentScanState& state) const;
   //! Scans up to STANDARD_VECTOR_SIZE rows into the (freshly initialized)
@@ -95,7 +119,7 @@ struct ListSegmentFunctions {
   //! Build a LIST result vector from a set of linked lists - one per row,
   //! written at rows [offset, offset + count). Rows with an empty linked list
   //! (total_capacity == 0) are set to NULL.
-  void BuildLists(const std::vector<LinkedList>& linked_lists, Vector& result,
+  void BuildLists(std::span<const LinkedList> linked_lists, Vector& result,
                   idx_t offset) const;
 };
 

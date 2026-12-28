@@ -32,6 +32,7 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/function/scalar/interval_shift.hpp"
 #include "iresearch/function/scalar/operator_functions.hpp"
 #include "iresearch/function/scalar/operators.hpp"
 #include "iresearch/function/scalar/overflow_check_function.hpp"
@@ -39,6 +40,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
@@ -498,6 +500,13 @@ std::unique_ptr<FunctionData> BindIntegerArithmetic(
   return nullptr;
 }
 
+template<idx_t INTERVAL>
+std::unique_ptr<FunctionData> BindTimestampShift(
+  BindScalarFunctionInput& input) {
+  CheckOrderUnderShift(input, INTERVAL, DayLength::Fixed);
+  return nullptr;
+}
+
 }  // namespace
 
 bool ArithmeticWraps(const BoundFunctionExpression& arithmetic) {
@@ -624,7 +633,7 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
         // INTERVAL ordering uses 30-day months but DATE arithmetic uses
         // calendar months, e.g. '2025-02-01' + INTERVAL '29 days' =
         // '2025-03-02' > + INTERVAL '1 month' = '2025-03-01'.
-        function.SetArgProperties({inc, unset});
+        function.SetArgProperties({ArgProperties().NonDecreasing(), unset});
         return function;
       } else if (right_type.id() == LogicalTypeId::TIME) {
         ScalarFunction function(
@@ -670,7 +679,7 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
           ScalarFunction::BinaryFunction<interval_t, date_t, timestamp_t,
                                          AddOperator>);
         function.SetFallible();
-        function.SetArgProperties({unset, inc});
+        function.SetArgProperties({unset, ArgProperties().NonDecreasing()});
         return function;
       } else if (right_type.id() == LogicalTypeId::TIME) {
         // TIME +/- INTERVAL wraps modulo 24h.
@@ -694,6 +703,7 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
                                          AddOperator>);
         function.SetFallible();
         function.SetArgProperties({unset, inc});
+        function.SetBindCallback(BindTimestampShift<0>);
         return function;
       }
       break;
@@ -738,7 +748,9 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
           ScalarFunction::BinaryFunction<timestamp_t, interval_t, timestamp_t,
                                          AddOperator>);
         function.SetFallible();
-        function.SetArgProperties({inc, unset});
+        function.SetArgProperties(
+          {ArgProperties().StrictlyIncreasing(), ArgProperties()});
+        function.SetBindCallback(BindTimestampShift<1>);
         return function;
       }
       break;
@@ -958,6 +970,57 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& type) {
   }
 }
 
+struct DaysBetweenOperator {
+  template<typename TA, typename TB, typename TR>
+  static TR Operation(TA left, TB right) {
+    return TR(left.days) - TR(right.days);
+  }
+};
+
+static std::unique_ptr<BaseStatistics> PropagateDaysBetweenStats(
+  ClientContext& context, FunctionStatisticsInput& input) {
+  auto& left = input.child_stats[0];
+  auto& right = input.child_stats[1];
+  if (!NumericStats::HasMinMax(left) || !NumericStats::HasMinMax(right)) {
+    return nullptr;
+  }
+  const auto left_min = NumericStats::GetMin<date_t>(left);
+  const auto left_max = NumericStats::GetMax<date_t>(left);
+  const auto right_min = NumericStats::GetMin<date_t>(right);
+  const auto right_max = NumericStats::GetMax<date_t>(right);
+  if (!left_min.IsFinite() || !left_max.IsFinite() || !right_min.IsFinite() ||
+      !right_max.IsFinite()) {
+    return nullptr;
+  }
+  input.expr.FunctionMutable().SetFunctionCallback(
+    ScalarFunction::BinaryFunction<date_t, date_t, int64_t,
+                                   DaysBetweenOperator>);
+  auto result = NumericStats::CreateEmpty(input.expr.GetReturnType());
+  NumericStats::SetMin(
+    result, DaysBetweenOperator::Operation<date_t, date_t, int64_t>(left_min,
+                                                                    right_max));
+  NumericStats::SetMax(
+    result, DaysBetweenOperator::Operation<date_t, date_t, int64_t>(left_max,
+                                                                    right_min));
+  result.CombineValidity(left, right);
+  return result.ToUnique();
+}
+
+static void SubtractDates(DataChunk& args, ExpressionState& state,
+                          Vector& result) {
+  uint32_t infinite = 0;
+  BinaryExecutor::Execute<date_t, date_t, int64_t>(
+    args.data[0], args.data[1], result, [&](date_t left, date_t right) {
+      infinite |= uint32_t(!left.IsFinite()) | uint32_t(!right.IsFinite());
+      return DaysBetweenOperator::Operation<date_t, date_t, int64_t>(left,
+                                                                     right);
+    });
+  if (infinite) {
+    ScalarFunction::BinaryFunction<date_t, date_t, int64_t, SubtractOperator>(
+      args, state, result);
+  }
+}
+
 ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
                                              const LogicalType& right_type) {
   if (left_type.IsNumeric() && left_type.id() == right_type.id()) {
@@ -1019,10 +1082,9 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
     }
     case LogicalTypeId::DATE:
       if (right_type.id() == LogicalTypeId::DATE) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::BIGINT,
-          ScalarFunction::BinaryFunction<date_t, date_t, int64_t,
-                                         SubtractOperator>);
+        ScalarFunction function("-", {left_type, right_type},
+                                LogicalType::BIGINT, SubtractDates, nullptr,
+                                PropagateDaysBetweenStats);
         function.SetFallible();
         function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
                                    ArgProperties().StrictlyDecreasing()});
@@ -1047,12 +1109,13 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
         // arithmetic uses calendar months so monotonicity in the INTERVAL arg
         // is broken (see OperatorAddFun).
         function.SetArgProperties(
-          {ArgProperties().StrictlyIncreasing(), ArgProperties()});
+          {ArgProperties().NonDecreasing(), ArgProperties()});
         return function;
       }
       break;
     case LogicalTypeId::TIMESTAMP:
-      if (right_type.id() == LogicalTypeId::TIMESTAMP) {
+    case LogicalTypeId::TIMESTAMP_TZ:
+      if (right_type.id() == left_type.id()) {
         ScalarFunction function(
           "-", {left_type, right_type}, LogicalType::INTERVAL,
           ScalarFunction::BinaryFunction<timestamp_t, timestamp_t, interval_t,
@@ -1067,9 +1130,9 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
           ScalarFunction::BinaryFunction<timestamp_t, interval_t, timestamp_t,
                                          SubtractOperator>);
         function.SetFallible();
-        // Monotonic in TIMESTAMP only; see DATE - INTERVAL above.
         function.SetArgProperties(
           {ArgProperties().StrictlyIncreasing(), ArgProperties()});
+        function.SetBindCallback(BindTimestampShift<1>);
         return function;
       }
       break;
@@ -1086,7 +1149,15 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
       }
       break;
     case LogicalTypeId::TIME:
-      if (right_type.id() == LogicalTypeId::INTERVAL) {
+      if (right_type.id() == left_type.id()) {
+        ScalarFunction function(
+          "-", {left_type, right_type}, LogicalType::INTERVAL,
+          ScalarFunction::BinaryFunction<dtime_t, dtime_t, interval_t,
+                                         SubtractOperator>);
+        function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
+                                   ArgProperties().StrictlyDecreasing()});
+        return function;
+      } else if (right_type.id() == LogicalTypeId::INTERVAL) {
         ScalarFunction function(
           "-", {left_type, right_type}, LogicalType::TIME,
           ScalarFunction::BinaryFunction<dtime_t, interval_t, dtime_t,
@@ -1138,6 +1209,8 @@ ScalarFunctionSet OperatorSubtractFun::GetFunctions() {
   // we can subtract timestamps from each other
   subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIMESTAMP,
                                                      LogicalType::TIMESTAMP));
+  subtract.AddFunction(SubtractFunction::GetFunction(
+    LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ));
   // we can subtract intervals from each other
   subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::INTERVAL,
                                                      LogicalType::INTERVAL));
@@ -1147,6 +1220,8 @@ ScalarFunctionSet OperatorSubtractFun::GetFunctions() {
     SubtractFunction::GetFunction(LogicalType::DATE, LogicalType::INTERVAL));
   subtract.AddFunction(
     SubtractFunction::GetFunction(LogicalType::TIME, LogicalType::INTERVAL));
+  subtract.AddFunction(
+    SubtractFunction::GetFunction(LogicalType::TIME, LogicalType::TIME));
   subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIMESTAMP,
                                                      LogicalType::INTERVAL));
   subtract.AddFunction(
@@ -1522,12 +1597,38 @@ scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type) {
   }
 }
 
+std::optional<Value> TryGetDivisor(const BindScalarFunctionInput& input) {
+  const auto& divisor = *input.GetArguments()[1];
+  if (divisor.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+      divisor.GetReturnType().IsIntegral()) {
+    return downCast<BoundConstantExpression>(divisor).GetValue();
+  }
+  return input.TryGetConstant(1);
+}
+
+template<typename OP>
+void SetDivisionErrorMode(BindScalarFunctionInput& input) {
+  const auto divisor = TryGetDivisor(input);
+  if (!divisor || divisor->IsNull()) {
+    return;
+  }
+  auto& function = input.GetBoundFunction();
+  const auto& type = function.GetArguments()[1];
+  const auto value = divisor->GetValue<double>();
+  if (value == 0 || (std::is_same_v<OP, DivideOperator> && value == -1 &&
+                     type.IsIntegral() && type.IsSigned())) {
+    return;
+  }
+  function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
+}
+
 template<typename OP>
 std::unique_ptr<FunctionData> BindDivisionByZero(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(
     bound_function.GetReturnType().InternalType()));
+  SetDivisionErrorMode<OP>(input);
   return nullptr;
 }
 
@@ -1549,9 +1650,11 @@ std::unique_ptr<FunctionData> BindBinaryFloatingPoint(
   if (Settings::Get<IeeeFloatingPointOpsSetting>(context)) {
     bound_function.SetFunctionCallback(GetScalarBinaryFunction<OP>(
       bound_function.GetReturnType().InternalType()));
+    bound_function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
   } else {
     bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(
       bound_function.GetReturnType().InternalType()));
+    SetDivisionErrorMode<OP>(input);
   }
   return nullptr;
 }
@@ -1743,6 +1846,7 @@ static std::unique_ptr<FunctionData> BindDecimalModulo(
   auto& result_type = bound_function.GetReturnType();
   bound_function.SetFunctionCallback(
     GetBinaryFunctionZeroCheck<OP>(result_type.InternalType()));
+  SetDivisionErrorMode<OP>(input);
   return std::move(bind_data);
 }
 
@@ -1803,6 +1907,18 @@ dtime_t InterpolateOperator::Operation(const dtime_t& lo, const double d,
                                        const dtime_t& hi) {
   return dtime_t(std::llround(static_cast<double>(lo.value) * (1.0 - d) +
                               static_cast<double>(hi.value) * d));
+}
+
+template<>
+dtime_tz_t InterpolateOperator::Operation(const dtime_tz_t& lo, const double d,
+                                          const dtime_tz_t& hi) {
+  if (lo == hi) {
+    return lo;
+  }
+  const auto utc =
+    Operation(dtime_t(lo.utc_micros()), d, dtime_t(hi.utc_micros()));
+  const auto time = utc.value % Interval::MICROS_PER_DAY;
+  return {dtime_t(time < 0 ? time + Interval::MICROS_PER_DAY : time), 0};
 }
 
 template<>

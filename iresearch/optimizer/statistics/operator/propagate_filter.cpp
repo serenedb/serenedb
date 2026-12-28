@@ -11,6 +11,7 @@
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
 #include "iresearch/planner/expression/bound_between_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -21,14 +22,10 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-static bool IsCompareDistinct(ExpressionType type) {
-  return type == ExpressionType::COMPARE_DISTINCT_FROM ||
-         type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-}
 
 bool StatisticsPropagator::ExpressionIsConstant(Expression& expr,
                                                 const Value& val) {
@@ -67,7 +64,7 @@ void StatisticsPropagator::UpdateFilterStatistics(
   BaseStatistics& stats, ExpressionType comparison_type,
   const Value& constant) {
   // regular comparisons removes all null values
-  if (!IsCompareDistinct(comparison_type)) {
+  if (!ComparisonAcceptsNulls(comparison_type)) {
     stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
   }
   if (!stats.GetType().IsNumeric()) {
@@ -106,7 +103,7 @@ void StatisticsPropagator::UpdateFilterStatistics(
   BaseStatistics& lstats, BaseStatistics& rstats,
   ExpressionType comparison_type) {
   // regular comparisons removes all null values
-  if (!IsCompareDistinct(comparison_type)) {
+  if (!ComparisonAcceptsNulls(comparison_type)) {
     lstats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
     rstats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
   }
@@ -171,7 +168,7 @@ void StatisticsPropagator::UpdateFilterStatistics(
   // first check if either side is a bound column ref
   // any column ref involved in a comparison will not be null after the
   // comparison
-  bool compare_distinct = IsCompareDistinct(comparison_type);
+  bool compare_distinct = ComparisonAcceptsNulls(comparison_type);
   if (!compare_distinct &&
       left.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     SetStatisticsNotNull((downCast<BoundColumnRefExpression>(left)).Binding());
@@ -261,9 +258,9 @@ FilterPropagateResult StatisticsPropagator::ClassifyFilter(
   return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-static irs::containers::NodeHashSet<TableIndex> GetFilterBindings(
+static irs::containers::FlatHashSet<TableIndex> GetFilterBindings(
   const Expression& condition) {
-  irs::containers::NodeHashSet<TableIndex> bindings;
+  irs::containers::FlatHashSet<TableIndex> bindings;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     condition, [&](const BoundColumnRefExpression& column_ref) {
       if (column_ref.Depth() == 0) {
@@ -315,9 +312,9 @@ bool StatisticsPropagator::SimplifyFilter(
   return changed;
 }
 
-FilterPropagateResult StatisticsPropagator::HandleFilter(
+FilterPropagateResult StatisticsPropagator::PropagateCondition(
   std::unique_ptr<Expression>& condition) {
-  irs::containers::NodeHashSet<TableIndex> original_bindings;
+  irs::containers::FlatHashSet<TableIndex> original_bindings;
   if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
     original_bindings = GetFilterBindings(*condition);
   }
@@ -327,7 +324,12 @@ FilterPropagateResult StatisticsPropagator::HandleFilter(
     filter_bindings_changed |=
       original_bindings != GetFilterBindings(*condition);
   }
-  auto prune_result = ClassifyFilter(*condition);
+  return ClassifyFilter(*condition);
+}
+
+FilterPropagateResult StatisticsPropagator::HandleFilter(
+  std::unique_ptr<Expression>& condition) {
+  auto prune_result = PropagateCondition(condition);
   if (prune_result == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
     // cannot prune this filter: propagate statistics from the filter
     UpdateFilterStatistics(*condition);
@@ -344,10 +346,13 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     return std::make_unique<NodeStatistics>(0U, 0U);
   }
 
+  const bool runs_in_any_order =
+    Settings::Get<FilterReorderSetting>(context) == FilterReorder::ALWAYS;
   // then propagate to each of the expressions
   for (idx_t i = 0; i < filter.expressions.size(); i++) {
     auto& condition = filter.expressions[i];
-    auto prune_result = HandleFilter(condition);
+    auto prune_result = runs_in_any_order ? PropagateCondition(condition)
+                                          : HandleFilter(condition);
     if (prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
       // filter is always true; it is useless to execute it
       // erase this condition
@@ -361,7 +366,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
         if (filter.projection_map.empty()) {
           node_ptr = std::move(filter.children[0]);
         }
-        break;
+        return std::move(node_stats);
       }
     } else if ((prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
                 prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) &&
@@ -371,6 +376,11 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
       // by an empty result block
       ReplaceWithEmptyResult(node_ptr);
       return std::make_unique<NodeStatistics>(0U, 0U);
+    }
+  }
+  if (runs_in_any_order) {
+    for (auto& condition : filter.expressions) {
+      UpdateFilterStatistics(*condition);
     }
   }
   // the max cardinality of a filter is the cardinality of the input (i.e. no

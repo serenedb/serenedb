@@ -35,9 +35,12 @@
 #include "catalog/transaction.hpp"
 #include "catalog/view.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/opener_file_system.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
+#include "iresearch/execution/operator/helper/physical_execute.hpp"
+#include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -57,6 +60,8 @@
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -96,7 +101,8 @@ bool Covers(std::string_view granted, std::string_view path) {
 }  // namespace
 
 ClientContext::ClientContext(sdb::catalog::Login login)
-  : profiler{std::make_shared<QueryProfiler>(*this)},
+  : memory{std::make_shared<SessionMemory>(BufferPool::Get().Root())},
+    profiler{std::make_shared<QueryProfiler>(*this)},
     buffer_manager{std::make_unique<ClientBufferManager>(*this)},
     _scheduler_account{irs::Runtime::Get().Scheduler().CreateAccount(
       SchedulerClass::FOREGROUND)},
@@ -140,7 +146,7 @@ const sdb::catalog::RoleAccess& ClientContext::Role(
 }
 
 void ClientContext::OnSettingChange(std::string_view name, SetScope scope,
-                                    const Value& previous) {
+                                    OwnSetting previous) {
   _session->SettingChanged();
 }
 
@@ -259,6 +265,22 @@ std::shared_ptr<PreparedStatementEntry> ClientContext::AddUnplanned(
     ThrowPreparedExists(name);
   }
   return entry;
+}
+
+std::shared_ptr<const PreparedStatementData> ClientContext::BindStatement(
+  std::unique_ptr<SQLStatement> statement) {
+  auto bound = std::make_shared<PreparedStatementData>(statement->type);
+  RunFunctionInTransaction([&] {
+    Planner planner{*this};
+    planner.CreatePlan(std::move(statement));
+    if (planner.plan) {
+      OnShownPlan(*planner.binder, *planner.plan, *bound);
+    }
+    bound->names = std::move(planner.names);
+    bound->types = std::move(planner.types);
+    bound->properties = planner.properties;
+  });
+  return bound;
 }
 
 std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
@@ -393,7 +415,7 @@ sdb::catalog::SecretsOf ClientContext::SecretsFor(std::string_view path) const {
 
 void ClientContext::CheckFileAccess(const std::string& requested,
                                     RoleCapability sufficient) {
-  if (requested == "/dev/stdin" || requested == "/dev/stdout") {
+  if (OpenerFileSystem::IsClientStream(requested)) {
     return;
   }
   const auto holds = [&](const sdb::catalog::RoleAccess& role) {
@@ -515,6 +537,20 @@ bool ClientContext::InterruptPending() const {
   return IsInterrupted() || DeadlinePassed(query_deadline);
 }
 
+void ClientContext::OutdatePlan() noexcept {
+  const auto* plan = _active_query ? _active_query->prepared.get() : nullptr;
+  while (plan) {
+    if (plan->uses) {
+      plan->uses->Outdate();
+    }
+    const auto* root =
+      plan->physical_plan ? &plan->physical_plan->Root() : nullptr;
+    plan = root && root->type == PhysicalOperatorType::EXECUTE
+             ? downCast<PhysicalExecute>(*root).prepared.get()
+             : nullptr;
+  }
+}
+
 SettingLookupResult ClientContext::TryGetCurrentSetting(std::string_view name,
                                                         Value& result) const {
   if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
@@ -524,7 +560,7 @@ SettingLookupResult ClientContext::TryGetCurrentSetting(std::string_view name,
   if (custom == config.custom_settings.end()) {
     return {};
   }
-  result = custom->second;
+  result = custom->second.value;
   return {SettingScope::LOCAL};
 }
 

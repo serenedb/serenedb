@@ -142,9 +142,9 @@ class WindowBoundariesState {
   // Cached lookups
   WindowBoundsSet required;
   const ExpressionType type;
-  const idx_t input_size;
   const WindowBoundary start_boundary;
   const WindowBoundary end_boundary;
+  const idx_t input_size;
   const idx_t boundary_start_idx;
   const idx_t boundary_end_idx;
   const size_t partition_count;

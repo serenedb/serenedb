@@ -83,15 +83,33 @@ SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_other_t
 
 # A type without parameters is named as DESCRIBE spells it, spaces included
 statement ok
+SET arrow_lossless_conversion = true
+
+statement ok
 COPY (SELECT '101'::BIT AS bt, '01:02:03+00'::TIMETZ AS tz) TO '${__TEST_DIR__}/ns_names.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
 
 query
-SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_names.arrow') ORDER BY field_path, key
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_names.arrow') WHERE key NOT LIKE 'ARROW%' ORDER BY field_path, key
 ----
 {bt}	\\x56454e444f523a74797065	\\x424954
 {bt}	\\x56454e444f523a747970655f64657461696c73	\\x424954
 {tz}	\\x56454e444f523a74797065	\\x54494d4520574954482054494d45205a4f4e45
 {tz}	\\x56454e444f523a747970655f64657461696c73	\\x54494d4520574954482054494d45205a4f4e45
+
+statement ok
+SET arrow_lossless_conversion = false
+
+# A column that is written as text is described as VARCHAR
+statement ok
+COPY (SELECT '101'::BIT AS bt, '01:02:03+00'::TIMETZ AS tz) TO '${__TEST_DIR__}/ns_text.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_text.arrow') ORDER BY field_path, key
+----
+{bt}	\\x56454e444f523a74797065	\\x56415243484152
+{bt}	\\x56454e444f523a747970655f64657461696c73	\\x56415243484152
+{tz}	\\x56454e444f523a74797065	\\x56415243484152
+{tz}	\\x56454e444f523a747970655f64657461696c73	\\x56415243484152
 
 # A struct of a list of maps whose values are structs holding a list of decimals.
 # Every level is described, the map entries struct gets no keys, and only the

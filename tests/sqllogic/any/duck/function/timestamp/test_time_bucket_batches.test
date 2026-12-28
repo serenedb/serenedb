@@ -100,15 +100,29 @@ SELECT md5(string_agg(date_trunc('decade', t)::VARCHAR, ',' ORDER BY i)), md5(st
 ----
 dbedbf72506bc776dd53425fccbb1f44	dbedbf72506bc776dd53425fccbb1f44
 
+onlyif duckdb
 query
 SELECT md5(string_agg(date_trunc('century', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('century', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
 ----
 6951e9b2dcc1e94fbe6cc02a055c1bd2	6951e9b2dcc1e94fbe6cc02a055c1bd2
 
+skipif duckdb
+query
+SELECT md5(string_agg(date_trunc('century', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('century', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+d75a10861731291cf6eb0ba3615a4b52	d75a10861731291cf6eb0ba3615a4b52
+
+onlyif duckdb
 query
 SELECT md5(string_agg(date_trunc('millennium', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('millennium', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
 ----
 599c319b82e57c1c4b30b6e736f4793a	599c319b82e57c1c4b30b6e736f4793a
+
+skipif duckdb
+query
+SELECT md5(string_agg(date_trunc('millennium', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('millennium', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+5d269fc9337d62e9a9c25bded678c4bc	5d269fc9337d62e9a9c25bded678c4bc
 
 query
 SELECT md5(string_agg(date_trunc('isoyear', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('isoyear', d)::VARCHAR, ',' ORDER BY i)) FROM moments;

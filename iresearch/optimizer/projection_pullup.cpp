@@ -16,6 +16,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -56,12 +57,11 @@ optional_ptr<LogicalOperator> ProjectionPullup::FindParent(
 void ProjectionPullup::OptimizeBelow(
   std::unique_ptr<LogicalOperator>& projection,
   optional_ptr<const std::vector<ColumnBinding>> child_bindings) {
-  path.push_back(projection);
-  ProjectionPullup next(optimizer, root, path);
+  ProjectionPullup next(optimizer, projection);
+  next.path.push_back(projection);
   next.known_output_of = projection->children[0].get();
   next.known_output = child_bindings;
   next.Optimize(projection->children[0]);
-  path.pop_back();
 }
 
 static bool IsChildOf(const LogicalOperator& child,
@@ -146,15 +146,31 @@ void ProjectionPullup::InsertProjectionBelowOp(
   OptimizeBelow(child, nullptr);
 }
 
+void ProjectionPullup::ClearProjectionMapsAbove() {
+  for (idx_t path_idx = path.size() - 1; path_idx > 0; path_idx--) {
+    auto& above = *path[path_idx - 1].get();
+    if (above.type == LogicalOperatorType::LOGICAL_PROJECTION ||
+        above.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+      return;
+    }
+    for (idx_t child_index = 0; child_index < above.children.size();
+         child_index++) {
+      if (auto projection_map = GetProjectionMap(above, child_index)) {
+        projection_map->clear();
+      }
+    }
+  }
+}
+
+static bool RemovesDuplicates(const LogicalOperator& op) {
+  return op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
+         downCast<LogicalAggregate>(op).removes_duplicates;
+}
+
 void ProjectionPullup::PullUpColrefProjection(
   std::unique_ptr<LogicalOperator>& op, LogicalProjection& proj,
   std::vector<ColumnBinding>& proj_bindings) {
-  // LOGICAL_DISTINCT sets `everything_referenced = true` in RemoveUnusedColumns
-  // for its subtree. The projection above it acts as a binding barrier;
-  // removing it lets upstream references point past DISTINCT and breaks column
-  // pruning down to READ_PARQUET. Repro: TPC-DS Q54 regresses 4-5x without this
-  // guard.
-  if (proj.children[0]->type == LogicalOperatorType::LOGICAL_DISTINCT) {
+  if (RemovesDuplicates(*proj.children[0])) {
     ProjectionPullup next(optimizer, root, path);
     next.Optimize(proj.children[0]);
     return;
@@ -169,14 +185,7 @@ void ProjectionPullup::PullUpColrefProjection(
   replacer.stop_operator = proj.children[0];
   replacer.VisitOperator(*root);
 
-  for (auto& parent : parents) {
-    for (idx_t child_index = 0; child_index < parent.get().children.size();
-         child_index++) {
-      if (auto projection_map = GetProjectionMap(parent.get(), child_index)) {
-        projection_map->clear();
-      }
-    }
-  }
+  ClearProjectionMapsAbove();
 
   // Re-run optimization after removing this projection.
   // Binding rewrites can make parent projections redundant, and without
@@ -200,9 +209,11 @@ void ProjectionPullup::PullUpNonColrefProjection(
     // COALESCE) evaluate after the join and return non-null for unmatched rows
     // instead of null.
     if (parent_op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+        parent_op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
         parent_op.type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
       auto& join = downCast<LogicalJoin>(parent_op);
-      if (join.join_type == JoinType::LEFT ||
+      if (join.type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
+          join.join_type == JoinType::LEFT ||
           join.join_type == JoinType::RIGHT ||
           join.join_type == JoinType::OUTER) {
         // Recurse into child without pulling up
@@ -233,6 +244,8 @@ void ProjectionPullup::PullUpNonColrefProjection(
     replacer.VisitOperator(parents[i].get());
   }
   replacer.replacement_bindings.clear();
+
+  ClearProjectionMapsAbove();
 
   // actually pull up the projection
   insert_at_node.ResolveOperatorTypes();
@@ -277,9 +290,30 @@ void ProjectionPullup::PullUpNonColrefProjection(
   }
 }
 
+static bool HasJoinBelow(const LogicalOperator& op) {
+  const auto* below = &op;
+  while (below->children.size() == 1) {
+    below = below->children[0].get();
+  }
+  return below->children.size() > 1;
+}
+
+static bool CanFailOn(
+  const Expression& expr,
+  const column_binding_map_t<std::unique_ptr<Expression>>& projection_map) {
+  bool reads_projection = false;
+  if (expr.CanThrow()) {
+    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+      expr, [&](const BoundColumnRefExpression& column) {
+        reads_projection |= projection_map.contains(column.Binding());
+      });
+  }
+  return reads_projection;
+}
+
 void ProjectionPullup::CanPullThrough(
   column_binding_map_t<std::unique_ptr<Expression>>& projection_map,
-  bool& can_pull_through) {
+  bool keeps_failing_filters, bool& can_pull_through) {
   // if expressions in the projections are colrefs, we can always pull it up
   // if it's not a colref, we can pull it up only if it does not appear in the
   // operator enumerate expressions
@@ -290,6 +324,10 @@ void ProjectionPullup::CanPullThrough(
 
     LogicalOperatorVisitor::EnumerateExpressions(
       parent_op, [&](std::unique_ptr<Expression>* expr) {
+        if (keeps_failing_filters && CanFailOn(**expr, projection_map)) {
+          can_pull_through = false;
+          return;
+        }
         ExpressionIterator::EnumerateExpression(
           *expr, [&](std::unique_ptr<Expression>& child_expr) {
             if (child_expr->GetExpressionClass() !=
@@ -348,7 +386,6 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator>& op) {
       }
       return;
     }
-    case LogicalOperatorType::LOGICAL_DISTINCT:
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
     case LogicalOperatorType::LOGICAL_CTE_REF:
@@ -360,6 +397,7 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator>& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       auto& join = downCast<LogicalJoin>(*op);
       if (join.join_type == JoinType::MARK ||
@@ -423,7 +461,7 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator>& op) {
       // if it's not a colref, we can pull it up only if it does not appear in
       // the operator enumerate expressions
       idx_t pull_up_to_here = parents.size();
-      CanPullThrough(projection_map, can_pull_through);
+      CanPullThrough(projection_map, HasJoinBelow(proj), can_pull_through);
 
       // Partial pullup is intentionally not implemented.
       // Pulling a projection only partially up could leave it in an

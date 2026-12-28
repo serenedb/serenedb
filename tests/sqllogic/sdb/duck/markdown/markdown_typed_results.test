@@ -38,7 +38,7 @@ query
 SELECT id, md_stats(md), md_extract_metadata(md) FROM docs ORDER BY id
 ----
 1	(22,118,10,1,1,2,0.11)	{}
-2	NULL	{}
+2	NULL	NULL
 3	(0,0,0,0,0,0,0)	{}
 4	(3,11,2,1,0,0,0.015)	{"(author,Me)","(title,Doc)"}
 
@@ -70,6 +70,6 @@ FROM (SELECT E'[x](http://y/' || i || E')\n```\n' || i || E'\n```' AS d FROM ran
 query rowsort
 SELECT value_to_md(v) FROM (VALUES (42), (NULL), (7)) t(v)
 ----
-(empty)
 42
 7
+NULL

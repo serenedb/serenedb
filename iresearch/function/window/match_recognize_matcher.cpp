@@ -155,8 +155,8 @@ void PatternProgram::Push(const PatternInstruction& instruction) {
 PatternMatcher::PatternMatcher(ClientContext& context_p,
                                const PatternProgram& program_p,
                                const SymbolMatcher& symbol_matches_p,
-                               std::vector<idx_t>& classifiers_p,
-                               std::vector<uint8_t>& excluded_rows_p,
+                               std::span<idx_t> classifiers_p,
+                               std::span<uint8_t> excluded_rows_p,
                                PatternMemo memo_p)
   : context(context_p),
     program(program_p),

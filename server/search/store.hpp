@@ -220,9 +220,7 @@ class Store final : public catalog::Running,
   std::shared_ptr<const StoreVersion> HeadState() const
     ABSL_LOCKS_EXCLUDED(_state_mutex);
 
-  void Recover(std::vector<std::shared_ptr<StoreEntry>> entries,
-               uint64_t memory_end,
-               std::shared_ptr<const FileManifest> manifest);
+  void Recover(StoreReplay&& replay);
 
   struct Piece {
     irs::SegmentSession session;
@@ -357,7 +355,6 @@ class Store final : public catalog::Running,
   TasksSettings _tasks_settings;
   MaintenanceCounters _maintenance;
   std::atomic<uint64_t> _compaction_gen{0};
-  catalog::Oid _id;
   bool _on_disk;
   bool _read_only;
   bool _remote;
@@ -386,6 +383,7 @@ class Store final : public catalog::Running,
   std::atomic<uint64_t> _piece_bytes{0};
   std::atomic<uint64_t> _dirty_bytes{0};
   std::atomic<bool> _merge_run{false};
+  catalog::Oid _id;
   std::atomic<uint64_t> _piece_requests{0};
   std::atomic<uint64_t> _cleanup_requests{0};
   std::atomic<uint32_t> _merges{0};

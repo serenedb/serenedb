@@ -36,7 +36,7 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -74,7 +74,7 @@ struct TermEq {
 };
 
 template<typename T>
-using TermMap = irs::containers::NodeHashMap<bstring, T, TermHash, TermEq>;
+using TermMap = irs::containers::FlatHashMap<bstring, T, TermHash, TermEq>;
 
 struct TermCollector {
   void Collect(const PostingMeta& meta) noexcept {

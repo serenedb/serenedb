@@ -84,10 +84,15 @@ bool BoundFunctionExpression::IsFoldable() const {
            : Expression::IsFoldable();
 }
 
-bool BoundFunctionExpression::CanThrow() const {
+bool BoundFunctionExpression::NodeCanThrow() const {
   auto lambda_expr = GetLambdaExpression(*this);
   return function.GetErrorMode() == FunctionErrors::CAN_THROW_RUNTIME_ERROR ||
-         (lambda_expr && lambda_expr->CanThrow()) || Expression::CanThrow();
+         (lambda_expr && lambda_expr->CanThrow());
+}
+
+bool BoundFunctionExpression::CanThrow() const {
+  return function.GetErrorMode() != FunctionErrors::HIDES_ARGUMENT_ERRORS &&
+         (NodeCanThrow() || Expression::CanThrow());
 }
 
 bool BoundFunctionExpression::RequiresOrderedExecution() const {

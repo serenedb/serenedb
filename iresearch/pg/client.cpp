@@ -65,7 +65,7 @@ uint64_t CopyPayload(std::string_view front) noexcept {
 class CopyRows {
  public:
   CopyRows(uint64_t rest, size_t rows) noexcept
-    : _skip{rest}, _row{rest != 0}, _rows{rows} {}
+    : _skip{rest}, _rows{rows}, _row{rest != 0} {}
 
   bool operator()(std::span<const char> got) noexcept {
     const char* const data = got.data();
@@ -119,11 +119,11 @@ class CopyRows {
 
  private:
   uint64_t _skip;
-  bool _row;
   size_t _rows;
   size_t _seen = 0;
   size_t _have = 0;
   char _head[kFrameHeader];
+  bool _row;
 };
 
 bool IsNumericHost(std::string_view host) {
@@ -997,12 +997,30 @@ bool Connection::Describe(std::string_view sql, Result& result) {
   return Collect(sql, &result, nullptr, nullptr);
 }
 
-bool Connection::StartCopy(std::string_view sql, char expected) {
+bool Connection::StartCopy(std::string_view sql, char expected,
+                           const CopyCheck& check) {
   if (!Begin()) {
     return false;
   }
+  if (!check.before.empty()) {
+    WriteQuery(_out, check.before);
+  }
+  if (check.described) {
+    WriteParse(_out, {}, check.select, {});
+    WriteDescribe(_out, 'S', {});
+    WriteEmptyFrame(_out, PQ_MSG_SYNC);
+    check.described->Clear();
+  }
   WriteQuery(_out, sql);
   if (!Flush()) {
+    return false;
+  }
+  if (!check.before.empty() &&
+      !Collect(check.before, nullptr, nullptr, nullptr) && _broken) {
+    return false;
+  }
+  if (check.described &&
+      !Collect(check.select, check.described, nullptr, nullptr) && _broken) {
     return false;
   }
   _query = sql;
@@ -1020,19 +1038,19 @@ bool Connection::StartCopy(std::string_view sql, char expected) {
     return false;
   }
   _copy = expected;
-  return true;
+  return _error.errmsg.empty();
 }
 
-bool Connection::StartCopyOut(std::string_view sql) {
-  return StartCopy(sql, PQ_MSG_COPY_OUT_RESPONSE);
+bool Connection::StartCopyOut(std::string_view sql, const CopyCheck& check) {
+  return StartCopy(sql, PQ_MSG_COPY_OUT_RESPONSE, check);
 }
 
 bool Connection::StartCopyBoth(std::string_view sql) {
   return StartCopy(sql, PQ_MSG_COPY_BOTH_RESPONSE);
 }
 
-bool Connection::StartCopyIn(std::string_view sql) {
-  return StartCopy(sql, PQ_MSG_COPY_IN_RESPONSE);
+bool Connection::StartCopyIn(std::string_view sql, const CopyCheck& check) {
+  return StartCopy(sql, PQ_MSG_COPY_IN_RESPONSE, check);
 }
 
 CopyStatus Connection::NextCopyData(std::string_view& data, Deadline until) {

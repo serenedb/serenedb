@@ -31,7 +31,12 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
+#include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/distinct_estimate.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <iterator>
+
+#include "connector/row_position.hpp"
 
 namespace sdb::search {
 namespace {
@@ -43,19 +48,12 @@ constexpr auto kByMin = [](const auto& lhs, const auto& rhs) {
 uint64_t DistinctOfOverlapping(uint64_t terms, uint64_t docs, uint64_t sum) {
   const auto distinct = static_cast<double>(terms);
   const auto samples = static_cast<double>(docs);
-  const auto occupied = [&](double values) {
-    return -values * std::expm1(-samples / values);
-  };
-  auto high = static_cast<double>(sum);
-  if (terms >= docs || occupied(high) <= distinct) {
+  const auto most = static_cast<double>(sum);
+  if (terms >= docs || irs::ExpectedDistinct(most, samples) <= distinct) {
     return sum;
   }
-  auto low = distinct;
-  while (high - low > 0.5) {
-    const auto mid = (low + high) / 2;
-    (occupied(mid) < distinct ? low : high) = mid;
-  }
-  return static_cast<uint64_t>(std::llround(high));
+  return static_cast<uint64_t>(
+    std::llround(irs::ValuesForDistinct(distinct, samples, most)));
 }
 
 bool Opened(const irs::SegmentView& segment) noexcept {
@@ -201,6 +199,10 @@ std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
     std::move(built).Finish(irs::DocumentMaskBuilder::kCanonical));
 }
 
+std::shared_ptr<const RowRuns> OneRun(uint64_t place) {
+  return std::make_shared<const RowRuns>(1, RowRun{.place = place});
+}
+
 StoreVersion::StoreVersion(const StoreVersion& other)
   : entries{other.entries},
     moved{other.moved},
@@ -209,7 +211,9 @@ StoreVersion::StoreVersion(const StoreVersion& other)
     tick{other.tick},
     written{other.written},
     arranged{other.arranged},
-    memory_end{other.memory_end} {}
+    memory_end{other.memory_end},
+    first_place{other.first_place},
+    insertion_order{other.insertion_order} {}
 
 void StoreVersion::SealView() {
   _views.clear();
@@ -263,7 +267,7 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
       before.erase(it);
     }
   }
-  if (!absl::c_all_of(added, Opened) ||
+  if (before.size() == prev.entries.size() || !absl::c_all_of(added, Opened) ||
       !absl::c_all_of(
         patched, [](const Patched& view) { return Opened(view.new_view); })) {
     return;
@@ -579,6 +583,21 @@ const FieldTermRange* StoreVersion::TermRange(irs::field_id field,
   const auto& terms = LoadedTerms();
   const auto it = terms.find(std::pair{field, dict});
   return it == terms.end() ? nullptr : &it->second.range;
+}
+
+void RowPlaces::Find(uint64_t address) noexcept {
+  const auto index = connector::RowPositionIndex(address);
+  const auto& runs = *_version.entries[index]->runs;
+  const auto next = absl::c_upper_bound(
+    runs, connector::RowPositionDoc(address),
+    [](uint64_t row, const RowRun& run) { return row < run.row; });
+  SDB_ASSERT(next != runs.begin());
+  const auto& run = *std::prev(next);
+  _begin = connector::MakeRowPosition(index, static_cast<uint32_t>(run.row));
+  _end = next != runs.end()
+           ? connector::MakeRowPosition(index, static_cast<uint32_t>(next->row))
+           : connector::MakeRowPosition(index + 1, 0);
+  _shift = run.place - _version.first_place - _begin;
 }
 
 }  // namespace sdb::search

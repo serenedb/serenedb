@@ -51,6 +51,15 @@ static bool FieldHasArenaReferences(const LogicalType& type,
   }
 }
 
+bool AggregateStateSpilling::MayUseArena(const BoundAggregateFunction& function,
+                                         FunctionData* bind_data) {
+  if (!function.HasGetStateTypeCallback()) {
+    return true;
+  }
+  const auto state = function.GetStateType(bind_data);
+  return FieldHasArenaReferences(state.type, state.field);
+}
+
 std::unique_ptr<AggregateStateSpillPlan>
 AggregateStateSpilling::TryCreateSpillPlan(const TupleDataLayout& layout) {
   auto& aggregates = layout.GetAggregates();
@@ -94,7 +103,7 @@ AggregateStateSpilling::TryCreateSpillPlan(const TupleDataLayout& layout) {
 void AggregateStateSpilling::ExportStates(
   ClientContext& context, const TupleDataLayout& layout,
   const AggregateStateSpillPlan& plan, TupleDataCollection& source,
-  std::vector<std::unique_ptr<ColumnDataCollection>>& exported,
+  std::span<std::unique_ptr<ColumnDataCollection>> exported,
   idx_t exported_radix_bits, ArenaAllocator& allocator) {
   auto& state_layouts = plan.state_layouts;
   auto& exported_types = plan.exported_types;

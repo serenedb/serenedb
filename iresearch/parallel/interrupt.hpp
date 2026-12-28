@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
@@ -83,11 +84,15 @@ class InterruptState {
   std::weak_ptr<InterruptDoneSignalState> signal_state;
 };
 
+void CallbackAll(std::span<const InterruptState> interrupts);
+
 class StateWithBlockableTasks {
  public:
   void PreventBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     can_block = false;
   }
+
+  void StopBlocking() ABSL_LOCKS_EXCLUDED(lock);
 
   void ResetBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     can_block = true;
@@ -133,9 +138,7 @@ class StateWithBlockableTasks {
     if (blocked_tasks.empty()) {
       return false;
     }
-    for (auto& entry : blocked_tasks) {
-      entry.Callback();
-    }
+    CallbackAll(blocked_tasks);
     blocked_tasks.clear();
     return true;
   }
@@ -152,13 +155,35 @@ class StateWithBlockableTasks {
                                       : SourceResultType::FINISHED;
   }
 
+  //! What a source does that found no task. This has to be decided under the
+  //! same lock as the failed search, or the unblock could slip in between and
+  //! no one would ever wake this task up again.
+  SourceResultType BlockOrFinishSource(const InterruptState& interrupt_state,
+                                       const bool more_tasks,
+                                       const bool produced)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+    if (!more_tasks) {
+      UnblockTasks();
+      return SourceResultType::FINISHED;
+    }
+    if (produced) {
+      // The remaining tasks can only start once the other tasks of this stage
+      // have finished. This task has already handed rows to the sink, which may
+      // in turn be waiting for this task (e.g., a partitioned COPY cannot flush
+      // until every producer has combined), so blocking here could deadlock:
+      // let the tasks that are still running finish instead.
+      return SourceResultType::FINISHED;
+    }
+    return BlockSource(interrupt_state);
+  }
+
  public:
   //! Global lock
   mutable absl::Mutex lock;
 
  private:
   //! Whether we can block tasks
-  bool can_block ABSL_GUARDED_BY(lock) = true;
+  std::atomic<bool> can_block = true;
   //! Tasks that are currently blocked
   mutable std::vector<InterruptState> blocked_tasks ABSL_GUARDED_BY(lock);
 };

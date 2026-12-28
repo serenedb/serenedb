@@ -179,6 +179,16 @@ class FunctionExpression : public ParsedExpression {
   std::unique_ptr<OrderModifier> order_bys;
 };
 
+struct OperatorFunction {
+  std::string_view symbol;
+  std::string_view function;
+  size_t operands = 2;
+  std::string_view flag;
+};
+
+const OperatorFunction* FindOperatorFunction(std::string_view symbol,
+                                             size_t operands);
+
 std::string OperatorToString(const QualifiedName& function,
                              std::span<const std::string> operands);
 

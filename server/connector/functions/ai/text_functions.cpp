@@ -128,10 +128,10 @@ enum class Second : uint8_t {
 struct TextSpec {
   std::string_view name;
   TextKind kind = TextKind::Generate;
-  std::string_view input;
-  std::string_view second;
   Second second_type = Second::None;
   bool input_second = false;
+  std::string_view input;
+  std::string_view second;
   std::string_view option;
   double temperature = 0;
 };
@@ -147,62 +147,62 @@ constexpr TextSpec kSpecs[] = {
   {
     .name = "ai_classify",
     .kind = TextKind::Classify,
+    .second_type = Second::Categories,
     .input = "text",
     .second = "categories",
-    .second_type = Second::Categories,
   },
   {
     .name = "ai_classify_labels",
     .kind = TextKind::ClassifyLabels,
+    .second_type = Second::Categories,
     .input = "text",
     .second = "categories",
-    .second_type = Second::Categories,
   },
   {
     .name = "ai_extract",
     .kind = TextKind::Extract,
+    .second_type = Second::Text,
     .input = "text",
     .second = "instruction_or_schema",
-    .second_type = Second::Text,
   },
   {
     .name = "ai_filter",
     .kind = TextKind::Filter,
+    .second_type = Second::Text,
     .input = "text",
     .second = "condition",
-    .second_type = Second::Text,
   },
   {
     .name = "ai_translate",
     .kind = TextKind::Translate,
+    .second_type = Second::Text,
     .input = "text",
     .second = "target_language",
-    .second_type = Second::Text,
     .option = "instructions",
     .temperature = 0.3,
   },
   {
     .name = "ai_redact",
     .kind = TextKind::Redact,
+    .second_type = Second::List,
     .input = "text",
     .second = "categories",
-    .second_type = Second::List,
     .option = "replacement",
   },
   {
     .name = "ai_score",
     .kind = TextKind::Score,
+    .second_type = Second::Text,
     .input = "text",
     .second = "criteria",
-    .second_type = Second::Text,
   },
   {
     .name = "ai_rerank",
     .kind = TextKind::Rerank,
-    .input = "document",
-    .second = "query",
     .second_type = Second::Text,
     .input_second = true,
+    .input = "document",
+    .second = "query",
   },
 };
 
@@ -322,6 +322,7 @@ void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
   bind.chat.response_format =
     StrictJsonSchema("extraction", "result", R"({"type":["string","null"]})");
   system = absl::Substitute(kExtractPrompt, instruction);
+  fn.SetReturnType(duckdb::LogicalType::VARCHAR);
 }
 
 std::unique_ptr<duckdb::FunctionData> TextBind(
@@ -332,8 +333,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
 
   std::optional<duckdb::Value> second;
   if (spec.second_type != Second::None) {
-    second =
-      FoldArgument(input, spec.input_second ? 0 : 1, spec.name, spec.second);
+    second = FoldArgument(input, spec.input_second ? 0 : 1);
     if (!second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -342,7 +342,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
   }
   std::optional<std::string> option;
   if (!spec.option.empty()) {
-    option = FoldString(input, index++, spec.name, spec.option);
+    option = FoldString(input, index++);
   }
 
   auto bind = std::make_unique<TextBindData>();
@@ -662,10 +662,11 @@ duckdb::LogicalType ResultType(TextKind kind) {
   switch (kind) {
     case TextKind::Generate:
     case TextKind::Classify:
-    case TextKind::Extract:
     case TextKind::Translate:
     case TextKind::Redact:
       return duckdb::LogicalType::VARCHAR;
+    case TextKind::Extract:
+      return duckdb::LogicalType::ANY;
     case TextKind::ClassifyLabels:
       return duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
     case TextKind::Filter:

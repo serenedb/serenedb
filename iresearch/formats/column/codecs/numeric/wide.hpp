@@ -56,6 +56,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/distinct_estimate.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::numeric {
@@ -174,8 +175,8 @@ struct WidePart {
         .type = type,
         .flush = keep,
         .params = outer.params,
-        .tuning = tuning,
         .contested = outer.contested,
+        .tuning = tuning,
         .rows = {{&chunk, 1}, values.size()},
       } {
     duckdb::FlatVector::SetSize(chunk.data, values.size());
@@ -210,7 +211,7 @@ struct WideValues final : State {
     }
     const auto most = std::min(static_cast<double>(data.rows.count) / 2, cap);
     return static_cast<double>(sample_distinct) <=
-           most * -std::expm1(-static_cast<double>(sample.size()) / most);
+           ExpectedDistinct(most, static_cast<double>(sample.size()));
   }
 
   bool Offers(bool halves, Shape shape, ColumnDataCheckpointData& data) {

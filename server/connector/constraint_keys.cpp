@@ -156,8 +156,8 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
   for (size_t i = 0; i != parts; ++i) {
     auto part = PartOf(i, chunk, column_ids);
     if (!_key.types.empty() && part->GetReturnType() != _key.types[i]) {
-      part = duckdb::BoundCastExpression::AddDefaultCastToType(std::move(part),
-                                                               _key.types[i]);
+      part = duckdb::BoundCastExpression::AddCastToType(
+        *_context, std::move(part), _key.types[i]);
     }
     const auto type =
       _key.types.empty() ? part->GetReturnType() : _key.types[i];
@@ -173,7 +173,7 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
   }
   auto& allocator = duckdb::Allocator::Get(*_context);
   prepared.input.Initialize(allocator, types);
-  prepared.encoder.emplace(allocator, types);
+  prepared.encoder.emplace(parts);
   prepared.keys.Initialize(allocator, {duckdb::LogicalType::BLOB});
   if (_predicate.empty()) {
     return;
@@ -311,33 +311,10 @@ std::optional<std::string> ConstraintKeyText(
                       absl::StrJoin(shown, ", ", text), ")");
 }
 
-KeyEncoder::KeyEncoder(duckdb::Allocator& allocator,
-                       const std::vector<duckdb::LogicalType>& types)
-  : _modifiers(types.size(), kKeyOrder) {
-  std::vector<duckdb::LogicalType> intervals;
-  for (size_t i = 0; i != types.size(); ++i) {
-    if (duckdb::TypeVisitor::Contains(types[i],
-                                      duckdb::LogicalTypeId::INTERVAL)) {
-      _intervals.push_back(i);
-      intervals.push_back(types[i]);
-    }
-  }
-  if (!intervals.empty()) {
-    _normalized.Initialize(allocator, intervals);
-  }
-}
+KeyEncoder::KeyEncoder(size_t parts) : _modifiers(parts, kKeyOrder) {}
 
 void KeyEncoder::Encode(duckdb::DataChunk& input, duckdb::Vector& keys) {
   const auto count = input.size();
-  if (!_intervals.empty()) {
-    _normalized.Reset();
-    for (size_t i = 0; i != _intervals.size(); ++i) {
-      auto& column = input.data[_intervals[i]];
-      auto& normalized = _normalized.data[i];
-      duckdb::CreateSortKeyHelpers::NormalizeIntervals(column, normalized);
-      column.Reference(normalized);
-    }
-  }
   duckdb::CreateSortKeyHelpers::CreateSortKey(input, _modifiers, keys);
   for (auto& column : input.data) {
     column.ToUnifiedFormat(_format);

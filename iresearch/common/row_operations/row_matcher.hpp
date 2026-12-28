@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/types.hpp"
 
@@ -27,8 +29,8 @@ typedef idx_t (*match_function_t)(
   Vector& lhs_vector, const TupleDataVectorFormat& lhs_format,
   SelectionVector& sel, const idx_t count, const TupleDataLayout& rhs_layout,
   Vector& rhs_row_locations, const idx_t col_idx,
-  const std::vector<MatchFunction>& child_functions,
-  SelectionVector* no_match_sel, idx_t& no_match_count);
+  std::span<const MatchFunction> child_functions, SelectionVector* no_match_sel,
+  idx_t& no_match_count);
 
 struct MatchFunction {
   match_function_t function;
@@ -43,7 +45,7 @@ struct RowMatcher {
   //! equality_predicates If columns is empty, we assume column indices 0, 1, 2,
   //! etc.
   void Initialize(const bool no_match_sel, const TupleDataLayout& layout,
-                  const Predicates& predicates,
+                  std::span<const ExpressionType> predicates,
                   std::vector<column_t> columns = {});
 
  public:
@@ -54,7 +56,7 @@ struct RowMatcher {
   //! this returns how many matching entries there are, which 'sel' is modified
   //! to point to
   idx_t Match(DataChunk& lhs,
-              const std::vector<TupleDataVectorFormat>& lhs_formats,
+              std::span<const TupleDataVectorFormat> lhs_formats,
               SelectionVector& sel, idx_t count, Vector& rhs_row_locations,
               SelectionVector* no_match_sel, idx_t& no_match_count);
 

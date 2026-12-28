@@ -1,4 +1,5 @@
 import importlib.util
+import re
 import subprocess
 from pathlib import Path
 
@@ -78,8 +79,16 @@ def fork(tmp_path):
     return repo, shas, branches
 
 
-def fork_api(repo, pr_head):
+def open_pr(number, sha, home="serenedb/fork", base="v2026.10.20"):
+    return {"number": number, "state": "open", "head": {"sha": sha, "repo": {"full_name": home}}, "base": {"ref": base}}
+
+
+def fork_api(repo, prs):
     def api_get(path):
+        listed = re.fullmatch(r"repos/serenedb/fork/pulls\?state=open&per_page=100&page=(\d+)", path)
+        if listed:
+            end = int(listed[1]) * 100
+            return 200, prs[end - 100:end]
         _, _, _, kind, rest = path.split("/", 4)
         if kind == "compare":
             base, head = rest.split("...")
@@ -96,8 +105,7 @@ def fork_api(repo, pr_head):
             return 200, {"status": status}
         sha, _, pulls = rest.partition("/")
         if kind == "commits" and pulls == "pulls":
-            prs = [{"number": 7, "state": "open", "head": {"sha": sha}, "base": {"ref": "v2026.10.20"}}]
-            return 200, prs if sha == pr_head else []
+            return 200, [pr for pr in prs if pr["head"] == {"sha": sha, "repo": {"full_name": "serenedb/fork"}}]
         if kind == "commits" and not pulls:
             exists = git_ok("cat-file", "-e", f"{sha}^{{commit}}", cwd=repo)
             return (200, {"sha": sha}) if exists else (422, None)
@@ -114,7 +122,7 @@ def check(request, tmp_path, monkeypatch, checker, fork):
     monkeypatch.setattr(checker, "main_gitlink", lambda path: shas["main"])
     monkeypatch.setattr(checker, "submodule_url", lambda path, rev: "https://github.com/serenedb/fork")
     monkeypatch.setattr(checker, "remote_heads", lambda url: branches)
-    monkeypatch.setattr(checker, "api_get", fork_api(repo, shas["pr"]))
+    monkeypatch.setattr(checker, "api_get", fork_api(repo, [open_pr(7, shas["pr"])]))
     return lambda gitlink: checker.check("dep", gitlink, None)
 
 
@@ -129,6 +137,31 @@ def test_the_head_of_an_open_fork_pr_into_mains_version_branch_is_pending(check,
     assert check(shas["pr"]) == "pending"
     assert capsys.readouterr().out == \
         f"dep: gitlink {shas['pr']} is pending: head of open serenedb/fork#7 into v2026.10.20\n"
+
+
+def test_the_head_of_an_open_fork_pr_from_a_contributors_own_fork_is_pending(check, checker, fork, monkeypatch, capsys):
+    repo, shas, _ = fork
+    newer = [open_pr(number, OLD) for number in range(200, 100, -1)]
+    monkeypatch.setattr(checker, "api_get", fork_api(repo, newer + [open_pr(24, shas["pr"], "contributor/fork")]))
+    assert check(shas["pr"]) == "pending"
+    assert capsys.readouterr().out == \
+        f"dep: gitlink {shas['pr']} is pending: head of open serenedb/fork#24 into v2026.10.20\n"
+
+
+def test_the_head_of_an_open_fork_pr_into_no_version_branch_fails(check, checker, fork, monkeypatch, capsys):
+    repo, shas, _ = fork
+    monkeypatch.setattr(checker, "api_get", fork_api(repo, [open_pr(7, shas["pr"], base="mbkkt/fix")]))
+    assert check(shas["pr"]) == "fail"
+    assert "not reachable from any version branch" in capsys.readouterr().err
+
+
+def test_the_check_fails_when_github_does_not_list_the_open_fork_prs(check, checker, fork, monkeypatch, capsys):
+    repo, shas, _ = fork
+    api_get = fork_api(repo, [])
+    monkeypatch.setattr(checker, "api_get", lambda path: (502, None) if "/pulls" in path else api_get(path))
+    assert check(shas["pr"]) == "fail"
+    assert capsys.readouterr().err == \
+        "dep: cannot list the open pull requests of serenedb/fork; rerun with network\n"
 
 
 def test_the_head_of_a_wip_branch_newer_than_mains_version_branch_is_pending(check, fork, capsys):

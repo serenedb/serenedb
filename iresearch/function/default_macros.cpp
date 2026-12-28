@@ -21,7 +21,7 @@ namespace {
 constexpr BuiltinMacro kMacros[] = {
   {"current_catalog", {}, "current_database()"},
   {"user", {}, "current_user"},
-  {"pg_sleep", {{"seconds"}}, "sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
+  {"pg_sleep", {{"seconds"}}, "sleep_ms(CAST(ceil(seconds * 1000) AS BIGINT))"},
   {"if", {{"a"}, {"b"}, {"c"}}, "CASE WHEN a THEN b ELSE c END"},
   {"assert_true",
    {{"condition"}},
@@ -71,6 +71,19 @@ constexpr BuiltinMacro kMacros[] = {
    {{"map"}, {"value"}},
    "contains(map_values(map), value)"},
 
+  {"~<~", {{"a"}, {"b"}}, "a COLLATE \"C\" < b COLLATE \"C\""},
+  {"~<=~", {{"a"}, {"b"}}, "a COLLATE \"C\" <= b COLLATE \"C\""},
+  {"~>=~", {{"a"}, {"b"}}, "a COLLATE \"C\" >= b COLLATE \"C\""},
+  {"~>~", {{"a"}, {"b"}}, "a COLLATE \"C\" > b COLLATE \"C\""},
+
+  {"current_timestamp",
+   {{"precision"}},
+   "make_timestamptz("
+   "round(epoch_us(now()), least(precision, 6) - 6)::BIGINT)"},
+  {"localtimestamp",
+   {{"precision"}},
+   "make_timestamp("
+   "round(epoch_us(localtimestamp), least(precision, 6) - 6)::BIGINT)"},
   {"date_add", {{"date"}, {"interval"}}, "date + interval"},
   {"days_in_month", {{"date"}}, "day(last_day(date))"},
   {"ago", {{"i"}}, "current_timestamp - i::interval"},
@@ -78,6 +91,9 @@ constexpr BuiltinMacro kMacros[] = {
   {"regexp_split_to_table",
    {{"text"}, {"pattern"}},
    "unnest(string_split_regex(text, pattern))"},
+  {"regexp_split_to_table",
+   {{"text"}, {"pattern"}, {"flags"}},
+   "unnest(string_split_regex(text, pattern, flags))"},
   {"md5_number_upper",
    {{"param"}},
    "((md5_number(param)::bit::varchar)[65:])::bit::uint64"},
@@ -155,10 +171,9 @@ FROM histogram_values(source, col_name, bin_count := bin_count,
             "UNNEST(parse_sdb_log_message(log_type, message)) "
             "FROM sdb_logs(denormalized_table = 1) WHERE type ILIKE log_type"},
   {.name = "sdb_profiling_settings",
-   .query = "SELECT * EXCLUDE (input_type, scope, aliases, typed_value) "
-            "FROM sdb_settings(deprecated := false) "
+   .query = "SELECT name, value, description FROM sdb_settings() "
             "WHERE name IN ('enable_profiling', 'profiling_coverage', "
-            "'profiling_output', 'profiling_mode', 'tracked_metrics')"},
+            "'profiling_output', 'tracked_metrics')"},
 };
 
 constexpr std::string_view kListAggregates[] = {

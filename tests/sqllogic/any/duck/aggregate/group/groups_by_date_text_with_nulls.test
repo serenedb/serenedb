@@ -1,0 +1,29 @@
+# description: groups by the text of a date that is sometimes NULL, with a LIMIT and next to aggregates that need a hash table
+
+statement ok
+CREATE TABLE visits AS
+SELECT i // 1000 AS site, CASE WHEN i % 10 = 0 THEN NULL ELSE TIMESTAMP '2026-01-01' + (i % 5) * INTERVAL 1 DAY END AS ts, i
+FROM range(100000) r(i)
+
+query
+SELECT site, strftime(ts, '%Y-%m-%d') AS day, count(*) AS n FROM visits GROUP BY ALL ORDER BY site, day NULLS LAST LIMIT 7
+----
+site	day	n
+0	2026-01-01	100
+0	2026-01-02	200
+0	2026-01-03	200
+0	2026-01-04	200
+0	2026-01-05	200
+0	NULL	100
+1	2026-01-01	100
+
+query
+SELECT strftime(ts, '%Y-%m-%d') AS day, count(*) AS n, median(i) AS middle FROM visits WHERE site < 10 GROUP BY ALL ORDER BY day NULLS FIRST
+----
+day	n	middle
+NULL	1000	4995
+2026-01-01	1000	5000
+2026-01-02	2000	4998.5
+2026-01-03	2000	4999.5
+2026-01-04	2000	5000.5
+2026-01-05	2000	5001.5

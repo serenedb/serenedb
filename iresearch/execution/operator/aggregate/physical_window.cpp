@@ -26,6 +26,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -61,7 +63,7 @@ struct WindowSourceTask {
 class WindowHashGroup {
  public:
   using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
-  using OrderMasks = irs::containers::NodeHashMap<idx_t, ValidityMask>;
+  using OrderMasks = irs::containers::FlatHashMap<idx_t, ValidityMask>;
   using ExecutorGlobalStatePtr = std::unique_ptr<GlobalSinkState>;
   using ExecutorGlobalStates = std::vector<ExecutorGlobalStatePtr>;
   using ExecutorLocalStatePtr = std::unique_ptr<LocalSinkState>;
@@ -85,9 +87,6 @@ class WindowHashGroup {
 
   ExecutorGlobalStates& GetGlobalStates(ClientContext& client);
 
-  //! The number of chunks in the group
-  inline idx_t ChunkCount() const { return blocks; }
-
   // The total number of tasks we will execute per thread
   inline idx_t GetTaskCount() const {
     return GetThreadCount() *
@@ -105,17 +104,22 @@ class WindowHashGroup {
   // The processing stage for this group
   WindowGroupStage GetStage() const { return stage; }
 
-  bool TryPrepareNextStage() {
+  bool TryPrepareNextStage(const WindowGroupStage finished) {
+    if (finished == WindowGroupStage::GETDATA || finished != GetStage()) {
+      return false;
+    }
     absl::MutexLock prepare_guard(lock);
     switch (stage.load()) {
       case WindowGroupStage::SORT:
-        if (sorted == blocks) {
+        if (sorted == planned_blocks) {
           stage = WindowGroupStage::MATERIALIZE;
           return true;
         }
         return false;
       case WindowGroupStage::MATERIALIZE:
-        if (materialized == blocks && rows.get()) {
+        if (materialized == planned_blocks && rows.get()) {
+          blocks = rows->ChunkCount();
+          D_ASSERT(blocks >= planned_blocks);
           stage = WindowGroupStage::MASK;
           return true;
         }
@@ -144,8 +148,7 @@ class WindowHashGroup {
         return false;
       case WindowGroupStage::GETDATA:
       case WindowGroupStage::DONE:
-        // never block in GETDATA
-        return true;
+        return false;
     }
 
     // Stop Linux whinging about control flow...
@@ -162,8 +165,10 @@ class WindowHashGroup {
     if (task.stage == group_stage) {
       task.thread_idx = next_task % group_threads;
       task.group_idx = group_idx;
-      task.begin_idx = task.thread_idx * per_thread;
-      task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, ChunkCount());
+      const auto task_blocks =
+        task.stage < WindowGroupStage::MASK ? planned_blocks : blocks;
+      task.begin_idx = task.thread_idx * task_blocks / group_threads;
+      task.end_idx = (task.thread_idx + 1) * task_blocks / group_threads;
       ++next_task;
       return true;
     }
@@ -177,6 +182,7 @@ class WindowHashGroup {
   HashGroupPtr rows;
   //! The size of the group
   idx_t count = 0;
+  const idx_t planned_blocks;
   //! The number of blocks in the group
   idx_t blocks = 0;
   std::vector<idx_t> partition_begins;
@@ -199,9 +205,6 @@ class WindowHashGroup {
   const idx_t bin_idx;
   //! Single threading lock
   absl::Mutex lock;
-  //! The the number of blocks per thread.
-  idx_t per_thread = 0;
-  //! The the number of blocks per thread.
   idx_t group_threads = 0;
   //! The next task to process
   idx_t next_task = 0;
@@ -238,9 +241,6 @@ class WindowGlobalSinkState : public GlobalSinkState {
   //! The partitioned sunk data. With partitioning there may be more than one
   absl::Mutex lock;
   GlobalStatePtr strategy_sink;
-  //! The number of sunk rows (for progress)
-  std::atomic<idx_t> count;
-  //! Keeps the sink progress monotonic
   MonotonicProgress sink_progress;
   //! The execution functions
   Executors executors;
@@ -255,7 +255,6 @@ class WindowGlobalSinkState : public GlobalSinkState {
     // iteration-invariant. Only the sort sink holds per-iteration materialized
     // data, so replace that while preserving the setup.
     strategy_sink = sort_strategy->GetGlobalSinkState(context);
-    count = 0;
     sink_progress.Reset();
     GlobalSinkState::Reset(context);
   }
@@ -332,7 +331,7 @@ static std::unique_ptr<WindowExecutor> WindowExecutorFactory(
 
 WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow& op,
                                              ClientContext& client)
-  : op(op), client(client), count(0) {
+  : op(op), client(client) {
   D_ASSERT(op.select_list[op.order_idx]->GetExpressionClass() ==
            ExpressionClass::BOUND_WINDOW);
   auto& wexpr = downCast<BoundWindowExpression>(*op.select_list[op.order_idx]);
@@ -345,10 +344,10 @@ WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow& op,
     executors.emplace_back(std::move(wexec));
   }
 
-  sort_strategy = SortStrategy::Factory(
+  sort_strategy = SortStrategy::ForWindow(
     client, wexpr.Partitions(), wexpr.OrderBy(),
     op.children[0].get().GetTypes(), wexpr.PartitionsStats(), op.partition_info,
-    op.estimated_cardinality, false, true);
+    op.estimated_cardinality);
   strategy_sink = sort_strategy->GetGlobalSinkState(client);
 
   for (const auto& expr :
@@ -396,7 +395,6 @@ SinkResultType PhysicalWindow::Sink(ExecutionContext& context, DataChunk& chunk,
                                     OperatorSinkInput& sink) const {
   auto& gstate = downCast<WindowGlobalSinkState>(sink.global_state);
   auto& lstate = downCast<WindowLocalSinkState>(sink.local_state);
-  gstate.count += chunk.size();
 
   OperatorSinkInput hsink{*gstate.strategy_sink, *lstate.local_group,
                           sink.interrupt_state};
@@ -439,17 +437,6 @@ SinkFinalizeType PhysicalWindow::Finalize(
   return sort_strategy.Finalize(client, hfinalize);
 }
 
-ProgressData PhysicalWindow::GetSinkProgress(
-  ClientContext& context, GlobalSinkState& gstate,
-  const ProgressData source_progress) const {
-  auto& gsink = downCast<WindowGlobalSinkState>(gstate);
-  auto progress = source_progress;
-  absl::MutexLock sinks_guard(gsink.lock);
-  progress.Add(gsink.sort_strategy->GetSinkProgress(
-    context, *gsink.strategy_sink, progress));
-  return gsink.sink_progress.Update(progress);
-}
-
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
@@ -471,6 +458,8 @@ class WindowGlobalSourceState : public GlobalSourceState {
   SourceResultType AssignTask(TaskPtr& task, Task& task_local,
                               const InterruptState& interrupt);
 
+  //! Stop producing tasks
+  std::atomic<bool> stopped;
   //! Context for executing computations
   ClientContext& client;
   //! All the sunk data
@@ -481,10 +470,10 @@ class WindowGlobalSourceState : public GlobalSourceState {
   std::vector<WindowHashGroupPtr> window_hash_groups;
   //! The total number of blocks to process;
   idx_t total_blocks = 0;
+  idx_t total_rows = 0;
   //! The sorted list of (blocks, group_idx) pairs
   std::vector<PartitionBlock> partition_blocks;
-  //! The ordered set of active groups
-  std::vector<idx_t> active_groups;
+  std::vector<idx_t> open_groups;
   //! The number of started tasks
   std::atomic<idx_t> next_group;
   //! The number of local states
@@ -495,8 +484,6 @@ class WindowGlobalSourceState : public GlobalSourceState {
   std::atomic<idx_t> started;
   //! The number of finished tasks
   std::atomic<idx_t> finished;
-  //! Stop producing tasks
-  std::atomic<bool> stopped;
   //! The number of tasks completed. This will combine both build and evaluate.
   std::atomic<idx_t> completed;
 
@@ -514,35 +501,37 @@ class WindowGlobalSourceState : public GlobalSourceState {
   //! Finish a task, handing over its hash group when that was the last one
   WindowHashGroupPtr FinishTask(TaskPtr task)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  idx_t OpenNextStage(TaskPtr task) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 };
 
 WindowGlobalSourceState::WindowGlobalSourceState(ClientContext& client,
                                                  WindowGlobalSinkState& gsink_p)
-  : client(client),
+  : stopped(false),
+    client(client),
     gsink(gsink_p),
     next_group(0),
     locals(0),
     started(0),
     finished(0),
-    stopped(false),
     completed(0) {
   auto& sort_strategy = *gsink.sort_strategy;
 
   hashed_source =
     sort_strategy.GetGlobalSourceState(client, *gsink.strategy_sink);
-  auto& hash_groups = sort_strategy.GetHashGroups(*hashed_source);
+  auto& chunk_rows = sort_strategy.GetChunkRows(*hashed_source);
 
-  for (idx_t bin_idx = 0; bin_idx < hash_groups.size(); ++bin_idx) {
-    const auto block_count = hash_groups[bin_idx].chunks;
+  for (idx_t bin_idx = 0; bin_idx < chunk_rows.size(); ++bin_idx) {
+    const auto block_count = chunk_rows[bin_idx].chunks;
     if (!block_count) {
       continue;
     }
 
     const idx_t group_idx = window_hash_groups.size();
     auto window_hash_group = std::make_unique<WindowHashGroup>(
-      gsink, hash_groups[bin_idx], group_idx, bin_idx);
-    window_hash_group->batch_base = total_blocks;
+      gsink, chunk_rows[bin_idx], group_idx, bin_idx);
+    window_hash_group->batch_base = total_rows;
     total_blocks += block_count;
+    total_rows += chunk_rows[bin_idx].count;
 
     window_hash_groups.emplace_back(std::move(window_hash_group));
   }
@@ -562,7 +551,7 @@ void WindowGlobalSourceState::CreateTaskList() {
     if (!window_hash_group) {
       continue;
     }
-    partition_blocks.emplace_back(window_hash_group->blocks, group_idx);
+    partition_blocks.emplace_back(window_hash_group->planned_blocks, group_idx);
   }
   absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
 
@@ -590,7 +579,7 @@ WindowHashGroup::WindowHashGroup(WindowGlobalSinkState& gsink,
                                  idx_t bin_idx)
   : gsink(gsink),
     count(chunk_row.count),
-    blocks(chunk_row.chunks),
+    planned_blocks(chunk_row.chunks),
     stage(WindowGroupStage::SORT),
     group_idx(group_idx),
     bin_idx(bin_idx),
@@ -647,8 +636,7 @@ void WindowHashGroup::AllocateMasks() {
 
   // Allocate masks inside the lock
   const auto initialize = [&](ValidityMask& mask) {
-    mask.Initialize(count);
-    mask.SetAllInvalid(count);
+    mask.InitializeInvalid(count);
     mask.SetValidUnsafe(0);
     for (const auto begin : partition_begins) {
       mask.SetValidUnsafe(begin);
@@ -709,38 +697,16 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin,
     sort_ids.begin() + NumericCast<int64_t>(order_end));
   const auto key_count = order_begin - scan_begin;
   WindowCollectionChunkScanner scanner(collection, scan_cols, block_begin);
-  const auto own_begin =
-    AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
-  scanner.Seek(block_end);
-  const auto own_end =
-    AlignValueFloor<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
-  const auto set_starts = [](ValidityMask& mask, const bool shared,
-                             const idx_t start_count, auto&& row_of) {
-    irs::Resolve(shared, [&]<bool SHARED> IRS_FORCE_INLINE {
-      for (idx_t i = 0; i < start_count; ++i) {
-        idx_t entry_idx;
-        idx_t shift;
-        mask.GetEntryIndex(row_of(i), entry_idx, shift);
-        auto& entry = mask.GetValidityEntryUnsafe(entry_idx);
-        const auto start = validity_t(1) << shift;
-        if constexpr (SHARED) {
-          std::atomic_ref(entry).fetch_or(start, std::memory_order_relaxed);
-        } else {
-          entry |= start;
-        }
-      }
-    });
-  };
+  const WindowStartMarker marker(scanner, block_begin, block_end);
   irs::containers::NodeHashMap<idx_t, DataChunk> prefixes;
   for (auto& order_mask : order_masks) {
     D_ASSERT(order_mask.first >= order_begin);
     auto order_type =
       scanner.PrefixStructType(order_mask.first - scan_begin, key_count);
-    std::vector<LogicalType> types(2, order_type);
     auto& keys = prefixes[order_mask.first];
     // We can't use InitializeEmpty here because it doesn't set up all of the
     // STRUCT internals...
-    keys.Initialize(collection.GetAllocator(), types);
+    keys.Initialize(collection.GetAllocator(), {order_type, order_type});
   }
 
   WindowDeltaScanner(
@@ -749,15 +715,15 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin,
         const idx_t ndistinct, SelectionVector& distinct,
         const SelectionVector& matching) {
       const auto count = std::min<idx_t>(prev.size(), curr.size());
-      const auto shared = row_idx < own_begin || row_idx + count > own_end;
 
       // Process the partition boundaries
       const auto partition_start = [&](const idx_t i) IRS_FORCE_INLINE {
-        return row_idx + distinct.get_index(i);
+        return distinct.get_index(i);
       };
-      set_starts(partition_mask, shared, ndistinct, partition_start);
+      marker.Mark(partition_mask, row_idx, count, ndistinct, partition_start);
       for (auto& order_mask : order_masks) {
-        set_starts(order_mask.second, shared, ndistinct, partition_start);
+        marker.Mark(order_mask.second, row_idx, count, ndistinct,
+                    partition_start);
       }
 
       // Process the peers with each partition
@@ -786,10 +752,10 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin,
         }
         const auto m = VectorOperations::DistinctFrom(
           order_curr, order_prev, nullptr, nmatch, &distinct, nullptr);
-        set_starts(order_mask.second, shared, m,
-                   [&](const idx_t i) IRS_FORCE_INLINE {
-                     return row_idx + matching.get_index(distinct.get_index(i));
-                   });
+        marker.Mark(order_mask.second, row_idx, count, m,
+                    [&](const idx_t i) IRS_FORCE_INLINE {
+                      return matching.get_index(distinct.get_index(i));
+                    });
       }
     });
 }
@@ -861,9 +827,8 @@ class WindowLocalSourceState : public LocalSourceState {
   DataChunk eval_chunk;
 };
 
-idx_t WindowHashGroup::InitTasks(idx_t per_thread_p) {
-  per_thread = per_thread_p;
-  group_threads = BinValue(ChunkCount(), per_thread);
+idx_t WindowHashGroup::InitTasks(idx_t per_thread) {
+  group_threads = BinValue(planned_blocks, per_thread);
   thread_states.resize(GetThreadCount());
 
   return GetTaskCount();
@@ -903,7 +868,7 @@ void WindowLocalSourceState::Materialize(ExecutionContext& context,
 
   // There is no good place to read the column data,
   // and if we do it twice we can split the results.
-  if (window_hash_group->materialized >= window_hash_group->blocks) {
+  if (window_hash_group->materialized >= window_hash_group->planned_blocks) {
     absl::MutexLock prepare_guard(window_hash_group->lock);
     auto& rows = window_hash_group->rows;
     if (!rows) {
@@ -1034,9 +999,9 @@ void WindowLocalSourceState::Finalize(ExecutionContext& context,
 
   // First finalize the collection (so the executors can use it)
   auto& gsink = gsource.gsink;
-  if (window_hash_group->collection) {
-    window_hash_group->collection->Combine(gsink.shared.coll_validity);
-  }
+  window_hash_group->collection->Combine(gsink.shared.coll_validity);
+  window_hash_group->collection->CopyValidity(
+    task->thread_idx, window_hash_group->GetThreadCount());
 
   // Finalize all the executors.
   // Parallel finalisation is handled internally by the executor,
@@ -1080,19 +1045,18 @@ WindowLocalSourceState::WindowLocalSourceState(WindowGlobalSourceState& gsource)
 SourceResultType WindowGlobalSourceState::AssignTask(
   TaskPtr& task, Task& task_local, const InterruptState& interrupt) {
   WindowHashGroupPtr finished_hash_group;
+  std::vector<InterruptState> woken_tasks;
+  const absl::Cleanup wake = [&] { CallbackAll(woken_tasks); };
   absl::MutexLock guard(lock);
   finished_hash_group = FinishTask(task);
-  if (TryNextTask(task, task_local)) {
+  const auto tasks_for_others = OpenNextStage(task);
+  const bool found = TryNextTask(task, task_local);
+  woken_tasks =
+    HasMoreTasks() ? TakeBlockedTasks(tasks_for_others) : TakeBlockedTasks();
+  if (found) {
     return SourceResultType::HAVE_MORE_OUTPUT;
   }
-  if (!HasMoreTasks()) {
-    // no more tasks - exit
-    UnblockTasks();
-    return SourceResultType::FINISHED;
-  }
-  // there are more tasks available, but we can't execute them yet
-  // block the source
-  return BlockSource(interrupt);
+  return BlockOrFinishSource(interrupt, HasMoreTasks(), false);
 }
 
 bool WindowGlobalSourceState::TryNextTask(TaskPtr& task, Task& task_local) {
@@ -1104,10 +1068,7 @@ bool WindowGlobalSourceState::TryNextTask(TaskPtr& task, Task& task_local) {
   const auto try_group =
     [&](const idx_t group_idx) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
       auto& window_hash_group = window_hash_groups[group_idx];
-      if (window_hash_group->TryPrepareNextStage()) {
-        UnblockTasks();
-      }
-      if (!window_hash_group->TryNextTask(task_local)) {
+      if (!window_hash_group || !window_hash_group->TryNextTask(task_local)) {
         return false;
       }
       task = task_local;
@@ -1120,17 +1081,17 @@ bool WindowGlobalSourceState::TryNextTask(TaskPtr& task, Task& task_local) {
     return true;
   }
 
-  // Run through the active groups looking for one that can assign a task
-  for (const auto group_idx : active_groups) {
-    if (group_idx != last_group && try_group(group_idx)) {
+  while (!open_groups.empty()) {
+    if (try_group(open_groups.back())) {
       return true;
     }
+    open_groups.pop_back();
   }
 
   // All active groups are busy or blocked, so start the next one (if any)
   while (next_group < partition_blocks.size()) {
     const auto group_idx = partition_blocks[next_group++].second;
-    active_groups.emplace_back(group_idx);
+    open_groups.emplace_back(group_idx);
     if (try_group(group_idx)) {
       return true;
     }
@@ -1154,13 +1115,24 @@ WindowGlobalSourceState::WindowHashGroupPtr WindowGlobalSourceState::FinishTask(
   WindowHashGroupPtr finished_hash_group;
   if (++window_hash_group->completed >= window_hash_group->GetTaskCount()) {
     finished_hash_group = std::move(window_hash_group);
-    // Remove it from the active groups
-    std::erase(active_groups, group_idx);
   }
 
   // Count the global tasks completed.
   ++completed;
   return finished_hash_group;
+}
+
+idx_t WindowGlobalSourceState::OpenNextStage(TaskPtr task) {
+  if (!task) {
+    return 0;
+  }
+  const auto& window_hash_group = window_hash_groups[task->group_idx];
+  if (!window_hash_group ||
+      !window_hash_group->TryPrepareNextStage(task->stage)) {
+    return 0;
+  }
+  open_groups.emplace_back(task->group_idx);
+  return window_hash_group->GetThreadCount() - 1;
 }
 
 SourceResultType WindowLocalSourceState::AssignTask(
@@ -1305,19 +1277,26 @@ OrderPreservationType PhysicalWindow::SourceOrder() const {
   return OrderPreservationType::FIXED_ORDER;
 }
 
+ProgressData PhysicalWindow::GetSinkProgress(
+  ClientContext&, GlobalSinkState& gstate,
+  const ProgressData source_progress) const {
+  auto& gsink = downCast<WindowGlobalSinkState>(gstate);
+  const absl::MutexLock guard(gsink.lock);
+  return gsink.sink_progress.Update(gsink.sort_strategy->GetSinkProgress(
+    *gsink.strategy_sink, source_progress));
+}
+
 ProgressData PhysicalWindow::GetProgress(ClientContext& client,
                                          GlobalSourceState& gsource_p) const {
   auto& gsource = downCast<WindowGlobalSourceState>(gsource_p);
-  auto& gsink = gsource.gsink;
-  const auto count = gsink.count.load();
   const auto finished = gsource.finished.load();
 
   ProgressData res;
-  if (count) {
+  if (gsource.total_rows) {
     res.done = double(finished);
     res.total = double(gsource.total_tasks);
     // Convert to tuples.
-    res.Normalize(double(count));
+    res.Normalize(double(gsource.total_rows));
   } else {
     res.SetInvalid();
   }

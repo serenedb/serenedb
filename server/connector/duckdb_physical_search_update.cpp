@@ -73,10 +73,10 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
                                            duckdb::PhysicalOperator& child)
   : TableWrite{plan, table.header.oid, std::move(update.types),
                update.estimated_cardinality, update.return_chunk},
-    _rules{std::move(rules)},
-    _row_id{child.GetTypes().size() - 1},
     _row_id_handling{update.row_id_handling},
-    _patch{!update.update_is_del_and_insert} {
+    _patch{!update.update_is_del_and_insert},
+    _rules{std::move(rules)},
+    _row_id{child.GetTypes().size() - 1} {
   const auto& definition = table.As<catalog::TableDefinition>();
   const auto columns =
     RowColumns(definition) |
@@ -191,8 +191,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
     order.clear();
     irs::containers::ReserveMore(order, num_rows);
     for (duckdb::idx_t i = 0; i < num_rows; ++i) {
-      order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(i)),
-                         static_cast<duckdb::sel_t>(i));
+      order.push_back(
+        {.word = static_cast<uint64_t>(positions.GetValueUnsafe(i)), .row = i});
     }
     search::PatchSegmentRows(
       lstate.patches, _patched,

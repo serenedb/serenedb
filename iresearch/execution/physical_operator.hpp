@@ -92,6 +92,9 @@ class PhysicalOperator {
   absl::Mutex lock;
 
  public:
+  idx_t InputCardinality() const {
+    return children.empty() ? 0 : children[0].get().estimated_cardinality;
+  }
   virtual std::string GetName() const;
   virtual InsertionOrderPreservingMap<std::string> ParamsToString() const {
     return InsertionOrderPreservingMap<std::string>();
@@ -300,6 +303,13 @@ class PhysicalOperator {
   //! vectors
   virtual bool SinkOrderDependent() const { return false; }
 
+  virtual bool ResultDependsOnOrder() const { return SinkOrderDependent(); }
+
+  bool SinksInOrder() const {
+    return RequiredPartitionInfo().RequiresBatchIndex() ||
+           (SinkOrderDependent() && !ParallelSink());
+  }
+
  public:
   // Pipeline construction
   virtual std::vector<std::reference_wrapper<const PhysicalOperator>>
@@ -307,6 +317,7 @@ class PhysicalOperator {
   bool AllSourcesSupport(const OperatorPartitionInfo& partition_info) const;
 
   virtual void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline);
+  virtual void ClearStates();
 
  public:
   template<typename T>

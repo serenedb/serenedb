@@ -71,6 +71,9 @@ class GlobalSinkState : public StateWithBlockableTasks {
     Reset(context);
   }
 
+  virtual void AdjustRescheduledWorkers(ClientContext& context,
+                                        idx_t scheduled_workers) {}
+
   virtual idx_t MaxThreads(idx_t source_max_threads) {
     return source_max_threads;
   }
@@ -93,6 +96,7 @@ class GlobalSourceState : public StateWithBlockableTasks {
   virtual ~GlobalSourceState() = default;
 
   virtual idx_t MaxThreads() { return 1; }
+  virtual idx_t MaxThreadsInOrder() { return MaxThreads(); }
 
   virtual bool SupportsReuse() const { return false; }
 

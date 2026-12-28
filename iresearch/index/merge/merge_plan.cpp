@@ -216,9 +216,9 @@ void ComputeFieldMeta(MergedFieldMap& field_meta_map,
       if (!merged.present) {
         merged = {
           .features = features,
-          .single = term_reader->min(),
           .present = true,
           .keyed = term_reader->size() != 1,
+          .single = term_reader->min(),
         };
         continue;
       }
@@ -243,7 +243,7 @@ std::unique_ptr<MergeItem> RemapDocs(MergeInput& input) {
   return std::make_unique<RemapItem>(input);
 }
 
-std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
+std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs) {
   std::vector<MergeSource> sources;
   sources.reserve(inputs.size());
   for (const auto& input : inputs) {
@@ -450,8 +450,8 @@ uint64_t MergePlan::AddColumns() {
     for (uint32_t part = 0; part != parts; ++part) {
       MergeUnit unit{
         .kind = MergeUnitKind::ColumnCopy,
-        .id = id,
         .part = part,
+        .id = id,
         .slot = slot,
       };
       for (auto i = starts[part]; i != starts[part + 1]; ++i) {
@@ -584,12 +584,13 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
       _ivf = ivf;
     }
   }
-  uint64_t term_buffer = 0;
+  TermFootprint widest_term;
   if (permuted) {
     for (const auto& input : _doc_map) {
-      term_buffer += InputTermBuffer(*input.reader);
+      widest_term.Add(WidestTerm(*input.reader));
     }
   }
+  const uint64_t term_buffer = widest_term.Bytes();
   uint64_t input_bytes = 0;
   for (const auto& input : _doc_map) {
     input_bytes += input.reader->Base().Bytes();
@@ -608,9 +609,9 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
     part_costs.push_back(bytes);
     AddUnit({
       .kind = MergeUnitKind::TermPart,
+      .part = i,
       .id = split.Key().id,
       .cost = bytes,
-      .part = i,
       .memory = bytes + split.DocsBytes() + term_buffer,
     });
   }
@@ -623,8 +624,8 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
     }
     AddUnit({
       .kind = MergeUnitKind::Postings,
-      .cost = cost,
       .part = link,
+      .cost = cost,
       .memory = term_buffer,
     });
   }

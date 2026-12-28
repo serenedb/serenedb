@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <limits>
 
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
@@ -33,12 +32,6 @@ namespace {
 bool BoundsOrderValues(const LogicalType& type) {
   return type.id() != LogicalTypeId::SQLNULL &&
          type.id() != LogicalTypeId::TIME_TZ;
-}
-
-template<typename T>
-void InitializeEmptyFloatingPointStats(BaseStatistics& result) {
-  NumericStats::SetMin(result, std::numeric_limits<T>::quiet_NaN());
-  NumericStats::SetMax(result, NumericLimits<T>::Minimum());
 }
 
 template<typename T>
@@ -84,18 +77,11 @@ BaseStatistics NumericStats::CreateUnknown(LogicalType type) {
 BaseStatistics NumericStats::CreateEmpty(LogicalType type) {
   BaseStatistics result(std::move(type));
   result.InitializeEmpty();
-  switch (result.GetType().InternalType()) {
-    case PhysicalType::FLOAT:
-      InitializeEmptyFloatingPointStats<float>(result);
-      break;
-    case PhysicalType::DOUBLE:
-      InitializeEmptyFloatingPointStats<double>(result);
-      break;
-    default:
-      SetMin(result, Value::MaximumValue(result.GetType()));
-      SetMax(result, Value::MinimumValue(result.GetType()));
-      break;
-  }
+  VisitPhysicalType(result.GetType().InternalType(), [&]<typename T>() {
+    const auto [min, max] = EmptyBounds<T>();
+    SetMin(result, min);
+    SetMax(result, max);
+  });
   return result;
 }
 

@@ -55,6 +55,8 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "query/config.hpp"
@@ -137,9 +139,9 @@ void CheckProfilerFile(const std::string& location, std::string_view file_type,
   }
 }
 
-irs::containers::NodeHashMap<std::string, Value> RendererSettings(
+irs::containers::FlatHashMap<std::string, Value> RendererSettings(
   const Value& input) {
-  irs::containers::NodeHashMap<std::string, Value> settings;
+  irs::containers::FlatHashMap<std::string, Value> settings;
   for (const auto& entry : MapValue::GetChildren(input)) {
     const auto& pair = StructValue::GetChildren(entry);
     auto name = absl::AsciiStrToLower(StringValue::Get(pair[0]));
@@ -204,7 +206,8 @@ void AllocatorBulkDeallocationFlushThresholdSetting::SetGlobal(
   BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(bytes);
 }
 
-uint64_t AllocatorFlushThresholdSetting::Number(const Value& value) {
+uint64_t AllocatorFlushThresholdSetting::Number(std::string_view,
+                                                const Value& value) {
   return StringUtil::ParseFormattedBytes(StringValue::Get(value));
 }
 
@@ -304,7 +307,7 @@ Value DebugVerificationModeSetting::GetGlobal(const RuntimeConfig& config) {
 void DebugVerificationModeSetting::SetGlobal(RuntimeConfig& config,
                                              const Value& input) {
   config.options.global_verification_mode =
-    EnumFromString<DebugVerificationMode>(StringValue::Get(input));
+    SettingEnum<DebugVerificationMode>(Name, StringValue::Get(input));
 }
 
 void DefaultBlockSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
@@ -362,7 +365,7 @@ void DefaultOrderSetting::OnSet(SettingCallbackInfo&, Value& input) {
 void DefaultTransactionIsolationSetting::OnSet(SettingCallbackInfo&,
                                                Value& input) {
   ClientContext::SupportedIsolation(
-    EnumFromString<TransactionIsolationLevel>(StringValue::Get(input)));
+    SettingEnum<TransactionIsolationLevel>(Name, StringValue::Get(input)));
 }
 
 Value DisabledCompressionMethodsSetting::GetGlobal(
@@ -382,7 +385,7 @@ void DisabledCompressionMethodsSetting::SetGlobal(RuntimeConfig& config,
       disabled.clear();
       break;
     }
-    const auto type = EnumFromString<CompressionType>(name);
+    const auto type = SettingEnum<CompressionType>(Name, name);
     switch (type) {
       case CompressionType::COMPRESSION_AUTO:
       case CompressionType::COMPRESSION_CONSTANT:
@@ -406,7 +409,8 @@ void DisabledLogTypes::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetDisabledLogTypes(SplitList(input));
 }
 
-uint64_t DisabledOptimizersSetting::Number(const Value& value) {
+uint64_t DisabledOptimizersSetting::Number(std::string_view,
+                                           const Value& value) {
   static_assert(magic_enum::enum_values<OptimizerType>().back() <
                 OptimizerType{64});
   uint64_t disabled = 0;
@@ -419,7 +423,8 @@ uint64_t DisabledOptimizersSetting::Number(const Value& value) {
 
 void DisabledOptimizersSetting::OnSet(SettingCallbackInfo&, Value& input) {
   std::vector<std::string_view> names;
-  for (auto disabled = Number(input); disabled != 0; disabled &= disabled - 1) {
+  for (auto disabled = Number(Name, input); disabled != 0;
+       disabled &= disabled - 1) {
     names.push_back(OptimizerTypeToString(
       static_cast<OptimizerType>(std::countr_zero(disabled))));
   }
@@ -586,7 +591,7 @@ void ForceCompressionSetting::OnSet(SettingCallbackInfo&, Value& input) {
     input = Value{"auto"};
     return;
   }
-  const auto type = EnumFromString<CompressionType>(text);
+  const auto type = SettingEnum<CompressionType>(Name, text);
   if (type == CompressionType::COMPRESSION_CONSTANT ||
       type == CompressionType::COMPRESSION_EMPTY) {
     ThrowInvalid("auto / constant cannot be used for force_compression");
@@ -632,7 +637,7 @@ Value LoggingLevel::GetGlobal(const RuntimeConfig&) {
 }
 
 void LoggingLevel::SetGlobal(RuntimeConfig&, const Value& input) {
-  Logs().SetLogLevel(EnumFromString<LogLevel>(StringValue::Get(input)));
+  Logs().SetLogLevel(SettingEnum<LogLevel>(Name, StringValue::Get(input)));
 }
 
 Value LoggingMode::GetGlobal(const RuntimeConfig&) {
@@ -640,7 +645,7 @@ Value LoggingMode::GetGlobal(const RuntimeConfig&) {
 }
 
 void LoggingMode::SetGlobal(RuntimeConfig&, const Value& input) {
-  Logs().SetLogMode(EnumFromString<LogMode>(StringValue::Get(input)));
+  Logs().SetLogMode(SettingEnum<LogMode>(Name, StringValue::Get(input)));
 }
 
 Value LoggingStorage::GetGlobal(const RuntimeConfig&) {
@@ -651,17 +656,41 @@ void LoggingStorage::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetLogStorage(StringValue::Get(input));
 }
 
-Value MaxMemorySetting::GetGlobal(const RuntimeConfig&) {
+Value MemoryLimitSetting::GetGlobal(const RuntimeConfig&) {
   return Size(BufferPool::Get().GetMaxMemory());
 }
 
-void MaxMemorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
+void MemoryLimitSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   const auto bytes =
     ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
   if (auto* runtime = irs::Runtime::Find()) {
     runtime->Buffers().SetMemoryLimit(bytes);
   }
   config.options.maximum_memory = bytes;
+}
+
+Value MemoryLimitSetting::GetLocal(const ClientContext& context) {
+  const auto limit = context.memory->budget.Limit();
+  return limit == SharedBudget::kUnlimited ? Value{LogicalType::VARCHAR}
+                                           : Size(limit);
+}
+
+void MemoryLimitSetting::SetLocal(ClientContext& context, const Value& input,
+                                  SetScope) {
+  constexpr idx_t kMinimum = 64 * 1024;
+  const auto bytes =
+    ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
+  if (bytes < kMinimum) {
+    ThrowInvalid(StringUtil::BytesToHumanReadableString(bytes),
+                 " is outside the valid range for parameter \"memory_limit\" "
+                 "of a session: it must be at least ",
+                 StringUtil::BytesToHumanReadableString(kMinimum));
+  }
+  context.memory->budget.SetLimit(bytes);
+}
+
+void MemoryLimitSetting::ResetLocal(ClientContext& context, SetScope) {
+  context.memory->budget.SetLimit(SharedBudget::kUnlimited);
 }
 
 Value MaxStreamingBufferSizeSetting::GetLocal(const ClientContext& context) {
@@ -702,8 +731,10 @@ Value OperatorMemoryLimitSetting::GetLocal(const ClientContext& context) {
 
 void OperatorMemoryLimitSetting::SetLocal(ClientContext& context,
                                           const Value& input, SetScope) {
+  const auto limit =
+    input.IsNull() ? DConstants::INVALID_INDEX : ParseSize(input);
   context.config.operator_memory_limit =
-    input.IsNull() ? optional_idx{} : optional_idx{ParseSize(input)};
+    limit == DConstants::INVALID_INDEX ? optional_idx{} : optional_idx{limit};
 }
 
 void OrderedAggregateThresholdSetting::OnSet(SettingCallbackInfo&,
@@ -729,7 +760,7 @@ Value ProfilingCoverageSetting::GetLocal(const ClientContext& context) {
 void ProfilingCoverageSetting::SetLocal(ClientContext& context,
                                         const Value& input, SetScope) {
   context.config.profiling_coverage =
-    EnumFromString<ProfilingCoverage>(StringValue::Get(input));
+    SettingEnum<ProfilingCoverage>(Name, StringValue::Get(input));
 }
 
 Value ProfilingOutputSetting::GetLocal(const ClientContext& context) {
@@ -978,7 +1009,7 @@ Value TransactionIsolationSetting::GetLocal(const ClientContext& context) {
 void TransactionIsolationSetting::SetLocal(ClientContext& context,
                                            const Value& input, SetScope) {
   const auto level =
-    EnumFromString<TransactionIsolationLevel>(StringValue::Get(input));
+    SettingEnum<TransactionIsolationLevel>(Name, StringValue::Get(input));
   if (context.Session().InTransactionBlock()) {
     context.SetIsolation(ClientContext::SupportedIsolation(level));
   }

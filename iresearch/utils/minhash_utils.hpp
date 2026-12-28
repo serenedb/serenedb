@@ -27,10 +27,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 
 namespace irs {
 
@@ -38,16 +41,9 @@ namespace irs {
 class MinHash {
  public:
   explicit MinHash(size_t size)
-    : _max_size{std::max(size, size_t{1})}, _left{_max_size} {
-    _min_hashes.reserve(_left);
-
-    // +1 because we insert a new hash
-    // value before removing an old one.
-    _dedup.reserve(_left + 1);
-  }
+    : _max_size{std::max(size, size_t{1})}, _left{_max_size} {}
 
   // Update MinHash with the new value.
-  // `noexcept` because we reserved enough space in constructor already.
   void Insert(uint64_t hash_value) {
     if ((_left == 0 && hash_value >= _min_hashes.front()) ||
         !_dedup.emplace(hash_value).second) {
@@ -59,10 +55,8 @@ class MinHash {
         absl::c_make_heap(_min_hashes);
       }
     } else {
-      absl::c_pop_heap(_min_hashes);
-      _dedup.erase(_min_hashes.back());
-      _min_hashes.back() = hash_value;
-      absl::c_push_heap(_min_hashes);
+      _dedup.erase(_min_hashes.front());
+      ordering::ReplaceWorst(std::span{_min_hashes}, hash_value, std::less<>{});
     }
   }
 

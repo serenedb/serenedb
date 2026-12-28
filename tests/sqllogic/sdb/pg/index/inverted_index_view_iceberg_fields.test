@@ -1,0 +1,384 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY fields_en AS split_text(case := 'lower') WITH (frequency, position);
+
+# Data files without field ids: the table's name mapping tells which column is which field.
+
+system ok
+mkdir "$__TEST_DIR__/mapped" && ln -s "${TEST_RESOURCES}/duckdb_iceberg/data/persistent/column_mapping/warehouse/default.db/my_table/metadata" "$__TEST_DIR__/mapped/metadata" && ln -s "${TEST_RESOURCES}/duckdb_iceberg/data" "$__TEST_DIR__/mapped/data"
+
+statement ok
+SET SESSION unsafe_enable_version_guessing = true;
+
+statement ok
+CREATE VIEW fields_mapped AS SELECT * FROM iceberg_scan('${__TEST_DIR__}/mapped', allow_moved_paths = true);
+
+statement ok
+CREATE INDEX fields_mapped_i ON fields_mapped USING inverted(id, name fields_en);
+
+query
+SELECT * FROM fields_mapped_i WHERE name @@ 'bob';
+----
+id	name	age	attributes	scores	profile
+2	Bob	30	{"(height,6.0)","(weight,180)"}	{78,82,88}	(bob@example.com,f)
+
+query
+SELECT profile, age FROM fields_mapped_i WHERE id IN (1, 3) ORDER BY id;
+----
+profile	age
+(alice@example.com,t)	25
+(charlie@example.com,t)	35
+
+query
+SELECT name FROM fields_mapped_i WHERE name @@ 'alice' AND age = 25;
+----
+name
+Alice
+
+statement ok
+RESET SESSION unsafe_enable_version_guessing;
+
+# Data files without the columns the table is partitioned by. Two of the six files have event_type, four do not.
+
+system ok
+cp -r "${TEST_RESOURCES}/duckdb_iceberg/data/persistent/hive_partitioned_table" "$__TEST_DIR__/events" && chmod -R u+w "$__TEST_DIR__/events"
+
+statement ok
+CREATE VIEW fields_events AS SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths = true);
+
+statement ok
+CREATE INDEX fields_events_i ON fields_events USING inverted(user_id);
+
+query
+SELECT * FROM fields_events_i ORDER BY user_id;
+----
+event_date	user_id	event_type
+2024-01-01	12345	click
+2024-01-03	13579	view
+2024-01-03	24680	click
+2024-01-02	67890	purchase
+2024-01-04	86420	view
+2024-01-04	97531	purchase
+
+query
+SELECT user_id FROM fields_events_i WHERE event_date = DATE '2024-01-04' ORDER BY user_id;
+----
+user_id
+86420
+97531
+
+query
+SELECT event_date, event_type FROM fields_events_i WHERE user_id > 20000 AND event_type = 'purchase' ORDER BY event_date;
+----
+event_date	event_type
+2024-01-02	purchase
+2024-01-04	purchase
+
+statement ok
+CREATE VIEW fields_days AS SELECT user_id AS who, event_date::TEXT AS day, event_type AS what
+FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths = true);
+
+statement ok
+CREATE INDEX fields_days_i ON fields_days USING inverted(what fields_en);
+
+query
+SELECT who, day, what FROM fields_days_i WHERE what @@ 'view' ORDER BY who;
+----
+who	day	what
+13579	2024-01-03	view
+86420	2024-01-04	view
+
+query
+SELECT who FROM fields_days_i WHERE what @@ 'view' AND day = '2024-01-03';
+----
+who
+13579
+
+# The first data file is gone.
+
+system ok
+mv "$__TEST_DIR__/events/data/event_date=2024-01-01" "$__TEST_DIR__/gone"
+
+query
+SELECT * FROM fields_events_i WHERE user_id IN (13579, 67890) ORDER BY user_id;
+----
+event_date	user_id	event_type
+2024-01-03	13579	view
+2024-01-02	67890	purchase
+
+query
+SELECT event_date FROM fields_events_i WHERE user_id = 12345;
+----
+event_date
+2024-01-01
+
+query error
+SELECT event_type FROM fields_events_i WHERE user_id = 12345;
+----
+db error: ERROR: Cannot open file "<slt:ignore>/events/data/event_date=2024-01-01/00000-3-249d8105-f013-47e6-8600-a855387633e5-00001.parquet": No such file or directory
+
+
+system ok
+mv "$__TEST_DIR__/gone" "$__TEST_DIR__/events/data/event_date=2024-01-01"
+
+# The schema of the table changes, its data files stay: the columns are reordered, one is renamed, one is added with a default.
+
+statement ok
+COPY (
+  SELECT replace(replace(content, '"current-schema-id" : 0', '"current-schema-id" : 1'), '"schemas" : [ {',
+    '"schemas" : [ {"type": "struct", "schema-id": 1, "fields": [
+       {"id": 3, "name": "kind", "required": false, "type": "string"},
+       {"id": 2, "name": "user_id", "required": false, "type": "long"},
+       {"id": 1, "name": "event_date", "required": false, "type": "date"},
+       {"id": 4, "name": "source", "required": false, "type": "string", "initial-default": "web", "write-default": "web"}
+     ]}, {')::BLOB
+  FROM read_text('${__TEST_DIR__}/events/metadata/v4.metadata.json')
+) TO '${__TEST_DIR__}/events/metadata/v5.metadata.json' (FORMAT blob);
+
+statement ok
+COPY (SELECT '5'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
+
+query
+SELECT * FROM fields_events_i WHERE user_id < 20000 ORDER BY user_id;
+----
+event_date	user_id	event_type
+2024-01-01	12345	click
+2024-01-03	13579	view
+
+statement error
+REINDEX INDEX fields_events_i;
+----
+db error: ERROR: column "event_type" of relation "iceberg_scan" does not exist
+
+
+query
+SELECT event_type FROM fields_events_i WHERE user_id = 12345;
+----
+event_type
+click
+
+statement ok
+CREATE VIEW fields_kinds AS SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths = true);
+
+statement ok
+CREATE INDEX fields_kinds_i ON fields_kinds USING inverted(kind fields_en);
+
+query
+SELECT * FROM fields_kinds_i WHERE kind @@ 'purchase' ORDER BY user_id;
+----
+kind	user_id	event_date	source
+purchase	67890	2024-01-02	web
+purchase	97531	2024-01-04	web
+
+statement ok
+REINDEX INDEX fields_kinds_i;
+
+query
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_kinds_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed
+up_to_date	0	0	0
+
+# The type of a column is widened. A column that was dropped and added again is another field: it has none of the old values.
+
+statement ok
+COPY (
+  SELECT replace(replace(content, '"current-schema-id" : 0', '"current-schema-id" : 2'), '"schemas" : [ {',
+    '"schemas" : [ {"type": "struct", "schema-id": 2, "fields": [
+       {"id": 5, "name": "kind", "required": false, "type": "string"},
+       {"id": 2, "name": "user_id", "required": false, "type": "long"},
+       {"id": 1, "name": "event_date", "required": false, "type": "timestamp"},
+       {"id": 4, "name": "source", "required": false, "type": "string", "initial-default": "web", "write-default": "web"}
+     ]}, {')::BLOB
+  FROM read_text('${__TEST_DIR__}/events/metadata/v4.metadata.json')
+) TO '${__TEST_DIR__}/events/metadata/v6.metadata.json' (FORMAT blob);
+
+statement ok
+COPY (SELECT '6'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
+
+query
+SELECT * FROM fields_kinds WHERE user_id < 20000 ORDER BY user_id;
+----
+kind	user_id	event_date	source
+NULL	12345	2024-01-01	web
+NULL	13579	2024-01-03	web
+
+query
+SELECT * FROM fields_kinds_i WHERE kind @@ 'purchase' ORDER BY user_id;
+----
+kind	user_id	event_date	source
+purchase	67890	2024-01-02	web
+purchase	97531	2024-01-04	web
+
+statement ok
+REINDEX INDEX fields_kinds_i;
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_kinds_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action
+rebuild
+
+query
+SELECT * FROM fields_kinds_i WHERE user_id < 20000 ORDER BY user_id;
+----
+kind	user_id	event_date	source
+NULL	12345	2024-01-01	web
+NULL	13579	2024-01-03	web
+
+# Two data files are partitioned by a column that they do not have, and its value is NULL. The others have its default.
+
+statement ok
+COPY (
+  SELECT replace(replace(replace(content, '"current-schema-id" : 0', '"current-schema-id" : 3'), '"schemas" : [ {',
+    '"schemas" : [ {"type": "struct", "schema-id": 3, "fields": [
+       {"id": 2, "name": "user_id", "required": false, "type": "long"},
+       {"id": 4, "name": "source", "required": false, "type": "string", "initial-default": "web", "write-default": "web"}
+     ]}, {'), '"spec-id" : 0,
+    "fields" : [ {
+      "name" : "event_date",
+      "transform" : "identity",
+      "source-id" : 1,
+      "field-id" : 1000', '"spec-id" : 0,
+    "fields" : [ {
+      "name" : "source",
+      "transform" : "identity",
+      "source-id" : 4,
+      "field-id" : 1002')::BLOB
+  FROM read_text('${__TEST_DIR__}/events/metadata/v4.metadata.json')
+) TO '${__TEST_DIR__}/events/metadata/v7.metadata.json' (FORMAT blob);
+
+statement ok
+COPY (SELECT '7'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
+
+statement ok
+CREATE VIEW fields_sources AS SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths = true);
+
+query
+SELECT * FROM fields_sources ORDER BY user_id;
+----
+user_id	source
+12345	NULL
+13579	web
+24680	web
+67890	NULL
+86420	web
+97531	web
+
+statement ok
+CREATE INDEX fields_sources_i ON fields_sources USING inverted(user_id);
+
+query
+SELECT * FROM fields_sources_i ORDER BY user_id;
+----
+user_id	source
+12345	NULL
+13579	web
+24680	web
+67890	NULL
+86420	web
+97531	web
+
+statement ok
+REINDEX INDEX fields_sources_i;
+
+query
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_sources_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed
+up_to_date	0	0	0
+
+# An index on the first two of these files, which a refresh completes.
+
+statement ok
+COPY (
+  SELECT replace(content, '"current-snapshot-id" : 5128628767169163501', '"current-snapshot-id" : 2541674261311761067')::BLOB
+  FROM read_text('${__TEST_DIR__}/events/metadata/v7.metadata.json')
+) TO '${__TEST_DIR__}/events/metadata/v8.metadata.json' (FORMAT blob);
+
+statement ok
+COPY (SELECT '8'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
+
+statement ok
+CREATE INDEX fields_growing_i ON fields_sources USING inverted(user_id);
+
+query
+SELECT * FROM fields_growing_i ORDER BY user_id;
+----
+user_id	source
+12345	NULL
+67890	NULL
+
+statement ok
+COPY (SELECT '7'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
+
+statement ok
+REINDEX INDEX fields_growing_i;
+
+query
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_growing_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed
+delta	4	0	0
+
+query
+SELECT * FROM fields_growing_i ORDER BY user_id;
+----
+user_id	source
+12345	NULL
+13579	web
+24680	web
+67890	NULL
+86420	web
+97531	web
+
+# The fields of a struct were renamed, dropped, added and widened: every data file has other ones.
+
+statement ok
+CREATE VIEW fields_nested AS SELECT * FROM iceberg_scan(
+  '${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_struct', allow_moved_paths = true);
+
+statement ok
+CREATE INDEX fields_nested_i ON fields_nested USING inverted(user_id);
+
+query
+SELECT user_id, user_details FROM fields_nested_i ORDER BY user_id;
+----
+user_id	user_details
+1	(Alice,,)
+2	(Bob,,)
+3	(Charlie,charlie@example.com,)
+4	(Diana,diana@example.com,)
+5	(Eve,eve@example.com,)
+6	(Frank,frank@example.com,42)
+7	(Grace,grace@example.com,9223372036854775806)
+8	(Heidi,heidi@example.com,30)
+
+query
+SELECT count(*) FROM (
+  (SELECT * FROM fields_nested_i EXCEPT SELECT * FROM fields_nested)
+  UNION ALL
+  (SELECT * FROM fields_nested EXCEPT SELECT * FROM fields_nested_i)
+);
+----
+count
+0
+
+# A column whose type was widened: the older data files store the narrower type.
+
+statement ok
+CREATE VIEW fields_wide AS SELECT * FROM iceberg_scan(
+  '${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_int_to_bigint', allow_moved_paths = true);
+
+statement ok
+CREATE INDEX fields_wide_i ON fields_wide USING inverted(col);
+
+query
+SELECT col FROM fields_wide_i WHERE col > 0 ORDER BY col;
+----
+col
+1
+1
+2147483647
+9223372036854775807

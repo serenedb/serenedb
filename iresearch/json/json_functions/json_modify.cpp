@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <span>
+
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/json/json_common.hpp"
@@ -92,9 +94,9 @@ struct JSONModifyFunctionData : public FunctionData {
 
  public:
   const bool constant;
+  bool use_elements = false;
   const std::string path;
   std::vector<JSONPathElement> elements;
-  bool use_elements = false;
 };
 
 //! Resolve an array path element to a position, returns false if it is out of
@@ -164,7 +166,7 @@ class JSONModifier {
 
  private:
   bool WriteAtElements(JSONStringWriter& writer, const JSONNode& root,
-                       const std::vector<JSONPathElement>& elements,
+                       std::span<const JSONPathElement> elements,
                        const JSONNode* new_val) {
     if (elements.empty()) {
       if (type == JSONModifyType::REMOVE) {
@@ -199,7 +201,7 @@ class JSONModifier {
     remove = false;
   }
 
-  bool ResolveElements(const std::vector<JSONPathElement>& elements) {
+  bool ResolveElements(std::span<const JSONPathElement> elements) {
     const auto create =
       type == JSONModifyType::SET || type == JSONModifyType::INSERT;
     for (idx_t i = 0; i + 1 < elements.size(); i++) {
@@ -395,11 +397,11 @@ class JSONModifier {
 
  private:
   const JSONModifyType type;
+  bool remove = false;
   const JSONModifyFunctionData& info;
   std::vector<const JSONNode*> path;
   std::string_view key;
   idx_t position = 0;
-  bool remove = false;
   std::vector<JSONModifyContainer> created;
   std::vector<std::string> tokens;
 };

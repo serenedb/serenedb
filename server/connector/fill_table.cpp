@@ -54,12 +54,13 @@ class FillTable final : public TableWrite {
  public:
   FillTable(duckdb::PhysicalPlan& plan, catalog::NewObject created,
             std::shared_ptr<const catalog::RunScope> scope,
-            duckdb::PhysicalOperator& rows)
+            duckdb::PhysicalOperator& rows, InsertOrder order)
     : TableWrite{plan,
                  created.object.header.oid,
                  {duckdb::LogicalType::BIGINT},
                  rows.estimated_cardinality,
-                 false},
+                 false,
+                 order},
       _created{std::move(created)},
       _scope{std::move(scope)} {
     children.emplace_back(rows);
@@ -98,7 +99,8 @@ class FillTable final : public TableWrite {
     }
     auto& part = irs::utils::downCast<FillPart>(input.local_state);
     ReportProgress(context.client, chunk);
-    part.rows.Append(context.client, *table, chunk);
+    part.rows.Append(context.client, *table, chunk,
+                     part.partition_info.batch_index);
     part.written.Add(chunk);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
@@ -160,9 +162,11 @@ duckdb::PhysicalOperator& PlanFillTable(duckdb::ClientContext& context,
       context, planner, context.View().Get(remote->server),
       std::move(remote->statement), std::move(remote->path), rows);
   }
-  return planner.Make<FillTable>(
-    std::move(std::get<catalog::NewObject>(fill.table)), std::move(fill.scope),
-    rows);
+  auto& created = std::get<catalog::NewObject>(fill.table);
+  const auto order = PlanInsertOrder(
+    context, rows, created.object.As<catalog::TableDefinition>());
+  return planner.Make<FillTable>(std::move(created), std::move(fill.scope),
+                                 rows, order);
 }
 
 }  // namespace sdb::connector

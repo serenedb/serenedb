@@ -42,8 +42,8 @@ size_t MinMatchCount(size_t terms_count, float threshold) noexcept {
 
 QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx,
-  irs::field_id field_name, DictRef dict,
-  const std::vector<irs::bstring>& ngrams, float threshold, score_t boost) {
+  irs::field_id field_name, DictRef dict, std::span<const irs::bstring> ngrams,
+  float threshold, score_t boost) {
   SDB_ASSERT(irs::field_limits::valid(field_name));
   SDB_ASSERT(!ngrams.empty());
   const auto terms_count = ngrams.size();

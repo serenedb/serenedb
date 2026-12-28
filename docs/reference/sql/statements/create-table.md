@@ -233,6 +233,10 @@ The names in a `DEFAULT` value, a `CHECK` constraint and a generated column are 
 
 From then on the expression uses the objects that it found. Neither the `search_path` of a session that writes to the table nor its temporary objects matter, a function with the same name created later doesn't take the place of the one that was found, and a function, type or sequence that is renamed or moved to another schema is still the same one. The definition of the table shows each of them with its schema: `CHECK (is_positive(v))`, written while the function's schema `app` is on the `search_path`, is shown as `CHECK (app.is_positive(v))`, and `DEFAULT nextval('ids')` as `nextval('app.ids')`. An object of another database is shown with its database too.
 
+A name that is computed, also by a cast to text as in `nextval('ids'::text)`, is looked up whenever the expression runs, and the table doesn't depend on the sequence.
+
+A string in a `DEFAULT` has to be a value of the column's type, so `a INTEGER DEFAULT 'x'` fails at once. Any other expression is computed when a row needs it.
+
 The expressions run in the table's database, as the role whose statement writes the row. `DEFAULT current_database()` gives the name of the table's database, also to a row that a session of another database writes, and `current_user` is the role that session uses, or the owner of the `SECURITY DEFINER` function that contains the statement. That role needs [`EXECUTE`](../../../operate/security/privileges.md#available-privileges) on the functions that the expressions call. A `USING` expression is not stored with the table and runs in the database of the session.
 
 A table that uses a temporary function, type or sequence can only be temporary. `CREATE TABLE` without a schema in the table's name makes it so, with the notice `table "<name>" will be a temporary table`. With a schema, and when an `ALTER TABLE` or `CREATE INDEX` brings the temporary object to a table that isn't temporary, the statement fails.
@@ -252,7 +256,7 @@ A table can declare a sort key after the column list as `SORTED BY (column [ASC 
 -   The key is set when the table is created, also by `CREATE TABLE ... AS SELECT`. `ALTER TABLE ... SET SORTED BY` and `RESET SORTED BY` are not supported. Renaming a key column keeps it in the key. A key column cannot be dropped or change its type: `ALTER TABLE ... DROP COLUMN` fails with `cannot drop column "<column>" because it is part of the sort key of relation "<table>"`, and `ALTER COLUMN ... TYPE` with `cannot alter column "<column>" because it is part of the sort key of relation "<table>"`.
 -   A key is a stored column: an expression, a `COLLATE` clause or a generated column is rejected.
 -   Text keys are stored in byte order, the order `ORDER BY` gives text with the `C`, `POSIX`, `binary` or `default` collation or with none. A text column declared with another collation is rejected as a key, and so is a text column without a collation while `default_collation` names another collation in the session that creates the table.
--   A column of type `VARIANT`, `INTERVAL`, `TIMETZ` or `BIT`, or a struct, list or array holding one, is rejected as a key, because `ORDER BY` orders these values by a normalized form rather than as stored; a `MAP` or `UNION` holding one is accepted.
+-   A column of type `VARIANT`, `TIMETZ` or `BIT`, or a struct, list or array holding one, is rejected as a key, because `ORDER BY` orders these values by a normalized form rather than as stored. A `MAP` or `UNION` holding one is accepted, and an `ORDER BY` of that column still sorts.
 
 ## Partition Keys
 

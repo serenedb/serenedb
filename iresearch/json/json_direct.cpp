@@ -82,7 +82,7 @@ JsonDirectFast DirectFast(JsonDirectKind kind, LogicalTypeId id) {
   return JsonDirectFast::NONE;
 }
 
-void DropReferences(std::vector<JsonDirectNode>& nodes, idx_t id) {
+void DropReferences(std::span<JsonDirectNode> nodes, idx_t id) {
   if (nodes[id].fast == JsonDirectFast::STRING) {
     nodes[id].fast = JsonDirectFast::NONE;
   }

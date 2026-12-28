@@ -14,6 +14,7 @@
 #include "iresearch/optimizer/statistics_propagator.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
@@ -25,6 +26,9 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+
+static constexpr double MAX_KEPT_SHARE_OF_RANGE = 1.0 / 3;
+static constexpr double MAX_KEPT_SHARE_OF_SEARCHED_RANGE = 0.75;
 
 bool StatisticsPropagator::HandleJoinNeverMatches(
   LogicalJoin& join, std::unique_ptr<LogicalOperator>& node_ptr) {
@@ -89,7 +93,7 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(
         BoundLimitNode::ConstantValue(1), BoundLimitNode());
       limit->SetEstimatedCardinality(1);
       limit->AddChild(std::move(join.children[1]));
-      auto cross_product = LogicalCrossProduct::Create(
+      auto cross_product = std::make_unique<LogicalCrossProduct>(
         std::move(join.children[0]), std::move(limit));
       cross_product->SetEstimatedCardinality(join.estimated_cardinality);
       node_ptr =
@@ -100,7 +104,7 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(
     case JoinType::INNER: {
       // inner, replace with cross product
       const auto columns = join.GetColumnBindings();
-      auto cross_product = LogicalCrossProduct::Create(
+      auto cross_product = std::make_unique<LogicalCrossProduct>(
         std::move(join.children[0]), std::move(join.children[1]));
       cross_product->SetEstimatedCardinality(join.estimated_cardinality);
       node_ptr =
@@ -116,22 +120,87 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(
   }
 }
 
+static bool ReturnsOneSide(JoinType type) {
+  switch (type) {
+    case JoinType::SEMI:
+    case JoinType::ANTI:
+    case JoinType::RIGHT_SEMI:
+    case JoinType::RIGHT_ANTI:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static bool DropsRowsWithoutMatch(JoinType type, idx_t side) {
+  switch (type) {
+    case JoinType::INNER:
+    case JoinType::SEMI:
+    case JoinType::RIGHT_SEMI:
+      return true;
+    case JoinType::MARK:
+    case JoinType::ANTI:
+    case JoinType::LEFT:
+    case JoinType::SINGLE:
+      return side == 1;
+    case JoinType::RIGHT_ANTI:
+    case JoinType::RIGHT:
+      return side == 0;
+    default:
+      return false;
+  }
+}
+
+static bool EqualsWithoutNulls(ClientContext& context,
+                               const LogicalComparisonJoin& join,
+                               const JoinCondition& condition,
+                               optional_ptr<const BaseStatistics> stats_left,
+                               optional_ptr<const BaseStatistics> stats_right) {
+  if (!ReturnsOneSide(join.join_type) || join.looks_up_outer_rows) {
+    return false;
+  }
+  NotNullExpressionAnalyzer analyzer(context);
+  if ((stats_left && !stats_left->CanHaveNull()) ||
+      analyzer.IsNotNull(*join.children[0], condition.GetLHS())) {
+    return true;
+  }
+  return join.join_type != JoinType::ANTI &&
+         ((stats_right && !stats_right->CanHaveNull()) ||
+          analyzer.IsNotNull(*join.children[1], condition.GetRHS()));
+}
+
 void StatisticsPropagator::PropagateStatistics(
   LogicalComparisonJoin& join, std::unique_ptr<LogicalOperator>& node_ptr) {
   for (idx_t i = 0; i < join.conditions.size(); i++) {
     auto& condition = join.conditions[i];
     if (!condition.IsComparison()) {
       PropagateExpression(condition.JoinExpressionReference());
+      switch (ClassifyFilter(condition.GetJoinExpression())) {
+        case FilterPropagateResult::FILTER_ALWAYS_FALSE:
+        case FilterPropagateResult::FILTER_FALSE_OR_NULL:
+          if (HandleJoinNeverMatches(join, node_ptr)) {
+            return;
+          }
+          break;
+        default:
+          break;
+      }
       continue;
     }
 
     const auto stats_left = PropagateExpression(condition.LeftReference());
     const auto stats_right = PropagateExpression(condition.RightReference());
+    const bool is_null_safe = condition.GetComparisonType() ==
+                              ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+    if (is_null_safe &&
+        EqualsWithoutNulls(optimizer.context, join, condition, stats_left.get(),
+                           stats_right.get())) {
+      condition = JoinCondition(std::move(condition.LeftReference()),
+                                std::move(condition.RightReference()),
+                                ExpressionType::COMPARE_EQUAL);
+    }
     if (stats_left && stats_right) {
-      if ((condition.GetComparisonType() ==
-             ExpressionType::COMPARE_DISTINCT_FROM ||
-           condition.GetComparisonType() ==
-             ExpressionType::COMPARE_NOT_DISTINCT_FROM) &&
+      if (ComparisonAcceptsNulls(condition.GetComparisonType()) &&
           stats_left->CanHaveNull() && stats_right->CanHaveNull()) {
         // null values are equal in this join, and both sides can have null
         // values nothing to do here
@@ -193,49 +262,66 @@ void StatisticsPropagator::PropagateStatistics(
     // [0, 25], k: [75, 100] we can set i: [0, 25] after the first comparison,
     // and statically determine that the second comparison is false
 
-    // note that we can't update statistics the same for all join types
-    // mark and single joins don't filter any tuples -> so there is no
-    // propagation possible anti joins have inverse statistics propagation (i.e.
-    // if we have an anti join on i: [0, 100] and j: [0, 25], the resulting
-    // stats are i:[25,100]) for now we don't handle anti joins
-    if (condition.GetComparisonType() ==
-          ExpressionType::COMPARE_DISTINCT_FROM ||
-        condition.GetComparisonType() ==
-          ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-      // skip update when null values are equal (for now?)
+    // note that we can't update statistics the same for all join types: mark,
+    // single, left and anti joins keep rows of one side that match nothing, so
+    // only the side that is searched for matches is reduced to the range of the
+    // other one
+    auto comparison = condition.GetComparisonType();
+    if (comparison == ExpressionType::COMPARE_NOT_DISTINCT_FROM && stats_left &&
+        stats_right) {
+      comparison = ExpressionType::COMPARE_EQUAL;
+    }
+    if (ComparisonAcceptsNulls(comparison)) {
       continue;
     }
-    switch (join.join_type) {
-      case JoinType::INNER:
-      case JoinType::SEMI: {
-        UpdateFilterStatistics(condition.GetLHS(), condition.GetRHS(),
-                               condition.GetComparisonType());
-        auto updated_stats_left =
-          PropagateExpression(condition.LeftReference());
-        auto updated_stats_right =
-          PropagateExpression(condition.RightReference());
+    if (!is_null_safe && !join.looks_up_outer_rows &&
+        (join.join_type == JoinType::INNER ||
+         join.join_type == JoinType::SEMI)) {
+      UpdateFilterStatistics(condition.GetLHS(), condition.GetRHS(),
+                             comparison);
+      auto updated_stats_left = PropagateExpression(condition.LeftReference());
+      auto updated_stats_right =
+        PropagateExpression(condition.RightReference());
 
-        // Try to push lhs stats down rhs and vice versa
-        if (stats_left && stats_right && updated_stats_left &&
-            updated_stats_right &&
-            condition.GetLHS().GetExpressionType() ==
-              ExpressionType::BOUND_COLUMN_REF &&
-            condition.GetRHS().GetExpressionType() ==
-              ExpressionType::BOUND_COLUMN_REF) {
-          CreateFilterFromJoinStats(join.children[0], condition.LeftReference(),
-                                    *stats_left, *updated_stats_left);
-          CreateFilterFromJoinStats(join.children[1],
-                                    condition.RightReference(), *stats_right,
-                                    *updated_stats_right);
+      // Try to push lhs stats down rhs and vice versa
+      if (stats_left && stats_right && updated_stats_left &&
+          updated_stats_right &&
+          condition.GetLHS().GetExpressionType() ==
+            ExpressionType::BOUND_COLUMN_REF &&
+          condition.GetRHS().GetExpressionType() ==
+            ExpressionType::BOUND_COLUMN_REF) {
+        CreateFilterFromJoinStats(join.children[0], condition.LeftReference(),
+                                  *stats_left, *updated_stats_left, 1);
+        CreateFilterFromJoinStats(join.children[1], condition.RightReference(),
+                                  *stats_right, *updated_stats_right, 1);
 
-          // Update join_stats when is already part of the join
-          condition.SetLeftStats(std::move(updated_stats_left));
-          condition.SetRightStats(std::move(updated_stats_right));
-        }
-        break;
+        // Update join_stats when is already part of the join
+        condition.SetLeftStats(std::move(updated_stats_left));
+        condition.SetRightStats(std::move(updated_stats_right));
       }
-      default:
-        break;
+      continue;
+    }
+    if (!stats_left || !stats_right ||
+        join.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+        (join.join_type == JoinType::MARK &&
+         (stats_left->CanHaveNull() || stats_right->CanHaveNull()))) {
+      continue;
+    }
+    const auto matching_left = stats_left->ToUnique();
+    const auto matching_right = stats_right->ToUnique();
+    UpdateFilterStatistics(*matching_left, *matching_right, comparison);
+    if (DropsRowsWithoutMatch(join.join_type, 0)) {
+      CreateFilterFromJoinStats(join.children[0], condition.LeftReference(),
+                                *stats_left, *matching_left,
+                                MAX_KEPT_SHARE_OF_RANGE);
+    }
+    if (DropsRowsWithoutMatch(join.join_type, 1)) {
+      CreateFilterFromJoinStats(
+        join.children[1], condition.RightReference(), *stats_right,
+        *matching_right,
+        join.join_type == JoinType::MARK || join.join_type == JoinType::ANTI
+          ? MAX_KEPT_SHARE_OF_SEARCHED_RANGE
+          : MAX_KEPT_SHARE_OF_RANGE);
     }
   }
 }
@@ -343,7 +429,6 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   // then propagate into the join conditions
   switch (join.type) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
       PropagateStatistics(downCast<LogicalComparisonJoin>(join), node_ptr);
       break;
@@ -428,9 +513,14 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   return result;
 }
 
+static double CountValues(const Value& min, const Value& max) {
+  return max.GetValue<double>() - min.GetValue<double>() + 1;
+}
+
 void StatisticsPropagator::CreateFilterFromJoinStats(
   std::unique_ptr<LogicalOperator>& child, std::unique_ptr<Expression>& expr,
-  const BaseStatistics& stats_before, const BaseStatistics& stats_after) {
+  const BaseStatistics& stats_before, const BaseStatistics& stats_after,
+  double max_kept_share) {
   // Only do this for integral colref's that have stats
   if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
       !expr->GetReturnType().IsIntegral() ||
@@ -444,6 +534,10 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   auto max_before = NumericStats::Max(stats_before);
   auto min_after = NumericStats::Min(stats_after);
   auto max_after = NumericStats::Max(stats_after);
+  if (CountValues(min_after, max_after) >
+      max_kept_share * CountValues(min_before, max_before)) {
+    return;
+  }
 
   std::vector<std::unique_ptr<Expression>> filter_exprs;
   if (min_after > min_before) {
@@ -472,9 +566,16 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   // not allowed to let filter pushdown change mark joins to semi joins.
   // semi joins are potentially slower AND the conversion can ruin column
   // binding information
-  FilterPushdown filter_pushdown(optimizer, false);
+  FilterPushdown filter_pushdown(
+    optimizer,
+    {.convert_mark_joins = false,
+     .implied_by_join = true,
+     .projection_mode =
+       FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS});
   child = filter_pushdown.Rewrite(std::move(child));
   types_resolved = false;
+  statistics_map[downCast<BoundColumnRefExpression>(*expr).Binding()] =
+    stats_after.ToUnique();
   PropagateExpression(expr);
 }
 

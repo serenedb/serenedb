@@ -244,6 +244,18 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
   }
 }
 
+std::vector<LogicalType> ArgumentsWithoutBindKeys(
+  const BoundAggregateFunction& function) {
+  auto arguments = function.GetArguments();
+  const auto call_size = function.GetLogicalArguments().size();
+  const auto replaced_by_bind =
+    function.GetName() != function.GetDefinition()->GetName();
+  if (!replaced_by_bind && arguments.size() > call_size) {
+    arguments.resize(call_size);
+  }
+  return arguments;
+}
+
 // looks up the aggregate function with the given name in the catalog and binds
 // it with the given argument types constant_parameters holds the values of
 // arguments that must be re-bound with a specific constant (e.g. string_agg's
@@ -251,7 +263,7 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
 // NULL value
 std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
   ClientContext& context, const std::string& function_name,
-  const std::vector<LogicalType>& argument_types,
+  std::span<const LogicalType> argument_types,
   const std::map<idx_t, Value>& constant_parameters) {
   auto& functions = sdb::catalog::Builtins::Get()
                       .Get<sdb::catalog::AggregateDefinition>(function_name)
@@ -285,7 +297,7 @@ std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
 
   auto [bound_aggr, bind_info] = function_binder.ResolveFunction(aggr, args);
 
-  const auto& bound_args = bound_aggr.GetArguments();
+  const auto bound_args = ArgumentsWithoutBindKeys(bound_aggr);
   bool signature_matches = bound_args.size() == argument_types.size();
   for (idx_t arg_idx = 0; signature_matches && arg_idx < bound_args.size();
        arg_idx++) {
@@ -356,7 +368,7 @@ void ParseOrderBys(const Value& order_value, idx_t column_count,
 
 std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   ClientContext& context, BoundSimpleFunction& function,
-  std::vector<std::unique_ptr<Expression>>& arguments) {
+  std::span<const std::unique_ptr<Expression>> arguments) {
   auto& arg_return_type = arguments[0]->GetReturnType();
   if (!arg_return_type.IsAggregateState()) {
     throw BinderException("Can only %s %s, not AGGREGATE_STATE",
@@ -624,7 +636,7 @@ void EncodeStateParameters(ExtensionTypeInfo& ext_info,
                            const BoundAggregateFunction& bound_function,
                            const AggregateStateLayout& layout) {
   ext_info.properties.emplace("function_name", bound_function.GetName());
-  auto& call_arguments = bound_function.GetArguments();
+  const auto call_arguments = ArgumentsWithoutBindKeys(bound_function);
   std::vector<Value> arguments;
   if (layout.constant_parameters.empty()) {
     // all parameters are plain types - store the parameters as a list of types
@@ -689,7 +701,7 @@ LogicalType CreateAggregateStateType(
 LogicalType CreateSortedAggregateStateType(
   const BoundAggregateFunction& inner_function,
   optional_ptr<FunctionData> inner_bind_data, const LogicalType& buffer_struct,
-  const std::vector<SortedAggregateStateOrder>& orders) {
+  std::span<const SortedAggregateStateOrder> orders) {
   LogicalType state_layout = LogicalType::LIST(buffer_struct);
   auto ext_info = std::make_unique<ExtensionTypeInfo>();
   EncodeStateParameters(*ext_info, inner_function,

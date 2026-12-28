@@ -138,7 +138,7 @@ class ListReduceBindLambdaContext final : public BindLambdaContext {
 };
 
 LogicalType ListReduceBindLambdaOverride(
-  ClientContext& context, const std::vector<LogicalType>& function_child_types,
+  ClientContext& context, std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   D_ASSERT(bind_lambda_context);
@@ -176,11 +176,11 @@ using bind_lambda_expression_t = std::function<BindResult(
 
 struct ListReduceRebindResult {
   bool did_rebind = false;
+  bool override_has_accumulator_type = false;
   std::vector<LogicalType> capture_child_types;
   bind_lambda_function_t override_bind_lambda = nullptr;
   std::unique_ptr<BindLambdaContext> override_bind_lambda_context;
   LogicalType override_accumulator_type_storage;
-  bool override_has_accumulator_type = false;
 };
 
 ListReduceRebindResult MaybeRebindListReduceLambda(
@@ -739,6 +739,7 @@ BindResult ExpressionBinder::BindExpression(
       // arguments resolves a column of that level, so that the level collecting
       // it is the one the arguments refer to
       if (!binder.GetEnclosingScopes().empty()) {
+        binder.CountRowOfOuterTable(function);
         auto owner = ResolveAggregateOwner(function, 0);
         if (owner.IsValid() && owner.GetIndex() != 0) {
           return BindAggregateInEnclosingScope(function, owner.GetIndex(),
@@ -1033,6 +1034,9 @@ BindResult ExpressionBinder::BindLambdaFunction(
   if (!result) {
     error.AddQueryLocation(function);
     error.Throw();
+  }
+  if (result->GetExpressionClass() == ExpressionClass::BOUND_PARAMETER) {
+    return BindResult(std::move(result));
   }
 
   auto& bound_function_expr = downCast<BoundFunctionExpression>(*result);

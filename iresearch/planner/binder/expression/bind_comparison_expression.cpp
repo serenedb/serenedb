@@ -142,6 +142,10 @@ bool BoundComparisonExpression::TryBindComparison(
           throw BinderException(
             "Cannot combine types with different collation!");
         }
+        if (res.IsNamed() &&
+            !(left_collation.empty() && right_collation.empty())) {
+          res = left_collation.empty() ? right_type : left_type;
+        }
       }
       break;
     default:
@@ -228,8 +232,7 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type,
   }
   if (input_type.id() == LogicalTypeId::ENUM &&
       left_sql_type != right_sql_type &&
-      (comparison_type == ExpressionType::COMPARE_DISTINCT_FROM ||
-       comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM)) {
+      ComparisonAcceptsNulls(comparison_type)) {
     input_type = LogicalType::VARCHAR;
   }
   // add casts (if necessary)

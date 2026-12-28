@@ -28,7 +28,7 @@ To start a transaction, run:
 
 <SqlLogicTest id="reference/sql/statements/transactions/example_006" />
 
-`SET TRANSACTION` takes the same modes for a transaction that has begun but hasn't run a query, and `SET SESSION CHARACTERISTICS AS TRANSACTION` for the later transactions of the session. `DEFERRABLE` is accepted and changes nothing.
+`SET TRANSACTION` takes the same modes for a transaction that has begun but hasn't run a query, and `SET SESSION CHARACTERISTICS AS TRANSACTION` for the later transactions of the session. `SET LOCAL TRANSACTION` and `SET SESSION TRANSACTION` mean the same as `SET TRANSACTION`. `DEFERRABLE` is accepted and changes nothing.
 
 ### Committing a Transaction
 
@@ -54,6 +54,14 @@ You can also use the abort command, which has an identical behavior:
 If you are not in an active transaction, `ROLLBACK` and `ABORT` do nothing and warn `there is no transaction in progress`.
 
 A statement that fails inside a transaction aborts the whole transaction: every later statement answers `current transaction is aborted, commands ignored until end of transaction block` until `ROLLBACK` (a `COMMIT` then rolls back as well). There are no savepoints, so no part of the transaction can be kept.
+
+### Starting the Next Transaction at Once
+
+`COMMIT AND CHAIN` and `ROLLBACK AND CHAIN` end the transaction and start the next one, with the same isolation level and the same `READ ONLY` or `READ WRITE`:
+
+<SqlLogicTest id="reference/sql/statements/transactions/chain" />
+
+Outside a transaction they fail. `AND NO CHAIN` is the default.
 
 ## Multi-Statement Transactions
 

@@ -197,6 +197,30 @@ std::optional<XmlRoot> ParseRoot(std::string_view body,
   return root;
 }
 
+std::string CompletionXml(std::span<const UploadPart> parts, bool checksums) {
+  std::string xml =
+    "<CompleteMultipartUpload "
+    "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
+  for (size_t i = 0; i != parts.size(); ++i) {
+    xml += "<Part>";
+    if (checksums) {
+      absl::StrAppend(&xml, "<ChecksumCRC32C>",
+                      Upload::EncodeChecksum(absl::crc32c_t{parts[i].crc}),
+                      "</ChecksumCRC32C>");
+    }
+    absl::StrAppend(&xml, "<ETag>",
+                    duckdb::EntityEscaper::Xml().Escaped(parts[i].id),
+                    "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
+  }
+  xml += "</CompleteMultipartUpload>";
+  return xml;
+}
+
+bool WantsPartChecksums(std::string_view body) {
+  const auto error = ParseError(body);
+  return error && error->code == "InvalidPart";
+}
+
 bool AuthFailure(const Failure& failure) {
   if (failure.status == 401 || failure.status == 403) {
     return true;
@@ -865,22 +889,30 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
   }
 }
 
-std::string S3Store::PostXml(Call& call, std::string_view xml) {
+bool S3Store::TryPostXml(Call& call, std::string_view xml, std::string& body,
+                         Failure& failure) {
   const std::span<const char> piece{xml};
   call.body = {&piece, 1};
   const auto hash = aws::PayloadHash(call.body);
   call.payload_hash = std::string_view{hash};
+  if (Execute(call, body, failure)) {
+    return true;
+  }
+  if (!failure.Received() && !failure.unsent &&
+      (call.op == Op::Complete || call.op == Op::Begin)) {
+    throw AmbiguousUpload(absl::StrCat(
+      "S3 ", Verb(call.op), " \"", Display(call.key),
+      "\" has an unknown outcome because the response was not received; "
+      "the request was not retried: ",
+      failure.error));
+  }
+  return false;
+}
+
+std::string S3Store::PostXml(Call& call, std::string_view xml) {
   std::string body;
   Failure failure;
-  if (!Execute(call, body, failure)) {
-    if (!failure.Received() && !failure.unsent &&
-        (call.op == Op::Complete || call.op == Op::Begin)) {
-      throw AmbiguousUpload(absl::StrCat(
-        "S3 ", Verb(call.op), " \"", Display(call.key),
-        "\" has an unknown outcome because the response was not received; "
-        "the request was not retried: ",
-        failure.error));
-    }
+  if (!TryPostXml(call, xml, body, failure)) {
     Throw(call, failure);
   }
   return body;
@@ -989,7 +1021,7 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
     .method = http::Method::Put, .op = Op::Part, .key = key, .body = body};
   call.query.emplace_back("partNumber", absl::StrCat(number));
   call.query.emplace_back("uploadId", upload);
-  UploadPart part;
+  UploadPart part{.crc = crc};
   decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
     call.headers.Set("x-amz-checksum-crc32c",
@@ -1024,15 +1056,6 @@ std::string S3Store::UploadComplete(std::string_view key,
                                     std::span<const UploadPart> parts,
                                     uint32_t crc, uint64_t, bool checksum,
                                     bool exclusive, bool) {
-  std::string xml =
-    "<CompleteMultipartUpload "
-    "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
-  for (size_t i = 0; i != parts.size(); ++i) {
-    absl::StrAppend(&xml, "<Part><ETag>",
-                    duckdb::EntityEscaper::Xml().Escaped(parts[i].id),
-                    "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
-  }
-  xml += "</CompleteMultipartUpload>";
   Call call{.method = http::Method::Post, .op = Op::Complete, .key = key};
   call.query.emplace_back("uploadId", upload);
   call.headers.Set("Content-Type", "application/octet-stream");
@@ -1045,17 +1068,20 @@ std::string S3Store::UploadComplete(std::string_view key,
     call.headers.Set("If-None-Match", "*");
   }
   std::string response;
-  try {
-    response = PostXml(call, xml);
-  } catch (const duckdb::HTTPException& ex) {
-    duckdb::ErrorData error{ex};
-    auto status = error.ExtraInfo().find("status_code");
-    if (exclusive && status != error.ExtraInfo().end() &&
-        status->second == "412") {
+  Failure failure;
+  bool completed =
+    TryPostXml(call, CompletionXml(parts, false), response, failure);
+  if (checksum && WantsPartChecksums(completed ? response : failure.body)) {
+    response.clear();
+    failure = {};
+    completed = TryPostXml(call, CompletionXml(parts, true), response, failure);
+  }
+  if (!completed) {
+    if (exclusive && failure.status == 412) {
       throw duckdb::IOException("Cannot create file \"%s\": File exists",
                                 Display(key));
     }
-    throw;
+    Throw(call, failure);
   }
   auto root = ParseRoot(response, "ETag");
   if (!root) {

@@ -863,6 +863,26 @@ def test_google_cloud_storage_through_an_s3_url_takes_multipart_uploads(
     assert fake.requests["CHECKSUM"] > fake.requests["COMPLETE_UPLOAD"] > 0, fake.requests
 
 
+def test_a_store_that_asks_for_the_checksum_of_each_part_takes_multipart_uploads(
+        tmp_path: Path) -> None:
+    location = f"s3://bucket/minio-{tmp_path.name}"
+    with FakeS3() as fake:
+        fake.asks_part_checksums = True
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("COPY (SELECT i, repeat('x', 100) AS s FROM range(400000) t(i)) "
+                             f"TO '{location}/parts.csv'")
+                assert conn.execute(f"SELECT count(*), sum(column0) FROM '{location}/parts.csv'"
+                                    ).fetchone() == (400000, 79999800000)
+        finally:
+            server.stop()
+    assert fake.requests["PUT_PART"] > 2, fake.requests
+    assert fake.requests["COMPLETE_UPLOAD"] == 2, fake.requests
+
+
 def test_r2_through_an_s3_url_fails_without_a_region_hint(tmp_path: Path) -> None:
     location = f"s3://bucket/r2-hint-{tmp_path.name}"
     with FakeS3() as fake:

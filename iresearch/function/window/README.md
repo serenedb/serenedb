@@ -205,13 +205,13 @@ The arguments are:
 ### Streaming Evaluation
 
 The `window_stream_function_t` API evaluates the window function on a given input chunk.
-The function also has access to any delayed data, but this may be larger than it has requested.
+The function also has access to any delayed data, but this may be larger than it has requested,
+and larger than a vector: slice the rows that are needed before executing an expression on them.
 The arguments are:
 
 * `ExecutionContext &context` - The thread-local context for the evaluation;
 * `DataChunk &input` - The input chunk from the previous operator, plus the output columns being generated
 * `DataChunk &delayed` - The leading rows _after_ the current chunk;
-* `idx_t &delayed_capacity` - The maximum row capacity of the delayed chunk;
 * `Vector &result` - The output values to generate;
 * `LocalSourceState &lstate` - The thread-local state for the function.
 

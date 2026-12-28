@@ -128,7 +128,6 @@ using window_streaming_state_function_t =
     const BoundWindowExpression& wexpr);
 using window_stream_function_t = void (*)(ExecutionContext& context,
                                           DataChunk& input, DataChunk& delayed,
-                                          idx_t delayed_capacity,
                                           Vector& result,
                                           WindowExecutorStreamingState& lstate);
 using window_serialize_t = void (*)(Serializer& serializer,
@@ -297,11 +296,10 @@ class BoundWindowFunction : public BaseWindowFunction,
     return streaming_state(client, input, wexpr);
   }
   void GetStreamingData(ExecutionContext& context, DataChunk& input,
-                        DataChunk& delayed, idx_t delayed_capacity,
-                        Vector& result,
+                        DataChunk& delayed, Vector& result,
                         WindowExecutorStreamingState& state) const {
     SDB_ASSERT(stream);
-    stream(context, input, delayed, delayed_capacity, result, state);
+    stream(context, input, delayed, result, state);
   }
 
   const ExpressionType window_enum;

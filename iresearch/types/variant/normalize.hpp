@@ -114,6 +114,7 @@ struct VariantNormalizer {
                            VariantNormalizerState& state);
 
  public:
+  static idx_t MaxBlobSize(const UnifiedVariantVectorData& variant, idx_t row);
   static void Normalize(const Vector& input, Vector& output);
 };
 

@@ -36,6 +36,7 @@
 #include <iresearch/utils/simd.hpp>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -153,6 +154,14 @@ class FrequentValues {
   static constexpr size_t kSlotsPerPage = 512;
   using Page = std::array<std::atomic<CountedValue*>, kSlotsPerPage>;
 
+  Worker& Own(uint32_t worker);
+  auto Workers() const {
+    return _workers | std::views::filter([](const auto& worker) {
+             return static_cast<bool>(worker);
+           }) |
+           std::views::transform(
+             [](const auto& worker) -> Worker& { return *worker; });
+  }
   std::atomic<CountedValue*>& Slot(Worker& worker, duckdb::hash_t hash);
   void Add(Worker& worker, duckdb::string_t value, uint64_t count);
   void CheckRoom(const Worker& worker, uint64_t added) noexcept;
@@ -172,7 +181,8 @@ class FrequentValues {
   const uint64_t _plain;
   const std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
   const uint64_t _room;
-  std::vector<Worker> _workers;
+  duckdb::Allocator& _allocator;
+  std::vector<std::unique_ptr<Worker>> _workers;
   std::unique_ptr<std::atomic<Page*>[]> _pages;
   uint32_t _shift = 64;
   std::vector<CountedBlock> _blocks;

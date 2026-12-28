@@ -56,7 +56,7 @@ class Task : public std::enable_shared_from_this<Task> {
   };
 
   //! Ensures a task is rescheduled to the correct queue
-  virtual void Reschedule() {
+  virtual void Reschedule(std::shared_ptr<Task> self) {
     throw InternalException("Cannot reschedule task of base Task class");
   }
 

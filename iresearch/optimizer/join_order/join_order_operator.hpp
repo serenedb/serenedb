@@ -71,6 +71,8 @@ struct JoinOrderOperator {
   //! occurrence. This is decided before conflict rule simplification, which can
   //! erase conflicts already absorbed by the syntactic eligibility set.
   bool must_apply_as_operator = false;
+  bool selects_outer_rows = false;
+  bool looks_up_outer_rows = false;
   //! Tables below the operator's original left and right inputs.
   std::reference_wrapper<JoinRelationSet> left_relations;
   std::reference_wrapper<JoinRelationSet> right_relations;

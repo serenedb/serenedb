@@ -11,7 +11,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-pragma explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # check filter is above projection that casts the varchar to int
 statement ok

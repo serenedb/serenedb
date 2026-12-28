@@ -9,18 +9,18 @@ statement ok
 INSERT INTO test VALUES (1, 1), (2, 2)
 
 # cannot alter columns that don't exist
-statement error Table "test" does not have a column with name "blabla"
+statement error (Table "test" does not have a column with name "blabla"|column "blabla" of relation "test" does not exist)
 ALTER TABLE test ALTER blabla SET TYPE VARCHAR
 
 # expression error
-statement error Table does not contain column "blabla" referenced
+statement error (Table does not contain column "blabla" referenced|Referenced column "blabla" not found in FROM clause)
 ALTER TABLE test ALTER i SET TYPE VARCHAR USING blabla
 
 # cannot use aggregates/window functions
-statement error aggregate functions are not allowed in alter statement
+statement error aggregate functions are not allowed in (alter statement|transform expressions)
 ALTER TABLE test ALTER i SET TYPE VARCHAR USING SUM(i)
 
-statement error window functions are not allowed in alter statement
+statement error window functions are not allowed in (alter statement|transform expressions)
 ALTER TABLE test ALTER i SET TYPE VARCHAR USING row_id() OVER ()
 
 onlyif duckdb

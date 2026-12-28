@@ -9,7 +9,7 @@ control comparemode duckdb
 # down.
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 # an aggregate in a condition and a union variable both travel with the matcher's bind data, so
 # every plan below is also taken through the serializer and back

@@ -28,7 +28,6 @@
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/search/top/family.hpp"
 #include "iresearch/search/top/make.hpp"
@@ -66,20 +65,10 @@ SeedRest MakeSeedRest(const BooleanQuery& query, const Context& ctx,
   const auto others = OthersOf(should, rare);
   const auto& segment = query.Segment();
   const std::span excludes{&should[rare], 1};
-  auto rest =
-    others.size() == 1
-      ? MakePrunedPosting(others.front(), excludes, {}, segment, ctx)
-      : irs::detail::ResolveExcludePins(
-          std::span<const QueryBuilder::ptr>{}, segment,
-          [&]<typename P> -> Root::ptr {
-            return PrunedDisjunctionMaker<true, irs::detail::PostingClause,
-                                          P>::Make(others, {},
-                                                   query.Uniformity(
-                                                     Occur::Should),
-                                                   nullptr, nullptr, kNoBoost,
-                                                   excludes, {}, segment, ctx,
-                                                   ScoreMergeType::Sum);
-          });
+  auto rest = others.size() == 1
+                ? MakePrunedPosting(others.front(), excludes, {}, segment, ctx)
+                : MakePrunedUnion(others, {}, query.Uniformity(Occur::Should),
+                                  excludes, {}, segment, ctx);
   if (rest) {
     return {.root = std::move(rest)};
   }
@@ -178,29 +167,6 @@ Root::ptr SeedUnion(const BooleanQuery& query, const Context& ctx) {
   });
 }
 
-Root::ptr PinnedConjunction(const BooleanQuery& query, const Context& ctx) {
-  const std::span exclude_filters = query.Queries(Occur::MustNot);
-  return irs::detail::ResolveExcludePins(
-    exclude_filters, query.Segment(), [&]<typename P> -> Root::ptr {
-      return PrunedConjunctionMaker<P>::Make(
-        query.Terms(Occur::Must), query.Queries(Occur::Must),
-        query.Uniformity(Occur::Must), query.Terms(Occur::MustNot),
-        exclude_filters, query.Segment(), ctx, query.MergeType());
-    });
-}
-
-Root::ptr PinnedDisjunction(const BooleanQuery& query, const Context& ctx) {
-  const std::span exclude_filters = query.Queries(Occur::MustNot);
-  return irs::detail::ResolveExcludePins(
-    exclude_filters, query.Segment(), [&]<typename P> -> Root::ptr {
-      return PrunedDisjunctionMaker<true, irs::detail::PostingClause, P>::Make(
-        query.Terms(Occur::Should), query.Queries(Occur::Should),
-        query.Uniformity(Occur::Should), nullptr, nullptr, kNoBoost,
-        query.Terms(Occur::MustNot), exclude_filters, query.Segment(), ctx,
-        query.MergeType(), query.MinShouldMatch());
-    });
-}
-
 Root::ptr MakePruned(const BooleanQuery& query, const Context& ctx) {
   const auto merge = query.MergeType();
   if (!PruneByBounds(ctx) || merge != ScoreMergeType::Sum ||
@@ -217,14 +183,16 @@ Root::ptr MakePruned(const BooleanQuery& query, const Context& ctx) {
   const auto min_match = query.MinShouldMatch();
   const bool optional = !should.empty() || !should_filters.empty();
   if (must.empty() && must_filters.empty()) {
-    if (!optional || min_match == 0) {
+    if (!optional || min_match != 1) {
       return {};
     }
     if ((!excludes.empty() || !exclude_filters.empty()) &&
         should.size() + should_filters.size() == 1) {
       return {};
     }
-    return PinnedDisjunction(query, ctx);
+    return MakePrunedUnion(should, should_filters,
+                           query.Uniformity(Occur::Should), excludes,
+                           exclude_filters, segment, ctx);
   }
   if (!optional) {
     if (must.size() == 1 && must_filters.empty() &&
@@ -232,7 +200,9 @@ Root::ptr MakePruned(const BooleanQuery& query, const Context& ctx) {
       return MakePrunedPosting(must.front(), excludes, exclude_filters, segment,
                                ctx);
     }
-    return PinnedConjunction(query, ctx);
+    return MakePrunedConjunction(must, must_filters,
+                                 query.Uniformity(Occur::Must), excludes,
+                                 exclude_filters, segment, ctx);
   }
   if (excludes.empty() && exclude_filters.empty() && min_match == 0 &&
       must.size() == 1 && must_filters.empty() && should_filters.empty() &&
@@ -256,7 +226,9 @@ Root::ptr MakeDenseConjunction(const BooleanQuery& query, const Context& ctx) {
                                      static_cast<doc_id_t>(segment.Docs()))) {
     return {};
   }
-  return PinnedConjunction(query, ctx);
+  return MakePrunedConjunction(
+    must, must_filters, query.Uniformity(Occur::Must),
+    query.Terms(Occur::MustNot), query.Queries(Occur::MustNot), segment, ctx);
 }
 
 }  // namespace

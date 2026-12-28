@@ -29,7 +29,7 @@ CREATE TABLE my_datalake.missing_schema_${__DATABASE__}.target (
 	data VARCHAR
 );
 ----
-db error: ERROR: Schema with name "missing_schema_<slt:ignore>" does not exist
+db error: ERROR: schema "<slt:ignore>missing_schema_<slt:ignore>" does not exist<slt:ignore>
 
 
 # Create the schema
@@ -137,6 +137,14 @@ drop schema if exists my_datalake.connection_schema_${__DATABASE__};
 
 connection con1
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con1
+statement ok
 begin;
 
 connection con1
@@ -176,8 +184,8 @@ statement ok
 drop schema my_datalake.connection_schema_${__DATABASE__};
 
 # Replacing a stale cached entry must not invalidate another transaction's
-# reference to the old generation. That transaction keeps its original view;
-# a new transaction sees the schema published at commit.
+# reference to the old generation. That transaction keeps the list of schemas
+# that it has read; a new transaction sees the schema published at commit.
 statement ok
 drop schema if exists my_datalake.pinned_missing_schema_${__DATABASE__};
 
@@ -188,6 +196,15 @@ begin;
 connection con1
 statement ok
 drop table if exists my_datalake.pinned_missing_schema_${__DATABASE__}.target;
+
+connection con1
+query
+SELECT count(*)
+FROM sdb_schemas()
+WHERE database_name = 'my_datalake' AND schema_name = 'pinned_missing_schema_${__DATABASE__}';
+----
+count
+0
 
 statement ok
 create schema my_datalake.pinned_missing_schema_${__DATABASE__};

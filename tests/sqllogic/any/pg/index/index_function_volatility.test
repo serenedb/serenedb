@@ -1,0 +1,50 @@
+# A function that is replaced by its body counts as what the body does, not as what it is declared.
+statement ok
+CREATE TABLE ifv_t (x INT);
+
+
+statement ok
+CREATE FUNCTION ifv_declared(x INT) RETURNS INT LANGUAGE sql VOLATILE AS 'SELECT x + 1';
+
+
+statement ok
+CREATE FUNCTION ifv_undeclared(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 1';
+
+
+statement ok
+CREATE FUNCTION ifv_random(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + (random() * 0)::int';
+
+
+statement ok
+CREATE INDEX ifv_declared_idx ON ifv_t ((ifv_declared(x)));
+
+
+statement ok
+CREATE INDEX ifv_undeclared_idx ON ifv_t (x) WHERE ifv_undeclared(x) > 1;
+
+
+statement error (functions in index expression must be marked IMMUTABLE|Function "random" is not immutable)
+CREATE INDEX ifv_random_idx ON ifv_t ((ifv_random(x)));
+
+
+statement error (functions in index predicate must be marked IMMUTABLE|Function "random" is not immutable)
+CREATE INDEX ifv_random_idx ON ifv_t (x) WHERE ifv_random(x) > 1;
+
+
+statement ok
+INSERT INTO ifv_t VALUES (1), (2);
+
+
+query
+SELECT x FROM ifv_t WHERE ifv_declared(x) = 3;
+----
+x
+2
+
+
+statement ok
+DROP TABLE ifv_t;
+
+
+statement ok
+DROP FUNCTION ifv_declared, ifv_undeclared, ifv_random;

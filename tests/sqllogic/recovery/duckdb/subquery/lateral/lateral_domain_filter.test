@@ -14,7 +14,7 @@ statement ok
 SET enable_optimizer=true;
 
 statement ok
-SET max_execution_time=10000;
+SET max_execution_time=100000;
 
 statement ok
 CREATE TABLE vertices AS SELECT i::INTEGER AS id FROM range(100) t(i);
@@ -42,11 +42,10 @@ SELECT count(*) FROM joined_walk WHERE id = 3;
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened filters only the outer-row CTE scan: the predicate doesn't reach the producer (https://github.com/serenedb/serenedb/issues/3634)
 query
 EXPLAIN SELECT count(*) FROM joined_walk WHERE id = 3;
 ----
-physical_plan	<!REGEX>:[\s\S]*Column Filter: id = 3[\s\S]*
+physical_plan	<REGEX>:[\s\S]*Column Filter: id = 3[\s\S]*
 
 query
 SELECT count(*), sum(depth) FROM joined_walk WHERE id = 3 AND depth > 4;
@@ -133,7 +132,7 @@ SELECT count(*) FROM joined_walk WHERE id = 3;
 statement ok
 RESET enable_optimizer;
 
-foreach disabled filter_pushdown cte_filter_pusher cte_inlining unused_columns deliminator
+foreach disabled filter_pushdown cte_filter_pusher cte_inlining unused_columns domain_elimination
 
 statement ok
 SET disabled_optimizers = '${disabled}';

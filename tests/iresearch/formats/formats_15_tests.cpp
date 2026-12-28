@@ -807,8 +807,8 @@ TEST_P(Format15TestCase, AReaderReadsTheBlocksItHintedWithoutTheirPages) {
   const auto doc_in = open(irs::PostingsWriter::kDocExt);
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
-  irs::detail::PostingPos<duckdb::MemoryReader, true> follower{
-    meta.meta, meta.pos, doc_in.get(), kPos, *pos_in, nullptr};
+  irs::detail::PostingPos<duckdb::MemoryReader> follower{
+    meta.meta, meta.pos, doc_in.get(), kPos, true, *pos_in, nullptr};
   ASSERT_EQ(docs.front().first, follower.Next());
 
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
@@ -1077,8 +1077,8 @@ TEST_P(Format15TestCase, AHintPastTheEndOfAListStopsAtItsLastBlock) {
     const auto doc_in = open(irs::PostingsWriter::kDocExt);
     ASSERT_NE(nullptr, fs.mapped);
     auto& doc_pages = *fs.mapped;
-    irs::detail::PostingPos<duckdb::MemoryReader, true> follower{
-      meta.meta, meta.pos, doc_in.get(), kPos, *pos_in, nullptr};
+    irs::detail::PostingPos<duckdb::MemoryReader> follower{
+      meta.meta, meta.pos, doc_in.get(), kPos, true, *pos_in, nullptr};
     ASSERT_EQ(docs.front().first, follower.Next());
     const auto* index = follower.Blocks();
     ASSERT_NE(nullptr, index);
@@ -1137,8 +1137,8 @@ TEST_P(Format15TestCase, AReaderThatReadNothingYetHintsFromItsFirstBlock) {
   auto& pos_pages = *fs.mapped;
   const auto doc_in = open(irs::PostingsWriter::kDocExt);
   auto& doc_pages = *fs.mapped;
-  irs::detail::PostingPos<duckdb::MemoryReader, true> fresh{
-    meta.meta, meta.pos, doc_in.get(), kPos, *pos_in, nullptr};
+  irs::detail::PostingPos<duckdb::MemoryReader> fresh{
+    meta.meta, meta.pos, doc_in.get(), kPos, true, *pos_in, nullptr};
 
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
   const auto from = meta.meta.doc_start / page * page;
@@ -1190,8 +1190,8 @@ TEST_P(Format15TestCase, AReaderOfAListWithoutABlockIndexHintsNothing) {
   auto& pos_pages = *fs.mapped;
   const auto doc_in = open(irs::PostingsWriter::kDocExt);
   auto& doc_pages = *fs.mapped;
-  irs::detail::PostingPos<duckdb::MemoryReader, true> leaf{
-    meta.meta, meta.pos, doc_in.get(), kPos, *pos_in, nullptr};
+  irs::detail::PostingPos<duckdb::MemoryReader> leaf{
+    meta.meta, meta.pos, doc_in.get(), kPos, true, *pos_in, nullptr};
   ASSERT_EQ(nullptr, leaf.Blocks());
   doc_pages.prefetched.clear();
   pos_pages.prefetched.clear();

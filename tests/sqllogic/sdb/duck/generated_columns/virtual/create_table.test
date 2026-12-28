@@ -46,7 +46,7 @@ INSERT INTO tbl VALUES ('string', 5, 12);
 
 
 # Expression contains a subquery
-statement error Expression of generated column "total_profit" contains a subquery, which isn't allowed
+statement error cannot use subquery in column generation expression
 CREATE TABLE unit (
     total_profit BOOLEAN GENERATED ALWAYS AS((SELECT 1)) VIRTUAL,
     word VARCHAR,
@@ -68,7 +68,7 @@ CREATE TABLE unit (
     amount_sold INTEGER,
 );
 ----
-<REGEX>:.*Failed to bind generated column.*
+<REGEX>:.*cannot use subquery in column generation expression.*
 
 
 # Duplicate column definition
@@ -80,7 +80,7 @@ CREATE TABLE unit (
     amount_sold INTEGER,
 );
 ----
-<REGEX>:.*already exists.*
+<REGEX>:.*column "total_profit" specified more than once.*
 
 
 statement ok

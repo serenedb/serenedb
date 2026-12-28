@@ -1,0 +1,151 @@
+# A scan right under a LIMIT starts only as many threads as the rows of the LIMIT need: each thread reads a vector of 2048
+# rows of every column at a time, so ten rows take one thread. rows= in the plans is what all threads of the scan returned.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE limit_threads (i INT, d TEXT USING COMPRESSION dict_fsst, p TEXT USING COMPRESSION lz4)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO limit_threads
+SELECT i, CASE WHEN i % 11 <> 3 THEN 'value-' || i % 900 END, repeat('text-' || i, 20) FROM range(100000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) limit_threads;
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+loop i 0 20
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT d, p FROM limit_threads LIMIT 10;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
+      TABLE_SCAN (est=100000, rows=2048, time=0.000000s) Table: limit_threads; Projections: d, p
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+endloop
+
+query
+SELECT i, d, left(p, 6) AS p FROM limit_threads LIMIT 5;
+----
+i	d	p
+0	value-0	text-0
+1	value-1	text-1
+2	value-2	text-2
+3	NULL	text-3
+4	value-4	text-4
+
+
+query
+SELECT i, d FROM limit_threads LIMIT 4 OFFSET 2040;
+----
+i	d
+2040	value-240
+2041	value-241
+2042	value-242
+2043	value-243
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT i) AS ids FROM (SELECT * FROM limit_threads LIMIT 9000 OFFSET 1);
+----
+rows	ids
+9000	9000
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT i) AS ids, count(d) AS strings FROM (SELECT * FROM limit_threads LIMIT 1000000);
+----
+rows	ids	strings
+100000	100000	90909
+
+
+# a filter, a sample and deleted rows leave fewer rows in a vector
+query
+SELECT count(*) AS rows, bool_and(i % 50 = 7) AS matched FROM (SELECT i FROM limit_threads WHERE i % 50 = 7 LIMIT 1500);
+----
+rows	matched
+1500	t
+
+
+query
+SELECT count(*) AS rows FROM (SELECT * FROM limit_threads TABLESAMPLE SYSTEM (50 PERCENT) REPEATABLE (7) LIMIT 5000);
+----
+rows
+5000
+
+
+statement ok
+DELETE FROM limit_threads WHERE i % 40 <> 0;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT i) AS ids, bool_and(i % 40 = 0) AS kept FROM (SELECT * FROM limit_threads LIMIT 1700);
+----
+rows	ids	kept
+1700	1700	t
+
+
+# many small segments: each of them gives few rows
+statement ok
+CREATE TABLE limit_segments (i INT) WITH (compaction_interval = 0);
+
+
+control substitution on
+
+loop s 0 12
+
+statement ok
+INSERT INTO limit_segments SELECT ${s} * 100 + i FROM range(100) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) limit_segments;
+
+
+endloop
+
+control substitution off
+
+query
+SELECT count(*) AS rows, count(DISTINCT i) AS ids FROM (SELECT i FROM limit_segments LIMIT 1050);
+----
+rows	ids
+1050	1050
+
+
+query
+SELECT count(*) AS rows FROM (SELECT i FROM limit_segments LIMIT 0);
+----
+rows
+0
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP TABLE limit_threads;
+
+
+statement ok
+DROP TABLE limit_segments;

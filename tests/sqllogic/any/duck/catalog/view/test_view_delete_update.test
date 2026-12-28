@@ -17,11 +17,11 @@ CREATE VIEW v1 AS SELECT i AS j FROM t1 WHERE i < 43
 statement error
 DELETE FROM v1;
 ----
-<REGEX>:.*Can only delete.*
+<REGEX>:.*(Can only delete|cannot delete from view "v1").*
 
 
 # try to update the view
 statement error
 UPDATE v1 SET j=1;
 ----
-<REGEX>:.*Can only update.*
+<REGEX>:.*(Can only update|cannot update view "v1").*

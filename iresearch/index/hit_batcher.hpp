@@ -164,13 +164,13 @@ class HitBatcher {
   const irs::field_id _pk_field_id;
   const bool _track_scores;
   const bool _prefetch;
+  uint32_t _seg_idx = 0;
 
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentReader* _col_reader = nullptr;
   std::vector<Column> _columns;
   std::vector<duckdb::FileRange> _extents;
   std::vector<duckdb::idx_t> _absent;
-  uint32_t _seg_idx = 0;
   const irs::ColumnReader* _rg_col = nullptr;
 
   irs::SlackBuf<irs::doc_id_t, STANDARD_VECTOR_SIZE,
@@ -203,7 +203,7 @@ class HitBatcher {
   const duckdb::TableFilter* _score_filter = nullptr;
   duckdb::TableFilterState* _score_state = nullptr;
 
-  duckdb::buffer_ptr<duckdb::SelectionData> _sel_data;
+  std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
 
   Pending _ready = Pending::None;

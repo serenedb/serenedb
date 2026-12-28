@@ -13,7 +13,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # internal issue 1576
 statement ok
@@ -118,9 +118,8 @@ statement ok
 copy (select hash(range + 1) i, null::varchar j, null::bigint k from range(100,200)) to '${__TEST_DIR__}/cm2.parquet'
 
 # has NULL, and does not have non-NULL
-# stats() is a VARIANT in serened, which prints its booleans as JSON
 query
-select sj.has_null, sj.has_no_null, sk.has_null, sk.has_no_null
+select sj.null_count, sj.value_count, sk.null_count, sk.value_count
 from (
 select
     stats(j) sj,
@@ -128,11 +127,11 @@ select
 from read_parquet('${__TEST_DIR__}/cm*.parquet', union_by_name=true) limit 1
 )
 ----
-true	false	true	false
+200	0	200	0
 
 # this should lead to a plan where both all-NULL columns (varchar j and bigint k) are compressed
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY
+SET explain_output = PHYSICAL_ONLY
 
 query
 explain select * from read_parquet('${__TEST_DIR__}/cm*.parquet', union_by_name=true) order by i
@@ -145,7 +144,7 @@ statement ok
 call dbgen(sf=0.01)
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY
+SET explain_output = PHYSICAL_ONLY
 
 # tpch q1 should use perfect hash aggregate
 query
@@ -175,7 +174,7 @@ ORDER BY
 physical_plan	<REGEX>:.*PERFECT_HASH_GROUP_BY.*
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # test that we're compressing lineitem
 query

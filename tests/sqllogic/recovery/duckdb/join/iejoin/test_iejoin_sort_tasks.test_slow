@@ -8,7 +8,7 @@ SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 # Otherwise, we run out of memory.
 statement ok
-PRAGMA memory_limit='8GB'
+SET memory_limit='8GB'
 
 statement ok
 SET merge_join_threshold=0

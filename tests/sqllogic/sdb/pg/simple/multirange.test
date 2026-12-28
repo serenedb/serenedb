@@ -17,10 +17,11 @@ a	b	c
 t	t	t
 
 
-statement error
-SELECT '{[1,3), [5,7)}'::int4multirange @> '{[2,3)}';
+query
+SELECT '{[1,3), [5,7)}'::int4multirange @> '{[2,3)}' AS a, '{[1,3), [5,7)}'::int4multirange @> '{[2,6)}' AS b;
 ----
-db error: ERROR: Could not convert string '{[2,3)}' to INT32
+a	b
+t	f
 
 
 query

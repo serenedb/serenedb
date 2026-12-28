@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/filter_statistics.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -16,17 +19,16 @@ class LogicalOperator;
 class Optimizer;
 
 class FilterStatisticsOptimizer {
-public:
-	explicit FilterStatisticsOptimizer(Optimizer &optimizer);
+ public:
+  FilterStatisticsOptimizer(Optimizer& optimizer, bool compares_lookup);
 
-	void Optimize(std::unique_ptr<LogicalOperator> &plan);
+  static bool ComparesLookup(const LogicalOperator& op);
+  void Optimize(std::unique_ptr<LogicalOperator>& plan);
+  void UnwrapJoinConditions(LogicalOperator& op);
 
-private:
-	bool HasMultiBindingFilter(const LogicalOperator &op) const;
-	bool ContainsDelimJoin(const LogicalOperator &op) const;
-
-private:
-	Optimizer &optimizer;
+ private:
+  Optimizer& optimizer;
+  const bool compares_lookup;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

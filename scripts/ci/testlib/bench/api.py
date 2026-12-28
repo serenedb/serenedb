@@ -1,5 +1,6 @@
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -26,10 +27,25 @@ REMAP = "--remap_executable=true"
 NO_REMAP = "--remap_executable=false"
 OPTIMIZED = ("Release", "RelWithDebInfo", "MinSizeRel")
 CHECKS = ("sorted", "ordered", "count", "none")
+UPSTREAM = re.compile(r"([\w.-]+/[\w.-]+)@([0-9a-f]{40}):(\S+)")
+UPSTREAM_URL = "https://raw.githubusercontent.com/{}/{}/{}"
+UPSTREAM_CACHE = Path("out") / "bench-upstream"
 
 
 class Unsupported(Exception):
     pass
+
+
+def fetch_text(url, attempts=4):
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                return r.read().decode()
+        except (OSError, http.client.HTTPException) as e:
+            refused = isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
+            if refused or attempt == attempts - 1:
+                raise
+        time.sleep(2 ** attempt)
 
 
 @dataclass
@@ -237,6 +253,17 @@ class Side:
                 return res.stdout
         return (self.root / rel).read_text()
 
+    def upstream(self, pin):
+        found = UPSTREAM.fullmatch(self.read(pin).strip())
+        if not found:
+            raise ValueError(f"{pin} must name <owner>/<repo>@<40-digit commit>:<path>")
+        cached = self.root / UPSTREAM_CACHE / found.group(1) / found.group(2) / found.group(3)
+        if not cached.is_file():
+            text = fetch_text(UPSTREAM_URL.format(*found.groups()))
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            cached.write_text(text)
+        return cached.read_text()
+
 
 class Env:
     def __init__(self, *, ctx, run, bench, scale, data_root, work, prep, log, reuse=False):
@@ -338,6 +365,7 @@ class Benchmark:
     disk_gb = {}
     published = None
     published_rows = False
+    compare = None
 
     def __init__(self, directory, root):
         self.dir = Path(directory)
@@ -354,6 +382,9 @@ class Benchmark:
 
     def scale_disk(self, scale):
         return self.disk_gb.get(scale)
+
+    def query_sources(self, checkout, entry=""):
+        return {}
 
     def cases(self, side):
         raise NotImplementedError
@@ -481,8 +512,12 @@ class SqlBenchmark(Benchmark):
     def substitutions(self, env):
         return {}
 
+    def query_text(self, side):
+        path = self.dir / self.queries
+        return side.upstream(path) if path.suffix == ".pin" else side.read(path)
+
     def cases(self, side):
-        return parse_cases(side.read(self.dir / self.queries))
+        return parse_cases(self.query_text(side))
 
     def statements(self, env, side, name):
         return split_statements(substitute(side.read(self.dir / name), self.substitutions(env)))

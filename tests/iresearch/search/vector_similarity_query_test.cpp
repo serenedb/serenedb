@@ -19,9 +19,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
@@ -35,6 +37,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/ann/family.hpp>
+#include <iresearch/search/ann/shared_floor.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/vector_filter_util.hpp>
 #include <iresearch/search/detail/vector_slots.hpp>
@@ -49,8 +52,10 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <random>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
@@ -195,7 +200,7 @@ class VectorSimilarityQueryTest : public ::testing::Test {
   }
 
   irs::doc_id_t _docs = 0;
-  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
   irs::ByVectorSimilarity _filter;
   irs::ColumnArgsFetcher _fetcher;
@@ -648,6 +653,41 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
   }
 }
 
+TEST(SharedFloorTest, TheFloorStaysCloseToTheWorstOfTheBest) {
+  constexpr size_t kExactBelow = 256;
+  std::mt19937_64 rng{47};
+  for (const uint32_t k : {10, 256, 4096, 20000}) {
+    for (const size_t batch : {64, 3000, 30000}) {
+      SCOPED_TRACE(absl::StrCat("k ", k, ", batches of ", batch));
+      irs::ann::SharedFloor floor{k};
+      std::vector<irs::score_t> all;
+      for (size_t round = 0; all.size() < 3 * k + 10 * batch; ++round) {
+        std::vector<irs::score_t> more(batch);
+        absl::c_generate(
+          more, [&] { return static_cast<irs::score_t>(rng() % 10000000); });
+        floor.Merge(more);
+        all.insert(all.end(), more.begin(), more.end());
+        if (all.size() < k) {
+          ASSERT_EQ(std::numeric_limits<irs::score_t>::lowest(), floor.Load());
+          continue;
+        }
+        if (round % 16 != 0 && all.size() < 3 * k + 9 * batch) {
+          continue;
+        }
+        auto best = all;
+        absl::c_nth_element(best, best.begin() + k - 1, std::greater<>{});
+        ASSERT_LE(floor.Load(), best[k - 1]);
+        if (k <= kExactBelow || batch >= k) {
+          ASSERT_EQ(best[k - 1], floor.Load());
+        }
+        const size_t above = absl::c_count_if(
+          all, [&](irs::score_t score) { return score > floor.Load(); });
+        ASSERT_LE(above, k + k / 8 + batch);
+      }
+    }
+  }
+}
+
 class RerankExactDistancesTest
   : public ::testing::TestWithParam<duckdb::CompressionType> {
  protected:
@@ -667,7 +707,7 @@ class RerankExactDistancesTest
     }
   }
 
-  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
 };
 
@@ -703,10 +743,9 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
              ? 1.f
              : static_cast<float>((row * 7919 + i * 104729) % 1000) / 8;
   };
-  auto& db = irs::Runtime::Get().Db();
-  ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("seg")};
+    irs::ColWriter w{dir.Tracker("seg")};
     auto& cw = w.OpenColumn(
       kId, vtype,
       {.row_group_size = kRowGroup, .compression = COMPRESSION_UNCOMPRESSED});

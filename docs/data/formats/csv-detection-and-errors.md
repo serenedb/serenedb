@@ -169,22 +169,22 @@ Timestamp forms tried for `timestampformat`, first match wins:
 
 | Column | Holds | Example |
 | :-- | :-- | :-- |
-| `Delimiter` | the delimiter | `,` |
-| `Quote` | the quote character, `(empty)` when there is none | `"` |
-| `Escape` | the escape character, `(empty)` when there is none | `\` |
-| `NewLineDelimiter` | the line break | `\r\n` |
-| `Comment` | the comment character, `(empty)` when there is none | `#` |
-| `SkipRows` | the number of lines skipped at the start | 1 |
-| `HasHeader` | whether the file has a header | `true` |
-| `Columns` | the name and type of each column, as a list of structs | `{"(name,VARCHAR)","(age,BIGINT)"}` |
-| `DateFormat` | the date format | `%d/%m/%Y` |
-| `TimestampFormat` | the timestamp format | `%Y-%m-%dT%H:%M:%S.%f` |
-| `UserArguments` | the arguments `sniff_csv` was called with | `sample_size=1000` |
-| `Prompt` | a `read_csv` call with the detected settings | `FROM read_csv('my_file.csv', auto_detect=false, delim=',', ...)` |
+| `delimiter` | the delimiter | `,` |
+| `quote` | the quote character, `(empty)` when there is none | `"` |
+| `escape` | the escape character, `(empty)` when there is none | `\` |
+| `newlinedelimiter` | the line break | `\r\n` |
+| `comment` | the comment character, `(empty)` when there is none | `#` |
+| `skiprows` | the number of lines skipped at the start | 1 |
+| `hasheader` | whether the file has a header | `true` |
+| `columns` | the name and type of each column, as a list of structs | `{"(name,VARCHAR)","(age,BIGINT)"}` |
+| `dateformat` | the date format | `%d/%m/%Y` |
+| `timestampformat` | the timestamp format | `%Y-%m-%dT%H:%M:%S.%f` |
+| `userarguments` | the arguments `sniff_csv` was called with | `sample_size=1000` |
+| `prompt` | a `read_csv` call with the detected settings | `FROM read_csv('my_file.csv', auto_detect=false, delim=',', ...)` |
 
 ### Prompt
 
-`Prompt` holds a ready-made query that reads the file with every detected setting written out. Copy it and change what detection got wrong:
+`prompt` holds a ready-made query that reads the file with every detected setting written out. Copy it and change what detection got wrong:
 
 <SqlLogicTest id="data/formats/csv-detection-and-errors/sniff_csv_prompt" />
 
@@ -254,6 +254,8 @@ To clean up a file you need to know which lines are broken and why. With `store_
 2. `reject_errors` holds one row per error, with the line it came from and the read it belongs to.
 
 Every kind of [structural error](#structural-errors) is recorded. A line with several errors gets one row per error.
+
+The two tables belong to your session. Other sessions can use the same names without affecting your file IDs or errors. Within a session, reuse the same pair of names or choose two unused names.
 
 ### Reject scans
 

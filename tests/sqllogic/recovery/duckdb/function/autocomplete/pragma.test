@@ -13,8 +13,8 @@ SELECT suggestion, suggestion_start FROM sql_auto_complete('PRAGMA show_t') LIMI
 ----
 show_tables	7
 
-# main keywords
+# settings
 query
-SELECT suggestion, suggestion_start FROM sql_auto_complete('PRAGMA thre') LIMIT 1;
+SELECT suggestion, suggestion_start FROM sql_auto_complete('SET thre') LIMIT 1;
 ----
-threads	7
+threads	4

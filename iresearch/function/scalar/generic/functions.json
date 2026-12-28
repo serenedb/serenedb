@@ -19,7 +19,8 @@
         "parameters": "message",
         "description": "Throws the given error message",
         "example": "error('access_mode')",
-        "type": "scalar_function"
+        "type": "scalar_function",
+        "extra_functions": ["static bool IsError(const BoundScalarFunction &function);"]
     },
     {
         "name": "nullif",
@@ -48,7 +49,7 @@
         "name": "invoke",
         "parameters": "lambda,arg1,...",
         "description": "Invokes a lambda function with the given arguments",
-        "example": "invoke(x -> x + 1, 5)",
+        "example": "invoke(lambda x: x + 1, 5)",
         "type": "scalar_function"
     }
 ]

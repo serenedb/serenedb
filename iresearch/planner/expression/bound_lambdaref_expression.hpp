@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression/bound_lambdaref_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -13,64 +16,54 @@
 
 namespace duckdb {
 
-//! A BoundLambdaRef expression represents a LambdaRef expression that was bound to an lambda parameter
-//! in the lambda bindings vector. When capturing lambdas, the BoundLambdaRef becomes a
-//! BoundReferenceExpression, indexing the corresponding lambda parameter in the lambda bindings vector,
-//! which refers to the physical chunk of the lambda parameter during execution.
+//! A BoundLambdaRef expression represents a LambdaRef expression that was bound
+//! to an lambda parameter in the lambda bindings vector. When capturing
+//! lambdas, the BoundLambdaRef becomes a BoundReferenceExpression, indexing the
+//! corresponding lambda parameter in the lambda bindings vector, which refers
+//! to the physical chunk of the lambda parameter during execution.
 class BoundLambdaRefExpression : public Expression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_LAMBDA_REF;
+ public:
+  static constexpr const ExpressionClass TYPE =
+    ExpressionClass::BOUND_LAMBDA_REF;
 
-public:
-	BoundLambdaRefExpression(LogicalType type, ColumnBinding binding, idx_t lambda_idx, idx_t depth = 0);
-	BoundLambdaRefExpression(Identifier alias, LogicalType type, ColumnBinding binding, idx_t lambda_idx,
-	                         idx_t depth = 0);
+ public:
+  BoundLambdaRefExpression(LogicalType type, ColumnBinding binding,
+                           idx_t lambda_idx, idx_t depth = 0);
+  BoundLambdaRefExpression(Identifier alias, LogicalType type,
+                           ColumnBinding binding, idx_t lambda_idx,
+                           idx_t depth = 0);
 
-public:
-	const ColumnBinding &Binding() const {
-		return binding;
-	}
-	ColumnBinding &BindingMutable() {
-		return binding;
-	}
-	idx_t LambdaIndex() const {
-		return lambda_idx;
-	}
-	idx_t &LambdaIndexMutable() {
-		return lambda_idx;
-	}
-	idx_t Depth() const {
-		return depth;
-	}
-	idx_t &DepthMutable() {
-		return depth;
-	}
-	bool IsScalar() const override {
-		return false;
-	}
-	bool IsFoldable() const override {
-		return false;
-	}
+ public:
+  const ColumnBinding& Binding() const { return binding; }
+  ColumnBinding& BindingMutable() { return binding; }
+  idx_t LambdaIndex() const { return lambda_idx; }
+  idx_t& LambdaIndexMutable() { return lambda_idx; }
+  idx_t Depth() const { return depth; }
+  idx_t& DepthMutable() { return depth; }
+  bool IsScalar() const override { return false; }
+  bool IsFoldable() const override { return false; }
 
-	std::string ToString() const override;
+  std::string ToString() const override;
 
-	bool Equals(const BaseExpression &other) const override;
-	using Expression::Hash;
-	std::unique_ptr<Expression> Copy() const override;
+  bool Equals(const BaseExpression& other) const override;
+  using Expression::Hash;
+  std::unique_ptr<Expression> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
 
-protected:
-	hash_t NodeHash() const override;
+ protected:
+  hash_t NodeHash() const override;
 
-private:
-	//! Column index set by the binder, used to generate the final BoundReferenceExpression
-	ColumnBinding binding;
-	//! The index of the lambda parameter in the lambda bindings vector
-	idx_t lambda_idx;
-	//! The subquery depth (i.e. depth 0 = current query, depth 1 = parent query, depth 2 = parent of parent, etc...).
-	//! This is only non-zero for correlated expressions inside subqueries.
-	idx_t depth;
+ private:
+  //! Column index set by the binder, used to generate the final
+  //! BoundReferenceExpression
+  ColumnBinding binding;
+  //! The index of the lambda parameter in the lambda bindings vector
+  idx_t lambda_idx;
+  //! The subquery depth (i.e. depth 0 = current query, depth 1 = parent query,
+  //! depth 2 = parent of parent, etc...). This is only non-zero for correlated
+  //! expressions inside subqueries.
+  idx_t depth;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

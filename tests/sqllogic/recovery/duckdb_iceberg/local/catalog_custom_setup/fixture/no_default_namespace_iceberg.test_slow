@@ -45,16 +45,33 @@ SELECT * FROM my_datalake.bronze_${__DATABASE__}.T;
 ----
 42
 
-# creating an unqualified name has no namespace to resolve to. duckdb resolves the target namespace up front,
-# so it reports the missing default schema itself
+# an unqualified name has no namespace to resolve to, neither a new one nor one that is read
+statement ok
+USE my_datalake;
+
+statement error
+CREATE TABLE T2 AS SELECT 43;
+----
+db error: ERROR: no schema has been selected to create in
+
+
+statement error
+SELECT * FROM T;
+----
+db error: ERROR: relation "t" does not exist
+DETAIL: Server "my_datalake" has no default schema, so the name needs its schema.
+
+
+statement ok
+USE ${__DATABASE__};
+
+# the name of the catalog alone is no schema
 statement error
 CREATE TABLE my_datalake.T2 AS SELECT 43;
 ----
-<REGEX>:.*has no default schema.*
+<REGEX>:.*"my_datalake" does not exist.*
 
 
-# an unqualified reference is not resolved against this catalog at all - duckdb never probes a catalog that
-# reports no default schema, so the name simply does not resolve
 statement error
 SELECT * FROM my_datalake.T;
 ----
@@ -93,10 +110,16 @@ ATTACH '' AS with_default (
 	DEFAULT_SCHEMA 'bronze_${__DATABASE__}'
 );
 
+statement ok
+USE with_default;
+
 query
-SELECT * FROM with_default.T;
+SELECT * FROM T;
 ----
 42
+
+statement ok
+USE ${__DATABASE__};
 
 statement ok
 DETACH with_default;

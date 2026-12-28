@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_from_batches.h"
+#include "connector/copy_from_batches.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
@@ -44,6 +44,7 @@
 #include <iresearch/pg/copy_batch_builder.hpp>
 #include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -62,7 +63,7 @@ namespace {
 constexpr size_t kProbeRows = 4;
 
 int32_t BinaryWidth(const duckdb::LogicalType& type) {
-  if (type.HasAlias()) {
+  if (type.IsNamed()) {
     return -1;
   }
   switch (type.id()) {
@@ -509,15 +510,15 @@ struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
 }  // namespace
 
 std::unique_ptr<duckdb::ScanFile> OpenCopyFromFile(
-  duckdb::ClientContext& context, const std::string& path) {
+  duckdb::ClientContext& context, const duckdb::OpenFileInfo& file) {
   duckdb::CSVReaderOptions options;
-  const duckdb::OpenFileInfo info{path};
-  auto manager = duckdb::CSVBufferManager::Open(context, options, info, false);
-  return std::make_unique<duckdb::ScanFile>(context, info, std::move(manager));
+  auto manager = duckdb::CSVBufferManager::Open(context, options, file, false);
+  return std::make_unique<duckdb::ScanFile>(context, file, std::move(manager));
 }
 
 double CopyFromProgress(const duckdb::GlobalTableFunctionState& state) {
-  return 100.0 * state.Cast<CopyFromGlobalState>().ranges->Progress();
+  return 100.0 *
+         irs::utils::downCast<CopyFromGlobalState>(state).ranges->Progress();
 }
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
@@ -547,8 +548,8 @@ std::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
 
 bool ClaimCopyFromRange(duckdb::ClientContext& context,
                         duckdb::TableFunctionInput& input) {
-  auto& g = input.global_state->Cast<CopyFromGlobalState>();
-  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  auto& g = irs::utils::downCast<CopyFromGlobalState>(*input.global_state);
+  auto& l = irs::utils::downCast<CopyFromLocalState>(*input.local_state);
   l.read = false;
   l.claimed_externally = true;
   return !g.errors.Failed() && g.ranges->Claim(l.scan);
@@ -569,8 +570,8 @@ irs::pg::BinaryCopyDecoder& Parser(duckdb::ClientContext& context,
 void ScanClaimedRange(duckdb::ClientContext& context,
                       duckdb::TableFunctionInput& input,
                       duckdb::DataChunk& output) {
-  auto& g = input.global_state->Cast<CopyFromGlobalState>();
-  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  auto& g = irs::utils::downCast<CopyFromGlobalState>(*input.global_state);
+  auto& l = irs::utils::downCast<CopyFromLocalState>(*input.local_state);
   l.filters.UseOrder(input.filter_order);
   auto& scan = l.scan;
   absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
@@ -632,8 +633,8 @@ void ScanClaimedRange(duckdb::ClientContext& context,
 void ScanCopyFrom(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input,
                   duckdb::DataChunk& output) {
-  auto& g = input.global_state->Cast<CopyFromGlobalState>();
-  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  auto& g = irs::utils::downCast<CopyFromGlobalState>(*input.global_state);
+  auto& l = irs::utils::downCast<CopyFromLocalState>(*input.local_state);
   if (l.claimed_externally) {
     ScanClaimedRange(context, input, output);
     return;
@@ -664,8 +665,8 @@ void ScanCopyFrom(duckdb::ClientContext& context,
 void LookupCopyFrom(duckdb::ClientContext& context,
                     duckdb::TableFunctionInput& input,
                     duckdb::DataChunk& output) {
-  auto& g = input.global_state->Cast<CopyFromGlobalState>();
-  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  auto& g = irs::utils::downCast<CopyFromGlobalState>(*input.global_state);
+  auto& l = irs::utils::downCast<CopyFromLocalState>(*input.local_state);
   l.filters.UseOrder(input.filter_order);
   if (!l.lookup) {
     l.lookup = g.ranges->Lookup();

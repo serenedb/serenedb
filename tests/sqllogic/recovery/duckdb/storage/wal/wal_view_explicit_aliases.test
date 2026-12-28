@@ -40,7 +40,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # can check info, but not query the view
-statement error Table with name v does not exist!
+statement error relation "test.v" does not exist
 DESCRIBE test.v
 
 statement error

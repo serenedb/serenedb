@@ -18,27 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/functions.h"
+#include "pg/catalog/functions/functions.hpp"
 
 namespace sdb::pg {
 namespace {
 
-constexpr SystemMacro kMacros[] = {
+constexpr duckdb::BuiltinMacro kMacros[] = {
   // clang-format off
   // Expand any 1-D array into a set with integers 1..N
 
   // TODO(mbkkt): rewrite once parser supports PG-style OUT params
-  {"information_schema", "_pg_expandarray",
-   R"((arr) AS TABLE SELECT unnest AS x, ordinality AS n FROM unnest(arr) WITH ORDINALITY)"},
-  {"information_schema", "_pg_truetypid",
-   R"((att, typ) AS CASE WHEN typ.typtype = 'd' THEN typ.typbasetype ELSE att.atttypid END)"},
-  {"information_schema", "_pg_truetypmod",
-   R"((att, typ) AS CASE WHEN typ.typtype = 'd' THEN typ.typtypmod ELSE att.atttypmod END)"},
+  {.name = "_pg_expandarray",
+   .parameters = {{"arr"}},
+   .query = "SELECT unnest AS x, ordinality AS n FROM unnest(arr) WITH ORDINALITY"},
+  {"_pg_truetypid", {{"att"}, {"typ"}},
+   "CASE WHEN typ.typtype = 'd' THEN typ.typbasetype ELSE att.atttypid END"},
+  {"_pg_truetypmod", {{"att"}, {"typ"}},
+   "CASE WHEN typ.typtype = 'd' THEN typ.typtypmod ELSE att.atttypmod END"},
   // clang-format on
 };
 
 }  // namespace
 
-const std::span<const SystemMacro> kInformationSchemaMacros = kMacros;
+const std::span<const duckdb::BuiltinMacro> kInformationSchemaMacros = kMacros;
 
 }  // namespace sdb::pg

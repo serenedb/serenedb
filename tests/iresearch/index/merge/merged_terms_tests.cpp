@@ -24,7 +24,7 @@
 #include <iresearch/index/merge/doc_map.hpp>
 #include <iresearch/index/merge/merge_progress.hpp>
 #include <iresearch/index/merge/merged_postings.hpp>
-#include <iresearch/index/merge/merged_terms.tpp>
+#include <iresearch/index/merge/merged_terms_impl.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -214,8 +214,10 @@ TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {
     }
   }
   const auto& meta = inputs.front()->Field(kTextField)->meta();
-  const auto widest = static_cast<int64_t>(irs::ReorderedPostings::BufferBytes(
-    2 * kDocs, 2 * kDocs, meta.index_features));
+  const auto widest =
+    static_cast<int64_t>(irs::ReorderedPostings::EntryBytes(
+                           2 * kDocs, 2 * kDocs, meta.index_features) +
+                         irs::ReorderedPostings::SpareBytes(2 * kDocs));
   const irs::MergeProgress progress = [] { return true; };
   const auto iterate =
     [&](irs::CompoundTermIterator<irs::ReorderedPostings>& terms) {

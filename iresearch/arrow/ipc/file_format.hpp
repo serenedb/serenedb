@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
 #include "iresearch/common/typedefs.hpp"
@@ -9,9 +20,11 @@ namespace ext_arrow {
 constexpr char kArrowIPCFileMagic[] = "ARROW1\0";
 constexpr idx_t kArrowIPCFileMagicSize = 6;
 constexpr idx_t kArrowIPCFileHeaderSize = 8;
-static_assert(sizeof(kArrowIPCFileMagic) == kArrowIPCFileHeaderSize, "padded magic must be eight bytes");
+static_assert(sizeof(kArrowIPCFileMagic) == kArrowIPCFileHeaderSize,
+              "padded magic must be eight bytes");
 // A file ends with the footer size as an int32 and then the bare magic
-constexpr idx_t kArrowIPCFileFooterTailSize = sizeof(int32_t) + kArrowIPCFileMagicSize;
+constexpr idx_t kArrowIPCFileFooterTailSize =
+  sizeof(int32_t) + kArrowIPCFileMagicSize;
 
-} // namespace ext_arrow
-} // namespace duckdb
+}  // namespace ext_arrow
+}  // namespace duckdb

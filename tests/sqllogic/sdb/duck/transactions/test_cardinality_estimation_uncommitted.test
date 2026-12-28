@@ -15,7 +15,6 @@ statement ok
 INSERT INTO t1 SELECT range, range FROM range(10000)
 
 # the planner should estimate ~10000 rows, not 0
-# this verifies that TableScanCardinality accounts for LocalStorage rows
 statement ok
 SET explain_output_format = 'CLI'
 

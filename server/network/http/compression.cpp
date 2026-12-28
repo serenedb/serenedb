@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/compression.h"
+#include "network/http/compression.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -42,7 +42,7 @@
 #include <string>
 #include <utility>
 
-#include "network/http/codecs/codec.h"
+#include "network/http/codecs/codec.hpp"
 
 namespace sdb::network::http {
 namespace {
@@ -316,7 +316,8 @@ void Snappy(MakeSource make_source, DecodeSink sink) {
   const auto compressed = probe.Available();
   uint32_t length = 0;
   if (!snappy::GetUncompressedLength(&probe, &length) ||
-      length > duckdb::SnappyMaxUncompressedLength(compressed)) {
+      length >
+        duckdb::MaxUncompressedLength(duckdb::BlockCodec::SNAPPY, compressed)) {
     ThrowCorrupt("snappy", "corrupt or truncated body");
   }
   const auto decoded = std::make_unique_for_overwrite<char[]>(length);

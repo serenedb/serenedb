@@ -68,16 +68,16 @@ This page gathers general-purpose functions that don't belong to one data type. 
 | [`sha1(string)`](#sha1string)                                                                        | Returns a `VARCHAR` with the SHA-1 hash of the `string`.                                                                                                                                                                                                                                                                                                                            |
 | [`sha256(string)`](#sha256string)                                                                    | Returns a `VARCHAR` with the SHA-256 hash of the `string`.                                                                                                                                                                                                                                                                                                                          |
 | [`sleep_ms(milliseconds)`](#sleep_msmilliseconds)                                                    | Waits for `milliseconds` and returns `NULL`. |
-| [`stats(expression)`](#statsexpression)                                                              | A text with the statistics of `expression`, such as its range and whether it can be `NULL`. `expression` can be a column, a constant or any other expression. |
+| [`stats(expression)`](#statsexpression)                                                              | The statistics of `expression`, such as its range and its number of `NULL`s. `expression` can be a column, a constant or any other expression. |
 | [`switch(value, cases[, default])`](#switchvalue-cases-default)                                      | Returns the value that the map `cases` holds for the key `value`, and `default` if it has no such key.                                                                                                                                                                                                                                                                              |
 | [`to_regtype(type_name)`](#to_regtypetype_name)                                                      | Returns the type with the given name, or `NULL` if there is none.                                                                                                                                                                                                                                                                                                                   |
 | [`txid_current()`](#txid_current)                                                                    | The identifier of the current transaction, as a `UBIGINT`. A transaction without one gets one. |
 | [`typeof(expression)`](#typeofexpression)                                                            | The name of the type of the expression's result. |
 | [`uuid()`](#uuid)                                                                                    | A random version 4 UUID, such as `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`. |
 | [`uuidv4()`](#uuidv4)                                                                                | A random version 4 UUID, such as `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`. |
-| [`uuidv7()`](#uuidv7)                                                                                | A version 7 UUID, which starts with the time it was made, such as `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`. |
-| [`uuid_extract_timestamp(uuidv7)`](#uuid_extract_timestampuuidv7)                                    | The time stored in a version 7 UUID, as `TIMESTAMP WITH TIME ZONE`. |
-| [`uuid_extract_version(uuid)`](#uuid_extract_versionuuid)                                            | The version of a UUID, `4` or `7`. |
+| [`uuidv7([shift])`](#uuidv7shift)                                                                    | A version 7 UUID, which starts with the time it was made, or that time plus `shift`, such as `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`. |
+| [`uuid_extract_timestamp(uuid)`](#uuid_extract_timestampuuid)                                        | The time stored in a UUID of version 1 or 7, as `TIMESTAMP WITH TIME ZONE`. |
+| [`uuid_extract_version(uuid)`](#uuid_extract_versionuuid)                                            | The version of a UUID, such as `4` or `7`. |
 | [`version()`](#version)                                                                              | The SereneDB version of the server. |
 
 ### Setup {#setup}
@@ -361,7 +361,7 @@ Waits for `milliseconds` before it returns `NULL`.
 
 #### `stats(expression)`
 
-Returns a text with the statistics of `expression` where they are known, such as its smallest and largest value and whether it can be `NULL`. `expression` can be a column, a constant or any other expression.
+Returns the statistics of `expression` where they are known: its smallest and largest value (`min`, `max`), how many `NULL`s (`null_count`) and other values (`value_count`) it has, and for integers and decimals their `sum`. A count of `0` means that there are none, and `NULL` that their number is unknown, as behind a filter or a join and for anything but a plain column. A `LIMIT` is not taken into account. `expression` can be a column, a constant or any other expression.
 
 <SqlLogicTest id="reference/sql/functions/utility/stats" />
 
@@ -397,21 +397,25 @@ Returns a random version 4 UUID, such as `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuidv4" />
 
-#### `uuidv7()`
+<a id="uuidv7"></a>
 
-Returns a version 7 UUID, such as `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`. It begins with the time it was made, and the rest is random.
+#### `uuidv7([shift])` {#uuidv7shift}
+
+Returns a version 7 UUID, such as `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`. It begins with the time it was made, and the rest is random. With `shift`, an `INTERVAL`, it begins with that time plus `shift`: `uuidv7(INTERVAL '-1 day')`.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuidv7" />
 
-#### `uuid_extract_timestamp(uuidv7)`
+<a id="uuid_extract_timestampuuidv7"></a>
 
-Returns the time stored in a version 7 UUID as a `TIMESTAMP WITH TIME ZONE`.
+#### `uuid_extract_timestamp(uuid)`
+
+Returns the time stored in a UUID of version 1 or 7 as a `TIMESTAMP WITH TIME ZONE`. The result is `NULL` for the other versions, which store no time.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuid_extract_timestamp" />
 
 #### `uuid_extract_version(uuid)`
 
-Returns the version of a UUID: `4` or `7`.
+Returns the version of a UUID, such as `4` or `7`, and `NULL` if the UUID doesn't have the standard layout, such as the one that has only zeros.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuid_extract_version" />
 
@@ -465,6 +469,8 @@ The argument must be known before the query starts, such as a literal or a param
 A prepared statement can take the table name as a parameter:
 
 <SqlLogicTest id="reference/sql/functions/utility/query_table_prepared" />
+
+A table's name that a macro or a function takes as an argument and hands to `query_table` belongs to the caller: it finds the caller's tables, temporary ones included, also when the macro is in another database or has a `search_path` of its own. The default of a parameter, and a name that the body builds, are looked up like the other names in strings of the body.
 
 With the [`COLUMNS` expression](../expressions/star.md#columns-expression), `query_table` makes table macros that work on any table. This one returns the largest value of every column:
 

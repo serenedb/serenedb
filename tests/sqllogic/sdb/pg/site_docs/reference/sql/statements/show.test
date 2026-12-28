@@ -76,7 +76,7 @@ CREATE TABLE db61.s1.schema_tbl (v VARCHAR);
 # DOCS_TEST_RAW
 #| CREATE DATABASE db;
 #|
-#| CREATE TABLE db.main_tbl (u VARCHAR);
+#| CREATE TABLE db.public.main_tbl (u VARCHAR);
 #|
 #| CREATE SCHEMA db.s1;
 #|

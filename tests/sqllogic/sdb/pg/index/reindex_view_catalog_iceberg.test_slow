@@ -4,7 +4,7 @@ control substitution on
 # road: CREATE SERVER ... iceberg_fdw). Unlike the iceberg_scan('<path>') road
 # the bind resolves the table version through the REST catalog -- no
 # version-hint probe, no metadata listing, and no unsafe_enable_version_guessing
-# anywhere. With max_table_staleness on the server the observe pass forces one
+# anywhere. With max_staleness on the server the observe pass forces one
 # fresh LoadTable, so the barrier never trusts a stale cache. The server row
 # persists in the serenedb catalog and re-attaches at boot, so views and index
 # refresh loops over it survive restarts (covered by the recovery suite).
@@ -28,7 +28,7 @@ CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
   warehouse '${ICEBERG_WAREHOUSE}',
   uri '${ICEBERG_REST_URL}',
   authorization_type 'none',
-  max_table_staleness '10 minutes'
+  max_staleness '10 minutes'
 );
 
 statement ok

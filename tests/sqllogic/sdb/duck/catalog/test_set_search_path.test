@@ -69,14 +69,17 @@ SET SCHEMA 'public';
 statement ok
 SET SCHEMA 'test';
 
-statement error expected a single entry
-SET SCHEMA = 'test,test2';
-
 statement error
-SET SCHEMA = 'does_not_exist';
+SET SCHEMA = 'test,test2';
 ----
-<REGEX>:.*No catalog.*schema named.*
+db error: ERROR: invalid value for parameter "schema": "test,test2"
+DETAIL: One schema is expected.
+HINT: search_path takes several.
 
+
+# serened takes a schema that does not exist here too, as PostgreSQL does
+statement ok
+SET SCHEMA = 'does_not_exist';
 
 # Reading out to see how aliasing works.
 
@@ -175,8 +178,8 @@ SELECT i FROM test2_table;
 statement error
 SELECT i FROM main_table;
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: relation "main_table" does not exist
+HINT: Did you mean "public.main_table"?
 
 
 # serened's default schema is public, as in PostgreSQL
@@ -223,8 +226,8 @@ SELECT i FROM test2_table;
 statement error
 SELECT i FROM main_table;
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: relation "main_table" does not exist
+HINT: Did you mean "public.main_table"?
 
 
 # Duplicate entry in the path (is allowed)
@@ -243,8 +246,8 @@ SELECT i FROM test2_table;
 statement error
 SELECT i FROM main_table;
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: relation "main_table" does not exist
+HINT: Did you mean "public.main_table"?
 
 
 # Multiple connections

@@ -24,9 +24,9 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/serializer/serialization_traits.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <memory>
 #include <string_view>
 
-#include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/compression.hpp"
@@ -55,6 +55,15 @@ struct HnswMeta {
   uint64_t size = 0;
   HnswHeader header;
   HnswGraphFrames graph_compression;
+};
+
+struct IvfMeta {
+  uint64_t offset = 0;
+  uint64_t size = 0;
+  uint64_t stats = 0;
+  uint32_t d = 0;
+  VectorMetric metric = VectorMetric::L2Sqr;
+  uint32_t level = 0;
 };
 
 inline constexpr std::string_view kIdxFormatExt = "idx";

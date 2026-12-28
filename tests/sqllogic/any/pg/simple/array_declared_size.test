@@ -1,0 +1,42 @@
+# The array functions read a column declared with a size as any other array.
+
+statement ok
+CREATE TABLE array_declared_size (id INTEGER, a INTEGER[3]);
+
+
+statement ok
+INSERT INTO array_declared_size VALUES (1, ARRAY[1, 2, 3]), (2, NULL), (3, ARRAY[4, NULL, 6]);
+
+
+query
+SELECT id, array_dims(a) AS dims, array_ndims(a) AS ndims, array_length(a, 1) AS len, array_upper(a, 1) AS upper, array_lower(a, 1) AS lower
+FROM array_declared_size ORDER BY id;
+----
+id	dims	ndims	len	upper	lower
+1	[1:3]	1	3	3	1
+2	NULL	NULL	NULL	NULL	NULL
+3	[1:3]	1	3	3	1
+
+query
+SELECT id, array_length(a, CASE WHEN id = 3 THEN NULL ELSE 1 END) AS len FROM array_declared_size ORDER BY id;
+----
+id	len
+1	3
+2	NULL
+3	NULL
+
+query
+SELECT array_length(a, 2) AS second, array_length(a, 0) AS zero, array_length(a, -1) AS negative, array_upper(a, 2) AS upper, array_lower(a, 2) AS lower
+FROM array_declared_size WHERE id = 1;
+----
+second	zero	negative	upper	lower
+NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT count(*) AS n FROM (SELECT generate_subscripts(a, 2) FROM array_declared_size WHERE id = 1) s;
+----
+n
+0
+
+statement ok
+DROP TABLE array_declared_size;

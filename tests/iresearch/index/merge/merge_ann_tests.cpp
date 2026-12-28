@@ -188,7 +188,7 @@ double Recall(const tests::Reader& reader, const Vectors& vecs,
     if (ann) {
       irs::ann::SharedFloor floor{k};
       irs::ann::Collector candidates{floor, k};
-      ann->Run(candidates);
+      ann->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, candidates);
       const auto flushed = candidates.Flush();
       hits.assign(flushed.begin(), flushed.end());
     }
@@ -293,7 +293,7 @@ TEST(MergeAnnTest, MergesBuildTheGraphOnTheirWorkers) {
   ASSERT_EQ(2U, dir.Read().size());
 
   const irs::Workers workers{
-    .scheduler = duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
+    .scheduler = irs::Runtime::Get().Scheduler(),
     .width = 4,
   };
   options.workers = &workers;

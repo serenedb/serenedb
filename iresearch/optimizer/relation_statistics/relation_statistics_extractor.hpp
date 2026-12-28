@@ -1,18 +1,22 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/relation_statistics/relation_statistics_extractor.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <functional>
 #include <optional>
+
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics.hpp"
-
-#include <functional>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -20,27 +24,32 @@ class ClientContext;
 class LogicalCTERef;
 class LogicalOperator;
 
-using relation_stats_cte_callback_t = std::function<optional_ptr<LogicalOperator>(TableIndex)>;
+using relation_stats_cte_callback_t =
+  std::function<optional_ptr<LogicalOperator>(TableIndex)>;
 
 class RelationStatsExtractor {
-public:
-	explicit RelationStatsExtractor(ClientContext &context);
-	RelationStatsExtractor(ClientContext &context, relation_stats_cte_callback_t cte_callback);
+ public:
+  explicit RelationStatsExtractor(ClientContext& context);
+  RelationStatsExtractor(ClientContext& context,
+                         relation_stats_cte_callback_t cte_callback);
 
-public:
-	optional_ptr<const RelationStats> Extract(LogicalOperator &op);
+ public:
+  optional_ptr<const RelationStats> Extract(LogicalOperator& op);
 
-private:
-	std::optional<RelationStats> ExtractInternal(LogicalOperator &op);
-	std::optional<RelationStats> ExtractCTERef(LogicalCTERef &cte_ref);
+ private:
+  std::optional<RelationStats> ExtractInternal(LogicalOperator& op);
+  std::optional<RelationStats> ExtractCTERef(LogicalCTERef& cte_ref);
 
-private:
-	ClientContext &context;
-	relation_stats_cte_callback_t cte_callback;
-	reference_map_t<LogicalOperator, RelationStats> cache;
-	reference_set_t<LogicalOperator> active_operators;
-	reference_set_t<LogicalOperator> failed_operators;
-	idx_t extracted_operator_count = 0;
+ private:
+  ClientContext& context;
+  relation_stats_cte_callback_t cte_callback;
+  irs::containers::NodeHashMap<
+    std::reference_wrapper<LogicalOperator>, RelationStats,
+    ReferenceHashFunction<LogicalOperator>, ReferenceEquality<LogicalOperator>>
+    cache;
+  reference_set_t<LogicalOperator> active_operators;
+  reference_set_t<LogicalOperator> failed_operators;
+  idx_t extracted_operator_count = 0;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

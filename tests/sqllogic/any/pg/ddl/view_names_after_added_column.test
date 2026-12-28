@@ -1,0 +1,243 @@
+statement ok
+CREATE TABLE vna_t (x INT, a INT);
+
+
+statement ok
+CREATE TABLE vna_u (y INT, b INT);
+
+
+statement ok
+INSERT INTO vna_t VALUES (1, 20), (2, 30), (3, 30);
+
+
+statement ok
+INSERT INTO vna_u VALUES (1, 5), (3, 7);
+
+
+statement ok
+CREATE VIEW vna_join AS SELECT x, b FROM vna_t, vna_u WHERE x = y;
+
+
+statement ok
+CREATE VIEW vna_exists AS SELECT a FROM vna_t WHERE EXISTS (SELECT 1 FROM vna_u WHERE y = x);
+
+
+statement ok
+CREATE VIEW vna_scalar AS SELECT x, (SELECT max(b) FROM vna_u WHERE y <= x) AS largest FROM vna_t;
+
+
+statement ok
+CREATE VIEW vna_lateral AS SELECT x, l.total FROM vna_t, LATERAL (SELECT sum(b) AS total FROM vna_u WHERE y < x) l;
+
+
+statement ok
+CREATE VIEW vna_grouped AS SELECT x % 2 AS c, count(*) AS n FROM vna_t GROUP BY c;
+
+
+statement ok
+CREATE VIEW vna_ordered AS SELECT x AS c FROM vna_t ORDER BY c DESC LIMIT 1;
+
+
+statement ok
+CREATE VIEW vna_derived AS SELECT x, s.two FROM vna_t, (SELECT 2 AS two) s;
+
+
+statement ok
+CREATE VIEW vna_series AS SELECT x, g FROM vna_t, generate_series(x, x + 1) AS g;
+
+
+statement ok
+CREATE VIEW vna_inner AS SELECT y AS k FROM vna_u;
+
+
+statement ok
+CREATE VIEW vna_outer AS SELECT x, k FROM vna_t, vna_inner WHERE x = k;
+
+
+statement ok
+CREATE TABLE vna_l (id INT, p INT);
+
+
+statement ok
+CREATE TABLE vna_r (id INT, q INT);
+
+
+statement ok
+INSERT INTO vna_l VALUES (1, 10), (2, 20);
+
+
+statement ok
+INSERT INTO vna_r VALUES (1, 100), (3, 300);
+
+
+statement ok
+CREATE VIEW vna_natural AS SELECT id, p, q FROM vna_l NATURAL JOIN vna_r;
+
+
+statement ok
+CREATE VIEW vna_natural_left AS SELECT id, p, q FROM vna_l NATURAL LEFT JOIN vna_r;
+
+
+statement ok
+CREATE VIEW vna_natural_cross AS SELECT p, two FROM vna_l NATURAL JOIN (SELECT 2 AS two) s;
+
+
+statement ok
+ALTER TABLE vna_t ADD COLUMN b INT DEFAULT 100;
+
+
+statement ok
+ALTER TABLE vna_t ADD COLUMN c INT DEFAULT 200;
+
+
+statement ok
+ALTER TABLE vna_t ADD COLUMN two INT DEFAULT 300;
+
+
+statement ok
+ALTER TABLE vna_t ADD COLUMN g INT DEFAULT 400;
+
+
+statement ok
+ALTER TABLE vna_t ADD COLUMN k INT DEFAULT 1;
+
+
+statement ok
+ALTER TABLE vna_u ADD COLUMN x INT DEFAULT 3;
+
+
+statement ok
+ALTER TABLE vna_l ADD COLUMN q INT DEFAULT 1;
+
+
+statement ok
+ALTER TABLE vna_l ADD COLUMN two INT DEFAULT 1;
+
+
+query
+SELECT x, b FROM vna_join ORDER BY x;
+----
+x	b
+1	5
+3	7
+
+
+query
+SELECT a FROM vna_exists ORDER BY a;
+----
+a
+20
+30
+
+
+query
+SELECT x, largest FROM vna_scalar ORDER BY x;
+----
+x	largest
+1	5
+2	5
+3	7
+
+
+query
+SELECT x, total FROM vna_lateral ORDER BY x;
+----
+x	total
+1	NULL
+2	5
+3	5
+
+
+query
+SELECT c, n FROM vna_grouped ORDER BY c;
+----
+c	n
+0	1
+1	2
+
+
+query
+SELECT c FROM vna_ordered;
+----
+c
+3
+
+
+query
+SELECT x, two FROM vna_derived ORDER BY x;
+----
+x	two
+1	2
+2	2
+3	2
+
+
+query
+SELECT x, g FROM vna_series ORDER BY x, g;
+----
+x	g
+1	1
+1	2
+2	2
+2	3
+3	3
+3	4
+
+
+query
+SELECT x, k FROM vna_outer ORDER BY x;
+----
+x	k
+1	1
+3	3
+
+
+query
+SELECT id, p, q FROM vna_natural;
+----
+id	p	q
+1	10	100
+
+
+query
+SELECT id, p, q FROM vna_natural_left ORDER BY id;
+----
+id	p	q
+1	10	100
+2	20	NULL
+
+
+query
+SELECT p, two FROM vna_natural_cross ORDER BY p;
+----
+p	two
+10	2
+20	2
+
+
+statement ok
+CREATE OR REPLACE VIEW vna_inner AS SELECT y AS k, 1 AS a, 2 AS c FROM vna_u;
+
+
+query
+SELECT x, k FROM vna_outer ORDER BY x;
+----
+x	k
+1	1
+3	3
+
+
+statement ok
+DROP TABLE vna_t CASCADE;
+
+
+statement ok
+DROP TABLE vna_u CASCADE;
+
+
+statement ok
+DROP TABLE vna_l CASCADE;
+
+
+statement ok
+DROP TABLE vna_r CASCADE;

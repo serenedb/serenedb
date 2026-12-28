@@ -10,7 +10,7 @@ SET SESSION preserve_insertion_order = true;
 
 # Ground truth, computed with the scan-order optimization disabled.
 statement ok
-PRAGMA disabled_optimizers='row_group_pruner';
+SET disabled_optimizers='row_group_pruner';
 
 statement ok
 create table oracle_desc as select id from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is_null_is_not_null', allow_moved_paths = true) order by id desc limit 5;
@@ -19,7 +19,7 @@ statement ok
 create table oracle_asc as select id from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is_null_is_not_null', allow_moved_paths = true) order by id asc limit 5;
 
 statement ok
-PRAGMA disabled_optimizers='';
+SET disabled_optimizers='';
 
 # The optimized scan must return exactly the same top-N rows (both directions).
 query
@@ -89,13 +89,13 @@ SELECT count(*) > 1 FROM iceberg_metadata('${__TEST_DIR__}/scan_order_overlap');
 t
 
 statement ok
-PRAGMA disabled_optimizers='row_group_pruner';
+SET disabled_optimizers='row_group_pruner';
 
 statement ok
 create table overlap_oracle as select a from iceberg_scan('${__TEST_DIR__}/scan_order_overlap') order by a asc limit 10;
 
 statement ok
-PRAGMA disabled_optimizers='';
+SET disabled_optimizers='';
 
 query
 select count(*) from (
@@ -147,13 +147,13 @@ SELECT count(*) > 1 FROM iceberg_metadata('${__TEST_DIR__}/scan_order_jitter');
 t
 
 statement ok
-PRAGMA disabled_optimizers='row_group_pruner';
+SET disabled_optimizers='row_group_pruner';
 
 statement ok
 create table jitter_oracle as select a from iceberg_scan('${__TEST_DIR__}/scan_order_jitter') order by a desc limit 10;
 
 statement ok
-PRAGMA disabled_optimizers='';
+SET disabled_optimizers='';
 
 query
 select count(*) from (

@@ -1,7 +1,7 @@
 # description: Test scanning many big varchar strings with limited memory
 
 statement error
-PRAGMA memory_limit=100000000
+SET memory_limit=100000000
 
 statement ok
 CREATE TABLE test (a VARCHAR);

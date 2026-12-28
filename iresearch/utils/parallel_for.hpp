@@ -34,7 +34,6 @@
 namespace duckdb {
 
 class ClientContext;
-class DatabaseInstance;
 
 }  // namespace duckdb
 namespace irs {
@@ -47,7 +46,7 @@ struct Workers {
 };
 
 Workers QueryWorkers(duckdb::ClientContext& context);
-Workers IoWorkers(duckdb::DatabaseInstance& db);
+Workers IoWorkers();
 
 template<typename Body>
 class ParallelForTask final : public duckdb::BaseExecutorTask {
@@ -93,6 +92,15 @@ void ParallelFor(const Workers& workers, size_t count, Body&& body) {
   executor.WorkOnTasks();
 }
 
+template<typename Body>
+void ParallelFor(duckdb::ClientContext& context, size_t count, Body&& body) {
+  if (count == 1) {
+    body(size_t{0});
+    return;
+  }
+  ParallelFor(QueryWorkers(context), count, body);
+}
+
 using Parallel =
   absl::FunctionRef<void(size_t count, absl::FunctionRef<void(size_t)> body)>;
 
@@ -104,7 +112,7 @@ inline void Serial(size_t count, absl::FunctionRef<void(size_t)> body) {
 
 inline auto On(duckdb::ClientContext& context) {
   return [&context](size_t count, absl::FunctionRef<void(size_t)> body) {
-    ParallelFor(QueryWorkers(context), count, body);
+    ParallelFor(context, count, body);
   };
 }
 

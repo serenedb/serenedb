@@ -1,11 +1,15 @@
-from testlib.bench import api
+from testlib.bench import api, our_format
 
 PART = "https://public-pme.s3.eu-west-3.amazonaws.com/text_bench/part_000.parquet"
 TIED = ("top_k", "recent")
+REPO = "serenedb/searchbench"
+PUBLISHED_ON = "GCP n2-standard-32"
+TIMEOUT = 60
 
 
 class SearchBench(api.SqlBenchmark):
     name = "searchbench"
+    queries = "queries.pin"
     scales = {"smoke": 10_000_000, "ci": 100_000_000, "1b": None}
     large_scale = "1b"
     published_rows = True
@@ -50,3 +54,12 @@ class SearchBench(api.SqlBenchmark):
                 "SEARCHBENCH_DATA_DIR": str(run.work / "data"), "SEARCHBENCH_RESULTS": str(measured),
                 "SEARCHBENCH_PYTHON": str(python)})
         return run.load(measured)
+
+    def query_sources(self, checkout, entry=""):
+        return our_format.query_sources(checkout, "serenedb/queries.sql")
+
+    def compare(self, result, machine, checkout):
+        found, data = our_format.compare(REPO, result, checkout, self.name, TIMEOUT)
+        if found and machine != PUBLISHED_ON:
+            found["note"] = f"The published results are from {PUBLISHED_ON}, not {machine}."
+        return found, data

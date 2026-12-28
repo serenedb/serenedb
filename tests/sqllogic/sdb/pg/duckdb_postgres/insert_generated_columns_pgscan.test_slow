@@ -1,0 +1,59 @@
+control substitution on
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgig_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('pgig_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_ig CASCADE');
+
+
+statement ok
+CALL postgres_execute('pgig_${__DATABASE__}', 'CREATE SCHEMA s${__DATABASE__}_ig');
+
+
+statement ok
+CALL postgres_execute('pgig_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_ig.t (a int, g int GENERATED ALWAYS AS (a * 2) STORED, c int DEFAULT 5)');
+
+
+statement ok
+INSERT INTO pgig_${__DATABASE__}.s${__DATABASE__}_ig.t VALUES (1);
+
+
+statement ok
+INSERT INTO pgig_${__DATABASE__}.s${__DATABASE__}_ig.t VALUES (2, DEFAULT, 20);
+
+
+statement ok
+INSERT INTO pgig_${__DATABASE__}.s${__DATABASE__}_ig.t VALUES (3, 30);
+
+
+statement ok
+INSERT INTO pgig_${__DATABASE__}.s${__DATABASE__}_ig.t SELECT 4, 40;
+
+
+statement count 4
+COPY pgig_${__DATABASE__}.s${__DATABASE__}_ig.t TO '${__TEST_DIR__}/insert_generated_columns.csv' (FORMAT csv, HEADER);
+
+
+statement count 4
+COPY pgig_${__DATABASE__}.s${__DATABASE__}_ig.t FROM '${__TEST_DIR__}/insert_generated_columns.csv' (FORMAT csv, HEADER MATCH);
+
+
+query
+SELECT a, g, c, count(*) AS n FROM pgig_${__DATABASE__}.s${__DATABASE__}_ig.t GROUP BY ALL ORDER BY a;
+----
+a	g	c	n
+1	2	5	2
+2	4	20	2
+3	6	30	2
+4	8	40	2
+
+
+statement ok
+CALL postgres_execute('pgig_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_ig CASCADE');
+
+
+statement ok
+DETACH pgig_${__DATABASE__};

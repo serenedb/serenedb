@@ -58,7 +58,7 @@ jobs:
     needs: build
     runs-on:
       - linux-amd64
-      - build
+      - lan
     timeout-minutes: 600
     steps:
       - name: AWS credentials for the store

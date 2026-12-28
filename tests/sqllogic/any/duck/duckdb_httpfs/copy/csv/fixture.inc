@@ -2,6 +2,7 @@
 # Serve the original 57 gas rows and the plain and compressed CSV over HTTP.
 # The historical price endpoint rate-limits requests. Generate 1,265 price rows
 # with a zero-length HEAD response so readers must fetch the CSV body.
+# csvbase.com can be down. Serve the stock_exchanges.csv a test puts into its directory, without a length.
 system async ok
 cd '$__TEST_DIR__' && python3 - <<'PY'
 from gzip import compress
@@ -75,7 +76,9 @@ prices = b'Date,Open,High,Low,Close,Adj Close,Volume\n' + b''.join(
 files = {'/test.csv': csv, '/test.csv.gz': compress(csv), '/gas': gas, '/v7/finance/download/^GSPC': prices}
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        data = files.get(unquote(urlsplit(self.path).path))
+        path = unquote(urlsplit(self.path).path)
+        exchanges = path == '/meripaterson/stock-exchanges'
+        data = Path('stock_exchanges.csv').read_bytes() if exchanges else files.get(path)
         if data is None:
             self.send_error(404)
             return
@@ -90,7 +93,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_response(200)
         length = 0 if self.command == 'HEAD' and data is prices else end - start + 1
-        self.send_header('Content-Length', str(length))
+        if not exchanges:
+            self.send_header('Content-Length', str(length))
         self.end_headers()
         if self.command == 'GET':
             self.wfile.write(data[start:end + 1])

@@ -7,7 +7,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=1;
+SET threads=1;
 
 # Plans without mutable database inputs remain cached.
 statement ok
@@ -98,9 +98,16 @@ CREATE TABLE stats_t(i INTEGER);
 statement ok
 INSERT INTO stats_t VALUES (1), (2);
 
+onlyif duckdb
 statement ok
 PREPARE stale_stats AS
 SELECT s.min, s.max, s.has_null
+FROM (SELECT stats(i) AS s FROM stats_t LIMIT 1);
+
+skipif duckdb
+statement ok
+PREPARE stale_stats AS
+SELECT s.min, s.max, s.null_count
 FROM (SELECT stats(i) AS s FROM stats_t LIMIT 1);
 
 statement ok

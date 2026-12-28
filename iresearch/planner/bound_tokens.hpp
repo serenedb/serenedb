@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/bound_tokens.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,6 +17,8 @@ namespace duckdb {
 // Query Node
 //===--------------------------------------------------------------------===//
 class BoundQueryNode;
+class BoundDistinctModifier;
+class BoundOrderModifier;
 class BoundSelectNode;
 class BoundSetOperationNode;
 
@@ -44,4 +49,4 @@ class BoundWindowExpression;
 class BoundJoinRef;
 class BoundMergeIntoAction;
 
-} // namespace duckdb
+}  // namespace duckdb

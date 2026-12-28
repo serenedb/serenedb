@@ -1,0 +1,69 @@
+show-column-names false
+
+# description: min, max, arg_min and arg_max with an n large enough that the kept values are more than a handful, over far more rows than n
+
+statement ok
+CREATE TABLE t AS SELECT i, i % 3 AS g, i * 7919 % 100003 AS v, 'a prefix all share ' || lpad((i * 7919 % 100003)::VARCHAR, 6, '0') AS s FROM range(50000) r(i)
+
+query
+SELECT len(m), m[1], m[2], m[3], m[17], m[100], list_sum(m) FROM (SELECT max(v, 100) AS m FROM t)
+----
+100	100001	99999	99997	99970	99803	9990265
+
+query
+SELECT len(m), m[1], m[2], m[3], m[100], list_sum(m) FROM (SELECT min(v, 100) AS m FROM t)
+----
+100	0	1	3	197	9866
+
+query
+SELECT len(m), m[1], m[2], m[3], m[200], list_sum(m) FROM (SELECT arg_max(i, v, 200) AS m FROM t)
+----
+200	5367	10734	16101	20685	4961793
+
+query
+SELECT len(m), m[1], m[2], m[3], m[17], m[100] FROM (SELECT max(s, 100) AS m FROM t)
+----
+100	a prefix all share 100001	a prefix all share 099999	a prefix all share 099997	a prefix all share 099970	a prefix all share 099803
+
+query
+SELECT len(m), m[1], m[200], list_sum(m) FROM (SELECT arg_max(i, s, 200) AS m FROM t)
+----
+200	5367	20685	4961793
+
+query
+SELECT g, m[1], m[20], list_sum(m), a[1], a[20], list_sum(a) FROM (SELECT g, max(v, 20) AS m, arg_min(i, v, 20) AS a FROM t GROUP BY g) ORDER BY g
+----
+0	100001	99889	1999159	0	44805	496353
+1	99984	99872	1998893	46333	45790	515510
+2	99965	99851	1998417	47318	46775	535210
+
+query
+SELECT count(*) FROM (
+    SELECT g, unnest(arg_min(s, v, 300)) AS s FROM t GROUP BY g
+    EXCEPT
+    SELECT g, s FROM (SELECT g, s, row_number() OVER (PARTITION BY g ORDER BY v) AS place FROM t) WHERE place <= 300
+)
+----
+0
+
+query
+SELECT len(m), m[1], m[50], list_sum(m) FROM (SELECT max(v, 50) AS m FROM (SELECT v FROM t ORDER BY v))
+----
+50	100001	99902	4997633
+
+query
+SELECT len(m), m[1], m[30] FROM (SELECT max(v, 50) AS m FROM (SELECT v FROM t ORDER BY v LIMIT 30))
+----
+30	58	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE largest = l[-1:-20:-1] AND least = l[:20])
+FROM (SELECT max(s, 20) OVER w AS largest, arg_min(s, v, 20) OVER w AS least, list_sort(list(s) OVER w) AS l
+      FROM t WHERE i < 2000 WINDOW w AS (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))
+----
+2000	2000
+
+statement error
+SELECT count(m) FROM (SELECT max(i, 1 + i % 3) OVER (ORDER BY i ROWS BETWEEN 200 PRECEDING AND CURRENT ROW) AS m FROM range(5000) t(i)) q
+----
+<REGEX>:.*Mismatched n values in min/max/arg_min/arg_max.*

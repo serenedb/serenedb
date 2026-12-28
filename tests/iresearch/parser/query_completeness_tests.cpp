@@ -53,6 +53,8 @@ TEST(QueryCompletenessTest, TerminatedStatementsAreComplete) {
          "SELECT $end$c; d$end$;",
          "SELECT \"a;b\" FROM tbl;",
          "SELECT\xc2\xa0 1;",
+         "SELECT 5 BETWEEN $a\xc2\xa0"
+         "AND\xc2\xa0$b;",
          "BEGIN;",
          "BEGIN TRANSACTION;",
          "END;",

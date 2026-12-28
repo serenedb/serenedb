@@ -27,13 +27,16 @@ DIGEST_VERSION = "3"
 NOT_BUILD_INPUTS = (
     ".github/*", ".claude/*", "packages/*", "serene-ui/*", "apps/*",
     "tests/drivers/*", "scripts/ci/testlib/*", "scripts/ci/skips/*",
-    "tests/bench/*/bench.py", "tests/bench/*/*.sql", "scripts/ci/bench.sh", "scripts/ci/machine.sh",
+    "tests/bench/*/bench.py", "tests/bench/*/*.sql", "tests/bench/*/*.pin", "scripts/ci/bench.sh",
+    "scripts/ci/machine.sh",
     "scripts/ci/build_base.sh", "scripts/ci/bench_machines.json", "scripts/ci/bench_cloud.py",
-    "scripts/ci/bench_cloud.sh", "scripts/ci/bench_trigger.py", "scripts/ci/aws/*", "scripts/ci/tests/*",
+    "scripts/ci/bench_cloud.sh", "scripts/ci/bench_report.py", "scripts/ci/bench_trigger.py", "scripts/ci/rerun_lost.py",
+    "scripts/ci/aws/*",
+    "scripts/ci/tests/*",
     "scripts/ci/test.py", "scripts/ci/ci.py", "scripts/ci/steps/*", "scripts/gtest-parallel/*",
     "scripts/ci/run_shard.sh", "scripts/ci/bugfix_check.sh", "scripts/ci/report.py",
-    "scripts/ci/classify-changes.sh", "scripts/ci/config.sh",
-    "scripts/coverage/*", "scripts/land.sh",
+    "scripts/ci/classify-changes.sh", "scripts/ci/config.sh", "scripts/ci/ccache.sh",
+    "scripts/coverage/*", "scripts/land.sh", "scripts/setup_*.sh",
     "scripts/check_submodule_pointers.py",
     "*.md", ".pre-commit-config.yaml", ".clang-format", ".clang-tidy", ".lldbinit",
     "lldb_addons.py", "LICENSE",
@@ -383,20 +386,10 @@ def cmd_shards(args):
     print(f"{total:.0f}s of work, biggest unit {biggest:.0f}s, {count} shard(s)", file=sys.stderr)
 
 
-def plan_runs(main, *extra, remote=False):
-    runs = [*main, *(r for shards in extra for r in shards)]
-    return {"inline": not remote and len(main) <= 1, "names": [r["name"] for r in runs],
-            "runs": {r["name"]: {k: v for k, v in r.items() if k != "name"} for r in runs}}
-
-
 def cmd_runs(args):
-    planned = plan_runs(*(json.loads(s) for s in args.shards), remote=args.remote)
-    if args.tsv:
-        Path(args.tsv).write_text("".join(
-            f"{name}\t{r['spec']}\t{r['plan']}\t{r['check']}\n" for name, r in planned["runs"].items()))
-    print(f"remote={str(not planned['inline']).lower()}")
-    print(f"shards={json.dumps(planned['names'])}")
-    print(f"runs={json.dumps(planned['runs'])}")
+    runs = {r.pop("name"): r for shards in args.shards for r in json.loads(shards)}
+    print(f"shards={json.dumps(list(runs))}")
+    print(f"runs={json.dumps(runs)}")
 
 
 def timing_key(config, arch):
@@ -466,6 +459,8 @@ def cmd_select_suites(args):
     out = ["--corpus"] if args.corpus else []
     if args.pg_regress:
         out += ["--pg-regress"]
+    if args.es_regress:
+        out += ["--es-regress"]
     if not args.everything:
         out += ["--suite", "sqllogic", "--suite", "recovery", "--suite", "cancellation",
                 "--suite", "gtest", "--suite", "drivers", "--suite", "stress"]
@@ -781,12 +776,8 @@ def main(argv):
     p.add_argument("test_args", nargs=argparse.REMAINDER,
                    help="test.py selection arguments after --")
     p.set_defaults(fn=cmd_shards)
-    p = sub.add_parser("runs", help="join a build's shard lists (main first) into the runs of its "
-                                    "tests, and say whether the build job runs them itself")
+    p = sub.add_parser("runs", help="join a build's shard lists into the runs of its test jobs")
     p.add_argument("shards", nargs="+", help="shard lists `shards` printed")
-    p.add_argument("--tsv", default="", help="also write the runs here, one per line")
-    p.add_argument("--remote", action="store_true",
-                   help="test jobs run even a single shard: the build's machine runs no tests")
     p.set_defaults(fn=cmd_runs)
     p = sub.add_parser("timing", help="write the store's timing snapshot for a config as JSON")
     p.add_argument("--config", required=True)
@@ -808,6 +799,7 @@ def main(argv):
     p.add_argument("--pg-regress", action="store_true",
                    help="PostgreSQL's regression tests too, against PostgreSQL as well where the run has "
                         "the postgres suite")
+    p.add_argument("--es-regress", action="store_true", help="compare serened with Elasticsearch")
     p.add_argument("--iresearch", action="store_true")
     p.add_argument("--re2", action="store_true")
     p.add_argument("--croaring", action="store_true")

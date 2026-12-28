@@ -159,7 +159,7 @@ std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
 }
 
 std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
-  duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
+  std::span<const MergeSource> sources,
   const IndexFieldOptions* field_options) {
   SDB_ASSERT(absl::c_none_of(
     sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
@@ -177,7 +177,7 @@ std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
                             ? field_options->GetColumnOptions(id).distinct
                             : DistinctStats::None;
     columns.push_back(
-      HotColumnReader::Concat(db, id, first_col->Type(), distinct, parts));
+      HotColumnReader::Concat(id, first_col->Type(), distinct, parts));
   }
   return columns;
 }
@@ -405,6 +405,7 @@ struct ColumnMerger::OrderedInput {
   ColumnReader::VectorScratch scratch;
   std::optional<duckdb::Vector> owned;
   bool fresh;
+  bool masked = false;
   uint32_t step;
   const duckdb::Vector* batch = nullptr;
   const duckdb::sel_t* rows = nullptr;
@@ -419,7 +420,6 @@ struct ColumnMerger::OrderedInput {
   uint32_t size = 0;
   uint32_t pending = 0;
   uint32_t base = 0;
-  bool masked = false;
 };
 
 void ColumnMerger::OpenOrdered(OrderedInput& in, size_t si, field_id column,
@@ -948,7 +948,8 @@ class ColumnMerger::PartItem final : public MergeItem {
 
 ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
                            const IndexFieldOptions* field_options,
-                           const MergeOrder* order, duckdb::ObjectCache& cache)
+                           const MergeOrder* order,
+                           const duckdb::GlobalObjectCache::Scope& cache)
   : _sources{sources},
     _field_options{field_options},
     _order{order},
@@ -959,7 +960,6 @@ ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
     if (!s.col_reader) {
       continue;
     }
-    _db = &s.col_reader->Database();
     for (const auto& col : s.reader->Columns()) {
       if (field_options &&
           field_options->GetFieldKind(col->Id()) == FieldKind::None) {

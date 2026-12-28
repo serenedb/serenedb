@@ -7,7 +7,7 @@ statement ok
 CREATE DATABASE probe_other;
 
 statement ok
-CREATE MACRO probe_other.helper() AS 1;
+CREATE MACRO probe_other.public.helper() AS 1;
 
 statement ok
 CREATE DATABASE probe_mem;
@@ -16,22 +16,22 @@ statement ok
 CREATE MACRO probe_mem.public.probe_ignore(x) AS 42;
 
 statement ok
-CREATE MACRO probe_mem.public.probe_callee() AS probe_mem.public.probe_ignore(probe_other.helper());
+CREATE FUNCTION probe_mem.public.probe_callee() RETURNS int RETURN probe_mem.public.probe_ignore(probe_other.public.helper());
 
 statement ok
-CREATE TABLE probe_mem.probe_t(i INT);
+CREATE TABLE probe_mem.public.probe_t(i INT);
 
 statement ok
-CREATE TABLE probe_mem.probe_log(i INT);
+CREATE TABLE probe_mem.public.probe_log(i INT);
 
 statement ok
-CREATE TRIGGER probe_tr AFTER INSERT ON probe_mem.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.probe_log VALUES (probe_mem.public.probe_callee());
+CREATE TRIGGER probe_tr AFTER INSERT ON probe_mem.public.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.public.probe_log VALUES (probe_mem.public.probe_callee());
 
 statement ok
-INSERT INTO probe_mem.probe_t VALUES (1);
+INSERT INTO probe_mem.public.probe_t VALUES (1);
 
 query
-SELECT i FROM probe_mem.probe_log;
+SELECT i FROM probe_mem.public.probe_log;
 ----
 42
 
@@ -39,17 +39,17 @@ statement ok
 CREATE MACRO probe_mem.public.probe_unused() AS 1;
 
 statement ok
-CREATE MACRO probe_mem.public.probe_callee2() AS probe_mem.public.probe_ignore(probe_mem.public.probe_unused());
+CREATE FUNCTION probe_mem.public.probe_callee2() RETURNS int RETURN probe_mem.public.probe_ignore(probe_mem.public.probe_unused());
 
 statement ok
-CREATE TRIGGER probe_tr2 AFTER INSERT ON probe_mem.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.probe_log VALUES (probe_mem.public.probe_callee2());
+CREATE TRIGGER probe_tr2 AFTER INSERT ON probe_mem.public.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.public.probe_log VALUES (probe_mem.public.probe_callee2());
 
 statement error
 DROP MACRO probe_mem.public.probe_unused;
 ----
-db error: ERROR: cannot drop macro function probe_unused because other objects depend on it
-DETAIL: macro function probe_callee2 depends on macro function probe_unused
-trigger probe_tr2 depends on macro function probe_callee2
+db error: ERROR: cannot drop function probe_mem.public.probe_unused() because other objects depend on it
+DETAIL: function probe_mem.public.probe_callee2() depends on function probe_mem.public.probe_unused()
+trigger probe_tr2 on table probe_mem.public.probe_t depends on function probe_mem.public.probe_callee2()
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -60,26 +60,44 @@ DROP MACRO probe_mem.public.probe_ignore;
 
 # DUCKDB_ERROR: <REGEX>:.*Cannot drop entry "probe_callee2" because there are entries that depend on it.*
 statement error
-DROP MACRO probe_mem.public.probe_callee2;
+DROP FUNCTION probe_mem.public.probe_callee2;
 
 
 statement ok
 CREATE MACRO probe_mem.public.probe_keep(x) AS x;
 
 statement ok
-CREATE MACRO probe_mem.public.probe_callee3() AS probe_mem.public.probe_keep(probe_other.helper());
+CREATE FUNCTION probe_mem.public.probe_callee3() RETURNS int RETURN probe_mem.public.probe_keep(probe_other.public.helper());
+
+# serened's trigger can use objects of another database, and it depends on them
+statement ok
+CREATE TRIGGER probe_tr3 AFTER INSERT ON probe_mem.public.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.public.probe_log VALUES (probe_mem.public.probe_callee3());
+
+statement ok
+INSERT INTO probe_mem.public.probe_t VALUES (2);
+
+query
+SELECT i, count(*) FROM probe_mem.public.probe_log GROUP BY i ORDER BY i;
+----
+1	1
+42	3
 
 statement error
-CREATE TRIGGER probe_tr3 AFTER INSERT ON probe_mem.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.probe_log VALUES (probe_mem.public.probe_callee3());
+DROP DATABASE probe_other;
 ----
-<REGEX>:.*cannot reference "helper" from a different catalog.*
+db error: ERROR: cannot drop database probe_other because other objects depend on it
+DETAIL: function probe_mem.public.probe_callee() depends on function probe_other.public.helper()
+trigger probe_tr on table probe_mem.public.probe_t depends on function probe_mem.public.probe_callee()
+function probe_mem.public.probe_callee3() depends on function probe_other.public.helper()
+trigger probe_tr3 on table probe_mem.public.probe_t depends on function probe_mem.public.probe_callee3()
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
-DROP TRIGGER probe_tr ON probe_mem.probe_t;
+DROP TRIGGER probe_tr ON probe_mem.public.probe_t;
 
 statement ok
-DROP TRIGGER probe_tr2 ON probe_mem.probe_t;
+DROP TRIGGER probe_tr2 ON probe_mem.public.probe_t;
 
 statement ok
 DROP DATABASE probe_mem;

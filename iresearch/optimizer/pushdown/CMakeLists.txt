@@ -3,7 +3,6 @@ add_library_unity(
   OBJECT
   pushdown_aggregate.cpp
   pushdown_cross_product.cpp
-  pushdown_distinct.cpp
   pushdown_filter.cpp
   pushdown_get.cpp
   pushdown_inner_join.cpp
@@ -12,12 +11,16 @@ add_library_unity(
   pushdown_mark_join.cpp
   pushdown_outer_join.cpp
   pushdown_projection.cpp
+  pushdown_recursive_cte.cpp
   pushdown_secure_view.cpp
   pushdown_semi_anti_join.cpp
   pushdown_set_operation.cpp
   pushdown_single_join.cpp
   pushdown_window.cpp
-  pushdown_unnest.cpp)
+  pushdown_unnest.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_optimizer_pushdown>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_optimizer_pushdown>
+    PARENT_SCOPE
+)

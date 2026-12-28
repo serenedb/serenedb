@@ -7,7 +7,7 @@ statement ok
 call dsdgen(sf=0.01)
 
 statement ok
-pragma explain_output='OPTIMIZED_ONLY'
+SET explain_output='OPTIMIZED_ONLY'
 
 statement ok
 SET explain_output_format = 'CLI'

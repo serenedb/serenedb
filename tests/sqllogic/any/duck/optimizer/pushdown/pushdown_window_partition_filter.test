@@ -19,7 +19,7 @@ create table t1 as from VALUES
 	t(a, b);
 
 statement ok
-pragma explain_output=OPTIMIZED_ONLY
+SET explain_output=OPTIMIZED_ONLY
 
 statement ok
 create view window_with_filter as select a,  b, LEAD(b) OVER (partition by a) as lead from t1 where a != 'C';
@@ -126,6 +126,20 @@ D	B	70	2
 
 statement ok
 create table t2 as select range a, range%50 b, range%25 c from range(500);
+
+query
+select count(*), min(n), max(n), min(m), max(m) from (
+	select b, c, count(*) OVER (PARTITION BY b, c) n, count(*) OVER (PARTITION BY c) m from t2
+) where b > c;
+----
+250	10	10	20	20
+
+query
+select count(*), min(n), max(n), min(m), max(m) from (
+	select b, c, count(*) OVER (PARTITION BY b, c) n, count(*) OVER (PARTITION BY c, b) m from t2
+) where b > c;
+----
+250	10	10	10	10
 
 #
 # Push down auxillary monotonic filters

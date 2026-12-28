@@ -24,10 +24,12 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/queries/vector_similarity_query.hpp>
+#include <iresearch/utils/ordering/select.hpp>
 #include <iterator>
+#include <span>
 
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -78,24 +80,18 @@ irs::score_t RescoreBar(const ScanGlobalState::AnnState& a) noexcept {
 
 void PushBest(ScanGlobalState& g, std::span<const irs::ScoreDoc> hits) {
   auto& a = g.ann;
-  const auto limit = g.topk.limit;
   absl::MutexLock lock{&a.best_mutex};
+  if (!a.best) {
+    a.best.emplace(g.topk.limit);
+  }
   for (const auto& hit : hits) {
-    if (hit.score <= g.score_static_floor) {
-      continue;
-    }
-    if (a.best.size() < limit) {
-      a.best.push_back(hit);
-      absl::c_push_heap(a.best, BetterScore{});
-    } else if (BetterScore{}(hit, a.best.front())) {
-      absl::c_pop_heap(a.best, BetterScore{});
-      a.best.back() = hit;
-      absl::c_push_heap(a.best, BetterScore{});
+    if (hit.score > g.score_static_floor) {
+      a.best->Push(hit);
     }
   }
-  if (a.best.size() == limit &&
-      a.best.front().score > a.rescore_bar.load(std::memory_order_relaxed)) {
-    a.rescore_bar.store(a.best.front().score, std::memory_order_release);
+  if (a.best->Full() &&
+      a.best->Worst().score > a.rescore_bar.load(std::memory_order_relaxed)) {
+    a.rescore_bar.store(a.best->Worst().score, std::memory_order_release);
   }
 }
 
@@ -242,11 +238,12 @@ void PublishHits(ScanGlobalState& g, AnnLocalState& l) {
 void Merge(ScanGlobalState& g, AnnLocalState& l) {
   auto& t = g.topk;
   auto& a = g.ann;
-  a.ivf_budget.reset();
   if (!g.has_lookup_filter) {
     {
       absl::MutexLock lock{&a.best_mutex};
-      t.answer.assign(a.best.begin(), a.best.end());
+      const auto best =
+        a.best ? a.best->Values() : std::span<const irs::ScoreDoc>{};
+      t.answer.assign(best.begin(), best.end());
     }
     PlanFetch(g, l);
     return;
@@ -296,8 +293,7 @@ std::vector<irs::ScoreDoc> RankExactly(ScanGlobalState& g, RankedLocalState& l,
     root->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
     auto hits = collector.Flush();
     if (hits.size() > slots) {
-      std::nth_element(hits.begin(), hits.begin() + slots, hits.end(),
-                       BetterScore{});
+      irs::ordering::Select(hits.data(), hits.size(), slots, BetterScore{});
       hits = hits.first(slots);
     }
     for (auto& hit : hits) {

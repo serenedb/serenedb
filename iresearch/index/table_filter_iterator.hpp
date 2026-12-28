@@ -167,11 +167,11 @@ class ColFilterChain {
     // A row-gather column may end before the segment does: a row past its
     // end holds no value and fails the filter.
     bool row_gather = false;
+    duckdb::FilterPropagateResult verdict =
+      duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
-    duckdb::FilterPropagateResult verdict =
-      duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -342,7 +342,7 @@ class ColFilterChain {
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a
   // buffer sized to the entering survivor count, so every block rebinds it to
   // the full-capacity `_sel_data` store before refilling.
-  duckdb::buffer_ptr<duckdb::SelectionData> _sel_data;
+  std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
   // Adaptive execution order over `_cols` (duckdb ScanFilterInfo): cheaper /
   // more selective filters drift to the front by measured runtime. Kept

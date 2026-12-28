@@ -34,7 +34,6 @@
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 
@@ -321,7 +320,7 @@ TEST(GcpCredentialsTest, AuthorizesIcebergCatalogs) {
       << head;
     return Reply{Ok(R"({"defaults": {}, "overrides": {}})")};
   }};
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   EXPECT_EQ(
     Execute(
       *connection,

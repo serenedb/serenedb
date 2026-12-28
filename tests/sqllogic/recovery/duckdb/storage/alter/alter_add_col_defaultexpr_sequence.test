@@ -14,10 +14,14 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement ok
-CREATE TABLE db1.tbl (id INTEGER DEFAULT nextval('seq'), s VARCHAR);
+CREATE TABLE db1.public.tbl (id INTEGER DEFAULT nextval('seq'), s VARCHAR);
 
 statement ok
 USE db2;
 
+# serened looks the sequence up from where the statement is written, so the one of db1 is named in full
+statement error relation "seq" does not exist
+ALTER TABLE db1.public.tbl ADD COLUMN m INTEGER DEFAULT nextval('seq');
+
 statement ok
-ALTER TABLE db1.tbl ADD COLUMN m INTEGER DEFAULT nextval('seq');
+ALTER TABLE db1.public.tbl ADD COLUMN m INTEGER DEFAULT nextval('db1.public.seq');

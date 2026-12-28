@@ -24,7 +24,7 @@ Every submodule is our fork, so its bugs, gaps and slow paths are fixed in it ([
 - Stay close to upstream: an update takes its newest commit and is measured before it lands.
 - Patch in the submodule's own style: format the lines you change with its `.clang-format` when it has one (`git clang-format`), match the code around them otherwise, and never reformat lines you didn't change.
 - Pattern matching goes through RE2: a fast path goes inside our RE2 fork, where every caller gets it.
-- A generated submodule changes only through its script (`third_party/libstemmer_c`: `scripts/update_libstemmer.sh`).
+- A generated submodule changes only through its script (`third_party/libstemmer_c`: `scripts/update_libstemmer.sh`; the libraries in `third_party/boost`: `scripts/update_boost.py`, after the first or the last `#include` of one).
 - Submodules are shallow. To work in one: `git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*" && git fetch origin --unshallow`.
 
 ## Building

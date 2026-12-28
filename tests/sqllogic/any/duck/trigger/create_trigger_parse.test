@@ -3,49 +3,49 @@
 statement error
 CREATE TRIGGER my_trigger AFTER INSERT ON my_table INSERT INTO log_table VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
 CREATE TRIGGER my_trigger BEFORE DELETE ON my_table INSERT INTO log_table VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
 CREATE TRIGGER my_trigger INSTEAD OF INSERT ON my_table INSERT INTO log_table VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
 CREATE TRIGGER my_trigger AFTER UPDATE ON my_table INSERT INTO log_table VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
 CREATE TRIGGER my_trigger AFTER UPDATE OF col1, col2 ON my_table INSERT INTO log_table VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
 CREATE TRIGGER my_trigger AFTER INSERT ON my_table FOR EACH ROW INSERT INTO log_table VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
 CREATE TRIGGER my_trigger AFTER INSERT ON my_table FOR EACH STATEMENT INSERT INTO log_table VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
 CREATE TRIGGER IF NOT EXISTS my_trigger AFTER INSERT ON my_table INSERT INTO log_table VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
@@ -57,19 +57,19 @@ CREATE TRIGGER my_schema.my_trigger AFTER INSERT ON my_table INSERT INTO log_tab
 statement error
 CREATE TRIGGER my_trigger AFTER INSERT ON my_schema.my_table INSERT INTO log_table VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name "my_schema\.my_table" does not exist because schema "my_schema" does not exist\.\n
+<REGEX>:.*(Table with name "my_schema\.my_table" does not exist because schema "my_schema" does not exist|relation "my_schema\.my_table" does not exist).*
 
 
 statement error
 CREATE TRIGGER my_trigger AFTER INSERT ON my_table DELETE FROM other_table WHERE id = 1;
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
 CREATE TRIGGER my_trigger AFTER INSERT ON my_table UPDATE other_table SET col = 1;
 ----
-<REGEX>:(db error: ERROR|Catalog Error): Table with name my_table does not exist!\nDid you mean "pg_tables"\?\n
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
 
 
 statement error
@@ -94,7 +94,7 @@ statement error
 CREATE TRIGGER trg_on_view AFTER INSERT ON base_view FOR EACH STATEMENT
     INSERT INTO base_tbl VALUES (1);
 ----
-<REGEX>:(db error: ERROR|Binder Error): CREATE TRIGGER requires a base table, not a view or subquery\n
+<REGEX>:.*CREATE TRIGGER requires a base table(, not a view or subquery|\nDETAIL: view base_view is not a table\.)\n?.*
 
 
 statement error

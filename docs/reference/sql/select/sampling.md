@@ -20,7 +20,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 A sample is a random subset of rows. A query over a sample reads less data, so it runs faster and returns an approximate answer. Samples are also a quick way to look at a dataset while exploring it.
 
-`USING SAMPLE` samples the result of the whole `FROM` clause: after its joins, and before `WHERE`, grouping and aggregates. `TABLESAMPLE` samples one table in the `FROM` clause, before any join. Both are described under [Table samples](#table-samples).
+`USING SAMPLE` samples the result of the whole `FROM` clause: after its joins, and before `WHERE`, grouping and aggregates. `TABLESAMPLE` samples one item of the `FROM` clause, such as a table or a subquery, before any join. Both are described under [Table samples](#table-samples).
 
 ## Examples
 
@@ -92,7 +92,7 @@ The *sample size* says how many rows to take. Give it as a percentage, `10%` or 
 
 <SqlLogicTest id="reference/sql/select/sampling/rows_need_reservoir" />
 
-A sample changes from run to run *unless* you give a seed, with `REPEATABLE (seed)` or as the second value in the parentheses. Even with a seed, the sample is the same only when the query runs on one thread (`SET threads = 1`); with more threads it can differ. The exception is a `system` sample given as a percentage with a seed and taken directly from a SereneDB table or from Parquet files: it is the same with any number of threads, because a single thread reads the table to take it. That makes it slower on a large table.
+A sample changes from run to run *unless* you give a seed, with `REPEATABLE (seed)` or as the second value in the parentheses. Even with a seed, the sample is the same only when the query runs on one thread (`SET threads = 1`); with more threads it can differ. There are two exceptions. A `system` sample given as a percentage with a seed and taken directly from a SereneDB table or from Parquet files is the same with any number of threads, because a single thread reads the table to take it. That makes it slower on a large table. A sample with a seed of a subquery that ends in an `ORDER BY` on unique keys is the same with any number of threads too.
 
 ## Sampling methods
 
@@ -122,7 +122,7 @@ The average sample size is still the requested share of the rows, but its varian
 
 ## Table samples
 
-`TABLESAMPLE` takes the same options as `USING SAMPLE` and works the same way, with one difference: it samples the table it follows, directly, while `USING SAMPLE` samples the result of the whole `FROM` clause. The difference shows when the query has joins.
+`TABLESAMPLE` takes the same options as `USING SAMPLE` and works the same way, with one difference: it samples the item of the `FROM` clause it follows, directly, while `USING SAMPLE` samples the result of the whole `FROM` clause. The difference shows when the query has joins. The item can be a table, a subquery, a table function, a `VALUES` list or a join in parentheses. A `LATERAL` subquery or table function gives an error.
 
 `TABLESAMPLE` after a table gives the same result as a subquery on that table with `USING SAMPLE`. These two queries both sample `readings` **before** the join:
 

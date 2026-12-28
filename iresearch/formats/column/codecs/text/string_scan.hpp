@@ -261,8 +261,6 @@ struct EntryScan {
 std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot);
 
-bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
-
 Header SegmentHeader(duckdb::const_data_ptr_t base,
                      const ColumnSegment& segment, Shape shape,
                      ByteCodec codec);
@@ -281,7 +279,8 @@ using EntryRanges = std::vector<EntryRange>;
 
 EntryRanges Normalize(EntryRanges ranges);
 
-EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b);
+EntryRanges Intersect(std::span<const EntryRange> a,
+                      std::span<const EntryRange> b);
 
 const duckdb::Value* StringConstant(
   const duckdb::BoundConstantExpression& constant) noexcept;

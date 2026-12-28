@@ -114,13 +114,11 @@ std::string Digitless(std::string_view message) {
 
 class ColCodecCorruptionTest : public TestBase {
  protected:
-  duckdb::DatabaseInstance& Db() { return *_db.instance; }
-
   void Write(const std::filesystem::path& path, const Case& c, uint64_t& offset,
              uint64_t& size) {
-    tests::IndexDir dir{Db(), path.string()};
+    tests::IndexDir dir{path.string()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), irs::WriteTier::Flush};
+      irs::ColWriter w{dir.Tracker(kSeg), irs::WriteTier::Flush};
       auto& cw = w.OpenColumn(
         kField, c.type, {.row_group_size = kRgSize, .compression = c.codec});
       for (uint64_t pos = 0; pos < c.rows;) {
@@ -167,7 +165,7 @@ class ColCodecCorruptionTest : public TestBase {
 
   void Read(const std::filesystem::path& path, const Case& c,
             const Value& probe, std::set<std::string>& messages) {
-    tests::IndexDir dir{Db(), path.string()};
+    tests::IndexDir dir{path.string()};
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
@@ -219,7 +217,7 @@ class ColCodecCorruptionTest : public TestBase {
       reader.FetchRows(batch, out, 0);
     });
     Guarded(messages, [&] {
-      duckdb::Connection con{_db};
+      duckdb::Connection con;
       const duckdb::ExpressionFilter filter{
         duckdb::BoundComparisonExpression::Create(
           duckdb::ExpressionType::COMPARE_EQUAL,
@@ -336,7 +334,6 @@ class ColCodecCorruptionTest : public TestBase {
     EXPECT_EQ(absl::StrJoin(messages, "\n"), absl::StrJoin(c.rejected, "\n"));
   }
 
-  duckdb::DuckDB _db = ::tests::NewInstance();
   size_t _next = 0;
 };
 
@@ -970,7 +967,7 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsRejectALargerFieldAtTheirLastEntry) {
       ASSERT_NO_FATAL_FAILURE(
         RewritePacked(path / irs::FileName(kSeg, irs::kColFile), offset, size,
                       lengths, change));
-      tests::IndexDir dir{Db(), path.string()};
+      tests::IndexDir dir{path.string()};
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
@@ -989,13 +986,14 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsRejectALargerFieldAtTheirLastEntry) {
     /*lengths=*/true, [](std::vector<uint32_t>& lengths) { ++lengths.back(); },
     [](irs::SegmentReader& r, const irs::ColumnReader& col) {
       constexpr duckdb::idx_t kHits = 65;
+      constexpr duckdb::idx_t kStride = 5;
       const uint64_t anchor =
         col.RowCount() / STANDARD_VECTOR_SIZE * uint64_t{STANDARD_VECTOR_SIZE};
       const auto span = static_cast<duckdb::idx_t>(col.RowCount() - anchor);
-      ASSERT_GT(span, kHits);
+      ASSERT_GT(span, kHits * kStride);
       duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
       for (duckdb::idx_t i = 0; i < kHits; ++i) {
-        sel.set_index(i, span - kHits + i);
+        sel.set_index(i, span - 1 - (kHits - 1 - i) * kStride);
       }
       auto state = col.InitScan(r.Ctx());
       duckdb::Vector out{LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
@@ -1067,7 +1065,7 @@ TEST_F(ColCodecCorruptionTest,
   }
   std::set<std::string> messages;
   ASSERT_NO_FATAL_FAILURE(Read(path, c, c.value(3), messages));
-  tests::IndexDir dir{Db(), path.string()};
+  tests::IndexDir dir{path.string()};
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
@@ -1216,7 +1214,7 @@ TEST_F(ColCodecCorruptionTest,
       io.seekp(static_cast<std::streamoff>(offset));
       io.write(reinterpret_cast<const char*>(&h), sizeof(h));
     }
-    tests::IndexDir dir{Db(), path.string()};
+    tests::IndexDir dir{path.string()};
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
@@ -1268,7 +1266,7 @@ TEST_F(ColCodecCorruptionTest,
       io.seekp(static_cast<std::streamoff>(offset + at));
       io.write(reinterpret_cast<const char*>(&value), sizeof(value));
     }
-    tests::IndexDir dir{Db(), path.string()};
+    tests::IndexDir dir{path.string()};
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
@@ -1315,7 +1313,7 @@ TEST_F(ColCodecCorruptionTest, OnpairFramesShorterThanTheirPaddingAreRefused) {
     io.seekp(static_cast<std::streamoff>(offset + h.off_frames));
     io.write(reinterpret_cast<const char*>(&frame), sizeof(frame));
   }
-  tests::IndexDir dir{Db(), path.string()};
+  tests::IndexDir dir{path.string()};
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
@@ -1457,7 +1455,7 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsOfEntriesWithoutFramesAreRefused) {
 
 TEST_F(ColCodecCorruptionTest,
        OverflowStringsPastTheStartOfATinyFileAreRefused) {
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     auto out = dir.Create("tiny");
     const irs::byte_type bytes[] = {1, 2};
@@ -1465,7 +1463,7 @@ TEST_F(ColCodecCorruptionTest,
     out->Close();
   }
   const auto file = dir.Open("tiny", duckdb::MappedFileAccess::SEQUENTIAL);
-  irs::ReadContext ctx{Db(), file.get()};
+  irs::ReadContext ctx{file.get()};
   duckdb::Vector result{LogicalType::VARCHAR, 1};
   try {
     ctx.ReadString(result, 0, 0);

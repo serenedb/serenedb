@@ -97,7 +97,7 @@ Raise `sdb_hnsw_ef_search` first: it needs no new build.
 
 The default keeps recall about the same for a larger `LIMIT`: at `LIMIT 100` it returned 0.939 and 0.961 of the 100 nearest rows. The setting is set the same way as `sdb_hnsw_ef_search`, for a session or with `SET LOCAL`.
 
-An `ivf` query that reads many clusters of a segment can spread that segment over several cores, each taking a range of its row groups ([`row_group_size`](../reference/sql/statements/create-index.md#index-options)). This helps on tables with a few large segments when you raise `sdb_ivf_search_nprobe`. When several such top-k searches run at once, new searches can use fewer workers to share the available cores.
+An `ivf` query that reads many clusters of a segment can spread that segment over several cores, each taking a range of its row groups ([`row_group_size`](../reference/sql/statements/create-index.md#index-options)). This helps on tables with a few large segments when you raise `sdb_ivf_search_nprobe`.
 
 A query that reads few clusters keeps each segment on one core, and so does every `hnsw` query. An exact search ([`sdb_ann_force_exact`](./visibility-and-maintenance.md#session-settings)) spreads each segment over its row groups.
 

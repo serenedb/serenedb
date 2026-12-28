@@ -111,17 +111,14 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
   }
 }
 
-void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
-                 uint64_t size, SegmentMeta& meta) {
-  in.Set<duckdb::DatabaseInstance&>(db);
-  in.ReadOptionalList(
-    kSegColumns, "columns",
-    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        CheckColumnRanges(meta.columns.emplace_back(DeserializeColumnMeta(obj)),
-                          size);
-      });
-    });
+void ReadColumns(duckdb::BinaryDeserializer& in, uint64_t size,
+                 SegmentMeta& meta) {
+  in.ReadOptionalObjects(kSegColumns, "columns", meta.columns,
+                         [&](duckdb::BinaryDeserializer& obj) {
+                           auto column = DeserializeColumnMeta(obj);
+                           CheckColumnRanges(column, size);
+                           return column;
+                         });
   in.ReadOptionalList(
     kSegRowGroupStarts, "row_group_starts",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -134,7 +131,6 @@ void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
       }
       meta.row_group_starts.push_back(start);
     });
-  in.Unset<duckdb::DatabaseInstance>();
 }
 
 #ifndef IRESEARCH_NO_VECTOR
@@ -255,27 +251,19 @@ void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
     kSegTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
       meta.terms = term_dict::ReadTerms(terms, stream, files.Size(kIdxFile));
     });
-  in.ReadOptionalList(
-    kSegNorms, "norms",
-    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        meta.norms.push_back(DeserializeNormColumn(obj, files.Size(kNrmFile)));
-      });
+  in.ReadOptionalObjects(
+    kSegNorms, "norms", meta.norms, [&](duckdb::BinaryDeserializer& obj) {
+      return DeserializeNormColumn(obj, files.Size(kNrmFile));
     });
 #ifndef IRESEARCH_NO_VECTOR
-  in.ReadOptionalList(
-    kSegHnsw, "hnsw",
-    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        meta.hnsw.push_back(ReadHnsw(obj, files.Size(kIdxFile)));
-      });
-    });
-  in.ReadOptionalList(
-    kSegIvf, "ivf", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        meta.ivf.push_back(ReadIvf(obj, files.Size(kIdxFile)));
-      });
-    });
+  in.ReadOptionalObjects(kSegHnsw, "hnsw", meta.hnsw,
+                         [&](duckdb::BinaryDeserializer& obj) {
+                           return ReadHnsw(obj, files.Size(kIdxFile));
+                         });
+  in.ReadOptionalObjects(kSegIvf, "ivf", meta.ivf,
+                         [&](duckdb::BinaryDeserializer& obj) {
+                           return ReadIvf(obj, files.Size(kIdxFile));
+                         });
 #endif
 }
 
@@ -345,21 +333,23 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
 #endif
 }
 
-SegmentMeta ParseSegmentBody(duckdb::DatabaseInstance& db,
-                             const SegmentFiles& files, std::string_view body) {
+SegmentMeta ParseSegmentBody(const SegmentFiles& files, std::string_view body,
+                             std::optional<duckdb::RenumberType> renumber) {
   SegmentMeta meta;
   format_utils::UnpackMeta(
     [&] { return SegFile(files); }, body,
     [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
-      ReadColumns(in, db, files.Size(kColFile), meta);
+      if (renumber) {
+        in.Set(*renumber);
+      }
+      ReadColumns(in, files.Size(kColFile), meta);
       ReadIndex(in, stream, files, meta);
     });
   return meta;
 }
 
-SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
-                             const SegmentFiles& files,
-                             std::string_view bytes) {
+SegmentMeta ParseSegmentMeta(const SegmentFiles& files, std::string_view bytes,
+                             std::optional<duckdb::RenumberType> renumber) {
   if (bytes.size() < kChecksumBytes) {
     Corrupted(files, absl::StrCat("of ", bytes.size(), " bytes is truncated"));
   }
@@ -368,22 +358,24 @@ SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
       absl::little_endian::Load32(bytes.data() + body.size())) {
     Corrupted(files, "does not match its checksum");
   }
-  return ParseSegmentBody(db, files, body);
+  return ParseSegmentBody(files, body, renumber);
 }
 
 duckdb::MemoryStream WriteSegment(FileTracker& tracker,
-                                  format_utils::MetaWriter parts) {
+                                  format_utils::MetaWriter parts,
+                                  compression::Method method) {
   auto body = format_utils::Serialized(parts);
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
-  format_utils::PackMeta(*out, body);
+  format_utils::PackMeta(*out, body, method);
   out->Write(absl::little_endian::FromHost32(out->Checksum()));
   const auto size = out->Position();
   tracker.Closed(kSegFile, size, out->Close());
   return body;
 }
 
-SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                        std::string_view root, const SegmentFiles& files) {
+SegmentMeta ReadSegment(duckdb::FileSystem& fs, std::string_view root,
+                        const SegmentFiles& files,
+                        std::optional<duckdb::RenumberType> renumber) {
   const auto path = fs.JoinPath(root, SegFileName(files));
   const auto size = files.Size(kSegFile);
   const duckdb::WrittenFile written{size, files.Tag(kSegFile), true};
@@ -393,13 +385,13 @@ SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
     absl::Cleanup evict = [&] { blocks->Evict(0, size); };
     const auto pin = blocks->Pin(0, size);
     return ParseSegmentMeta(
-      db, files, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()});
+      files, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()}, renumber);
   }
   const auto handle = fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   CheckSegSize(files, handle->GetFileSize());
   const auto bytes = std::make_unique_for_overwrite<char[]>(size);
   handle->Read(duckdb::QueryContext{}, bytes.get(), size, 0);
-  return ParseSegmentMeta(db, files, {bytes.get(), size});
+  return ParseSegmentMeta(files, {bytes.get(), size}, renumber);
 }
 
 }  // namespace irs

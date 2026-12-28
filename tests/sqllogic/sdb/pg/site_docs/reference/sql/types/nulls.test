@@ -83,7 +83,8 @@ statement error
 INSERT INTO customers
 VALUES (5, NULL, '555-0199', 5);
 ----
-db error: ERROR: NOT NULL constraint failed: customers."name"
+db error: ERROR: null value in column "name" of relation "customers" violates not-null constraint
+DETAIL: Failing row contains (5, null, 555-0199, 5).
 
 
 # DOCS_TEST_END
@@ -92,7 +93,8 @@ statement error
 INSERT INTO customers
 VALUES (NULL, 'Barbara', NULL, NULL);
 ----
-db error: ERROR: NOT NULL constraint failed: customers.id
+db error: ERROR: null value in column "id" of relation "customers" violates not-null constraint
+DETAIL: Failing row contains (null, Barbara, null, null).
 
 
 # DOCS_TEST: compare_with_null
@@ -508,7 +510,8 @@ statement error
 INSERT INTO customers (id, name)
 VALUES (5, 'Barbara');
 ----
-db error: ERROR: NOT NULL constraint failed: customers.phone
+db error: ERROR: null value in column "phone" of relation "customers" violates not-null constraint
+DETAIL: Failing row contains (5, Barbara, null, null).
 
 
 # DOCS_TEST: typed_null

@@ -83,6 +83,7 @@ endif()
 message(STATUS "SERENEDB PLAIN VERSION: ${SERENEDB_PLAIN_VERSION}")
 message(STATUS "SERENEDB VERSION: ${SERENEDB_VERSION}")
 
+set(CMAKE_CXX_FLAGS_INIT "-nostdinc++ -nostdlib++")
 project(
     serenedb
     LANGUAGES CXX C ASM
@@ -90,6 +91,7 @@ project(
 )
 
 list(PREPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)
+include(CompilerCache)
 include(SereneDBUtils)
 include(DuckDB)
 
@@ -133,7 +135,7 @@ option(
 
 option(
     IRESEARCH_BENCH
-    "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
+    "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides core_functions and icu"
     OFF
 )
 if(IRESEARCH_BENCH AND (SDB_GTEST OR SDB_BENCH_MICRO))
@@ -715,9 +717,9 @@ add_custom_target(
     COMMAND
         ${CMAKE_COMMAND} -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
         -DSOURCE_DIR=${serenedb_SOURCE_DIR}
-        -DOUTPUT=${CMAKE_BINARY_DIR}/build_commit.h -P
+        -DOUTPUT=${CMAKE_BINARY_DIR}/build_commit.hpp -P
         ${serenedb_SOURCE_DIR}/cmake/BuildCommit.cmake
-    BYPRODUCTS ${CMAKE_BINARY_DIR}/build_commit.h
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/build_commit.hpp
     VERBATIM
 )
 

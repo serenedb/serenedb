@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
@@ -33,15 +31,11 @@ namespace irs::analysis {
 
 struct StopwordSet final : duckdb::ObjectCacheEntry,
                            dict::StringSet<std::string> {
-  static constexpr std::string_view ObjectType() { return "stopword_set"; }
-
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-
   static std::shared_ptr<const StopwordSet> GetOrBuild(
     duckdb::SharedObjectCache& cache, std::unique_ptr<StopwordSet> set) {
     const auto hash = ToHex(set->Hash());
-    const auto key = absl::StrCat(ObjectType(), ":", std::string_view{hash});
-    return cache.GetOrBuild<StopwordSet>(key, [&] { return std::move(set); });
+    return cache.GetOrBuild<StopwordSet>(std::string_view{hash},
+                                         [&] { return std::move(set); });
   }
 
   explicit StopwordSet(std::vector<std::string> mask) {
@@ -50,9 +44,7 @@ struct StopwordSet final : duckdb::ObjectCacheEntry,
     }
   }
 
-  duckdb::optional_idx GetEstimatedCacheMemory() const final {
-    return MemoryBytes();
-  }
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return MemoryBytes(); }
 };
 
 }  // namespace irs::analysis

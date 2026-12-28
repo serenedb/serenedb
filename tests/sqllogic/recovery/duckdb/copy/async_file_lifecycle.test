@@ -1,6 +1,5 @@
 control substitution on
 
-# SereneDB's local file system delays opens, reads and writes directly.
 # Keep the delay during both asynchronous COPY and the synchronous control.
 statement ok
 SET threads=1;
@@ -9,7 +8,7 @@ statement ok
 SET async_threads=2;
 
 statement ok
-SET GLOBAL debug_local_file_system_delay_ms=1;
+SET sdb_faults = 'slow_local_file_io';
 
 statement ok
 CREATE TABLE lifecycle AS
@@ -174,4 +173,4 @@ count
 4096
 
 statement ok
-SET GLOBAL debug_local_file_system_delay_ms=0;
+SET sdb_faults = '-slow_local_file_io';

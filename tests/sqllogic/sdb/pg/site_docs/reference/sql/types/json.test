@@ -51,12 +51,12 @@ payload	json
 
 query
 SELECT
-    (payload -> 'user') = '"ana"' AS with_parentheses,
+    payload -> 'user' = '"ana"' AS compared,
     payload['user'] AS subscript
 FROM events
 WHERE id = 1;
 ----
-with_parentheses	subscript
+compared	subscript
 t	"ana"
 
 # DOCS_TEST: jsonb_array

@@ -25,13 +25,13 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -43,9 +43,9 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/ai/common.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/ai/common.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -149,8 +149,7 @@ const duckdb::LogicalType& AnswerType(SystemOneType type) {
   return kTypes[static_cast<size_t>(type)];
 }
 
-void ValidateLabels(SystemOneType type,
-                    const std::vector<std::string>& labels) {
+void ValidateLabels(SystemOneType type, std::span<const std::string> labels) {
   irs::containers::FlatHashSet<std::string_view> seen;
   for (const auto& label : labels) {
     if (label.empty()) {
@@ -179,7 +178,7 @@ void ValidateLabels(SystemOneType type,
 }
 
 std::string CriteriaJson(SystemOneType type,
-                         const std::vector<Criterion>& criteria) {
+                         std::span<const Criterion> criteria) {
   if (type != SystemOneType::Score) {
     return CriteriaObject(criteria);
   }
@@ -393,7 +392,7 @@ struct SystemOneBindData final : public AIFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<SystemOneBindData>();
+    const auto& o = irs::utils::downCast<SystemOneBindData>(other);
     return endpoint == o.endpoint && questions == o.questions &&
            multi == o.multi && batch_size == o.batch_size;
   }
@@ -402,21 +401,16 @@ struct SystemOneBindData final : public AIFunctionData {
 std::unique_ptr<duckdb::FunctionData> SystemOneBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
-  const auto instructions = FoldString(input, 1, kFn, "instructions");
-  const auto noul = FoldArgument(input, 2, kFn, "noul");
-  const auto choice = FoldArgument(input, 3, kFn, "choice");
-  const auto score = FoldArgument(input, 4, kFn, "score");
-  const auto questions = FoldArgument(input, 5, kFn, "questions");
-  const auto batch_size = FoldArgument(input, 6, kFn, "batch_size");
+  const auto instructions = FoldString(input, 1);
+  const auto noul = FoldArgument(input, 2);
+  const auto choice = FoldArgument(input, 3);
+  const auto score = FoldArgument(input, 4);
+  const auto questions = FoldArgument(input, 5);
+  const auto batch_size = FoldArgument(input, 6);
 
   auto bind = std::make_unique<SystemOneBindData>();
-  bind->endpoint = {
-    .fn = std::string{kFn},
-    .api = &kSystemOneApi,
-    .secret_name = FoldString(input, 8, kFn, "secret_name"),
-    .model = FoldString(input, 7, kFn, "model"),
-    .superuser = input.Role().is_superuser,
-  };
+  bind->endpoint = BindEndpoint(input, BinderOf(input), kFn, kSystemOneApi, 8,
+                                FoldString(input, 7));
   const auto kinds =
     int{noul.has_value()} + int{choice.has_value()} + int{score.has_value()};
   if (questions) {
@@ -711,7 +705,7 @@ std::unique_ptr<ScalarWork> SystemOneBindData::Start(
 }  // namespace
 
 void RegisterSystemOneFunction(duckdb::BuiltinFunctions& loader) {
-  auto fn = MakeAIFunction(kFn, duckdb::LogicalType::DOUBLE, SystemOneBind);
+  auto fn = MakeAIFunction(kFn, duckdb::LogicalType::ANY, SystemOneBind);
   auto& signature = fn.GetSignature();
   signature.AddParameter(duckdb::Identifier{"input"},
                          duckdb::LogicalType::VARCHAR);

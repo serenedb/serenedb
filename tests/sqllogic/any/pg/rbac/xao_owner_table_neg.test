@@ -86,7 +86,7 @@ connection cbabsky user=xao_otn_babsky password=xao_otn_babsky_pw
 statement error
 ALTER TABLE xao_otn_clickclack OWNER TO xao_otn_babsky;
 ----
-db error: ERROR: Table with name xao_otn_clickclack does not exist!<slt:ignore>
+db error: ERROR: relation "xao_otn_clickclack" does not exist<slt:ignore>
 
 
 # (b) owner cannot transfer to a role it cannot SET ROLE to (iceberg)

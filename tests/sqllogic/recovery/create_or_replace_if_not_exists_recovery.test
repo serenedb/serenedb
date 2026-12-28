@@ -2,12 +2,11 @@ control substitution on
 
 # CREATE OR REPLACE and CREATE ... IF NOT EXISTS across a crash.
 #
-# A replace is the next version of the entry and a skipped IF NOT EXISTS is no
-# version at all, so after a restart the catalog has to hold exactly what was
-# committed: the replacing definition when the replace committed, the replaced
-# one when it rolled back, failed to commit, or was still open at the crash,
-# and the untouched original when IF NOT EXISTS skipped. Every kind is asserted
-# once in memory and again after the restart.
+# After a restart the catalog has to hold exactly what was committed: the
+# replacing definition when the replace committed, the replaced one when it
+# rolled back, failed to commit, or was still open at the crash, and the
+# untouched original when IF NOT EXISTS skipped. Every kind is asserted once in
+# memory and again after the restart.
 #
 # The restarts cover both ways the catalog comes back: WAL replay (sections 1
 # to 3, and the tail in section 5) and a checkpoint (sections 4 and 6). The two
@@ -102,7 +101,7 @@ db error: ERROR: cannot change name of view column "n" to "z"
 statement error
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT 'x' AS n FROM coinr_base;
 ----
-db error: ERROR: cannot change data type of view column "n" from INTEGER to VARCHAR
+db error: ERROR: cannot change data type of view column "n" from integer to text
 
 
 # IF NOT EXISTS skips an existing view without touching its definition.
@@ -160,8 +159,8 @@ m
 301
 
 
-# Two writers replacing one view: the second is refused while the first holds
-# its version, and only the first reaches the log.
+# Two writers replacing one view: the first to commit wins, and only its version
+# reaches the log.
 statement ok
 CREATE VIEW coinr_v_ww AS SELECT 1 AS k;
 
@@ -177,23 +176,25 @@ CREATE OR REPLACE VIEW coinr_v_ww AS SELECT 2 AS k;
 
 
 connection w2
-statement error
-CREATE OR REPLACE VIEW coinr_v_ww AS SELECT 3 AS k;
-----
-db error: ERROR: could not serialize access due to concurrent update of "coinr_v_ww"
+statement ok
+BEGIN;
 
 
 connection w2
-query
-SELECT k FROM coinr_v_ww;
-----
-k
-1
+statement ok
+CREATE OR REPLACE VIEW coinr_v_ww AS SELECT 3 AS k;
 
 
 connection w1
 statement ok
 COMMIT;
+
+
+connection w2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coinr_v_ww"
 
 
 query
@@ -207,7 +208,7 @@ k
 # 1. WAL replay. Tables.
 # ----------------------------------------------------------------------
 
-# OR REPLACE TABLE is a new table: new columns, new rows, no old comment.
+# OR REPLACE TABLE gives a table new columns and new rows, and no old comment.
 statement ok
 CREATE TABLE coinr_t (a INT);
 
@@ -239,10 +240,10 @@ second	20
 statement error
 CREATE OR REPLACE VIEW coinr_t AS SELECT 1 AS b;
 ----
-db error: ERROR: Existing object "coinr_t" is of type Table, trying to replace with type View
+db error: ERROR: "coinr_t" is not a view
 
 
-# Nor can a table a view still reads be replaced.
+# Nor can a table be replaced without a column that a view reads.
 statement ok
 CREATE TABLE coinr_t_dep (a INT);
 
@@ -258,9 +259,8 @@ CREATE VIEW coinr_t_dep_v AS SELECT a FROM coinr_t_dep;
 statement error
 CREATE OR REPLACE TABLE coinr_t_dep (z INT);
 ----
-db error: ERROR: cannot drop table coinr_t_dep because other objects depend on it
-DETAIL: view coinr_t_dep_v depends on table coinr_t_dep
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: cannot replace table coinr_t_dep because other objects depend on it
+DETAIL: view coinr_t_dep_v depends on column a of table coinr_t_dep
 
 
 statement ok
@@ -353,8 +353,8 @@ statement ok
 ROLLBACK;
 
 
-# Two writers creating one name IF NOT EXISTS: the second is refused while the
-# first is open, and the first one's definition and rows are what commit.
+# Two writers creating one name IF NOT EXISTS: the first to commit wins, with its
+# definition and rows.
 connection w1
 statement ok
 BEGIN;
@@ -371,10 +371,18 @@ INSERT INTO coinr_t_race VALUES (1);
 
 
 connection w2
-statement error
+statement ok
+BEGIN;
+
+
+connection w2
+statement ok
 CREATE TABLE IF NOT EXISTS coinr_t_race (b TEXT);
-----
-db error: ERROR: could not serialize access due to concurrent update of "coinr_t_race"
+
+
+connection w2
+statement ok
+INSERT INTO coinr_t_race VALUES ('w2');
 
 
 connection w1
@@ -382,7 +390,14 @@ statement ok
 COMMIT;
 
 
-# A write into the table another transaction is replacing cannot commit.
+connection w2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coinr_t_race"
+
+
+# A write into the table another transaction is replacing goes with the old rows.
 statement ok
 CREATE TABLE coinr_t_ww (a INT);
 
@@ -407,10 +422,8 @@ INSERT INTO coinr_t_ww VALUES ('w1');
 
 
 connection w2
-statement error
+statement ok
 INSERT INTO coinr_t_ww VALUES (2);
-----
-db error: ERROR: Attempting to write to table coinr_t_ww but another transaction is dropping it
 
 
 connection w1
@@ -535,8 +548,8 @@ k
 503
 
 
-# A second writer's replace is refused while the first is open; its IF NOT
-# EXISTS still finds the committed macro and skips.
+# While a writer's replace is open, IF NOT EXISTS of another one finds the
+# committed macro and skips. Of two replaces the first to commit wins.
 statement ok
 CREATE MACRO coinr_m_ww(x) AS x + 1;
 
@@ -552,13 +565,6 @@ CREATE OR REPLACE MACRO coinr_m_ww(x) AS x + 2;
 
 
 connection w2
-statement error
-CREATE OR REPLACE MACRO coinr_m_ww(x) AS x + 3;
-----
-db error: ERROR: could not serialize access due to concurrent update of "coinr_m_ww"
-
-
-connection w2
 statement ok
 CREATE MACRO IF NOT EXISTS coinr_m_ww(x) AS x + 4;
 
@@ -571,9 +577,26 @@ m
 1
 
 
+connection w2
+statement ok
+BEGIN;
+
+
+connection w2
+statement ok
+CREATE OR REPLACE MACRO coinr_m_ww(x) AS x + 3;
+
+
 connection w1
 statement ok
 COMMIT;
+
+
+connection w2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coinr_m_ww"
 
 
 query
@@ -685,9 +708,8 @@ INSERT INTO coinr_s_user (v) VALUES ('first');
 statement error
 CREATE OR REPLACE SEQUENCE coinr_s_used START 100;
 ----
-db error: ERROR: cannot drop sequence coinr_s_used because other objects depend on it
+db error: ERROR: cannot replace sequence coinr_s_used because other objects depend on it
 DETAIL: default value for column id of table coinr_s_user depends on sequence coinr_s_used
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # ----------------------------------------------------------------------
@@ -751,9 +773,8 @@ INSERT INTO coinr_ty_user VALUES ('on');
 statement error
 CREATE OR REPLACE TYPE coinr_ty_used AS ENUM ('other');
 ----
-db error: ERROR: cannot drop type coinr_ty_used because other objects depend on it
+db error: ERROR: cannot replace type coinr_ty_used because other objects depend on it
 DETAIL: column s of table coinr_ty_user depends on type coinr_ty_used
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # ----------------------------------------------------------------------
@@ -1390,13 +1411,13 @@ CREATE VIEW IF NOT EXISTS coinr_ns_s AS SELECT 1 AS k;
 statement error
 CREATE OR REPLACE VIEW coinr_ns_s AS SELECT 1 AS k;
 ----
-db error: ERROR: Existing object "coinr_ns_s" is of type Sequence, trying to replace with type View
+db error: ERROR: "coinr_ns_s" is not a view
 
 
 statement error
 CREATE OR REPLACE TABLE coinr_ns_s (k INT);
 ----
-db error: ERROR: Existing object "coinr_ns_s" is of type Sequence, trying to replace with type Table
+db error: ERROR: "coinr_ns_s" is not a table
 
 
 query
@@ -2506,7 +2527,8 @@ connection after_replay
 statement error
 INSERT INTO coinr_pk (id) VALUES (-1);
 ----
-db error: ERROR: CHECK constraint failed on table "coinr_pk" with expression CHECK((id > 0))
+db error: ERROR: new row for relation "coinr_pk" violates check constraint "coinr_pk_id_check"
+DETAIL: Failing row contains (-1, dflt).
 
 
 connection after_replay
@@ -2656,19 +2678,19 @@ DELETE FROM coinr_fr_audit;
 
 connection after_replay
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'catalog_append_fails';
 
 
 connection after_replay
 statement error
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT n * 7 AS n FROM coinr_base;
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 connection after_replay
 statement ok
-SET debug_force_commit_failure = false;
+SET sdb_faults = '-catalog_append_fails';
 
 
 connection after_replay

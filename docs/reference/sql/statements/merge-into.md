@@ -33,7 +33,7 @@ The source comes after `USING`, and the condition that pairs its rows with the r
 | `WHEN NOT MATCHED` | a source row that matches no row of the table | `INSERT` |
 | `WHEN NOT MATCHED BY SOURCE` | a row of the table that no source row matches | `UPDATE`, `DELETE` |
 
-The upsert above takes whole rows from the source in the `USING` clause. `WHEN MATCHED THEN UPDATE`, with no `SET`, overwrites a matched row with its source row, and `WHEN NOT MATCHED THEN INSERT` inserts a source row that matches nothing. Both take the source columns by position.
+The upsert above takes whole rows from the source in the `USING` clause. `WHEN MATCHED THEN UPDATE`, with no `SET`, overwrites a matched row with its source row, and `WHEN NOT MATCHED THEN INSERT` inserts a source row that matches nothing. Both take the source columns by position, one for each column of the table that isn't [generated](create-table.md#generated-columns).
 
 That example replaces a whole row when `sku` matches. Often the source is a _change set_ instead: keys, and the values that changed. `SET` names the columns to update. When the match compares columns of the same name in the source and the table, `USING` can name them in place of an `ON` condition.
 

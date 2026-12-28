@@ -484,11 +484,13 @@ def test_reset_restores_the_session_start():
             assert identity() == (group, group, login)
             c.execute("RESET role")
             assert identity() == (group, group, login)
+            c.execute("SET ROLE none")
+            assert identity() == (login, "none", login)
             c.execute("SET SESSION AUTHORIZATION DEFAULT")
-            assert identity() == (login, "none", login)
-            c.execute(f"SET ROLE {group}")
+            assert identity() == (group, group, login)
+            c.execute("SET ROLE none")
             c.execute("DISCARD ALL")
-            assert identity() == (login, "none", login)
+            assert identity() == (group, group, login)
     finally:
         admin.execute(f"DROP ROLE IF EXISTS {login}")
         admin.execute(f"DROP ROLE IF EXISTS {group}")
@@ -517,6 +519,29 @@ def test_custom_parameter_and_object_sqlstates():
         c.close()
 
 
+def test_damaged_serialized_statement_sqlstate():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for sql, part, value in (
+                ("SELECT a::INT", "select_list[0].type_expr", "null"),
+                ("SELECT a::INT", "select_list[0].type_expr", '{"class":"STAR","type":"STAR"}'),
+                ("SELECT a::INT", "select_list[0].query_location_length", "1099511627776"),
+                ("SELECT a IS NULL", "select_list[0].children", "[]"),
+                ("SELECT a", "select_list[0].class", '"INVALID"'),
+                ("SELECT 1 UNION SELECT 2", "children[0]", "null"),
+                ("SELECT 1 UNION SELECT 2", "children", "[]"),
+                ("WITH q AS (SELECT 1) SELECT * FROM q", "cte_map.map[0].value.query_node", "null"),
+            ):
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(
+                        "SELECT json_deserialize_sql(json_set(json_serialize_sql(%s::text), "
+                        "'$.statements[0].node.' || %s::text, %s::json))", (sql, part, value))
+                assert ei.value.sqlstate == "42601", f"{sql}, {part}: {ei.value}"
+    finally:
+        c.close()
+
+
 def test_role_settings_apply_at_login():
     login = f"drv_role_settings_{os.getpid()}"
     admin = psycopg.connect(**conn_kwargs(), autocommit=True)
@@ -540,6 +565,38 @@ def test_role_settings_apply_at_login():
     finally:
         admin.execute(f"DROP ROLE IF EXISTS {login}")
         admin.close()
+
+
+def test_a_login_gets_what_a_superuser_stored_for_the_role():
+    # The rights of whoever ran ALTER ROLE ... SET count, not those of the login.
+    login = f"drv_role_policy_{os.getpid()}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {login} LOGIN PASSWORD 'policy_pw'")
+        admin.execute(f"ALTER ROLE {login} SET read_ahead_depth = 3")
+        notices: list[str] = []
+        with psycopg.connect(**{**conn_kwargs(), "user": login, "password": "policy_pw"},
+                             autocommit=True) as c:
+            c.add_notice_handler(lambda d: notices.append(d.message_primary))
+            assert c.execute("SHOW read_ahead_depth").fetchone() == ("3",)
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute("SET read_ahead_depth = 4")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute(f"ALTER ROLE {login} SET read_ahead_depth = 4")
+            c.execute("RESET ALL")
+            assert c.execute("SHOW read_ahead_depth").fetchone() == ("3",)
+        assert notices == [], notices
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {login}")
+        admin.close()
+
+
+def test_a_new_application_name_is_seen_in_the_same_message():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        cur = c.execute("SET application_name = 'same message'; "
+                        "SELECT application_name FROM pg_stat_activity WHERE pid = pg_backend_pid()")
+        assert cur.nextset()
+        assert cur.fetchone() == ("same message",)
 
 
 def test_binder_error_sqlstates():
@@ -597,6 +654,99 @@ def test_function_overload_error_sqlstates():
         c.close()
 
 
+def test_constraint_errors_name_what_is_violated():
+    """Like PG, an error about a constraint names the schema, the table and the
+    column or constraint in fields of their own, which ORMs read.
+    """
+    parent, child = f"rfq_named_p_{os.getpid()}", f"rfq_named_c_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{child}", "{parent}"')
+            cur.execute(f'CREATE TABLE "{parent}" (id INT CONSTRAINT p_key PRIMARY KEY)')
+            cur.execute(
+                f'CREATE TABLE "{child}" (a INT NOT NULL, b INT CONSTRAINT b_check CHECK (b > 0),'
+                f' p INT CONSTRAINT c_fkey REFERENCES "{parent}" (id))')
+            cur.execute(f'INSERT INTO "{parent}" VALUES (1)')
+            cur.execute(f'INSERT INTO "{child}" VALUES (1, 1, 1)')
+            cases = [
+                (f'INSERT INTO "{child}" VALUES (NULL, 1, 1)', "23502", child, "a", None),
+                (f'INSERT INTO "{child}" VALUES (1, 0, 1)', "23514", child, None, "b_check"),
+                (f'INSERT INTO "{child}" VALUES (1, 1, 2)', "23503", child, None, "c_fkey"),
+                (f'DELETE FROM "{parent}"', "23503", child, None, "c_fkey"),
+                (f'INSERT INTO "{parent}" VALUES (1)', "23505", parent, None, "p_key"),
+            ]
+            for sql, code, table, column, constraint in cases:
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(sql)
+                diag = ei.value.diag
+                assert diag.sqlstate == code, f"{sql}: {diag.sqlstate}"
+                assert (diag.schema_name, diag.table_name, diag.column_name,
+                        diag.constraint_name) == ("public", table, column, constraint), sql
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{child}", "{parent}"')
+        c.close()
+
+
+def test_errors_of_existing_rows_name_what_is_violated():
+    schema = f"rfq_altered_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+            cur.execute(f'CREATE SCHEMA "{schema}"')
+            cur.execute(f'CREATE TABLE "{schema}".parent (id INT PRIMARY KEY)')
+            cur.execute(f'CREATE TABLE "{schema}".child (a INT, b INT)')
+            cur.execute(f'INSERT INTO "{schema}".child VALUES (NULL, 0), (1, 0)')
+            cases = [
+                ("ALTER COLUMN a SET NOT NULL", "23502", "a", None),
+                ("ADD CONSTRAINT b_check CHECK (b > 0)", "23514", None, "b_check"),
+                ("ADD CONSTRAINT b_key UNIQUE (b)", "23505", None, "b_key"),
+                (f'ADD CONSTRAINT a_fkey FOREIGN KEY (a) REFERENCES "{schema}".parent (id)',
+                 "23503", None, "a_fkey"),
+            ]
+            for change, code, column, constraint in cases:
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(f'ALTER TABLE "{schema}".child {change}')
+                diag = ei.value.diag
+                assert diag.sqlstate == code, f"{change}: {diag.sqlstate}"
+                assert (diag.schema_name, diag.table_name, diag.column_name,
+                        diag.constraint_name) == (schema, "child", column, constraint), change
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        c.close()
+
+
+def test_an_error_does_not_name_a_table_that_the_role_cannot_see():
+    parent, child = f"rfq_shown_{os.getpid()}", f"rfq_hidden_{os.getpid()}"
+    role = f"rfq_deleter_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{child}", "{parent}"')
+            cur.execute(f'CREATE TABLE "{parent}" (id INT PRIMARY KEY)')
+            cur.execute(f'CREATE TABLE "{child}" (p INT REFERENCES "{parent}" (id))')
+            cur.execute(f'INSERT INTO "{parent}" VALUES (1)')
+            cur.execute(f'INSERT INTO "{child}" VALUES (1)')
+            cur.execute(f'CREATE ROLE "{role}"')
+            cur.execute(f'GRANT SELECT, DELETE ON "{parent}" TO "{role}"')
+            cur.execute(f'SET ROLE "{role}"')
+            with pytest.raises(psycopg.Error) as ei:
+                cur.execute(f'DELETE FROM "{parent}"')
+            diag = ei.value.diag
+            assert diag.sqlstate == "23503", diag.sqlstate
+            assert (diag.schema_name, diag.table_name, diag.column_name,
+                    diag.constraint_name) == (None, None, None, None)
+    finally:
+        with c.cursor() as cur:
+            cur.execute("RESET ROLE")
+            cur.execute(f'DROP TABLE IF EXISTS "{child}", "{parent}"')
+            cur.execute(f'DROP ROLE IF EXISTS "{role}"')
+        c.close()
+
+
 @pytest.mark.parametrize("storage", [""])
 def test_commit_time_index_error_keeps_its_sqlstate(storage):
     table = f"rfq_commit_{os.getpid()}"
@@ -624,7 +774,7 @@ def test_job_error_sqlstates():
     try:
         with c.cursor() as cur:
             cases = [
-                (f'EXECUTE JOB "{job}_missing"', "42P01"),
+                (f'EXECUTE JOB "{job}_missing"', "42704"),
                 (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
             ]
             for sql, code in cases:
@@ -1060,6 +1210,33 @@ def test_set_local_outside_a_transaction_block_warns_25p01():
         c.close()
 
 
+def test_client_min_messages_chooses_the_notices():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    seen: list[tuple] = []
+    c.add_notice_handler(lambda d: seen.append((d.severity, d.message_primary)))
+    skipped = ("NOTICE", 'table "cmm_missing" does not exist, skipping')
+    warned = ("WARNING", "there is no transaction in progress")
+    try:
+        for level, expected in (("notice", [skipped, warned]), ("debug1", [skipped, warned]),
+                                ("warning", [warned]), ("error", [])):
+            c.execute(f"SET client_min_messages = {level}")
+            seen.clear()
+            c.execute("DROP TABLE IF EXISTS cmm_missing")
+            c.execute("COMMIT")
+            assert seen == expected, (level, seen)
+        c.execute("RESET client_min_messages")
+        c.execute("BEGIN")
+        c.execute("SET LOCAL client_min_messages = error")
+        seen.clear()
+        c.execute("DROP TABLE IF EXISTS cmm_missing")
+        assert seen == [], seen
+        c.execute("COMMIT")
+        c.execute("DROP TABLE IF EXISTS cmm_missing")
+        assert seen == [skipped], seen
+    finally:
+        c.close()
+
+
 def test_engine_warning_reaches_the_client_as_a_notice():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     diags: list[tuple] = []
@@ -1079,10 +1256,10 @@ def test_engine_warning_reaches_the_client_as_a_notice():
 def test_distinct_statistics_on_a_boolean_or_bit_column_warn():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     diags: list[tuple] = []
-    c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
     try:
         with c.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS distinct_warn")
+            c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
             cur.execute(
                 "CREATE TABLE distinct_warn "
                 "(id INT PRIMARY KEY, flag BOOLEAN, bits BIT, v BIGINT)"
@@ -1156,7 +1333,7 @@ def test_vacuum_walk_warns_only_about_tables_the_role_can_see():
         try:
             c.execute("VACUUM (COMPACT_ALL)")
             c.execute("VACUUM (FLUSH_ALL)")
-            with pytest.raises(psycopg.errors.UndefinedObject) as ei:
+            with pytest.raises(psycopg.errors.UndefinedTable) as ei:
                 c.execute(f"VACUUM (FLUSH_INDEX) {index}")
             assert ei.value.diag.message_primary == f'relation "{index}" does not exist'
         finally:
@@ -1196,6 +1373,52 @@ def test_analyze_without_maintain_warns_and_skips():
         ], notices
     finally:
         admin.execute(f"DROP TABLE IF EXISTS {table}")
+        admin.execute(f"DROP ROLE IF EXISTS {role}")
+        admin.close()
+
+
+def test_owner_of_a_database_may_vacuum_what_is_in_it():
+    suffix = os.getpid()
+    role = f"vac_owner_{suffix}"
+    database = f"vac_owner_db_{suffix}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'vac_owner_pw'")
+        admin.execute(f"CREATE DATABASE {database} OWNER {role}")
+        with psycopg.connect(**{**conn_kwargs(), "dbname": database}, autocommit=True) as c:
+            c.execute("CREATE TABLE of_other (a integer)")
+            c.execute("CREATE VIEW v AS SELECT 1 AS a")
+        own = {**conn_kwargs(), "user": role, "password": "vac_owner_pw"}
+        statements = [
+            "VACUUM pg_catalog.pg_class",
+            "ANALYZE pg_catalog.pg_class",
+            "VACUUM pg_catalog.pg_authid",
+            "VACUUM information_schema.tables",
+        ]
+
+        def warnings_of(dbname, *more):
+            notices: list[str] = []
+            with psycopg.connect(**{**own, "dbname": dbname}, autocommit=True) as c:
+                c.add_notice_handler(lambda d: notices.append(d.message_primary))
+                for statement in [*more, *statements]:
+                    c.execute(statement)
+            return notices
+
+        shared = 'permission denied to vacuum "pg_authid", skipping it'
+        view = 'skipping "tables" --- cannot vacuum non-tables or special system tables'
+        assert warnings_of(database, "VACUUM of_other", "ANALYZE of_other", "VACUUM v") == [
+            'skipping "v" --- cannot vacuum non-tables or special system tables',
+            shared,
+            view,
+        ]
+        assert warnings_of(conn_kwargs()["dbname"]) == [
+            'permission denied to vacuum "pg_class", skipping it',
+            'permission denied to analyze "pg_class", skipping it',
+            shared,
+            view,
+        ]
+    finally:
+        admin.execute(f"DROP DATABASE IF EXISTS {database}")
         admin.execute(f"DROP ROLE IF EXISTS {role}")
         admin.close()
 
@@ -1286,7 +1509,104 @@ def test_repeated_membership_grant_and_revoke_notify_as_postgresql():
         admin.close()
 
 
-def test_unenforced_setting_warns_when_its_value_changes():
+def test_a_statement_that_skips_says_so_as_postgresql():
+    table = f"skip_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
+    try:
+        c.execute(f"CREATE TABLE {table} (a integer)")
+        c.execute(f"DROP TABLE IF EXISTS {table}_none")
+        c.execute(f"DROP SCHEMA IF EXISTS {table}_none")
+        c.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS a serial PRIMARY KEY")
+        c.execute(f"ALTER TABLE {table} DROP COLUMN IF EXISTS b")
+        c.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS b")
+        c.execute(f"ALTER TABLE IF EXISTS {table}_none ADD COLUMN a integer")
+        c.execute(f"CREATE TABLE IF NOT EXISTS {table} (b integer)")
+        c.execute(f"REINDEX TABLE {table}")
+        assert diags == [
+            ("NOTICE", message)
+            for message in (
+                f'table "{table}_none" does not exist, skipping',
+                f'schema "{table}_none" does not exist, skipping',
+                f'column "a" of relation "{table}" already exists, skipping',
+                f'column "b" of relation "{table}" does not exist, skipping',
+                f'constraint "b" of relation "{table}" does not exist, skipping',
+                f'relation "{table}_none" does not exist, skipping',
+                f'relation "{table}" already exists, skipping',
+                f'table "{table}" has no indexes to reindex',
+            )
+        ], diags
+    finally:
+        c.execute(f"DROP TABLE IF EXISTS {table}")
+        c.close()
+
+
+def test_what_becomes_temporary_says_so():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        notices: list[str] = []
+        c.add_notice_handler(lambda d: notices.append(d.message_primary))
+        c.execute("CREATE TEMP TABLE tmpn_t (a integer)")
+        c.execute("CREATE TEMP TYPE tmpn_e AS ENUM ('p')")
+        c.execute("CREATE VIEW tmpn_v AS SELECT a FROM tmpn_t")
+        c.execute("CREATE TABLE tmpn_p (x tmpn_e)")
+        c.execute("CREATE FUNCTION tmpn_f(a text) RETURNS boolean RETURN a::tmpn_e = 'p'")
+        c.execute("CREATE TEMP VIEW tmpn_quiet AS SELECT a FROM tmpn_t")
+        assert notices == [
+            'view "tmpn_v" will be a temporary view',
+            'table "tmpn_p" will be a temporary table',
+            'function "tmpn_f" will be a temporary function',
+        ], notices
+
+
+def test_a_second_index_on_a_table_fails_at_once_and_names_the_process():
+    table = f"second_index_{os.getpid()}"
+    with (
+        psycopg.connect(**conn_kwargs(), autocommit=True) as one,
+        psycopg.connect(**conn_kwargs(), autocommit=True) as two,
+    ):
+        one.execute(f"CREATE TABLE {table} (id integer, body text)")
+        try:
+            one.execute("BEGIN")
+            one.execute(f"CREATE INDEX {table}_1 ON {table} USING inverted (body)")
+            two.execute("SET statement_timeout = '60s'")
+            second = f"CREATE INDEX {table}_2 ON {table} USING inverted (id, body)"
+            with pytest.raises(psycopg.errors.SerializationFailure) as failed:
+                two.execute(second)
+            diag = failed.value.diag
+            assert diag.message_primary == f'table "{table}" is being changed by another transaction'
+            assert diag.message_detail == f"Process {one.info.backend_pid} is changing it."
+            assert diag.message_hint == "Retry once that transaction commits or rolls back."
+            one.execute("COMMIT")
+            two.execute(second)
+            assert two.execute(
+                "SELECT indexname FROM pg_indexes WHERE tablename = %s ORDER BY indexname", (table,)
+            ).fetchall() == [(f"{table}_1",), (f"{table}_2",)]
+        finally:
+            one.rollback()
+            one.execute(f"DROP TABLE {table}")
+
+
+def test_a_prepared_explain_is_planned_with_the_settings_of_now():
+    table = f"prepared_explain_{os.getpid()}"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute(f"CREATE TABLE {table} AS SELECT i AS a, i AS b FROM range(1000) t(i)")
+        try:
+            explain = f"EXPLAIN (FORMAT compact) SELECT * FROM {table} WHERE a = 1"
+
+            def has_filter() -> bool:
+                return any("FILTER" in line for line, in c.execute(explain, prepare=True))
+
+            assert not has_filter()
+            c.execute("SET disabled_optimizers = 'filter_pushdown'")
+            assert has_filter()
+            c.execute("RESET disabled_optimizers")
+            assert not has_filter()
+        finally:
+            c.execute(f"DROP TABLE {table}")
+
+
+def test_unenforced_setting_warns_unless_it_gets_its_default():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     notices: list[str] = []
     c.add_notice_handler(lambda d: notices.append(d.message_primary))
@@ -1296,12 +1616,45 @@ def test_unenforced_setting_warns_when_its_value_changes():
             cur.execute("RESET DateStyle")
             cur.execute("SET IntervalStyle = 'sql_standard'")
             cur.execute("SET IntervalStyle = 'postgres'")
-            cur.execute("SET client_min_messages = warning")
+            cur.execute("SET lock_timeout = 5")
+            cur.execute("SET lock_timeout = 5")
+            cur.execute("SET lock_timeout = 0")
+            cur.execute("SET lock_timeout = '6s'")
+            cur.execute("RESET lock_timeout")
+            cur.execute("SET lock_timeout = '7s'")
             cur.execute("RESET ALL")
+            cur.execute("SET lock_timeout = '8s'")
+            cur.execute("DISCARD ALL")
+            cur.execute("SHOW lock_timeout")
+            assert cur.fetchone() == ("0",)
         assert notices == [
-            f'parameter "{name}" is accepted for compatibility but is not '
-            "enforced by serened"
-            for name in ("client_min_messages", "client_min_messages")
+            'parameter "lock_timeout" is accepted for compatibility but is '
+            "not enforced by serened"
+        ] * 4, notices
+    finally:
+        c.close()
+
+
+def test_set_to_default_answers_set():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    notices: list[str] = []
+    c.add_notice_handler(lambda d: notices.append(d.message_primary))
+    try:
+        for statement, tag in (
+            ("SET search_path TO DEFAULT", "SET"),
+            ("SET TIME ZONE LOCAL", "SET"),
+            ("SET SESSION AUTHORIZATION DEFAULT", "SET"),
+            ("SET NAMES", "SET"),
+            ("RESET search_path", "RESET"),
+            ("RESET ALL", "RESET"),
+        ):
+            assert c.execute(statement).statusmessage == tag, statement
+        assert notices == [], notices
+        c.execute("SET LOCAL search_path TO DEFAULT")
+        c.execute("RESET LOCAL search_path")
+        assert notices == [
+            "SET LOCAL can only be used in transaction blocks",
+            "RESET LOCAL can only be used in transaction blocks",
         ], notices
     finally:
         c.close()
@@ -1661,3 +2014,177 @@ def test_jsonb_parameter(fmt):
         assert c.execute(
             f"SELECT {fmt}", ([Jsonb({"a": 1}), Jsonb([2])],)
         ).fetchone() == ([{"a": 1}, [2]],)
+
+
+def test_search_over_another_serenedb_server():
+    kwargs = conn_kwargs()
+    name = f"{schema_name(DRIVER_KEY)}_far"
+    with psycopg.connect(**kwargs, autocommit=True) as c:
+        c.execute(f'CREATE DATABASE "{name}"')
+        try:
+            with psycopg.connect(**{**kwargs, "dbname": name}, autocommit=True) as far:
+                far.execute("CREATE TABLE books (id BIGINT PRIMARY KEY, title TEXT, price INTEGER)")
+                far.execute(
+                    "INSERT INTO books VALUES (1, 'Rust is fast', 900), (2, 'Go and Rust', 700), (3, 'Zig', 800)"
+                )
+            c.execute(
+                f'CREATE SERVER "{name}_server" FOREIGN DATA WRAPPER postgres_fdw '
+                f"OPTIONS (host '{kwargs['host']}', port '{kwargs['port']}', database '{name}', "
+                f"user '{kwargs['user']}')"
+            )
+            c.execute(f'CREATE SCHEMA "{name}"')
+            c.execute(f'CREATE TEXT SEARCH DICTIONARY "{name}".words AS split_text(case := \'lower\')')
+            c.execute(f'CREATE VIEW "{name}".books AS SELECT id, title, price FROM "{name}_server".public.books')
+            c.execute(f'CREATE INDEX books_idx ON "{name}".books USING inverted(id, title "{name}".words)')
+            found = c.execute(
+                f"SELECT title, price FROM \"{name}\".books_idx WHERE title @@ ts_phrase('rust') ORDER BY id"
+            ).fetchall()
+            assert found == [("Rust is fast", 900), ("Go and Rust", 700)]
+        finally:
+            c.execute(f'DROP SCHEMA IF EXISTS "{name}" CASCADE')
+            c.execute(f'DROP SERVER IF EXISTS "{name}_server" CASCADE')
+            c.execute(f'DROP DATABASE IF EXISTS "{name}"')
+
+
+@pytest.mark.parametrize("prepare", [False, True])
+@pytest.mark.parametrize(
+    "query, params, columns, rows",
+    [
+        (
+            "SELECT id, round(price, %s) AS price FROM value_columns ORDER BY id",
+            (1,),
+            ["id", "price"],
+            [(1, Decimal("1.3")), (2, None)],
+        ),
+        (
+            "SELECT id, strftime(at, %s) AS year FROM value_columns WHERE id = %s",
+            ("%Y", 1),
+            ["id", "year"],
+            [(1, "2024")],
+        ),
+        (
+            "SELECT list_aggregate([1, 2, 3], %s) AS total, id FROM value_columns "
+            "ORDER BY id LIMIT %s",
+            ("sum", 1),
+            ["total", "id"],
+            [(6, 1)],
+        ),
+        (
+            "SELECT count(*) AS n, quantile_cont(id, %s::float8) AS middle "
+            "FROM value_columns",
+            (0.5,),
+            ["n", "middle"],
+            [(2, 1.5)],
+        ),
+        (
+            "SELECT id FROM value_columns ORDER BY round(price, %s) LIMIT %s",
+            (1, 1),
+            ["id"],
+            [(1,)],
+        ),
+    ],
+)
+def test_a_statement_that_reads_a_parameter_keeps_its_columns(
+    query, params, columns, rows, prepare
+):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute("DROP TABLE IF EXISTS value_columns")
+        c.execute(
+            "CREATE TABLE value_columns (id INT, price NUMERIC(10, 3), at TIMESTAMP)"
+        )
+        try:
+            c.execute(
+                "INSERT INTO value_columns VALUES "
+                "(1, 1.255, '2024-05-06 07:08:09'), (2, NULL, NULL)"
+            )
+            for _ in range(2):
+                cur = c.execute(query, params, prepare=prepare)
+                assert [d.name for d in cur.description] == columns
+                assert cur.fetchall() == rows
+        finally:
+            c.execute("DROP TABLE value_columns")
+
+
+def test_a_file_named_by_a_parameter_keeps_its_columns(tmp_path):
+    path = tmp_path / "goods.csv"
+    path.write_text("sku,amount\na1,3\nb2,5\n")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        cur = c.execute("SELECT * FROM read_csv(%s) ORDER BY sku", (str(path),))
+        assert [d.name for d in cur.description] == ["sku", "amount"]
+        assert cur.fetchall() == [("a1", 3), ("b2", 5)]
+
+
+def test_a_statement_that_refuses_a_parameter_value_can_run_again():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        query = "SELECT 1 AS one, list_aggregate([1, 2], %s) AS total"
+        with pytest.raises(psycopg.errors.UndefinedFunction):
+            c.execute(query, ("no_such_aggregate",), prepare=True)
+        assert c.execute(query, ("max",), prepare=True).fetchall() == [(1, 2)]
+
+
+def test_a_result_has_the_type_its_parameters_give_it():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        query = "SELECT strptime(%s, %s) AS at"
+        for text, form, value in [
+            ("2024-01-02", "%Y-%m-%d", datetime(2024, 1, 2)),
+            (
+                "2024-01-02 +02",
+                "%Y-%m-%d %z",
+                datetime(2024, 1, 1, 22, tzinfo=timezone.utc),
+            ),
+        ]:
+            assert c.execute(query, (text, form), prepare=True).fetchone() == (value,)
+
+
+def test_call_with_parameters_for_out_arguments():
+    name = f"{schema_name(DRIVER_KEY)}_out"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute(f"DROP PROCEDURE IF EXISTS {name}")
+        c.execute(
+            f"CREATE PROCEDURE {name}(a int, OUT b int, INOUT c text) "
+            "LANGUAGE sql AS 'SELECT a + 1, c || ''!'''"
+        )
+        try:
+            for unused in (None, 7):
+                assert c.execute(f"CALL {name}(%s, %s, %s)", (1, unused, "x")).fetchone() == (2, "x!")
+        finally:
+            c.execute(f"DROP PROCEDURE {name}")
+
+
+def test_an_own_parameter_returns_to_the_option_of_the_connection():
+    def color(c):
+        return c.execute("SELECT current_setting('my.color')").fetchone()[0]
+
+    with psycopg.connect(**conn_kwargs(), options="-c my.color=red", autocommit=True) as c:
+        c.execute("SET my.color = 'blue'")
+        with c.transaction(force_rollback=True):
+            c.execute("RESET my.color")
+            assert color(c) == "red"
+        assert color(c) == "blue"
+        c.execute("RESET my.color")
+        assert color(c) == "red"
+        c.execute("SET my.color = 'red'")
+        with c.transaction(force_rollback=True):
+            c.execute("RESET my.color")
+            c.execute("SET LOCAL my.color = 'green'")
+        assert color(c) == "red"
+
+
+def test_reset_all_returns_to_the_options_of_the_connection():
+    def zone(c):
+        return c.execute("SHOW TimeZone").fetchone()[0]
+
+    with psycopg.connect(**conn_kwargs(), options="-c TimeZone=UTC", autocommit=True) as c:
+        c.execute("SET TimeZone = 'Asia/Tokyo'")
+        with c.transaction():
+            c.execute("SET LOCAL TimeZone TO DEFAULT")
+            assert zone(c) == "UTC"
+            c.execute("RESET ALL")
+        assert zone(c) == "Asia/Tokyo"
+        with c.transaction():
+            c.execute("SET LOCAL TimeZone = 'UTC'")
+            c.execute("RESET ALL")
+        assert zone(c) == "UTC"
+        c.execute("SET TimeZone = 'Asia/Tokyo'")
+        c.execute("RESET ALL")
+        assert zone(c) == "UTC"

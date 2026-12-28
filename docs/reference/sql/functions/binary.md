@@ -46,9 +46,14 @@ These scalar functions work on `BIT` values. Bit positions count from the left.
 | [`bit_position(substring, bitstring)`](#bit_positionsubstring-bitstring)    | Finds where `substring` first appears in `bitstring`, counting from 1, or returns 0. |
 | [`bitstring(bitstring, length)`](#bitstringbitstring-length)                | Pads `bitstring` with zeros on the left up to `length` bits. |
 | [`get_bit(bitstring, index)`](#get_bitbitstring-index)                      | Reads the bit at `index`, counting from 0. |
+| [`hamming_distance(bitstring1, bitstring2[, max])`](text.md#named-edit-distances) | Counts the positions where the bits differ. |
+| [`jaccard_similarity(bitstring1, bitstring2[, min])`](text.md#other-measures) | Divides the number of bits set in both by the number of bits set in either. |
 | [`length(bitstring)`](#lengthbitstring)                                     | Alias for `bit_length`. |
 | [`octet_length(bitstring)`](#octet_lengthbitstring)                         | Counts the bytes needed to hold the bits. |
+| [`overlay(bitstring placing replacement from start[ for count])`](#overlaybitstring-placing-replacement-from-start-for-count) | Replaces `count` bits from position `start`, counting from 1, with `replacement`. |
+| [`position(substring in bitstring)`](#positionsubstring-in-bitstring)       | The same as `bit_position(substring, bitstring)`. |
 | [`set_bit(bitstring, index, new_value)`](#set_bitbitstring-index-new_value) | Returns a copy of `bitstring` with the bit at `index`, counting from 0, set to `new_value`. |
+| [`substring(bitstring from start[ for count])`](#substringbitstring-from-start-for-count) | Takes `count` bits from position `start`, counting from 1. |
 
 #### `bit_count(bitstring)`
 
@@ -92,11 +97,29 @@ Returns the number of bytes that `bitstring` takes: its bit count divided by 8, 
 
 <SqlLogicTest id="reference/sql/functions/binary/octet_length" />
 
+#### `overlay(bitstring placing replacement from start[ for count])`
+
+Returns `bitstring` with `count` bits from position `start` on replaced by `replacement`, whose length can differ. The leftmost bit is position 1. Without `count`, as many bits are replaced as `replacement` has.
+
+<SqlLogicTest id="reference/sql/functions/binary/overlay" />
+
+#### `position(substring in bitstring)`
+
+The same as [`bit_position(substring, bitstring)`](#bit_positionsubstring-bitstring), as PostgreSQL spells it.
+
+<SqlLogicTest id="reference/sql/functions/binary/position" />
+
 #### `set_bit(bitstring, index, new_value)`
 
 Returns a copy of `bitstring` in which the bit at position `index` is `new_value`. The leftmost bit is position 0, and `new_value` must be 0 or 1.
 
 <SqlLogicTest id="reference/sql/functions/binary/set_bit" />
+
+#### `substring(bitstring from start[ for count])`
+
+Returns the `count` bits of `bitstring` from position `start` on, or all bits from there without `count`. The leftmost bit is position 1. Positions outside of `bitstring` add nothing to the result, and a negative `count` fails with `negative substring length not allowed`. `substring(bitstring, start, count)` is the same.
+
+<SqlLogicTest id="reference/sql/functions/binary/substring" />
 
 ## Bitstring Aggregate Functions
 
@@ -152,7 +175,7 @@ Works like `bitstring_agg(arg)` over the range from `min` to `max`. A value of `
 
 ## Blob Functions
 
-These operators and functions work on `BLOB` values.
+These operators and functions work on `BLOB` values. The [text similarity functions](text.md#text-similarity-functions) also take two `BLOB` values and compare their bytes.
 
 <!-- markdownlint-disable MD056 -->
 
@@ -180,7 +203,7 @@ These operators and functions work on `BLOB` values.
 | [`reverse(blob)`](#reverseblob)                    | Reverses the order of the bytes of `blob`. |
 | [`rtrim(blob, bytes)`](#btrimblob-bytes)           | Removes the bytes that occur in `bytes` from the end of `blob`. |
 | [`sha1(blob)`](#sha1blob)                          | Returns a `VARCHAR` with the SHA-1 hash of the `blob`.                                                                                                                                                                                  |
-| [`sha256(blob)`](#sha256blob)                      | Returns a `VARCHAR` with the SHA-256 hash of the `blob`.                                                                                                                                                                                |
+| [`sha256(blob)`](#sha256blob)                      | Returns the SHA-256 hash of the `blob` as a `BLOB`.                                                                                                                                                                                     |
 | [`substr(blob, start[, length])`](#substringblob-start-length) | Alias for `substring`. |
 | [`substring(blob, start[, length])`](#substringblob-start-length) | Extracts `length` bytes of `blob` from byte `start` on, or every byte from `start` to the end. |
 | [`to_base64(blob)`](#to_base64blob)                | Converts a `blob` to a base64 encoded string.                                                                                                                                                                                           |
@@ -289,7 +312,7 @@ Returns a `VARCHAR` with the SHA-1 hash of the `blob`.
 
 #### `sha256(blob)`
 
-Returns a `VARCHAR` with the SHA-256 hash of the `blob`.
+Returns the SHA-256 hash of the `blob` as a `BLOB` of 32 bytes, as PostgreSQL does; `encode(sha256(blob), 'hex')` writes it as text. For a `VARCHAR`, [`sha256`](text.md#sha256value) returns the hash as hexadecimal text.
 
 <SqlLogicTest id="reference/sql/functions/binary/sha256" />
 

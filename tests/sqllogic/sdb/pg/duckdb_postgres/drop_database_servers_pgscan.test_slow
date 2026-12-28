@@ -1,5 +1,8 @@
 control substitution on
 
+# Servers belong to the instance: DROP DATABASE takes what is in the database, also
+# the views that read a server, and leaves the servers that were created from it.
+
 statement ok
 DROP DATABASE IF EXISTS dbsrv_${__DATABASE__};
 
@@ -38,17 +41,15 @@ statement ok
 CREATE VIEW dbsrv_v AS SELECT count(*) AS n FROM dbsrv_a_${__DATABASE__}.information_schema.tables;
 
 
+statement error
+DROP SERVER dbsrv_a_${__DATABASE__};
+----
+db error: ERROR: cannot drop server dbsrv_a_<slt:ignore> because other objects depend on it<slt:ignore>
+
+
 connection inside
 statement ok
 USE postgres;
-
-
-query
-SELECT count(*) AS n FROM sdb_databases()
-WHERE database_name IN ('dbsrv_a_${__DATABASE__}', 'dbsrv_b_${__DATABASE__}');
-----
-n
-2
 
 
 statement ok
@@ -60,36 +61,19 @@ SELECT count(*) AS n FROM sdb_databases()
 WHERE database_name IN ('dbsrv_${__DATABASE__}', 'dbsrv_a_${__DATABASE__}', 'dbsrv_b_${__DATABASE__}');
 ----
 n
-0
+2
 
 
-statement ok
-CREATE DATABASE dbsrv_${__DATABASE__};
-
-
-connection inside
-statement ok
-USE dbsrv_${__DATABASE__};
-
-
-connection inside
 query
-SELECT count(*) AS n FROM pg_foreign_server WHERE srvname LIKE 'dbsrv_%';
+SELECT count(*) > 0 AS works FROM dbsrv_a_${__DATABASE__}.information_schema.tables;
 ----
-n
-0
-
-
-connection inside
-statement ok
-CREATE SERVER dbsrv_a_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
-  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
-
-
-connection inside
-statement ok
-USE postgres;
+works
+t
 
 
 statement ok
-DROP DATABASE dbsrv_${__DATABASE__};
+DROP SERVER dbsrv_a_${__DATABASE__};
+
+
+statement ok
+DROP SERVER dbsrv_b_${__DATABASE__};

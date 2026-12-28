@@ -179,11 +179,21 @@ When the right side is a [`MAP`](../types/map.md), `IN` tests its keys. When it 
 
 ## ANY, SOME and ALL
 
-`x op ANY (array)`, where `op` is a comparison operator, is `true` when the comparison holds for at least one element of the array. `x op ALL (array)` is `true` when it holds for every element. `SOME` is another name for `ANY`.
+`x op ANY (array)` is `true` when `x op element` holds for at least one element of the array. `x op ALL (array)` is `true` when it holds for every element. `SOME` is another name for `ANY`. `op` is any operator that returns a `BOOLEAN`, such as a comparison, `~` or `&&`.
 
 A `NULL` element gives `NULL` when the other elements don't decide the result. In this, `= ANY` differs from `IN` with a list value:
 
 <SqlLogicTest id="reference/sql/expressions/operators/any_all" />
+
+For an empty array, `ANY` is `false` and `ALL` is `true`. For a `NULL` array, both are `NULL`:
+
+<SqlLogicTest id="reference/sql/expressions/operators/any_all_empty" />
+
+`LIKE`, `ILIKE` and their negations take `ANY` and `ALL` as well, to test a text against several patterns:
+
+<SqlLogicTest id="reference/sql/expressions/operators/any_all_like" />
+
+An array written as text, `'{open,paid}'`, is read as an array of the type of `x`.
 
 `ANY` and `ALL` also take a subquery in place of the array.
 
@@ -198,7 +208,11 @@ A `NULL` element gives `NULL` when the other elements don't decide the result. I
 
 <SqlLogicTest id="reference/sql/expressions/operators/truth_table" />
 
-Swapping the two sides of `AND` or `OR` doesn't change the result.
+Swapping the two sides of `AND` or `OR` doesn't change the result. The left side runs first, though, and the right side runs only for the rows that the left side leaves open. So the left side can guard a right side that would fail:
+
+<SqlLogicTest id="reference/sql/expressions/operators/guards" />
+
+In the same way, the lower bound of `BETWEEN` guards the upper one, and each value of an `IN` list guards the values after it. A subquery is the exception: one on the right side can run for rows that the left side has settled, and its error then fails the query. In a `WHERE` clause, the setting `filter_reorder = 'always'` lifts this order, as [Filter conditions that can fail](../../../analytics/performance/index.md#filter-conditions-that-can-fail) describes.
 
 An operand of another type is cast to `BOOLEAN` with the rules of an explicit cast. A number is `true` unless it is zero, and text must hold one of the words of [Boolean type](../types/boolean.md#write-boolean-values):
 
@@ -211,16 +225,18 @@ Operators with a higher precedence apply first. From the highest to the lowest:
 | Precedence | Operators |
 | --- | --- |
 | 1 | `::` |
-| 2 | `^` and `**` |
-| 3 | `*`, `/`, `//` and `%` |
-| 4 | `+` and `-` |
-| 5 | Other operators, such as text concatenation and `@>` |
-| 6 | `BETWEEN`, `IN`, `LIKE`, `ILIKE` and `SIMILAR TO` |
-| 7 | `=`, `<>`, `<`, `<=`, `>` and `>=` |
-| 8 | `IS` tests, `ISNULL` and `NOTNULL` |
-| 9 | `NOT` |
-| 10 | `AND` |
-| 11 | `OR` |
+| 2 | `COLLATE` |
+| 3 | `AT TIME ZONE` |
+| 4 | `^` and `**` |
+| 5 | `*`, `/`, `//` and `%` |
+| 6 | `+` and `-` |
+| 7 | Other operators, such as text concatenation, the bitwise operators and `@>` |
+| 8 | `BETWEEN`, `IN`, `LIKE`, `ILIKE` and `SIMILAR TO` |
+| 9 | `=`, `<>`, `<`, `<=`, `>` and `>=` |
+| 10 | `IS` tests, `ISNULL` and `NOTNULL` |
+| 11 | `NOT` |
+| 12 | `AND` |
+| 13 | `OR` |
 
 Arithmetic operators of the same precedence apply from left to right. In this example, `AND` applies before `OR`, and a comparison before `NOT`:
 

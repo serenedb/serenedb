@@ -1,0 +1,57 @@
+# description: Unicode whitespace separates tokens; test_pgwire_raw checks the error positions after it
+
+# ASCII space.
+statement error syntax error at or near "\)"
+SELECT );
+
+statement error syntax error at or near "\)"
+PREPARE p AS SELECT );
+
+# ASCII space, following a multibyte comment.
+statement error syntax error at or near "\)"
+/* é */ SELECT );
+
+statement error syntax error at or near "\)"
+PREPARE p AS /* é */ SELECT );
+
+# U+00A0 non-breaking space (two bytes).
+statement error syntax error at or near "\)"
+SELECT );
+
+statement error syntax error at or near "\)"
+PREPARE p AS SELECT );
+
+# U+00A0 non-breaking space (two bytes), following a multibyte comment.
+statement error syntax error at or near "\)"
+/* é */ SELECT );
+
+statement error syntax error at or near "\)"
+PREPARE p AS /* é */ SELECT );
+
+# U+2003 em space (three bytes).
+statement error syntax error at or near "\)"
+SELECT );
+
+statement error syntax error at or near "\)"
+PREPARE p AS SELECT );
+
+# U+2003 em space (three bytes), following a multibyte comment.
+statement error syntax error at or near "\)"
+/* é */ SELECT );
+
+statement error syntax error at or near "\)"
+PREPARE p AS /* é */ SELECT );
+
+# Consecutive U+00A0 and U+2003 spaces (five bytes).
+statement error syntax error at or near "\)"
+SELECT  );
+
+statement error syntax error at or near "\)"
+PREPARE p AS SELECT  );
+
+# Consecutive U+00A0 and U+2003 spaces (five bytes), following a multibyte comment.
+statement error syntax error at or near "\)"
+/* é */ SELECT  );
+
+statement error syntax error at or near "\)"
+PREPARE p AS /* é */ SELECT  );

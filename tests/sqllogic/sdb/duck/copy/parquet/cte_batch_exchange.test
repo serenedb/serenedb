@@ -7,10 +7,10 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=4;
+SET threads=4;
 
 statement ok
-CREATE VIEW cte_parquet_source AS SELECT i FROM range(1000000) t(i);
+CREATE TABLE cte_parquet_source AS SELECT i FROM range(1000000) t(i);
 
 statement ok
 SET explain_output_format = 'CLI'

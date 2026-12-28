@@ -34,7 +34,7 @@
 #include <thread>
 #include <yaclib/algo/wait_group.hpp>
 
-#include "network/acceptor.h"
+#include "network/acceptor.hpp"
 
 namespace sdb::test {
 namespace {

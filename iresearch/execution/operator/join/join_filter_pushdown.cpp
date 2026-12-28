@@ -115,6 +115,7 @@ static bool ShouldBuildBloomFilterInSink(ClientContext& context,
     return false;
   }
   if (!op.filter_pushdown->build_side_has_filter &&
+      !op.filter_pushdown->probe_side_has_groups &&
       build_estimate > JoinFilterPushdownConfig::NON_FILTERING_RATIO_THRESHOLD *
                          probe_estimate &&
       build_estimate >
@@ -246,7 +247,7 @@ bool JoinFilterPushdownInfo::CanUseInFilter(const ClientContext& context,
 bool JoinFilterPushdownInfo::CanUseBloomFilter(
   const JoinFilterPushdownFilter& info, const ClientContext& context,
   const PhysicalComparisonJoin& op, const ExpressionType& cmp,
-  optional_ptr<JoinHashTable> ht) const {
+  optional_ptr<JoinHashTable> ht, bool is_filtering) const {
   if (!ht) {
     return false;
   }
@@ -261,7 +262,7 @@ bool JoinFilterPushdownInfo::CanUseBloomFilter(
     build_count = ht->GetSinkCollection().Count();
   }
   auto probe_cardinality = op.children[0].get().estimated_cardinality;
-  if (build_side_has_filter) {
+  if (is_filtering) {
     probe_cardinality =
       std::max(info.estimated_scan_cardinality, probe_cardinality);
   }
@@ -274,7 +275,7 @@ bool JoinFilterPushdownInfo::CanUseBloomFilter(
 
   // if we have a build side without a filter, only build the bloom filter if
   // the ratio/size is small enough
-  if (!build_side_has_filter &&
+  if (!is_filtering &&
       build_to_probe_ratio >
         JoinFilterPushdownConfig::NON_FILTERING_RATIO_THRESHOLD &&
       build_count >
@@ -499,6 +500,9 @@ static std::unique_ptr<Expression> CreateJoinFilterComparisonExpression(
   if (input.preserves_cast_errors || retain_nulls) {
     null_check_input = input.expression->Copy();
   }
+  if (comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    comparison_type = ExpressionType::COMPARE_EQUAL;
+  }
   auto filter_expr = CreateComparisonExpressionFilter(
     comparison_type, std::move(input.expression), constant, input_type);
   if (!filter_expr) {
@@ -700,6 +704,7 @@ struct JoinFilterPushdownCandidate {
   Value max_val;
   bool reconstruct_expression;
   bool can_emit_runtime_filter;
+  bool keeps_range;
 };
 
 struct JoinFilterPushdownInfo::FilterFinalizer {
@@ -782,11 +787,17 @@ JoinFilterPushdownInfo::FilterFinalizer::PrepareCandidates() const {
         runtime_filter_input_type ==
           ht->conditions[key_idx].GetLHS().GetReturnType() &&
         !Value::NotDistinctFrom(min_val, max_val) &&
-        pushdown.CanUseBloomFilter(info, context, op, cmp, ht);
+        pushdown.CanUseBloomFilter(
+          info, context, op, cmp, ht,
+          pushdown.build_side_has_filter || pushdown.probe_side_has_groups);
+      const bool keeps_range =
+        can_emit_runtime_filter &&
+        !pushdown.CanUseBloomFilter(info, context, op, cmp, ht,
+                                    pushdown.build_side_has_filter);
       candidates.emplace_back(info, pushdown_column, std::move(build_min),
                               std::move(build_max), std::move(min_val),
                               std::move(max_val), reconstruct_filter_expression,
-                              can_emit_runtime_filter);
+                              can_emit_runtime_filter, keeps_range);
     }
   }
   return candidates;
@@ -912,7 +923,7 @@ void JoinFilterPushdownInfo::FilterFinalizer::FinalizeCandidate(
       can_compute_span ? &span : nullptr);
   }
   // Keep multi-key min/max filters for their complementary statistics pruning.
-  if (registered_prf && ht->HasSingleEqualityKey()) {
+  if (registered_prf && ht->HasSingleEqualityKey() && !candidate.keeps_range) {
     return;
   }
 
@@ -933,6 +944,26 @@ void JoinFilterPushdownInfo::FilterFinalizer::FinalizeCandidate(
   }
 }
 
+void JoinFilterPushdownInfo::RejectProbeRows(const PhysicalOperator& op) const {
+  for (auto& info : probe_info) {
+    const auto column =
+      absl::c_find_if(info.columns, [](const JoinFilterPushdownColumn& entry) {
+        return entry.storage_type.IsValid() && !entry.storage_type.IsNested();
+      });
+    if (column == info.columns.end()) {
+      continue;
+    }
+    std::vector<Value> no_match;
+    no_match.emplace_back(column->storage_type);
+    info.dynamic_filters->PushFilter(
+      op, column->probe_column_index.column_index,
+      std::make_unique<ExpressionFilter>(ExpressionFilter::CreateInExpression(
+        std::make_unique<BoundReferenceExpression>(column->storage_type,
+                                                   idx_t(0)),
+        std::move(no_match))));
+  }
+}
+
 void JoinFilterPushdownInfo::FinalizeFilters(
   ClientContext& context, const PhysicalComparisonJoin& op,
   DataChunk& final_min_max, optional_ptr<JoinHashTable> ht,
@@ -940,6 +971,14 @@ void JoinFilterPushdownInfo::FinalizeFilters(
   JoinFilterGlobalState& gstate) const {
   if (probe_info.empty()) {
     return;
+  }
+  for (idx_t i = 0; i < join_condition.size(); i++) {
+    if (!ComparisonAcceptsNulls(
+          op.conditions[join_condition[i]].GetComparisonType()) &&
+        final_min_max.data[i * 2].GetValue(0).IsNull()) {
+      RejectProbeRows(op);
+      return;
+    }
   }
 
   FilterFinalizer finalizer{*this,

@@ -20,16 +20,15 @@ class Optimizer;
 
 class FilterStatisticsOptimizer {
  public:
-  explicit FilterStatisticsOptimizer(Optimizer& optimizer);
+  FilterStatisticsOptimizer(Optimizer& optimizer, bool compares_lookup);
 
+  static bool ComparesLookup(const LogicalOperator& op);
   void Optimize(std::unique_ptr<LogicalOperator>& plan);
-
- private:
-  bool HasMultiBindingFilter(const LogicalOperator& op) const;
-  bool ContainsDelimJoin(const LogicalOperator& op) const;
+  void UnwrapJoinConditions(LogicalOperator& op);
 
  private:
   Optimizer& optimizer;
+  const bool compares_lookup;
 };
 
 }  // namespace duckdb

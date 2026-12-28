@@ -297,6 +297,98 @@ def test_an_ordered_copy_of_few_batches_holds_back_for_its_client(server,
         wire.stream.sock.close()
 
 
+KEPT_ROWS = 1_000_000
+KEPT = {
+    "select": "SELECT v AS drv_kept FROM kept",
+    "copy": "COPY (SELECT v AS drv_kept FROM kept) TO STDOUT",
+    "union": f"SELECT v AS drv_kept FROM kept WHERE v < '{400_000:0{WIDTH - 1}}' "
+             f"UNION ALL SELECT v FROM kept WHERE v >= '{400_000:0{WIDTH - 1}}'",
+    "cte": "WITH c AS MATERIALIZED (SELECT v FROM kept) SELECT v AS drv_kept FROM c",
+}
+
+
+@pytest.fixture(scope="module")
+def kept(server):
+    with psycopg.connect(server.dsn(), autocommit=True) as conn:
+        conn.execute("SET SESSION preserve_insertion_order = true")
+        conn.execute(f"CREATE TABLE kept AS SELECT lpad(i::TEXT, {WIDTH - 1}, '0') "
+                     f"AS v FROM range({KEPT_ROWS}) t(i)")
+
+
+def kept_rows(wire: Wire, count: int | None = None) -> list[int]:
+    rows = []
+    while count is None or len(rows) < count:
+        kind, size = wire.message()
+        body = wire.stream.take(size)
+        assert kind != b"E", body
+        if kind == b"Z":
+            break
+        if kind in b"dD":
+            rows.append(int(body if kind == b"d" else body[6:]))
+    return rows
+
+
+def start_kept(wire: Wire, sql: str) -> int:
+    pid = int(wire.scalar("SELECT pg_backend_pid()"))
+    wire.query("SET SESSION preserve_insertion_order = true")
+    wire.until(b"Z")
+    wire.query(sql)
+    return pid
+
+
+@pytest.mark.parametrize("sql", KEPT.values(), ids=KEPT)
+def test_rows_in_insertion_order_wait_for_their_client(server, observer, kept,
+                                                       sql):
+    wire = Wire(server.port)
+    try:
+        pid = start_kept(wire, sql)
+        first = kept_rows(wire, 1000)
+        if sql.startswith("COPY"):
+            rows = copied(observer, pid)
+            assert rows * WIDTH - wire.stream.received <= 2 * UNSENT
+        else:
+            time.sleep(STALL)
+            assert running(observer, "drv_kept"), \
+                "the query finished while its client did not read"
+        assert first + kept_rows(wire) == list(range(KEPT_ROWS))
+    finally:
+        wire.stream.sock.close()
+
+
+def test_rows_in_insertion_order_end_with_a_cancel(server, observer, kept):
+    wire = Wire(server.port)
+    try:
+        pid = start_kept(wire, KEPT["select"])
+        assert kept_rows(wire, 1000) == list(range(1000))
+        time.sleep(STALL)
+        observer.execute("SELECT pg_cancel_backend(%s)", (pid,))
+        kind = b""
+        while kind != b"E":
+            kind, size = wire.message()
+            wire.stream.take(size)
+            assert kind in b"DE", kind
+        wire.until(b"Z")
+        wire.query(KEPT["select"] + " LIMIT 5")
+        assert kept_rows(wire) == list(range(5))
+    finally:
+        wire.stream.sock.close()
+
+
+def test_rows_in_insertion_order_end_with_their_client(server, observer, kept):
+    wire = Wire(server.port)
+    try:
+        start_kept(wire, KEPT["select"])
+        assert kept_rows(wire, 1000) == list(range(1000))
+        time.sleep(STALL)
+        assert running(observer, "drv_kept")
+    finally:
+        wire.stream.sock.close()
+    deadline = time.monotonic() + 30
+    while running(observer, "drv_kept"):
+        assert time.monotonic() < deadline, "the query outlived its client"
+        time.sleep(0.05)
+
+
 @pytest.mark.parametrize("ending", ["error", "cancel"])
 def test_a_copy_that_ends_while_its_client_lags_leaves_the_connection_usable(
         server, observer, ending):

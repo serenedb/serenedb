@@ -22,7 +22,9 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <cstdint>
 #include <iresearch/common/enums/row_id_handling.hpp>
+#include <iresearch/common/optional_idx.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/physical_operator.hpp>
@@ -32,18 +34,31 @@
 #include <optional>
 #include <vector>
 
+#include "catalog/definition.hpp"
 #include "catalog/oid.hpp"
+#include "connector/row_batches.hpp"
 #include "connector/row_position_deduplicator.hpp"
 #include "search/store.hpp"
 
 namespace sdb::connector {
 
+enum class InsertOrder : uint8_t {
+  Any,
+  OneThread,
+  Batches,
+};
+
+InsertOrder PlanInsertOrder(duckdb::ClientContext& context,
+                            duckdb::PhysicalOperator& source,
+                            const catalog::TableDefinition& table);
+
 struct WrittenRows {
-  void Add(duckdb::DataChunk& rows);
+  void Add(duckdb::DataChunk& rows, duckdb::optional_idx batch = {});
   void Take(WrittenRows& rows);
 
   duckdb::idx_t count = 0;
   std::optional<duckdb::ColumnDataCollection> returned;
+  RowBatches batches;
 };
 
 class RemovedRows final {
@@ -70,7 +85,18 @@ struct TableWriteState : duckdb::GlobalSinkState {
 class TableWrite : public duckdb::PhysicalOperator {
  public:
   bool IsSink() const final { return true; }
-  bool ParallelSink() const final { return true; }
+  bool ParallelSink() const final { return _order != InsertOrder::OneThread; }
+  bool SinkOrderDependent() const final {
+    return _order == InsertOrder::OneThread;
+  }
+  duckdb::PipelineExternalInputSupport GetExternalInputSupport() const final {
+    return _order == InsertOrder::Batches
+             ? duckdb::PipelineExternalInputSupport::SUPPORTED
+             : duckdb::PipelineExternalInputSupport::UNSUPPORTED;
+  }
+  duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final {
+    return {_order == InsertOrder::Batches, DEFAULT_ROW_GROUP_SIZE};
+  }
   bool IsSource() const final { return true; }
   std::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
     duckdb::ClientContext& context) const final;
@@ -81,12 +107,14 @@ class TableWrite : public duckdb::PhysicalOperator {
  protected:
   TableWrite(duckdb::PhysicalPlan& plan, catalog::Oid table,
              std::vector<duckdb::LogicalType> types,
-             duckdb::idx_t estimated_cardinality, bool return_chunk);
+             duckdb::idx_t estimated_cardinality, bool return_chunk,
+             InsertOrder order = InsertOrder::Any);
 
   void Start(duckdb::ClientContext& context, WrittenRows& rows) const;
 
   catalog::Oid _table;
   bool _return_chunk;
+  InsertOrder _order;
 };
 
 void ReportProgress(duckdb::ClientContext& context,

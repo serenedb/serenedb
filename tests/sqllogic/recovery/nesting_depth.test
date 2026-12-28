@@ -77,6 +77,18 @@ db error: ERROR: stack depth limit exceeded
 
 
 statement error
+SELECT json_transform('1', repeat('[', 100000) || '"INTEGER"' || repeat(']', 100000)) IS NULL
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_transform('{}', repeat('{"a":', 100000) || '"INTEGER"' || repeat('}', 100000)) IS NULL
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
 SELECT ts_explain_json(doc::VARIANT) FROM explain_doc
 ----
 db error: ERROR: stack depth limit exceeded

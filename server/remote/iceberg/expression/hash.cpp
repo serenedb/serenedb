@@ -94,77 +94,6 @@ int32_t IcebergHash::HashString(const string_t& value) {
 //! Hash date (Iceberg spec: days since epoch as int32, hashed as int64)
 int32_t IcebergHash::HashDate(date_t date) { return HashInt32(date.days); }
 
-//! Hash decimal value
-//! Iceberg spec: hash the minimum number of bytes required to hold the unscaled
-//! value as a two's complement big-endian signed integer.
-int32_t IcebergHash::HashDecimal(const Value& value) {
-  D_ASSERT(value.type().id() == LogicalTypeId::DECIMAL);
-
-  uint8_t buf[sizeof(hugeint_t)];
-  const auto byte_len = irs::Resolve<DecimalTypes>(
-    value.type().InternalType(), [&]<typename T> -> idx_t {
-      const auto unscaled = value.GetValueUnsafe<T>();
-      if constexpr (std::is_same_v<T, hugeint_t>) {
-        absl::big_endian::Store64(buf, static_cast<uint64_t>(unscaled.upper));
-        absl::big_endian::Store64(buf + 8, unscaled.lower);
-        return 16;
-      } else {
-        absl::big_endian::Store64(buf,
-                                  static_cast<uint64_t>(int64_t{unscaled}));
-        return 8;
-      }
-    });
-
-  // Strip leading redundant sign bytes (keep minimum representation)
-  // A byte is redundant if it equals the sign of the next byte
-  idx_t start = 0;
-  while (start < byte_len - 1) {
-    uint8_t sign_ext = (buf[start + 1] & 0x80) ? 0xFF : 0x00;
-    if (buf[start] == sign_ext) {
-      start++;
-    } else {
-      break;
-    }
-  }
-
-  return Murmur3Hash32(buf + start, byte_len - start, SEED);
-}
-
-//! Hash raw unscaled decimal stored as int64 (covers INT16/INT32/INT64 physical
-//! types) Serializes to minimum big-endian two's complement bytes, matching
-//! Java BigDecimal.unscaledValue().toByteArray()
-int32_t IcebergHash::HashDecimalInt64(int64_t unscaled) {
-  uint8_t buf[8];
-  absl::big_endian::Store64(buf, static_cast<uint64_t>(unscaled));
-  idx_t start = 0;
-  while (start < 7) {
-    uint8_t sign_ext = (buf[start + 1] & 0x80) ? 0xFF : 0x00;
-    if (buf[start] == sign_ext) {
-      start++;
-    } else {
-      break;
-    }
-  }
-  return Murmur3Hash32(buf + start, 8 - start, SEED);
-}
-
-//! Hash raw unscaled decimal stored as hugeint (INT128 physical type)
-int32_t IcebergHash::HashDecimalHugeInt(hugeint_t unscaled) {
-  uint8_t buf[16];
-  absl::big_endian::Store64(buf, static_cast<uint64_t>(unscaled.upper));
-  absl::big_endian::Store64(buf + 8, unscaled.lower);
-  idx_t start = 0;
-  while (start < 15) {
-    uint8_t sign_ext = (buf[start + 1] & 0x80) ? 0xFF : 0x00;
-    if (buf[start] == sign_ext) {
-      start++;
-    } else {
-      break;
-    }
-  }
-  return Murmur3Hash32(buf + start, 16 - start, SEED);
-}
-
 //! Hash time value (Iceberg spec: int64 microseconds from midnight)
 int32_t IcebergHash::HashTime(dtime_t t) { return HashInt64(t.value); }
 
@@ -205,19 +134,15 @@ int32_t IcebergHash::HashValue(const Value& value) {
     case LogicalTypeId::BIGINT:
       return HashInt64(value.GetValue<int64_t>());
     // string: hashed as UTF-8 bytes
-    case LogicalTypeId::VARCHAR: {
-      auto str_val = value.ToString();
-      return HashString(string_t(str_val));
-    }
     // binary: hashed as raw bytes (same algorithm as string)
-    case LogicalTypeId::BLOB: {
-      auto blob_val = value.GetValueUnsafe<string_t>();
-      return Murmur3Hash32(reinterpret_cast<const uint8_t*>(blob_val.GetData()),
-                           blob_val.GetSize(), SEED);
-    }
+    case LogicalTypeId::VARCHAR:
+    case LogicalTypeId::BLOB:
+      return HashString(value.GetValueUnsafe<string_t>());
     // decimal: hash minimum big-endian two's complement bytes of unscaled value
     case LogicalTypeId::DECIMAL:
-      return HashDecimal(value);
+      return irs::Resolve<DecimalTypes>(
+        value.type().InternalType(),
+        [&]<typename T> { return HashDecimal(value.GetValueUnsafe<T>()); });
     // timestamp / timestamptz: microseconds since epoch, hashed as int64
     case LogicalTypeId::TIMESTAMP:
       return HashInt64(value.GetValue<timestamp_t>().value);

@@ -67,13 +67,8 @@ static std::unique_ptr<FunctionData> IcebergBucketDecimalBind(
   auto& decimal_type = input.GetArguments()[1]->GetReturnType();
   bound_function.GetArguments()[1] = decimal_type;
   irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
-    if constexpr (std::is_same_v<T, hugeint_t>) {
-      bound_function.SetFunctionCallback(
-        IcebergBucket<T, IcebergHash::HashDecimalHugeInt>);
-    } else {
-      bound_function.SetFunctionCallback(
-        IcebergBucket<T, IcebergHash::HashDecimalInt64>);
-    }
+    bound_function.SetFunctionCallback(
+      IcebergBucket<T, IcebergHash::HashDecimal<T>>);
   });
   return nullptr;
 }

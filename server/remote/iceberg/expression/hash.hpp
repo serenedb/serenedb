@@ -18,6 +18,7 @@
 #include <type_traits>
 
 #include "iresearch/types/date.hpp"
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/operator/subtract.hpp"
@@ -42,11 +43,14 @@ class IcebergHash {
   static int32_t HashInt64(int64_t value);
   static int32_t HashString(const string_t& value);
   static int32_t HashDate(date_t date);
-  static int32_t HashDecimal(const Value& value);
-  //! Hash raw unscaled decimal values (for vector execution without boxing to
-  //! Value)
-  static int32_t HashDecimalInt64(int64_t unscaled);
-  static int32_t HashDecimalHugeInt(hugeint_t unscaled);
+  //! Iceberg spec: hash the minimum number of bytes required to hold the
+  //! unscaled value as a two's complement big-endian signed integer
+  template<typename T>
+  static int32_t HashDecimal(T unscaled) {
+    data_t bytes[sizeof(hugeint_t)];
+    const auto size = Decimal::EncodeShortest(unscaled, bytes);
+    return Murmur3Hash32(bytes, size, SEED);
+  }
   static int32_t HashTime(dtime_t t);
   static int32_t HashTimestampNs(timestamp_ns_t t);
   static int32_t HashTimestampTzNs(timestamp_tz_ns_t t);

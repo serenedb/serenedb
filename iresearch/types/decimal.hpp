@@ -14,6 +14,7 @@
 #include <absl/base/internal/endian.h>
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <type_traits>
 
@@ -76,6 +77,24 @@ class Decimal {
         static_cast<uint64_t>(static_cast<int64_t>(value)));
       memcpy(out, const_data_ptr_cast(&bytes) + sizeof(bytes) - size, size);
     }
+  }
+
+  template<typename T>
+  static idx_t EncodeShortest(const T& value,
+                              data_t (&out)[sizeof(hugeint_t)]) {
+    idx_t bits;
+    if constexpr (std::is_same_v<T, hugeint_t>) {
+      const auto sign = static_cast<uint64_t>(value.upper >> 63);
+      const auto high = static_cast<uint64_t>(value.upper) ^ sign;
+      bits = high != 0 ? 64 + std::bit_width(high)
+                       : std::bit_width(value.lower ^ sign);
+    } else {
+      const auto wide = static_cast<int64_t>(value);
+      bits = std::bit_width(static_cast<uint64_t>(wide ^ (wide >> 63)));
+    }
+    const auto size = bits / 8 + 1;
+    EncodeBigEndian(value, size, out);
+    return size;
   }
 
   template<typename T>

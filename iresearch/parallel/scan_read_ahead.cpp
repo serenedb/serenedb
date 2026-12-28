@@ -182,7 +182,7 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
   try {
     std::vector<std::unique_ptr<AsyncTask>> io_tasks;
     auto outcome = ScanReadAheadProduce::DONE;
-    const auto resumes_before_claim = resumes.load();
+    const auto resumes_before_claim = resumes.load(std::memory_order_relaxed);
     auto job = claim_and_schedule(io_tasks, outcome);
     if (!job) {
       if (outcome == ScanReadAheadProduce::SKIPPED) {
@@ -192,7 +192,7 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
       // not quiet-finish it
       ThrowIfError();
       SDB_PARK_ONCE_ON_FAILURE("pause_read_ahead_exhausted");
-      done_at_resumes = resumes_before_claim;
+      done_at_resumes.store(resumes_before_claim, std::memory_order_release);
       return false;
     }
     produced_ready = io_tasks.empty();
@@ -209,7 +209,8 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
 }
 
 bool ScanReadAhead::IsDone() const {
-  return done_at_resumes.load() == resumes.load();
+  return done_at_resumes.load(std::memory_order_acquire) ==
+         resumes.load(std::memory_order_relaxed);
 }
 
 bool ScanReadAhead::HasActiveProducers() const {

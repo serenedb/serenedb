@@ -66,10 +66,22 @@ result
 statement error Cannot compare values of type
 SELECT (1, 2) IN (SELECT (i, i + 1, i + 2) FROM integers)
 
-# FIXME: correlated not yet supported
+# correlated, with two columns
+onlyif duckdb
 statement error not yet supported
 SELECT ROW(1, 2) IN (SELECT i1.i, i1.i + 1)
 FROM integers i1
+
+skipif duckdb
+query rowsort
+SELECT ROW(1, 2) IN (SELECT i1.i, i1.i + 1) AS result
+FROM integers i1
+----
+result
+NULL
+f
+f
+t
 
 # correlated
 query rowsort

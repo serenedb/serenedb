@@ -141,25 +141,26 @@ void EmptyRows::Recall(FilterMemory& memory, std::span<const RowFilter> filters,
   }
 }
 
-uint64_t EmptyRows::Next(uint64_t row) const noexcept {
-  if (row >= _rows) {
+uint64_t EmptyRows::Next(uint64_t row, uint64_t end) const noexcept {
+  if (row >= end) {
     return row;
   }
   const auto piece = row / kPieceRows;
+  const auto words = math::DivCeil64(end, 64 * kPieceRows);
   auto word = piece / 64;
   auto others = ~_pieces[word] & (~uint64_t{0} << (piece % 64));
   while (others == 0) {
-    if (++word == _pieces.size()) {
-      return _rows;
+    if (++word == words) {
+      return end;
     }
     others = ~_pieces[word];
   }
   const auto next = word * 64 + std::countr_zero(others);
-  return next == piece ? row : std::min(next * kPieceRows, _rows);
+  return next == piece ? row : std::min(next * kPieceRows, end);
 }
 
 uint64_t EmptyRows::SkipVectors(uint64_t row) const noexcept {
-  const auto next = Next(row);
+  const auto next = Next(row, _rows);
   return next == _rows ? next : next - (next - row) % STANDARD_VECTOR_SIZE;
 }
 
@@ -192,7 +193,7 @@ EmptyRows::Others EmptyRows::KeepOthers(uint64_t anchor, duckdb::idx_t span,
   const auto& listed = count == span ? every_row : sel;
   Others others;
   duckdb::idx_t i = 0;
-  for (auto row = Next(anchor); row < end; row = Next(row)) {
+  for (auto row = Next(anchor, end); row < end; row = Next(row, end)) {
     const auto first = static_cast<duckdb::idx_t>(row - anchor);
     row = std::min(end, (row / kPieceRows + 1) * kPieceRows);
     const auto last = static_cast<duckdb::idx_t>(row - anchor);

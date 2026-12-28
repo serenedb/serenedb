@@ -1,6 +1,7 @@
 """Run a server under ptrace and note the functions it calls, for order_functions.py."""
 from __future__ import annotations
 
+import collections
 import ctypes
 import errno
 import functools
@@ -14,7 +15,7 @@ import ssl
 import struct
 import sys
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Sequence
 from concurrent import futures
 from typing import NoReturn
 
@@ -27,6 +28,7 @@ from testlib.bench import pgwire  # noqa: E402
 Test = Callable[["Server"], object]
 
 TIME_LIMIT = 10 * 60
+SHARED = 0.05
 TABLE = "SdbStartTable"
 BLOCK = 128 << 10
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -242,7 +244,10 @@ class Server:
         self.elf = elf
         self.directory = directory
         self.running = True
-        self.calls: list[dict[int, None]] = [{}]
+        self.calls = collections.Counter()
+        self.start_calls: list[int] = []
+        self.shared_calls: list[int] = []
+        self.stopped: list[int] = []
         self.mapped = b""
         self.reserved = [reserve_address() for _ in range(3)]
         self.addresses = dict(zip(
@@ -278,26 +283,32 @@ class Server:
         if self.running:
             os.kill(self.pid, signal.SIGKILL)
 
-    def use(self, tests: Iterable[Test], stop: signal.Signals) -> None:
+    def use(self, tests: Sequence[Test], stop: signal.Signals) -> None:
+        shared = SHARED * len(tests)
         try:
             client = self._first_client()
             client.run("SELECT 1")
             client.run("SELECT * FROM missing")
             client.close()
+            self.start_calls = list(self.calls)
+            self.stopped.clear()
             for test in tests:
-                self._begin_test()
                 test(self)
-            self.calls.append({})
+                self._stop_again(shared)
         except BaseException:
             self.kill()
             raise
+        finally:
+            self.shared_calls = [
+                function for function, times in list(self.calls.items())
+                if times >= shared]
         os.kill(self.pid, stop)
 
-    def _begin_test(self) -> None:
-        self.calls.append({})
-        for place in list(self.calls[-2]):
-            if place in self.elf.functions:
-                os.pwrite(self.memory, BREAKPOINT, place)
+    def _stop_again(self, shared: float) -> None:
+        stopped, self.stopped = self.stopped, []
+        for function in stopped:
+            if self.calls[function] < shared:
+                os.pwrite(self.memory, BREAKPOINT, function)
 
     def _first_client(self) -> Client:
         while True:
@@ -336,9 +347,10 @@ class Server:
         values[PROGRAM_COUNTER] = function
         libc.ptrace(PTRACE_SETREGSET, thread, NT_PRSTATUS,
                     ctypes.byref(registers))
-        if len(self.calls) == 1:
+        if not self.start_calls:
             self._note_constants()
-        self.calls[-1][function] = None
+        self.calls[function] += 1
+        self.stopped.append(function)
 
     def _note_constants(self) -> None:
         mapped = os.pread(self.pagemap,
@@ -346,13 +358,14 @@ class Server:
                           self.elf.base // PAGE * 8)[7::8]
         if mapped != self.mapped:
             self.mapped = mapped
-            self.calls[0].update(dict.fromkeys(
+            self.calls.update({
                 self.elf.base + page * PAGE // BLOCK * BLOCK
-                for page, flags in enumerate(mapped) if flags >> 7))
+                for page, flags in enumerate(mapped) if flags >> 7})
 
 
-def trace(elf: Elf, directory: pathlib.Path, tests: Iterable[Test] = (),
-          stop: signal.Signals = signal.SIGTERM) -> list[list[int]]:
+def trace(elf: Elf, directory: pathlib.Path, tests: Sequence[Test] = (),
+          stop: signal.Signals = signal.SIGTERM
+          ) -> tuple[list[int], list[int], list[int]]:
     server = Server(elf, directory)
     signal.signal(signal.SIGALRM, server.kill)
     signal.alarm(TIME_LIMIT)
@@ -368,7 +381,7 @@ def trace(elf: Elf, directory: pathlib.Path, tests: Iterable[Test] = (),
               f"{TIME_LIMIT // 60} minutes; what it called until then counts",
               file=sys.stderr)
     error = use.exception()
-    if error and not (late and len(server.calls) > 1):
+    if error and not (late and server.start_calls):
         fail(f"the training run failed ({error}): "
              + (directory / "log").read_text()[-1000:])
-    return [list(calls) for calls in server.calls]
+    return server.start_calls, server.shared_calls, list(server.calls)

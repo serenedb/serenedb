@@ -167,8 +167,7 @@ def test_the_training_knows_starts_tests_and_restarts(
     monkeypatch.setattr(order_functions, "QUERIES",
                         {"tpch": ["SELECT 1"], "texts": []})
     monkeypatch.setattr(order_functions, "run_like_a_driver",
-                        functools.partial(order_functions.run_sql,
-                                          sql="SELECT 1"))
+                        lambda server: None)
     run_over_http = order_functions.run_over_http
 
     def note_answers(server: trace_functions.Server) -> None:
@@ -194,7 +193,7 @@ def test_the_training_knows_starts_tests_and_restarts(
                 "statement ok\nCOPY plain TO '~/t.csv' (FORMAT csv)\n\n"
                 f"statement error\nSELECT * FROM read_csv('{url}')\n\n"
                 "statement ok\nCREATE TABLE never AS SELECT '${UNKNOWN}'\n")
-        runs = order_functions.train(
+        starts, _, calls = order_functions.train(
             elf, work, order_functions.plan_servers())
         outside.setblocking(False)
         with pytest.raises(BlockingIOError):
@@ -206,15 +205,10 @@ def test_the_training_knows_starts_tests_and_restarts(
         return {name for places in runs for place in places
                 for name in elf.functions.get(place, ())}
 
-    starts = [start for start, *_ in runs]
-    tests = [calls for _, *tests, _ in runs for calls in tests]
     assert all("main" in names([start]) for start in starts)
-    assert all(end for *_, end in runs[2::3])
     assert all(set(start) - elf.functions.keys() for start in starts)
     for function in ("Csv", "StartSsl", "HttpSession"):
-        assert any(function in name for name in names(tests))
-    for calls in tests:
-        assert any("Planner" in name for name in names([calls]))
+        assert any(function in name for name in names(calls))
     again = names([*starts[1::3], *starts[2::3]]) - names(starts[::3])
     assert any("Deserialize" in name for name in again)
     rest = [*["200"] * 7, "404", *["200"] * 3]
@@ -252,7 +246,8 @@ def test_the_training_goes_on_without_tls(
         program.write_text(f"#!/bin/sh\n{openssl}\n")
         program.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert len(order_functions.train(elf, tmp_path, {"tpch": []})) == 3
+    starts, *_ = order_functions.train(elf, tmp_path, {"tpch": []})
+    assert len(starts) == 3
     assert f"the training knows no TLS: {reason}" in re.sub(
         r"\[Errno \d+\] ", "", capfd.readouterr().err)
 
@@ -275,17 +270,19 @@ def test_a_kernel_brings_the_ones_for_other_processors() -> None:
             != order_functions.family(kernels + "6L2Sqr4EPKfPKS2_m"))
 
 
-def test_what_statements_share_follows_the_starts() -> None:
-    variants = {function: [function] for function in range(1, 8)}
-    variants[3] = [3, 30]
-    constant = 99
-    ahead, order = order_functions.order_calls(variants, [
-        [[constant, 1], [4, 2], *[[2]] * 99, [7]],
-        [[5, 1], [3], [6], []],
-        [[1], [7]],
-    ])
-    assert ahead == [1, 5, 2, 3, 30, 6]
-    assert order == [*ahead, 4, 7]
+def test_what_many_statements_call_is_shared(elf: Elf, tmp_path: Path) -> None:
+    tests = [functools.partial(order_functions.run_sql, sql=sql) for sql in (
+        "COPY (SELECT 1) TO STDOUT (FORMAT csv)", *["SELECT 1"] * 36,
+        *["SELECT rank() OVER (ORDER BY i) FROM generate_series(1, 9) g(i)"]
+        * 3)]
+    [(_, shared, calls)] = order_functions.run_together(
+        [functools.partial(trace, elf, tmp_path, tests)])
+    called, common = ({name for place in places
+                       for name in elf.functions.get(place, ())}
+                      for places in (calls, shared))
+    assert any("Csv" in name for name in called)
+    assert not any("Csv" in name for name in common)
+    assert any("PhysicalWindow" in name for name in common)
 
 
 def test_a_late_server_counts(elf: Elf, tmp_path: Path,
@@ -294,9 +291,9 @@ def test_a_late_server_counts(elf: Elf, tmp_path: Path,
         signal.alarm(1)
         order_functions.run_sql(server, "SELECT pg_sleep(600)")
 
-    [(start, calls)] = order_functions.run_together(
+    [(start, _, calls)] = order_functions.run_together(
         [functools.partial(trace, elf, tmp_path, [sleep])])
-    assert len(start) > 100 and len(calls) > 100
+    assert 100 < len(start) < len(calls)
     assert "was stopped after 10 minutes" in capfd.readouterr().err
 
 
@@ -412,11 +409,11 @@ def test_a_program_is_linked_in_the_order_of_use(
              "sum_avx2", "_ZN1n4PackILj7EEEii", "archived"]
     caches = []
 
-    def train(elf: Elf, *_: object) -> list[list[list[int]]]:
-        *calls, rare = [
+    def train(elf: Elf, *_: object) -> tuple[list[list[int]], ...]:
+        *shared, rare = [
             next(place for place, names in elf.functions.items()
                  if name in names) for name in ("apart", *order)]
-        return [[calls[1:5], [rare], *[calls] * 99, []]] * 3
+        return [shared[1:5]] * 3, [shared], [[rare, *shared]]
 
     def link_and_look(command: list[str]) -> None:
         subprocess.run(command, check=True)

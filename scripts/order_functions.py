@@ -130,7 +130,6 @@ RECORD = re.compile(
 
 LOADER = "RemapExecutable"
 FEWEST_STARTS = 2
-SHARED = 0.02
 SERVER_MEMORY = 1 << 30
 HUGE_PAGE = 2 << 20
 PR_SET_PDEATHSIG = 1
@@ -268,14 +267,14 @@ def plan_servers() -> dict[str, list[Test]]:
 
 
 def train_server(elf: Elf, directory: pathlib.Path, tests: list[Test]
-                 ) -> list[list[Calls]]:
+                 ) -> list[tuple[Calls, Calls, Calls]]:
     tests = [*tests, stop_merges]
     return [trace(elf, directory, tests, signal.SIGKILL),
             trace(elf, directory, tests), trace(elf, directory)]
 
 
 def train(elf: Elf, directory: pathlib.Path, servers: dict[str, list[Test]]
-          ) -> list[list[Calls]]:
+          ) -> tuple[list[Calls], list[Calls], list[Calls]]:
     for name in servers:
         (directory / name).mkdir(parents=True)
     try:
@@ -291,8 +290,10 @@ def train(elf: Elf, directory: pathlib.Path, servers: dict[str, list[Test]]
     jobs = [functools.partial(train_server, elf, directory / name, tests)
             for name, tests in servers.items()]
     at_once = servers_at_once()
-    return [run for at in range(0, len(jobs), at_once)
-            for runs in run_together(jobs[at:at + at_once]) for run in runs]
+    starts, shared, calls = zip(*(
+        run for at in range(0, len(jobs), at_once)
+        for runs in run_together(jobs[at:at + at_once]) for run in runs))
+    return starts, shared, calls
 
 
 def servers_at_once() -> int:
@@ -366,28 +367,8 @@ def find_moved(first: Elf, second: Elf) -> dict[int, int | None]:
     return moved
 
 
-def order_calls(variants: dict[int, Calls], runs: list[list[Calls]]
-                ) -> tuple[Calls, Calls]:
-    def with_variants(calls: Iterable[int]) -> Iterable[int]:
-        return itertools.chain(*(variants.get(place, ()) for place in calls))
-
-    family = {function: min(same) for function, same in variants.items()}
-    tested = [tests for _, *tests, _ in runs if tests]
-    share = collections.Counter()
-    for tests in tested:
-        times = collections.Counter(itertools.chain(
-            *({*map(family.get, calls)} for calls in tests)))
-        for name, count in times.items():
-            share[name] += count / len(tests) / len(tested)
-    starts = itertools.chain(*(start for start, *_ in runs))
-    called = dict.fromkeys(itertools.chain(*itertools.chain(*runs)))
-    shared = (place for place in called if share[family.get(place)] >= SHARED)
-    ahead = dict.fromkeys(with_variants(itertools.chain(starts, shared)))
-    return list(ahead), list(dict.fromkeys([*ahead, *with_variants(called)]))
-
-
 def write_table(first: Elf, second: Elf, variants: dict[int, Calls],
-                ahead: Calls, starts: list[Calls]) -> None:
+                ahead: Iterable[int], starts: list[Calls]) -> None:
     moved = find_moved(first, second)
     loader = {function for function, names in first.functions.items()
               if any(LOADER in name for name in names)}
@@ -434,17 +415,22 @@ def link_twice(command: list[str], work: pathlib.Path,
     link(command)
     binary.replace(work / "first")
     first = Elf(work / "first")
-    runs = train(first, work / "servers", servers)
+    starts, shared, calls = train(first, work / "servers", servers)
     variants = find_variants(first)
-    ahead, order = order_calls(variants, runs)
+
+    def with_variants(runs: Iterable[Calls]) -> dict[int, None]:
+        return dict.fromkeys(variant for places in runs for place in places
+                             for variant in variants.get(place, ()))
+
+    ahead = with_variants((*starts, *shared))
+    order = {**ahead, **with_variants(calls)}
     (work / "order").write_text("\n".join(
         name for function in order for name in first.functions[function]))
     command[output] = str(work / "second")
     link([*command, f"-Wl,--dependency-file={work}/inputs",
           f"-Wl,--symbol-ordering-file={work}/order",
           "-Wl,--no-warn-symbol-ordering"])
-    write_table(first, Elf(work / "second"), variants, ahead,
-                [start for start, *_ in runs])
+    write_table(first, Elf(work / "second"), variants, ahead, starts)
     (work / "second").replace(binary)
 
 

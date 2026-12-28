@@ -9,7 +9,8 @@ CREATE SCHEMA IF NOT EXISTS main;
 statement ok
 call dbgen(sf=0.05, schema='main');
 
-statement error More than one row returned by a subquery used as an expression
+# no phone of a customer is the name of a supplier, so the result is empty and no scalar subquery runs, also those that would return more than one row; PostgreSQL runs only the subqueries it needs too
+statement ok
 SELECT NULL
 FROM main.supplier AS ref_0
 INNER JOIN main.nation
@@ -36,8 +37,8 @@ SET scalar_subquery_error_on_multiple_rows=false
 db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"<slt:ignore>
 
 
-# as above, so the query fails as the first one does
-statement error
+# as above
+statement ok
 SELECT NULL
 FROM main.supplier AS ref_0
 INNER JOIN main.nation
@@ -56,5 +57,3 @@ INNER JOIN main.lineitem AS ref_12 ON (
             ((ref_7.l_linestatus ~~* (SELECT s_name FROM main.supplier)))
 INNER JOIN
   (SELECT NULL) ON (ref_6.o_orderstatus NOT NULL);
-----
-db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.

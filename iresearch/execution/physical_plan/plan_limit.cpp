@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
@@ -72,24 +71,6 @@ bool UseBatchLimit(PhysicalOperator& child_node, BoundLimitNode& limit_val,
 #endif
 }
 
-static optional_idx GetLimit(BoundLimitNode& limit_val,
-                             BoundLimitNode& offset_val) {
-  if (limit_val.Type() != LimitNodeType::CONSTANT_VALUE) {
-    return optional_idx();
-  }
-  if (offset_val.Type() != LimitNodeType::CONSTANT_VALUE &&
-      offset_val.Type() != LimitNodeType::UNSET) {
-    return optional_idx();
-  }
-
-  idx_t total = limit_val.GetConstantValue();
-  if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
-      !TryAddOperator::Operation(total, offset_val.GetConstantValue(), total)) {
-    return optional_idx();
-  }
-  return optional_idx(total);
-}
-
 static void BoundByKeys(GroupedAggregateData& data) {
   auto& group_limit = data.group_limit;
   for (idx_t group = 0; group < data.groups.size(); group++) {
@@ -142,7 +123,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
     }
   }
   auto& plan = CreatePlan(*op.children[0]);
-  auto total_limit = GetLimit(op.limit_val, op.offset_val);
+  auto total_limit = op.TotalRows();
   if (op.offset_val.Type() != LimitNodeType::UNSET &&
       !PreserveInsertionOrder(plan)) {
     context.WarnUser(

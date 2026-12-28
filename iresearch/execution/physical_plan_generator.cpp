@@ -26,7 +26,6 @@
 #include "iresearch/execution/operator/helper/physical_verify_vector.hpp"
 #include "iresearch/execution/operator/join/physical_blockwise_nl_join.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
@@ -178,11 +177,6 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs) {
     case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
       SetDistinctLimitsBelow(downCast<PhysicalJoin>(op), needs);
       return;
-    case PhysicalOperatorType::LEFT_DELIM_JOIN:
-    case PhysicalOperatorType::RIGHT_DELIM_JOIN:
-      SetDistinctLimits(downCast<PhysicalDelimJoin>(op).join, {});
-      needs = {};
-      break;
     default:
       needs = {};
   }
@@ -302,7 +296,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
       LogicalOperatorVisitor::EnumerateExpressions(
@@ -353,7 +346,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
       return CreatePlan(downCast<LogicalAnyJoin>(op));
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       return CreatePlan(downCast<LogicalComparisonJoin>(op));
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
@@ -372,8 +364,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
       return CreatePlan(downCast<LogicalDelete>(op));
     case LogicalOperatorType::LOGICAL_CHUNK_GET:
       return CreatePlan(downCast<LogicalColumnDataGet>(op));
-    case LogicalOperatorType::LOGICAL_DELIM_GET:
-      return CreatePlan(downCast<LogicalDelimGet>(op));
     case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
       return CreatePlan(downCast<LogicalExpressionGet>(op));
     case LogicalOperatorType::LOGICAL_UPDATE:
@@ -391,8 +381,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
       return CreatePlan(downCast<LogicalBuildIndex>(op));
     case LogicalOperatorType::LOGICAL_EXPLAIN:
       return CreatePlan(downCast<LogicalExplain>(op));
-    case LogicalOperatorType::LOGICAL_DISTINCT:
-      return CreatePlan(downCast<LogicalDistinct>(op));
     case LogicalOperatorType::LOGICAL_PREPARE:
       return CreatePlan(downCast<LogicalPrepare>(op));
     case LogicalOperatorType::LOGICAL_EXECUTE:

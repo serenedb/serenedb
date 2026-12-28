@@ -17,7 +17,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
+#include "iresearch/io/cache/cached_file.hpp"
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/io/files/gzip_file_system.hpp"
@@ -133,18 +133,7 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(
 
   auto& internal_filesystem = FindFileSystem(file.path);
 
-  // File handle gets created.
-  std::unique_ptr<FileHandle> file_handle = nullptr;
-
-  // Handle caching logic.
-  if (flags.GetCachingMode() != CachingMode::NO_CACHING) {
-    auto caching_filesystem = std::make_shared<CachingFileSystemWrapper>(
-      internal_filesystem, flags.GetCachingMode());
-    // caching filesystem's lifecycle is extended inside of caching file handle.
-    file_handle = caching_filesystem->OpenFile(file, flags, opener);
-  } else {
-    file_handle = internal_filesystem.OpenFile(file, flags, opener);
-  }
+  auto file_handle = CachedFile::Open(internal_filesystem, file, flags, opener);
   if (!file_handle) {
     return nullptr;
   }

@@ -29,7 +29,6 @@
 #include <optional>
 #include <utility>
 
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -143,11 +142,10 @@ duckdb::virtual_column_map_t IcebergVirtualColumns(int32_t format) {
 std::shared_ptr<const duckdb::IcebergTableMetadata> ReadMetadata(
   duckdb::ClientContext& context, const std::string& path,
   const std::string& codec) {
-  const auto files = std::make_shared<duckdb::CachingFileSystemWrapper>(
-    duckdb::FileSystem::GetFileSystem(context));
   return std::make_shared<const duckdb::IcebergTableMetadata>(
     duckdb::IcebergTableMetadata::FromTableMetadata(
-      duckdb::IcebergTableMetadata::Parse(path, *files, codec)));
+      duckdb::IcebergTableMetadata::Parse(
+        path, duckdb::FileSystem::GetFileSystem(context), codec)));
 }
 
 const std::string* FileAtStart(duckdb::ClientContext& context,

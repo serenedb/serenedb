@@ -23,7 +23,7 @@
 #include <cstring>
 #include <vector>
 
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
+#include "iresearch/io/cache/cached_file.hpp"
 #include "iresearch/io/files/concurrent_read.hpp"
 
 namespace duckdb {
@@ -36,7 +36,7 @@ ReadAheadFile::ReadAheadFile(FileHandle& handle_p, idx_t size_p,
     allocator(allocator_p),
     scheduler(scheduler_p),
     context(context_p),
-    cached(CachingFileSystemWrapper::CachingHandle(handle_p)) {
+    cached(CachedFile::HandleOf(handle_p)) {
   if (cached && !cached->CacheAllowed()) {
     cached = nullptr;
   }

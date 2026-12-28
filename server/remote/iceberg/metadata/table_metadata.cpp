@@ -273,7 +273,8 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
 std::string IcebergTableMetadata::GetTableVersionFromHint(
   const std::string& meta_path, FileSystem& fs,
   std::string version_file = DEFAULT_VERSION_HINT_FILE) {
-  return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs);
+  return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs,
+                                    CachingMode::NO_CACHING);
 }
 
 std::string IcebergTableMetadata::GuessTableVersion(
@@ -436,9 +437,11 @@ rest_api_objects::TableMetadata IcebergTableMetadata::Parse(
   std::string json_content;
   if (metadata_compression_codec == "gzip" ||
       absl::EndsWith(path, "gz.metadata.json")) {
-    json_content = IcebergUtils::GzFileToString(path, fs);
+    json_content =
+      IcebergUtils::GzFileToString(path, fs, CachingMode::CACHE_REMOTE_ONLY);
   } else {
-    json_content = IcebergUtils::FileToString(path, fs);
+    json_content =
+      IcebergUtils::FileToString(path, fs, CachingMode::CACHE_REMOTE_ONLY);
   }
   auto doc = JSONDocument::Parse(json_content.c_str(), json_content.size());
   return rest_api_objects::TableMetadata::FromJSON(doc->GetRoot());

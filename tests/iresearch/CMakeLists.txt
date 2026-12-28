@@ -130,7 +130,7 @@ add_library(
     io/buffer/pool_test.cpp
     io/buffer/temporary_files_test.cpp
     io/buffer/temporary_memory_manager_test.cpp
-    io/cache/caching_file_system_wrapper_test.cpp
+    io/cache/cached_file_test.cpp
     io/cache/file_buffer_handle_group_test.cpp
     io/cache/input_file_test.cpp
     io/cache/shared_object_cache_test.cpp

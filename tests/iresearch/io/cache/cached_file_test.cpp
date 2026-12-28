@@ -40,8 +40,8 @@
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
+#include "iresearch/io/cache/cached_file.hpp"
 #include "iresearch/io/cache/caching_file_system.hpp"
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
 #include "iresearch/io/cache/read_ahead.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -52,8 +52,8 @@
 
 namespace {
 
+using duckdb::CachedFile;
 using duckdb::CachingFileSystem;
-using duckdb::CachingFileSystemWrapper;
 using duckdb::CachingMode;
 using duckdb::FileFlags;
 using duckdb::FileHandle;
@@ -71,7 +71,7 @@ using tests::CachingTestFile;
 constexpr idx_t kBlock = duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE;
 constexpr idx_t kBufferSize = 200;
 
-class CachingFileSystemWrapperTest : public TestBase {
+class CachedFileTest : public TestBase {
  private:
   const tests::ScopedSetting _cache_local{"cache_local_files",
                                           duckdb::Value::BOOLEAN(true)};
@@ -218,34 +218,35 @@ template<typename Source = TrackingFileSystem>
 struct Cache {
   explicit Cache(const std::filesystem::path& directory) : source{directory} {}
 
+  std::unique_ptr<FileHandle> Open(
+    const OpenFileInfo& path,
+    FileOpenFlags flags = FileFlags::FILE_FLAGS_READ) {
+    flags.SetCachingMode(CachingMode::ALWAYS_CACHE);
+    return CachedFile::Open(source, path, flags, nullptr);
+  }
+
   Source source;
-  std::shared_ptr<CachingFileSystemWrapper> wrapper =
-    std::make_shared<CachingFileSystemWrapper>(source,
-                                               CachingMode::ALWAYS_CACHE);
 };
 
-TEST_F(CachingFileSystemWrapperTest, RejectsWrites) {
+TEST_F(CachedFileTest, RejectsWrites) {
   Cache cache{test_dir()};
   const CachingTestFile file{test_dir() / "test_caching_write.txt",
                              "This is test content for write testing."};
-  auto& wrapper = *cache.wrapper;
-  auto handle =
-    wrapper.OpenFile(file.WithoutValidation(), FileFlags::FILE_FLAGS_READ);
+  auto handle = cache.Open(file.WithoutValidation());
   char buffer[100] = "Attempted write data";
-  EXPECT_THROW(wrapper.Write(*handle, buffer, std::strlen(buffer), 0),
+  EXPECT_THROW(handle->Write(QueryContext{}, buffer, std::strlen(buffer), 0),
                NotImplementedException);
-  EXPECT_THROW(wrapper.Truncate(*handle, 0), NotImplementedException);
-  EXPECT_THROW(wrapper.FileSync(*handle), NotImplementedException);
-  EXPECT_THROW(wrapper.Trim(*handle, 0, 10), NotImplementedException);
+  EXPECT_THROW(handle->Truncate(0), NotImplementedException);
+  EXPECT_THROW(handle->Sync(), NotImplementedException);
   handle.reset();
-  EXPECT_THROW(wrapper.OpenFile(file.Path(), FileFlags::FILE_FLAGS_WRITE),
+  EXPECT_THROW(cache.Open(file.Path(), FileFlags::FILE_FLAGS_WRITE),
                NotImplementedException);
-  EXPECT_THROW(wrapper.OpenFile(file.Path(), FileFlags::FILE_FLAGS_READ |
-                                               FileFlags::FILE_FLAGS_WRITE),
+  EXPECT_THROW(cache.Open(file.Path(), FileFlags::FILE_FLAGS_READ |
+                                         FileFlags::FILE_FLAGS_WRITE),
                NotImplementedException);
 }
 
-TEST_F(CachingFileSystemWrapperTest, ReusesReadsAcrossHandles) {
+TEST_F(CachedFileTest, ReusesReadsAcrossHandles) {
   Cache cache{test_dir()};
   constexpr std::string_view kContent =
     "This is test content for caching verification. It should only be read "
@@ -253,7 +254,7 @@ TEST_F(CachingFileSystemWrapperTest, ReusesReadsAcrossHandles) {
   const CachingTestFile file{test_dir() / "test_caching_file.txt", kContent};
   const auto info = file.WithoutValidation();
   for (size_t i = 0; i < 3; ++i) {
-    auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
+    auto handle = cache.Open(info);
     char buffer[kBufferSize];
     handle->Read(QueryContext{}, buffer, kContent.size(), 0);
     EXPECT_EQ(std::string_view(buffer, kContent.size()), kContent) << i;
@@ -265,8 +266,7 @@ TEST_F(CachingFileSystemWrapperTest, ReusesReadsAcrossHandles) {
   const CachingTestFile second{test_dir() / "test_caching_file2.txt", kSecond};
   const auto second_info = second.WithoutValidation();
   for (const idx_t offset : {0, 20, 0}) {
-    auto handle =
-      cache.wrapper->OpenFile(second_info, FileFlags::FILE_FLAGS_READ);
+    auto handle = cache.Open(second_info);
     char buffer[kBufferSize];
     handle->Read(QueryContext{}, buffer, 20, offset);
     EXPECT_EQ(std::string_view(buffer, 20), kSecond.substr(offset, 20));
@@ -274,14 +274,13 @@ TEST_F(CachingFileSystemWrapperTest, ReusesReadsAcrossHandles) {
   EXPECT_EQ(cache.source.ReadCount(second.Path(), {0, kSecond.size()}), 1);
 }
 
-TEST_F(CachingFileSystemWrapperTest, SequentialPositionedReads) {
+TEST_F(CachedFileTest, SequentialPositionedReads) {
   Cache cache{test_dir()};
   constexpr std::string_view kContent =
     "This is test content for sequential read testing.";
   const CachingTestFile file{test_dir() / "test_caching_sequential.txt",
                              kContent};
-  auto handle =
-    cache.wrapper->OpenFile(file.Path(), FileFlags::FILE_FLAGS_READ);
+  auto handle = cache.Open(file.Path());
   char buffer[kBufferSize];
   handle->Read(QueryContext{}, buffer, 10, 0);
   handle->Read(QueryContext{}, buffer + 10, 10, 10);
@@ -299,7 +298,7 @@ std::string Pattern(idx_t size, char first, idx_t step) {
   return content;
 }
 
-TEST_F(CachingFileSystemWrapperTest, SequentialReadAheadBatches) {
+TEST_F(CachedFileTest, SequentialReadAheadBatches) {
   Cache cache{test_dir()};
   constexpr idx_t kSize = 64 * kBlock + 50;
   const auto content = Pattern(kSize, 'A', 7);
@@ -315,7 +314,7 @@ TEST_F(CachingFileSystemWrapperTest, SequentialReadAheadBatches) {
     ASSERT_EQ(std::string_view(bytes.get(), kSize), content);
   };
 
-  auto first = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
+  auto first = cache.Open(info);
   ASSERT_NO_FATAL_FAILURE(scan(*first));
   const std::vector<ReadRange> expected{
     {0, 8 * kBlock},
@@ -325,12 +324,12 @@ TEST_F(CachingFileSystemWrapperTest, SequentialReadAheadBatches) {
   };
   EXPECT_EQ(cache.source.TakeReads(), expected);
 
-  auto again = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
+  auto again = cache.Open(info);
   ASSERT_NO_FATAL_FAILURE(scan(*again));
   EXPECT_TRUE(cache.source.TakeReads().empty());
 }
 
-TEST_F(CachingFileSystemWrapperTest, ReadAheadReusesBatches) {
+TEST_F(CachedFileTest, ReadAheadReusesBatches) {
   Cache cache{test_dir()};
   constexpr idx_t kSize = 40 * kBlock + 7;
   const auto content = Pattern(kSize, 'a', 11);
@@ -338,7 +337,7 @@ TEST_F(CachingFileSystemWrapperTest, ReadAheadReusesBatches) {
                              content};
   const auto info = file.WithoutValidation();
   const auto scan = [&] {
-    auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
+    auto handle = cache.Open(info);
     const duckdb::ReadAheadFile source{*handle, kSize,
                                        duckdb::Allocator::DefaultAllocator(),
                                        irs::Runtime::Get().Scheduler()};
@@ -369,13 +368,12 @@ TEST_F(CachingFileSystemWrapperTest, ReadAheadReusesBatches) {
   EXPECT_TRUE(cache.source.TakeReads().empty());
 }
 
-TEST_F(CachingFileSystemWrapperTest, OffsetReadsFetchOnlyMissingBlocks) {
+TEST_F(CachedFileTest, OffsetReadsFetchOnlyMissingBlocks) {
   Cache cache{test_dir()};
   constexpr idx_t kStep = 32 * 1024;
   const CachingTestFile file{test_dir() / "test_caching_in_order_restart.bin",
                              std::string(64 * kBlock, 'x')};
-  auto handle = cache.wrapper->OpenFile(file.WithoutValidation(),
-                                        FileFlags::FILE_FLAGS_READ);
+  auto handle = cache.Open(file.WithoutValidation());
   char buffer[kStep];
   constexpr idx_t kOffsets[]{
     0, kStep, kBlock, 32 * kBlock, 32 * kBlock + kStep, 33 * kBlock};
@@ -392,28 +390,26 @@ TEST_F(CachingFileSystemWrapperTest, OffsetReadsFetchOnlyMissingBlocks) {
   EXPECT_EQ(cache.source.TakeReads(), expected);
 }
 
-TEST_F(CachingFileSystemWrapperTest, SeekAndReset) {
+TEST_F(CachedFileTest, SeekAndReset) {
   Cache cache{test_dir()};
   const CachingTestFile file{test_dir() / "test_caching_seek.txt",
                              "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"};
-  auto& wrapper = *cache.wrapper;
-  auto handle =
-    wrapper.OpenFile(file.WithoutValidation(), FileFlags::FILE_FLAGS_READ);
+  auto handle = cache.Open(file.WithoutValidation());
   char buffer[100];
   const auto read = [&](idx_t position, std::string_view expected) {
     handle->Read(QueryContext{}, buffer, expected.size(), position);
     EXPECT_EQ(std::string_view(buffer, expected.size()), expected) << position;
   };
   const auto seek_and_read = [&](idx_t position, std::string_view expected) {
-    wrapper.Seek(*handle, position);
-    EXPECT_EQ(wrapper.SeekPosition(*handle), position);
+    handle->Seek(position);
+    EXPECT_EQ(handle->SeekPosition(), position);
     read(position, expected);
   };
   read(0, "01234");
   seek_and_read(10, "ABCDE");
   seek_and_read(5, "56789");
-  wrapper.Reset(*handle);
-  EXPECT_EQ(wrapper.SeekPosition(*handle), 0);
+  handle->Reset();
+  EXPECT_EQ(handle->SeekPosition(), 0);
   read(0, "01234");
   seek_and_read(0, "012");
   seek_and_read(5, "5678");
@@ -423,48 +419,6 @@ TEST_F(CachingFileSystemWrapperTest, SeekAndReset) {
   seek_and_read(25, "PQRS");
   seek_and_read(30, "UVWXYZ");
   seek_and_read(12, "CDE");
-}
-
-TEST_F(CachingFileSystemWrapperTest, ListAndSyncFiles) {
-  Cache cache{test_dir()};
-  const auto directory = (test_dir() / "test_list_dir").string();
-  LocalFileSystem local;
-  local.CreateDirectory(directory);
-  absl::Cleanup remove = [&] { local.RemoveDirectory(directory); };
-  const std::vector<std::string> expected{
-    "file1.txt",
-    "file2.txt",
-    "file3.txt",
-    "file4.txt",
-  };
-  std::array<std::optional<CachingTestFile>, 4> files;
-  for (size_t i = 0; i < files.size(); ++i) {
-    files[i].emplace(FileSystem::JoinPath(directory, expected[i]),
-                     absl::StrCat("Test content for ", expected[i]));
-  }
-
-  std::vector<std::string> actual;
-  actual.reserve(expected.size());
-  cache.wrapper->ListFiles(directory,
-                           [&](const std::string& path, bool is_dir) {
-                             if (!is_dir) {
-                               actual.emplace_back(path);
-                             }
-                           });
-  absl::c_sort(actual);
-  ASSERT_EQ(actual.size(), expected.size());
-  EXPECT_EQ(actual, expected);
-
-  std::vector<std::string> listed;
-  listed.reserve(expected.size());
-  FileSystem& wrapper = *cache.wrapper;
-  ASSERT_TRUE(wrapper.ListFiles(
-    directory, [&](OpenFileInfo& info) { listed.push_back(info.path); },
-    nullptr, {.strict = true}));
-  absl::c_sort(listed);
-  EXPECT_EQ(listed, expected);
-  wrapper.SyncFiles({files.front()->Path()});
-  wrapper.SyncDirectory(directory);
 }
 
 template<size_t Count>
@@ -487,7 +441,7 @@ void CheckReaders(const auto& read) {
   }
 }
 
-TEST_F(CachingFileSystemWrapperTest, ParallelReadsShareOneHandle) {
+TEST_F(CachedFileTest, ParallelReadsShareOneHandle) {
   Cache cache{test_dir()};
   constexpr std::string_view kContent =
     "Test content for parallel read access. This is a longer string to allow "
@@ -495,7 +449,7 @@ TEST_F(CachingFileSystemWrapperTest, ParallelReadsShareOneHandle) {
     "twenty bytes without going past the end of the file.";
   const CachingTestFile file{test_dir() / "test_caching_parallel.txt",
                              kContent};
-  auto handle = cache.wrapper->OpenFile(
+  auto handle = cache.Open(
     file.WithoutValidation(),
     FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS);
   CheckReaders<8>([&](size_t i) {
@@ -517,7 +471,7 @@ class RegisteredTracking {
   FileSystem& files = irs::Runtime::Get().Files();
 };
 
-TEST_F(CachingFileSystemWrapperTest, OpenerHonorsCacheModes) {
+TEST_F(CachedFileTest, OpenerHonorsCacheModes) {
   constexpr std::string_view kContent = "File used for caching enabled testing";
   const RegisteredTracking tracking{test_dir()};
   for (const auto mode : {CachingMode::ALWAYS_CACHE, CachingMode::NO_CACHING}) {
@@ -539,7 +493,7 @@ TEST_F(CachingFileSystemWrapperTest, OpenerHonorsCacheModes) {
   }
 }
 
-TEST_F(CachingFileSystemWrapperTest, OversizedRangeReturnsAvailableBytes) {
+TEST_F(CachedFileTest, OversizedRangeReturnsAvailableBytes) {
   constexpr std::string_view kContent = "File used for over-sized read testing";
   const CachingTestFile file{test_dir() / "test_oversized_read.txt", kContent};
   const RegisteredTracking tracking{test_dir()};
@@ -552,7 +506,7 @@ TEST_F(CachingFileSystemWrapperTest, OversizedRangeReturnsAvailableBytes) {
   EXPECT_EQ(std::string_view(buffer, kContent.size()), kContent);
 }
 
-TEST_F(CachingFileSystemWrapperTest, ConcurrentHandlesFetchTheSameBlockOnce) {
+TEST_F(CachedFileTest, ConcurrentHandlesFetchTheSameBlockOnce) {
   Cache cache{test_dir()};
   constexpr std::string_view kContent =
     "Test content for concurrent same-block access. All threads read the "
@@ -561,7 +515,7 @@ TEST_F(CachingFileSystemWrapperTest, ConcurrentHandlesFetchTheSameBlockOnce) {
                              kContent};
   const auto info = file.WithoutValidation();
   CheckReaders<8>([&](size_t) {
-    auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
+    auto handle = cache.Open(info);
     char buffer[kBufferSize];
     handle->Read(QueryContext{}, buffer, kContent.size(), 0);
     return std::string_view(buffer, kContent.size()) == kContent;
@@ -569,7 +523,7 @@ TEST_F(CachingFileSystemWrapperTest, ConcurrentHandlesFetchTheSameBlockOnce) {
   EXPECT_EQ(cache.source.ReadCount(file.Path(), {0, kContent.size()}), 1);
 }
 
-TEST_F(CachingFileSystemWrapperTest, ReadFailureReachesEveryWaiter) {
+TEST_F(CachedFileTest, ReadFailureReachesEveryWaiter) {
   Cache<FailingFileSystem> cache{test_dir()};
   constexpr std::string_view kContent =
     "Test content for IO error propagation testing across multiple threads.";
@@ -578,7 +532,7 @@ TEST_F(CachingFileSystemWrapperTest, ReadFailureReachesEveryWaiter) {
   const auto info = file.WithoutValidation();
   cache.source.FailReads(true);
   CheckReaders<4>([&](size_t) {
-    auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
+    auto handle = cache.Open(info);
     char buffer[kBufferSize];
     try {
       handle->Read(QueryContext{}, buffer, kContent.size(), 0);
@@ -589,7 +543,7 @@ TEST_F(CachingFileSystemWrapperTest, ReadFailureReachesEveryWaiter) {
   });
 }
 
-TEST_F(CachingFileSystemWrapperTest, RecoversAfterTransientReadFailure) {
+TEST_F(CachedFileTest, RecoversAfterTransientReadFailure) {
   Cache<FailingFileSystem> cache{test_dir()};
   constexpr std::string_view kContent =
     "Transient error recovery test content for caching file system.";
@@ -598,38 +552,36 @@ TEST_F(CachingFileSystemWrapperTest, RecoversAfterTransientReadFailure) {
   const auto info = file.WithoutValidation();
   cache.source.FailReads(true);
   {
-    auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
+    auto handle = cache.Open(info);
     char buffer[kBufferSize];
     EXPECT_THROW(handle->Read(QueryContext{}, buffer, kContent.size(), 0),
                  duckdb::IOException);
   }
 
   cache.source.FailReads(false);
-  auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
+  auto handle = cache.Open(info);
   char buffer[kBufferSize];
   ASSERT_NO_THROW(handle->Read(QueryContext{}, buffer, kContent.size(), 0));
   EXPECT_EQ(std::string_view(buffer, kContent.size()), kContent);
 }
 
-TEST_F(CachingFileSystemWrapperTest, ZeroByteReads) {
+TEST_F(CachedFileTest, ZeroByteReads) {
   Cache cache{test_dir()};
   const CachingTestFile file{test_dir() / "test_caching_zero_read.txt",
                              "Some content for zero-byte read testing."};
-  auto handle = cache.wrapper->OpenFile(file.WithoutValidation(),
-                                        FileFlags::FILE_FLAGS_READ);
+  auto handle = cache.Open(file.WithoutValidation());
   char buffer[kBufferSize];
   EXPECT_NO_THROW(handle->Read(QueryContext{}, buffer, 0, 0));
   EXPECT_NO_THROW(handle->Read(QueryContext{}, buffer, 0, 10));
 }
 
-TEST_F(CachingFileSystemWrapperTest, NegativeInfiniteLastModified) {
+TEST_F(CachedFileTest, NegativeInfiniteLastModified) {
   Cache<NoMetadataFileSystem> cache{test_dir()};
   constexpr std::string_view kContent =
     "Test content for ninfinity last_modified overflow reproducer.";
   const CachingTestFile file{test_dir() / "test_ninfinity_last_modified.txt",
                              kContent};
-  auto handle =
-    cache.wrapper->OpenFile(file.Path(), FileFlags::FILE_FLAGS_READ);
+  auto handle = cache.Open(file.Path());
   char buffer[kBufferSize];
   ASSERT_NO_THROW(handle->Read(QueryContext{}, buffer, kContent.size(), 0));
   EXPECT_EQ(std::string_view(buffer, kContent.size()), kContent);
@@ -643,7 +595,7 @@ void CheckCopy(const duckdb::FileBufferHandleGroup& group,
   EXPECT_EQ(std::memcmp(bytes.get(), expected.data(), expected.size()), 0);
 }
 
-TEST_F(CachingFileSystemWrapperTest, BufferGroupsCoverEachRequestedRange) {
+TEST_F(CachedFileTest, BufferGroupsCoverEachRequestedRange) {
   TrackingFileSystem source{test_dir()};
   constexpr idx_t kExtra = 100;
   constexpr idx_t kSize = kBlock + kExtra;
@@ -689,7 +641,7 @@ TEST_F(CachingFileSystemWrapperTest, BufferGroupsCoverEachRequestedRange) {
   check(0, 100, std::array<idx_t, 1>{100});
 }
 
-TEST_F(CachingFileSystemWrapperTest, BufferGroupsStopAtEndOfFile) {
+TEST_F(CachedFileTest, BufferGroupsStopAtEndOfFile) {
   Cache cache{test_dir()};
   constexpr std::string_view kContent =
     "Hello, this is test content for EOF behavior.";
@@ -709,7 +661,7 @@ TEST_F(CachingFileSystemWrapperTest, BufferGroupsStopAtEndOfFile) {
   {
     // Sequential reads moved to the wrapper, which returns the byte count
     // instead of updating the requested size in place.
-    auto handle = cache.wrapper->OpenFile(info, flags);
+    auto handle = cache.Open(info, flags);
     char buffer[kContent.size() + 100];
     ASSERT_EQ(handle->SeekPosition(), 0);
     ASSERT_EQ(handle->Read(buffer, sizeof(buffer)), kContent.size());
@@ -720,7 +672,7 @@ TEST_F(CachingFileSystemWrapperTest, BufferGroupsStopAtEndOfFile) {
   }
 }
 
-TEST_F(CachingFileSystemWrapperTest, FullyCachedReadAvoidsReopening) {
+TEST_F(CachedFileTest, FullyCachedReadAvoidsReopening) {
   CountingFileSystem source{test_dir()};
   const std::string content(kBlock, 'X');
   const CachingTestFile file{test_dir() / "test_skip_open.bin", content};
@@ -737,7 +689,7 @@ TEST_F(CachingFileSystemWrapperTest, FullyCachedReadAvoidsReopening) {
   EXPECT_EQ(source.Opens(), 1);
 }
 
-TEST_F(CachingFileSystemWrapperTest, HandleOutlivesItsFileSystem) {
+TEST_F(CachedFileTest, HandleOutlivesItsFileSystem) {
   const CachingTestFile file{test_dir() / "handle_outlives_file_system.txt",
                              "payload"};
   LocalFileSystem local;

@@ -25,7 +25,7 @@
 
 #include <bit>
 
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
+#include "iresearch/io/cache/cached_file.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -507,7 +507,7 @@ RowInput::RowInput(ClientContext& context, CSVBufferManager& manager,
     return;
   }
   auto& handle = manager.file_handle->Handle();
-  const auto cached = CachingFileSystemWrapper::CachingHandle(handle);
+  const auto cached = CachedFile::HandleOf(handle);
   if (!stream &&
       (FileSystem::IsRemoteFile(path) || (cached && cached->CacheAllowed()))) {
     remote = std::make_shared<RemoteRowSource>(

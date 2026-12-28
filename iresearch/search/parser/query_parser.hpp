@@ -887,11 +887,20 @@ struct ParserContext {
 
   irs::Filter& EndFnMaxWidth(int width) {
     RequireTerms("fn:maxwidth");
-    RequirePair("fn:maxwidth");
-    if (width < 2) {
-      THROW_SQL_ERROR(ERR_MSG("`fn:maxwidth` needs a width of at least two"));
+    auto& f = FnPhrase(1, irs::pos_limits::kOpenGap);
+    auto& options = *f.mutable_options();
+    if (options.empty()) {
+      return f;
     }
-    return FnPhrase(1, static_cast<size_t>(width) - 1);
+    if (const auto least = options.LeastWidth();
+        width < 0 || static_cast<uint64_t>(width) < least) {
+      THROW_SQL_ERROR(ERR_MSG("`fn:maxwidth(", width,
+                              " ...)` is narrower than its terms, which span "
+                              "at least ",
+                              least, " positions"));
+    }
+    options.LimitWidth(static_cast<irs::PosAttr::value_t>(width));
+    return f;
   }
 
   void Unsupported(std::string_view name) {

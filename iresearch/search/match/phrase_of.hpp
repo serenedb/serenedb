@@ -52,7 +52,8 @@ auto ResolveSlotMatcherOf(const Query& query, F&& f) {
       query.slop);
   } else if constexpr (M == PhraseMatch::OpenGap) {
     return f.template
-    operator()<PhraseOpenGapMatcher<Slot, Offs, HasFreq, 0, HasBoost>, Leaf>();
+    operator()<PhraseOpenGapMatcher<Slot, Offs, HasFreq, 0, HasBoost>, Leaf>(
+      query.max_width);
   } else {
     static constexpr bool kIntervals = M == PhraseMatch::Intervals;
     return f.template operator()<
@@ -67,8 +68,9 @@ auto ResolveMatcherOf(const Query& query, F&& f) {
     return f.template
     operator()<FixedPhraseSlopMatcher<Input, Offs, HasFreq, N>>(query.slop);
   } else if constexpr (M == PhraseMatch::OpenGap) {
-    return f.template
-    operator()<FixedPhraseOpenGapMatcher<Input, Offs, HasFreq, N>>();
+    return f
+      .template operator()<FixedPhraseOpenGapMatcher<Input, Offs, HasFreq, N>>(
+        query.max_width);
   } else {
     static constexpr bool kIntervals = M == PhraseMatch::Intervals;
     return f.template

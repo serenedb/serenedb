@@ -359,7 +359,7 @@ void AppendPhraseArgs(irs::ByPhraseOptions& options, const FilterContext& ctx,
   irs::ValueAnalyzer value_analyzer;
   PositionedTokens tokens{analyzer.Traits()};
   for (const auto& name : func.Function().GetNamedArguments()) {
-    if (name != "slop") {
+    if (name != "slop" && name != "maxwidth") {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_phrase has no argument named ", name.GetIdentifierName()),
@@ -426,7 +426,8 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
     "Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', "
     "slop := 2). INTEGER / INTEGER[] gap allowed between text args; "
     "`slop := N` is a non-negative budget for position rearrangements "
-    "(incompatible with interval gaps).";
+    "(incompatible with interval gaps); `maxwidth := W` keeps the whole "
+    "match within W positions.";
   SDB_ASSERT(!func.GetChildren().empty());
 
   if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
@@ -454,6 +455,18 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
     }
     arg_slop = slop_raw;
   }
+  std::optional<irs::PosAttr::value_t> max_width;
+  if (const auto* named = NamedArgument(func, "maxwidth")) {
+    int64_t width = 0;
+    GetIntArg(*named, width, {"ts_phrase maxwidth", kSyntaxHint});
+    if (width < 1 || width > irs::pos_limits::max()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ts_phrase maxwidth must be between 1 and ",
+                              irs::pos_limits::max(), ", got ", width),
+                      ERR_HINT(kSyntaxHint));
+    }
+    max_width = static_cast<irs::PosAttr::value_t>(width);
+  }
   if (arg_slop && ctx.slop > 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("slop specified more than once"),
@@ -474,6 +487,25 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
       ERR_HINT("Use exact gaps (single INTEGER) with slop, or drop it."));
   }
   options.set_slop(slop);
+  if (max_width) {
+    if (slop > 0) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ts_phrase maxwidth can't be combined with slop"),
+        ERR_HINT("Use either `maxwidth := W` or slop, not both."));
+    }
+    if (const auto least = options.LeastWidth(); *max_width < least) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ts_phrase maxwidth ", *max_width,
+                " is narrower than the phrase, which spans at least ", least,
+                " positions"),
+        ERR_HINT("Positions are counted after analysis: a removed stop word "
+                 "takes none, and a word split into several tokens takes one "
+                 "per token."));
+    }
+    options.LimitWidth(*max_width);
+  }
   EmitPhrase(filter, ctx, column_info, std::move(options), "ts_phrase",
              "or query with a single-term ts_phrase / ts_like");
 }
@@ -822,6 +854,13 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
       case TSQueryOp::Phrase: {
         if (NamedArgument(*f, "slop")) {
           reject_slop();
+        }
+        if (NamedArgument(*f, "maxwidth")) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("## part must not carry maxwidth"),
+            ERR_HINT("A width bounds a whole phrase: write it as one "
+                     "ts_phrase(..., maxwidth := W)."));
         }
         AppendPhraseArgs(options, ctx, column_info, *f, gap, kSyntaxHint);
       } break;

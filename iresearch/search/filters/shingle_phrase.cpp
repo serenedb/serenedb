@@ -103,7 +103,7 @@ std::optional<bstring> ShingleTerm(const analysis::ShingleTokenizer& tokenizer,
 std::optional<ByPhraseOptions> ShingleCover(
   const analysis::ShingleTokenizer& tokenizer, const ByPhraseOptions& phrase,
   bool positions) {
-  if (phrase.slop() != 0) {
+  if (phrase.slop() != 0 || phrase.max_width() != 0) {
     return std::nullopt;
   }
   ByPhraseOptions cover;

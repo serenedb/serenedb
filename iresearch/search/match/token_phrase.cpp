@@ -113,7 +113,9 @@ PhraseCheck::PhraseCheck(const CompiledPhrase& phrase,
                               return slot.offs_min != 0 &&
                                      pos_limits::IsOpenGap(slot.offs_max);
                             })},
-    _anchored{phrase.anchor && !(phrase.open && (count || _ordered))} {}
+    _anchored{phrase.anchor &&
+              !(phrase.open &&
+                (count || _ordered || !pos_limits::eof(phrase.max_span)))} {}
 
 PhraseVerdict PhraseCheck::Check(duckdb::idx_t row, uint32_t anchors) {
   Start(_anchored, anchors);
@@ -445,8 +447,8 @@ PhraseVerdict PhraseCheck::PositionsMatch::Finish(State& state) {
       _chains.resize(n);
       return detail::open_gap::Match<false, false>(
         cursors, std::span{_chains},
-        [&](size_t i) -> const auto& { return phrase.slots[i]; }, !state.count,
-        [](const auto&) {});
+        [&](size_t i) -> const auto& { return phrase.slots[i]; },
+        phrase.max_span, !state.count, [](const auto&) {});
     }();
     if (!res.any) {
       return {};

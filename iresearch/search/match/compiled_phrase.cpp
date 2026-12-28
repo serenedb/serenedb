@@ -28,6 +28,7 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/search/match/phrase_open_gap_matcher.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
@@ -265,9 +266,11 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
                                std::vector<std::vector<bstring>> expanded,
                                std::span<const PhraseWordStat> words)
   : slop{.max = phrase.slop()},
-    open{absl::c_any_of(phrase, [](const auto& info) {
-      return pos_limits::IsOpenGap(info.offs_max);
-    })} {
+    max_span{detail::open_gap::SpanOf(phrase.max_width())},
+    open{phrase.max_width() != 0 ||
+         absl::c_any_of(phrase, [](const auto& info) {
+           return pos_limits::IsOpenGap(info.offs_max);
+         })} {
   SDB_ASSERT(!expanded.empty() || IsStandalone(phrase));
   SDB_ASSERT(!open || slop.max == 0);
   const auto n = static_cast<uint32_t>(WordCount(phrase));
@@ -345,7 +348,9 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
     }
     return;
   }
-  LayoutAutomaton(*this);
+  if (phrase.max_width() == 0) {
+    LayoutAutomaton(*this);
+  }
   anchor = AnchorOf(slots, words);
 }
 

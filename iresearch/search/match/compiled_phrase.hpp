@@ -102,6 +102,7 @@ struct CompiledPhrase {
   std::vector<Slot> slots;
   std::vector<bstring> terms;
   Slop slop;
+  PosAttr::value_t max_span;
   bool open = false;
   bool compare_words = false;
   analysis::dict::StringMap<std::string_view, Accept> accept;

@@ -644,13 +644,15 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   const auto boost = ctx.boost;
   if (state.Fixed()) {
     auto query = std::make_unique<FixedPhraseQuery>(
-      segment, std::move(state), std::move(positions), boost, options.slop());
+      segment, std::move(state), std::move(positions), boost, options.slop(),
+      options.max_width());
     query->SetStats(ctx.Record());
     return query;
   }
 
   auto query = std::make_unique<VariadicPhraseQuery>(
-    segment, std::move(state), std::move(positions), boost, options.slop());
+    segment, std::move(state), std::move(positions), boost, options.slop(),
+    options.max_width());
   query->SetStats(ctx.Record());
   return query;
 }
@@ -671,6 +673,27 @@ void ByPhraseOptions::CheckWidth() const {
   }
 }
 
+uint64_t ByPhraseOptions::LeastWidth() const noexcept {
+  uint64_t width = !_phrase.empty();
+  for (const auto& info : _phrase) {
+    width += info.offs_min;
+  }
+  return width;
+}
+
+void ByPhraseOptions::LimitWidth(PosAttr::value_t width) noexcept {
+  const auto least = LeastWidth();
+  SDB_ASSERT(width != 0 && width >= least);
+  const auto slack = width - least;
+  bool exact = true;
+  for (auto& info : _phrase) {
+    info.offs_max = static_cast<PosAttr::value_t>(
+      std::min<uint64_t>(info.offs_max, uint64_t{info.offs_min} + slack));
+    exact &= info.offs_min == info.offs_max;
+  }
+  _max_width = exact ? 0 : width;
+}
+
 QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
@@ -680,6 +703,7 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
   }
   SDB_ASSERT(options().slop() == 0 || !options().HasIntervals(),
              "slop and intervals are mutually exclusive");
+  SDB_ASSERT(options().slop() == 0 || options().max_width() == 0);
   return PhrasePrepareSegment(segment, sub_ctx, field_id(), dict(), options());
 }
 

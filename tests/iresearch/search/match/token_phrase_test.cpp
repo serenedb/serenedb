@@ -484,6 +484,36 @@ TEST(PhraseCheckTest, open_gaps_check_positions) {
   EXPECT_EQ(2U, Verify(phrase, "a b a b").freq);
 }
 
+TEST(PhraseCheckTest, max_width_checks_the_whole_span) {
+  irs::ByPhraseOptions phrase;
+  PushTerm(phrase, "quick", 0, 0);
+  PushTerm(phrase, "brown", 1, irs::pos_limits::kOpenGap);
+  PushTerm(phrase, "fox", 1, irs::pos_limits::kOpenGap);
+  phrase.LimitWidth(4);
+  const irs::CompiledPhrase compiled{phrase, {}, {}};
+  EXPECT_TRUE(compiled.open);
+  EXPECT_FALSE(compiled.automaton);
+  EXPECT_TRUE(Matches(phrase, "quick brown fox"));
+  EXPECT_TRUE(Matches(phrase, "quick brown x fox"));
+  EXPECT_TRUE(Matches(phrase, "quick x brown fox"));
+  EXPECT_FALSE(Matches(phrase, "quick x brown x fox"));
+  EXPECT_FALSE(Matches(phrase, "fox brown quick"));
+  EXPECT_TRUE(Matches(phrase, "quick x brown x fox quick brown fox"));
+  EXPECT_EQ(2U, Verify(phrase, "quick brown x fox quick brown fox").freq);
+}
+
+TEST(PhraseCheckTest, max_width_as_narrow_as_the_words_is_a_phrase) {
+  irs::ByPhraseOptions phrase;
+  PushTerm(phrase, "quick", 0, 0);
+  PushTerm(phrase, "fox", 1, irs::pos_limits::kOpenGap);
+  phrase.LimitWidth(2);
+  EXPECT_EQ(0U, phrase.max_width());
+  const irs::CompiledPhrase compiled{phrase, {}, {}};
+  EXPECT_FALSE(compiled.open);
+  EXPECT_TRUE(Matches(phrase, "quick fox"));
+  EXPECT_FALSE(Matches(phrase, "quick x fox"));
+}
+
 TEST(PhraseCheckTest, open_gap_minimum_distance) {
   irs::ByPhraseOptions phrase;
   PushTerm(phrase, "a", 0, 0);

@@ -42,7 +42,7 @@ PhraseMatch MatchOf(const Query& query) noexcept {
   if (query.slop != 0) {
     return PhraseMatch::Slop;
   }
-  if (query.has_open) {
+  if (query.has_open || query.max_width != 0) {
     return PhraseMatch::OpenGap;
   }
   return query.has_intervals ? PhraseMatch::Intervals : PhraseMatch::Plain;

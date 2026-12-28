@@ -13,6 +13,7 @@
 
 #include <absl/cleanup/cleanup.h>
 
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
@@ -248,6 +249,11 @@ void PartitionedTupleData::FlushAppendState(
   PartitionedTupleDataAppendState& state) {
   for (idx_t partition_index = 0; partition_index < partitions.size();
        partition_index++) {
+    SDB_IF_FAILURE("in_place_combine_slice_flush") {
+      if (skip_bits != 0 && partition_index == 1) {
+        throw OutOfMemoryException("in_place_combine_slice_flush");
+      }
+    }
     FinishAppend(state, partition_index);
   }
   state.advanced_partitions.clear();

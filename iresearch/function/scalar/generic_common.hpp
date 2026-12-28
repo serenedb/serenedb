@@ -30,6 +30,8 @@ struct ExportAggregateFunction {
     std::unique_ptr<BoundAggregateExpression> child_aggregate);
   static void SetStateExport(BoundAggregateExpression& aggregate,
                              LogicalType state_layout);
+  static void CheckCast(const LogicalType& source, const LogicalType& target,
+                        QueryLocation location);
   static std::unique_ptr<ParsedExpression> StateToSQL(
     const LogicalType& type, std::unique_ptr<ParsedExpression> value);
 };

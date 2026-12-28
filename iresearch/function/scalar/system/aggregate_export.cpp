@@ -368,6 +368,61 @@ void ParseStateParameters(const Value& parameters,
   }
 }
 
+std::optional<uint8_t> NumberScale(const LogicalType& type) {
+  if (type.id() == LogicalTypeId::DECIMAL) {
+    return DecimalType::GetScale(type);
+  }
+  return type.IsNumeric() ? std::optional<uint8_t>{0} : std::nullopt;
+}
+
+class StateSource {
+ public:
+  explicit StateSource(const LogicalType& state) : _layout{state.Base()} {
+    const auto& properties = state.GetExtensionInfo()->properties;
+    _function = StringValue::Get(properties.at("function_name"));
+    std::map<idx_t, Value> constants;
+    ParseStateParameters(properties.at("parameters"), _arguments, constants);
+  }
+
+  bool ConvertsTo(const StateSource& target) const {
+    if (IsCount() && target.IsCount()) {
+      return true;
+    }
+    const auto converts = [&](const LogicalType& from, const LogicalType& to) {
+      const auto scale = NumberScale(from);
+      return from.EqualsIncludingCollation(to) ||
+             (scale && scale == NumberScale(to)) ||
+             (Holds(from) && target.Holds(to));
+    };
+    const auto [from, to] =
+      std::ranges::mismatch(_arguments, target._arguments, converts);
+    return _function == target._function &&
+           (from == _arguments.end() || to == target._arguments.end());
+  }
+
+  std::string ToString() const {
+    return absl::StrCat(_function, "(",
+                        absl::StrJoin(_arguments, ", ", ToStringFormatter()),
+                        ")");
+  }
+
+ private:
+  bool IsCount() const {
+    return _function == "count" || _function == "count_star";
+  }
+
+  bool Holds(const LogicalType& argument) const {
+    return argument.id() != LogicalTypeId::VARCHAR &&
+           TypeVisitor::Contains(_layout, [&](const LogicalType& part) {
+             return part == argument;
+           });
+  }
+
+  LogicalType _layout;
+  std::string _function;
+  std::vector<LogicalType> _arguments;
+};
+
 // parses an ORDER BY spec (a list of {column, order} structs) - shared by the
 // re-bind path and to_aggregate_state
 void ParseOrderBys(const Value& order_value, idx_t column_count,
@@ -957,6 +1012,19 @@ void ToAggregateStateFunction(DataChunk& input, ExpressionState& state,
 }
 
 }  // namespace
+
+void ExportAggregateFunction::CheckCast(const LogicalType& source,
+                                        const LogicalType& target,
+                                        QueryLocation location) {
+  const StateSource from{source};
+  const StateSource to{target};
+  if (!from.ConvertsTo(to)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("cannot cast the state of ", from.ToString(),
+                            " to the state of ", to.ToString()),
+                    CURSOR_POS(location.CursorPosition()));
+  }
+}
 
 std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
   const LogicalType& type, std::unique_ptr<ParsedExpression> value) {

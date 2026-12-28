@@ -191,7 +191,6 @@ public:
 		processed_ = std::move(processed);
 		unprocessed_ = std::move(unprocessed);
 
-		processedWeight_ = weight(processed_);
 		unprocessedWeight_ = weight(unprocessed_);
 		if (!processed_.empty()) {
 			min_ = std::min(min_, processed_[0].mean());
@@ -600,6 +599,7 @@ private:
 			previous = previous + current;
 		}
 		cumulative_.push_back(previous);
+		processedWeight_ = previous;
 	}
 
 	// merges unprocessed_ centroids and processed_ centroids together and processes them

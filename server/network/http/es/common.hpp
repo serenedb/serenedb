@@ -23,9 +23,9 @@
 #include <string>
 #include <string_view>
 
-#include "network/http/common.hpp"
-#include "network/http/response_writer.hpp"
-#include "server/utils/message_buffer.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/response_writer.hpp"
 
 namespace duckdb {
 

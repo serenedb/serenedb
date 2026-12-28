@@ -25,12 +25,12 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/search/detail/bitset_storage.hpp"
-#include "iresearch/search/detail/fold_reach.hpp"
-#include "iresearch/search/detail/window.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
+#include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::probe {
 

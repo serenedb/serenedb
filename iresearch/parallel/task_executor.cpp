@@ -4,7 +4,7 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
@@ -15,10 +15,9 @@
 
 #include <tuple>
 
-#include "catalog/plan_uses.hpp"
-#include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/client_context.hpp"
 
 namespace duckdb {
 
@@ -125,8 +124,8 @@ TaskExecutor::TaskExecutor(ClientContext& context_p, TaskSchedulerType type_p)
            ? TaskScheduler::QueryAsyncPool(context_p)
            : type_p) {
   context = context_p;
-  if (context_p.uses) {
-    context_p.uses->ReadsElsewhere();
+  if (auto* reads = context_p.ReadsOfPlan()) {
+    reads->elsewhere = true;
   }
 }
 
@@ -144,13 +143,7 @@ void TaskExecutor::PushError(ErrorData error) {
   error_manager.PushError(std::move(error));
 }
 
-bool TaskExecutor::HasError() { return error_manager.HasError(); }
-
-void TaskExecutor::ThrowError() { error_manager.ThrowException(); }
-
 ErrorData TaskExecutor::GetError() { return error_manager.GetError(); }
-
-bool TaskExecutor::IsCancelled() const { return cancelled; }
 
 void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
   // wrap before taking ownership of a slot, so that a failure to allocate the
@@ -324,9 +317,6 @@ void TaskExecutor::CancelAndDrain() {
 bool TaskExecutor::GetTask(std::shared_ptr<Task>& task) {
   return scheduler.GetTaskFromProducer(*token, task);
 }
-
-BaseExecutorTask::BaseExecutorTask(TaskExecutor& executor)
-  : executor(executor) {}
 
 TaskExecutor::JoinGuard::JoinGuard(TaskExecutor& executor)
   : executor(executor) {}

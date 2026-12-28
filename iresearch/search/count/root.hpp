@@ -23,8 +23,8 @@
 #include <cstdint>
 #include <memory>
 
-#include "iresearch/search/detail/fold_reach.hpp"
-#include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
 
 namespace irs::count {
 

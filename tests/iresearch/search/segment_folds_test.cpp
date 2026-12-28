@@ -22,14 +22,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/formats/empty_term_reader.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/bitset_of.hpp>
-#include <iresearch/search/detail/conjunction.hpp>
-#include <iresearch/search/detail/fold_reach.hpp>
-#include <iresearch/search/queries/boolean_query.hpp>
-#include <iresearch/search/queries/multiterm_query.hpp>
-#include <iresearch/search/queries/multiterm_state.hpp>
 #include <memory>
 #include <span>
 #include <thread>
@@ -37,6 +29,14 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/boolean/conjunction.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/search/queries/multiterm_state.hpp"
+#include "tests/iresearch/formats/empty_term_reader.hpp"
 
 namespace {
 

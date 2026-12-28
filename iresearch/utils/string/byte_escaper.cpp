@@ -30,8 +30,6 @@ ByteSet::ByteSet(std::string_view bytes) {
   }
 }
 
-void ByteSet::Add(char byte) { AddRange(byte, byte); }
-
 void ByteSet::AddRange(char first, char last) {
   Members next = members;
   for (unsigned value = static_cast<uint8_t>(first);

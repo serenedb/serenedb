@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
 #include "iresearch/search/bitset/window_set.hpp"
 #include "iresearch/search/leaf/posting_probe.hpp"
 #include "iresearch/search/plan/collect.hpp"
@@ -92,7 +93,7 @@ Result BuildProbeLeaves(std::span<const Term> terms,
                         const TermReader* field, const SegmentView& segment,
                         uint64_t interrogations, ProbeOrder order,
                         const Scoring& scoring, ProbeClause&& clause,
-                        Make&& make) {
+                        Make&& make, probe::Node::ptr folded = {}) {
   constexpr bool kScored = kScores<Scoring>;
   SDB_ASSERT(!terms.empty() || !filters.empty());
   const duckdb::InputFile* doc = nullptr;
@@ -120,14 +121,24 @@ Result BuildProbeLeaves(std::span<const Term> terms,
     });
   }
   std::vector<probe::Erased> leaves;
-  leaves.reserve(terms.size() + filters.size());
+  leaves.reserve(terms.size() + filters.size() + (folded ? 1 : 0));
+  if (folded) {
+    leaves.emplace_back(std::move(folded));
+  }
   const auto ask = [&](const PostingClause& posting,
-                       const QueryBuilder* child) noexcept {
+                       const QueryBuilder* child) {
     auto node = clause(posting, child, interrogations);
     if (!node) {
       return false;
     }
     leaves.emplace_back(std::move(node));
+    if (order == ProbeOrder::Narrowest &&
+        !FoldReachesSegment(static_cast<doc_id_t>(segment.Docs()))) {
+      interrogations =
+        RowsLeft(interrogations,
+                 child ? child->EstimateMax() : posting.state.cookie.docs_count,
+                 segment.Docs());
+    }
     return true;
   };
   if (!VisitClauses(terms, filters, field, scoring.scorer, scoring.boost, order,

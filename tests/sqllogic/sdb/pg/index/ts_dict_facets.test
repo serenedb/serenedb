@@ -1505,7 +1505,7 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT cat FROM fdd_idx LIMIT 5;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 5
+STREAMING_LIMIT (est=5) Limit: 5
   PROJECTION (est=19000) Projections: __internal_decompress_string(#0)
     HASH_GROUP_BY (est=19000) Groups: #0; Group Limit: 5
       PROJECTION (est=19000) Projections: __internal_compress_string_uinteger(cat)

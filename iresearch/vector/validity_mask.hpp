@@ -107,15 +107,20 @@ struct TemplatedValidityMask {
   }
 
   inline bool CheckAllValid(idx_t to, idx_t from) const {
-    if (CannotHaveNull()) {
+    if (CannotHaveNull() || from >= to) {
       return true;
     }
-    for (idx_t i = from; i < to; i++) {
-      if (!RowIsValid(i)) {
+    const auto last = (to - 1) / BITS_PER_VALUE;
+    V checked = ValidityBuffer::MAX_ENTRY << (from % BITS_PER_VALUE);
+    for (auto entry = from / BITS_PER_VALUE; entry < last; entry++) {
+      if (~validity_mask[entry] & checked) {
         return false;
       }
+      checked = ValidityBuffer::MAX_ENTRY;
     }
-    return true;
+    checked &= ValidityBuffer::MAX_ENTRY >>
+               (BITS_PER_VALUE - 1 - (to - 1) % BITS_PER_VALUE);
+    return !(~validity_mask[last] & checked);
   }
 
   idx_t CountValid(const idx_t count) const {

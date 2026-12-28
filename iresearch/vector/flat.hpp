@@ -38,6 +38,12 @@ class StandardVectorBuffer : public VectorBuffer {
   idx_t GetAllocationSize() const override;
   void ToUnifiedFormat(UnifiedVectorFormat& format) const override;
   std::shared_ptr<VectorBuffer> Flatten(const LogicalType& type) const override;
+  std::shared_ptr<VectorBuffer> FlattenArrays(const SelectionVector& sel,
+                                              idx_t count,
+                                              idx_t array_size) const;
+  void CopyArrays(const_data_ptr_t source, const SelectionVector& source_sel,
+                  idx_t source_offset, idx_t target_offset, idx_t copy_count,
+                  idx_t array_size);
   Value GetValue(const LogicalType& type, idx_t index) const override;
   void SetValue(const LogicalType& type, idx_t index,
                 const Value& val) override;
@@ -51,8 +57,8 @@ class StandardVectorBuffer : public VectorBuffer {
   std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType& type,
                                                       count_t count) override;
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
-                    idx_t source_count, idx_t source_offset,
-                    idx_t target_offset, idx_t copy_count) override;
+                    idx_t source_offset, idx_t target_offset,
+                    idx_t copy_count) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;

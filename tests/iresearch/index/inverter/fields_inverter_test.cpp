@@ -451,7 +451,7 @@ TEST(InverterPipelineTest, KernelToPostings) {
     do {
       batch->count = 0;
       more = FillSplitBatch(text, cursor, TokenLayout::TermsPosOffs, *batch);
-      ASSERT_TRUE(::tests::InvertTokens(*field, doc, *batch, !more));
+      ASSERT_TRUE(tests::InvertTokens(*field, doc, *batch, !more));
     } while (more);
     ++doc;
   }
@@ -906,7 +906,7 @@ TEST(InverterScatterTest, RemapTermsThatRepeatInADocument) {
           size_t cursor = 0;
           batch->count = 0;
           ASSERT_FALSE(FillSplitBatch(text, cursor, field.Layout(), *batch));
-          ASSERT_TRUE(::tests::InvertTokens(field, row, *batch, true));
+          ASSERT_TRUE(tests::InvertTokens(field, row, *batch, true));
         };
         for (uint32_t row = 0; row != docs; ++row) {
           ASSERT_NO_FATAL_FAILURE(invert(*old_field, row, texts[row]));
@@ -942,7 +942,7 @@ TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {
       size_t cursor = 0;
       batch->count = 0;
       FillSplitBatch("k", cursor, field->Layout(), *batch);
-      ASSERT_TRUE(::tests::InvertTokens(*field, row, *batch, true));
+      ASSERT_TRUE(tests::InvertTokens(*field, row, *batch, true));
     }
     ScatterScratch scratch;
     ScatteredField remapped{mem, scratch};
@@ -1258,7 +1258,7 @@ TEST(InverterPipelineTest, MultiBatchLongValue) {
   do {
     batch->count = 0;
     more = FillSplitBatch(text, cursor, TokenLayout::TermsPos, *batch);
-    ASSERT_TRUE(::tests::InvertTokens(*field, d, *batch, !more));
+    ASSERT_TRUE(tests::InvertTokens(*field, d, *batch, !more));
     ++rounds;
   } while (more);
   ASSERT_GT(rounds, 1);
@@ -1295,7 +1295,7 @@ TEST(InverterPipelineTest, MultiBatchOffsets) {
   do {
     batch->count = 0;
     more = FillSplitBatch(text, cursor, TokenLayout::TermsPosOffs, *batch);
-    ASSERT_TRUE(::tests::InvertTokens(*field, d, *batch, !more));
+    ASSERT_TRUE(tests::InvertTokens(*field, d, *batch, !more));
     ++rounds;
   } while (more);
   ASSERT_GT(rounds, 1);
@@ -1331,7 +1331,7 @@ TEST(InverterPipelineTest, DenseAfterExplicitDoc) {
   batch->pos[0] = 1;
   batch->terms[1] = duckdb::string_t{"b", 1};
   batch->pos[1] = 2;
-  ASSERT_TRUE(::tests::InvertTokens(*field, d, *batch, true));
+  ASSERT_TRUE(tests::InvertTokens(*field, d, *batch, true));
 
   ASSERT_TRUE(InvertKeyword(*field, d, ToBytesView("c")));
 
@@ -1347,7 +1347,7 @@ TEST(InverterPipelineTest, DenseAfterExplicitDoc) {
 namespace {
 
 TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kText = 2;
@@ -1405,8 +1405,8 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
     auto terms = keyword_reader->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("alpha"), terms->value());
-    auto docs = ::tests::Docs(*keyword_reader, terms->cookie(),
-                              kKeywordFeatures, terms->positions());
+    auto docs = tests::Docs(*keyword_reader, terms->cookie(), kKeywordFeatures,
+                            terms->positions());
     ASSERT_FALSE(irs::doc_limits::eof(docs->Next()));
     ASSERT_FALSE(irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
@@ -1423,8 +1423,8 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
   {
     auto terms = text_reader->iterator();
     ASSERT_TRUE(terms->seek(ToBytesView("fox")));
-    auto docs = ::tests::Docs(*text_reader, terms->cookie(), kTextFeatures,
-                              terms->positions());
+    auto docs = tests::Docs(*text_reader, terms->cookie(), kTextFeatures,
+                            terms->positions());
     auto* pos = docs->Positions();
     ASSERT_NE(nullptr, pos);
 
@@ -1450,7 +1450,7 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
 }
 
 TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session();
   constexpr field_id kFreq3 = 1;
   constexpr field_id kFreq1 = 2;
@@ -1506,7 +1506,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("t"), terms->value());
     auto docs =
-      ::tests::Docs(*field, terms->cookie(), kFeatures, terms->positions());
+      tests::Docs(*field, terms->cookie(), kFeatures, terms->positions());
     auto* pos = docs->Positions();
     ASSERT_NE(nullptr, pos);
     auto* offs = irs::GetMutable<OffsAttr>(pos);
@@ -1532,7 +1532,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
     auto terms = field->iterator();
     ASSERT_TRUE(terms->next());
     auto docs =
-      ::tests::Docs(*field, terms->cookie(), kFeatures, terms->positions());
+      tests::Docs(*field, terms->cookie(), kFeatures, terms->positions());
     doc_id_t expected = doc_limits::kMin;
     for (doc_id_t i = 0; i < kFreq1Docs; ++i, ++expected) {
       ASSERT_EQ(expected, docs->Next());
@@ -1553,7 +1553,7 @@ bool InsertNullIfAny(const SegmentWriter::Batch& doc, field_id id,
 }
 
 TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kNull = 2;
@@ -1590,7 +1590,7 @@ TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
 }
 
 TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kNull = 2;
@@ -1655,13 +1655,13 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("a"), terms->value());
     auto docs =
-      ::tests::Docs(*keyword_reader, terms->cookie(), IndexFeatures::None);
+      tests::Docs(*keyword_reader, terms->cookie(), IndexFeatures::None);
     EXPECT_EQ(d, docs->Next());
     EXPECT_EQ(d + 3, docs->Next());
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("c"), terms->value());
-    docs = ::tests::Docs(*keyword_reader, terms->cookie(), IndexFeatures::None);
+    docs = tests::Docs(*keyword_reader, terms->cookie(), IndexFeatures::None);
     EXPECT_EQ(d + 2, docs->Next());
     EXPECT_EQ(d + 5, docs->Next());
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
@@ -1674,8 +1674,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
     auto terms = null_reader->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(irs::bytes_view{}, terms->value());
-    auto docs =
-      ::tests::Docs(*null_reader, terms->cookie(), IndexFeatures::None);
+    auto docs = tests::Docs(*null_reader, terms->cookie(), IndexFeatures::None);
     EXPECT_EQ(d + 1, docs->Next());
     EXPECT_EQ(d + 4, docs->Next());
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
@@ -1687,7 +1686,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
 namespace {
 
 class WhitespaceSyn final
-  : public ::tests::MockTokenizer<
+  : public tests::MockTokenizer<
       WhitespaceSyn, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
@@ -1702,7 +1701,7 @@ class WhitespaceSyn final
     const auto emit = [&](std::string_view tok, uint32_t inc, uint32_t start,
                           uint32_t end) {
       pos += inc;
-      ::tests::EmitCopy<Layout>(sink, ToBytesView(tok), pos, Offs{start, end});
+      tests::EmitCopy<Layout>(sink, ToBytesView(tok), pos, Offs{start, end});
     };
     for (;;) {
       while (cursor < value.size() && value[cursor] == ' ') {
@@ -1778,7 +1777,7 @@ TEST(InverterDriverTest, SynonymOverlapsExactPostings) {
   const auto invert = [&](TokenBatch& batch, DocRuns runs) {
     ASSERT_TRUE(field->InvertBlock(batch, runs));
   };
-  ::tests::FnTokenSink sink{TokenLayout::TermsPosOffs, invert};
+  tests::FnTokenSink sink{TokenLayout::TermsPosOffs, invert};
   doc_id_t d = doc_limits::kMin;
   for (const auto& values : docs) {
     for (const auto& v : values) {
@@ -1816,8 +1815,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   const auto layout = TokenLayout::TermsPosOffs;
 
   const auto make = [] {
-    return ::tests::Make(
-      analysis::DelimitedTokenizer::Options{.delimiter = ","});
+    return tests::Make(analysis::DelimitedTokenizer::Options{.delimiter = ","});
   };
 
   std::vector<std::string> docs = {"a,bb,ccc", "bb,a", "ddd,a,bb"};
@@ -1839,7 +1837,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(by_value->InvertBlock(batch, runs));
     };
-    ::tests::FnTokenSink sink{layout, invert};
+    tests::FnTokenSink sink{layout, invert};
     doc_id_t d = doc_limits::kMin;
     for (const auto& v : docs) {
       sink.writer.BeginValue(d, static_cast<uint32_t>(v.size()));
@@ -1861,9 +1859,9 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(by_column->InvertBlock(batch, runs));
     };
-    ::tests::FnTokenSink sink{layout, invert};
-    ::tests::FillColumn(*analyzer, values, doc_limits::kMin, sink.writer,
-                        sink.layout);
+    tests::FnTokenSink sink{layout, invert};
+    tests::FillColumn(*analyzer, values, doc_limits::kMin, sink.writer,
+                      sink.layout);
     sink.writer.Finish();
   }
 
@@ -1877,8 +1875,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   const auto layout = TokenLayout::TermsPos;
 
   const auto make = [] {
-    return ::tests::Make(
-      analysis::DelimitedTokenizer::Options{.delimiter = ","});
+    return tests::Make(analysis::DelimitedTokenizer::Options{.delimiter = ","});
   };
 
   std::vector<std::string> docs = {"a,bb,ccc", "", "bb,a"};
@@ -1900,7 +1897,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(per_value->InvertBlock(batch, runs));
     };
-    ::tests::FnTokenSink sink{layout, invert};
+    tests::FnTokenSink sink{layout, invert};
     doc_id_t d = doc_limits::kMin;
     for (const auto& v : docs) {
       sink.writer.BeginValue(d, static_cast<uint32_t>(v.size()));
@@ -1916,7 +1913,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(block->InvertBlock(batch, runs));
     };
-    ::tests::FnTokenSink sink{layout, invert};
+    tests::FnTokenSink sink{layout, invert};
     doc_id_t d = doc_limits::kMin;
     for (const auto& v : docs) {
       sink.writer.BeginValue(d, static_cast<uint32_t>(v.size()));
@@ -1986,7 +1983,7 @@ void FillFlatRows(analysis::Tokenizer& analyzer, FieldInverter& field,
   const auto invert = [&](TokenBatch& batch, DocRuns runs) {
     ASSERT_TRUE(field.InvertBlock(batch, runs));
   };
-  ::tests::FnTokenSink sink{layout, invert};
+  tests::FnTokenSink sink{layout, invert};
   analyzer.Fill(fmt, static_cast<uint32_t>(rows.size()), first_doc, sink.writer,
                 {layout});
   sink.writer.Finish();
@@ -2002,7 +1999,7 @@ void FillDictionaryEntries(analysis::Tokenizer& analyzer, FieldInverter& field,
   const auto append = [&](TokenBatch& batch, DocRuns runs) {
     ASSERT_TRUE(field.AppendEntries(batch, runs));
   };
-  ::tests::FnTokenSink sink{layout, append};
+  tests::FnTokenSink sink{layout, append};
   analyzer.Fill(values, size, doc_limits::kMin, sink.writer, {layout});
   sink.writer.Finish();
 }
@@ -2058,7 +2055,7 @@ void AssertDictionaryMatchesFlat(MakeAnalyzer make, IndexFeatures features) {
 }
 
 analysis::Tokenizer::ptr MakeSpaceDelimited() {
-  return ::tests::Make(analysis::DelimitedTokenizer::Options{.delimiter = " "});
+  return tests::Make(analysis::DelimitedTokenizer::Options{.delimiter = " "});
 }
 
 TEST(InverterDictionaryTest, DensePositionsMatchFlat) {
@@ -2159,7 +2156,7 @@ void NumericBlockMatchesPerValue(const std::vector<T>& vals) {
     for (const auto v : vals) {
       batch->count = 0;
       AppendNumericTermsBlock(*batch, std::span<const T>{&v, 1});
-      ASSERT_TRUE(::tests::InvertTokens(*ref, d, *batch, true));
+      ASSERT_TRUE(tests::InvertTokens(*ref, d, *batch, true));
       ++d;
     }
   }
@@ -2247,10 +2244,10 @@ TEST(InverterNumericBlockTest, BooleanMatchesPerValueStream) {
     doc_id_t d = doc_limits::kMin;
     for (const bool v : vals) {
       batch->count = 0;
-      const auto term = ::tests::BooleanTerm(v);
+      const auto term = tests::BooleanTerm(v);
       batch->terms[batch->count++] =
         duckdb::string_t{term.data(), static_cast<uint32_t>(term.size())};
-      ASSERT_TRUE(::tests::InvertTokens(*ref, d, *batch, true));
+      ASSERT_TRUE(tests::InvertTokens(*ref, d, *batch, true));
       ++d;
     }
   }
@@ -2260,7 +2257,7 @@ TEST(InverterNumericBlockTest, BooleanMatchesPerValueStream) {
     std::vector<doc_id_t> docs;
     doc_id_t d = doc_limits::kMin;
     for (const bool v : vals) {
-      const auto term = ::tests::BooleanTerm(v);
+      const auto term = tests::BooleanTerm(v);
       terms.push_back(
         duckdb::string_t{term.data(), static_cast<uint32_t>(term.size())});
       docs.push_back(d++);
@@ -2448,7 +2445,7 @@ TEST(InverterFieldTest, MetaCarriesRequestedFeatures) {
   batch->terms[0] = duckdb::string_t{"a", 1};
   batch->offs_start[0] = 0;
   batch->offs_end[0] = 1;
-  ASSERT_TRUE(::tests::InvertTokens(*field, doc_limits::kMin, *batch, true));
+  ASSERT_TRUE(tests::InvertTokens(*field, doc_limits::kMin, *batch, true));
   EXPECT_EQ(kFeatures, field->Meta().index_features);
 }
 
@@ -2459,7 +2456,7 @@ TEST(InverterEndToEndTest, EmptyPositionalFieldWritesNoStreams) {
     IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs;
 
   const auto run_case = [&](bool text_tokens) {
-    ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     auto batch = std::make_unique<TokenBatch>();
     {

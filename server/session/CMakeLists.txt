@@ -22,8 +22,14 @@ sdb_unity_sources(
     parser_context.cpp
     prepared_statement.cpp
     prepared_statement_data.cpp
+    profiler/query_profiler.cpp
     progress/bar.cpp
     progress/terminal_bar_display.cpp
+    result/format.cpp
+    result/query_result.cpp
+    result/query_result_stream.cpp
+    result/retained_result_collection.cpp
+    result/unit.cpp
     settings/custom.cpp
     settings/settings.cpp
 )
@@ -34,7 +40,6 @@ sdb_unity_sources(
     profiler/gathered_metrics.cpp
     profiler/metric_info.cpp
     profiler/profiling_utils.cpp
-    profiler/query_profiler.cpp
 )
 
 sdb_unity_sources(
@@ -47,10 +52,5 @@ sdb_unity_sources(
     result/buffered_data.cpp
     result/client_box_renderer_context.cpp
     result/column_data_collection_render_interface.cpp
-    result/format.cpp
-    result/query_result.cpp
-    result/query_result_stream.cpp
-    result/retained_result_collection.cpp
     result/simple_buffered_data.cpp
-    result/unit.cpp
 )

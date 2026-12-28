@@ -5,9 +5,9 @@ CAPABILITY_TEST = re.compile(
     r"\bPrivilegeTarget::Role\(\s*(?:duckdb::)?RoleCapability::(?:Read|Write)ServerFiles\b"
 )
 ALLOWED = {
-    "iresearch/planner/binder/tableref/bind_basetableref.cpp",
+    "server/planner/binder/tableref/base_table.cpp",
     "server/catalog/catalog_subscription.cpp",
-    "server/connector/functions/tokenizer_functions.cpp",
+    "server/function/search/tokenizer_functions.cpp",
 }
 
 

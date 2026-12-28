@@ -26,9 +26,9 @@
 #include <algorithm>
 #include <span>
 
-#include "iresearch/analysis/shingle_tokenizer.hpp"
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/analysis/tokenizers/shingle.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

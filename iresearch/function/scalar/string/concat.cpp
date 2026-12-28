@@ -13,22 +13,21 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <array>
 #include <bit>
 #include <memory>
 #include <span>
-#include <variant>
 #include <vector>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
+#include "iresearch/function/scalar/list/list_concat.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/pg/types/range.hpp"
@@ -36,18 +35,10 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
-
-enum class ListConcatRole : uint8_t {
-  List,
-  Row,
-  Value,
-};
 
 struct ConcatFunctionData : public FunctionData {
   ConcatFunctionData(const LogicalType& return_type_p, bool is_operator_p,
@@ -208,311 +199,12 @@ void ConcatOperator(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
-template<idx_t kSize>
-constexpr idx_t kBlockValues = 64 / kSize;
-
-struct ListConcatInput {
-  ListConcatInput(const Vector& input, ListConcatRole role, idx_t count)
-    : values(Vector::Ref(
-        role == ListConcatRole::List ? ListVector::GetChild(input) : input)),
-      role(role) {
-    input.ToUnifiedFormat(rows);
-    values.ToUnifiedFormat(elements);
-    if (role == ListConcatRole::Value) {
-      total = count;
-      return;
-    }
-    const auto* lists = UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(rows);
-    if (role == ListConcatRole::List && !rows.sel->IsSet() &&
-        rows.validity.CannotHaveNull()) {
-      ranges = lists;
-    } else {
-      picked = std::make_unique_for_overwrite<list_entry_t[]>(count);
-      ranges = picked.get();
-      const bool has_lengths = rows.physical_type == PhysicalType::LIST;
-      for (idx_t row = 0; row < count; ++row) {
-        const auto index = rows.sel->get_index(row);
-        if (!rows.validity.RowIsValid(index)) {
-          picked[row] = {0, 0};
-        } else if (role == ListConcatRole::List) {
-          picked[row] = lists[index];
-        } else {
-          picked[row] = {row, !has_lengths || lists[index].length ? 1U : 0U};
-        }
-      }
-    }
-    for (idx_t row = 0; row < count; ++row) {
-      total += ranges[row].length;
-    }
-  }
-
-  Vector values;
-  UnifiedVectorFormat rows;
-  UnifiedVectorFormat elements;
-  std::unique_ptr<list_entry_t[]> picked;
-  const list_entry_t* ranges = nullptr;
-  idx_t total = 0;
-  ListConcatRole role;
-  std::array<data_t, 128> padded;
-};
-
-using ListConcatInputs = std::vector<ListConcatInput>;
-
-list_entry_t RangeOf(const ListConcatInput& input, idx_t row) {
-  return input.role == ListConcatRole::Value ? list_entry_t{row, 1}
-                                             : input.ranges[row];
-}
-
-template<idx_t kSize>
-struct ListValues {
-  const list_entry_t* ranges;
-  const_data_ptr_t data;
-  idx_t block_end;
-};
-
-template<idx_t kSize>
-struct SingleValues {
-  const sel_t* rows;
-  const_data_ptr_t data;
-};
-
-template<idx_t kSize>
-using ConcatValues = std::variant<ListValues<kSize>, SingleValues<kSize>>;
-
-template<idx_t kSize>
-idx_t CopyRow(const ListValues<kSize>& values, idx_t row, data_ptr_t target) {
-  constexpr auto kBlock = kBlockValues<kSize>;
-  const auto [offset, length] = values.ranges[row];
-  const auto* source = values.data + offset * kSize;
-  if (offset >= values.block_end) [[unlikely]] {
-    memcpy(target, source, length * kSize);
-    return length;
-  }
-  memcpy(target, source, kBlock * kSize);
-  if (length > kBlock) [[unlikely]] {
-    memcpy(target + kBlock * kSize, source + kBlock * kSize,
-           (length - kBlock) * kSize);
-  }
-  return length;
-}
-
-template<idx_t kSize>
-idx_t CopyRow(const SingleValues<kSize>& values, idx_t row, data_ptr_t target) {
-  memcpy(target, values.data + (values.rows ? values.rows[row] : row) * kSize,
-         kSize);
-  return 1;
-}
-
-template<idx_t kSize>
-idx_t CopyRow(std::span<const ConcatValues<kSize>> sources, idx_t row,
-              data_ptr_t target) {
-  idx_t length = 0;
-  for (const auto& source : sources) {
-    length += std::visit(
-      [&](const auto& values) {
-        return CopyRow<kSize>(values, row, target + length * kSize);
-      },
-      source);
-  }
-  return length;
-}
-
-template<idx_t kSize, typename... Sources>
-void CopyRows(idx_t count, Vector& result, const Sources... sources) {
-  auto* const lists = FlatVector::GetDataMutable<list_entry_t>(result);
-  auto* const target =
-    FlatVector::GetDataMutable(ListVector::GetChildMutable(result));
-  auto offset = ListVector::GetListSize(result);
-  for (idx_t row = 0; row < count; ++row) {
-    const auto begin = offset;
-    ((offset += CopyRow<kSize>(sources, row, target + offset * kSize)), ...);
-    lists[row] = {begin, offset - begin};
-  }
-}
-
-template<idx_t kSize>
-ConcatValues<kSize> SourceOf(ListConcatInput& input) {
-  constexpr auto kBlock = kBlockValues<kSize>;
-  auto& elements = input.elements;
-  if (input.role == ListConcatRole::Value) {
-    return SingleValues<kSize>{elements.sel->data(), elements.data};
-  }
-  if (elements.sel->IsSet()) {
-    input.values.Flatten();
-    input.values.ToUnifiedFormat(elements);
-  }
-  const auto size = input.values.size();
-  if (size >= kBlock) {
-    return ListValues<kSize>{input.ranges, elements.data, size - kBlock + 1};
-  }
-  static_assert(sizeof(input.padded) == 2 * kBlock * kSize);
-  if (size) {
-    memcpy(input.padded.data(), elements.data, size * kSize);
-  }
-  return ListValues<kSize>{input.ranges, input.padded.data(), kBlock};
-}
-
-template<idx_t kSize>
-void AppendFixedSize(ListConcatInputs& inputs, idx_t count, idx_t total,
-                     Vector& result) {
-  const auto size = ListVector::GetListSize(result) + total;
-  ListVector::Reserve(result, size + kBlockValues<kSize>);
-  if (inputs.size() == 2) {
-    std::visit(
-      [&](const auto&... pair) { CopyRows<kSize>(count, result, pair...); },
-      SourceOf<kSize>(inputs[0]), SourceOf<kSize>(inputs[1]));
-  } else {
-    std::vector<ConcatValues<kSize>> sources;
-    sources.reserve(inputs.size());
-    for (auto& input : inputs) {
-      sources.push_back(SourceOf<kSize>(input));
-    }
-    CopyRows<kSize>(count, result,
-                    std::span<const ConcatValues<kSize>>{sources});
-  }
-  ListVector::SetListSize(result, size);
-}
-
-void CopyNulls(const ListConcatInputs& inputs, idx_t count, Vector& result) {
-  constexpr auto kBits = ValidityMask::BITS_PER_VALUE;
-  const auto* lists = FlatVector::GetData<list_entry_t>(result);
-  auto& validity =
-    FlatVector::ValidityMutable(ListVector::GetChildMutable(result));
-  for (idx_t row = 0; row < count; ++row) {
-    auto target = lists[row].offset;
-    for (const auto& input : inputs) {
-      const auto& elements = input.elements;
-      const auto [offset, length] = RangeOf(input, row);
-      if (length && elements.validity.CanHaveNull()) {
-        const auto begin = elements.sel->get_index(offset);
-        const auto shift = begin % kBits;
-        if (shift + length <= kBits) {
-          const auto valid = elements.validity.GetData()[begin / kBits];
-          irs::ForEachSetBit(
-            ~(valid >> shift) & irs::TailMask(length),
-            [&](uint32_t bit) { validity.SetInvalid(target + bit); });
-        } else {
-          validity.SliceInPlace(elements.validity, target, begin, length);
-        }
-      }
-      target += length;
-    }
-  }
-}
-
-void AppendNested(const ListConcatInputs& inputs, idx_t count, idx_t total,
-                  Vector& result) {
-  struct Taken {
-    SelectionVector rows;
-    idx_t begin;
-    idx_t count = 0;
-  };
-  auto offset = ListVector::GetListSize(result);
-  const auto size = offset + total;
-  ListVector::Reserve(result, size);
-  SelectionVector order(size);
-  for (idx_t i = 0; i < offset; ++i) {
-    order.set_index(i, i);
-  }
-  std::vector<Taken> taken;
-  taken.reserve(inputs.size());
-  auto begin = offset;
-  for (const auto& input : inputs) {
-    taken.push_back({
-      .rows = SelectionVector(input.total),
-      .begin = begin,
-    });
-    begin += input.total;
-  }
-  auto* lists = FlatVector::GetDataMutable<list_entry_t>(result);
-  for (idx_t row = 0; row < count; ++row) {
-    const auto list_begin = offset;
-    for (idx_t i = 0; i < inputs.size(); ++i) {
-      const auto range = RangeOf(inputs[i], row);
-      auto& source = taken[i];
-      auto* const targets = order.data() + offset;
-      auto* const rows = source.rows.data() + source.count;
-      for (idx_t k = 0; k < range.length; ++k) {
-        targets[k] = static_cast<sel_t>(source.begin + source.count + k);
-        rows[k] = static_cast<sel_t>(range.offset + k);
-      }
-      source.count += range.length;
-      offset += range.length;
-    }
-    lists[row] = {list_begin, offset - list_begin};
-  }
-  for (idx_t i = 0; i < inputs.size(); ++i) {
-    ListVector::Append(result, inputs[i].values, taken[i].rows,
-                       inputs[i].total);
-  }
-  if (total) {
-    ListVector::GetChildMutable(result).Flatten(order, size);
-  }
-}
-
-void ListConcatFunction(DataChunk& args, const ConcatFunctionData& info,
-                        Vector& result) {
-  const auto count = args.size();
-  FlatVector::SetSize(result, count_t(count));
-
-  ListConcatInputs inputs;
-  inputs.reserve(args.ColumnCount());
-  idx_t total = 0;
-  for (idx_t i = 0; i < args.ColumnCount(); ++i) {
-    total += inputs.emplace_back(args.data[i], info.roles[i], count).total;
-  }
-
-  // the || operator yields NULL when every input is NULL, while list_concat
-  // skips NULLs
-  if (info.is_operator && absl::c_all_of(inputs, [](const auto& input) {
-        return input.role != ListConcatRole::Value &&
-               input.rows.validity.CanHaveNull();
-      })) {
-    auto& validity = FlatVector::ValidityMutable(result);
-    for (idx_t row = 0; row < count; ++row) {
-      if (absl::c_none_of(inputs, [&](const auto& input) {
-            return input.rows.validity.RowIsValid(
-              input.rows.sel->get_index(row));
-          })) {
-        validity.SetInvalid(row);
-      }
-    }
-  }
-
-  const auto type = ListType::GetChildType(result.GetType()).InternalType();
-  if (type != PhysicalType::VARCHAR && !TypeIsConstantSize(type)) {
-    AppendNested(inputs, count, total, result);
-    return;
-  }
-  switch (GetTypeIdSize(type)) {
-    case 1:
-      AppendFixedSize<1>(inputs, count, total, result);
-      break;
-    case 2:
-      AppendFixedSize<2>(inputs, count, total, result);
-      break;
-    case 4:
-      AppendFixedSize<4>(inputs, count, total, result);
-      break;
-    case 8:
-      AppendFixedSize<8>(inputs, count, total, result);
-      break;
-    default:
-      SDB_ASSERT(GetTypeIdSize(type) == 16);
-      AppendFixedSize<16>(inputs, count, total, result);
-      break;
-  }
-  if (absl::c_any_of(inputs, [](const auto& input) {
-        return input.elements.validity.CanHaveNull();
-      })) {
-    CopyNulls(inputs, count, result);
-  }
-  if (type == PhysicalType::VARCHAR) {
-    for (const auto& input : inputs) {
-      StringVector::AddHeapReference(ListVector::GetChildMutable(result),
-                                     input.values);
-    }
-  }
+std::unique_ptr<FunctionLocalState> InitConcatState(
+  ExpressionState&, const BoundFunctionExpression&, FunctionData* bind_data) {
+  const auto& info = downCast<ConcatFunctionData>(*bind_data);
+  return info.return_type.id() == LogicalTypeId::LIST
+           ? ListConcat::InitLocalState(info.roles.size())
+           : nullptr;
 }
 
 void ConcatFunction(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -523,7 +215,9 @@ void ConcatFunction(DataChunk& args, ExpressionState& state, Vector& result) {
     return;
   }
   if (info.return_type.id() == LogicalTypeId::LIST) {
-    return ListConcatFunction(args, info, result);
+    return ListConcat::Execute(args, info.roles, info.is_operator,
+                               *ExecuteFunctionState::GetFunctionState(state),
+                               result);
   }
   if (info.is_operator) {
     if (args.ColumnCount() == 2) {
@@ -787,6 +481,7 @@ ScalarFunction ListConcatFun::GetFunction() {
                    BindConcatFunction, ListConcatStats);
   fun.GetSignature().AddArgs("args", LogicalType::LIST(LogicalType::ANY));
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  fun.SetInitStateCallback(InitConcatState);
   return fun;
 }
 
@@ -803,6 +498,7 @@ ScalarFunction ConcatFun::GetFunction() {
   concat.GetSignature().AddParameter("value", LogicalType::ANY);
   concat.GetSignature().AddArgs("args", LogicalType::ANY);
   concat.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  concat.SetInitStateCallback(InitConcatState);
   return concat;
 }
 
@@ -814,6 +510,7 @@ ScalarFunction ConcatOperatorFun::GetFunction() {
     .AddParameter("arg2", LogicalType::ANY)
     .AddArgs("args", LogicalType::ANY);
   concat_op.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  concat_op.SetInitStateCallback(InitConcatState);
   return concat_op;
 }
 

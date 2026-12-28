@@ -129,6 +129,9 @@ class ColWriter final {
 
   using Column = absl::InlinedVector<ColumnEntry, 1>;
 
+  ColumnWriter& Open(field_id id, duckdb::LogicalType type,
+                     absl::FunctionRef<ColumnWriterOptions()> declared);
+
   Column& ColumnOf(field_id id);
 
   ColumnEntry& PartOf(field_id id, uint32_t part);

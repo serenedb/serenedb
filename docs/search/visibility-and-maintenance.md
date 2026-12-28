@@ -203,15 +203,15 @@ The metrics of each table and inverted index:
 | `num_docs` | Documents in committed segments, **including** deleted-but-not-yet-compacted |
 | `num_live_docs` | Live (non-deleted) documents; `num_docs - num_live_docs` is the deleted backlog awaiting compaction |
 | `num_buffered_docs` | Committed documents held in memory, not yet written to a segment |
-| `num_segments` | On-disk segments |
-| `num_files` | Files backing the index |
-| `index_size` | On-disk index size, in bytes |
+| `num_segments` | Segments |
+| `num_files` | Files of these segments |
+| `index_size` | Size of these files, in bytes |
 | `num_failed_cleanups` | Cleanup operations that failed |
 | `num_failed_consolidations` | Consolidation (compaction) operations that failed |
 | `avg_cleanup_time_ms` | Average duration of the last few cleanups, in ms |
 | `avg_consolidation_time_ms` | Average duration of the last few consolidations, in ms |
 
-The `avg_*` values are a rolling average over a small window of the most recent successful operations. Rows cover the tables and inverted indexes in the **current database**. Join `pg_class` to resolve the name. To group the rows by relation, join `pg_index` as well: an index's rows reach its view through `indrelid`, while a table's rows carry the table's own oid. Here `my_logs` is a table with the inverted index `logs_idx`, and the rows just inserted into `my_events` are still held in memory:
+The `avg_*` values are a rolling average over a small window of the most recent successful operations. Rows cover the tables and inverted indexes in the **current database**, the session's own [temporary tables](../reference/sql/statements/create-table.md#temporary-tables) included. Join `pg_class` to resolve the name. The segments of a temporary table are in memory: keep the relations with `relpersistence = 'p'` to compare `num_segments`, `num_files` or `index_size` with what is on disk. To group the rows by relation, join `pg_index` as well: an index's rows reach its view through `indrelid`, while a table's rows carry the table's own oid. Here `my_logs` is a table with the inverted index `logs_idx`, and the rows just inserted into `my_events` are still held in memory:
 
 <SqlLogicTest id="search/visibility-and-maintenance/sdb_metrics" />
 

@@ -12,6 +12,8 @@
 #include "server/formats/arrow/appender/union_data.hpp"
 
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/union.hpp"
 #include "server/formats/arrow/appender.hpp"
 
 namespace duckdb {
@@ -32,40 +34,19 @@ void ArrowUnionData::Initialize(ArrowAppendData& result,
 
 void ArrowUnionData::Append(ArrowAppendData& append_data, const Vector& input,
                             idx_t from, idx_t to, idx_t input_size) {
-  UnifiedVectorFormat format;
-  input.ToUnifiedFormat(format);
-  idx_t size = to - from;
-
+  const auto size = to - from;
   auto& types_buffer = append_data.GetMainBuffer();
-
-  std::vector<Vector> child_vectors;
-  for (const auto& child : UnionType::CopyMemberTypes(input.GetType())) {
-    child_vectors.emplace_back(child.second, size);
+  const auto appended = types_buffer.size();
+  types_buffer.resize(appended + size);
+  auto* const type_ids = types_buffer.data() + appended;
+  const auto tags = UnionVector::GetTags(input).Values<union_tag_t>();
+  for (idx_t i = 0; i < size; ++i) {
+    const auto tag = tags[from + i];
+    type_ids[i] = tag.IsValid() ? tag.GetValue() : union_tag_t{0};
   }
-
-  for (idx_t i = 0; i < size; i++) {
-    auto input_idx = from + i;
-    const auto& val = input.GetValue(input_idx);
-
-    idx_t tag = 0;
-    Value resolved_value(nullptr);
-    if (!val.IsNull()) {
-      tag = UnionValue::GetTag(val);
-
-      resolved_value = UnionValue::GetValue(val);
-    }
-
-    for (idx_t child_idx = 0; child_idx < child_vectors.size(); child_idx++) {
-      child_vectors[child_idx].SetValue(
-        i, child_idx == tag ? resolved_value : Value(nullptr));
-    }
-    types_buffer.push_back<data_t>(NumericCast<data_t>(tag));
-  }
-
-  for (idx_t child_idx = 0; child_idx < child_vectors.size(); child_idx++) {
-    auto& child_buffer = append_data.child_data[child_idx];
-    auto& child = child_vectors[child_idx];
-    child_buffer->AppendChild(child, 0, size, size);
+  for (idx_t i = 0; i < append_data.child_data.size(); ++i) {
+    append_data.child_data[i]->AppendChild(UnionVector::GetMember(input, i),
+                                           from, to, input_size);
   }
   append_data.row_count += size;
 }

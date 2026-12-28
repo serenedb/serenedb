@@ -61,7 +61,7 @@ class StringReferenceLimits {
   const idx_t lookup_size_per_row;
   std::once_flag once;
   idx_t memory = 0;
-  idx_t table_rows = 0;
+  double input_rows = 0;
 };
 
 class StringReferences {

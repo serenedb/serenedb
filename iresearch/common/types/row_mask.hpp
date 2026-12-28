@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <absl/container/fixed_array.h>
 
 #include <array>
 #include <cstdint>
@@ -31,6 +30,7 @@
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
 
@@ -148,7 +148,9 @@ class RowMask {
 
  private:
   explicit RowMask(idx_t row_count)
-    : row_count(row_count), words(ValidityMask::EntryCount(row_count)) {}
+    : row_count(row_count),
+      words(ValidityMask::EntryCount(row_count),
+            boost::container::default_init) {}
 
   void ClearTail() {
     if (row_count % WORD_ROWS != 0) {
@@ -157,7 +159,8 @@ class RowMask {
   }
 
   idx_t row_count;
-  absl::FixedArray<uint64_t, ValidityMask::STANDARD_ENTRY_COUNT> words;
+  irs::containers::SmallVector<uint64_t, ValidityMask::STANDARD_ENTRY_COUNT>
+    words;
 };
 
 }  // namespace duckdb

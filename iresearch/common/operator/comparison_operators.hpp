@@ -30,6 +30,33 @@ template<typename T>
 inline constexpr bool COMPARES_ANY_BITS =
   std::is_arithmetic_v<T> || IS_WIDE_INTEGER<T>;
 
+template<typename T>
+struct IntegerHalves {
+  explicit IntegerHalves(const T& value)
+    : lower(value.lower), upper(value.upper) {}
+
+  bool operator==(const IntegerHalves& other) const {
+    return ((lower ^ other.lower) |
+            (uint64_t(upper) ^ uint64_t(other.upper))) == 0;
+  }
+  bool operator>(const IntegerHalves& other) const {
+    return (upper > other.upper) |
+           ((upper == other.upper) & (lower > other.lower));
+  }
+
+  uint64_t lower;
+  decltype(T::upper) upper;
+};
+
+template<typename OP, typename T>
+IRS_FORCE_INLINE bool CompareInLoop(const T& left, const T& right) {
+  if constexpr (IS_WIDE_INTEGER<T>) {
+    return OP::Operation(IntegerHalves(left), IntegerHalves(right));
+  } else {
+    return OP::template Operation<T>(left, right);
+  }
+}
+
 //===--------------------------------------------------------------------===//
 // Comparison Operations
 //===--------------------------------------------------------------------===//
@@ -38,9 +65,6 @@ struct Equals {
   static inline bool Operation(const T& left, const T& right) {
     if constexpr (std::is_floating_point_v<T>) {
       return (left == right) | ((left != left) & (right != right));
-    } else if constexpr (IS_WIDE_INTEGER<T>) {
-      return ((left.lower ^ right.lower) |
-              (uint64_t(left.upper) ^ uint64_t(right.upper))) == 0;
     } else {
       return left == right;
     }
@@ -58,9 +82,6 @@ struct GreaterThan {
   static inline bool Operation(const T& left, const T& right) {
     if constexpr (std::is_floating_point_v<T>) {
       return (right == right) & !(right >= left);
-    } else if constexpr (IS_WIDE_INTEGER<T>) {
-      return (left.upper > right.upper) |
-             ((left.upper == right.upper) & (left.lower > right.lower));
     } else {
       return left > right;
     }

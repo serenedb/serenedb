@@ -50,7 +50,7 @@ std::unique_ptr<FileWriter> OpenerFileSystem::OpenFileWriter(
   return GetFileSystem().OpenFileWriter(path, GetOpener());
 }
 
-void OpenerFileSystem::Compact(const std::vector<std::string>& paths) {
+void OpenerFileSystem::Compact(std::span<const std::string> paths) {
   for (auto& path : paths) {
     VerifyCanAccessFile(path, RoleCapability::WriteServerFiles);
   }
@@ -75,7 +75,7 @@ void OpenerFileSystem::VerifyNoOpener(optional_ptr<FileOpener> opener) {
 void OpenerFileSystem::VerifyCanAccessFileInternal(const std::string& path,
                                                    FileType type,
                                                    RoleCapability sufficient) {
-  if (!ChecksAccess()) {
+  if (!ChecksAccess() || IsClientStream(path)) {
     return;
   }
   auto opener = GetOpener();

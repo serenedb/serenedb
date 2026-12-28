@@ -260,7 +260,7 @@ std::unique_ptr<OperatorState> PhysicalRecursiveCTEKeyJoin::GetOperatorState(
 }
 
 static idx_t SelectNonNullKeys(DataChunk& keys,
-                               std::vector<UnifiedVectorFormat>& formats,
+                               std::span<UnifiedVectorFormat> formats,
                                SelectionVector& result) {
   for (idx_t key_idx = 0; key_idx < keys.ColumnCount(); key_idx++) {
     keys.data[key_idx].ToUnifiedFormat(formats[key_idx]);
@@ -281,7 +281,7 @@ static idx_t SelectNonNullKeys(DataChunk& keys,
 
 static idx_t SelectValidProbeKeys(DataChunk& keys,
                                   const RecursiveCTEKeyJoinLayout& layout,
-                                  std::vector<UnifiedVectorFormat>& formats,
+                                  std::span<UnifiedVectorFormat> formats,
                                   SelectionVector& result) {
   const auto& comparisons = layout.KeyComparisons();
   D_ASSERT(keys.ColumnCount() == comparisons.size());
@@ -538,13 +538,13 @@ void RecursiveCTEKeyJoinState::EmitResult(
   DataChunk& input, DataChunk& output, const RecursiveCTEKeyJoinLayout& layout,
   idx_t match_count) {
   idx_t output_idx = 0;
-  auto emit_probe = [&](const std::vector<idx_t>& projection_map) {
+  auto emit_probe = [&](std::span<const idx_t> projection_map) {
     for (auto probe_idx : projection_map) {
       output.data[output_idx++].Slice(input.data[probe_idx], matched_input_sel,
                                       match_count);
     }
   };
-  auto emit_state = [&](const std::vector<idx_t>& projection_map) {
+  auto emit_state = [&](std::span<const idx_t> projection_map) {
     for (auto state_idx : projection_map) {
       output.data[output_idx++].Reference(state_rows.data[state_idx]);
     }

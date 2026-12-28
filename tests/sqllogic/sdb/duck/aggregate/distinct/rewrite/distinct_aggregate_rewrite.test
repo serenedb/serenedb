@@ -53,7 +53,6 @@ statement ok
 INSERT INTO distinct_rewrite_filter_errors VALUES (1, 'bad', false), (1, '1', true);
 
 # GROUPING() with a regular GROUP BY is constant after rewrite
-# serened names a GROUPING() column ?column?, where PostgreSQL names it grouping: https://github.com/serenedb/serenedb/issues/3677
 query
 SELECT GROUPING(g), g, count(DISTINCT x)
 FROM distinct_rewrite_nulls
@@ -120,7 +119,6 @@ INSERT INTO distinct_rewrite_grouping_sets VALUES
 	('Math', NULL, 3);
 
 # grouping sets with distinct aggregates are expanded before the distinct rewrite
-# serened names a GROUPING() column ?column?, where PostgreSQL names it grouping: https://github.com/serenedb/serenedb/issues/3677
 query
 SELECT course, type, sum(DISTINCT value), count(DISTINCT value), GROUPING(course), GROUPING(type)
 FROM distinct_rewrite_grouping_sets

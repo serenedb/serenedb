@@ -12,22 +12,36 @@
 #pragma once
 
 #include "iresearch/execution/grouping_set_table.hpp"
+#include "iresearch/execution/radix_partitioned_hashtable.hpp"
+#include "iresearch/planner/group_limit.hpp"
 
 namespace duckdb {
 
 class GroupTopNTable final : public GroupingSetTable {
  public:
   GroupTopNTable(GroupingSet& grouping_set, const GroupedAggregateData& op,
-                 TupleDataValidityType group_validity, idx_t offset);
+                 TupleDataValidityType group_validity, GroupLimit group_limit,
+                 bool is_sorted, idx_t offset);
 
+  static bool Fits(ClientContext& context, const GroupedAggregateData& data,
+                   const TupleDataLayout& layout);
+  static bool Sorts(ClientContext& context, const GroupedAggregateData& data,
+                    const GroupLimit& group_limit);
+
+  bool IsSorted() const { return is_sorted; }
   idx_t Offset() const { return offset; }
+  const GroupLimit& Limit() const { return group_limit; }
+  bool MayTakeFirstGroups() const {
+    return group_limit.MayTakeFirstGroups() &&
+           group_limit.limit.GetIndex() > STANDARD_VECTOR_SIZE;
+  }
 
  public:
   void AddParams(InsertionOrderPreservingMap<std::string>& result) const;
 
  public:
   std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
-    ClientContext& context) const;
+    ClientContext& context, const AggregateInput& input) const;
   std::unique_ptr<LocalSinkState> GetLocalSinkState(
     ExecutionContext& context) const;
   void ResetGlobalSinkState(ClientContext& context, GlobalSinkState& gstate,
@@ -35,9 +49,10 @@ class GroupTopNTable final : public GroupingSetTable {
   void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
                            LocalSinkState& lstate) const;
 
-  void Sink(ExecutionContext& context, DataChunk& chunk,
-            OperatorSinkInput& input, DataChunk& aggregate_input_chunk,
-            const std::vector<idx_t>& filter) const;
+  SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
+                      OperatorSinkInput& input,
+                      DataChunk& aggregate_input_chunk,
+                      const std::vector<idx_t>& filter) const;
   void Combine(ExecutionContext& context, GlobalSinkState& gstate,
                LocalSinkState& lstate) const;
   void Finalize(ClientContext& context, GlobalSinkState& gstate) const;
@@ -55,11 +70,14 @@ class GroupTopNTable final : public GroupingSetTable {
   SourceResultType GetData(ExecutionContext& context, DataChunk& chunk,
                            GlobalSinkState& sink,
                            OperatorSourceInput& input) const;
+  void Release(GlobalSinkState& sink) const;
   ProgressData GetProgress(ClientContext& context, GlobalSinkState& sink,
                            GlobalSourceState& gstate) const;
   idx_t MaxThreads(GlobalSinkState& sink) const;
 
  private:
+  const GroupLimit group_limit;
+  const bool is_sorted;
   const idx_t offset;
 };
 

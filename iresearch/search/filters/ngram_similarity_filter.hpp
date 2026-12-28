@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -42,10 +44,12 @@ struct ByNGramSimilarityOptions {
 
 class ByNGramSimilarity : public FilterWithField<ByNGramSimilarityOptions> {
  public:
-  static QueryBuilder::ptr PrepareSegment(
-    const SegmentView& segment, const PrepareContext& ctx,
-    irs::field_id field_name, DictRef dict,
-    const std::vector<irs::bstring>& ngrams, float threshold, score_t boost);
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
+                                          const PrepareContext& ctx,
+                                          irs::field_id field_name,
+                                          DictRef dict,
+                                          std::span<const irs::bstring> ngrams,
+                                          float threshold, score_t boost);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final {

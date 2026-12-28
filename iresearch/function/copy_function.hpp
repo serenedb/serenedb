@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -92,7 +93,7 @@ struct CopyOptionsInput {
 struct CopyToPropagateStatsInput {
   ClientContext& context;
   FunctionData& bind_data;
-  const std::vector<optional_ptr<BaseStatistics>>& column_stats;
+  std::span<const optional_ptr<BaseStatistics>> column_stats;
 };
 
 struct CopyFunctionFileStatistics {

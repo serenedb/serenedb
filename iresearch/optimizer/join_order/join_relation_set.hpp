@@ -11,9 +11,18 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
+
+#include <memory>
+#include <span>
+#include <string_view>
+#include <vector>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/optimizer/join_order/relation_index.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
@@ -21,10 +30,13 @@ namespace duckdb {
 //! Set of relations, used in the join graph.
 struct JoinRelationSet {
  public:
-  JoinRelationSet(std::unique_ptr<RelationIndex[]> relations, idx_t count);
+  explicit JoinRelationSet(std::span<const RelationIndex> relations);
 
  public:
   bool Empty() const;
+  std::span<const RelationIndex> AsSpan() const {
+    return {relations.get(), count};
+  }
   static bool IsSubset(const JoinRelationSet& super,
                        const JoinRelationSet& sub);
   static bool Intersects(const JoinRelationSet& left,
@@ -35,20 +47,7 @@ struct JoinRelationSet {
   idx_t count;
 };
 
-//! The JoinRelationTree is a structure holding all the created JoinRelationSet
-//! objects and allowing fast lookup on to them
 class JoinRelationSetManager {
- public:
-  //! Contains a node with a JoinRelationSet and child relations
-  // FIXME: this structure is inefficient, could use a bitmap for lookup instead
-  // (todo: profile)
-  struct JoinRelationTreeNode {
-    std::unique_ptr<JoinRelationSet> relation;
-    irs::containers::NodeHashMap<RelationIndex,
-                                 std::unique_ptr<JoinRelationTreeNode>>
-      children;
-  };
-
  public:
   //! Get an empty JoinRelationSet
   JoinRelationSet& GetEmptyJoinRelationSet();
@@ -59,14 +58,38 @@ class JoinRelationSetManager {
     const irs::containers::NodeHashSet<RelationIndex>& bindings);
   //! Create or get a JoinRelationSet from a (sorted, duplicate-free!) list of
   //! relations
-  JoinRelationSet& GetJoinRelation(std::unique_ptr<RelationIndex[]> relations,
-                                   idx_t count);
+  JoinRelationSet& GetJoinRelation(std::span<const RelationIndex> relations);
   //! Union two sets of relations together and create a new relation set
   JoinRelationSet& Union(JoinRelationSet& left, JoinRelationSet& right);
 
  private:
-  JoinRelationTreeNode root;
+  struct ByRelations {
+    using is_transparent = void;
+
+    static std::span<const RelationIndex> Of(
+      std::span<const RelationIndex> relations) {
+      return relations;
+    }
+    static std::span<const RelationIndex> Of(
+      const std::unique_ptr<JoinRelationSet>& set) {
+      return set->AsSpan();
+    }
+    size_t operator()(const auto& set) const {
+      const auto relations = Of(set);
+      return absl::HashOf(
+        std::string_view{reinterpret_cast<const char*>(relations.data()),
+                         relations.size_bytes()});
+    }
+    bool operator()(const auto& left, const auto& right) const {
+      return absl::c_equal(Of(left), Of(right));
+    }
+  };
+
+  irs::containers::FlatHashSet<std::unique_ptr<JoinRelationSet>, ByRelations,
+                               ByRelations>
+    _sets;
   optional_ptr<JoinRelationSet> empty_relation_set;
+  std::vector<RelationIndex> _sorted;
 };
 
 }  // namespace duckdb

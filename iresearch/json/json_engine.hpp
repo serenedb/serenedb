@@ -78,8 +78,9 @@ enum class JsonRecordResult : uint8_t {
   DECODED,
   REJECTED,
   SYNTAX,
-  CONVERSION,
   RETRY,
+  CONVERSION,
+  TWO_SPELLINGS,
 };
 
 struct JsonScanFilter {
@@ -194,6 +195,8 @@ class JsonScan {
   bool NextRecords();
   void SkipSpace(bool may_idle = false);
   bool FrameRecord(idx_t& record_end, bool may_idle);
+  bool EndArray();
+  [[gnu::noinline]] bool EndArrayAfterComma();
   bool AfterArrayRecord(idx_t record_size);
   void SkipArrayStart();
   bool Parse(idx_t index, idx_t record, const char* data, idx_t size,
@@ -209,6 +212,12 @@ class JsonScan {
   JsonRecordResult ContainerValue(const char* json, idx_t len, idx_t readable,
                                   idx_t row, JsonDirectPass pass,
                                   std::span<Vector* const> vectors);
+  [[gnu::noinline]] JsonRecordResult DirectRecordAgain(
+    JsonRecordResult result, simdjson::ondemand::document& document,
+    simdjson::ondemand::object& object, const char* json, idx_t len,
+    idx_t readable, idx_t row, JsonDirectPass pass,
+    std::span<Vector* const> vectors);
+  bool FindTwoSpellings(simdjson::ondemand::object& object, idx_t column_count);
   [[gnu::noinline]] JsonRecordResult CheckedFields(
     simdjson::ondemand::document& document, simdjson::ondemand::object& object,
     const char* json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
@@ -289,6 +298,7 @@ class JsonScan {
   bool done = false;
   bool stopped = false;
   bool idle = false;
+  bool after_comma = false;
   std::optional<RowIntake> intake;
   ArenaAllocator arena;
   JSONTreeParser parser;
@@ -323,8 +333,8 @@ class JsonScan {
 };
 
 bool JsonDetectFormat(const char* data, idx_t size, bool complete,
-                      JSONTreeParser& parser, JSONFormat& format,
-                      JSONRecordType& record_type);
+                      bool ignore_errors, JSONTreeParser& parser,
+                      JSONFormat& format, JSONRecordType& record_type);
 bool JsonWalkPushdown(const Expression& expr);
 
 }  // namespace duckdb

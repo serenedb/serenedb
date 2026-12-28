@@ -1,0 +1,15 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test ATTACH with enable external access set to false
+
+statement ok
+SET enable_external_access=false
+
+# we can attach in-memory databases
+statement ok
+CREATE DATABASE db1;
+
+# serened's own databases keep working with external access off, as the docs of enable_external_access say: no file is opened
+statement ok
+CREATE DATABASE db2;

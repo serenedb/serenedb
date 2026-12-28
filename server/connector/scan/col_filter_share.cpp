@@ -18,17 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/col_filter_share.h"
+#include "connector/scan/col_filter_share.hpp"
 
-#include <duckdb/planner/expression/bound_between_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
+#include <iresearch/planner/expression/bound_between_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <optional>
 
@@ -47,13 +48,11 @@ struct Domain {
 };
 
 std::optional<Domain> DomainOf(const duckdb::BaseStatistics& stats) {
-  const auto& type = stats.GetType();
-  if (!type.IsNumeric() || !duckdb::NumericStats::HasMinMax(stats)) {
+  Domain domain{.min = 0, .max = 0, .integral = stats.GetType().IsIntegral()};
+  if (!duckdb::NumericStats::TryCastRange(stats, domain.min, domain.max)) {
     return std::nullopt;
   }
-  return Domain{.min = duckdb::NumericStats::Min(stats).GetValue<double>(),
-                .max = duckdb::NumericStats::Max(stats).GetValue<double>(),
-                .integral = type.IsIntegral()};
+  return domain;
 }
 
 double IntervalShare(const Domain& domain, Interval interval) {
@@ -73,7 +72,8 @@ std::optional<double> NumberOf(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return std::nullopt;
   }
-  const auto& value = expr.Cast<duckdb::BoundConstantExpression>().GetValue();
+  const auto& value =
+    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
   if (value.IsNull() || !value.type().IsNumeric()) {
     return std::nullopt;
   }
@@ -110,7 +110,8 @@ std::optional<Interval> IntervalOf(const duckdb::Expression& expr,
   if (type == duckdb::ExpressionType::CONJUNCTION_AND) {
     Interval out{.lo = domain.min, .hi = domain.max};
     for (const auto& child :
-         expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
+         irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+           .GetChildren()) {
       const auto part = IntervalOf(*child, domain);
       if (!part) {
         return std::nullopt;
@@ -123,7 +124,8 @@ std::optional<Interval> IntervalOf(const duckdb::Expression& expr,
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return std::nullopt;
   }
-  const auto& func = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& func =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   if (type == duckdb::ExpressionType::COMPARE_BETWEEN) {
     const auto lo = NumberOf(duckdb::BoundBetweenExpression::LowerBound(func));
     const auto hi = NumberOf(duckdb::BoundBetweenExpression::UpperBound(func));
@@ -170,7 +172,8 @@ std::optional<double> ShareOf(const duckdb::Expression& expr,
     case duckdb::ExpressionType::CONJUNCTION_AND: {
       double share = 1.0;
       for (const auto& child :
-           expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+             .GetChildren()) {
         share *= known(*child);
       }
       return share;
@@ -178,14 +181,16 @@ std::optional<double> ShareOf(const duckdb::Expression& expr,
     case duckdb::ExpressionType::CONJUNCTION_OR: {
       double miss = 1.0;
       for (const auto& child :
-           expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+             .GetChildren()) {
         miss *= 1.0 - known(*child);
       }
       return 1.0 - miss;
     }
     case duckdb::ExpressionType::OPERATOR_NOT: {
       const auto& children =
-        expr.Cast<duckdb::BoundOperatorExpression>().GetChildren();
+        irs::utils::downCast<duckdb::BoundOperatorExpression>(expr)
+          .GetChildren();
       if (const auto inner = ShareOf(*children[0], stats, domain)) {
         return 1.0 - *inner;
       }
@@ -195,7 +200,8 @@ std::optional<double> ShareOf(const duckdb::Expression& expr,
       if (!domain) {
         return std::nullopt;
       }
-      const auto& func = expr.Cast<duckdb::BoundFunctionExpression>();
+      const auto& func =
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
       const auto& left = duckdb::BoundComparisonExpression::Left(func);
       const auto& right = duckdb::BoundComparisonExpression::Right(func);
       const auto value = IsColumn(left)    ? NumberOf(right)
@@ -208,7 +214,8 @@ std::optional<double> ShareOf(const duckdb::Expression& expr,
     }
     case duckdb::ExpressionType::COMPARE_IN: {
       const auto& children =
-        expr.Cast<duckdb::BoundOperatorExpression>().GetChildren();
+        irs::utils::downCast<duckdb::BoundOperatorExpression>(expr)
+          .GetChildren();
       if (!domain || !domain->integral || !IsColumn(*children[0])) {
         return std::nullopt;
       }

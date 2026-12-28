@@ -1,0 +1,193 @@
+# A lambda parameter is nearer than a column, a table or a macro parameter of
+# the same name, also when one of its fields is read.
+
+statement ok
+CREATE TABLE lps_t AS SELECT [{'a': 5}] AS l, {'a': 1} AS x, 7 AS a, [5, 7] AS n;
+
+
+query
+SELECT list_transform(l, lambda x: x.a) AS plain, list_transform(l, lambda x: x['a']) AS bracket, list_transform(l, lambda y: y.a + x.a) AS both FROM lps_t;
+----
+plain	bracket	both
+{5}	{5}	{6}
+
+
+query
+SELECT list_transform(l, lambda x: x.a) AS s FROM lps_t GROUP BY ALL;
+----
+s
+{5}
+
+
+query
+SELECT list_transform(l, lambda x: x.a) AS s, count(*) AS n FROM lps_t GROUP BY list_transform(l, lambda x: x.a);
+----
+s	n
+{5}	1
+
+
+query
+SELECT count(*) AS n FROM lps_t GROUP BY l, x HAVING list_transform(l, lambda x: x.a) = [5];
+----
+n
+1
+
+
+query
+SELECT a FROM lps_t WHERE list_transform(l, lambda x: x.a) = [5] ORDER BY list_transform(l, lambda x: x.a);
+----
+a
+7
+
+
+query
+SELECT list_transform([1], lambda a: lps_t.a + a) AS s, count(*) AS n FROM lps_t GROUP BY lps_t.a;
+----
+s	n
+{8}	1
+
+
+# The name of a table: a field of the parameter goes first, a column of the
+# table is found when the parameter has no such field.
+query
+SELECT list_transform(t.l, lambda t: t.a) AS field, list_transform([1], lambda t: t.a + t) AS column, list_transform(t.l, lambda t: a + t.a) AS both FROM lps_t t;
+----
+field	column	both
+{5}	{8}	{12}
+
+
+query
+SELECT list_transform([{'v': 5}], lambda q: list_transform([1], lambda q: q + 1)) AS inner_one, list_transform([{'v': 5}], lambda q: list_transform([1], lambda r: q.v + r)) AS outer_one;
+----
+inner_one	outer_one
+{{2}}	{{6}}
+
+
+query
+SELECT list_transform([10], lambda id: id + 1) AS merged FROM (SELECT 1 AS id) a FULL JOIN (SELECT 1 AS id) b USING (id);
+----
+merged
+{11}
+
+
+# A definition keeps what it means, also when a column gets the name.
+statement ok
+CREATE VIEW lps_v AS SELECT list_transform(l, lambda x: x.a) AS s, list_transform([1], lambda a: lps_t.a + a) AS c FROM lps_t;
+
+
+statement ok
+ALTER TABLE lps_t RENAME COLUMN a TO b;
+
+
+query
+SELECT * FROM lps_v;
+----
+s	c
+{5}	{8}
+
+
+# A macro whose body has a lambda: a name of the caller stays the caller's.
+statement ok
+CREATE MACRO lps_add(p, l) AS list_transform(l, lambda x: x + p);
+
+
+statement ok
+CREATE MACRO lps_field(p, l) AS list_transform(l, lambda x: x.a + p);
+
+
+statement ok
+CREATE MACRO lps_same(x, l) AS list_transform(l, lambda x: x.a);
+
+
+query
+SELECT lps_add(x, [5]) AS plain, lps_field(x, [{'a': 5}]) AS field, lps_same({'a': 1}, [{'a': 5}]) AS same FROM (SELECT 100 AS x) t;
+----
+plain	field	same
+{105}	{105}	{5}
+
+
+query
+SELECT lps_field(x.a, [{'a': 5}]) AS of_table FROM (SELECT 100 AS a) x WHERE lps_field(x.a, [{'a': 5}]) = [105];
+----
+of_table
+{105}
+
+
+query
+SELECT lps_field(x.a, [{'a': 5}]) AS of_column FROM (SELECT {'a': 100} AS x) t WHERE lps_field(x.a, [{'a': 5}]) = [105];
+----
+of_column
+{105}
+
+
+query
+SELECT t.x FROM (SELECT 100 AS x) t JOIN (SELECT 1 AS y) u ON lps_add(x, [5]) = [105] WHERE lps_add(x + 0, [5]) = [105];
+----
+x
+100
+
+
+query
+SELECT (SELECT lps_add(x, [5]) FROM (SELECT 1 AS y) u WHERE lps_add(x, [5]) = [105]) AS correlated FROM (SELECT 100 AS x) t;
+----
+correlated
+{105}
+
+
+query
+SELECT list_transform([100], lambda x: lps_add(x, [5])) AS nested, list_transform([100], lambda x: lps_add(x + 0, [5])) AS expression;
+----
+nested	expression
+{{105}}	{{105}}
+
+
+query
+SELECT x FROM (VALUES (1), (2)) t(x) WHERE array_remove(ARRAY[1, 2, 3], x) = ARRAY[2, 3] ORDER BY x;
+----
+x
+1
+
+
+# A lambda given to a macro that is called as a window function.
+statement ok
+CREATE MACRO lps_reduce(x, f) AS list_reduce(list(x), f);
+
+
+statement ok
+CREATE MACRO lps_window(a) AS TABLE SELECT lps_reduce(v, lambda a, b: a + b) OVER () AS r FROM (VALUES (1), (2)) t(v);
+
+
+query
+SELECT * FROM lps_window(10);
+----
+r
+3
+3
+
+
+statement ok
+DROP VIEW lps_v;
+
+
+statement ok
+DROP TABLE lps_t;
+
+
+statement ok
+DROP MACRO TABLE lps_window;
+
+
+statement ok
+DROP MACRO lps_reduce;
+
+
+statement ok
+DROP MACRO lps_same;
+
+
+statement ok
+DROP MACRO lps_field;
+
+
+statement ok
+DROP MACRO lps_add;

@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Casts to and from nested types with JSON
+
+# list with varchar to json
+statement ok
+create table t2(blobs json[])
+
+statement ok
+insert into t2 values(json('[1,2]'));
+
+# varchar to union with json
+query
+SELECT '42'::UNION(u JSON)
+----
+42
+
+# union with varchar to union with json
+query
+SELECT '42'::UNION(u VARCHAR)::UNION(u JSON)
+----
+42
+
+query
+SELECT ['42']::UNION(u JSON)[]
+----
+{42}
+
+query
+SELECT '42'::UNION(u VARCHAR)::JSON
+----
+{"u":"42"}
+
+# map keys cannot be NULL
+statement error
+SELECT TRY_CAST('{"duck":42}'::JSON AS MAP(INTEGER, INTEGER))

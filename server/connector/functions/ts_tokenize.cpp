@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 
-#include "search.h"
+#include "search.hpp"
 #include "ts_common.hpp"
 
 namespace sdb::connector {
@@ -49,7 +49,8 @@ void FromTokenize(BoolTarget parent, const FilterContext& ctx,
     BuildFtsTerm(parent, ctx, column_info, duckdb::Value(text));
     return;
   }
-  auto wrapper = AcquireTokenizer(ctx.client_context, analyzer_name);
+  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, analyzer_name,
+                                  FieldInput(column_info));
   if (!wrapper) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                     ERR_MSG("ts_tokenize(text, '", analyzer_name,

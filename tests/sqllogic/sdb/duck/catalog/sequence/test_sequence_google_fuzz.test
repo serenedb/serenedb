@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test Sequence on results produce by the google fuzzer
+
+# DuckDB's test runs the four statements as one record, which fails at this first one; serened folds the name to lower case, as PostgreSQL does
+statement error
+creAte
+sequence
+uGeõó±õõõõ.õõõ.õ;
+----
+db error: ERROR: schema "ugeõó±õõõõ.<slt:ignore>" does not exist<slt:ignore>
+
+
+# the character U+0081 between the dots is part of a name in serened, as in PostgreSQL, so the name has three parts
+statement error
+creAte
+sequence
+uGeõõõõõ..õ;
+----
+db error: ERROR: schema "ugeõõõõõ.<slt:ignore>" does not exist<slt:ignore>
+
+
+# the character U+0081 between the dots is part of a name in serened, as in PostgreSQL, so the name has three parts
+statement error
+creAte
+sequence
+uGeõõõõõ..õ;
+----
+db error: ERROR: schema "ugeõõõõõ.<slt:ignore>" does not exist<slt:ignore>
+
+
+# a one-part name creates the sequence in the current schema
+statement ok
+creAte
+sequence
+uGeõõõõ

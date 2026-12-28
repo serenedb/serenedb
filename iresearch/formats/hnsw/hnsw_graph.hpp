@@ -22,37 +22,42 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
-#include <faiss/utils/distances.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <mutex>
 #include <new>
-#include <pcg_random.hpp>
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
-namespace irs {
+#include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
-class DataOutput;
-class IndexInput;
+namespace irs {
 
 inline constexpr uint32_t kHnswInvalidNode =
   std::numeric_limits<uint32_t>::max();
 inline constexpr uint32_t kHnswDefaultM = 32;
 inline constexpr uint32_t kHnswDefaultEfConstruction = 200;
+inline constexpr uint32_t kHnswMaxM = 512;
+inline constexpr uint32_t kHnswMaxEfConstruction = 3200;
 inline constexpr uint32_t kHnswDefaultEfSearch = 64;
 inline constexpr uint32_t kHnswSerialWarmup = 256;
 inline constexpr size_t kHnswMinRowsPerWorker = 1024;
-inline constexpr uint32_t kHnswMaxWorkers = 64;
 inline constexpr size_t kHnswInsertGranule = 256;
 inline constexpr uint64_t kHnswTrainSample = 262144;
 inline constexpr uint32_t kHnswMaxLevel = std::numeric_limits<uint8_t>::max();
@@ -293,8 +298,13 @@ class HnswGraph {
     return {_upper.data() + Upper(node, level), _m};
   }
 
-  void Serialize(DataOutput& out) const;
-  static HnswGraph Deserialize(IndexInput& in);
+  void Serialize(duckdb::WriteStream& out) const;
+  HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  Parallel parallel) const;
+  static HnswGraph Deserialize(duckdb::InputFileReader& in);
+  static HnswGraph DeserializePacked(duckdb::InputFileReader& in,
+                                     const HnswGraphFrames& frames,
+                                     Parallel parallel);
 
  private:
   friend class HnswGraphWriter;
@@ -371,7 +381,11 @@ class HnswGraphWriter {
     return _graph.Neighbors(node, level);
   }
 
-  void Serialize(DataOutput& out) const { _graph.Serialize(out); }
+  void Serialize(duckdb::WriteStream& out) const { _graph.Serialize(out); }
+  HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  Parallel parallel) const {
+    return _graph.SerializePacked(out, parallel);
+  }
 
  private:
   HnswGraph _graph;
@@ -379,7 +393,8 @@ class HnswGraphWriter {
   std::vector<uint8_t> _processed;
 };
 
-uint32_t HnswRandomLevel(pcg32& rng, uint32_t m) noexcept;
+uint32_t HnswRandomLevel(absl::random_internal::pcg32_oneseq_engine& rng,
+                         uint32_t m) noexcept;
 
 template<VectorMetric M>
 void HnswComputeDistances(const float* q, const float* base, uint32_t d,
@@ -394,34 +409,22 @@ void HnswComputeDistances(const float* q, const float* base, uint32_t d,
   size_t i = 0;
   if constexpr (M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct) {
     for (; i + 4 <= ids.size(); i += 4) {
-      float d0 = 0.f;
-      float d1 = 0.f;
-      float d2 = 0.f;
-      float d3 = 0.f;
-      if constexpr (kKernel == VectorMetric::L2Sqr) {
-        faiss::fvec_L2sqr_batch_4(q, row(ids[i]), row(ids[i + 1]),
-                                  row(ids[i + 2]), row(ids[i + 3]), d, d0, d1,
-                                  d2, d3);
-      } else {
-        faiss::fvec_inner_product_batch_4(q, row(ids[i]), row(ids[i + 1]),
-                                          row(ids[i + 2]), row(ids[i + 3]), d,
-                                          d0, d1, d2, d3);
-      }
-      out[i] = kSign * d0;
-      out[i + 1] = kSign * d1;
-      out[i + 2] = kSign * d2;
-      out[i + 3] = kSign * d3;
+      const float* rows[4] = {row(ids[i]), row(ids[i + 1]), row(ids[i + 2]),
+                              row(ids[i + 3])};
+      const auto dist = kKernel == VectorMetric::L2Sqr
+                          ? L2Sqr4(q, rows, d)
+                          : InnerProduct4(q, rows, d);
+      simd::Store(out + i, kSign * dist);
     }
   }
 
   for (; i < ids.size(); ++i) {
     if constexpr (kKernel == VectorMetric::L2Sqr) {
-      out[i] = kSign * faiss::fvec_L2sqr(q, row(ids[i]), d);
+      out[i] = kSign * L2Sqr(q, row(ids[i]), d);
     } else if constexpr (kKernel == VectorMetric::InnerProduct) {
-      out[i] = faiss::fvec_inner_product(q, row(ids[i]), d);
+      out[i] = InnerProduct(q, row(ids[i]), d);
     } else {
-      out[i] =
-        ComputeDistance<kKernel>(q, row(ids[i]), static_cast<uint16_t>(d));
+      out[i] = ComputeDistance<kKernel>(q, row(ids[i]), d);
     }
   }
 }
@@ -537,9 +540,9 @@ struct HnswPanoramaDist {
         const float* x = Row(ids[i]);
         float a = acc[i];
         if constexpr (kKernel == VectorMetric::L2Sqr) {
-          a += faiss::fvec_L2sqr(q + b, x + b, w);
+          a += L2Sqr(q + b, x + b, w);
         } else {
-          a += faiss::fvec_inner_product(q + b, x + b, w);
+          a += InnerProduct(q + b, x + b, w);
         }
         if (b + w == d) {
           if constexpr (kKernel == VectorMetric::L2Sqr) {
@@ -549,7 +552,7 @@ struct HnswPanoramaDist {
           }
           continue;
         }
-        const float h = head[i] + faiss::fvec_norm_L2sqr(x + b, w);
+        const float h = head[i] + NormL2Sqr(x + b, w);
         const float x_norm2 = norms[ids[i]];
         const float slack = kHnswPanoramaSlack * x_norm2;
         const float rest = x_norm2 - h;
@@ -611,11 +614,13 @@ IRS_FORCE_INLINE void HnswBatchUnvisited(std::span<const uint32_t> links,
 
 inline IRS_FORCE_INLINE void HnswKeepNearest(
   std::vector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
-  nearest.push_back(cand);
-  std::push_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
-  if (nearest.size() > ef) {
-    std::pop_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
-    nearest.pop_back();
+  constexpr HnswNearestOrder kNearer;
+  if (nearest.size() < ef) {
+    nearest.push_back(cand);
+    absl::c_push_heap(nearest, kNearer);
+  } else if (kNearer(cand, nearest.front())) {
+    ordering::ReplaceWorst<ordering::AmongEqual::Last>(std::span{nearest}, cand,
+                                                       kNearer);
   }
 }
 
@@ -679,7 +684,7 @@ bool HnswExpandLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
   auto& frontier = s.frontier;
 
   while (!frontier.empty()) {
-    std::pop_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+    absl::c_pop_heap(frontier, HnswFrontierOrder{});
     const auto cur = frontier.back();
     frontier.pop_back();
 
@@ -764,7 +769,7 @@ bool HnswExpandLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
       }
       __builtin_prefetch(graph.Neighbors(cand.node, level).data(), 0, 1);
       frontier.push_back(cand);
-      std::push_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+      absl::c_push_heap(frontier, HnswFrontierOrder{});
     }
     if (s.scored > budget) {
       return false;
@@ -784,8 +789,8 @@ void HnswSearchLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
   auto& nearest = s.nearest;
   auto& frontier = s.frontier;
   frontier.assign(nearest.begin(), nearest.end());
-  std::make_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
-  std::make_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
+  absl::c_make_heap(frontier, HnswFrontierOrder{});
+  absl::c_make_heap(nearest, HnswNearestOrder{});
   HnswExpandLevel(graph, dist, level, ef, s, HnswAcceptAll{});
 }
 
@@ -1072,6 +1077,7 @@ void HnswInsert(HnswGraphWriter& graph, uint32_t node, Dist& dist,
       }
       graph.SetProcessed(node, level, static_cast<uint32_t>(s.selected.size()));
     }
+    irs::containers::ReserveMore(s.pending, s.selected.size());
     for (const auto peer : s.selected) {
       s.pending.push_back({.peer = peer, .level = level});
     }
@@ -1139,6 +1145,7 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
   s.scores.resize(s.batch.size());
   dist.Batch(s.batch, s.scores.data(), kHnswNoThreshold);
   s.scored += s.batch.size();
+  irs::containers::ReserveMore(s.frontier, s.batch.size());
   for (size_t i = 0; i < s.batch.size(); ++i) {
     const HnswCandidate cand{s.scores[i], s.batch[i]};
     s.frontier.push_back(cand);
@@ -1146,12 +1153,13 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
       s.nearest.push_back(cand);
     }
   }
-  std::make_heap(s.frontier.begin(), s.frontier.end(), HnswFrontierOrder{});
-  std::make_heap(s.nearest.begin(), s.nearest.end(), HnswNearestOrder{});
-  while (s.nearest.size() > ef) {
-    std::pop_heap(s.nearest.begin(), s.nearest.end(), HnswNearestOrder{});
-    s.nearest.pop_back();
+  absl::c_make_heap(s.frontier, HnswFrontierOrder{});
+  if (s.nearest.size() > ef) {
+    ordering::Select(s.nearest.data(), s.nearest.size(), ef - 1,
+                     HnswNearestOrder{});
+    s.nearest.resize(ef);
   }
+  absl::c_make_heap(s.nearest, HnswNearestOrder{});
   return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget);
 }
 
@@ -1176,7 +1184,7 @@ void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
   HnswSearchLevel(graph, dist, 0, kHnswDefaultEfSearch, s);
 
   frontier.assign(found.begin(), found.end());
-  std::make_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+  absl::c_make_heap(frontier, HnswFrontierOrder{});
   found.clear();
   s.visited.Next();
   for (const auto& seed : frontier) {
@@ -1187,7 +1195,7 @@ void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
   }
 
   while (!frontier.empty() && found.size() < max_results) {
-    std::pop_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+    absl::c_pop_heap(frontier, HnswFrontierOrder{});
     const auto node = frontier.back();
     frontier.pop_back();
     if (node.score < threshold) {
@@ -1211,7 +1219,7 @@ void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
         found.push_back(cand);
       }
       frontier.push_back(cand);
-      std::push_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+      absl::c_push_heap(frontier, HnswFrontierOrder{});
     }
   }
 }

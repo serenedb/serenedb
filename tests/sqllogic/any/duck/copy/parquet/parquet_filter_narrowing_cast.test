@@ -1,0 +1,117 @@
+show-column-names false
+
+control substitution on
+
+# description: Filter pushdown into Parquet with a narrowing cast
+
+# the file stores FLOAT but is read as DOUBLE, so the scan yields 0.10000000149011612 - pushing the
+# filter must not round the constant down to FLOAT and make that row compare equal to 0.1
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT 0.1::FLOAT AS c) TO '${__TEST_DIR__}/narrow_float.parquet' (FORMAT parquet)
+
+statement ok
+CREATE VIEW f AS SELECT * FROM read_parquet('${__TEST_DIR__}/narrow_float.parquet',
+	schema=map{'c': {'name': 'c', 'type': 'DOUBLE', 'default_value': NULL}})
+
+query
+SELECT c FROM f
+----
+0.10000000149011612
+
+query
+SELECT COUNT(*) FROM f WHERE c > 0.1
+----
+1
+
+query
+SELECT COUNT(*) FROM f WHERE c >= 0.1
+----
+1
+
+query
+SELECT COUNT(*) FROM f WHERE c = 0.1
+----
+0
+
+query
+SELECT COUNT(*) FROM f WHERE c <> 0.1
+----
+1
+
+query
+SELECT COUNT(*) FROM f WHERE c IN (0.1)
+----
+0
+
+query
+SELECT COUNT(*) FROM f WHERE c < 0.1
+----
+0
+
+# a constant that rounds the other way: (FLOAT 0.7)::DOUBLE = 0.699999988079071 < 0.7
+
+statement ok
+COPY (SELECT 0.7::FLOAT AS c) TO '${__TEST_DIR__}/narrow_float7.parquet' (FORMAT parquet)
+
+statement ok
+CREATE VIEW f7 AS SELECT * FROM read_parquet('${__TEST_DIR__}/narrow_float7.parquet',
+	schema=map{'c': {'name': 'c', 'type': 'DOUBLE', 'default_value': NULL}})
+
+query
+SELECT COUNT(*) FROM f7 WHERE c < 0.7
+----
+1
+
+query
+SELECT COUNT(*) FROM f7 WHERE c >= 0.7
+----
+0
+
+# the filter must survive alongside row group pruning rather than being masked by it
+
+statement ok
+COPY (SELECT unnest([0.1, 0.5])::FLOAT AS c) TO '${__TEST_DIR__}/narrow_two_rows.parquet' (FORMAT parquet)
+
+query
+SELECT c FROM read_parquet('${__TEST_DIR__}/narrow_two_rows.parquet',
+	schema=map{'c': {'name': 'c', 'type': 'DOUBLE', 'default_value': NULL}})
+WHERE c > 0.1 ORDER BY c
+----
+0.10000000149011612
+0.5
+
+# integer files under a floating schema round the same way
+
+statement ok
+COPY (SELECT 2::BIGINT AS c) TO '${__TEST_DIR__}/narrow_bigint.parquet' (FORMAT parquet)
+
+statement ok
+CREATE VIEW b AS SELECT * FROM read_parquet('${__TEST_DIR__}/narrow_bigint.parquet',
+	schema=map{'c': {'name': 'c', 'type': 'DOUBLE', 'default_value': NULL}})
+
+query
+SELECT COUNT(*) FROM b WHERE c > 1.5
+----
+1
+
+query
+SELECT COUNT(*) FROM b WHERE c = 1.5
+----
+0
+
+# a decimal file read at a finer scale
+
+statement ok
+COPY (SELECT 1.25::DECIMAL(18,2) AS c) TO '${__TEST_DIR__}/narrow_decimal.parquet' (FORMAT parquet)
+
+query
+SELECT COUNT(*) FROM read_parquet('${__TEST_DIR__}/narrow_decimal.parquet',
+	schema=map{'c': {'name': 'c', 'type': 'DECIMAL(18,3)', 'default_value': NULL}})
+WHERE c > 1.245
+----
+1

@@ -1,0 +1,15 @@
+show-column-names false
+
+# Create 4000 threads that all run the contents of this loop
+concurrentloop threadid 0 300
+
+# Create the view
+# the columns have names, because serened, as PostgreSQL, refuses a view with the same name twice
+statement ok
+CREATE TEMPORARY VIEW df AS select 0 AS a, 0 AS b, 0 AS c from range(10);
+
+# Drop the view
+statement ok
+DROP VIEW df;
+
+endloop

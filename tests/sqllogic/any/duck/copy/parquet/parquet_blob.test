@@ -1,0 +1,12 @@
+show-column-names false
+
+control substitution on
+
+# description: Test parquet file with blob content
+
+query rowsort
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/blob.parquet')
+----
+1	\\x0400	str1
+2	\\x040080	str2
+3	\\x03ff00ff	str3

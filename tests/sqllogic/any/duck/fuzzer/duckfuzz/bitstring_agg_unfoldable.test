@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Bitstring agg with unfoldable parameters
+
+statement error must be a constant expression
+SELECT bitstring_agg(i, i, 42) FROM range(10) t(i);
+
+statement error must be a constant expression
+SELECT bitstring_agg(i, 42, i) FROM range(10) t(i);
+
+# constant but not foldable
+statement error must be a constant expression
+SELECT bitstring_agg(i, 0, (100 + random())::BIGINT) FROM range(10) t(i);
+
+statement error outside of provided min and max range
+SELECT bitstring_agg(i, 0, 3) FROM range(10) t(i);

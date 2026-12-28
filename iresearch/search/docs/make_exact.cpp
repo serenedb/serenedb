@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+
 #include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/make.hpp"
@@ -27,13 +29,14 @@ namespace {
 
 class ExactDocs : public Root {
  public:
-  explicit ExactDocs(const ExactVectorQuery& query) : _scanner{query} {}
+  explicit ExactDocs(const ExactVectorQuery& query) : _scanner{query, true} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
+    score_t dists[irs::detail::ExactScanner::kRun];
     _scanner.Reset(min, max);
     uint32_t n = 0;
     for (;;) {
-      const auto m = _scanner.NextMatches(out + n, _dists);
+      const auto m = _scanner.NextMatches(out + n, dists);
       if (m == 0) {
         return n;
       }
@@ -43,13 +46,12 @@ class ExactDocs : public Root {
 
  private:
   irs::detail::ExactScanner _scanner;
-  score_t _dists[irs::detail::ExactScanner::kRun];
 };
 
 }  // namespace
 
 Root::ptr Family::Make(const ExactVectorQuery& query, const Context&) {
-  return memory::make_managed<ExactDocs>(query);
+  return std::make_unique<ExactDocs>(query);
 }
 
 }  // namespace irs::docs

@@ -1,0 +1,140 @@
+show-column-names false
+
+# description: Test jaccard function
+
+# jaccard
+query
+SELECT jaccard('hello', 'hello')
+----
+1
+
+query
+SELECT jaccard('hello', NULL)
+----
+NULL
+
+query
+SELECT jaccard(NULL, 'hello')
+----
+NULL
+
+query
+SELECT jaccard(NULL, NULL)
+----
+NULL
+
+query
+SELECT jaccard('ab', 'aabb')
+----
+1
+
+query
+SELECT jaccard('aabb', 'ab')
+----
+1
+
+query
+SELECT jaccard('ab', 'cd')
+----
+0
+
+query
+SELECT jaccard('cd', 'ab')
+----
+0
+
+query
+SELECT round(jaccard('ab', 'aabbcc'), 3)
+----
+0.667
+
+query
+SELECT round(jaccard('aabbcc', 'ab'), 3)
+----
+0.667
+
+query
+SELECT round(jaccard('aabbccddeeff', 'ab'), 3)
+----
+0.333
+
+query
+SELECT round(jaccard('ab', 'aabbccddeeff'), 3)
+----
+0.333
+
+query
+SELECT round(jaccard('aabbccddeeffg', 'ab'), 3)
+----
+0.286
+
+query
+SELECT round(jaccard('ab', 'aaaabbbccddeeffgabcccc'), 3)
+----
+0.286
+
+query
+SELECT round(jaccard('ababababababba', 'aaaabbbccddeeffgabcccc'), 3)
+----
+0.286
+
+statement error
+SELECT jaccard('hello', '')
+
+statement error
+SELECT jaccard('', 'hello')
+
+statement error
+SELECT jaccard('', '')
+
+statement ok
+CREATE TABLE strings(s VARCHAR, t VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES ('hello', 'hallo'), ('aloha', 'fello'), ('fellow', 'ducks'), (NULL, NULL)
+
+query rowsort
+select round(jaccard(s, t), 1) from strings
+----
+0
+0.3
+0.6
+NULL
+
+query rowsort
+select round(jaccard(s, 'hallo'), 1) from strings
+----
+0.3
+0.6
+1
+NULL
+
+query rowsort
+select round(jaccard('hallo', t), 1) from strings
+----
+0
+0.3
+1
+NULL
+
+query rowsort
+select round(jaccard(NULL, t), 1) from strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+select round(jaccard(s, NULL), 1) from strings
+----
+NULL
+NULL
+NULL
+NULL
+
+statement error
+select round(jaccard('', t), 1) from strings
+
+statement error
+select round(jaccard(s, ''), 1) from strings

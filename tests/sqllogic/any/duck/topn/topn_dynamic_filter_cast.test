@@ -1,0 +1,54 @@
+show-column-names false
+
+# description: Test Top-N dynamic filter pushdown across type-changing casts
+
+# The Top-N dynamic filter pushdown reconstructs the sort key on top of the raw scan column before
+# evaluating the filter (mirroring join filter pushdown). When the sort key reaches the scan through
+# an order-preserving widening integral cast (aggregate GROUP BY CAST / projected cast column /
+# set-op child projection), the boundary constant - built in the sort key's type - is compared
+# against values cast to that same type, so the filter is pushed instead of bailing out. Casts that
+# do not preserve the raw column's ordering (an explicit TRY_CAST, or a cast that can throw) are
+# never pushed - also not by the row-group pruner.
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+SET threads TO 1;
+
+# positive: plain column sort key - the dynamic filter is pushed and results stay correct
+statement ok
+CREATE TABLE t AS SELECT i AS k FROM range(0, 100000) t(i);
+
+# positive: sort key passes through an aggregate GROUP BY CAST(...) - the dynamic filter is pushed
+# with the cast reconstructed on top of the raw scan column
+statement ok
+CREATE TABLE tint AS SELECT i::INTEGER AS k FROM range(0, 204800) t(i);
+
+# positive: casts recorded through set-op child projections - each child scan gets its own
+# reconstructed filter
+statement ok
+CREATE TABLE ta AS SELECT i::INTEGER AS k FROM range(0, 100000) t(i);
+
+statement ok
+CREATE TABLE tb AS SELECT (100000 + i)::INTEGER AS k FROM range(100000, 200000) t(i);
+
+# regression: TRY_CAST(NULLS FIRST) combined with row-group pruning - the row-group pruner must
+# also bail on the non-order-preserving cast, otherwise the row groups are ordered/pruned by the
+# raw column statistics and rows whose sort key is NULL are dropped. TRY_CAST(1000 AS TINYINT)
+# overflows to NULL, so the correct answer is three NULLs, not three zeroes
+statement ok
+CREATE TABLE ttry(k INTEGER);
+
+statement ok
+INSERT INTO ttry SELECT 0 FROM range(122880);
+
+statement ok
+INSERT INTO ttry SELECT 1000 FROM range(122880);
+
+query
+SELECT TRY_CAST(k AS TINYINT) AS x FROM ttry ORDER BY x NULLS FIRST LIMIT 3;
+----
+NULL
+NULL
+NULL

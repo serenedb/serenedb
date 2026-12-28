@@ -1,0 +1,61 @@
+# description: EXECUTE fails once a catalog change alters the result type of a prepared statement
+
+statement ok
+CREATE TABLE t(a INTEGER)
+
+statement ok
+INSERT INTO t VALUES (1)
+
+statement ok
+PREPARE star AS SELECT * FROM t
+
+statement ok
+PREPARE plus(INTEGER) AS SELECT a + $1 FROM t
+
+statement ok
+PREPARE untyped AS SELECT $1
+
+statement ok
+ALTER TABLE t ADD COLUMN b VARCHAR
+
+statement error cached plan must not change result type
+EXECUTE star
+
+query
+EXECUTE plus(1)
+----
+?column?
+2
+
+query
+EXECUTE untyped(1)
+----
+?column?
+1
+
+query
+EXECUTE untyped('x')
+----
+?column?
+x
+
+statement ok
+DEALLOCATE star
+
+statement ok
+PREPARE star AS SELECT * FROM t
+
+query
+EXECUTE star
+----
+a	b
+1	NULL
+
+statement ok
+ALTER TABLE t ALTER a TYPE BIGINT
+
+statement error cached plan must not change result type
+EXECUTE star
+
+statement error cached plan must not change result type
+EXECUTE plus(1)

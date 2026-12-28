@@ -21,7 +21,9 @@ statement ok
 INSERT INTO tbl(s) VALUES ('default is NULL');
 
 query
-SELECT * FROM tbl;
+SELECT *
+FROM tbl
+ORDER BY id;
 ----
 id	s
 1	default is the next value from id_sequence

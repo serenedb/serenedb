@@ -1,0 +1,75 @@
+control substitution on
+
+# description: Test that the connection pool correctly limits the number of connections
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+# set the connection limit very low
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, MAX_CONNECTIONS 4);
+
+statement ok
+USE s
+
+# set the number of active threads very high
+statement ok
+SET threads=1000
+
+# set the amount of pages processed per task very low
+statement ok
+SET pg_pages_per_task=1
+
+statement ok
+CREATE OR REPLACE TABLE connection_pool(i INTEGER);
+
+statement ok
+INSERT INTO connection_pool FROM range(1000000)
+
+# we can use approx 1000 connections for scanning this table
+# without a connection pool this will fail
+query
+SELECT COUNT(*) FROM connection_pool
+----
+count
+1000000
+
+query
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) BETWEEN 1 AND 4 AS limited FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+limited
+t
+
+statement ok
+ALTER SERVER s OPTIONS (SET max_connections '1')
+
+query
+SELECT COUNT(*) FROM connection_pool
+----
+count
+1000000
+
+# the pool with the old limit is gone with its connections
+query ok retry 40 backoff 250ms
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+connections
+1
+
+statement ok
+RESET threads
+
+statement ok
+USE ${__DATABASE__}
+
+statement ok
+DETACH s
+
+query ok retry 40 backoff 250ms
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+connections
+0

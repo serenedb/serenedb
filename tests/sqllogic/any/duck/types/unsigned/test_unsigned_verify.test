@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test unsigned verify
+
+query
+select []::uint16[]
+----
+{}
+
+query
+select []::uint32[]
+----
+{}
+
+query
+select []::uint64[]
+----
+{}

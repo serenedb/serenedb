@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rstr_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rstr_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -33,7 +42,7 @@ CREATE TABLE rstr_late (id INTEGER PRIMARY KEY);
 
 
 statement ok
-CREATE SUBSCRIPTION rstr_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rstr_pub WITH (slot_name = 'rstr_sub', streaming = on, origin = none);
+CREATE SUBSCRIPTION rstr_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rstr_pub WITH (slot_name = 'rstr_sub', streaming = on, origin = none);
 
 
 query ok retry 120 backoff 250ms
@@ -83,6 +92,17 @@ first	aborted	kept	rolled_back	marker
 
 
 statement ok
+CALL postgres_execute('rstr_${__DATABASE__}', 'DO $$ BEGIN INSERT INTO rstr_big SELECT g, ''around'' FROM generate_series(1100001, 1102000) g; BEGIN BEGIN INSERT INTO rstr_big SELECT g, ''inner first'' FROM generate_series(1110001, 1112000) g; EXCEPTION WHEN raise_exception THEN NULL; END; INSERT INTO rstr_big SELECT g, ''outer after inner'' FROM generate_series(1120001, 1122000) g; RAISE EXCEPTION ''abort both''; EXCEPTION WHEN raise_exception THEN NULL; END; BEGIN INSERT INTO rstr_big SELECT g, ''around'' FROM generate_series(1130001, 1132000) g; EXCEPTION WHEN raise_exception THEN NULL; END; BEGIN INSERT INTO rstr_big SELECT g, ''outer first'' FROM generate_series(1140001, 1142000) g; BEGIN INSERT INTO rstr_big SELECT g, ''inner after outer'' FROM generate_series(1150001, 1152000) g; EXCEPTION WHEN raise_exception THEN NULL; END; INSERT INTO rstr_big SELECT g, ''outer first'' FROM generate_series(1160001, 1162000) g; RAISE EXCEPTION ''abort both''; EXCEPTION WHEN raise_exception THEN NULL; END; INSERT INTO rstr_big SELECT g, ''around'' FROM generate_series(1170001, 1172000) g; END $$');
+
+
+query ok retry 240 backoff 250ms
+SELECT count(*) FILTER (WHERE v = 'around') AS around, count(*) FILTER (WHERE id BETWEEN 1100001 AND 1172000) AS streamed FROM rstr_big;
+----
+around	streamed
+6000	6000
+
+
+statement ok
 CALL postgres_execute('rstr_${__DATABASE__}', 'INSERT INTO rstr_big SELECT g, ''eager'' FROM generate_series(1000001, 1020000) g');
 
 
@@ -109,7 +129,7 @@ CALL postgres_execute('rstr_${__DATABASE__}', 'CREATE EXTENSION IF NOT EXISTS db
 
 
 statement ok
-CALL postgres_execute('rstr_${__DATABASE__}', 'CREATE OR REPLACE FUNCTION rstr_interleave(long_sql text, other_sql text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE remote int; BEGIN PERFORM dblink_connect(''rstr_long'', ''dbname=postgres user=${PGUSER}''); SELECT pid INTO remote FROM dblink(''rstr_long'', ''SELECT pg_backend_pid()'') AS t(pid int); PERFORM dblink_send_query(''rstr_long'', long_sql); FOR i IN 1..1000 LOOP PERFORM pg_stat_clear_snapshot(); EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE pid = remote AND wait_event = ''PgSleep''); PERFORM pg_sleep(0.01); END LOOP; PERFORM dblink_exec(''dbname=postgres user=${PGUSER}'', other_sql); LOOP EXIT WHEN NOT EXISTS (SELECT FROM dblink_get_result(''rstr_long'') AS r(status text)); END LOOP; PERFORM dblink_disconnect(''rstr_long''); END $$');
+CALL postgres_execute('rstr_${__DATABASE__}', 'CREATE OR REPLACE FUNCTION rstr_interleave(long_sql text, other_sql text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE remote int; BEGIN PERFORM dblink_connect(''rstr_long'', ''dbname=${__DATABASE__} user=${PGUSER}''); SELECT pid INTO remote FROM dblink(''rstr_long'', ''SELECT pg_backend_pid()'') AS t(pid int); PERFORM dblink_send_query(''rstr_long'', long_sql); FOR i IN 1..1000 LOOP PERFORM pg_stat_clear_snapshot(); EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE pid = remote AND wait_event = ''PgSleep''); PERFORM pg_sleep(0.01); END LOOP; PERFORM dblink_exec(''dbname=${__DATABASE__} user=${PGUSER}'', other_sql); LOOP EXIT WHEN NOT EXISTS (SELECT FROM dblink_get_result(''rstr_long'') AS r(status text)); END LOOP; PERFORM dblink_disconnect(''rstr_long''); END $$');
 
 
 statement ok
@@ -207,3 +227,12 @@ CALL postgres_execute('rstr_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rstr
 
 statement ok
 DETACH rstr_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

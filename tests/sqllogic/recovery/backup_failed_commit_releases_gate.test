@@ -10,19 +10,19 @@ CREATE TABLE bfc (x BIGINT);
 
 connection failer
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'catalog_append_fails';
 
 
 connection failer
 statement error
 INSERT INTO bfc VALUES (1);
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 connection default
 statement ok
-RESET debug_force_commit_failure;
+SET sdb_faults = '-catalog_append_fails';
 
 
 connection starter
@@ -32,7 +32,7 @@ SELECT pg_backup_start('bfc');
 
 connection default
 query ok retry 40 backoff 250ms
-SELECT count(*) > 0 AS cut FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/backup/*');
+SELECT count(*) > 0 AS cut FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/backups/*');
 ----
 cut
 t

@@ -1,0 +1,25 @@
+control substitution on
+
+# description: A buffered LIMIT consumer keeps its earliest batch when another of its threads fills the limit first
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads=16
+
+statement ok
+COPY (SELECT range AS i FROM range(2000000)) TO '${__TEST_DIR__}/early.parquet' (ROW_GROUP_SIZE 122880);
+
+statement ok
+CREATE VIEW t AS FROM read_parquet('${__TEST_DIR__}/early.parquet');
+
+query
+WITH d AS MATERIALIZED (SELECT i FROM t)
+SELECT (SELECT sum(i) FROM d),
+       (SELECT sum(i) FROM (
+           SELECT i FROM d WHERE CASE WHEN i < 122880 THEN length(repeat(i::VARCHAR, 20000)) > 0 ELSE true END LIMIT 5000))
+----
+sum	sum
+1999999000000	12497500

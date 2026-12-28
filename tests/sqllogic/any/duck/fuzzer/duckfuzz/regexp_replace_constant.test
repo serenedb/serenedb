@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: regexp_replace
+
+statement error must not be NULL
+SELECT regexp_extract('foobarbaz', 'B..', 0, NULL);
+
+statement error No function matches
+SELECT regexp_extract('foobarbaz', 'B..', 0, 42);

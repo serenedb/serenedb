@@ -1,0 +1,51 @@
+show-column-names false
+
+query
+SELECT TYPEOF(MAP_KEYS(NULL::MAP(TEXT, BIGINT)));
+----
+VARCHAR[]
+
+query
+SELECT TYPEOF(MAP_KEYS(NULL));
+----
+"NULL"[]
+
+query
+SELECT TYPEOF(MAP_VALUES(NULL::MAP(TEXT, BIGINT)));
+----
+BIGINT[]
+
+query
+SELECT TYPEOF(MAP_VALUES(NULL));
+----
+"NULL"[]
+
+query
+SELECT TYPEOF(MAP_ENTRIES(NULL::MAP(TEXT, BIGINT)));
+----
+STRUCT(<slt:ignore>key<slt:ignore> VARCHAR, <slt:ignore>value<slt:ignore> BIGINT)[]
+
+query
+SELECT TYPEOF(MAP_ENTRIES(NULL));
+----
+STRUCT(<slt:ignore>key<slt:ignore> "NULL", <slt:ignore>value<slt:ignore> "NULL")[]
+
+query
+SELECT TYPEOF(MAP_EXTRACT(NULL::MAP(TEXT, BIGINT), 'a'));
+----
+BIGINT[]
+
+query
+SELECT TYPEOF((NULL::MAP(TEXT, BIGINT))['a']);
+----
+BIGINT
+
+query
+SELECT TYPEOF(MAP_EXTRACT(NULL, 'a'));
+----
+"NULL"[]
+
+query
+SELECT TYPEOF(MAP_EXTRACT_VALUE(NULL, 'a'));
+----
+"NULL"

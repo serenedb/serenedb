@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Test ALTER TABLE ADD COLUMN: Incorrect usage
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement error
+ALTER TABLE test ADD COLUMN i INTEGER
+
+statement ok
+CREATE VIEW x(x) AS (SELECT 1)
+
+# Cannot add columns to views
+statement error
+ALTER VIEW x ADD COLUMN i INTEGER
+
+# Multiple alter per statement not supported yet
+onlyif duckdb
+statement error Only one ALTER command per statement is supported
+ALTER TABLE i ADD COLUMN j INT, ADD COLUMN k INT
+
+# SereneDB takes several, as PostgreSQL does
+skipif duckdb
+statement error relation "i" does not exist
+ALTER TABLE i ADD COLUMN j INT, ADD COLUMN k INT
+
+skipif duckdb
+statement ok
+ALTER TABLE test ADD COLUMN k INT, ADD COLUMN l INT

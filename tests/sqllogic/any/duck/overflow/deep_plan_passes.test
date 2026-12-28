@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: Passes that recurse over a bound plan stop at the stack limit instead of overflowing it
+
+# DuckDB stops at its expression depth limit; serened stops at its stack depth limit, with PostgreSQL's error
+statement maybe
+FROM query('SELECT count(*) FROM range(1) t0' || repeat(' CROSS JOIN range(1)', 4700))
+----
+<REGEX>:.*(Max expression depth limit of 1000 exceeded|stack depth limit exceeded).*
+
+
+statement ok
+EXPLAIN (SQL) FROM query('SELECT x + x AS y FROM (SELECT 1 AS x) t')
+
+# as above
+statement maybe
+EXPLAIN (SQL) FROM query('SELECT ' || repeat('x + ', 2999) || 'x AS y FROM (SELECT 1 AS x) t')
+----
+<REGEX>:.*(Max expression depth limit of 1000 exceeded|stack depth limit exceeded).*

@@ -1,0 +1,33 @@
+# description: Test AFTER INSERT trigger with REFERENCING NEW TABLE AS <alias>
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Basic: alias exposes all inserted rows to the trigger body
+statement ok
+CREATE TABLE target (id INTEGER, val VARCHAR);
+
+statement ok
+CREATE TABLE audit (id INTEGER, val VARCHAR);
+
+statement ok
+INSERT INTO target VALUES (1, 'a');
+
+# Multi-row INSERT: all rows visible through the alias
+statement ok
+INSERT INTO target VALUES (2, 'b'), (3, 'c'), (4, 'd');
+
+query rowsort
+SELECT id, val FROM target;
+----
+id	val
+1	a
+2	b
+3	c
+4	d
+
+query rowsort
+SELECT id, val FROM audit;
+----
+id	val

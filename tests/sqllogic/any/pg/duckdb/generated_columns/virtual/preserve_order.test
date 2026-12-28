@@ -1,0 +1,17 @@
+# description: Test that order is preserved even when mixing generated and standard columns
+
+statement ok
+CREATE TABLE test (
+    foo INTEGER,
+    bar INTEGER GENERATED ALWAYS AS (foo+1) VIRTUAL,
+    foobar INTEGER
+);
+
+statement ok
+INSERT INTO test (foo, foobar) VALUES (1, 10);
+
+query
+SELECT * FROM test;
+----
+foo	bar	foobar
+1	2	10

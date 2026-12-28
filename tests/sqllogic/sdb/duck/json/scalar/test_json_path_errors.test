@@ -1,0 +1,87 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Path functions report a malformed document where they read through it, with and without json_strict_paths, and json() reports one it cannot copy
+
+statement error
+SELECT json_extract('{"a": 1, "b": [1,}', ['$.a', '$.b'])
+----
+<slt:ignore>Malformed JSON at byte 17 of input: unexpected character.<slt:ignore>
+
+
+statement error
+SELECT json_extract('{"a": 1, "x" 2, "b": 3}', ['$.a', '$.b'])
+----
+<slt:ignore>Malformed JSON at byte 13 of input: unexpected character.<slt:ignore>
+
+
+statement error
+SELECT json('{"a": [1,}')
+----
+<slt:ignore>Malformed JSON at byte 9 of input: unexpected character.<slt:ignore>
+
+
+statement error
+SELECT json_extract('{"x" 1, "y": 2}', '$.y')
+----
+<slt:ignore>Malformed JSON at byte 5 of input: unexpected character.<slt:ignore>
+
+
+statement error
+SELECT json_extract('{"a": {"b" 1}}', '$.a.b')
+----
+<slt:ignore>Malformed JSON at byte 11 of input: unexpected character.<slt:ignore>
+
+
+statement error
+SELECT json_extract('{"a": [1 2]}', '$.a[1]')
+----
+<slt:ignore>Malformed JSON at byte 9 of input: unexpected character.<slt:ignore>
+
+
+statement error
+SELECT json_extract('{"aa\q": 1}', '$.a')
+----
+<slt:ignore>Malformed JSON at byte 4 of input: invalid escaped sequence in string.<slt:ignore>
+
+
+statement error
+SELECT json_extract('{"a": tru}', '$.a')
+----
+<slt:ignore>Malformed JSON at byte 6 of input: invalid literal, expected 'true'.<slt:ignore>
+
+
+statement ok
+SET json_strict_paths = true
+
+query
+SELECT json_extract('{"a":1}', '$.a')
+----
+1
+
+statement error
+SELECT json_extract('{"a":1,"b":[1,}', '$.a')
+----
+<slt:ignore>Malformed JSON at byte 14 of input: unexpected character.<slt:ignore>
+
+
+statement error
+SELECT json_extract('{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1, "b": "unterminated', '$.b')
+----
+<slt:ignore>Malformed JSON at byte 66 of input: unexpected end of data.<slt:ignore>
+
+
+statement error
+SELECT json_extract('{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1, "b": [1,}', '$.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
+----
+<slt:ignore>Malformed JSON at byte 56 of input: unexpected character.<slt:ignore>
+
+
+statement ok
+SET json_strict_paths = false
+
+# what the path does not reach is not read
+query
+SELECT json_extract('{"a": 1, "b": tru}', '$.a')
+----
+1

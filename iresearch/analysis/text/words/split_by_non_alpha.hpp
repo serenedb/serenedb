@@ -20,11 +20,15 @@
 
 #pragma once
 
+#if defined(__x86_64__)
+#include <immintrin.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/text/words/masks.hpp"
@@ -93,28 +97,33 @@ IRS_FORCE_INLINE bool IsWordCodePoint(const WordCodePoints& table,
   return category == 'L' || category == 'M' || (!Letters && category == 'N');
 }
 
-IRS_FORCE_INLINE inline uint32_t AsciiSpaceBits(classify::Block v) noexcept {
-  return classify::MoveMask((v == uint8_t{' '}) |
-                            (v - uint8_t{0x09} <= uint8_t{0x04}));
+template<typename V>
+IRS_FORCE_INLINE auto AsciiSpaceBits(const V& v) noexcept {
+  return simd::MoveMask((v == uint8_t{' '}) |
+                        (v - uint8_t{0x09} <= uint8_t{0x04}));
 }
 
-IRS_FORCE_INLINE inline uint64_t WideSpaceBits(classify::Block v0,
-                                               classify::Block v1,
-                                               classify::Block v2) noexcept {
-  const classify::Cmp next80 = v1 == uint8_t{0x80};
-  const classify::Cmp last80 = v2 == uint8_t{0x80};
-  const classify::Cmp e2 = v0 == uint8_t{0xE2};
-  const classify::Cmp two =
+template<typename V>
+using SpillBits =
+  std::conditional_t<simd::kLanes<V> == 64, unsigned __int128, uint64_t>;
+
+template<typename V>
+IRS_FORCE_INLINE SpillBits<V> WideSpaceBits(const V& v0, const V& v1,
+                                            const V& v2) noexcept {
+  const auto next80 = v1 == uint8_t{0x80};
+  const auto last80 = v2 == uint8_t{0x80};
+  const auto e2 = v0 == uint8_t{0xE2};
+  const auto two =
     (v0 == uint8_t{0xC2}) & ((v1 == uint8_t{0x85}) | (v1 == uint8_t{0xA0}));
-  const classify::Cmp three =
+  const auto three =
     ((v0 == uint8_t{0xE1}) & (v1 == uint8_t{0x9A}) & last80) |
     (e2 & next80 &
      ((v2 - uint8_t{0x80} <= uint8_t{0x0A}) |
       ((v2 & uint8_t{0xFE}) == uint8_t{0xA8}) | (v2 == uint8_t{0xAF}))) |
     (e2 & (v1 == uint8_t{0x81}) & (v2 == uint8_t{0x9F})) |
     ((v0 == uint8_t{0xE3}) & next80 & last80);
-  const uint64_t s2 = classify::MoveMask(two);
-  const uint64_t s3 = classify::MoveMask(three);
+  const SpillBits<V> s2 = simd::MoveMask(two);
+  const SpillBits<V> s3 = simd::MoveMask(three);
   return s2 | (s2 << 1) | s3 | (s3 << 1) | (s3 << 2);
 }
 
@@ -231,6 +240,7 @@ IRS_FORCE_INLINE void ForEachNonSpaceRun(const byte_type* data, size_t size,
 }
 
 #if defined(__x86_64__)
+
 namespace detail {
 
 IRS_TARGET_AVX512 IRS_FORCE_INLINE inline __m512i Load64UpTo(
@@ -243,34 +253,14 @@ IRS_TARGET_AVX512 IRS_FORCE_INLINE inline __m512i Load64UpTo(
 
 IRS_TARGET_AVX512 IRS_FORCE_INLINE inline uint64_t AsciiSpaceBits64(
   __m512i v) noexcept {
-  return _mm512_cmpeq_epi8_mask(v, _mm512_set1_epi8(' ')) |
-         _mm512_cmple_epu8_mask(_mm512_sub_epi8(v, _mm512_set1_epi8(0x09)),
-                                _mm512_set1_epi8(0x04));
-}
-
-IRS_TARGET_AVX512 IRS_FORCE_INLINE inline uint64_t ByteMask(
-  __m512i v, uint8_t b) noexcept {
-  return _mm512_cmpeq_epi8_mask(v, _mm512_set1_epi8(static_cast<char>(b)));
+  return AsciiSpaceBits(__builtin_bit_cast(simd::U8x64, v));
 }
 
 IRS_TARGET_AVX512 IRS_FORCE_INLINE inline unsigned __int128 WideSpaceBits64(
   __m512i v0, __m512i v1, __m512i v2) noexcept {
-  const uint64_t next80 = ByteMask(v1, 0x80);
-  const uint64_t last80 = ByteMask(v2, 0x80);
-  const uint64_t e2 = ByteMask(v0, 0xE2);
-  const uint64_t spaces =
-    _mm512_cmple_epu8_mask(_mm512_sub_epi8(v2, _mm512_set1_epi8(-0x80)),
-                           _mm512_set1_epi8(0x0A)) |
-    ByteMask(_mm512_and_si512(v2, _mm512_set1_epi8(static_cast<char>(0xFE))),
-             0xA8) |
-    ByteMask(v2, 0xAF);
-  const unsigned __int128 two =
-    ByteMask(v0, 0xC2) & (ByteMask(v1, 0x85) | ByteMask(v1, 0xA0));
-  const unsigned __int128 three =
-    (ByteMask(v0, 0xE1) & ByteMask(v1, 0x9A) & last80) |
-    (e2 & next80 & spaces) | (e2 & ByteMask(v1, 0x81) & ByteMask(v2, 0x9F)) |
-    (ByteMask(v0, 0xE3) & next80 & last80);
-  return two | (two << 1) | three | (three << 1) | (three << 2);
+  return WideSpaceBits(__builtin_bit_cast(simd::U8x64, v0),
+                       __builtin_bit_cast(simd::U8x64, v1),
+                       __builtin_bit_cast(simd::U8x64, v2));
 }
 
 }  // namespace detail
@@ -364,7 +354,7 @@ IRS_FORCE_INLINE void ForEachNonSpaceRunBest(const byte_type* data, size_t size,
                                              OnBlock&& on_block, OnRun&& on_run,
                                              Progress progress = {}) {
 #if defined(__x86_64__)
-  if (classify::HasAvx512Bw()) {
+  if (HasAvx512()) {
     ForEachNonSpaceRunWide<KnownAscii>(data, size, on_block, on_run, progress);
     return;
   }
@@ -374,8 +364,10 @@ IRS_FORCE_INLINE void ForEachNonSpaceRunBest(const byte_type* data, size_t size,
 
 template<bool KeepNonAscii = false, typename EmitFn>
 IRS_FORCE_INLINE void SplitByNonAlpha(duckdb::string_t data, EmitFn&& emit) {
+  classify::Block inlined;
   classify::ForEachRun(
-    reinterpret_cast<const byte_type*>(data.GetData()), data.GetSize(),
+    reinterpret_cast<const byte_type*>(classify::BlockData(data, inlined)),
+    data.GetSize(),
     [](const byte_type* block)
       IRS_FORCE_INLINE { return ClassifyAlnumBlock<KeepNonAscii>(block); },
     emit);
@@ -384,8 +376,10 @@ IRS_FORCE_INLINE void SplitByNonAlpha(duckdb::string_t data, EmitFn&& emit) {
 template<typename EmitFn, typename Progress = classify::NoProgress>
 IRS_FORCE_INLINE void SplitByNonLetter(duckdb::string_t data, EmitFn&& emit,
                                        Progress progress = {}) {
+  classify::Block inlined;
   classify::ForEachRun(
-    reinterpret_cast<const byte_type*>(data.GetData()), data.GetSize(),
+    reinterpret_cast<const byte_type*>(classify::BlockData(data, inlined)),
+    data.GetSize(),
     [](const byte_type* block)
       IRS_FORCE_INLINE { return ClassifyAlphaBlock(block); },
     emit, progress);
@@ -393,25 +387,34 @@ IRS_FORCE_INLINE void SplitByNonLetter(duckdb::string_t data, EmitFn&& emit,
 
 namespace detail {
 
+template<typename V>
 struct SureWordLeads {
-  uint32_t two;
-  uint32_t three;
+  simd::MaskBits<simd::kLanes<V>> two;
+  simd::MaskBits<simd::kLanes<V>> three;
 };
 
-IRS_FORCE_INLINE inline SureWordLeads SureWordLeadsOf(
-  classify::Block v0, classify::Block v1) noexcept {
-  const classify::Block low1 = v1 & uint8_t{0x3F};
-  const classify::Cmp two =
+template<typename V>
+IRS_FORCE_INLINE SureWordLeads<V> SureWordLeadsOf(const V& v0,
+                                                  const V& v1) noexcept {
+  const V low1 = v1 & uint8_t{0x3F};
+  const auto two =
     (v0 - uint8_t{0xC4} <= uint8_t{0x05}) |
     (v0 - uint8_t{0xD0} <= uint8_t{0x01}) | (v0 == uint8_t{0xD3}) |
     ((v0 == uint8_t{0xC3}) & ((low1 & uint8_t{0x1F}) != uint8_t{0x17}));
-  const classify::Cmp three =
-    (v0 - uint8_t{0xE5} <= uint8_t{0x04}) |
-    (v0 - uint8_t{0xEB} <= uint8_t{0x01}) |
-    ((v0 == uint8_t{0xE4}) & (low1 != uint8_t{0x37})) |
-    ((v0 == uint8_t{0xEA}) & (low1 >= uint8_t{0x30})) |
-    ((v0 == uint8_t{0xED}) & (low1 <= uint8_t{0x1D}));
-  return {classify::MoveMask(two), classify::MoveMask(three)};
+  const auto three = (v0 - uint8_t{0xE5} <= uint8_t{0x04}) |
+                     (v0 - uint8_t{0xEB} <= uint8_t{0x01}) |
+                     ((v0 == uint8_t{0xE4}) & (low1 != uint8_t{0x37})) |
+                     ((v0 == uint8_t{0xEA}) & (low1 >= uint8_t{0x30})) |
+                     ((v0 == uint8_t{0xED}) & (low1 <= uint8_t{0x1D}));
+  return {simd::MoveMask(two), simd::MoveMask(three)};
+}
+
+template<bool Letters>
+IRS_NO_INLINE uint32_t AstralWordLength(const WordCodePoints& table,
+                                        const byte_type* it) noexcept {
+  const uint32_t cp = ((it[0] & 0x07) << 18) | ((it[1] & 0x3F) << 12) |
+                      ((it[2] & 0x3F) << 6) | (it[3] & 0x3F);
+  return IsWordCodePoint<Letters>(table, cp) ? 4 : 0;
 }
 
 template<bool Letters>
@@ -438,9 +441,21 @@ IRS_FORCE_INLINE inline uint32_t WordLength(const WordCodePoints& table,
   if (b0 >= 0xF8 || left < 4) {
     return 0;
   }
-  const uint32_t cp = ((b0 & 0x07) << 18) | ((it[1] & 0x3F) << 12) |
-                      ((it[2] & 0x3F) << 6) | (it[3] & 0x3F);
-  return IsWordCodePoint<Letters>(table, cp) ? 4 : 0;
+  return AstralWordLength<Letters>(table, it);
+}
+
+template<bool Letters>
+IRS_FORCE_INLINE uint64_t LeadWordBits(const WordCodePoints& table,
+                                       const byte_type* p, const byte_type* end,
+                                       uint64_t leads) noexcept {
+  uint64_t word = 0;
+  while (leads != 0) {
+    const auto at = static_cast<uint32_t>(std::countr_zero(leads));
+    leads &= leads - 1;
+    word |= ((uint64_t{1} << WordLength<Letters>(table, p + at, end)) - 1)
+            << at;
+  }
+  return word;
 }
 
 }  // namespace detail
@@ -474,13 +489,9 @@ IRS_FORCE_INLINE void ForEachAlnumRun(const byte_type* data, size_t size,
     const uint64_t three = sure.three & three_valid;
     uint64_t word =
       carry | two | (two << 1) | three | (three << 1) | (three << 2);
-    uint32_t rest = high & ~cont & ~static_cast<uint32_t>(two | three);
-    while (rest != 0) {
-      const auto at = static_cast<uint32_t>(std::countr_zero(rest));
-      rest &= rest - 1;
-      const uint32_t len =
-        detail::WordLength<Letters>(table, p + at, data + size);
-      word |= ((uint64_t{1} << len) - 1) << at;
+    const uint32_t rest = high & ~cont & ~static_cast<uint32_t>(two | three);
+    if (rest != 0) {
+      word |= detail::LeadWordBits<Letters>(table, p, data + size, rest);
     }
     carry = word >> kBlock;
     return ascii | static_cast<uint32_t>(word);
@@ -516,40 +527,15 @@ IRS_FORCE_INLINE void ForEachAlnumRun(const byte_type* data, size_t size,
 }
 
 #if defined(__x86_64__)
+
 namespace detail {
 
-using Block64 = uint8_t __attribute__((vector_size(64)));
-using Cmp64 = int8_t __attribute__((vector_size(64)));
-using Bits64 = bool __attribute__((ext_vector_type(64)));
-
-IRS_TARGET_AVX512 IRS_FORCE_INLINE inline uint64_t MoveMask64(
-  Cmp64 cmp) noexcept {
-  return __builtin_bit_cast(uint64_t, __builtin_convertvector(cmp, Bits64));
-}
+using Block64 = simd::U8x64;
+using Cmp64 = simd::I8x64;
 
 IRS_TARGET_AVX512 IRS_FORCE_INLINE inline Block64 Block64UpTo(
   const byte_type* data, size_t size) noexcept {
   return __builtin_bit_cast(Block64, Load64UpTo(data, size));
-}
-
-struct SureWordLeads64 {
-  uint64_t two;
-  uint64_t three;
-};
-
-IRS_TARGET_AVX512 IRS_FORCE_INLINE inline SureWordLeads64 SureWordLeadsOf64(
-  Block64 v0, Block64 v1) noexcept {
-  const Block64 low1 = v1 & uint8_t{0x3F};
-  const Cmp64 two =
-    (v0 - uint8_t{0xC4} <= uint8_t{0x05}) |
-    (v0 - uint8_t{0xD0} <= uint8_t{0x01}) | (v0 == uint8_t{0xD3}) |
-    ((v0 == uint8_t{0xC3}) & ((low1 & uint8_t{0x1F}) != uint8_t{0x17}));
-  const Cmp64 three = (v0 - uint8_t{0xE5} <= uint8_t{0x04}) |
-                      (v0 - uint8_t{0xEB} <= uint8_t{0x01}) |
-                      ((v0 == uint8_t{0xE4}) & (low1 != uint8_t{0x37})) |
-                      ((v0 == uint8_t{0xEA}) & (low1 >= uint8_t{0x30})) |
-                      ((v0 == uint8_t{0xED}) & (low1 <= uint8_t{0x1D}));
-  return {MoveMask64(two), MoveMask64(three)};
 }
 
 }  // namespace detail
@@ -564,44 +550,47 @@ IRS_TARGET_AVX512 IRS_FORCE_INLINE void ForEachAlnumRun512(
   uint64_t carry = 0;
   const auto word_of =
     [&](const byte_type* p, detail::Block64 v0, auto&& load_next,
-        uint64_t two_valid, uint64_t three_valid)
-      IRS_TARGET_AVX512 IRS_FORCE_INLINE {
-        const detail::Cmp64 digit = (v0 >= uint8_t{'0'}) & (v0 <= uint8_t{'9'});
-        const detail::Block64 folded = v0 | uint8_t{0x20};
-        const detail::Cmp64 alpha =
-          (folded >= uint8_t{'a'}) & (folded <= uint8_t{'z'});
-        const uint64_t ascii = Letters ? detail::MoveMask64(alpha)
-                                       : detail::MoveMask64(alpha | digit);
-        const uint64_t high =
-          detail::MoveMask64(__builtin_bit_cast(detail::Cmp64, v0) < 0);
-        if (high == 0) {
-          const auto bits = ascii | carry;
-          carry = 0;
-          return bits;
+        uint64_t two_valid,
+        uint64_t three_valid) IRS_TARGET_AVX512 IRS_FORCE_INLINE {
+      const detail::Cmp64 digit = (v0 >= uint8_t{'0'}) & (v0 <= uint8_t{'9'});
+      const detail::Block64 folded = v0 | uint8_t{0x20};
+      const detail::Cmp64 alpha =
+        (folded >= uint8_t{'a'}) & (folded <= uint8_t{'z'});
+      const uint64_t ascii =
+        Letters ? simd::MoveMask(alpha) : simd::MoveMask(alpha | digit);
+      const uint64_t high =
+        simd::MoveMask(__builtin_bit_cast(detail::Cmp64, v0) < 0);
+      if (high == 0) {
+        const auto bits = ascii | carry;
+        carry = 0;
+        return bits;
+      }
+      const uint64_t cont =
+        simd::MoveMask((v0 & uint8_t{0xC0}) == uint8_t{0x80});
+      const auto sure = detail::SureWordLeadsOf(v0, load_next());
+      const uint64_t two = sure.two & two_valid;
+      const uint64_t three = sure.three & three_valid;
+      uint64_t word =
+        carry | two | (two << 1) | three | (three << 1) | (three << 2);
+      uint64_t spill = (two >> 63) | (three >> 63) | (three >> 62);
+      const uint64_t rest = high & ~cont & ~(two | three);
+      if (rest != 0) {
+        const auto last = static_cast<uint32_t>(63 - std::countl_zero(rest));
+        const uint64_t others = rest & ~(uint64_t{1} << last);
+        if (others != 0) {
+          word |= detail::LeadWordBits<Letters>(table, p, data + size, others);
         }
-        const uint64_t cont =
-          detail::MoveMask64((v0 & uint8_t{0xC0}) == uint8_t{0x80});
-        const auto sure = detail::SureWordLeadsOf64(v0, load_next());
-        const uint64_t two = sure.two & two_valid;
-        const uint64_t three = sure.three & three_valid;
-        uint64_t word =
-          carry | two | (two << 1) | three | (three << 1) | (three << 2);
-        uint64_t spill = (two >> 63) | (three >> 63) | (three >> 62);
-        uint64_t rest = high & ~cont & ~(two | three);
-        while (rest != 0) {
-          const auto at = static_cast<uint32_t>(std::countr_zero(rest));
-          rest &= rest - 1;
-          const uint32_t len =
-            detail::WordLength<Letters>(table, p + at, data + size);
-          const uint64_t bits = (uint64_t{1} << len) - 1;
-          word |= bits << at;
-          if (at + len > kBlock) {
-            spill |= bits >> (kBlock - at);
-          }
+        const uint32_t len =
+          detail::WordLength<Letters>(table, p + last, data + size);
+        const uint64_t bits = (uint64_t{1} << len) - 1;
+        word |= bits << last;
+        if (last + len > kBlock) {
+          spill |= bits >> (kBlock - last);
         }
-        carry = spill;
-        return ascii | word;
-      };
+      }
+      carry = spill;
+      return ascii | word;
+    };
   const auto load = [](const byte_type* at) IRS_TARGET_AVX512 {
     detail::Block64 v;
     std::memcpy(&v, at, sizeof v);
@@ -651,7 +640,7 @@ IRS_FORCE_INLINE void ForEachAlnumRunBest(const byte_type* data, size_t size,
                                           OnRun&& on_run,
                                           Progress progress = {}) {
 #if defined(__x86_64__)
-  if (classify::HasAvx512Bw()) {
+  if (HasAvx512()) {
     ForEachAlnumRunWide<Letters>(data, size, on_run, progress);
     return;
   }

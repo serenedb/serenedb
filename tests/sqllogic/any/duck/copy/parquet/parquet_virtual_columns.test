@@ -1,0 +1,50 @@
+show-column-names false
+
+control substitution on
+
+# description: Test virtual columns
+
+# file_index
+query
+SELECT file_index FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet'
+----
+0
+
+query rowsort
+SELECT file_index, i, j FROM read_parquet(['${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t2.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob2/t1.parquet'])
+----
+0	1	\\x61
+1	2	\\x62
+2	3	\\x63
+
+query
+SELECT file_index, i, j
+FROM read_parquet(['${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t2.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob2/t1.parquet'])
+WHERE file_index=1
+----
+1	2	\\x62
+
+# Filename without the filename option
+statement ok
+select filename from '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet'
+
+query
+select i, j, parse_path(filename)[-2:] from '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob*/t?.parquet' order by i;
+----
+1	\\x61	{glob,t1.parquet}
+2	\\x62	{glob,t2.parquet}
+3	\\x63	{glob2,t1.parquet}
+
+# not projected in *
+query
+select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob*/t?.parquet' order by i;
+----
+1	\\x61
+2	\\x62
+3	\\x63
+
+# filename in filter
+query
+select i, j, parse_path(filename)[-2:] from '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob*/t?.parquet' where filename='${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet'
+----
+1	\\x61	{glob,t1.parquet}

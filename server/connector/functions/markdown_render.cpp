@@ -18,36 +18,38 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/markdown_render.h"
+#include "connector/functions/markdown_render.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
-#include <cmark-gfm-core-extensions.h>
 #include <cmark-gfm-extension_api.h>
 #include <cmark-gfm.h>
 
 #include <algorithm>
 #include <cstddef>
-#include <duckdb/common/box_renderer.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector_operations/variadic_executor.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/parser.hpp>
-#include <duckdb/parser/simplified_token.hpp>
+#include <iresearch/common/box_renderer.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/simplified_token.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <markdown_utils.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
+
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace sdb::connector {
 
@@ -190,7 +192,7 @@ struct Run {
 
 size_t Width(std::string_view text) {
   try {
-    return duckdb::Utf8Proc::RenderWidth(text);
+    return irs::utf8_utils::RenderWidth(text);
   } catch (...) {
     return text.size();
   }
@@ -241,7 +243,7 @@ std::string_view TakeWidth(std::string_view& text, size_t max_width) {
   duckdb::idx_t used = 0;
   duckdb::BoxRenderer::TruncateValue(text, max_width, pos, used);
   if (pos == 0) {
-    pos = duckdb::Utf8Proc::NextGraphemeCluster(text.data(), text.size(), 0);
+    pos = irs::utf8_utils::NextGraphemeBoundary(text.data(), text.size(), 0);
   }
   const auto head = text.substr(0, pos);
   text.remove_prefix(pos);
@@ -253,7 +255,7 @@ struct Line {
   size_t width = 0;
 };
 
-std::vector<Line> WrapLines(const std::vector<Run>& runs, int32_t width) {
+std::vector<Line> WrapLines(std::span<const Run> runs, int32_t width) {
   std::vector<Line> lines;
   if (runs.empty()) {
     return lines;
@@ -346,7 +348,7 @@ std::vector<Line> WrapLines(const std::vector<Run>& runs, int32_t width) {
   return lines;
 }
 
-void WrapRuns(std::string& out, const std::vector<Run>& runs, int32_t width) {
+void WrapRuns(std::string& out, std::span<const Run> runs, int32_t width) {
   for (const auto& line : WrapLines(runs, width)) {
     absl::StrAppend(&out, line.text, "\n");
   }
@@ -475,14 +477,11 @@ std::string WithoutBlankLines(std::string_view body) {
 using Document = std::unique_ptr<cmark_node, decltype(&cmark_node_free)>;
 
 Document Parse(std::string_view markdown) {
-  static auto* const kTable = [] {
-    cmark_gfm_core_extensions_ensure_registered();
-    return cmark_find_syntax_extension("table");
-  }();
+  auto* const table = duckdb::markdown_utils::GetCmarkExtensions().table[0];
   const auto body = duckdb::markdown_utils::StripFrontmatter(markdown);
   auto* parser = cmark_parser_new(CMARK_OPT_DEFAULT);
-  if (kTable) {
-    cmark_parser_attach_syntax_extension(parser, kTable);
+  if (table) {
+    cmark_parser_attach_syntax_extension(parser, table);
   }
   cmark_parser_feed(parser, body.data(), body.size());
   Document root{cmark_parser_finish(parser), &cmark_node_free};
@@ -751,7 +750,7 @@ class Renderer {
     for (const auto column : widths) {
       total += column + 3;
     }
-    const auto shrink = [&](const std::vector<size_t>& limits) {
+    const auto shrink = [&](std::span<const size_t> limits) {
       while (total > budget) {
         auto widest = widths.size();
         for (size_t i = 0; i < widths.size(); ++i) {
@@ -769,7 +768,7 @@ class Renderer {
     };
     shrink(floors);
     shrink(std::vector<size_t>(columns, kMinTableColumn));
-    const auto row_lines = [&](const std::vector<Cell>& cells) {
+    const auto row_lines = [&](std::span<const Cell> cells) {
       std::vector<std::vector<Line>> wrapped(columns);
       size_t height = 1;
       for (size_t i = 0; i < cells.size(); ++i) {
@@ -842,15 +841,28 @@ std::string RenderMarkdown(std::string_view markdown, int32_t width, bool color,
   return squeezed;
 }
 
+namespace {
+
+duckdb::ByteSet AsciiPunctuation() {
+  duckdb::ByteSet set;
+  set.AddRange('!', '/');
+  set.AddRange(':', '@');
+  set.AddRange('[', '`');
+  set.AddRange('{', '~');
+  return set;
+}
+
+}  // namespace
+
 std::string EscapeMarkdown(std::string_view text) {
+  static const duckdb::ByteSet kPunctuation = AsciiPunctuation();
   std::string out;
-  out.reserve(text.size());
-  for (const auto c : text) {
-    if (absl::ascii_ispunct(static_cast<unsigned char>(c))) {
-      out.push_back('\\');
-    }
-    out.push_back(c);
-  }
+  out.resize_and_overwrite(
+    text.size() + duckdb::CountSpecials(text, kPunctuation),
+    [&](char* data, size_t) {
+      return static_cast<size_t>(
+        duckdb::WritePrefixed(data, text, kPunctuation, '\\') - data);
+    });
   return out;
 }
 
@@ -898,19 +910,30 @@ void MarkdownToAnsiFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
+std::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto width = input.TryGetConstant(1);
+  if (!width || (!width->IsNull() && width->GetValue<int32_t>() < 0)) {
+    input.GetBoundFunction().SetFallible();
+  }
+  return nullptr;
+}
+
 }  // namespace
 
-void RegisterMarkdownRenderFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
-  duckdb::ScalarFunction render{
-    "sdb_md_to_ansi", {}, duckdb::LogicalType::VARCHAR, MarkdownToAnsiFunction};
+void RegisterMarkdownRenderFunctions(duckdb::BuiltinFunctions& loader) {
+  duckdb::ScalarFunction render{"sdb_md_to_ansi",
+                                {},
+                                duckdb::LogicalType::VARCHAR,
+                                MarkdownToAnsiFunction,
+                                BindMarkdownToAnsi};
   render.GetSignature()
     .AddParameter("markdown", duckdb::LogicalType::VARCHAR)
     .AddParameter("width", duckdb::LogicalType::INTEGER)
     .AddParameter("color", duckdb::LogicalType::BOOLEAN)
     .AddParameter("base_path", duckdb::LogicalType::VARCHAR);
   render.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-  loader.RegisterFunction(std::move(render));
+  loader.AddFunction(std::move(render));
 }
 
 }  // namespace sdb::connector

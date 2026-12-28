@@ -18,61 +18,47 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_format.h>
+#include <absl/time/clock.h>
 #include <unistd.h>
 
 #include <cstdio>
-#include <iresearch/index/index_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/remap_executable.hpp>
-#include <iresearch/utils/timer_utils.hpp>
+#include <thread>
 
-#include "executor.h"
-#include "index_builder.h"
+#include "commands.hpp"
+#include "executor.hpp"
+#include "index_builder.hpp"
 #include "insert_field.hpp"
 
-int main(int argc, const char* argv[]) {
+int bench::BuildIndex(int argc, const char* argv[]) {
   size_t threads = 1;
   if (argc > 1 && (!absl::SimpleAtoi(argv[1], &threads) || threads == 0)) {
     absl::FPrintF(stderr, "usage: %s [indexer threads] < corpus\n", argv[0]);
     return 1;
   }
-  irs::RemapExecutable(SDB_REMAP_EXECUTABLE);
-  // DuckDBEngine owns the process-wide DuckDB the cs codec / writer use.
-  // Bring it up before the first iresearch construction and tear it down
-  // before main returns -- duckdb's BlockAllocator dtor reads a
-  // thread_local cache libc destroys *before* static dtors, so any
-  // DuckDB instance whose lifetime extends into the static-dtor phase
-  // trips heap-use-after-free.
-  irs::DuckDBEngine::Instance().Initialize();
+  irs::RemapExecutable(true, std::thread::hardware_concurrency());
+  // Bring the runtime up before the first iresearch construction and tear it
+  // down before main returns -- the BlockAllocator dtor reads a thread_local
+  // cache libc destroys *before* static dtors, so a runtime whose lifetime
+  // extends into the static-dtor phase trips heap-use-after-free.
+  irs::Runtime runtime;
   int exit_code = 0;
   try {
-    irs::timer_utils::InitStats(true);
-    irs::Finally output_stats = [] noexcept {
-      std::vector<std::tuple<std::string, size_t, size_t>> output;
-      irs::timer_utils::Visit(
-        [&](const std::string& key, size_t count, size_t time_us) -> bool {
-          if (count == 0) {
-            return true;
-          }
-          output.emplace_back(key, count, time_us);
-          return true;
-        });
-      std::sort(output.begin(), output.end());
-      for (auto& [key, count, time_us] : output) {
-        absl::PrintF("%s calls:%d, time: %d us, avg call: %g us\n", key, count,
-                     time_us,
-                     static_cast<double>(time_us) / static_cast<double>(count));
-      }
+    const auto start = absl::Now();
+    absl::Cleanup output_time = [start] {
+      absl::PrintF("Total indexing time: %d us\n",
+                   absl::ToInt64Microseconds(absl::Now() - start));
     };
-
-    SCOPED_TIMER("Total indexing time");
 
     struct IndexText : bench::IBatchHandler {
       bench::Document doc;
       void operator()(const bench::Batch& batch,
-                      irs::IndexWriter::Transaction& ctx) override {
+                      irs::SegmentSession& ctx) override {
         for (const auto& item : batch.Docs()) {
           doc.Fill(item);
           auto trx = ctx.Insert();
@@ -97,12 +83,10 @@ int main(int argc, const char* argv[]) {
       return std::make_unique<IndexText>();
     });
 
-    absl::PrintF("Number of documents: %d\n", builder.GetReader().docs_count());
+    absl::PrintF("Number of documents: %d\n", builder.GetReader().Docs());
   } catch (const std::exception& ex) {
     absl::FPrintF(stderr, "fatal: %s\n", ex.what());
     exit_code = 1;
   }
-  // MUST run before main() returns -- see comment at top of main().
-  irs::DuckDBEngine::Instance().Shutdown();
   return exit_code;
 }

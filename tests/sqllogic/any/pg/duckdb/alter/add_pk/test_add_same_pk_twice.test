@@ -1,0 +1,45 @@
+# description: Test adding the same PRIMARY KEY twice.
+
+statement ok
+CREATE TABLE test (i INTEGER, j INTEGER)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (j)
+
+# serened words this error as DuckDB does
+statement error
+ALTER TABLE test ADD PRIMARY KEY (i)
+----
+<REGEX>:.*(multiple primary keys for table "test" are not allowed|table "test" can have only one primary key: PRIMARY KEY\(j\)).*
+
+
+statement ok
+COMMIT
+
+# Without a transaction.
+
+statement ok
+CREATE TABLE other (i INTEGER PRIMARY KEY, j INTEGER)
+
+# serened words this error as DuckDB does
+statement error
+ALTER TABLE other ADD PRIMARY KEY (i, j)
+----
+<REGEX>:.*(multiple primary keys for table "other" are not allowed|table "other" can have only one primary key: PRIMARY KEY\(i\)).*
+
+
+# serened words this error as DuckDB does
+statement error
+ALTER TABLE other ADD PRIMARY KEY (i)
+----
+<REGEX>:.*(multiple primary keys for table "other" are not allowed|table "other" can have only one primary key: PRIMARY KEY\(i\)).*
+
+
+# serened words this error as DuckDB does
+statement error
+ALTER TABLE other ADD PRIMARY KEY (j)
+----
+<REGEX>:.*(multiple primary keys for table "other" are not allowed|table "other" can have only one primary key: PRIMARY KEY\(i\)).*

@@ -1,0 +1,17 @@
+# description: Test ALTER TABLE ADD COLUMN: standard add column
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+ALTER TABLE test ADD COLUMN k INTEGER
+
+query rowsort
+SELECT * FROM test
+----
+i	j	k
+1	1	NULL
+2	2	NULL

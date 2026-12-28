@@ -1,0 +1,13 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test TPC-DS dsdgen with synchronous table scan execution
+
+statement ok
+SET sdb_faults = 'synchronous_table_scan';
+
+statement ok
+CALL dsdgen(sf=0.01, suffix='_sync_scan');
+
+statement ok
+SET sdb_faults = '-synchronous_table_scan';

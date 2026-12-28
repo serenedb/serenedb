@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: CREATE TEMPORARY INDEX is rejected - an index is temporary iff its table is
+
+statement ok
+CREATE TABLE t(i INTEGER)
+
+statement ok
+CREATE TEMPORARY TABLE tmp(i INTEGER)
+
+statement error
+CREATE TEMPORARY INDEX i1 ON t(i)
+----
+<REGEX>:.*Temporary indexes are not supported.*
+
+
+statement error
+CREATE TEMP INDEX i1 ON t(i)
+----
+<REGEX>:.*Temporary indexes are not supported.*

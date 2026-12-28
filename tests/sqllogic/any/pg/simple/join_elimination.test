@@ -1,0 +1,128 @@
+statement ok
+CREATE TABLE je_t (a INTEGER, x INTEGER);
+
+
+statement ok
+INSERT INTO je_t SELECT g, g % 3 FROM generate_series(0, 9) AS s (g);
+
+
+statement ok
+CREATE TABLE je_u (a INTEGER, b INTEGER);
+
+
+statement ok
+INSERT INTO je_u SELECT g, g * 2 FROM generate_series(0, 9) AS s (g);
+
+
+statement ok
+CREATE TABLE je_v (b INTEGER, c INTEGER);
+
+
+statement ok
+INSERT INTO je_v SELECT g, g * 3 FROM generate_series(0, 29) AS s (g);
+
+
+statement ok
+CREATE TABLE je_d (x INTEGER, k INTEGER);
+
+
+statement ok
+INSERT INTO je_d SELECT g % 2, g FROM generate_series(0, 11) AS s (g);
+
+
+query
+SELECT s.a, v.c
+FROM (SELECT t.a, g.b, row_number() OVER (ORDER BY t.a) AS n
+      FROM je_t AS t LEFT JOIN (SELECT a, max(b) AS b FROM je_u GROUP BY a) AS g ON t.a = g.a) AS s
+LEFT JOIN je_v AS v ON v.b = s.b
+WHERE s.n > 7
+ORDER BY s.a;
+----
+a	c
+7	42
+8	48
+9	54
+
+
+query
+SELECT count(*) AS n, sum(k.a) AS s
+FROM je_t AS k, je_t AS e, je_t AS d,
+     LATERAL (SELECT DISTINCT d.x AS c0
+              FROM je_t AS a LEFT JOIN (je_t AS b JOIN je_t AS c ON e.a = 1) ON (SELECT d.a = 1)
+              WHERE a.a = d.a) AS l
+WHERE (SELECT l.c0 = 1);
+----
+n	s
+300	1350
+
+
+query
+SELECT DISTINCT a
+FROM (SELECT t.a FROM je_t AS t LEFT JOIN je_d AS d ON t.x = d.x ORDER BY t.a LIMIT 8) AS s
+ORDER BY a;
+----
+a
+0
+1
+
+
+query
+SELECT DISTINCT a
+FROM (SELECT t.a, row_number() OVER (ORDER BY t.a) AS n FROM je_t AS t LEFT JOIN je_d AS d ON t.x = d.x) AS s
+WHERE n <= 8
+ORDER BY a;
+----
+a
+0
+1
+
+
+query
+SELECT DISTINCT a
+FROM (SELECT a, unnest(ARRAY[1, 2]) AS i
+      FROM (SELECT t.a FROM je_t AS t LEFT JOIN je_d AS d ON t.x = d.x ORDER BY t.a LIMIT 8) AS s) AS q
+ORDER BY a;
+----
+a
+0
+1
+
+
+query
+SELECT DISTINCT t.a
+FROM je_t AS t LEFT JOIN je_d AS d ON t.x = d.x LEFT JOIN je_v AS v ON d.k = v.b
+WHERE t.a < 3
+ORDER BY t.a;
+----
+a
+0
+1
+2
+
+
+query
+SELECT t.a
+FROM je_t AS t LEFT JOIN (SELECT DISTINCT x FROM (SELECT x FROM je_d ORDER BY k LIMIT 5) AS s) AS g ON t.x = g.x
+WHERE t.a < 3
+ORDER BY t.a;
+----
+a
+0
+1
+2
+
+
+statement ok
+DROP TABLE je_t;
+
+
+statement ok
+DROP TABLE je_u;
+
+
+statement ok
+DROP TABLE je_v;
+
+
+statement ok
+DROP TABLE je_d;

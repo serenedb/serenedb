@@ -1,0 +1,24 @@
+# DOCS_TEST: sale_price
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE products (name TEXT, price DECIMAL(10, 2), discount DECIMAL(3, 2));
+
+statement ok
+INSERT INTO products VALUES
+    ('Desk lamp', 39.90, 0.25),
+    ('Floor lamp', 129.00, NULL),
+    ('Pen', 2.50, NULL);
+
+query
+SELECT
+    upper(name) AS product,
+    round(price * (1 - coalesce(discount, 0)), 2) AS sale_price
+FROM products
+WHERE price * (1 - coalesce(discount, 0)) < 100
+ORDER BY sale_price;
+----
+product	sale_price
+PEN	2.50
+DESK LAMP	29.93

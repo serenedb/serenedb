@@ -1,0 +1,15 @@
+show-column-names false
+
+control substitution on
+
+# description: Test count star
+
+query
+SELECT COUNT(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/out_of_range_stats.parquet'
+----
+1
+
+query
+select COUNT(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob*/t?.parquet')
+----
+3

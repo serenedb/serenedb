@@ -1,0 +1,27 @@
+control substitution on
+
+# The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
+
+# description: Equality-delete on a transform-partitioned table
+
+# id=2 is removed by an equality delete; the table is partitioned by bucket(val).
+query
+SELECT id, val FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_delete_extra_column/warehouse/ns/t/metadata/vfinal.metadata.json', allow_moved_paths = true) ORDER BY id;
+----
+id	val
+1	a
+3	c
+
+query
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_delete_extra_column/warehouse/ns/t/metadata/vfinal.metadata.json', allow_moved_paths = true);
+----
+count
+2
+
+# projecting only a non-key column must still apply the delete
+query
+SELECT val FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_delete_extra_column/warehouse/ns/t/metadata/vfinal.metadata.json', allow_moved_paths = true) ORDER BY val;
+----
+val
+a
+c

@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+# create non-existent schema
+statement ok
+create schema my_datalake.new_schema_${__DATABASE__};
+
+# create schema if not exists does not throw error
+statement ok
+create schema if not exists my_datalake.new_schema_${__DATABASE__};
+
+# drop schema if exists does not throw error if schema does not exist
+statement ok
+drop schema if exists my_datalake.non_existent_schema_${__DATABASE__};
+
+# drop newly created schema
+statement ok
+drop schema my_datalake.new_schema_${__DATABASE__};

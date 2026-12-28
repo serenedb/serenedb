@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -29,27 +31,27 @@ namespace irs {
 
 class ByNGramSimilarity;
 
-size_t MinMatchCount(size_t terms_count, float_t threshold) noexcept;
+size_t MinMatchCount(size_t terms_count, float threshold) noexcept;
 
 struct ByNGramSimilarityOptions {
   using FilterType = ByNGramSimilarity;
 
   std::vector<bstring> ngrams;
-  float_t threshold{1.F};
+  float threshold{1.F};
 
-  bool operator==(const ByNGramSimilarityOptions& rhs) const noexcept {
-    return ngrams == rhs.ngrams && threshold == rhs.threshold;
-  }
+  bool operator==(const ByNGramSimilarityOptions& rhs) const noexcept = default;
 };
 
 class ByNGramSimilarity : public FilterWithField<ByNGramSimilarityOptions> {
  public:
-  static QueryBuilder::ptr PrepareSegment(
-    const SubReader& segment, const PrepareContext& ctx,
-    irs::field_id field_name, DictRef dict,
-    const std::vector<irs::bstring>& ngrams, float_t threshold, score_t boost);
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
+                                          const PrepareContext& ctx,
+                                          irs::field_id field_name,
+                                          DictRef dict,
+                                          std::span<const irs::bstring> ngrams,
+                                          float threshold, score_t boost);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final {
     return PrepareSegment(segment, ctx, field_id(), dict(), options().ngrams,
                           options().threshold, GetBoost());
@@ -58,6 +60,9 @@ class ByNGramSimilarity : public FilterWithField<ByNGramSimilarityOptions> {
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
                                           uint32_t threads) const final;
+
+  void ExplainStats(const PrepareCollector* collector,
+                    explain::StatsIndex& out) const final;
 };
 
 }  // namespace irs

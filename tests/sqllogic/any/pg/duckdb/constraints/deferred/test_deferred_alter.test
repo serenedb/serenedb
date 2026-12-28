@@ -1,0 +1,13 @@
+# description: Adding deferred constraints to tables with committed and local rows
+
+statement ok
+CREATE TABLE with_duplicates(i INTEGER);
+
+statement ok
+INSERT INTO with_duplicates VALUES (1), (1);
+
+# serened takes DuckDB's DEFERRED and fails on the duplicate keys, where PostgreSQL fails on the syntax
+statement error
+ALTER TABLE with_duplicates ADD UNIQUE(i) DEFERRED;
+----
+<REGEX>:.*(DEFERRED"|could not create unique index "with_duplicates_i_key").*

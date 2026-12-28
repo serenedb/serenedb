@@ -37,18 +37,16 @@ struct FilterVisitor;
 struct ByPrefixFilterOptions {
   bstring term;
 
-  bool operator==(const ByPrefixFilterOptions& rhs) const noexcept {
-    return term == rhs.term;
-  }
+  bool operator==(const ByPrefixFilterOptions& rhs) const noexcept = default;
 };
 
 struct ByPrefixOptions : ByPrefixFilterOptions {
   using FilterType = ByPrefix;
   using filter_options = ByPrefixFilterOptions;
 
-  bool operator==(const ByPrefixOptions& rhs) const noexcept {
-    return filter_options::operator==(rhs);
-  }
+  ScoreMergeType merge{ScoreMergeType::Max};
+
+  bool operator==(const ByPrefixOptions& rhs) const noexcept = default;
 };
 
 struct PrefixAcceptor {
@@ -63,15 +61,15 @@ class ByPrefix : public FilterWithField<ByPrefixOptions> {
  public:
   ByPrefix() noexcept { SetScorer(&DefaultConstScore()); }
 
-  static void visit(const SubReader& segment, const TermReader& reader,
+  static void visit(const SegmentView& segment, const TermReader& reader,
                     const ByPrefixOptions& options, FilterVisitor& visitor);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
-  static QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
-                                          const bytes_view term);
+                                          const ByPrefixOptions& options);
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
@@ -107,7 +105,7 @@ class ByPrefixes : public FilterWithField<ByPrefixesOptions> {
  public:
   ByPrefixes() noexcept { SetScorer(&DefaultConstScore()); }
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

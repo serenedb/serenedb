@@ -19,25 +19,33 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <iresearch/analysis/numeric_terms.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/index/directory_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/index/inverter/columnar_readers.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <limits>
+#include <numeric>
+#include <random>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "formats/column/test_cs_helpers.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
 #include "postings_cursor.hpp"
-#include "test_index_writer.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
@@ -47,11 +55,12 @@ namespace {
 
 using namespace irs;
 
-InverterMemory DefaultMemory() {
-  return {duckdb::Allocator::DefaultAllocator(), IResourceManager::gNoop};
+duckdb::Allocator& DefaultMemory() {
+  return duckdb::Allocator::DefaultAllocator();
 }
 
-uint32_t BlockAt(uint32_t* const* blocks, uint64_t i) {
+template<typename T>
+T BlockAt(T* const* blocks, uint64_t i) {
   return blocks[i >> ScatterScratch::kBlockShift]
                [i & ScatterScratch::kBlockMask];
 }
@@ -92,7 +101,7 @@ bytes_view ToBytesView(std::string_view s) {
 }
 
 bytes_view TermBytes(const ScatteredField& scattered, size_t rank) {
-  return AsBytesView(scattered.TermAt(rank));
+  return scattered.TermAt(rank).AsBytesView();
 }
 
 bool InvertKeyword(FieldInverter& field, doc_id_t doc, bytes_view value) {
@@ -170,13 +179,13 @@ TEST(TermViewTest, CaseConvertTermViewAsciiMatchesAbsl) {
 
         absl::ascii_internal::AsciiStrToLower(folded.data(), s.data(), size);
         duckdb::string_t lower_ref{folded.data(), size};
-        auto ours = CaseConvertTermViewAscii<true>(view);
+        auto ours = analysis::casing::CaseConvertTermViewAscii<true>(view);
         ASSERT_EQ(0, std::memcmp(&ours, &lower_ref, sizeof ours))
           << "size=" << size << " at=" << at << " c=" << c;
 
         absl::ascii_internal::AsciiStrToUpper(folded.data(), s.data(), size);
         duckdb::string_t upper_ref{folded.data(), size};
-        ours = CaseConvertTermViewAscii<false>(view);
+        ours = analysis::casing::CaseConvertTermViewAscii<false>(view);
         ASSERT_EQ(0, std::memcmp(&ours, &upper_ref, sizeof ours))
           << "size=" << size << " at=" << at << " c=" << c;
 
@@ -190,9 +199,8 @@ TEST(TermViewTest, CaseConvertTermViewAsciiMatchesAbsl) {
 }
 
 TEST(InverterTermDictionaryTest, ResolveDedupIntern) {
-  SimpleMemoryAccounter memory;
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  TermDictionary dict{arena, memory};
+  TermDictionary dict{arena};
 
   const auto id0 = dict.Insert(MakeTermView("quick"));
   const auto id1 = dict.Insert(MakeTermView("brown"));
@@ -212,9 +220,8 @@ TEST(InverterTermDictionaryTest, ResolveDedupIntern) {
 }
 
 TEST(InverterPostingLogTest, RunMerging) {
-  SimpleMemoryAccounter memory;
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  PostingLog<TokenLayout::TermsPos> log{arena, memory};
+  PostingLog<TokenLayout::TermsPos> log{arena};
 
   log.PushOne(1, 0, 1);
   log.PushOne(1, 1, 2);
@@ -249,9 +256,8 @@ TEST(InverterPostingLogTest, RunMerging) {
 }
 
 TEST(InverterPostingLogTest, RunBridgingKnee) {
-  SimpleMemoryAccounter memory;
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  PostingLog<TokenLayout::Terms> log{arena, memory};
+  PostingLog<TokenLayout::Terms> log{arena};
 
   log.PushOne(1, 0);
   log.PushOne(9, 0);
@@ -269,7 +275,7 @@ TEST(InverterPostingLogTest, RunBridgingKnee) {
 
 TEST(InverterPackedColumnTest, RoundtripAcrossSeals) {
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  PackedU32Column col{arena, IResourceManager::gNoop};
+  PackedU32Column col{arena};
   std::vector<uint32_t> expect;
   uint32_t state = 12345;
   auto next = [&] {
@@ -318,8 +324,8 @@ TEST(InverterPackedColumnTest, RoundtripAcrossSeals) {
 
 TEST(InverterPackedColumnTest, SequentialIdsSharedArena) {
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  PackedU32Column ids{arena, IResourceManager::gNoop};
-  PackedU32Column unused{arena, IResourceManager::gNoop};
+  PackedU32Column ids{arena};
+  PackedU32Column unused{arena};
   std::vector<uint32_t> expect;
   uint32_t buf[1024];
   uint32_t v = 0;
@@ -353,7 +359,7 @@ struct ExpectedPosting {
   std::vector<std::pair<uint32_t, uint32_t>> offsets;
 };
 
-uint32_t RowDoc(const ScatteredField& scattered, uint64_t k) {
+doc_id_t RowDoc(const ScatteredField& scattered, uint64_t k) {
   return BlockAt(scattered.DocBlocks(), k);
 }
 
@@ -391,10 +397,10 @@ std::vector<ReadPosting> ReadTermPostings(const ScatteredField& scattered,
   return out;
 }
 
-void AssertField(const FieldInverter& field, InverterMemory& mem,
+void AssertField(const FieldInverter& field, duckdb::Allocator& mem,
                  const std::vector<std::string>& expected_terms,
                  const std::vector<std::vector<ExpectedPosting>>& expected) {
-  ScatterScratch scratch{mem.rm};
+  ScatterScratch scratch;
   ScatteredField scattered{mem, scratch};
   scattered.Reset(field);
 
@@ -426,7 +432,7 @@ void AssertField(const FieldInverter& field, InverterMemory& mem,
 }
 
 TEST(InverterPipelineTest, KernelToPostings) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   const auto features =
     IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs;
@@ -439,7 +445,7 @@ TEST(InverterPipelineTest, KernelToPostings) {
     "the quick fox",
     "fox fox brown",
   };
-  doc_id_t doc = doc_limits::min();
+  doc_id_t doc = doc_limits::kMin;
   for (const auto& text : docs) {
     bool more;
     size_t cursor = 0;
@@ -451,7 +457,7 @@ TEST(InverterPipelineTest, KernelToPostings) {
     ++doc;
   }
 
-  const auto d = doc_limits::min();
+  const auto d = doc_limits::kMin;
   AssertField(*field, mem, {"brown", "fox", "quick", "the"},
               {
                 {{d, 1, {2}, {{6, 11}}}, {d + 2, 1, {3}, {{8, 13}}}},
@@ -464,12 +470,12 @@ TEST(InverterPipelineTest, KernelToPostings) {
 }
 
 TEST(InverterPipelineTest, KeywordMultiValue) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
   auto* field = inv.Emplace(7, StringLayout::kStrings, features);
 
-  const auto d = doc_limits::min();
+  const auto d = doc_limits::kMin;
   ASSERT_TRUE(InvertKeyword(*field, d, ToBytesView("red")));
   ASSERT_TRUE(InvertKeyword(*field, d, ToBytesView("green")));
   ASSERT_TRUE(InvertKeyword(*field, d, ToBytesView("red")));
@@ -483,7 +489,7 @@ TEST(InverterPipelineTest, KeywordMultiValue) {
 }
 
 TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   const auto features = IndexFeatures::Freq;
 
@@ -501,7 +507,7 @@ TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
   sel.set_index(5, 2);
   vec.Slice(sel, 6);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(6, fmt);
+  vec.ToUnifiedFormat(fmt);
   ASSERT_NE(duckdb::FlatVector::IncrementalSelectionVector(), fmt.sel);
 
   const doc_id_t d = 10;
@@ -535,13 +541,14 @@ TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
 }
 
 void AssertSameScatter(const FieldInverter& a, const FieldInverter& b,
-                       InverterMemory& mem) {
-  ScatterScratch sca{mem.rm};
+                       duckdb::Allocator& mem,
+                       const DocOrder& order_of_b = {}) {
+  ScatterScratch sca;
   ScatteredField sa{mem, sca};
   sa.Reset(a);
-  ScatterScratch scb{mem.rm};
+  ScatterScratch scb;
   ScatteredField sb{mem, scb};
-  sb.Reset(b);
+  sb.Reset(b, order_of_b);
 
   ASSERT_EQ(sa.Field().Layout(), sb.Field().Layout());
   ASSERT_EQ(sa.TermCount(), sb.TermCount());
@@ -584,7 +591,7 @@ TEST(InverterColumnKeywordTest, MatchesPerValue) {
   for (const auto features :
        {IndexFeatures::Freq, IndexFeatures::Freq | IndexFeatures::Pos,
         IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs}) {
-    auto mem = DefaultMemory();
+    auto& mem = DefaultMemory();
     FieldsInverter inv_ref{mem};
     FieldsInverter inv_col{mem};
     auto* ref = inv_ref.Emplace(1, StringLayout::kStrings, features);
@@ -592,7 +599,7 @@ TEST(InverterColumnKeywordTest, MatchesPerValue) {
 
     for (size_t i = 0; i < kDocs; ++i) {
       ASSERT_TRUE(InvertKeyword(
-        *ref, doc_limits::min() + static_cast<doc_id_t>(i),
+        *ref, i,
         bytes_view{reinterpret_cast<const byte_type*>(vals[i].data()),
                    vals[i].size()}));
     }
@@ -604,9 +611,9 @@ TEST(InverterColumnKeywordTest, MatchesPerValue) {
         duckdb::string_t{vals[i].data(), static_cast<uint32_t>(vals[i].size())};
     }
     duckdb::UnifiedVectorFormat fmt;
-    vec.ToUnifiedFormat(kDocs, fmt);
+    vec.ToUnifiedFormat(fmt);
     ASSERT_TRUE(col->InvertKeywordBlock(fmt, static_cast<uint32_t>(kDocs),
-                                        doc_limits::min()));
+                                        doc_limits::kMin));
 
     ASSERT_EQ(ref->Dictionary().Size(), col->Dictionary().Size());
     ASSERT_EQ(ref->Log().Size(), col->Log().Size());
@@ -626,7 +633,7 @@ TEST(InverterOneToOneTest, MatchesGeneralPath) {
        {IndexFeatures::Freq, IndexFeatures::Freq | IndexFeatures::Pos,
         IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs}) {
     for (const bool dense : {true, false}) {
-      auto mem = DefaultMemory();
+      auto& mem = DefaultMemory();
       FieldsInverter inv_fast{mem};
       FieldsInverter inv_gen{mem};
       auto* fast = inv_fast.Emplace(1, StringLayout::kStrings, features);
@@ -650,7 +657,8 @@ TEST(InverterOneToOneTest, MatchesGeneralPath) {
           }
           batch->offs_start[j] = 0;
           batch->offs_end[j] = static_cast<uint32_t>(v.size());
-          runs.push_back({doc_limits::min() + static_cast<doc_id_t>(i + j), 1});
+          const doc_id_t doc = i + j;
+          runs.push_back({doc, 1});
         }
         ASSERT_TRUE(fast->InvertBlock(*batch, {{runs}}));
         ASSERT_TRUE(gen->InvertBlock(*batch, {{runs}}));
@@ -664,18 +672,18 @@ TEST(InverterOneToOneTest, MatchesGeneralPath) {
 }
 
 TEST(InverterScatterTest, PresortedKeysTieBreak) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
 
   const std::array<std::string_view, 4> vals{"aaaaaaaa2", "aaaaaaaa10",
                                              "aaaaaaaa1", "aaaaaaab"};
-  doc_id_t doc = doc_limits::min();
+  doc_id_t doc = doc_limits::kMin;
   for (const auto v : vals) {
     ASSERT_TRUE(InvertKeyword(*field, doc++, ToBytesView(v)));
   }
 
-  ScatterScratch scratch{mem.rm};
+  ScatterScratch scratch;
   ScatteredField scattered{mem, scratch};
   scattered.Reset(*field);
   ASSERT_EQ(4, scattered.TermCount());
@@ -686,7 +694,7 @@ TEST(InverterScatterTest, PresortedKeysTieBreak) {
 }
 
 TEST(InverterScatterTest, SharedPrefixRekeyOrder) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
 
@@ -694,12 +702,12 @@ TEST(InverterScatterTest, SharedPrefixRekeyOrder) {
     "http://example.com/products/42", "http://example.com/about",
     "http://example.com/products/7",  "http://example.com/",
     "http://example.com/zzz",         "http://example.com/products/41"};
-  doc_id_t doc = doc_limits::min();
+  doc_id_t doc = doc_limits::kMin;
   for (const auto v : vals) {
     ASSERT_TRUE(InvertKeyword(*field, doc++, ToBytesView(v)));
   }
 
-  ScatterScratch scratch{mem.rm};
+  ScatterScratch scratch;
   ScatteredField scattered{mem, scratch};
   scattered.Reset(*field);
   ASSERT_EQ(6, scattered.TermCount());
@@ -715,18 +723,18 @@ TEST(InverterScatterTest, SharedPrefixRekeyOrder) {
 }
 
 TEST(InverterScatterTest, RekeyPrefixTermRanksFirst) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
 
   const std::array<std::string_view, 3> vals{
     "aaaaaaaabbbbbbbbY", "aaaaaaaabbbbbbbb", "aaaaaaaabbbbbbbbX"};
-  doc_id_t doc = doc_limits::min();
+  doc_id_t doc = doc_limits::kMin;
   for (const auto v : vals) {
     ASSERT_TRUE(InvertKeyword(*field, doc++, ToBytesView(v)));
   }
 
-  ScatterScratch scratch{mem.rm};
+  ScatterScratch scratch;
   ScatteredField scattered{mem, scratch};
   scattered.Reset(*field);
   ASSERT_EQ(3, scattered.TermCount());
@@ -736,18 +744,18 @@ TEST(InverterScatterTest, RekeyPrefixTermRanksFirst) {
 }
 
 TEST(InverterScatterTest, SortedEqualKeyOutOfOrderResorts) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
 
   const std::array<std::string_view, 3> vals{"za_anchor", "zz_abcdefgh_2",
                                              "zz_abcdefgh_1"};
-  doc_id_t doc = doc_limits::min();
+  doc_id_t doc = doc_limits::kMin;
   for (const auto v : vals) {
     ASSERT_TRUE(InvertKeyword(*field, doc++, ToBytesView(v)));
   }
 
-  ScatterScratch scratch{mem.rm};
+  ScatterScratch scratch;
   ScatteredField scattered{mem, scratch};
   scattered.Reset(*field);
   ASSERT_EQ(3, scattered.TermCount());
@@ -757,9 +765,9 @@ TEST(InverterScatterTest, SortedEqualKeyOutOfOrderResorts) {
 }
 
 TEST(InverterScatterTest, KeyWidthAndBytesOfLiveTerms) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
-  ScatterScratch scratch{mem.rm};
+  ScatterScratch scratch;
   ScatteredField scattered{mem, scratch};
   ColumnarTermReader reader;
   const auto check = [&](const FieldInverter& field, uint32_t width,
@@ -775,7 +783,7 @@ TEST(InverterScatterTest, KeyWidthAndBytesOfLiveTerms) {
     auto* field = inv.Emplace(id, StringLayout::kStrings,
                               IndexFeatures::Freq | IndexFeatures::Pos);
     for (const auto v : vals) {
-      EXPECT_TRUE(InvertKeyword(*field, doc_limits::min(), ToBytesView(v)));
+      EXPECT_TRUE(InvertKeyword(*field, doc_limits::kMin, ToBytesView(v)));
     }
     EXPECT_TRUE(field->Log().Size() != 0);
     return field;
@@ -790,6 +798,160 @@ TEST(InverterScatterTest, KeyWidthAndBytesOfLiveTerms) {
   check(*keywords(3, descending), 11, 33);
   const std::string_view fixed[]{"abc", "xyz", "abc"};
   check(*keywords(4, fixed), 3, 6);
+}
+
+DocOrder OrderOf(std::span<const uint32_t> new2old) {
+  DocOrder order;
+  order.new2old.assign(new2old.begin(), new2old.end());
+  order.old2doc.resize(new2old.size());
+  for (uint32_t row = 0; row != new2old.size(); ++row) {
+    order.old2doc[new2old[row]] = row;
+  }
+  return order;
+}
+
+void AssertRemappedKeys(std::span<const std::string> vals,
+                        std::span<const uint32_t> new2old) {
+  auto& mem = DefaultMemory();
+  FieldsInverter inv_old{mem};
+  FieldsInverter inv_new{mem};
+  auto* old_field =
+    inv_old.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
+  auto* new_field =
+    inv_new.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
+  for (uint32_t row = 0; row != vals.size(); ++row) {
+    ASSERT_TRUE(InvertKeyword(*old_field, row, ToBytesView(vals[row])));
+    ASSERT_TRUE(
+      InvertKeyword(*new_field, row, ToBytesView(vals[new2old[row]])));
+  }
+
+  ScatterScratch remapped_scratch;
+  ScatteredField remapped{mem, remapped_scratch};
+  remapped.Reset(*old_field, OrderOf(new2old));
+  ScatterScratch expected_scratch;
+  ScatteredField expected{mem, expected_scratch};
+  expected.Reset(*new_field);
+
+  ASSERT_EQ(expected.TermCount(), remapped.TermCount());
+  for (size_t r = 0; r != expected.TermCount(); ++r) {
+    ASSERT_EQ(TermBytes(expected, r), TermBytes(remapped, r)) << r;
+    ASSERT_EQ(expected.TermBegin(r), remapped.TermBegin(r)) << r;
+    ASSERT_EQ(expected.TermEnd(r), remapped.TermEnd(r)) << r;
+  }
+  for (uint64_t k = 0; k != new2old.size(); ++k) {
+    ASSERT_EQ(RowDoc(expected, k), RowDoc(remapped, k)) << k;
+  }
+}
+
+std::vector<uint32_t> Shuffled(size_t n, uint64_t seed) {
+  std::vector<uint32_t> order(n);
+  std::iota(order.begin(), order.end(), uint32_t{0});
+  std::mt19937_64 rng{seed};
+  std::ranges::shuffle(order, rng);
+  return order;
+}
+
+TEST(InverterScatterTest, RemapSortedUniqueKeys) {
+  std::vector<std::string> vals;
+  for (size_t i = 0; i != 3000; ++i) {
+    vals.push_back(absl::StrCat("pk_", absl::Dec(i, absl::kZeroPad8)));
+  }
+  AssertRemappedKeys(vals, Shuffled(vals.size(), 1));
+}
+
+TEST(InverterScatterTest, RemapShuffledUniqueKeys) {
+  std::vector<std::string> vals;
+  for (const auto i : Shuffled(3000, 2)) {
+    vals.push_back(absl::StrCat("pk_", absl::Dec(i, absl::kZeroPad8)));
+  }
+  AssertRemappedKeys(vals, Shuffled(vals.size(), 3));
+}
+
+TEST(InverterScatterTest, RemapFoldedDuplicateKeys) {
+  std::vector<std::string> vals;
+  for (const auto i : Shuffled(3000, 4)) {
+    vals.push_back(absl::StrCat("pk_", absl::Dec(i % 700, absl::kZeroPad8)));
+  }
+  AssertRemappedKeys(vals, Shuffled(vals.size(), 5));
+}
+
+TEST(InverterScatterTest, RemapTermsThatRepeatInADocument) {
+  std::mt19937_64 rng{6};
+  auto& mem = DefaultMemory();
+  auto batch = std::make_unique<TokenBatch>();
+  for (const uint32_t docs : {40, 3000, 70000}) {
+    std::vector<std::string> texts(docs);
+    for (auto& text : texts) {
+      for (size_t words = 1 + rng() % 12; words != 0; --words) {
+        const auto pick = rng() % 100;
+        absl::StrAppend(&text, pick < 70   ? "often "
+                               : pick < 95 ? "some "
+                               : pick < 99 ? "few "
+                                           : "rare ");
+      }
+    }
+    std::vector<uint32_t> falling(docs);
+    std::iota(falling.rbegin(), falling.rend(), uint32_t{0});
+    for (const auto& new2old : {falling, Shuffled(docs, docs)}) {
+      for (const auto features :
+           {IndexFeatures::Freq | IndexFeatures::Pos,
+            IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs}) {
+        SCOPED_TRACE(absl::StrCat("docs ", docs, ", first ", new2old[0],
+                                  ", features ", static_cast<int>(features)));
+        FieldsInverter inv_old{mem};
+        FieldsInverter inv_new{mem};
+        auto* old_field = inv_old.Emplace(1, StringLayout::kStrings, features);
+        auto* new_field = inv_new.Emplace(1, StringLayout::kStrings, features);
+        const auto invert = [&](FieldInverter& field, uint32_t row,
+                                const std::string& text) {
+          size_t cursor = 0;
+          batch->count = 0;
+          ASSERT_FALSE(FillSplitBatch(text, cursor, field.Layout(), *batch));
+          ASSERT_TRUE(::tests::InvertTokens(field, row, *batch, true));
+        };
+        for (uint32_t row = 0; row != docs; ++row) {
+          ASSERT_NO_FATAL_FAILURE(invert(*old_field, row, texts[row]));
+          ASSERT_NO_FATAL_FAILURE(invert(*new_field, row, texts[new2old[row]]));
+        }
+        ASSERT_NO_FATAL_FAILURE(
+          AssertSameScatter(*new_field, *old_field, mem, OrderOf(new2old)));
+      }
+    }
+  }
+}
+
+size_t ReorderBytes(const ScatterScratch& scratch) {
+  return scratch.sorted_docs.Bytes() + scratch.sorted_positions.Bytes() +
+         scratch.sorted_occurrences.Bytes();
+}
+
+TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {
+  constexpr uint32_t kDocs = 70000;
+  std::vector<uint32_t> new2old(kDocs);
+  for (uint32_t row = 0; row != kDocs; ++row) {
+    new2old[row] = kDocs - 1 - row;
+  }
+  const auto order = MakeDocOrder(std::move(new2old));
+  for (const auto features :
+       {IndexFeatures::Freq, IndexFeatures::Freq | IndexFeatures::Pos,
+        IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs}) {
+    auto& mem = DefaultMemory();
+    FieldsInverter inv{mem};
+    auto* field = inv.Emplace(1, StringLayout::kStrings, features);
+    auto batch = std::make_unique<TokenBatch>();
+    for (uint32_t row = 0; row != kDocs; ++row) {
+      size_t cursor = 0;
+      batch->count = 0;
+      FillSplitBatch("k", cursor, field->Layout(), *batch);
+      ASSERT_TRUE(::tests::InvertTokens(*field, row, *batch, true));
+    }
+    ScatterScratch scratch;
+    ScatteredField remapped{mem, scratch};
+    remapped.Reset(*field, order);
+    EXPECT_LT(0, ReorderBytes(scratch));
+    EXPECT_LE(ReorderBytes(scratch), ReorderScratchBytes(*field))
+      << static_cast<int>(field->Layout());
+  }
 }
 
 struct RejectFill {
@@ -823,7 +985,7 @@ struct RejectFill {
 
 TEST(InverterRejectTest, NonMonotonicPosLeavesLogUntouched) {
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv_a{mem};
   FieldsInverter inv_b{mem};
   auto* a = inv_a.Emplace(1, StringLayout::kStrings, features);
@@ -834,7 +996,7 @@ TEST(InverterRejectTest, NonMonotonicPosLeavesLogUntouched) {
   auto batch = std::make_unique<TokenBatch>();
   std::vector<DocRun> runs;
   const RejectFill fill{*batch, runs};
-  const auto doc0 = doc_limits::min();
+  const auto doc0 = doc_limits::kMin;
 
   fill(doc0, {"alpha", "bravo"}, {1, 2});
   ASSERT_TRUE(a->InvertBlock(*batch, {{runs}}));
@@ -857,9 +1019,9 @@ TEST(InverterRejectTest, NonMonotonicPosLeavesLogUntouched) {
   AssertSameScatter(*a, *b, mem);
 }
 
-TEST(InverterRejectTest, ZeroPosLeavesLogUntouched) {
+TEST(InverterRejectTest, PosPastTheLimitLeavesLogUntouched) {
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv_a{mem};
   FieldsInverter inv_b{mem};
   auto* a = inv_a.Emplace(1, StringLayout::kStrings, features);
@@ -870,7 +1032,44 @@ TEST(InverterRejectTest, ZeroPosLeavesLogUntouched) {
   auto batch = std::make_unique<TokenBatch>();
   std::vector<DocRun> runs;
   const RejectFill fill{*batch, runs};
-  const auto doc0 = doc_limits::min();
+  const auto doc0 = doc_limits::kMin;
+
+  fill(doc0, {"alpha", "bravo"}, {1, pos_limits::max()});
+  ASSERT_TRUE(a->InvertBlock(*batch, {{runs}}));
+  fill(doc0, {"alpha", "bravo"}, {1, pos_limits::max()});
+  ASSERT_TRUE(b->InvertBlock(*batch, {{runs}}));
+
+  const auto log_size = a->Log().Size();
+  const auto doc_slots = a->Log().DocTokens().Size();
+  fill(doc0 + 1, {"charlie", "delta"}, {1, pos_limits::max() + 1});
+  ASSERT_FALSE(a->InvertBlock(*batch, {{runs}}));
+  ASSERT_EQ("the document has more than 2147483647 token positions",
+            a->Error());
+  ASSERT_EQ(log_size, a->Log().Size());
+  ASSERT_EQ(doc_slots, a->Log().DocTokens().Size());
+
+  fill(doc0 + 2, {"echo"}, {1});
+  ASSERT_TRUE(a->InvertBlock(*batch, {{runs}}));
+  fill(doc0 + 2, {"echo"}, {1});
+  ASSERT_TRUE(b->InvertBlock(*batch, {{runs}}));
+
+  AssertSameScatter(*a, *b, mem);
+}
+
+TEST(InverterRejectTest, ZeroPosLeavesLogUntouched) {
+  const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
+  auto& mem = DefaultMemory();
+  FieldsInverter inv_a{mem};
+  FieldsInverter inv_b{mem};
+  auto* a = inv_a.Emplace(1, StringLayout::kStrings, features);
+  auto* b = inv_b.Emplace(1, StringLayout::kStrings, features);
+  a->Configure({.explicit_pos = true});
+  b->Configure({.explicit_pos = true});
+
+  auto batch = std::make_unique<TokenBatch>();
+  std::vector<DocRun> runs;
+  const RejectFill fill{*batch, runs};
+  const auto doc0 = doc_limits::kMin;
 
   fill(doc0, {"alpha", "bravo"}, {1, 2});
   ASSERT_TRUE(a->InvertBlock(*batch, {{runs}}));
@@ -896,7 +1095,7 @@ TEST(InverterRejectTest, ZeroPosLeavesLogUntouched) {
 TEST(InverterRejectTest, OffsetRegressionLeavesLogUntouched) {
   const auto features =
     IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs;
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv_a{mem};
   FieldsInverter inv_b{mem};
   auto* a = inv_a.Emplace(1, StringLayout::kStrings, features);
@@ -905,7 +1104,7 @@ TEST(InverterRejectTest, OffsetRegressionLeavesLogUntouched) {
   auto batch = std::make_unique<TokenBatch>();
   std::vector<DocRun> runs;
   const RejectFill fill{*batch, runs};
-  const auto doc0 = doc_limits::min();
+  const auto doc0 = doc_limits::kMin;
 
   fill(doc0, {"alpha", "bravo"}, {}, {{0, 5}, {6, 11}});
   ASSERT_TRUE(a->InvertBlock(*batch, {{runs}}));
@@ -931,7 +1130,7 @@ TEST(InverterRejectTest, OffsetRegressionLeavesLogUntouched) {
 TEST(InverterRejectTest, OffsetWraparoundLeavesLogUntouched) {
   const auto features =
     IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs;
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv_a{mem};
   FieldsInverter inv_b{mem};
   auto* a = inv_a.Emplace(1, StringLayout::kStrings, features);
@@ -940,7 +1139,7 @@ TEST(InverterRejectTest, OffsetWraparoundLeavesLogUntouched) {
   auto batch = std::make_unique<TokenBatch>();
   std::vector<DocRun> runs;
   const RejectFill fill{*batch, runs};
-  const auto doc0 = doc_limits::min();
+  const auto doc0 = doc_limits::kMin;
 
   fill(doc0, {"alpha"}, {}, {{0, 4000000000u}});
   ASSERT_TRUE(a->InvertBlock(*batch, {{runs}}));
@@ -964,11 +1163,11 @@ TEST(InverterRejectTest, OffsetWraparoundLeavesLogUntouched) {
 }
 
 TEST(InverterPipelineTest, TermsLayoutKeywordPostings) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(3, StringLayout::kStrings, IndexFeatures::Freq);
 
-  const auto d = doc_limits::min();
+  const auto d = doc_limits::kMin;
   ASSERT_TRUE(InvertKeyword(*field, d, ToBytesView("red")));
   ASSERT_TRUE(InvertKeyword(*field, d, ToBytesView("green")));
   ASSERT_TRUE(InvertKeyword(*field, d, ToBytesView("red")));
@@ -987,11 +1186,11 @@ TEST(InverterPipelineTest, TermsLayoutKeywordPostings) {
 }
 
 TEST(InverterPipelineTest, TermsLayoutRepeatedKeywords) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(5, StringLayout::kStrings, IndexFeatures::Freq);
 
-  const auto d = doc_limits::min();
+  const auto d = doc_limits::kMin;
   for (uint32_t k = 0; k < 5; ++k) {
     ASSERT_TRUE(InvertKeyword(*field, d + k, ToBytesView("quint")));
     if (k < 3) {
@@ -1020,11 +1219,11 @@ TEST(InverterPipelineTest, TermsLayoutRepeatedKeywords) {
 }
 
 TEST(InverterPipelineTest, TermsLayoutDistinctKeywords) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(4, StringLayout::kStrings, IndexFeatures::Freq);
 
-  const auto d = doc_limits::min();
+  const auto d = doc_limits::kMin;
   ASSERT_TRUE(InvertKeyword(*field, d, ToBytesView("pk_b")));
   ASSERT_TRUE(InvertKeyword(*field, d + 1, ToBytesView("pk_a")));
   ASSERT_TRUE(InvertKeyword(*field, d + 2, ToBytesView("pk_c")));
@@ -1041,7 +1240,7 @@ TEST(InverterPipelineTest, TermsLayoutDistinctKeywords) {
 }
 
 TEST(InverterPipelineTest, MultiBatchLongValue) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(1, StringLayout::kStrings,
                             IndexFeatures::Freq | IndexFeatures::Pos);
@@ -1053,7 +1252,7 @@ TEST(InverterPipelineTest, MultiBatchLongValue) {
     text += "t" + std::to_string(i) + " ";
   }
 
-  const auto d = doc_limits::min();
+  const auto d = doc_limits::kMin;
   bool more;
   size_t rounds = 0;
   size_t cursor = 0;
@@ -1067,7 +1266,7 @@ TEST(InverterPipelineTest, MultiBatchLongValue) {
   ASSERT_EQ(kTokens, field->Dictionary().Size());
   ASSERT_EQ(kTokens, field->Log().Size());
 
-  ScatterScratch scratch{mem.rm};
+  ScatterScratch scratch;
   ScatteredField scattered{mem, scratch};
   scattered.Reset(*field);
   ASSERT_EQ(kTokens, scattered.TermCount());
@@ -1077,7 +1276,7 @@ TEST(InverterPipelineTest, MultiBatchLongValue) {
 }
 
 TEST(InverterPipelineTest, MultiBatchOffsets) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   const auto features =
     IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs;
@@ -1090,7 +1289,7 @@ TEST(InverterPipelineTest, MultiBatchOffsets) {
   }
 
   auto batch = std::make_unique<TokenBatch>();
-  const auto d = doc_limits::min();
+  const auto d = doc_limits::kMin;
   bool more;
   size_t rounds = 0;
   size_t cursor = 0;
@@ -1102,7 +1301,7 @@ TEST(InverterPipelineTest, MultiBatchOffsets) {
   } while (more);
   ASSERT_GT(rounds, 1);
 
-  ScatterScratch scratch{mem.rm};
+  ScatterScratch scratch;
   ScatteredField scattered{mem, scratch};
   scattered.Reset(*field);
 
@@ -1119,13 +1318,13 @@ TEST(InverterPipelineTest, MultiBatchOffsets) {
 }
 
 TEST(InverterPipelineTest, DenseAfterExplicitDoc) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
   auto* field = inv.Emplace(1, StringLayout::kStrings, features);
   field->Configure({.explicit_pos = true});
 
-  const auto d = doc_limits::min();
+  const auto d = doc_limits::kMin;
 
   auto batch = std::make_unique<TokenBatch>();
   batch->count = 2;
@@ -1149,11 +1348,8 @@ TEST(InverterPipelineTest, DenseAfterExplicitDoc) {
 namespace {
 
 TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
-  MemoryDirectory dir;
-  auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kText = 2;
   constexpr auto kKeywordFeatures = IndexFeatures::Freq;
@@ -1168,7 +1364,7 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
   };
 
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (const auto& [keyword, text] : rows) {
       auto doc = trx.Insert();
       const auto d = doc.DocId();
@@ -1197,21 +1393,21 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
           return true;
         }));
     }
-    ASSERT_TRUE(trx.Commit());
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir.Commit(writer);
 
-  auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(3, reader.docs_count());
+  auto reader = dir.Read();
+  ASSERT_EQ(3, reader.Docs());
   const auto& segment = (reader)[0];
 
-  const auto* keyword_reader = segment.field(kKeyword);
+  const auto* keyword_reader = segment.Field(kKeyword);
   ASSERT_NE(nullptr, keyword_reader);
   {
     auto terms = keyword_reader->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("alpha"), terms->value());
-    auto docs = ::tests::Docs(terms->postings(kKeywordFeatures));
+    auto docs = ::tests::Docs(*keyword_reader, terms->cookie(),
+                              kKeywordFeatures, terms->positions());
     ASSERT_FALSE(irs::doc_limits::eof(docs->Next()));
     ASSERT_FALSE(irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
@@ -1220,7 +1416,7 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
     ASSERT_FALSE(terms->next());
   }
 
-  const auto* text_reader = segment.field(kText);
+  const auto* text_reader = segment.Field(kText);
   ASSERT_NE(nullptr, text_reader);
   ASSERT_EQ(kTextFeatures,
             text_reader->meta().index_features &
@@ -1228,7 +1424,8 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
   {
     auto terms = text_reader->iterator();
     ASSERT_TRUE(terms->seek(ToBytesView("fox")));
-    auto docs = ::tests::Docs(terms->postings(kTextFeatures), kTextFeatures);
+    auto docs = ::tests::Docs(*text_reader, terms->cookie(), kTextFeatures,
+                              terms->positions());
     auto* pos = docs->Positions();
     ASSERT_NE(nullptr, pos);
 
@@ -1254,11 +1451,8 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
 }
 
 TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
-  MemoryDirectory dir;
-  auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  auto writer = dir.Session();
   constexpr field_id kFreq3 = 1;
   constexpr field_id kFreq1 = 2;
   constexpr auto kFeatures =
@@ -1270,7 +1464,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
   auto batch = std::make_unique<TokenBatch>();
 
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (doc_id_t i = 0; i < kFreq1Docs; ++i) {
       auto doc = trx.Insert();
       const auto d = doc.DocId();
@@ -1299,26 +1493,26 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
           return fld.InvertBlock(*batch, DocRuns{{&run, 1}, false});
         }));
     }
-    ASSERT_TRUE(trx.Commit());
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir.Commit(writer);
 
-  auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(kFreq1Docs, reader.docs_count());
+  auto reader = dir.Read();
+  ASSERT_EQ(kFreq1Docs, reader.Docs());
   const auto& segment = (reader)[0];
 
   {
-    const auto* field = segment.field(kFreq3);
+    const auto* field = segment.Field(kFreq3);
     ASSERT_NE(nullptr, field);
     auto terms = field->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("t"), terms->value());
-    auto docs = ::tests::Docs(terms->postings(kFeatures), kFeatures);
+    auto docs =
+      ::tests::Docs(*field, terms->cookie(), kFeatures, terms->positions());
     auto* pos = docs->Positions();
     ASSERT_NE(nullptr, pos);
     auto* offs = irs::GetMutable<OffsAttr>(pos);
     ASSERT_NE(nullptr, offs);
-    doc_id_t expected = doc_limits::min();
+    doc_id_t expected = doc_limits::kMin;
     for (doc_id_t i = 0; i < kFreq3Docs; ++i, ++expected) {
       ASSERT_EQ(expected, docs->Next());
       ASSERT_EQ(3, docs->GetFreq());
@@ -1334,12 +1528,13 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
     ASSERT_FALSE(terms->next());
   }
   {
-    const auto* field = segment.field(kFreq1);
+    const auto* field = segment.Field(kFreq1);
     ASSERT_NE(nullptr, field);
     auto terms = field->iterator();
     ASSERT_TRUE(terms->next());
-    auto docs = ::tests::Docs(terms->postings(kFeatures), kFeatures);
-    doc_id_t expected = doc_limits::min();
+    auto docs =
+      ::tests::Docs(*field, terms->cookie(), kFeatures, terms->positions());
+    doc_id_t expected = doc_limits::kMin;
     for (doc_id_t i = 0; i < kFreq1Docs; ++i, ++expected) {
       ASSERT_EQ(expected, docs->Next());
       ASSERT_EQ(1, docs->GetFreq());
@@ -1349,7 +1544,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
   }
 }
 
-bool InsertNullIfAny(const IndexWriter::Document& doc, field_id id,
+bool InsertNullIfAny(const SegmentWriter::Batch& doc, field_id id,
                      const duckdb::UnifiedVectorFormat& fmt, uint32_t n,
                      doc_id_t first_doc) {
   return !analysis::HasInvalidRows(fmt, n) ||
@@ -1359,17 +1554,14 @@ bool InsertNullIfAny(const IndexWriter::Document& doc, field_id id,
 }
 
 TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
-  MemoryDirectory dir;
-  auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kNull = 2;
 
   {
-    auto trx = writer->GetBatch();
-    auto doc = trx.Insert(false, 3);
+    auto& trx = writer;
+    auto doc = trx.Insert(3);
     ASSERT_TRUE(doc);
     const auto d = doc.DocId();
 
@@ -1382,37 +1574,33 @@ TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
     validity.SetInvalid(0);
     validity.SetValid(0);
     duckdb::UnifiedVectorFormat fmt;
-    vec.ToUnifiedFormat(3, fmt);
-    ASSERT_FALSE(fmt.validity.AllValid());
+    vec.ToUnifiedFormat(fmt);
+    ASSERT_FALSE(fmt.validity.CannotHaveNull());
 
     ASSERT_TRUE(doc.WithField(
       kKeyword, StringLayout::kStrings, IndexFeatures::None,
       [&](FieldInverter& fld) { return fld.InvertKeywordBlock(fmt, 3, d); }));
     ASSERT_TRUE(InsertNullIfAny(doc, kNull, fmt, 3, d));
-    ASSERT_TRUE(trx.Commit());
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir.Commit(writer);
 
-  auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto reader = dir.Read();
   const auto& segment = (reader)[0];
-  ASSERT_NE(nullptr, segment.field(kKeyword));
-  ASSERT_EQ(nullptr, segment.field(kNull, StringLayout::kNulls));
+  ASSERT_NE(nullptr, segment.Field(kKeyword));
+  ASSERT_EQ(nullptr, segment.Field(kNull, StringLayout::kNulls));
 }
 
 TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
-  MemoryDirectory dir;
-  auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kNull = 2;
-  irs::doc_id_t d = irs::doc_limits::invalid();
+  irs::doc_id_t d = irs::doc_limits::kInvalid;
 
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     {
-      auto doc = trx.Insert(false, 3);
+      auto doc = trx.Insert(3);
       ASSERT_TRUE(doc);
       d = doc.DocId();
 
@@ -1422,7 +1610,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
       slots[2] = duckdb::string_t{"c", 1};
       duckdb::FlatVector::ValidityMutable(vec).SetInvalid(1);
       duckdb::UnifiedVectorFormat fmt;
-      vec.ToUnifiedFormat(3, fmt);
+      vec.ToUnifiedFormat(fmt);
 
       ASSERT_TRUE(doc.WithField(
         kKeyword, StringLayout::kStrings, IndexFeatures::None,
@@ -1430,7 +1618,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
       ASSERT_TRUE(InsertNullIfAny(doc, kNull, fmt, 3, d));
     }
     {
-      auto doc = trx.Insert(false, 3);
+      auto doc = trx.Insert(3);
       ASSERT_TRUE(doc);
       const auto d2 = doc.DocId();
       ASSERT_EQ(d + 3, d2);
@@ -1446,7 +1634,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
       sel.set_index(2, 0);
       vec.Slice(sel, 3);
       duckdb::UnifiedVectorFormat fmt;
-      vec.ToUnifiedFormat(3, fmt);
+      vec.ToUnifiedFormat(fmt);
       ASSERT_NE(duckdb::FlatVector::IncrementalSelectionVector(), fmt.sel);
 
       ASSERT_TRUE(doc.WithField(kKeyword, StringLayout::kStrings,
@@ -1455,39 +1643,40 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
                                 }));
       ASSERT_TRUE(InsertNullIfAny(doc, kNull, fmt, 3, d2));
     }
-    ASSERT_TRUE(trx.Commit());
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir.Commit(writer);
 
-  auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto reader = dir.Read();
   const auto& segment = (reader)[0];
 
-  const auto* keyword_reader = segment.field(kKeyword);
+  const auto* keyword_reader = segment.Field(kKeyword);
   ASSERT_NE(nullptr, keyword_reader);
   {
     auto terms = keyword_reader->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("a"), terms->value());
-    auto docs = ::tests::Docs(terms->postings(IndexFeatures::None));
+    auto docs =
+      ::tests::Docs(*keyword_reader, terms->cookie(), IndexFeatures::None);
     EXPECT_EQ(d, docs->Next());
     EXPECT_EQ(d + 3, docs->Next());
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("c"), terms->value());
-    docs = ::tests::Docs(terms->postings(IndexFeatures::None));
+    docs = ::tests::Docs(*keyword_reader, terms->cookie(), IndexFeatures::None);
     EXPECT_EQ(d + 2, docs->Next());
     EXPECT_EQ(d + 5, docs->Next());
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
     ASSERT_FALSE(terms->next());
   }
 
-  const auto* null_reader = segment.field(kNull, StringLayout::kNulls);
+  const auto* null_reader = segment.Field(kNull, StringLayout::kNulls);
   ASSERT_NE(nullptr, null_reader);
   {
     auto terms = null_reader->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(irs::bytes_view{}, terms->value());
-    auto docs = ::tests::Docs(terms->postings(IndexFeatures::None));
+    auto docs =
+      ::tests::Docs(*null_reader, terms->cookie(), IndexFeatures::None);
     EXPECT_EQ(d + 1, docs->Next());
     EXPECT_EQ(d + 4, docs->Next());
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
@@ -1498,17 +1687,12 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
 }  // namespace
 namespace {
 
-class WhitespaceSyn final : public analysis::TypedTokenizer<WhitespaceSyn> {
+class WhitespaceSyn final
+  : public ::tests::MockTokenizer<
+      WhitespaceSyn, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "test_whitespace_syn";
-  }
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
   }
 
   template<TokenLayout Layout>
@@ -1556,8 +1740,8 @@ struct DumpedTerm {
 };
 
 std::vector<DumpedTerm> DumpField(const FieldInverter& field,
-                                  InverterMemory& mem) {
-  ScatterScratch scratch{mem.rm};
+                                  duckdb::Allocator& mem) {
+  ScatterScratch scratch;
   ScatteredField scattered{mem, scratch};
   scattered.Reset(field);
 
@@ -1586,7 +1770,7 @@ TEST(InverterDriverTest, SynonymOverlapsExactPostings) {
     {"lazy dog"},
   };
 
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(1, StringLayout::kStrings, features);
 
@@ -1596,7 +1780,7 @@ TEST(InverterDriverTest, SynonymOverlapsExactPostings) {
     ASSERT_TRUE(field->InvertBlock(batch, runs));
   };
   ::tests::FnTokenSink sink{TokenLayout::TermsPosOffs, invert};
-  doc_id_t d = doc_limits::min();
+  doc_id_t d = doc_limits::kMin;
   for (const auto& values : docs) {
     for (const auto& v : values) {
       sink.writer.BeginValue(d, static_cast<uint32_t>(v.size()));
@@ -1607,7 +1791,7 @@ TEST(InverterDriverTest, SynonymOverlapsExactPostings) {
     ++d;
   }
 
-  const auto d0 = doc_limits::min();
+  const auto d0 = doc_limits::kMin;
   AssertField(
     *field, mem,
     {"SYN", "brown", "dog", "fox", "here", "lazy", "quick", "second", "syn",
@@ -1633,7 +1817,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   const auto layout = TokenLayout::TermsPosOffs;
 
   auto make_config = [] {
-    analysis::TokenizerConfig cfg;
+    analysis::TokenizerOptions cfg;
     cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
     return cfg;
   };
@@ -1646,19 +1830,19 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   long_value.pop_back();
   docs.push_back(std::move(long_value));
 
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* by_value = inv.Emplace(1, StringLayout::kStrings, features);
   auto* by_column = inv.Emplace(2, StringLayout::kStrings, features);
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     ASSERT_NE(nullptr, analyzer);
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(by_value->InvertBlock(batch, runs));
     };
     ::tests::FnTokenSink sink{layout, invert};
-    doc_id_t d = doc_limits::min();
+    doc_id_t d = doc_limits::kMin;
     for (const auto& v : docs) {
       sink.writer.BeginValue(d, static_cast<uint32_t>(v.size()));
       ASSERT_TRUE(analyzer->Fill(v, sink.writer, {sink.layout}));
@@ -1669,7 +1853,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   }
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     ASSERT_NE(nullptr, analyzer);
     std::vector<duckdb::string_t> values;
     for (const auto& v : docs) {
@@ -1680,7 +1864,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
       ASSERT_TRUE(by_column->InvertBlock(batch, runs));
     };
     ::tests::FnTokenSink sink{layout, invert};
-    ::tests::FillColumn(*analyzer, values, doc_limits::min(), sink.writer,
+    ::tests::FillColumn(*analyzer, values, doc_limits::kMin, sink.writer,
                         sink.layout);
     sink.writer.Finish();
   }
@@ -1695,7 +1879,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   const auto layout = TokenLayout::TermsPos;
 
   auto make_config = [] {
-    analysis::TokenizerConfig cfg;
+    analysis::TokenizerOptions cfg;
     cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
     return cfg;
   };
@@ -1709,18 +1893,18 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   docs.push_back(std::move(long_value));
   docs.push_back("tail,a");
 
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* per_value = inv.Emplace(1, StringLayout::kStrings, features);
   auto* block = inv.Emplace(2, StringLayout::kStrings, features);
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(per_value->InvertBlock(batch, runs));
     };
     ::tests::FnTokenSink sink{layout, invert};
-    doc_id_t d = doc_limits::min();
+    doc_id_t d = doc_limits::kMin;
     for (const auto& v : docs) {
       sink.writer.BeginValue(d, static_cast<uint32_t>(v.size()));
       ASSERT_TRUE(analyzer->Fill(v, sink.writer, {sink.layout}));
@@ -1731,12 +1915,12 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   }
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(block->InvertBlock(batch, runs));
     };
     ::tests::FnTokenSink sink{layout, invert};
-    doc_id_t d = doc_limits::min();
+    doc_id_t d = doc_limits::kMin;
     for (const auto& v : docs) {
       sink.writer.BeginValue(d, static_cast<uint32_t>(v.size()));
       ASSERT_TRUE(analyzer->Fill(v, sink.writer, {sink.layout}));
@@ -1822,7 +2006,7 @@ void FillDictionaryEntries(analysis::Tokenizer& analyzer, FieldInverter& field,
     ASSERT_TRUE(field.AppendEntries(batch, runs));
   };
   ::tests::FnTokenSink sink{layout, append};
-  analyzer.Fill(values, size, doc_limits::min(), sink.writer, {layout});
+  analyzer.Fill(values, size, doc_limits::kMin, sink.writer, {layout});
   sink.writer.Finish();
 }
 
@@ -1846,14 +2030,14 @@ void AssertDictionaryMatchesFlat(MakeAnalyzer make, IndexFeatures features) {
   auto entries = MakeEntries(c);
   const auto size = static_cast<uint32_t>(c.entries.size());
 
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* flat = inv.Emplace(1, StringLayout::kStrings, features);
   auto* dict = inv.Emplace(2, StringLayout::kStrings, features);
   auto flat_analyzer = make();
   auto dict_analyzer = make();
 
-  doc_id_t first_doc = doc_limits::min();
+  doc_id_t first_doc = doc_limits::kMin;
   for (const auto& rows : c.chunks) {
     FillFlatRows(*flat_analyzer, *flat, c, rows, first_doc);
 
@@ -1877,9 +2061,9 @@ void AssertDictionaryMatchesFlat(MakeAnalyzer make, IndexFeatures features) {
 }
 
 analysis::Tokenizer::ptr MakeSpaceDelimited() {
-  analysis::TokenizerConfig cfg;
+  analysis::TokenizerOptions cfg;
   cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = " "};
-  return analysis::CreateTokenizer(std::move(cfg), ::tests::Cache());
+  return ::tests::MakeBound(cfg);
 }
 
 TEST(InverterDictionaryTest, DensePositionsMatchFlat) {
@@ -1907,12 +2091,12 @@ TEST(InverterDictionaryTest, KeywordMatchesFlat) {
   for (const auto features :
        {IndexFeatures::Freq, IndexFeatures::Freq | IndexFeatures::Pos,
         IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs}) {
-    auto mem = DefaultMemory();
+    auto& mem = DefaultMemory();
     FieldsInverter inv{mem};
     auto* flat = inv.Emplace(1, StringLayout::kStrings, features);
     auto* dict = inv.Emplace(2, StringLayout::kStrings, features);
 
-    doc_id_t first_doc = doc_limits::min();
+    doc_id_t first_doc = doc_limits::kMin;
     for (const auto& rows : c.chunks) {
       duckdb::SelectionVector sel;
       duckdb::Vector sliced{duckdb::LogicalType::VARCHAR};
@@ -1940,7 +2124,7 @@ TEST(InverterDictionaryTest, ConstantMatchesFlat) {
   for (const auto features :
        {IndexFeatures::Freq, IndexFeatures::Freq | IndexFeatures::Pos,
         IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs}) {
-    auto mem = DefaultMemory();
+    auto& mem = DefaultMemory();
     FieldsInverter inv{mem};
     auto* flat = inv.Emplace(1, StringLayout::kStrings, features);
     auto* dict = inv.Emplace(2, StringLayout::kStrings, features);
@@ -1949,7 +2133,7 @@ TEST(InverterDictionaryTest, ConstantMatchesFlat) {
 
     const DictionaryCase c{.entries = {text}, .chunks = {}};
     FillFlatRows(*flat_analyzer, *flat, c, std::vector<uint32_t>(kRows, 0),
-                 doc_limits::min());
+                 doc_limits::kMin);
 
     duckdb::Vector constant{duckdb::Value{text}, duckdb::count_t(kRows)};
     duckdb::UnifiedVectorFormat fmt;
@@ -1957,7 +2141,7 @@ TEST(InverterDictionaryTest, ConstantMatchesFlat) {
     ASSERT_FALSE(dict->HasDictionary({}, 1));
     FillDictionaryEntries(*dict_analyzer, *dict, {}, fmt, 1);
     ASSERT_FALSE(dict->HasDictionary({}, 1));
-    ASSERT_TRUE(dict->InvertDictionaryRows(fmt, kRows, doc_limits::min()));
+    ASSERT_TRUE(dict->InvertDictionaryRows(fmt, kRows, doc_limits::kMin));
 
     ASSERT_EQ(flat->Log().Size(), dict->Log().Size());
     AssertSameScatter(*flat, *dict, mem);
@@ -1968,7 +2152,7 @@ template<typename T>
 void NumericBlockMatchesPerValue(const std::vector<T>& vals) {
   const auto features = IndexFeatures::None;
 
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv_ref{mem};
   FieldsInverter inv_blk{mem};
   auto* ref = inv_ref.Emplace(1, StringLayout::kStrings, features);
@@ -1976,7 +2160,7 @@ void NumericBlockMatchesPerValue(const std::vector<T>& vals) {
 
   {
     auto batch = std::make_unique<TokenBatch>();
-    doc_id_t d = doc_limits::min();
+    doc_id_t d = doc_limits::kMin;
     for (const auto v : vals) {
       batch->count = 0;
       AppendNumericTermsBlock(*batch, std::span<const T>{&v, 1});
@@ -1995,7 +2179,7 @@ void NumericBlockMatchesPerValue(const std::vector<T>& vals) {
         runs.clear();
       }
     };
-    doc_id_t d = doc_limits::min();
+    doc_id_t d = doc_limits::kMin;
     for (const auto v : vals) {
       if (batch->count + 1 >= TokenBatch::kCapacity) {
         flush();
@@ -2057,7 +2241,7 @@ TEST(InverterNumericBlockTest, BooleanMatchesPerValueStream) {
     vals.push_back((i % 7) < 3);
   }
 
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv_ref{mem};
   FieldsInverter inv_blk{mem};
   auto* ref = inv_ref.Emplace(1, StringLayout::kStrings, features);
@@ -2065,7 +2249,7 @@ TEST(InverterNumericBlockTest, BooleanMatchesPerValueStream) {
 
   {
     auto batch = std::make_unique<TokenBatch>();
-    doc_id_t d = doc_limits::min();
+    doc_id_t d = doc_limits::kMin;
     for (const bool v : vals) {
       batch->count = 0;
       const auto term = ::tests::BooleanTerm(v);
@@ -2079,7 +2263,7 @@ TEST(InverterNumericBlockTest, BooleanMatchesPerValueStream) {
   {
     std::vector<duckdb::string_t> terms;
     std::vector<doc_id_t> docs;
-    doc_id_t d = doc_limits::min();
+    doc_id_t d = doc_limits::kMin;
     for (const bool v : vals) {
       const auto term = ::tests::BooleanTerm(v);
       terms.push_back(
@@ -2099,7 +2283,7 @@ TEST(InverterNumericBlockTest, BooleanMatchesPerValueStream) {
 }
 
 TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
 
   duckdb::Vector vec{duckdb::LogicalType::BIGINT};
@@ -2113,9 +2297,9 @@ TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
   duckdb::FlatVector::ValidityMutable(vec).SetInvalid(2);
   duckdb::FlatVector::ValidityMutable(vec).SetInvalid(5);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(kN, fmt);
+  vec.ToUnifiedFormat(fmt);
 
-  const auto first = doc_limits::min();
+  const auto first = doc_limits::kMin;
   auto* uvf = inv.Emplace(1, NumericLayout::kNumbers, IndexFeatures::None);
   ASSERT_NE(nullptr, uvf);
   const auto* data = duckdb::UnifiedVectorFormat::GetData<int64_t>(fmt);
@@ -2155,7 +2339,7 @@ TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
   }
   base.Slice(sel, 6);
   duckdb::UnifiedVectorFormat dict_fmt;
-  base.ToUnifiedFormat(6, dict_fmt);
+  base.ToUnifiedFormat(dict_fmt);
   ASSERT_NE(duckdb::FlatVector::IncrementalSelectionVector(), dict_fmt.sel);
 
   auto* dict_field =
@@ -2186,7 +2370,7 @@ TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
 }
 
 TEST(MemberDocsTest, PushesFollowValidityAndDropRepeats) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto docs_of = inv.Docs(1, DictLayout::Json);
 
@@ -2204,7 +2388,7 @@ TEST(MemberDocsTest, PushesFollowValidityAndDropRepeats) {
   sel.set_index(4, 2);
   vec.Slice(sel, 5);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(5, fmt);
+  vec.ToUnifiedFormat(fmt);
 
   const doc_id_t d = 10;
   docs_of.PushBools(fmt, 5, d);
@@ -2228,13 +2412,13 @@ TEST(MemberDocsTest, PushesFollowValidityAndDropRepeats) {
 }
 
 TEST(MemberDocsTest, FieldsHoldTheirLayoutsMembers) {
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   for (size_t layout = 0; layout != kDictLayouts; ++layout) {
     const auto dict_layout = static_cast<DictLayout>(layout);
     auto docs = inv.Docs(layout + 1, dict_layout);
     const auto value = [](DictMember member) {
-      return doc_limits::min() + static_cast<doc_id_t>(member);
+      return static_cast<doc_id_t>(member);
     };
     for (const auto member : LayoutMembers(dict_layout)) {
       if (!IsTermMember(member)) {
@@ -2255,7 +2439,7 @@ TEST(MemberDocsTest, FieldsHoldTheirLayoutsMembers) {
 TEST(InverterFieldTest, MetaCarriesRequestedFeatures) {
   constexpr auto kFeatures =
     IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs;
-  auto mem = DefaultMemory();
+  auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
   auto* field = inv.Emplace(1, StringLayout::kStrings, kFeatures);
   EXPECT_EQ(kFeatures, field->Meta().index_features);
@@ -2269,7 +2453,7 @@ TEST(InverterFieldTest, MetaCarriesRequestedFeatures) {
   batch->terms[0] = duckdb::string_t{"a", 1};
   batch->offs_start[0] = 0;
   batch->offs_end[0] = 1;
-  ASSERT_TRUE(::tests::InvertTokens(*field, doc_limits::min(), *batch, true));
+  ASSERT_TRUE(::tests::InvertTokens(*field, doc_limits::kMin, *batch, true));
   EXPECT_EQ(kFeatures, field->Meta().index_features);
 }
 
@@ -2280,13 +2464,11 @@ TEST(InverterEndToEndTest, EmptyPositionalFieldWritesNoStreams) {
     IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs;
 
   const auto run_case = [&](bool text_tokens) {
-    MemoryDirectory dir;
-    auto writer = ::tests::IndexWriter::Make(
-      dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
+    ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+    auto writer = dir.Session();
     auto batch = std::make_unique<TokenBatch>();
     {
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       for (const std::string_view keyword : {"alpha", "beta"}) {
         auto doc = trx.Insert();
         const auto d = doc.DocId();
@@ -2310,25 +2492,23 @@ TEST(InverterEndToEndTest, EmptyPositionalFieldWritesNoStreams) {
                           return fld.InvertBlock(*batch, DocRuns{{&run, 1}});
                         }));
       }
-      ASSERT_TRUE(trx.Commit());
     }
-    ASSERT_TRUE(writer->RefreshCommit());
+    dir.Commit(writer);
 
-    auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+    auto reader = dir.Read();
     const auto& segment = (reader)[0];
-    ASSERT_NE(nullptr, segment.field(kKeyword));
-    const auto* text = segment.field(kText);
+    ASSERT_NE(nullptr, segment.Field(kKeyword));
+    const auto* text = segment.Field(kText);
     EXPECT_EQ(text_tokens, text != nullptr);
     if (text) {
       EXPECT_EQ(kTextFeatures, text->meta().index_features & kTextFeatures);
     }
     bool has_pos = false;
     bool has_pay = false;
-    ASSERT_TRUE(dir.visit([&](std::string_view name) {
+    for (const auto& name : dir.Files()) {
       has_pos |= name.ends_with(".pos");
       has_pay |= name.ends_with(".pay");
-      return true;
-    }));
+    }
     EXPECT_EQ(text_tokens, has_pos);
     EXPECT_EQ(text_tokens, has_pay);
   };

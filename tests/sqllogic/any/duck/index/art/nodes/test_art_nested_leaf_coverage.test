@@ -1,0 +1,65 @@
+show-column-names false
+
+# description: Test ART nested leaf coverage (hit debug asserts)
+
+statement ok
+CREATE TABLE integers(i integer);
+
+statement ok
+CREATE INDEX i_index ON integers(i);
+
+# Node7 Leaf Insertion and Deletion Coverage.
+loop i 0 7
+
+statement ok
+INSERT INTO integers VALUES (2);
+
+endloop
+
+# serened renumbers rowids when it merges a table's storage pieces in the background (the row ids section of
+# docs/reference/sql/select), so each DELETE below takes the row with the smallest rowid when it runs
+statement ok
+DELETE FROM integers WHERE rowid = (SELECT min(rowid) FROM integers);
+
+query
+SELECT COUNT(*) FROM integers;
+----
+6
+
+# Node15 Leaf Insertion and Deletion Coverage.
+loop i 0 7
+
+statement ok
+INSERT INTO integers VALUES (2)
+
+endloop
+
+statement ok
+DELETE FROM integers WHERE rowid = (SELECT min(rowid) FROM integers)
+
+query
+SELECT COUNT(*) FROM integers
+----
+12
+
+# Node256 Leaf Insertion and Deletion Coverage.
+loop i 0 10
+
+statement ok
+INSERT INTO integers VALUES (2)
+
+endloop
+
+statement ok
+DELETE FROM integers WHERE rowid = (SELECT min(rowid) FROM integers)
+
+query
+SELECT COUNT(*) FROM integers
+----
+21
+
+statement ok
+DROP INDEX i_index
+
+statement ok
+DROP TABLE integers

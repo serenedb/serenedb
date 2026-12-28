@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: Test the list_sem aggregate function
+
+# incorrect usage
+statement error
+select list_sem()
+
+query
+select list_sem([1])
+----
+0
+
+statement ok
+create table aggr(k int[], v decimal(10,2)[], v2 decimal(10, 2)[]);
+
+statement ok
+insert into aggr values ([1, 2, 2, 2, 2], [10, 10, 20, 25, 30], [NULL, 11, 22, NULL, 35]);
+
+query
+select list_sem(k), list_sem(v), list_sem(v2)  from aggr;
+----
+0.17888543819998318	3.5777087639996634	5.663397749944292
+
+statement ok
+create table sems (l int[]);
+
+statement ok
+insert into sems values ([1, 2, 2, 2, 2]), ([1, 2, NULL, 2, 2, NULL, 2]), ([]), ([NULL]), (NULL);
+
+query rowsort
+select list_sem(l) from sems;
+----
+0.17888543819998318
+0.17888543819998318
+NULL
+NULL
+NULL

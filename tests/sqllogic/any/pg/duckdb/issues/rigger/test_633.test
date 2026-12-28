@@ -1,0 +1,20 @@
+# description: Issue 633
+
+# Query using LEFT() results in a segmentation fault
+statement ok
+CREATE TABLE t0(c0 BOOL);
+
+statement ok
+INSERT INTO t0(c0) VALUES (NULL);
+
+query
+SELECT LEFT(t0.c0::VARCHAR, -1) FROM t0;
+----
+left
+NULL
+
+query
+SELECT RIGHT(t0.c0::VARCHAR, -1) FROM t0;
+----
+right
+NULL

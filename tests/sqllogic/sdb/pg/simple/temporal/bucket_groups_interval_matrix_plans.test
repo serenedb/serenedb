@@ -20,272 +20,103 @@ statement ok
 INSERT INTO ivn VALUES (NULL, NULL, -1);
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '7 minutes', ts) AS b, count(*) AS c FROM iv GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '7 minutes', ts) AS b, count(*) AS c FROM iv GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────╮
-│ Projections:                                              │
-│ __internal_date_trunc_unbucket(#0, 420000000, 360000000), │
-│ #1                                                        │
-│ ~10,000 rows                                              │
-╰─────────────────────────────┬─────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ─────┴─────────────────────────────╮
-│ Groups: #0                                                │
-│ Aggregates: count_star()                                  │
-│ ~10,000 rows                                              │
-╰─────────────────────────────┬─────────────────────────────╯
-╭─ PROJECTION ────────────────┴─────────────────────────────╮
-│ Projections:                                              │
-│ __internal_date_trunc_bucket(ts, 420000000, 360000000)    │
-│ ~20,001 rows                                              │
-╰─────────────────────────────┬─────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────┴─────────────────────────────╮
-│ Table: iv                                                 │
-│ Projections: ts                                           │
-│ ~20,001 rows                                              │
-╰───────────────────────────────────────────────────────────╯
+PROJECTION (est=10000) Projections: __internal_date_trunc_unbucket(#0, 420000000, 360000000), #1
+  PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=20001) Projections: __internal_date_trunc_bucket(ts, 420000000, 360000000)
+      IRESEARCH_SCAN (est=20001) Table: iv; Projections: ts
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '90 seconds', ts, TIMESTAMP '2025-01-01 00:00:07') AS b, count(*) AS c FROM iv GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '90 seconds', ts, TIMESTAMP '2025-01-01 00:00:07') AS b, count(*) AS c FROM iv GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────────╮
-│ Projections:                                           │
-│ __internal_date_trunc_unbucket(#0, 90000000, 7000000), │
-│ #1                                                     │
-│ ~10,000 rows                                           │
-╰────────────────────────────┬───────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ────┴───────────────────────────╮
-│ Groups: #0                                             │
-│ Aggregates: count_star()                               │
-│ ~10,000 rows                                           │
-╰────────────────────────────┬───────────────────────────╯
-╭─ PROJECTION ───────────────┴───────────────────────────╮
-│ Projections:                                           │
-│ __internal_date_trunc_bucket(ts, 90000000, 7000000)    │
-│ ~20,001 rows                                           │
-╰────────────────────────────┬───────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────┴───────────────────────────╮
-│ Table: iv                                              │
-│ Projections: ts                                        │
-│ ~20,001 rows                                           │
-╰────────────────────────────────────────────────────────╯
+PROJECTION (est=10000) Projections: __internal_date_trunc_unbucket(#0, 90000000, 7000000), #1
+  PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=20001) Projections: __internal_date_trunc_bucket(ts, 90000000, 7000000)
+      IRESEARCH_SCAN (est=20001) Table: iv; Projections: ts
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '15 minutes', ts, INTERVAL '5 minutes') AS b, count(*) AS c FROM iv GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '15 minutes', ts, INTERVAL '5 minutes') AS b, count(*) AS c FROM iv GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────╮
-│ Projections:                                              │
-│ __internal_date_trunc_unbucket(#0, 900000000, 300000000), │
-│ #1                                                        │
-│ ~10,000 rows                                              │
-╰─────────────────────────────┬─────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ─────┴─────────────────────────────╮
-│ Groups: #0                                                │
-│ Aggregates: count_star()                                  │
-│ ~10,000 rows                                              │
-╰─────────────────────────────┬─────────────────────────────╯
-╭─ PROJECTION ────────────────┴─────────────────────────────╮
-│ Projections:                                              │
-│ __internal_date_trunc_bucket(ts, 900000000, 300000000)    │
-│ ~20,001 rows                                              │
-╰─────────────────────────────┬─────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────┴─────────────────────────────╮
-│ Table: iv                                                 │
-│ Projections: ts                                           │
-│ ~20,001 rows                                              │
-╰───────────────────────────────────────────────────────────╯
+PROJECTION (est=10000) Projections: __internal_date_trunc_unbucket(#0, 900000000, 300000000), #1
+  PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=20001) Projections: __internal_date_trunc_bucket(ts, 900000000, 300000000)
+      IRESEARCH_SCAN (est=20001) Table: iv; Projections: ts
 
 query
-EXPLAIN SELECT date_bin(INTERVAL '90 seconds', ts, TIMESTAMP '2025-01-01 00:00:07') AS b, count(*) AS c FROM iv GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_bin(INTERVAL '90 seconds', ts, TIMESTAMP '2025-01-01 00:00:07') AS b, count(*) AS c FROM iv GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────╮
-│ Projections:                                                    │
-│ __internal_date_trunc_unbucket(#0, 90000000, 1735689607000000), │
-│ #1                                                              │
-│ ~10,000 rows                                                    │
-╰────────────────────────────────┬────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ────────┴────────────────────────────────╮
-│ Groups: #0                                                      │
-│ Aggregates: count_star()                                        │
-│ ~10,000 rows                                                    │
-╰────────────────────────────────┬────────────────────────────────╯
-╭─ PROJECTION ───────────────────┴────────────────────────────────╮
-│ Projections:                                                    │
-│ __internal_date_trunc_bucket(ts, 90000000, 1735689607000000)    │
-│ ~20,001 rows                                                    │
-╰────────────────────────────────┬────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────┴────────────────────────────────╮
-│ Table: iv                                                       │
-│ Projections: ts                                                 │
-│ ~20,001 rows                                                    │
-╰─────────────────────────────────────────────────────────────────╯
+PROJECTION (est=10000) Projections: __internal_date_trunc_unbucket(#0, 90000000, 1735689607000000), #1
+  PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=20001) Projections: __internal_date_trunc_bucket(ts, 90000000, 1735689607000000)
+      IRESEARCH_SCAN (est=20001) Table: iv; Projections: ts
 
 query
-EXPLAIN SELECT date_trunc('second', ts) AS b, count(*) AS c FROM ivn GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('second', ts) AS b, count(*) AS c FROM ivn GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections:                                    │
-│ __internal_date_trunc_unbucket(#0, 1000000, 0), │
-│ #1                                              │
-│ ~10,000 rows                                    │
-╰────────────────────────┬────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: count_star()                        │
-│ ~10,000 rows                                    │
-╰────────────────────────┬────────────────────────╯
-╭─ PROJECTION ───────────┴────────────────────────╮
-│ Projections:                                    │
-│ __internal_date_trunc_bucket(ts, 1000000, 0)    │
-│ ~20,001 rows                                    │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Table: ivn                                      │
-│ Projections: ts                                 │
-│ ~20,001 rows                                    │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=10000) Projections: __internal_date_trunc_unbucket(#0, 1000000, 0), #1
+  PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=20001) Projections: __internal_date_trunc_bucket(ts, 1000000, 0)
+      IRESEARCH_SCAN (est=20001) Table: ivn; Projections: ts
 
 query
-EXPLAIN SELECT date_trunc('second', ts) AS b, count(*) AS c FROM ivw GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('second', ts) AS b, count(*) AS c FROM ivw GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~10,000 rows             │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: b           │
-│ ~20,001 rows             │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: ivw               │
-│ Projections: ts          │
-│ ~20,001 rows             │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=20001) Projections: b
+    IRESEARCH_SCAN (est=20001) Table: ivw; Projections: ts
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL (v % 3 + 1) MINUTE, ts) AS b, count(*) AS c FROM iv GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL (v % 3 + 1) MINUTE, ts) AS b, count(*) AS c FROM iv GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~10,000 rows             │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: b           │
-│ ~20,001 rows             │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: iv                │
-│ Projections: v, ts       │
-│ ~20,001 rows             │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=20001) Projections: b
+    IRESEARCH_SCAN (est=20001) Table: iv; Projections: v, ts
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '45 minutes', tstz) AS b, count(*) AS c FROM iv GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '45 minutes', tstz) AS b, count(*) AS c FROM iv GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────╮
-│ Projections:                                                        │
-│ __internal_date_trunc_unbucket_tz(#0, 2700000000, 946857600000000), │
-│ #1                                                                  │
-│ ~10,000 rows                                                        │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──────────┴──────────────────────────────────╮
-│ Groups: #0                                                          │
-│ Aggregates: count_star()                                            │
-│ ~10,000 rows                                                        │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ PROJECTION ─────────────────────┴──────────────────────────────────╮
-│ Projections:                                                        │
-│ __internal_date_trunc_bucket(tstz, 2700000000, 946857600000000)     │
-│ ~20,001 rows                                                        │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────┴──────────────────────────────────╮
-│ Table: iv                                                           │
-│ Projections: tstz                                                   │
-│ ~20,001 rows                                                        │
-╰─────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=10000) Projections: __internal_date_trunc_unbucket_tz(#0, 2700000000, 946857600000000), #1
+  PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=20001) Projections: __internal_date_trunc_bucket(tstz, 2700000000, 946857600000000)
+      IRESEARCH_SCAN (est=20001) Table: iv; Projections: tstz
 
 statement ok
 SET TimeZone = 'Asia/Kolkata';
 
 query
-EXPLAIN SELECT date_trunc('hour', tstz) AS b, count(*) AS c FROM iv GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', tstz) AS b, count(*) AS c FROM iv GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~10,000 rows             │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: b           │
-│ ~20,001 rows             │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: iv                │
-│ Projections: tstz        │
-│ ~20,001 rows             │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=20001) Projections: b
+    IRESEARCH_SCAN (est=20001) Table: iv; Projections: tstz
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '30 minutes', tstz) AS b, count(*) AS c FROM iv GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '30 minutes', tstz) AS b, count(*) AS c FROM iv GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────╮
-│ Projections:                                                        │
-│ __internal_date_trunc_unbucket_tz(#0, 1800000000, 946857600000000), │
-│ #1                                                                  │
-│ ~10,000 rows                                                        │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──────────┴──────────────────────────────────╮
-│ Groups: #0                                                          │
-│ Aggregates: count_star()                                            │
-│ ~10,000 rows                                                        │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ PROJECTION ─────────────────────┴──────────────────────────────────╮
-│ Projections:                                                        │
-│ __internal_date_trunc_bucket(tstz, 1800000000, 946857600000000)     │
-│ ~20,001 rows                                                        │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────┴──────────────────────────────────╮
-│ Table: iv                                                           │
-│ Projections: tstz                                                   │
-│ ~20,001 rows                                                        │
-╰─────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=10000) Projections: __internal_date_trunc_unbucket_tz(#0, 1800000000, 946857600000000), #1
+  PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=20001) Projections: __internal_date_trunc_bucket(tstz, 1800000000, 946857600000000)
+      IRESEARCH_SCAN (est=20001) Table: iv; Projections: tstz
 
 statement ok
 SET TimeZone = 'Australia/Lord_Howe';
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '30 minutes', tstz) AS b, count(*) AS c FROM iv GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '30 minutes', tstz) AS b, count(*) AS c FROM iv GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────╮
-│ Projections:                                                        │
-│ __internal_date_trunc_unbucket_tz(#0, 1800000000, 946857600000000), │
-│ #1                                                                  │
-│ ~10,000 rows                                                        │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──────────┴──────────────────────────────────╮
-│ Groups: #0                                                          │
-│ Aggregates: count_star()                                            │
-│ ~10,000 rows                                                        │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ PROJECTION ─────────────────────┴──────────────────────────────────╮
-│ Projections:                                                        │
-│ __internal_date_trunc_bucket(tstz, 1800000000, 946857600000000)     │
-│ ~20,001 rows                                                        │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────┴──────────────────────────────────╮
-│ Table: iv                                                           │
-│ Projections: tstz                                                   │
-│ ~20,001 rows                                                        │
-╰─────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=10000) Projections: __internal_date_trunc_unbucket_tz(#0, 1800000000, 946857600000000), #1
+  PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=20001) Projections: __internal_date_trunc_bucket(tstz, 1800000000, 946857600000000)
+      IRESEARCH_SCAN (est=20001) Table: iv; Projections: tstz

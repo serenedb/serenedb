@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE names (name TEXT, born TEXT);
+
+
+statement ok
+INSERT INTO names VALUES ('b', '2024-01-02 03:04:05'), ('A', '2024-02-03 04:05:06');
+
+
+query
+SELECT name COLLATE "C"::text || '!' AS cast_text, '1' COLLATE "C"::int + 1 AS cast_int, '7' COLLATE "C"::int::text || '!' AS cast_twice,
+  name COLLATE pg_catalog."C"::text AS qualified, name COLLATE "C"::text COLLATE "POSIX" || '!' AS collated_twice
+FROM names ORDER BY name COLLATE "C"::text COLLATE "C";
+----
+cast_text	cast_int	cast_twice	qualified	collated_twice
+A!	2	7!	A	A!
+b!	2	7!	b	b!
+
+
+query
+SELECT name FROM names WHERE name COLLATE "C"::text IN ('b', 'c') AND name COLLATE "C" > 'A' COLLATE "C";
+----
+name
+b
+
+
+query
+SELECT born COLLATE "C"::timestamp AT TIME ZONE 'UTC' AT TIME ZONE 'UTC' AS collated_value,
+  born::timestamp AT TIME ZONE 'UTC' COLLATE "C" AT TIME ZONE 'UTC' AS collated_zone
+FROM names ORDER BY born;
+----
+collated_value	collated_zone
+2024-01-02 03:04:05	2024-01-02 03:04:05
+2024-02-03 04:05:06	2024-02-03 04:05:06
+
+
+query
+SELECT count(*) FILTER (WHERE name IS NULL::text COLLATE "C"::text = 'false') AS after_is,
+  count(*) FILTER (WHERE name IN ('b')::text COLLATE "C"::text = 'true') AS after_in
+FROM names;
+----
+after_is	after_in
+2	1
+
+
+statement ok
+DROP TABLE names;

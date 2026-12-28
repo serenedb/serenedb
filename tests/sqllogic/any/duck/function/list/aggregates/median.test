@@ -1,0 +1,41 @@
+show-column-names false
+
+control substitution on
+
+# description: Test the list_median aggregate function
+
+# types
+
+foreach type integer float double smallint bigint hugeint decimal(10,2)
+
+statement ok
+CREATE TABLE quantile AS SELECT LIST(r::${type}) AS r FROM range(10000) t1(r);
+
+statement ok
+DROP TABLE quantile
+
+endloop
+
+statement ok
+CREATE TABLE quantile AS SELECT LIST(r::tinyint) AS r FROM range(100) t1(r);
+
+query
+SELECT list_median(r) FROM quantile
+----
+49.5
+
+# scalar quantiles
+
+statement ok
+CREATE TABLE range AS SELECT LIST(1) AS i FROM range(2000) t1(i)
+
+statement ok
+INSERT INTO range VALUES (NULL), ([]), ([NULL]);
+
+query rowsort
+SELECT list_median(i) FROM range
+----
+1
+NULL
+NULL
+NULL

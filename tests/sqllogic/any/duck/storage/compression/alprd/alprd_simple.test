@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: Test storage of alprd, but simple
+
+# load the DB from disk
+# Create a table with random doubles of limited precision compressed as Uncompressed
+statement ok
+create table random_double as select random()::DOUBLE as data from range(1024) tbl(i);
+
+statement ok
+checkpoint
+
+# Now create a duplicate of this table, compressed with ALPRD instead
+statement ok
+create table random_alprd_double as select * from random_double;
+
+statement ok
+checkpoint
+
+# Assert that the data was not corrupted by compressing to ALPRD
+query rowsort r1
+select * from random_double;
+----
+
+query rowsort r1
+select * from random_alprd_double;
+----

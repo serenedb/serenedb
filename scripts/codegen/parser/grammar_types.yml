@@ -1,0 +1,2122 @@
+# grammar_types.yml
+#
+# Maps grammar rules to their expected C++ return types, grouped by type category.
+# Used by scripts/codegen/parser/generate_transformer.py to generate the typed transform of every rule.
+#
+# Structure:
+#   <CategoryName>:
+#     type: "<C++ return type>"   # exact type as it appears in the declaration
+#     rules:                      # grammar rule names that return this type
+#       - RuleName
+#       - ...
+#
+# Edge cases:
+#   Rules with unique or complex return types that don't share a category with
+#   other rules are listed in the top-level 'overrides' map:
+#     overrides:
+#       RuleName: "<C++ return type>"
+#
+# excluded_rules: rules without a transform of their own. A sequence rule skips
+# them as children. Keep this list for syntax-only rules and for rules whose
+# parse results a hand-written transform reads itself; matcher-provided rules
+# belong in matcher_rule_overrides instead.
+#
+# matcher_rule_overrides: named grammar rules that matcher.cpp replaces with a
+# specialized Matcher instead of constructing from the grammar rule body. The
+# transformer generator should treat only `identifier` and `reserved_identifier`
+# entries as direct IdentifierParseResult-producing rules.
+#
+# packrat_memoized_rules: named grammar rules that should use packrat
+# memoization in MatchParseResult. Keep this selective because cache lookup and
+# parse-result sharing are only worthwhile for rules with repeated backtracking.
+#
+# ---------------------------------------------------------------------------
+# std::unique_ptr<T> categories
+# ---------------------------------------------------------------------------
+
+SQLStatement:
+  type: "std::unique_ptr<SQLStatement>"
+  rules:
+    - Statement
+    - AlterStatement
+    - AnalyzeStatement
+    - AttachStatement
+    - ListenStatement
+    - NotifyStatement
+    - UnlistenStatement
+    - ReassignOwnedStatement
+    - DropOwnedStatement
+    - GrantStatement
+    - RevokeStatement
+    - CallStatement
+    - CheckpointStatement
+    - CommentStatement
+    - CopyStatement
+    - CopyVariations
+    - CopySelect
+    - CopyFile
+    - CopyFromDatabase
+    - CopyTable
+    - CreateStatement
+    - DeallocateStatement
+    - DiscardStatement
+    - DeleteStatement
+    - TruncateStatement
+    - DetachStatement
+    - DropStatement
+    - ExecuteStatement
+    - ExecuteJobStatement
+    - ExplainStatement
+    - ExplainableStatements
+    - ExportStatement
+    - ExpressionStatement
+    - ImportStatement
+    - InsertStatement
+    - MergeIntoStatement
+    - PragmaStatement
+    - PrepareStatement
+    - ResetStatement
+    - SelectStatement
+    - SetStatement
+    - VariableAssignment
+    - TransactionStatement
+    - BeginTransaction
+    - CommitTransaction
+    - RollbackTransaction
+    - TriggerBody
+    - UpdateStatement
+    - UseStatement
+    - VacuumStatement
+    - ReindexStatement
+
+SelectStatement:
+  type: "std::unique_ptr<SelectStatement>"
+  rules:
+    - DescribeStatement
+    - PivotStatement
+    - UnpivotStatement
+    - SelectStatementInternal
+    - SelectSetOpChain
+    - IntersectChain
+    - SelectAtom
+    - SelectParens
+    - SelectStatementType
+    - OptionalParensSimpleSelect
+    - SimpleSelectParens
+    - SimpleSelect
+    - ValuesClause
+    - TableStatement
+
+SetStatement:
+  type: "std::unique_ptr<SetStatement>"
+  rules:
+    - SetAssignmentOrTimeZone
+    - SetSchema
+    - SetTimeZone
+    - StandardAssignment
+    - SetTransaction
+    - SetNames
+    - SetSessionCharacteristics
+    - SetRole
+    - SetSessionAuthorization
+    - SetScopedSessionAuthorization
+
+QueryNode:
+  type: "std::unique_ptr<QueryNode>"
+  rules:
+    - DescribeSelect
+    - ShowTables
+    - ShowAllTables
+    - ShowAliasedSetting
+    - ShowAllSettings
+    - ShowByName
+    - DescribeByName
+
+SelectNode:
+  type: "std::unique_ptr<SelectNode>"
+  rules:
+    - SelectFrom
+    - SelectFromClause
+    - FromSelectClause
+    - SelectClause
+
+SetOperationNode:
+  type: "std::unique_ptr<SetOperationNode>"
+  rules:
+    - SetopClause
+    - SetIntersectClause
+
+CreateInfo:
+  type: "std::unique_ptr<CreateInfo>"
+  rules:
+    - CreateStatementVariation
+    - CreateDatabaseStmt
+    - CreateDictionaryStmt
+    - CreateDomainStmt
+    - CreateIndexStmt
+    - CreateJobStmt
+    - CreateMacroStmt
+    - CreatePolicyStmt
+    - CreatePublicationStmt
+    - CreateRoleStmt
+    - CreateSchemaStmt
+    - CreateSecretStmt
+    - CreateSequenceStmt
+    - CreateServerStmt
+    - CreateSubscriptionStmt
+    - CreateTableStmt
+    - CreateTablespaceStmt
+    - CreateTriggerStmt
+    - CreateTypeStmt
+    - CreateViewStmt
+    - CreateType
+    - CreateTypeComposite
+    - CreateTypeFromType
+    - EnumSelectType
+    - EnumStringLiteralList
+
+DropInfo:
+  type: "DropInfo"
+  rules:
+    - DropEntries
+    - DropCollation
+    - DropDatabase
+    - DropFunction
+    - DropIndex
+    - DropMacroTable
+    - DropNamed
+    - DropPlace
+    - DropPolicy
+    - DropRole
+    - DropSchema
+    - DropSecret
+    - DropSequence
+    - DropTable
+    - DropTrigger
+    - DropType
+
+AlterInfo:
+  type: "std::unique_ptr<AlterInfo>"
+  rules:
+    - AlterOptions
+    - AlterDatabaseSettingsStmt
+    - AlterDatabaseStmt
+    - AlterDefaultPrivilegesStmt
+    - AlterDomainStmt
+    - AlterFunctionStmt
+    - AlterGroupStmt
+    - AlterIndexStmt
+    - AlterJobStmt
+    - AlterOwnerStmt
+    - AlterPolicyStmt
+    - AlterRenameStmt
+    - AlterRoleStmt
+    - AlterRowSecurityStmt
+    - AlterSchemaStmt
+    - AlterSequenceStmt
+    - AlterServerStmt
+    - AlterSetSchemaStmt
+    - AlterSubscriptionStmt
+    - AlterTableStmt
+    - AlterViewStmt
+    - AlterRoleAttributes
+    - AlterRoleRename
+    - AlterRoleSettings
+    - AlterJobAction
+    - AlterJobResume
+    - AlterJobSetSchedule
+    - AlterJobSuspend
+    - AlterDomainAction
+    - AddDomainConstraint
+    - DomainDropConstraint
+    - DomainDropDefault
+    - DomainDropNotNull
+    - DomainRenameConstraint
+    - DomainSetDefault
+    - DomainSetNotNull
+    - ValidateConstraint
+    - AlterSubscriptionAction
+    - SubscriptionConnection
+    - SubscriptionDisable
+    - SubscriptionEnable
+    - SubscriptionOptions
+    - SubscriptionPublication
+    - SubscriptionRefresh
+    - SubscriptionSkip
+    - CommentTarget
+    - CommentColumn
+    - CommentConstraint
+    - CommentDomainConstraint
+    - CommentNamed
+    - CommentPlace
+    - CommentRoutine
+    - CommentTrigger
+    - DefaultPrivAction
+    - DefaultPrivGrant
+    - DefaultPrivRevoke
+    - GrantForm
+    - GrantMembership
+    - GrantPrivileges
+    - RevokeForm
+    - RevokeMemberOption
+    - RevokeMembership
+    - RevokePrivileges
+
+AlterTarget:
+  type: "AlterTarget"
+  rules:
+    - AlterOwnerTarget
+    - AlterRenameTarget
+    - AlterSetSchemaTarget
+    - MovedTarget
+    - OwnedPlaceTarget
+    - OwnedTarget
+    - RenamedPlaceTarget
+    - RenamedTarget
+    - RoutineTarget
+
+TableActionClause:
+  type: "TableActionClause"
+  rules:
+    - AlterIndexAction
+    - AlterSchemaAction
+    - AlterTableAction
+    - AlterViewAction
+    - AddColumn
+    - AddConstraint
+    - AlterColumn
+    - DisableTrigger
+    - DropColumn
+    - DropConstraint
+    - EnableTrigger
+    - RenameColumn
+    - RenameConstraint
+    - ResetOptions
+    - ResetPartitionedBy
+    - ResetSortedBy
+    - SetOptions
+    - SetPartitionedBy
+    - SetSortedBy
+    - SetTablespace
+    - AlterColumnAction
+    - AlterType
+    - DropDefault
+    - DropNotNull
+    - SetCompressionCodec
+    - SetCompressionDefault
+    - SetDefault
+    - SetNotNull
+    - ValidateTableConstraint
+
+FunctionBodyClause:
+  type: "FunctionBodyClause"
+  rules:
+    - AtomicMacroBody
+    - MacroBody
+    - MacroDefinitionBody
+    - ReturnMacroBody
+    - ScalarMacroDefinition
+    - TableMacroDefinition
+
+FunctionClause:
+  type: "FunctionClause"
+  rules:
+    - CostClause
+    - FunctionDecorator
+    - FunctionDecorators
+    - FunctionSetting
+    - LanguageClause
+    - LeakproofClause
+    - NotStrictClause
+    - ParallelClause
+    - RowsClause
+    - SecurityClause
+    - StrictClause
+    - VolatilityClause
+
+FunctionResultClause:
+  type: "FunctionResultClause"
+  rules:
+    - FunctionResult
+    - ReturnsSet
+    - ReturnsTable
+    - ReturnsType
+
+OnConflictInfo:
+  type: "std::unique_ptr<OnConflictInfo>"
+  rules:
+    - OnConflictClause
+    - OnConflictAction
+    - OnConflictUpdate
+    - OnConflictNothing
+
+MergeIntoAction:
+  type: "std::unique_ptr<MergeIntoAction>"
+  rules:
+    - MatchedClauseAction
+    - UpdateMatchClause
+    - UpdateMatchInfo
+    - UpdateMatchSetAction
+    - UpdateByNameOrPosition
+    - DeleteMatchClause
+    - InsertMatchClause
+    - DoNothingMatchClause
+    - ErrorMatchClause
+    - InsertMatchInfo
+    - InsertDefaultValues
+    - InsertByNameOrPosition
+    - InsertValuesList
+
+UpdateSetInfo:
+  type: "std::unique_ptr<UpdateSetInfo>"
+  rules:
+    - UpdateSetClauseList
+    - UpdateSetClause
+    - UpdateSetTuple
+    - UpdateSetElement
+    - UpdateMatchSetClause
+    - UpdateMatchSetInfo
+
+ParsedConstraint:
+  type: "ParsedConstraint"
+  rules:
+    - TopLevelConstraint
+    - TopLevelConstraintList
+    - TopCheckConstraint
+    - TopPrimaryKeyConstraint
+    - TopUniqueConstraint
+    - TopForeignKeyConstraint
+
+WindowExpression:
+  type: "std::unique_ptr<WindowExpression>"
+  rules:
+    - OverClause
+    - WindowFrame
+    - IdentifierWindowFrame
+    - ParensIdentifier
+    - WindowFrameDefinition
+    - WindowFrameContentsParens
+    - WindowFrameNameContentsParens
+    - WindowFrameNameContents
+    - WindowFrameContents
+
+SetScope:
+  type: "SetScope"
+  rules:
+    - LocalScope
+    - GlobalScope
+    - SessionScope
+    - VariableScope
+    - SettingScope
+    - RoleScope
+
+SampleOptions:
+  type: "std::unique_ptr<SampleOptions>"
+  rules:
+    - SampleClause
+    - SelectSampleClause
+    - SampleEntry
+    - SampleEntryFunction
+    - SampleEntryCount
+    - SampleCount
+
+ResultModifier:
+  type: "std::unique_ptr<ResultModifier>"
+  rules:
+    - LimitOffset
+    - OffsetLimitClause
+    - LimitOffsetClause
+    - OffsetFetchClause
+    - FetchOffsetClause
+    - FetchOnlyClause
+
+AtClause:
+  type: "std::unique_ptr<AtClause>"
+  rules:
+    - AtClause
+    - AtSpecifier
+
+Expression:
+  type: "std::unique_ptr<ParsedExpression>"
+  rules:
+    - Expression
+    - TableFunctionCall
+    - ExplainOptionValue
+    - ExplainBooleanKeyword
+    - ColumnDefaultExpr
+    - SingleExpression
+    - BaseExpression
+    - LogicalOrExpression
+    - LogicalOrExpressionTail
+    - ColDefOrExpr
+    - ColDefOrExpressionTail
+    - LogicalAndExpression
+    - JobOffset
+    - JobRandomize
+    - JobInterval
+    - JobIntervalShort
+    - JobIntervalUnit
+    - JobIntervalExpression
+    - LogicalAndExpressionTail
+    - ColDefAndExpr
+    - ColDefAndExpressionTail
+    - LogicalNotExpression
+    - IsExpression
+    - IsTest
+    - IsLiteral
+    - IsDocument
+    - NotNull
+    - NotNullKeyword
+    - NotNullOperator
+    - IsNull
+    - IsNullOperator
+    - IsDistinctFromExpression
+    - ComparisonExpression
+    - ComparisonOperand
+    - NotComparisonOperand
+    - BetweenInLikeExpression
+    - BetweenLikeOpExpression
+    - InClause
+    - InExpression
+    - InContainsExpression
+    - InExpressionList
+    - InSelectStatement
+    - BetweenClause
+    - LikeAnyAllClause
+    - LikeClause
+    - EscapeClause
+    - OtherOperatorExpression
+    - InfixOtherOperatorExpression
+    - CustomPrefixExpression
+    - QualifiedPrefixExpression
+    - TildeExpression
+    - AdditiveExpression
+    - MultiplicativeExpression
+    - ExponentiationExpression
+    - PostfixOperator
+    - CollateExpression
+    - AtTimeZoneExpression
+    - AtTimeZoneExpressionTail
+    - UnaryExpression
+    - PrefixExpression
+    - PrefixedCustomExpression
+    - PrefixedQualifiedExpression
+    - ConstantLiteral
+    - Parameter
+    - AnonymousParameter
+    - QuestionMarkNumberedParameter
+    - NumberedParameter
+    - ColLabelParameter
+    - PositionalExpression
+    - LiteralExpression
+    - ParensExpression
+    - ListExpression
+    - ArrayBoundedListExpression
+    - ArrayParensSelect
+    - StructExpression
+    - FilterClause
+    - FilterClauseExpression
+    - FilterClauseContents
+    - ParenthesisExpression
+    - OverlapsTail
+    - OverlapsRow
+    - OverlapsRowExpression
+    - OverlapsParenthesisExpression
+    - Indirection
+    - CastOperator
+    - DotOperator
+    - MethodExpression
+    - DotMethodOperator
+    - DotStarOperator
+    - SliceExpression
+    - EndSliceBound
+    - StepSliceBound
+    - SpecialFunctionExpression
+    - CoalesceExpression
+    - XmlConcatExpression
+    - UnpackExpression
+    - TryExpression
+    - ColumnsExpression
+    - ExtractExpression
+    - ExtractArgument
+    - ExtractDatePartArgument
+    - ExtractIdentifierArgument
+    - ExtractStringArgument
+    - LambdaExpression
+    - NullIfExpression
+    - RowExpression
+    - SubstringExpression
+    - SubstringSimilarExpression
+    - SubstringSimilar
+    - TrimExpression
+    - TrimSource
+    - OverlayExpression
+    - PositionExpression
+    - FromExpression
+    - ForExpression
+    - CastExpression
+    - CaseExpression
+    - CaseElse
+    - TypeLiteral
+    - DefaultExpression
+    - IntervalLiteral
+    - IntervalParameter
+    - IntervalStringParameter
+    - SubqueryExpression
+    - MapExpression
+    - ListComprehensionExpression
+    - ListComprehensionFilter
+    - GroupingExpression
+    - AndExpression
+    - WhereClause
+    - AliasedExpression
+    - ExpressionAsCollabel
+    - ColIdExpression
+    - ExpressionOptIdentifier
+    - HavingClause
+    - QualifyClause
+    - WindowDefinition
+    - SampleValue
+    - PivotHeader
+    - ZoneValue
+    - ZoneIntervalWithInterval
+    - ZoneIntervalWithPrecision
+    - ZoneLocal
+    - ZoneDefault
+    - SetNamesValue
+    - ZoneStringLiteral
+    - ZoneIdentifier
+    - ZoneNumber
+    - RoleSpec
+    - SetValue
+    - SetValueOn
+    - SetValueOff
+    - DefArg
+    - DefArgNull
+    - DefArgKeyword
+    - DefArgStringLiteral
+    - NoneLiteral
+    - NumberLiteral
+    - TypeVariations
+    - TimeType
+    - NumericType
+    - SimpleNumericType
+    - DecimalNumericType
+    - FloatType
+    - DecimalType
+    - SimpleType
+    - CharacterSimpleType
+    - QualifiedSimpleType
+    - MapType
+    - TupleType
+    - RowType
+    - GeometryType
+    - VariantType
+    - UnionType
+    - BitType
+    - IntervalType
+    - IntervalWithSpecifier
+    - IntervalWithRangeSpecifier
+    - IntervalWithSimpleSpecifier
+    - IntervalWithoutSpecifier
+    - DecType
+    - NumericModType
+    - CopyFileName
+    - CopyFileNameExpression
+    - CopyFileNameStringLiteral
+    - CopyFileNameIdentifier
+    - CopyFileNameIdentifierColId
+    - DatabasePath
+    - UsingExpression
+    - SeqRestartValue
+    - RelOptionArgumentOpt
+    - ExpressionAlias
+    - MeasuresElement
+    - PatternClause
+    - RowPattern
+    - RowPatternAlternative
+    - RowPatternTerm
+    - RowPatternFactor
+    - RowPatternPrimary
+    - RowPatternPermute
+    - RowPatternAnchor
+    - PatternStart
+    - PatternEnd
+    - RowPatternGroup
+    - RowPatternEmpty
+    - RowPatternExclusion
+    - RowPatternLabel
+    - MeasureSemanticsExpression
+    - DefineElement
+    - TypeExpression
+
+ColumnRefExpression:
+  type: "std::unique_ptr<ColumnRefExpression>"
+  rules:
+    - NestedColumnName
+    - NestedSchemaTableColumnName
+    - CatalogReservedSchemaTableColumnName
+    - SchemaReservedTableColumnName
+    - TableReservedColumnName
+
+TableRef:
+  type: "std::unique_ptr<TableRef>"
+  rules:
+    - TableRef
+    - FromClause
+    - JoinOrPivot
+    - JoinClause
+    - RegularJoinClause
+    - NearestJoinClause
+    - NearestJoinAliased
+    - NearestJoinBare
+    - NearestBareTableRef
+    - NearestValuesRef
+    - NearestTableFunction
+    - NearestTableSubquery
+    - NearestFileRef
+    - NearestBaseTableRef
+    - NearestParensTableRef
+    - JoinByClause
+    - JoinWithoutOnClause
+    - TableUnpivotClause
+    - TableUnpivotClauseBody
+    - TablePivotClause
+    - TablePivotClauseBody
+    - InnerTableRef
+    - TableFunction
+    - TableFunctionLateralOpt
+    - TableFunctionAliasColon
+    - TableSubquery
+    - SubqueryReference
+    - DescribeTarget
+    - DescribeBaseTableName
+    - DescribeStringLiteral
+    - FileTableRef
+    - BaseTableRef
+    - ParensTableRef
+    - JoinedTableRef
+    - JoinedTableRefChain
+    - ValuesRef
+    - MergeIntoUsingClause
+    - UpdateTarget
+    - BaseTableSet
+    - BaseTableAliasSet
+    - CTEBody
+    - CTESelectBody
+    - CTEDMLBody
+    - TableMatchRecognizeClause
+    - MatchRecognizeBody
+
+BaseTableRef:
+  type: "std::unique_ptr<BaseTableRef>"
+  rules:
+    - BaseTableName
+    - UnqualifiedBaseTableName
+    - SchemaReservedTable
+    - CatalogReservedSchemaTable
+    - QualifiedTableName
+    - TargetOptAlias
+    - InsertTarget
+    - TruncateTarget
+    - SelectIntoClause
+
+ExpressionList:
+  type: "std::vector<std::unique_ptr<ParsedExpression>>"
+  rules:
+    - TypeModifiers
+    - IndirectionList
+    - BoundedListExpression
+    - SliceBound
+    - SliceUpperBound
+    - MinusStepSliceBound
+    - EndStepSliceBound
+    - TargetList
+    - PragmaParameters
+    - ReturningClause
+    - WindowPartition
+    - DistinctOnTargets
+    - ValuesExpressions
+    - MapStructExpression
+    - MapStructField
+    - ExtractArguments
+    - NullIfArguments
+    - PositionArguments
+    - SubstringParameters
+    - SubstringFromFor
+    - SubstringFromOptionalFor
+    - SubstringFor
+    - SubstringArguments
+    - SubstringExpressionList
+    - OverlayArguments
+    - OverlayParameters
+    - OverlayExpressionList
+    - PivotUsing
+    - WindowClause
+    - SetAssignment
+    - VariableList
+    - UsingKey
+    - MeasuresClause
+    - DefineClause
+
+FunctionArgumentList:
+  type: "std::vector<FunctionArgument>"
+  rules:
+    - FunctionArgumentList
+    - TableFunctionArguments
+    - MethodFunctionArguments
+
+FunctionArgument:
+  type: "FunctionArgument"
+  rules:
+    - FunctionArgument
+    - NamedFunctionArgument
+    - PositionalFunctionArgument
+    - StructField
+
+GroupByExpressionInfo:
+  type: "GroupByExpressionInfo"
+  rules:
+    - GroupByExpression
+    - GroupByBaseExpression
+    - EmptyGroupingItem
+    - CubeOrRollupClause
+    - GroupingSetsClause
+
+OrderByNodeList:
+  type: "std::vector<OrderByNode>"
+  rules:
+    - OrderByClause
+    - OrderByExpressions
+    - OrderByExpressionList
+    - OrderByAll
+    - WithinGroupClause
+    - GenericCopyOptionParenthesizedExpressionList
+
+IdentifierVector:
+  type: "std::vector<Identifier>"
+  rules:
+    - ColumnPath
+    - IdentifierList
+    - PrivilegeColumns
+    - ColumnAliases
+
+RoleSpecList:
+  type: "std::vector<RoleSpec>"
+  rules:
+    - DefaultPrivForRole
+    - MemberList
+
+PrivilegeList:
+  type: "std::vector<PrivilegeClause>"
+  rules:
+    - AllPrivileges
+    - PrivilegeList
+    - SomePrivileges
+
+StringList:
+  type: "std::vector<std::string>"
+  rules:
+    - ColumnIdList
+    - InsertColumnList
+    - ColumnList
+    - NameList
+    - DottedIdentifier
+    - TriggerColumnList
+    - StarSymbolColumnList
+    - StarQualifierList
+    - PivotGroupByList
+    - UnpivotHeader
+    - UnpivotHeaderSingle
+    - UnpivotHeaderList
+    - OptionalParensNameList
+    - ParenthesizedNameList
+    - BareNameList
+    - PartitionByColumnList
+    - StarPartitionByColumnList
+    - ParenthesizedPartitionByColumnList
+    - SinglePartitionByColumnList
+
+GenericCopyOptionList:
+  type: "std::vector<GenericCopyOption>"
+  rules:
+    - AttachOptions
+    - GenericCopyOptionList
+    - CopyGenericOptionList
+    - CopyOptions
+    - CopyOptionList
+    - SpecializedOptionList
+    - ExplainOptionList
+
+WindowBoundaryExpressionList:
+  type: "std::vector<WindowBoundaryExpression>"
+  rules:
+    - FrameExtent
+    - BetweenFrameExtent
+    - SingleFrameExtent
+
+PivotColumnList:
+  type: "std::vector<PivotColumn>"
+  rules:
+    - PivotColumnList
+    - PivotOn
+
+PivotColumnEntryList:
+  type: "std::vector<PivotColumnEntry>"
+  rules:
+    - PivotTargetList
+    - UnpivotTargetList
+
+QualifiedName:
+  type: "QualifiedName"
+  rules:
+    - ExportSource
+    - InDatabase
+    - UseTarget
+    - UseSchema
+    - UsePlace
+    - PlaceName
+    - QualifiedSequenceName
+    - IdentifierOrStringLiteral
+    - QualifiedTypeName
+    - TypeNameAsQualifiedName
+    - SchemaReservedTypeName
+    - CatalogReservedSchemaTypeName
+    - QualifiedName
+    - QualifiedIndexName
+    - QualifiedIndexNameString
+    - SchemaReservedIndex
+    - CatalogReservedSchemaIndex
+    - FunctionIdentifier
+    - FunctionNameAsQualifiedName
+    - SchemaReservedFunctionName
+    - CatalogReservedSchemaFunctionName
+    - QualifiedTableFunction
+    - CatalogReservedSchemaTableFunctionName
+    - TableFunctionNameAsQualifiedName
+    - CatalogReservedSchemaIdentifier
+    - SchemaReservedIdentifier
+
+GroupByNode:
+  type: "GroupByNode"
+  rules:
+    - GroupByClause
+    - GroupByExpressions
+    - GroupByAll
+    - GroupByList
+
+LimitPercentResult:
+  type: "LimitPercentResult"
+  rules:
+    - LimitClause
+    - LimitValue
+    - LimitAll
+    - LimitLiteralPercent
+    - LimitExpression
+    - FetchClause
+    - FetchClauseWithoutValue
+    - FetchClauseWithValue
+    - FetchValue
+    - OffsetClause
+    - OffsetValue
+
+DistinctClause:
+  type: "DistinctClause"
+  rules:
+    - DistinctClause
+    - DistinctOn
+    - DistinctAll
+
+TableAlias:
+  type: "TableAlias"
+  rules:
+    - TableAlias
+    - TableAliasAs
+    - TableAliasWithoutAs
+
+JoinPrefix:
+  type: "JoinPrefix"
+  rules:
+    - JoinPrefix
+    - CrossJoinPrefix
+    - NaturalJoinPrefix
+    - PositionalJoinPrefix
+
+JoinQualifier:
+  type: "JoinQualifier"
+  rules:
+    - JoinQualifier
+    - OnClause
+    - UsingClause
+
+WindowExcludeMode:
+  type: "WindowExcludeMode"
+  rules:
+    - WindowExcludeClause
+    - WindowExcludeElement
+    - ExcludeCurrentRow
+    - ExcludeGroup
+    - ExcludeTies
+    - ExcludeNoOthers
+
+WindowBoundaryExpression:
+  type: "WindowBoundaryExpression"
+  rules:
+    - FrameBound
+    - FrameUnbounded
+    - FrameCurrentRow
+    - FrameExpression
+
+PivotColumn:
+  type: "PivotColumn"
+  rules:
+    - PivotColumnEntry
+    - PivotColumnSubquery
+    - PivotColumnExpression
+    - PivotValueList
+    - PivotValueTarget
+    - PivotEnumTarget
+    - PivotListTarget
+    - UnpivotValueList
+
+GenericCopyOption:
+  type: "GenericCopyOption"
+  rules:
+    - GenericCopyOption
+    - CopyGenericOption
+    - OrderByCopyOption
+    - PartitionedByCopyOption
+    - SpecializedOption
+    - SpecializedOptionTail
+    - SingleOption
+    - EncodingOption
+    - ForceQuoteOption
+    - QuoteAsOption
+    - ForceNullOption
+    - PartitionByOption
+    - NullAsOption
+    - DelimiterAsOption
+    - EscapeAsOption
+    - ExplainOption
+    - BinaryOption
+    - FreezeOption
+    - OidsOption
+    - CsvOption
+    - HeaderOption
+
+GenericCopyOptionValue:
+  type: "GenericCopyOptionValue"
+  rules:
+    - GenericCopyOptionValue
+    - GenericCopyOptionOrderList
+    - GenericCopyOptionExpression
+    - GenericCopyOptionKeyword
+
+ParameterClause:
+  type: "ParameterClause"
+  rules:
+    - MacroParameter
+    - SimpleParameter
+    - TypedParameter
+    - LoneParameter
+    - PlainParameter
+    - NamedParameter
+    - NameModeParameter
+    - ModeParameter
+    - DefaultParameter
+    - ParameterSignature
+    - FuncArg
+    - NamedFuncArg
+    - UnnamedFuncArg
+
+ParameterMode:
+  type: "ParameterMode"
+  rules:
+    - FuncArgMode
+    - InArgMode
+    - OutArgMode
+    - InoutArgMode
+    - VariadicArgMode
+
+ParsedSchedule:
+  type: "ParsedSchedule"
+  rules:
+    - JobSchedule
+    - JobEvery
+    - JobAfter
+
+TriggerEventClause:
+  type: "TriggerEventClause"
+  rules:
+    - TriggerEvent
+    - TriggerEventInsert
+    - TriggerEventDelete
+    - TriggerEventUpdate
+    - TriggerEventUpdateOf
+
+TransitionTables:
+  type: "TransitionTables"
+  rules:
+    - ReferencingClause
+    - ReferencingItem
+    - ReferencingNewTableAs
+    - ReferencingOldTableAs
+
+TriggerFiring:
+  type: "TriggerFiring"
+  rules:
+    - TriggerFireMode
+    - ReplicaFireMode
+    - AlwaysFireMode
+
+ObjectType:
+  type: "ObjectType"
+  rules:
+    - CommentNamedType
+    - CommentPlaceType
+    - DefaultPrivObjType
+    - DroppedPlaceType
+    - GrantNamedType
+    - GrantObjTypePlural
+    - GrantPlaceType
+    - JobOrDictionary
+    - MovedType
+    - OwnedPlaceType
+    - OwnedType
+    - RenamedPlaceType
+    - RenamedType
+    - RoutineKind
+    - RoutineOrMacro
+    - TableOrView
+    - TypeOrDomain
+
+RoleSpec:
+  type: "RoleSpec"
+  rules:
+    - AllRoles
+    - AlterRoleTarget
+    - GrantedBy
+    - Grantee
+    - GroupGrantee
+    - OwnerRoleSpec
+    - PlainRole
+    - PublicGrantee
+    - SchemaAuthorization
+    - SpecialRole
+    - TablespaceOwner
+
+RoleAttributes:
+  type: "RoleAttributes"
+  rules:
+    - ConnLimitOption
+    - PasswordNullOption
+    - PasswordOption
+    - RoleFlag
+    - RoleOption
+    - SysIdOption
+    - ValidUntilOption
+
+RoleClause:
+  type: "RoleClause"
+  rules:
+    - AdminClause
+    - CreateRoleClause
+    - InRoleClause
+    - RoleMembersClause
+    - RoleOptionClause
+
+SettingsClause:
+  type: "SettingsClause"
+  rules:
+    - ResetAllClause
+    - ResetClause
+    - SetClause
+    - SetFromCurrentClause
+    - SettingsClause
+
+GrantTargetClause:
+  type: "GrantTargetClause"
+  rules:
+    - GrantAllInSchema
+    - GrantNamed
+    - GrantPlaces
+    - GrantRoutines
+    - GrantTarget
+
+DatabaseClauses:
+  type: "DatabaseClauses"
+  rules:
+    - DatabaseAllowConnections
+    - DatabaseClause
+    - DatabaseClauses
+    - DatabaseConnectionLimit
+    - DatabaseOption
+    - DatabaseOwner
+
+AlterServerOption:
+  type: "AlterServerInfo::Option"
+  rules:
+    - AddServerOption
+    - AlterServerOption
+    - DropServerOption
+    - PlainServerOption
+    - SetServerOption
+
+SequenceOptions:
+  type: "SequenceOptions"
+  rules:
+    - SeqAsType
+    - SeqCache
+    - SeqCycle
+    - SeqIncrement
+    - SeqMaxValue
+    - SeqMinValue
+    - SeqNoCycle
+    - SeqNoMaxValue
+    - SeqNoMinValue
+    - SeqOwnedBy
+    - SeqOwnedByNone
+    - SeqStartWith
+    - SequenceOption
+
+AlterSequenceClause:
+  type: "AlterSequenceClause"
+  rules:
+    - AlterSequenceOption
+    - AlterSequenceSetting
+    - SeqRestart
+
+IndexColumnsClause:
+  type: "IndexColumnsClause"
+  rules:
+    - IncludeClause
+    - IndexColumns
+    - IndexKeyColumns
+
+ParsedIndexKey:
+  type: "ParsedIndexKey"
+  rules:
+    - IncludedColumn
+    - IndexElement
+
+VacuumOptions:
+  type: "VacuumOptions"
+  rules:
+    - VacuumOptions
+    - VacuumLegacyOptions
+    - VacuumParensOptions
+
+SettingInfo:
+  type: "SettingInfo"
+  rules:
+    - SetVariableOrSetting
+    - SetSetting
+    - SetVariable
+    - ResetTarget
+    - ResetAll
+    - ResetAliasedSetting
+
+PartitionAndSort:
+  type: "PartitionAndSort"
+  rules:
+    - PartitionSortedOptions
+    - PartitionOptSortedOptions
+    - SortedOptPartitionOptions
+
+TableClause:
+  type: "TableClause"
+  rules:
+    - CreateTableDefinition
+    - CreateTableAs
+    - CreateColumnList
+
+TableElement:
+  type: "TableElement"
+  rules:
+    - CreateTableColumnElement
+    - CreateTableColumnDefinition
+    - CreateTableConstraint
+
+ColumnWithClauses:
+  type: "ColumnWithClauses"
+  rules:
+    - AddColumnEntry
+    - ColumnDefinition
+
+ColumnClause:
+  type: "ColumnClause"
+  rules:
+    - ColumnConstraint
+    - NamedColumnConstraint
+    - ColumnConstraintElement
+    - NullConstraint
+    - NotNullConstraint
+    - UniqueConstraint
+    - PrimaryKeyConstraint
+    - DefaultValue
+    - CheckConstraint
+    - ForeignKeyConstraint
+    - ColumnCollation
+    - ColumnCompression
+    - DomainClause
+    - DomainConstraint
+    - NamedDomainConstraint
+    - DomainConstraintElement
+
+String:
+  type: "std::string"
+  rules:
+    - StringLiteral
+    - BigintType
+    - BooleanType
+    - CharacterType
+    - DoubleType
+    - FixedCharacterType
+    - IntType
+    - IntegerType
+    - RealType
+    - SmallintType
+    - VaryingCharacterType
+    - AlterGroupAction
+    - MacroOrFunction
+    - MemberOptionName
+    - PasswordEncryption
+    - PrivilegeKeyword
+    - PublicationChange
+    - RoleOrUser
+    - SecurityRole
+    - ServerType
+    - ServerVersion
+    - SequenceName
+    - DottedColLabel
+    - DotColLabel
+    - ColLabel
+    - UnreservedKeyword
+    - ColumnNameKeyword
+    - FuncNameKeyword
+    - TypeNameKeyword
+    - TypeFuncKeyword
+    - IndexName
+    - Identifier
+    - ReservedKeyword
+    - LikeVariations
+    - LikeAnyAllToken
+    - LikeToken
+    - ILikeToken
+    - GlobToken
+    - SimilarToToken
+    - RegexMatchToken
+    - RegexInsensitiveMatchToken
+    - NotILikeOp
+    - NotLikeOp
+    - NotRegexInsensitiveMatchOp
+    - NotSimilarToOp
+    - QualifiedOperator
+    - QualifiedOperatorContents
+    - AnyAllOperatorName
+    - QuestionMarkOperator
+    - OtherOperator
+    - ColIdDot
+    - AnyOperatorLiteral
+    - Term
+    - ZoneSign
+    - Factor
+    - ExponentOperator
+    - PrefixOperator
+    - MinusPrefixOperator
+    - PlusPrefixOperator
+    - TildePrefixOperator
+    - QuestionMarkPrefixOperator
+    - Framing
+    - RowsFraming
+    - RangeFraming
+    - GroupsFraming
+    - AtUnit
+    - VersionAtUnit
+    - TimestampAtUnit
+    - TrimDirection
+    - TrimBoth
+    - TrimLeading
+    - TrimTrailing
+    - CubeOrRollup
+    - CubeKeyword
+    - RollupKeyword
+    - OperatorLiteral
+    - CustomPrefixOperator
+    - QualifiedPrefixOperator
+    - VacuumOption
+    - OptAnalyze
+    - OptFull
+    - OptFreeze
+    - OptVerbose
+    - UpdateSetColumnTarget
+    - ReindexKind
+    - ReindexConcurrently
+
+Bool:
+  type: "bool"
+  rules:
+    - TimeZone
+    - WithOrWithout
+    - FromOrTo
+    - CastOrTryCast
+    - CastKeyword
+    - TryCastKeyword
+    - GroupingOrGroupingId
+    - GroupingKeyword
+    - GroupingIdKeyword
+    - SubqueryNot
+    - SubqueryExists
+    - WithData
+    - WithDataOnly
+    - WithNoData
+    - ChainClause
+    - CommitAction
+    - PreserveOrDelete
+    - Generated
+    - GeneratedAlways
+    - GeneratedByDefault
+    - GeneratedColumnType
+    - VirtualGeneratedColumn
+    - StoredGeneratedColumn
+    - KeyActions
+    - UpdateFirstKeyActions
+    - DeleteFirstKeyActions
+    - UpdateAction
+    - DeleteAction
+    - KeyAction
+    - SupportedKeyAction
+    - UnsupportedKeyAction
+    - CreatePersistence
+    - LocalTemporary
+    - Persistence
+    - PersistentKeyword
+    - TemporaryKeyword
+    - OptionBool
+    - CopyDatabaseFlag
+    - SchemaOrData
+    - CopySchema
+    - CopyData
+    - PreserveRows
+    - DeleteRows
+    - DistinctOrAll
+    - DistinctKeyword
+    - AllKeyword
+    - NotKeyword
+    - Lateral
+    - WithOrdinality
+    - Asof
+    - ApproxOrExact
+    - NearestApprox
+    - NearestExact
+    - Materialized
+    - BetweenSymmetry
+    - BetweenSymmetric
+    - BetweenAsymmetric
+    - SampleUnit
+    - DropBehavior
+    - CascadeDropBehavior
+    - RestrictDropBehavior
+    - TruncateOnly
+    - TruncateStar
+    - TruncateIdentityClause
+    - TruncateRestart
+    - TruncateContinue
+    - OverridingClause
+    - OverridingKind
+    - OverridingSystem
+    - OverridingUser
+    - AnyOrAll
+    - SubqueryAny
+    - SubqueryAll
+    - IgnoreOrRespectNulls
+    - IgnoreNulls
+    - RespectNulls
+    - PrecedingFrame
+    - FollowingFrame
+    - IncludeNulls
+    - ExcludeNulls
+    - PrecedingOrFollowing
+    - JobConcurrent
+    - JobSuspended
+    - IfExists
+    - IncludeOrExcludeNulls
+    - AnalyzeVerbose
+    - CheckpointForce
+    - IfNotExists
+    - OrReplace
+    - DeallocatePrepare
+    - CreateRecursive
+    - CreateSecure
+    - WithOrWithoutOids
+    - WithOids
+    - WithoutOids
+    - SamplePercentage
+    - SampleRows
+    - UniqueIndex
+    - CopyFrom
+    - CopyTo
+    - ForceQuote
+    - ForceNotNull
+    - WithRule
+    - WithoutRule
+    - DropDatabaseForce
+    - NotValid
+    - MeasureSemantics
+    - RunningSemantics
+    - FinalSemantics
+    - QuantifierReluctant
+
+Int64:
+  type: "int64_t"
+  rules:
+    - ArrayBounds
+    - ArrayKeywordWithBounds
+    - SquareBracketsArray
+    - ArrayKeyword
+    - ConnectionLimit
+
+LogicalType:
+  type: "LogicalType"
+  rules:
+    - Type
+    - FuncArgType
+    - UntypedFuncArg
+
+LogicalTypeList:
+  type: "std::vector<LogicalType>"
+  rules:
+    - FuncArgSignature
+    - TypeList
+
+TransactionInfo:
+  type: "TransactionInfo"
+  rules:
+    - TransactionModes
+    - NextTransactionMode
+    - TransactionMode
+    - IsolationLevelClause
+    - ReadOrWrite
+    - ReadOnlyOrReadWrite
+    - ReadOnly
+    - ReadWrite
+    - DeferrableClause
+    - Deferrable
+    - NotDeferrable
+
+TransactionIsolationLevel:
+  type: "TransactionIsolationLevel"
+  rules:
+    - IsolationLevel
+    - ReadCommitted
+    - ReadUncommitted
+    - RepeatableRead
+    - Serializable
+
+Value:
+  type: "Value"
+  rules:
+    - CommentValue
+    - StringLiteralValue
+    - NullLiteral
+    - UnknownLiteral
+    - TrueLiteral
+    - FalseLiteral
+    - IsLiteralValue
+
+ConstraintCheckMode:
+  type: "ConstraintCheckMode"
+  rules:
+    - ConstraintTiming
+    - ImmediateConstraint
+    - DeferredConstraint
+
+TriggerTiming:
+  type: "TriggerTiming"
+  rules:
+    - TriggerBefore
+    - TriggerAfter
+    - TriggerInsteadOf
+    - TriggerTiming
+
+TriggerForEach:
+  type: "TriggerForEach"
+  rules:
+    - ForEachRow
+    - ForEachStatement
+    - ForEachClause
+
+DatePartSpecifier:
+  type: "DatePartSpecifier"
+  rules:
+    - Interval
+    - IntervalToInterval
+    - IntervalToIntervalAsType
+    - ZoneIntervalField
+    - YearKeyword
+    - MonthKeyword
+    - DayKeyword
+    - HourKeyword
+    - MinuteKeyword
+    - SecondKeyword
+    - MillisecondKeyword
+    - MicrosecondKeyword
+    - WeekKeyword
+    - QuarterKeyword
+    - DecadeKeyword
+    - CenturyKeyword
+    - MillenniumKeyword
+    - ExtractDatePart
+    - YearToMonth
+    - DayToHour
+    - DayToMinute
+    - DayToSecond
+    - HourToMinute
+    - HourToSecond
+    - MinuteToSecond
+
+LogicalTypeId:
+  type: "LogicalTypeId"
+  rules:
+    - TimeOrTimestamp
+    - TimeTypeId
+    - TimestampTypeId
+
+ShowType:
+  type: "ShowType"
+  rules:
+    - ShowOrDescribe
+    - DescribeOrSummarize
+    - Summarize
+    - SummarizeRule
+    - ShowRule
+    - DescribeRule
+    - DescribeLongRule
+    - DescRule
+
+SetOperationType:
+  type: "SetOperationType"
+  rules:
+    - SetopType
+    - SetopUnion
+    - SetopExcept
+
+JoinTypeValue:
+  type: "JoinType"
+  rules:
+    - FullJoin
+    - LeftJoin
+    - RightJoin
+    - SemiJoin
+    - AntiJoin
+    - InnerJoin
+    - JoinType
+
+OrderTypeValue:
+  type: "OrderType"
+  rules:
+    - DescendingOrder
+    - AscendingOrder
+    - DistanceOrSimilarity
+    - NearestDistance
+    - NearestSimilarity
+    - DescOrAsc
+
+OrderByNullTypeValue:
+  type: "OrderByNullType"
+  rules:
+    - NullsFirst
+    - NullsLast
+    - NullsFirstOrLast
+
+ExpressionType:
+  type: "ExpressionType"
+  rules:
+    - ComparisonOperator
+    - IsDistinctFromOp
+    - OperatorEqual
+    - OperatorNotEqual
+    - OperatorLessThan
+    - OperatorGreaterThan
+    - OperatorLessThanEquals
+    - OperatorGreaterThanEquals
+
+DiscardTarget:
+  type: "DiscardTarget"
+  rules:
+    - DiscardTarget
+    - DiscardAll
+    - DiscardPlans
+    - DiscardSequences
+    - DiscardTemp
+
+InsertColumnOrder:
+  type: "InsertColumnOrder"
+  rules:
+    - ByNameOrPosition
+    - InsertByNameOrder
+    - InsertByPositionOrder
+    - InsertByName
+    - InsertByPosition
+
+OnConflictAction:
+  type: "OnConflictAction"
+  rules:
+    - OrAction
+    - InsertOrReplace
+    - InsertOrIgnore
+
+MergeActionCondition:
+  type: "MergeActionCondition"
+  rules:
+    - BySourceOrTarget
+    - BySource
+    - ByTarget
+
+SampleIdx:
+  type: "optional_idx"
+  rules:
+    - SampleSeed
+    - RepeatableSample
+
+QualifiedColumnSet:
+  type: "qualified_column_set_t"
+  rules:
+    - ExcludeList
+    - ExcludeNames
+    - ExcludeNameList
+    - ExcludeNameSingle
+
+QualifiedColumnMap:
+  type: "qualified_column_map_t<std::string>"
+  rules:
+    - RenameList
+    - RenameEntries
+    - RenameEntryList
+    - SingleRenameEntry
+
+QualifiedColumnName:
+  type: "QualifiedColumnName"
+  rules:
+    - ExcludeName
+    - ExcludeDottedName
+    - ExcludeColumnName
+
+OnConflictExpressionTarget:
+  type: "OnConflictExpressionTarget"
+  rules:
+    - OnConflictTarget
+    - OnConflictExpressionTarget
+    - OnConflictIndexTarget
+
+InsertValues:
+  type: "InsertValues"
+  rules:
+    - InsertValues
+    - SelectInsertValues
+    - DefaultValues
+
+SetOperationTail:
+  type: "std::pair<std::unique_ptr<SetOperationNode>, std::unique_ptr<SelectStatement>>"
+  rules:
+    - SelectSetOpChainTail
+    - IntersectChainTail
+
+ParsedOptions:
+  type: "ParsedOptions"
+  rules:
+    - WithList
+    - WithOptionList
+    - OptionList
+    - RelOptionOrOids
+    - RelOptionList
+    - Oids
+    - IndexOpclassOptions
+
+ReplaceMap:
+  type: "identifier_map_t<std::unique_ptr<ParsedExpression>>"
+  rules:
+    - ReplaceList
+    - ReplaceEntries
+    - ReplaceEntrySingle
+    - ReplaceEntryList
+
+MergeMatchClause:
+  type: "std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>"
+  rules:
+    - MergeMatch
+    - MatchedClause
+    - NotMatchedClause
+
+MethodArguments:
+  type: "MethodArguments"
+  rules:
+    - FunctionExpressionArguments
+    - FunctionExpressionArgumentList
+    - MethodExpressionArguments
+    - MethodExpressionArgumentList
+
+BinaryExpressionTail:
+  type: "BinaryExpressionTail"
+  rules:
+    - MultiplicativeExpressionTail
+    - ExponentiationExpressionTail
+
+IdentifierType:
+  type: "Identifier"
+  rules:
+    - AnalyzeKeyword
+    - ColId
+    - ColIdOrString
+    - TriggerTarget
+    - AllTriggers
+    - DeallocateTarget
+    - DeallocateAll
+    - UsingColumnName
+    - ColLabelOrString
+    - ColLabelIdentifier
+    - StringLiteralIdentifier
+    - TypeFuncName
+    - NamedParameterName
+    - IdentifierColId
+    - CopyFileNameSuffix
+    - AttachAlias
+    - TargetAlias
+    - CollationName
+    - IndexType
+    - RelOptionName
+    - TableQualification
+    - ReservedTableQualification
+    - CatalogQualification
+    - SchemaQualification
+    - ReservedSchemaQualification
+    - BaseWindowName
+    - InsertAlias
+    - UpdateAlias
+    - TableAliasColon
+    - SettingPath
+    - ShowTarget
+    - ShowSettingName
+    - SecretName
+    - TriggerName
+    - ConstraintName
+    - ConstraintNameClause
+    - ExplainOptionName
+    - DotIdentifier
+    - IdentifierDot
+    - TablespaceClause
+    - DatabaseTablespace
+
+MatchRecognizeClauseEntry:
+  type: "MatchRecognizeClause"
+  rules:
+    - MatchRecognizeClause
+    - MRPartition
+    - MROrderBy
+    - MRMeasures
+    - MRRows
+    - MRSkip
+    - MRPattern
+    - MRSubset
+    - MRDefineAuto
+    - MRDefine
+
+MatchRecognizeRows:
+  type: "MatchRecognizeRows"
+  rules:
+    - RowsPerMatch
+    - OneRowPerMatch
+    - AllRowsPerMatch
+    - AllRowsEmptyMatches
+    - ShowEmptyMatches
+    - OmitEmptyMatches
+    - WithUnmatchedRows
+
+MatchRecognizeAfterMatchClause:
+  type: "MatchRecognizeAfterMatchClause"
+  rules:
+    - AfterMatchSkip
+    - AfterMatchSkipTarget
+    - SkipToNextRow
+    - SkipPastLastRow
+    - SkipToFirstVar
+    - SkipToLastVar
+    - SkipToVar
+
+MatchRecognizeQuantifier:
+  type: "MatchRecognizeQuantifier"
+  rules:
+    - RowPatternQuantifier
+    - RowPatternQuantifierKind
+    - QuantifierStar
+    - QuantifierPlus
+    - QuantifierOptional
+    - QuantifierRange
+    - QuantifierBounds
+    - QuantifierMinMax
+    - QuantifierMin
+    - QuantifierMax
+    - QuantifierExact
+
+pairIdentifieruniqueptrParsedExpression:
+  type: "std::pair<Identifier, std::unique_ptr<ParsedExpression>>"
+  rules:
+    - ColIdType
+    - ReplaceEntry
+
+JobBodyClause:
+  type: "JobBodyClause"
+  rules:
+    - JobBody
+    - JobScript
+
+OptionClause:
+  type: "OptionClause"
+  rules:
+    - RelOption
+    - IndexOpclassOption
+
+OtherOperatorTail:
+  type: "OtherOperatorTail"
+  rules:
+    - OtherOperatorTail
+    - AnyAllTail
+    - AnyAllOperand
+    - AnyAllSubquery
+    - AnyAllList
+    - OtherOperatorExpressionTail
+
+overrides:
+  DeleteUsingClause: "std::vector<std::unique_ptr<TableRef>>"
+  ResultModifiers: "std::vector<std::unique_ptr<ResultModifier>>"
+  MacroParameters: "std::vector<ParameterClause>"
+  PartitionOptions: "std::vector<SharedExpression>"
+  SortedOptions: "std::vector<ParsedSortKey>"
+  DefaultPrivInSchema: "std::vector<QualifiedName>"
+  MemberOptionList: "std::vector<MemberOptionClause>"
+  ServerOptions: "std::vector<ServerOption>"
+  OrderByExpression: "OrderByNode"
+  FrameClause: "WindowFrame"
+  IntoNameValues: "UnpivotNameValues"
+  RoutineSignature: "ObjectName"
+  CreateTableColumnList: "std::vector<TableElement>"
+  AnalyzeTarget: "AnalyzeTarget"
+  WithClause: "CommonTableExpressionMap"
+  SubsetElement: "MatchRecognizeSubset"
+  SubsetClause: "std::vector<MatchRecognizeSubset>"
+  ColIdTypeList: "std::vector<std::pair<Identifier, std::unique_ptr<ParsedExpression>>>"
+  JobStatement:
+    type: "JobBodyClause"
+    pass_tokens: true
+  AsMacroBody:
+    type: "FunctionBodyClause"
+    pass_tokens: true
+  TypeOrName:
+    type: "ParameterClause"
+    pass_tokens: true
+  ServerOption: "ServerOption"
+  IndexOpclass: "OpclassClause"
+  MacroDefinition: "FunctionWithType"
+  CompressionCodec: "CompressionClause"
+  GeneratedColumn: "GeneratedClause"
+  MemberOption: "MemberOptionClause"
+  Privilege: "PrivilegeClause"
+  NotExpression: "std::vector<bool>"
+  IsDistinctFromTail: "IsDistinctFromTail"
+  ComparisonExpressionTail: "ComparisonExpressionTail"
+  IsExpressionContinuation: "IsExpressionContinuation"
+  PredicateTails: "PredicateTails"
+  OperandTails: "OperandTails"
+  CollateExpressionTail: "CollateExpressionTail"
+  BetweenLikeOp: "BetweenInLikeOperator"
+  InPredicate: "InPredicate"
+  AdditiveExpressionTail:
+    type: "BinaryExpressionTail"
+    pass_tokens: true
+  AnyAllOperator: "std::pair<std::string, bool>"
+  ColumnReference:
+    type: "std::unique_ptr<ParsedExpression>"
+    pass_tokens: true
+  FunctionExpression: "std::unique_ptr<ParsedExpression>"
+  DotColumnOperator: "std::unique_ptr<ParsedExpression>"
+  StarExpression: "std::unique_ptr<ParsedExpression>"
+  CaseWhenThen: "CaseCheck"
+  RenameEntry: "std::pair<QualifiedColumnName, std::string>"
+  CastArguments: "CastArguments"
+  TrimArguments: "TrimArguments"
+  WithStatement: "WithStatement"
+  SampleProperties: "std::pair<SampleMethod, optional_idx>"
+  SampleFunction: "SampleMethod"
+
+matcher_rule_overrides:
+  Identifier:
+    allow_type_overlap: true
+    matcher: identifier
+    suggestion: SUGGEST_VARIABLE
+  ReservedIdentifier:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_VARIABLE
+  BareColLabel:
+    matcher: identifier
+    suggestion: SUGGEST_BARE_LABEL
+  CatalogName:
+    matcher: identifier
+    suggestion: SUGGEST_CATALOG_NAME
+  SchemaName:
+    matcher: identifier
+    suggestion: SUGGEST_SCHEMA_NAME
+  ReservedSchemaName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_SCHEMA_NAME
+  TableName:
+    matcher: identifier
+    suggestion: SUGGEST_TABLE_NAME
+  ReservedTableName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_TABLE_NAME
+  ColumnName:
+    matcher: identifier
+    suggestion: SUGGEST_COLUMN_NAME
+  ReservedColumnName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_COLUMN_NAME
+  IndexName:
+    allow_type_overlap: true
+    matcher: identifier
+    suggestion: SUGGEST_VARIABLE
+  ReservedIndexName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_VARIABLE
+  SequenceName:
+    allow_type_overlap: true
+    matcher: identifier
+    suggestion: SUGGEST_VARIABLE
+  FunctionName:
+    matcher: identifier
+    suggestion: SUGGEST_SCALAR_FUNCTION_NAME
+  ReservedFunctionName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_SCALAR_FUNCTION_NAME
+  ReservedKeyword:
+    allow_type_overlap: true
+    matcher: identifier_string
+  TableFunctionName:
+    matcher: identifier
+    suggestion: SUGGEST_TABLE_FUNCTION_NAME
+  ReservedTableFunctionName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_TABLE_FUNCTION_NAME
+  TypeName:
+    matcher: identifier
+    suggestion: SUGGEST_TYPE_NAME
+  ReservedTypeName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_TYPE_NAME
+  PragmaName:
+    matcher: identifier
+    suggestion: SUGGEST_PRAGMA_NAME
+  SettingName:
+    matcher: identifier
+    suggestion: SUGGEST_SETTING_NAME
+  CopyOptionName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_VARIABLE
+  NumberLiteral:
+    allow_type_overlap: true
+    matcher: number_literal
+  StringLiteral:
+    allow_type_overlap: true
+    matcher: string_literal
+  OperatorLiteral:
+    allow_type_overlap: true
+    matcher: operator
+  AnyOperatorLiteral:
+    allow_type_overlap: true
+    matcher: all_operators
+
+# collapsible_rules: see ParsedGrammar::SetTransform. Every rule below has a transformer that returns its
+# operand unchanged when the rest of the rule matched nothing. Take a rule out of this list if that stops being
+# true. The flag is attached to the default transform, so an extension that replaces the transform of
+# one of these rules does not inherit it.
+collapsible_rules:
+  - Expression
+  - ColumnDefaultExpr
+  - LogicalOrExpression
+  - ColDefOrExpr
+  - LogicalAndExpression
+  - ColDefAndExpr
+  - LogicalNotExpression
+  - IsExpression
+  - IsDistinctFromExpression
+  - ComparisonExpression
+  - BetweenInLikeExpression
+  - OtherOperatorExpression
+  - InfixOtherOperatorExpression
+  - TildeExpression
+  - AdditiveExpression
+  - MultiplicativeExpression
+  - ExponentiationExpression
+  - CollateExpression
+  - AtTimeZoneExpression
+  - PrefixExpression
+  - BaseExpression
+  - SelectSetOpChain
+  - IntersectChain
+  - TableRef
+
+packrat_memoized_rules:
+  - Expression
+  - SelectParens
+  - WithClause
+  - TableRef
+  - ParensTableRef
+  - JoinedTableRef
+
+excluded_rules:
+  - IndexConcurrently
+  - ShowSpecialForm
+  - GrantOptionFor
+  - WithGrantOption
+  - PolicyChange
+  - PolicyRename
+  - PolicyAlterClauses
+  - PolicyPermissive
+  - PolicyForCmd
+  - PolicyToRoles
+  - PolicyUsing
+  - PolicyCheck
+  - RowSecurityVerb
+  - TopLevelStatement
+  - "%whitespace"
+  - List
+  - Parens
+  - Database
+  - AbortOrRollback
+  - CommitOrEnd
+  - StartOrBegin
+  - Transaction
+  - VariableAssign
+  - RowOrRows
+  - FirstOrNext
+  - Recursive
+  - StarSymbol
+  - PlainIdentifier
+  - QuotedIdentifier
+  - AtTimeZoneOperator
+  - PublicationFor
+  - PublicationForAllTables
+  - PublicationForTable
+  - UsingSample
+  - TableSample
+  - NamedParameterAssignment
+  - ParameterDefault
+  - ByName
+  - CollateOperator
+  - ValueOrValues
+  - PivotKeyword
+  - UnpivotKeyword
+  - RowOrStruct
+  - SetData
+  - ExcludeOrExcept
+  - ShowSettingAlias
+  - NoChain

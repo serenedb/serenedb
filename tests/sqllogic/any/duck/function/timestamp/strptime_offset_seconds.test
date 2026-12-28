@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: strptime's %z reads an offset with seconds and refuses seconds that are not two digits
+
+query
+SELECT strptime('2024-01-02 10:00:00+05:30:15', '%Y-%m-%d %H:%M:%S%z') = TIMESTAMPTZ '2024-01-02 04:29:45+00'
+----
+t
+
+query
+SELECT try_strptime('2024-01-02 10:00:00+05:30:1x', '%Y-%m-%d %H:%M:%S%z') IS NULL
+----
+t

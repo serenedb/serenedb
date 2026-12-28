@@ -117,9 +117,9 @@ struct GeoFilterOptionsBase {
   S2RegionTermIndexer::Options options;
   StoredType stored{StoredType::Source};
   irs::geo::coding::Options coding{irs::geo::coding::Options::Invalid};
-  field_id store_field_id{irs::field_limits::invalid()};
   bool source_is_wkb{false};
   bool source_is_point{false};
+  field_id store_field_id{irs::field_limits::invalid()};
   std::vector<std::string> point_latitude;
   std::vector<std::string> point_longitude;
   std::shared_ptr<const GeoPlan> plan;
@@ -146,7 +146,7 @@ struct GeoFilterOptions : GeoFilterOptionsBase {
 
 class GeoFilter final : public FilterWithField<GeoFilterOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
@@ -170,7 +170,7 @@ struct GeoDistanceFilterOptions : GeoFilterOptionsBase {
 class GeoDistanceFilter final
   : public FilterWithField<GeoDistanceFilterOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

@@ -1,0 +1,96 @@
+# description: SQL-standard FETCH FIRST/NEXT ROW/ROWS ONLY clauses
+
+statement ok
+CREATE TABLE t(a INT);
+
+statement ok
+INSERT INTO t VALUES (1), (2), (3);
+
+query
+SELECT * FROM t ORDER BY a FETCH FIRST 2 ROWS ONLY
+----
+a
+1
+2
+
+query
+SELECT * FROM t ORDER BY a FETCH NEXT 1 ROW ONLY
+----
+a
+1
+
+query
+SELECT * FROM t ORDER BY a FETCH FIRST 1 ROW ONLY
+----
+a
+1
+
+query
+SELECT * FROM t ORDER BY a FETCH NEXT 2 ROWS ONLY
+----
+a
+1
+2
+
+query
+SELECT * FROM t ORDER BY a OFFSET 1 ROW FETCH FIRST 1 ROW ONLY
+----
+a
+2
+
+query
+SELECT * FROM t ORDER BY a OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY
+----
+a
+2
+3
+
+query
+SELECT * FROM t ORDER BY a FETCH FIRST (1 + 1) ROWS ONLY
+----
+a
+1
+2
+
+query
+SELECT * FROM t ORDER BY a FETCH FIRST ROW ONLY
+----
+a
+1
+
+query
+SELECT * FROM t ORDER BY a FETCH FIRST ROWS ONLY
+----
+a
+1
+
+query
+SELECT * FROM t ORDER BY a FETCH NEXT ROW ONLY
+----
+a
+1
+
+query
+SELECT * FROM t ORDER BY a FETCH NEXT ROWS ONLY
+----
+a
+1
+
+query
+SELECT * FROM t ORDER BY a OFFSET 1 ROW FETCH NEXT ROW ONLY
+----
+a
+2
+
+query
+SELECT * FROM t ORDER BY a FETCH FIRST 2 ROWS ONLY OFFSET 1 ROW
+----
+a
+2
+3
+
+query
+SELECT * FROM t ORDER BY a FETCH NEXT ROW ONLY OFFSET 1 ROWS
+----
+a
+2

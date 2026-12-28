@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/search/detail/exclude_block.hpp"
+#include "iresearch/search/detail/posting_fill.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/fill/concept.hpp"
 #include "iresearch/search/probe/concept.hpp"
@@ -48,21 +49,61 @@ class AndLeaves {
 
   doc_id_t Restrict(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     const auto words = detail::WindowWords(min, max);
-    const auto last = _leaves.size() - 1;
     doc_id_t next = 0;
-    for (size_t i = 0;; ++i) {
-      detail::Clear(_own.data(), words);
-      next = std::max(next, _leaves[i].FillOr(min, max, _own.data()));
-      if (detail::FoldAnd(mask, _own.data(), words) == 0 || i == last) {
+    auto live = static_cast<uint32_t>(std::popcount(LiveWordMask(mask, words)));
+    detail::Scratch own;
+    for (size_t i = 0, last = _leaves.size() - 1;; ++i) {
+      if (live == 0) {
         return next;
       }
+      if (Probes(live, _leaves[i], min, max, mask, words)) {
+        SlackBuf<doc_id_t, detail::kProbeWindow, doc_limits::kDocsSlack> docs;
+        auto n = detail::TakeDocs(min, mask, words, docs.data());
+        n = Keep(docs.data(), n, docs.data(), i);
+        detail::PutDocs(min, docs.data(), n, mask);
+        return next;
+      }
+      detail::Clear(own.data(), words);
+      next = std::max(next, _leaves[i].FillOr(min, max, own.data()));
+      if (i == last) {
+        detail::And(mask, own.data(), words);
+        return next;
+      }
+      live = detail::AndLive(mask, own.data(), words);
     }
   }
 
+  uint32_t Keep(const doc_id_t* in, uint32_t n, doc_id_t* out,
+                size_t from = 0) {
+    SDB_ASSERT(from < _leaves.size());
+    for (auto i = from; i != _leaves.size(); ++i) {
+      n = _leaves[i].Keep(in, n, out);
+      in = out;
+      if (n == 0) {
+        return 0;
+      }
+    }
+    return n;
+  }
+
  private:
-  detail::Scratch _own;
+  IRS_FORCE_INLINE static bool Probes(uint32_t live, Leaf& leaf, doc_id_t min,
+                                      doc_id_t max,
+                                      const uint64_t* IRS_RESTRICT mask,
+                                      size_t words) {
+    if (!leaf.FillCostAbove(live * detail::kProbeSteps, min, max)) {
+      return false;
+    }
+    const auto card = static_cast<uint32_t>(CountBits(mask, words));
+    return card < detail::kProbeWindow &&
+           leaf.FillCostAbove(card * detail::kProbeSteps, min, max);
+  }
+
   containers::Fixed<Leaf, N> _leaves;
 };
+
+extern template class AndLeaves<detail::PostingFill<duckdb::MemoryReader>>;
+extern template class AndLeaves<detail::PostingFill<duckdb::InputFileReader>>;
 
 template<probe::Type Leaf>
 class ProbedAndNot {
@@ -78,45 +119,84 @@ class ProbedAndNot {
     return _probe.Probe(target);
   }
 
+  IRS_FORCE_INLINE bool Test(doc_id_t doc)
+    requires requires(Leaf& probe) { probe.Test(doc); }
+  {
+    return _probe.Test(doc);
+  }
+
   void Remove(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    const auto words = detail::WindowWords(min, max);
-    auto base = min;
-    for (size_t w = 0; w != words; ++w, base += detail::kWindowBits) {
-      auto word = mask[w];
-      auto live = word;
-      while (word != 0) {
-        const auto bit = static_cast<uint32_t>(std::countr_zero(word));
-        const auto doc = base + bit;
-        if (detail::IsExcluded(_probe, doc)) {
-          UnsetBit(live, bit);
-        }
-        word = PopBit(word);
-      }
-      mask[w] = live;
-    }
+    RemoveBits(min, max, mask, [](size_t, uint32_t) IRS_FORCE_INLINE {});
   }
 
   void Remove(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
               score_t* IRS_RESTRICT scores, score_t reset) {
+    RemoveBits(min, max, mask, [&](size_t w, uint32_t bit) IRS_FORCE_INLINE {
+      scores[w * detail::kWindowBits + bit] = reset;
+    });
+  }
+
+ private:
+  template<typename OnRemoved>
+  IRS_FORCE_INLINE void RemoveBits(doc_id_t min, doc_id_t max,
+                                   uint64_t* IRS_RESTRICT mask,
+                                   OnRemoved&& on_removed) {
     const auto words = detail::WindowWords(min, max);
-    auto base = min;
-    for (size_t w = 0; w != words; ++w, base += detail::kWindowBits) {
-      auto word = mask[w];
-      auto live = word;
-      while (word != 0) {
-        const auto bit = static_cast<uint32_t>(std::countr_zero(word));
-        const auto doc = base + bit;
-        if (detail::IsExcluded(_probe, doc)) {
-          UnsetBit(live, bit);
-          scores[w * detail::kWindowBits + bit] = reset;
-        }
-        word = PopBit(word);
+    if constexpr (kWords) {
+      for (uint32_t w = 0; w != words; ++w) {
+        const auto removed = mask[w] & Excluded(min, w);
+        mask[w] &= ~removed;
+        ForEachSetBit(
+          removed, [&](uint32_t bit) IRS_FORCE_INLINE { on_removed(w, bit); });
       }
+      return;
+    }
+    auto base = min;
+    if constexpr (requires(Leaf& probe) { probe.Test(min); }) {
+      for (size_t w = 0; w != words; ++w, base += detail::kWindowBits) {
+        auto live = mask[w];
+        ForEachSetBit(mask[w], [&](uint32_t bit) IRS_FORCE_INLINE {
+          if (_probe.Test(base + bit)) {
+            UnsetBit(live, bit);
+            on_removed(w, bit);
+          }
+        });
+        mask[w] = live;
+      }
+      return;
+    }
+    auto next = _probe.Probe(min);
+    for (size_t w = 0; w != words && next < max;
+         ++w, base += detail::kWindowBits) {
+      if (next >= base + static_cast<doc_id_t>(detail::kWindowBits)) {
+        continue;
+      }
+      auto live = mask[w];
+      ForEachSetBit(mask[w], [&](uint32_t bit) IRS_FORCE_INLINE {
+        const doc_id_t doc = base + bit;
+        if (doc < next) {
+          return;
+        }
+        next = _probe.Probe(doc);
+        if (next == doc) {
+          UnsetBit(live, bit);
+          on_removed(w, bit);
+        }
+      });
       mask[w] = live;
     }
   }
 
- private:
+  static constexpr bool kWords = requires(const Leaf& probe) {
+    probe.Words();
+    probe.WordCount();
+  };
+
+  IRS_FORCE_INLINE uint64_t Excluded(doc_id_t min, uint32_t w) const noexcept {
+    return detail::WordAt(_probe.Words(), _probe.WordCount(),
+                          min + w * detail::kWindowBits);
+  }
+
   Leaf _probe;
 };
 
@@ -135,6 +215,18 @@ class FilledAndNot {
                   [&](auto& leaf) { return leaf.FillAndNot(min, max, mask); });
   }
 
+  uint32_t Drop(const doc_id_t* in, uint32_t n, doc_id_t* out) {
+    if (in != out) {
+      std::copy_n(in, n, out);
+    }
+    _leaves.Each([&](auto& leaf) {
+      if (n != 0) {
+        n = leaf.Drop(out, n, out);
+      }
+    });
+    return n;
+  }
+
   void Remove(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
               score_t* IRS_RESTRICT scores, score_t reset) {
     const auto words = detail::WindowWords(min, max);
@@ -142,11 +234,9 @@ class FilledAndNot {
     std::copy_n(mask, words, before);
     Remove(min, max, mask);
     for (size_t w = 0; w != words; ++w) {
-      auto removed = before[w] & ~mask[w];
-      while (removed != 0) {
-        scores[w * detail::kWindowBits + std::countr_zero(removed)] = reset;
-        removed = PopBit(removed);
-      }
+      ForEachSetBit(before[w] & ~mask[w], [&](uint32_t bit) IRS_FORCE_INLINE {
+        scores[w * detail::kWindowBits + bit] = reset;
+      });
     }
   }
 

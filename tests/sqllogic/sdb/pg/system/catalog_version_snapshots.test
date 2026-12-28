@@ -270,8 +270,8 @@ query
 SELECT typname FROM pg_type WHERE typnamespace = 'tinker_arrays'::regnamespace ORDER BY 1
 ----
 typname
-___tinkerarr_mood
 __tinkerarr_mood
+__tinkerarr_mood_1
 _tinkerarr_many
 _tinkerarr_mood
 tinkerarr_many
@@ -324,8 +324,8 @@ adnum	def
 1	1
 2	now()
 3	('x' || 'y')
-4	nextval('tinker_defaults.tinkerdef_seq')
-5	CAST((a * 2) AS INTEGER)
+4	nextval('tinker_defaults.tinkerdef_seq'::regclass)
+5	(a * 2)
 
 
 query
@@ -335,8 +335,8 @@ adnum	def
 1	1
 2	now()
 3	('x' || 'y')
-4	nextval('tinker_defaults.tinkerdef_seq')
-5	CAST((a * 2) AS INTEGER)
+4	nextval('tinker_defaults.tinkerdef_seq'::regclass)
+5	(a * 2)
 
 
 statement ok
@@ -397,7 +397,7 @@ CREATE INDEX tinker_edges_base_b ON tinker_edges.base (b)
 
 
 query
-SELECT classid::regclass::text AS class, objid::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
+SELECT classid::regclass::text AS class, coalesce((SELECT ev_class FROM pg_rewrite WHERE oid = objid), objid)::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
 ----
 class	obj	refobjsubid	deptype
 pg_class	tinker_edges.tinker_edges_base_b	2	a
@@ -405,7 +405,7 @@ pg_rewrite	tinker_edges.over	1	n
 
 
 query
-SELECT classid::regclass::text AS class, objid::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
+SELECT classid::regclass::text AS class, coalesce((SELECT ev_class FROM pg_rewrite WHERE oid = objid), objid)::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
 ----
 class	obj	refobjsubid	deptype
 pg_class	tinker_edges.tinker_edges_base_b	2	a
@@ -417,7 +417,7 @@ CREATE OR REPLACE VIEW tinker_edges.over AS SELECT 1 AS a
 
 
 query
-SELECT classid::regclass::text AS class, objid::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
+SELECT classid::regclass::text AS class, coalesce((SELECT ev_class FROM pg_rewrite WHERE oid = objid), objid)::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
 ----
 class	obj	refobjsubid	deptype
 pg_class	tinker_edges.tinker_edges_base_b	2	a
@@ -432,7 +432,7 @@ CREATE OR REPLACE VIEW tinker_edges.over AS SELECT b AS a FROM tinker_edges.base
 
 
 query
-SELECT classid::regclass::text AS class, objid::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
+SELECT classid::regclass::text AS class, coalesce((SELECT ev_class FROM pg_rewrite WHERE oid = objid), objid)::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
 ----
 class	obj	refobjsubid	deptype
 pg_class	tinker_edges.tinker_edges_base_b	2	a
@@ -444,7 +444,7 @@ ROLLBACK
 
 
 query
-SELECT classid::regclass::text AS class, objid::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
+SELECT classid::regclass::text AS class, coalesce((SELECT ev_class FROM pg_rewrite WHERE oid = objid), objid)::regclass::text AS obj, refobjsubid, deptype FROM (SELECT * FROM pg_depend LIMIT 100000000) WHERE refobjid = 'tinker_edges.base'::regclass AND classid <> 'pg_type'::regclass ORDER BY 1, 2, 3
 ----
 class	obj	refobjsubid	deptype
 pg_class	tinker_edges.tinker_edges_base_b	2	a

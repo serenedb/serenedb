@@ -1,0 +1,6 @@
+control substitution on
+
+# description: fuzzer generated csv files - should not raise internal exception (by failed assertion).
+
+statement maybe .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4172/case_4.csv', ignore_errors=true, buffer_size=1, store_rejects=false);

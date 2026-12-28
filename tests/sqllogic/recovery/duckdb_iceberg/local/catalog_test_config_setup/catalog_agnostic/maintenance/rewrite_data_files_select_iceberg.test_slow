@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: SELECT FROM iceberg_rewrite_data_files on a partitioned table
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_select_probe;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_select_probe (id INTEGER, category VARCHAR, payload VARCHAR)
+partitioned by (category);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_select_probe values (1, 'a', 'a1'), (2, 'b', 'b1');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_select_probe values (3, 'a', 'a2'), (4, 'b', 'b2');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_select_probe values (5, 'a', 'a3'), (6, 'b', 'b3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_select_probe values (7, 'a', 'a4'), (8, 'b', 'b4');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_select_probe values (9, 'a', 'a5'), (10, 'b', 'b5');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_select_probe values (11, 'a', 'a6'), (12, 'b', 'b6');
+
+query
+select * from iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.rewrite_select_probe');
+----
+12	2	<REGEX>:[1-9][0-9]*
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_select_probe;

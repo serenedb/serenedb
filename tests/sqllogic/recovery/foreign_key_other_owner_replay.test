@@ -1,0 +1,88 @@
+control substitution on
+
+statement ok
+CREATE ROLE fkoo_owner LOGIN PASSWORD 'fkoo_pw';
+
+
+statement ok
+CREATE ROLE fkoo_child LOGIN PASSWORD 'fkoo_pw';
+
+
+statement ok
+CREATE SCHEMA fkoo;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA fkoo TO fkoo_owner, fkoo_child;
+
+
+connection c_owner user=fkoo_owner password=fkoo_pw
+statement ok
+CREATE TABLE fkoo.parent (id int PRIMARY KEY);
+
+
+connection c_owner user=fkoo_owner password=fkoo_pw
+statement ok
+GRANT REFERENCES ON fkoo.parent TO fkoo_child;
+
+
+connection c_child user=fkoo_child password=fkoo_pw
+statement ok
+CREATE TABLE fkoo.child (id int, parent_id int CONSTRAINT child_fk REFERENCES fkoo.parent (id));
+
+
+connection c_child user=fkoo_child password=fkoo_pw
+statement ok
+GRANT SELECT ON fkoo.child TO fkoo_owner;
+
+
+connection c_child user=fkoo_child password=fkoo_pw
+statement ok
+ALTER TABLE fkoo.child ADD COLUMN note text;
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT conname FROM pg_constraint WHERE conname = 'child_fk';
+----
+conname
+child_fk
+
+query
+SELECT has_table_privilege('fkoo_owner', 'fkoo.child', 'SELECT') AS granted;
+----
+granted
+t
+
+statement ok
+INSERT INTO fkoo.parent VALUES (1);
+
+
+statement ok
+INSERT INTO fkoo.child (id, parent_id, note) VALUES (1, 1, 'kept');
+
+
+statement error
+INSERT INTO fkoo.child (id, parent_id) VALUES (2, 2);
+----
+db error: ERROR: insert or update on table "child" violates foreign key constraint "child_fk"
+DETAIL: Key (parent_id)=(2) is not present in table "parent".
+
+
+statement ok
+DROP SCHEMA fkoo CASCADE;
+
+
+statement ok
+DROP ROLE fkoo_owner;
+
+
+statement ok
+DROP ROLE fkoo_child;

@@ -1,0 +1,140 @@
+# A lambda stage or a predicate that fails on a value reports its own error,
+# and the tokenizer it failed in tokenizes the next value as if nothing had
+# happened: nothing of the failed value is left behind.
+
+statement error
+SELECT ts_lexize((lambda x: x::int::text), 'abc');
+----
+db error: ERROR: Could not convert string 'abc' to INT32 when casting from source column input
+
+
+statement error
+SELECT ts_lexize(filter_tokens(lambda x: x::int > 1), 'abc');
+----
+db error: ERROR: Could not convert string 'abc' to INT32 when casting from source column input
+
+
+statement error
+SELECT ts_lexize(split_text() | (lambda x: x::int::text), 'a b');
+----
+db error: ERROR: Could not convert string 'a' to INT32 when casting from source column input
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sse_int AS split_text() | (lambda x: x::int::text);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sse_pred AS split_text() | filter_tokens(lambda x: x::int > 1) WITH (frequency, position, offset);
+
+statement error
+SELECT ts_lexize('sse_int', v) FROM (VALUES ('12 7'), ('12 abc')) t(v);
+----
+db error: ERROR: Could not convert string 'abc' to INT32 when casting from source column input
+
+
+query
+SELECT ts_lexize('sse_int', v) AS tokens FROM (VALUES ('3 4'), ('8 2')) t(v) ORDER BY 1;
+----
+tokens
+{3,4}
+{8,2}
+
+statement error
+SELECT ts_offsets('sse_pred', v, '12'::tsquery) FROM (VALUES ('12 7'), ('12 abc')) t(v);
+----
+db error: ERROR: Could not convert string 'abc' to INT32 when casting from source column input
+
+
+query
+SELECT ts_offsets('sse_pred', '12 7 12', '12'::tsquery) AS offsets, ts_highlight('sse_pred', '12 7', '12'::tsquery) AS snippet;
+----
+offsets	snippet
+{0,2,5,7}	<b>12</b> 7
+
+query
+SELECT ts_lexize('sse_pred', v) AS tokens FROM (VALUES ('5 9'), ('3 4')) t(v) ORDER BY 1;
+----
+tokens
+{3,4}
+{5,9}
+
+# A value long enough to fill more than one batch before it fails, in the
+# templates that run a nested tokenizer.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sse_shingle AS generate_shingles(split_text() | filter_tokens(lambda x: x::int > 1), 2, 2);
+
+statement error
+SELECT ts_lexize('sse_shingle', repeat('12 ', 3000) || 'abc');
+----
+db error: ERROR: Could not convert string 'abc' to INT32 when casting from source column input
+
+
+query
+SELECT ts_lexize('sse_shingle', '5 9 7') AS tokens;
+----
+tokens
+{5,"5 9",9,"9 7",7}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sse_union AS [split_text() | filter_tokens(lambda x: x::int > 1), keyword()];
+
+statement error
+SELECT ts_lexize('sse_union', repeat('12 ', 3000) || 'abc');
+----
+db error: ERROR: Could not convert string 'abc' to INT32 when casting from source column input
+
+
+query
+SELECT ts_lexize('sse_union', '5 9') AS tokens;
+----
+tokens
+{5,"5 9",9}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sse_wild AS generate_wildcard_ngrams(split_text() | filter_tokens(lambda x: x::int > 1), 3);
+
+statement error
+SELECT ts_lexize('sse_wild', repeat('123 ', 3000) || 'abc');
+----
+db error: ERROR: Could not convert string 'abc' to INT32 when casting from source column input
+
+
+query
+SELECT ts_lexize('sse_wild', '512 9') = ts_lexize(generate_wildcard_ngrams(split_text(), ngram_size := 3), '512 9') AS same;
+----
+same
+t
+
+# TRY keeps the rows that tokenize and nulls the ones that fail.
+
+query
+SELECT v, TRY(ts_lexize('sse_int', v)) AS tokens FROM (VALUES ('12 7'), ('12 abc'), ('3 4')) t(v) ORDER BY v;
+----
+v	tokens
+12 7	{12,7}
+12 abc	NULL
+3 4	{3,4}
+
+query
+SELECT v, TRY(ts_lexize(split_text() | filter_tokens(lambda x: x::int > 1), v)) AS tokens FROM (VALUES ('12 7'), ('12 abc'), ('3 4')) t(v) ORDER BY v;
+----
+v	tokens
+12 7	{12,7}
+12 abc	NULL
+3 4	{3,4}
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sse_wild;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sse_union;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sse_shingle;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sse_pred;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sse_int;

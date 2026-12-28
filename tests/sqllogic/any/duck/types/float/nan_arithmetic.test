@@ -1,0 +1,174 @@
+show-column-names false
+
+control substitution on
+
+# description: Test arithmetic on NaN values
+
+foreach type FLOAT DOUBLE
+
+foreach val nan
+
+# any arithmetic on a nan value will result in a nan value
+
+query
+SELECT '${val}'::${type} + 1
+----
+NaN
+
+query
+SELECT '${val}'::${type} + 'inf'::${type}
+----
+NaN
+
+query
+SELECT '${val}'::${type} - 1
+----
+NaN
+
+query
+SELECT '${val}'::${type} - 'inf'::${type}
+----
+NaN
+
+query
+SELECT '${val}'::${type} * 1
+----
+NaN
+
+query
+SELECT '${val}'::${type} * 'inf'::${type}
+----
+NaN
+
+query
+SELECT '${val}'::${type} / 1
+----
+NaN
+
+query
+SELECT '${val}'::${type} / 'inf'::${type}
+----
+NaN
+
+query
+SELECT '${val}'::${type} % 1
+----
+NaN
+
+query
+SELECT '${val}'::${type} % 'inf'::${type}
+----
+NaN
+
+query
+SELECT -('${val}'::${type})
+----
+NaN
+
+endloop
+
+endloop
+
+foreach type FLOAT DOUBLE
+
+# any arithmetic on a nan value will result in a nan value
+
+query
+SELECT 'inf'::${type} + 1
+----
+Infinity
+
+# inf + inf = inf
+query
+SELECT 'inf'::${type} + 'inf'::${type} 
+----
+Infinity
+
+query
+SELECT 'inf'::${type} - 1
+----
+Infinity
+
+# inf - inf = nan
+query
+SELECT 'inf'::${type} - 'inf'::${type} 
+----
+NaN
+
+query
+SELECT 'inf'::${type} * 1
+----
+Infinity
+
+# inf * inf = inf
+query
+SELECT 'inf'::${type} * 'inf'::${type}
+----
+Infinity
+
+# inf * -inf = -inf
+query
+SELECT 'inf'::${type} * '-inf'::${type}
+----
+-Infinity
+
+query
+SELECT 'inf'::${type} / 1
+----
+Infinity
+
+query
+SELECT 1 / 'inf'::${type}
+----
+0
+
+query
+SELECT 'inf'::${type} % 1
+----
+NaN
+
+query
+SELECT 1 % 'inf'::${type}
+----
+1
+
+query
+SELECT -('inf'::${type})
+----
+-Infinity
+
+endloop
+
+foreach type FLOAT DOUBLE
+
+query
+SELECT '-inf'::${type} + 1
+----
+-Infinity
+
+query
+SELECT '-inf'::${type} - 1
+----
+-Infinity
+
+query
+SELECT '-inf'::${type} * 1
+----
+-Infinity
+
+query
+SELECT '-inf'::${type} / 1
+----
+-Infinity
+
+query
+SELECT '-inf'::${type} % 1
+----
+NaN
+
+query
+SELECT -('-inf'::${type})
+----
+Infinity
+
+endloop

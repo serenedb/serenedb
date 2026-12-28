@@ -53,32 +53,16 @@ INSERT INTO cats VALUES (10), (30)
 # the `Filters: (cat <= 30)` line -- i.e. the join-filter pushdown reaches the
 # inverted scan because `cat` is a store_values columnstore column.
 query
-EXPLAIN SELECT t.id FROM docs_idx t JOIN cats c ON t.cat = c.cat
+EXPLAIN (FORMAT compact) SELECT t.id FROM docs_idx t JOIN cats c ON t.cat = c.cat
 WHERE t.body @@ ts_phrase('fox');
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────╮
-│ Projections: id          │
-│ ~2 rows                  │
-╰─────────────┬────────────╯
-╭─ HASH_JOIN ─┴────────────╮
-│ Join Type: INNER         │
-│ Conditions: cat = cat    │
-│ ~2 rows                  │
-╰─────────────┬────────────╯
-              ├─────────────────────────╮
-╭─ IRESEARCH_SCAN ─────────╮  ╭─ IRESEARCH_SCAN ─╮
-│ Index: docs_idx          │  │ Table: cats      │
-│ Lookup: search           │  │ Projections: cat │
-│ Index Filter:            │  │ ~2 rows          │
-│ ╭─ Term ──────────────╮  │  ╰──────────────────╯
-│ │ Field: body(string) │  │
-│ │ Value: fox          │  │
-│ ╰─────────────────────╯  │
-│ Column Filter: cat <= 30 │
-│ Projections: cat, id     │
-│ ~2 rows                  │
-╰──────────────────────────╯
+PROJECTION (est=2) Projections: id
+  HASH_JOIN (est=2) Join Type: INNER; Conditions: cat = cat
+    IRESEARCH_SCAN (est=2) Index: docs_idx; Lookup: search; Column Filter: (cat <= 30); Projections: cat, id
+      Index Filter:
+        Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=2) Table: cats; Projections: cat
 
 
 # fox docs are 1,3,4,6,7,9,10; cat in (10,30) keeps all but id 9 (cat 20).
@@ -112,23 +96,13 @@ id
 # A multi-predicate column filter renders as an AND box-tree, mirroring the
 # Index Filter's box rendering.
 query
-EXPLAIN SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox')
+EXPLAIN (FORMAT compact) SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox')
 AND cat >= 15 AND cat <= 35;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: docs_idx                │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Term ──────────────╮        │
-│ │ Field: body(string) │        │
-│ │ Value: fox          │        │
-│ ╰─────────────────────╯        │
-│ Column Filter:                 │
-│ (cat >= 15) AND (cat <= 35)    │
-│ Projections: id                │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: docs_idx; Lookup: search; Column Filter: ((cat >= 15) AND (cat <= 35)); Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 # Count form (catches gross over-/under-pruning).

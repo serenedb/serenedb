@@ -1,0 +1,54 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: ASOF join with a non-comparison condition, planned with the optimizer disabled
+
+# The optimizer caches cardinality estimates that hide the bug, so run with it disabled.
+statement ok
+PRAGMA disable_optimizer;
+
+statement ok
+CREATE TABLE a_t AS SELECT (range % 3)::INTEGER AS k, ['sad', 'ok', 'happy'][1 + range % 3] AS m, range::INTEGER AS t FROM range(12);
+
+statement ok
+CREATE TABLE b_t AS SELECT (range % 3)::INTEGER AS k, range::INTEGER AS t FROM range(12);
+
+# The count queries only reach the bug while the join is planned as the loop join - pin that shape
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM a_t ASOF JOIN b_t ON a_t.k = b_t.k AND a_t.t >= b_t.t AND a_t.m IN ('sad', 'ok', 'happy');
+----
+physical_plan	<REGEX>:.*NESTED_LOOP_JOIN.*STREAMING_WINDOW.*
+
+query
+SELECT count(*) FROM a_t ASOF JOIN b_t ON a_t.k = b_t.k AND a_t.t >= b_t.t AND a_t.m IN ('sad', 'ok', 'happy');
+----
+12
+
+query
+SELECT count(*) FROM a_t ASOF LEFT JOIN b_t ON a_t.k = b_t.k AND a_t.t >= b_t.t AND a_t.m IN ('sad', 'ok', 'happy');
+----
+12
+
+query
+SELECT count(*) FROM a_t ASOF JOIN b_t ON a_t.k = b_t.k AND a_t.t >= b_t.t AND a_t.m NOT IN ('sad', 'ok', 'happy');
+----
+0
+
+# The estimate of a Parquet scan reads its bind data
+statement ok
+COPY a_t TO '${__TEST_DIR__}/asof_optimizer_disabled_a.parquet' (FORMAT parquet);
+
+statement ok
+COPY b_t TO '${__TEST_DIR__}/asof_optimizer_disabled_b.parquet' (FORMAT parquet);
+
+query
+SELECT count(*), count(b_t.t) FROM read_parquet('${__TEST_DIR__}/asof_optimizer_disabled_a.parquet') a_t
+ASOF LEFT JOIN read_parquet('${__TEST_DIR__}/asof_optimizer_disabled_b.parquet') b_t
+ON a_t.k = b_t.k AND a_t.t >= b_t.t AND a_t.m IN ('sad', 'ok');
+----
+12	8

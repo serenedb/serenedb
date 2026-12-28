@@ -1,0 +1,8 @@
+# description: Issue 580
+
+# SUBSTRING with an invalid start position causes a segmentation fault #580
+query
+SELECT SUBSTRING(0::VARCHAR, 3, 0)
+----
+substring
+(empty)

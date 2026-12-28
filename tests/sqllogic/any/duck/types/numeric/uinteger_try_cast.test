@@ -1,0 +1,167 @@
+show-column-names false
+
+# description: uinteger try cast
+
+# uinteger casts
+statement ok
+CREATE TABLE uintegers AS SELECT i::UINTEGER i FROM (VALUES (0), (4294967295)) tbl(i)
+
+statement error
+SELECT i::UTINYINT FROM uintegers ORDER BY i
+
+# unsigned
+query
+SELECT TRY_CAST(i AS UTINYINT) FROM uintegers ORDER BY i
+----
+0
+NULL
+
+statement error
+SELECT i::USMALLINT FROM uintegers ORDER BY i
+
+query
+SELECT TRY_CAST(i AS USMALLINT) FROM uintegers ORDER BY i
+----
+0
+NULL
+
+query
+SELECT i::UBIGINT FROM uintegers ORDER BY i
+----
+0
+4294967295
+
+# signed
+statement error
+SELECT i::TINYINT FROM uintegers ORDER BY i
+
+query
+SELECT TRY_CAST(i AS TINYINT) FROM uintegers ORDER BY i
+----
+0
+NULL
+
+statement error
+SELECT i::SMALLINT FROM uintegers ORDER BY i
+
+query
+SELECT TRY_CAST(i AS SMALLINT) FROM uintegers ORDER BY i
+----
+0
+NULL
+
+statement error
+SELECT i::INTEGER FROM uintegers ORDER BY i
+
+query
+SELECT TRY_CAST(i AS INTEGER) FROM uintegers ORDER BY i
+----
+0
+NULL
+
+query
+SELECT i::BIGINT FROM uintegers ORDER BY i
+----
+0
+4294967295
+
+query
+SELECT i::HUGEINT FROM uintegers ORDER BY i
+----
+0
+4294967295
+
+# -> float
+query
+SELECT i::FLOAT FROM uintegers ORDER BY i
+----
+0
+4.2949673e+09
+
+query
+SELECT i::DOUBLE FROM uintegers ORDER BY i
+----
+0
+4294967295
+
+# -> bool
+query
+SELECT i::BOOL FROM uintegers ORDER BY i
+----
+f
+t
+
+# -> varchar
+query
+SELECT i::VARCHAR FROM uintegers ORDER BY i
+----
+0
+4294967295
+
+# from string casts
+statement ok
+CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-1000'), ('-1'), ('-0'), ('0'), ('4294967295'), ('10000000000')) tbl(s)
+
+statement error
+SELECT s::UINTEGER FROM strings
+
+query rowsort
+SELECT TRY_CAST(s AS UINTEGER) FROM strings
+----
+0
+0
+4294967295
+NULL
+NULL
+NULL
+NULL
+NULL
+
+# -> decimal casts
+statement error
+SELECT i::DECIMAL(3,0)::UINTEGER FROM uintegers ORDER BY i
+
+statement error
+SELECT i::DECIMAL(9,0)::UINTEGER FROM uintegers ORDER BY i
+
+query
+SELECT i::DECIMAL(18,0)::UINTEGER FROM uintegers ORDER BY i
+----
+0
+4294967295
+
+query
+SELECT i::DECIMAL(38,0)::UINTEGER FROM uintegers ORDER BY i
+----
+0
+4294967295
+
+statement error
+SELECT i::DECIMAL(18,9)::UINTEGER FROM uintegers ORDER BY i
+
+statement error
+SELECT i::DECIMAL(38,29)::UINTEGER FROM uintegers ORDER BY i
+
+query
+SELECT TRY_CAST(i AS DECIMAL(3,0))::UINTEGER FROM uintegers ORDER BY i
+----
+0
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(9,0))::UINTEGER FROM uintegers ORDER BY i
+----
+0
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(18,9))::UINTEGER FROM uintegers ORDER BY i
+----
+0
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(38,29))::UINTEGER FROM uintegers ORDER BY i
+----
+0
+NULL

@@ -15,7 +15,7 @@ EPOCHS = (
     "floor(extract(epoch FROM {c}) / 300) * 300",
     "to_timestamp(floor(extract(epoch FROM {c}) / 300) * 300)",
     "epoch_ms({c}) // 3600000 * 3600000",
-    "epoch_ms(epoch_ms({c}) // 3600000 * 3600000)",
+    "make_timestamp_ms(epoch_ms({c}) // 3600000 * 3600000)",
     "epoch_us({c}) // 3600000000",
     "make_timestamp(epoch_us({c}) // 3600000000 * 3600000000)",
     "to_timestamp(floor(epoch({c}) / 3600) * 3600 + 1800)",

@@ -1,0 +1,90 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test optimistic write with alter type in transaction-local storage
+
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT i FROM range(1000000) tbl(i)
+
+statement ok
+ALTER TABLE test ALTER a SET TYPE BIGINT USING a + 1
+
+statement ok
+COMMIT
+
+query
+SELECT SUM(a) FROM test
+----
+500000500000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a) FROM test
+----
+500000500000
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT i FROM range(1000000) t(i)
+
+statement ok
+ALTER TABLE test ALTER a SET TYPE VARCHAR USING concat('hello', a)
+
+statement ok
+ROLLBACK
+
+query
+SELECT SUM(a) FROM test
+----
+500000500000
+
+loop i 0 10
+
+statement ok
+DROP TABLE test
+
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT i FROM range(1000000) tbl(i)
+
+statement ok
+ALTER TABLE test ALTER a SET TYPE BIGINT USING a + 1
+
+statement ok
+COMMIT
+
+query
+SELECT SUM(a) FROM test
+----
+500000500000
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CHECKPOINT;
+
+endloop

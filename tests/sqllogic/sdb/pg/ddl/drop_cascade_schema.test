@@ -37,19 +37,19 @@ DROP SCHEMA IF EXISTS mop_drafts_c CASCADE;
 statement error
 DROP SCHEMA mop_dream_company;
 ----
-db error: ERROR: Schema with name mop_dream_company does not exist!
+db error: ERROR: schema "mop_dream_company" does not exist
 
 
 statement error
 DROP SCHEMA mop_dream_company RESTRICT;
 ----
-db error: ERROR: Schema with name mop_dream_company does not exist!
+db error: ERROR: schema "mop_dream_company" does not exist
 
 
 statement error
 DROP SCHEMA mop_dream_company CASCADE;
 ----
-db error: ERROR: Schema with name mop_dream_company does not exist!
+db error: ERROR: schema "mop_dream_company" does not exist
 
 
 statement ok
@@ -247,19 +247,19 @@ count
 statement error
 DROP SCHEMA pg_catalog;
 ----
-db error: ERROR: Cannot drop entry "pg_catalog" because it is an internal system entry
+db error: ERROR: cannot drop schema pg_catalog because it is required by the database system
 
 
 statement error
 DROP SCHEMA pg_catalog CASCADE;
 ----
-db error: ERROR: Cannot drop entry "pg_catalog" because it is an internal system entry
+db error: ERROR: cannot drop schema pg_catalog because it is required by the database system
 
 
 statement error
 DROP SCHEMA information_schema;
 ----
-db error: ERROR: Cannot drop entry "information_schema" because it is an internal system entry
+db error: ERROR: cannot drop schema information_schema because it is required by the database system
 
 
 statement ok

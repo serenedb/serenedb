@@ -1,0 +1,17 @@
+# description: Test min/max aggregate
+
+# List slicing
+statement ok
+create table lists as select array[i] l from generate_series(0,5,1) tbl(i);
+
+query
+select min(l) from lists where l[1]>2;
+----
+min
+{3}
+
+query
+select min(l) from lists where l[0]>2;
+----
+min
+NULL

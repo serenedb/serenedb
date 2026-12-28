@@ -1,0 +1,85 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test changing partition schema multiple times and inserting after each change
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_partition_schema_change;
+
+# Create table partitioned by column a
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_partition_schema_change (a int, b int, ts TIMESTAMP)
+PARTITIONED BY (a);
+
+# Insert with partition spec #1 (partitioned by a)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_partition_schema_change
+select range % 3, range, make_timestamp(2020, 6, 15, 12, 0, 0)
+from range(30);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_partition_schema_change;
+----
+30
+
+# Change partition schema to partition by b
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_partition_schema_change SET PARTITIONED BY (b);
+
+# Insert with partition spec #2 (partitioned by b)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_partition_schema_change
+select range % 3, 100 + range, make_timestamp(2021, 6, 15, 12, 0, 0)
+from range(20);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_partition_schema_change;
+----
+50
+
+# Change partition schema again to partition by year(ts)
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_partition_schema_change SET PARTITIONED BY (year(ts));
+
+# Insert with partition spec #3 (partitioned by year(ts))
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_partition_schema_change
+select range % 3, 200 + range, make_timestamp(2022, (range % 12) + 1, 15, 12, 0, 0)
+from range(20);
+
+# Total should be 30 + 20 + 20 = 70
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_partition_schema_change;
+----
+70
+
+# All data should be readable regardless of which partition spec was active at insert time
+statement ok
+create table local_schema_change as
+select range % 3 as a, range as b, make_timestamp(2020, 6, 15, 12, 0, 0) as ts from range(30)
+union all
+select range % 3, 100 + range, make_timestamp(2021, 6, 15, 12, 0, 0) from range(20)
+union all
+select range % 3, 200 + range, make_timestamp(2022, (range % 12) + 1, 15, 12, 0, 0) from range(20);
+
+query nosort expected_result
+select * from local_schema_change order by b;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_partition_schema_change order by b;
+----

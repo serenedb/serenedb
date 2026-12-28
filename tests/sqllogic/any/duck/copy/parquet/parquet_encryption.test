@@ -1,0 +1,166 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Parquet encryption
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# parquet keys are not persisted across restarts
+# writing encrypted parquet requires httpfs to be loaded
+# AES key must have one of the three specified lengths or be valid Base64
+statement error
+PRAGMA add_parquet_key('my_cool_key', '42')
+----
+<slt:ignore>Invalid AES key. Not a plain AES key NOR a base64 encoded string<slt:ignore>
+
+
+# Valid Base64 AES key must have one of the three specified lengths
+statement error
+PRAGMA add_parquet_key('my_invalid_duck_key', 'ZHVjaw==')
+----
+<slt:ignore>Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)<slt:ignore>
+
+
+# key name and key cannot be NULL
+statement error add_parquet_key: key name and key cannot be NULL
+PRAGMA add_parquet_key(NULL, 'somekey')
+
+# we dont support this yet
+statement error Parquet encryption_config column_keys not yet implemented
+COPY (SELECT 42 i) to '${__TEST_DIR__}/encrypted.parquet' (ENCRYPTION_CONFIG {column_keys: {key_name: ['col0', 'col1']}})
+
+statement error
+COPY (SELECT 42 i) to '${__TEST_DIR__}/encrypted.parquet' (ENCRYPTION_CONFIG {footer_key: 'nonexistant'})
+----
+<slt:ignore>No key with name "nonexistant" exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');<slt:ignore>
+
+
+# add keys of 3 different lengths
+statement ok
+PRAGMA add_parquet_key('key128', '0123456789112345')
+
+statement ok
+PRAGMA add_parquet_key('key192', '012345678911234501234567')
+
+statement ok
+PRAGMA add_parquet_key('key256', '01234567891123450123456789112345')
+
+# encryption options must survive serialization for both COPY and scans
+# test all valid AES key lengths
+foreach key_len 128 192 256
+
+statement ok
+COPY (SELECT 42 i) to '${__TEST_DIR__}/encrypted${key_len}.parquet' (ENCRYPTION_CONFIG {footer_key: 'key${key_len}'})
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted${key_len}.parquet', encryption_config={footer_key: 'key${key_len}'})
+----
+42
+
+statement ok
+CREATE OR REPLACE TABLE test (i INTEGER)
+
+statement ok
+COPY test FROM '${__TEST_DIR__}/encrypted${key_len}.parquet' (ENCRYPTION_CONFIG {footer_key: 'key${key_len}'})
+
+query
+SELECT * FROM test
+----
+42
+
+endloop
+
+# what if we try to decrypt with the wrong key?
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted128.parquet', encryption_config={footer_key: 'key192'})
+----
+<slt:ignore>Computed AES tag differs from read AES tag, are you using the right key?<slt:ignore>
+
+
+# what if we don't encrypt, but try to decrypt?
+statement ok
+COPY (SELECT 42 i) to '${__TEST_DIR__}/unencrypted.parquet'
+
+# Use Base64 encoded key
+statement ok
+PRAGMA add_parquet_key('key256base64', 'MDEyMzQ1Njc4OTExMjM0NTAxMjM0NTY3ODkxMTIzNDU=')
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted256.parquet', encryption_config={footer_key: 'key256base64'})
+----
+42
+
+# encrypted parquet metadata cache hits must initialize encryption state and not skip encryption checks
+statement ok
+SET parquet_metadata_cache=true
+
+statement ok
+COPY (SELECT 84 i) TO '${__TEST_DIR__}/encrypted_metadata_cache.parquet' (ENCRYPTION_CONFIG {footer_key: 'key256'})
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted_metadata_cache.parquet', encryption_config={footer_key: 'key256'})
+----
+84
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted_metadata_cache.parquet', encryption_config={footer_key: 'key256'})
+----
+84
+
+query
+SELECT count(*), min(i), max(i) FROM read_parquet('${__TEST_DIR__}/encrypted_metadata_cache.parquet',
+	encryption_config={footer_key: 'key256'})
+----
+1	84	84
+
+# without a key, cached metadata statistics must not be used to answer the aggregate
+statement error
+SELECT count(*), min(i), max(i) FROM read_parquet('${__TEST_DIR__}/encrypted_metadata_cache.parquet')
+----
+<REGEX>:.*File '.*encrypted_metadata_cache.parquet' is encrypted, but 'encryption_config' was not set.*
+
+
+# with the wrong key, cached metadata statistics must not be used to answer the aggregate
+statement error
+SELECT count(*), min(i), max(i) FROM read_parquet('${__TEST_DIR__}/encrypted_metadata_cache.parquet',
+	encryption_config={footer_key: 'key192'})
+----
+<slt:ignore>Computed AES tag differs from read AES tag, are you using the right key?<slt:ignore>
+
+
+# a wrong key must fail before cached row group statistics can prune the scan
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted_metadata_cache.parquet', encryption_config={footer_key: 'key192'})
+WHERE i > 100
+----
+<slt:ignore>Computed AES tag differs from read AES tag, are you using the right key?<slt:ignore>
+
+
+statement ok
+COPY (SELECT 168 i) TO '${__TEST_DIR__}/plain_metadata_cache.parquet'
+
+query
+SELECT count(*), min(i), max(i) FROM read_parquet('${__TEST_DIR__}/plain_metadata_cache.parquet')
+----
+1	168	168
+
+# plain parquet metadata cache hits must still support row group scans
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/plain_metadata_cache.parquet')
+----
+168
+
+statement error
+SELECT count(*), min(i), max(i) FROM read_parquet('${__TEST_DIR__}/plain_metadata_cache.parquet',
+	encryption_config={footer_key: 'key256'})
+----
+<REGEX>:.*File '.*plain_metadata_cache.parquet' is not encrypted, but 'encryption_config' was set.*
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted_metadata_cache.parquet', encryption_config={footer_key: 'key192'})
+----
+<slt:ignore>Computed AES tag differs from read AES tag, are you using the right key?<slt:ignore>

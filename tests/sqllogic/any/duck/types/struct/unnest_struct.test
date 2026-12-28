@@ -1,0 +1,126 @@
+show-column-names false
+
+# description: Test UNNEST of struct fields
+
+query
+SELECT UNNEST({'a': 42, 'b': 88})
+----
+42	88
+
+query
+SELECT a, b FROM (SELECT UNNEST({'a': 42, 'b': 88}))
+----
+42	88
+
+query
+SELECT UNNEST({'a': 42, 'b': {'c': 88, 'd': 99}})
+----
+42	(88,99)
+
+query
+SELECT UNNEST({'a': 42, 'b': {'c': 88, 'd': 99}}, recursive := true)
+----
+42	88	99
+
+query
+SELECT UNNEST({'a': 42, 'b': {'c': {'x': 4}, 'd': 99}}, max_depth := 2)
+----
+42	(4)	99
+
+query
+SELECT a, c, d FROM (SELECT UNNEST({'a': 42, 'b': {'c': 88, 'd': 99}}, recursive := true))
+----
+42	88	99
+
+query
+SELECT a, "b.c", "b.d" FROM (SELECT UNNEST({'a': 42, 'b': {'c': 88, 'd': 99}}, recursive := true, keep_parent_names := true))
+----
+42	88	99
+
+# lists of structs
+query rowsort
+SELECT UNNEST([{'a': 42, 'b': 88}, {'a': NULL, 'b': 99}])
+----
+(,99)
+(42,88)
+
+query rowsort
+SELECT UNNEST([{'a': 42, 'b': 88}, {'a': NULL, 'b': 99}], recursive := true)
+----
+42	88
+NULL	99
+
+query
+SELECT UNNEST([[{'a': 42, 'b': {'x': 99}}, {'a': NULL, 'b': {'x': NULL}}]], max_depth:=1)
+----
+{"(42,\\"(99)\\")","(,\\"()\\")"}
+
+query rowsort
+SELECT UNNEST([[{'a': 42, 'b': {'x': 99}}, {'a': NULL, 'b': {'x': NULL}}]], max_depth:=2)
+----
+(,"()")
+(42,"(99)")
+
+query rowsort
+SELECT UNNEST([[{'a': 42, 'b': {'x': 99}}, {'a': NULL, 'b': {'x': NULL}}]], max_depth:=3)
+----
+42	(99)
+NULL	()
+
+query rowsort
+SELECT UNNEST([[{'a': 42, 'b': {'x': 99}}, {'a': NULL, 'b': {'x': NULL}}]], max_depth:=4)
+----
+42	99
+NULL	NULL
+
+# struct of lists (unnest only works in the order of "lists -> structs"), we stop after unnesting the struct
+query
+SELECT UNNEST({'a': [1, 2, 3]}, recursive := true)
+----
+{1,2,3}
+
+# mix of unnest of lists and structs
+query rowsort
+SELECT UNNEST({'a': 44, 'b': 88}), UNNEST([1, 2, 3])
+----
+44	88	1
+44	88	2
+44	88	3
+
+query rowsort
+SELECT UNNEST({'a': 44, 'b': 88}), UNNEST([[1, 2, 3], [4, 5]], recursive := true)
+----
+44	88	1
+44	88	2
+44	88	3
+44	88	4
+44	88	5
+
+# unnest of struct must be the root
+statement error can only be applied as the root element
+SELECT UNNEST({'a': 42, 'b': 88}) + 42
+
+statement error Nested UNNEST calls are not supported
+SELECT UNNEST(UNNEST([{'a': 42, 'b': 88}, {'a': NULL, 'b': 99}]))
+
+# unnest of a NULL struct
+query
+SELECT unnest(NULL::STRUCT(a INT, b INT[]), recursive := true);
+----
+NULL	NULL
+
+query
+SELECT unnest(NULL::STRUCT(a INT, b STRUCT(c INT)), recursive := true, keep_parent_names := true);
+----
+NULL	NULL
+
+query rowsort
+SELECT unnest(s, recursive := true) FROM (VALUES (NULL::STRUCT(a INT, b INT[])), ({'a': 1, 'b': [2, 3]})) t(s);
+----
+1	{2,3}
+NULL	NULL
+
+query
+SELECT typeof(COLUMNS(*)) FROM (SELECT unnest(NULL::STRUCT(a INT, b INT[]), recursive := true));
+----
+INTEGER	INTEGER[]

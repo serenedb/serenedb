@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Row-group pruning for filters on CASE WHEN expressions
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db;
+
+# 6144 rows -> 3 row groups of 2048 rows.
+# All CASE expressions below reference only x so the scan can push them down
+# as single-column table filters; the CASE stats logic then merges the ELSE
+# and THEN ranges and prunes against the row group zonemap of x.
+statement ok
+CREATE TABLE case_pruning AS
+SELECT i::INTEGER AS x
+FROM range(6144) r(i);
+
+statement ok
+CHECKPOINT;
+
+# Baseline
+query
+SELECT count(*) FROM case_pruning
+WHERE (CASE WHEN x % 2 = 0 THEN x ELSE x END) > 5000;
+----
+1143
+
+query
+SELECT count(*) FROM case_pruning
+WHERE (CASE WHEN x % 2 = 0 THEN x ELSE 0 END) > 5000;
+----
+571
+
+# Threshold above both branches everywhere -> the filter is provably always
+# false, so the scan collapses to an Empty Result at plan time.
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE
+SELECT count(*) FROM case_pruning
+WHERE (CASE WHEN x % 2 = 0 THEN x ELSE 0 END) > 1000000;
+----
+analyzed_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM case_pruning
+WHERE (CASE WHEN x % 2 = 0 THEN x ELSE 0 END) > 1000000;
+----
+0

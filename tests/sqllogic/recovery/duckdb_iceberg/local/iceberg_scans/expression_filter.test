@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+CREATE DATABASE my_datalake;
+
+statement ok
+create schema my_datalake.default;
+
+statement ok
+create view my_datalake.default.expression_filter as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/expression_filter', allow_moved_paths=true);
+
+# baseline: select all rows
+query
+SELECT * FROM my_datalake.default.expression_filter ORDER BY id ASC;
+----
+id	value
+1	foo
+2	bar
+3	baz
+
+# CASE expression should not exclude any data files (prior to #464, IS NULL on CASE expression column resulted in exclusion)
+query
+SELECT id, CASE WHEN value = 'foo' THEN 'not null' ELSE NULL END AS role FROM my_datalake.default.expression_filter WHERE role IS NULL ORDER BY id ASC;
+----
+id	role
+2	NULL
+3	NULL
+
+# Complement to previous query
+query
+SELECT id, CASE WHEN value = 'foo' THEN 'not null' ELSE NULL END AS role FROM my_datalake.default.expression_filter WHERE role IS NOT NULL ORDER BY id ASC;
+----
+id	role
+1	not null

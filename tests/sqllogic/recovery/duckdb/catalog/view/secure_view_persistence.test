@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that the secure flag of a view survives a restart
+
+statement ok
+CREATE TABLE integers AS SELECT i, i % 10 AS j FROM range(10000) t(i);
+
+statement ok
+CREATE SECURE VIEW sv AS SELECT * FROM integers;
+
+statement ok
+CREATE VIEW rv AS SELECT * FROM integers;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# serened prints a view's definition with its schemas
+query
+SELECT sql FROM sdb_views() WHERE view_name = 'sv'
+----
+CREATE SECURE VIEW public.sv AS SELECT * FROM public.integers;
+
+# serened prints a view's definition with its schemas
+query
+SELECT sql FROM sdb_views() WHERE view_name = 'rv'
+----
+CREATE VIEW public.rv AS SELECT * FROM public.integers;
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# the view is still a barrier after being read back from disk - the filter is pushed into the view, but the
+# boundary node survives (see test/sql/optimizer/secure_view_pushdown.test)
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM sv WHERE i = 42
+----
+physical_plan	<REGEX>:[\s\S]*SECURE_VIEW[\s\S]*
+
+query
+EXPLAIN SELECT * FROM rv WHERE i = 42
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+SELECT * FROM sv WHERE i = 42
+----
+42	2
+
+# secure views cannot be created in databases using an older storage format
+# DuckDB's test loads another database here, which the importer left out: the section runs in a database of its own
+statement ok
+CREATE DATABASE secure_view_old_storage;
+
+statement ok
+USE secure_view_old_storage;
+
+statement ok
+CREATE TABLE integers AS SELECT i FROM range(10) t(i);
+
+# serened has no older storage format: every database takes secure views
+statement ok
+CREATE SECURE VIEW sv AS SELECT * FROM integers
+
+statement ok
+CREATE VIEW rv AS SELECT * FROM integers
+
+# temporary secure views are fine - they are never written to disk
+statement ok
+CREATE TEMP SECURE VIEW tv AS SELECT * FROM integers
+
+query
+SELECT count(*) FROM tv
+----
+10

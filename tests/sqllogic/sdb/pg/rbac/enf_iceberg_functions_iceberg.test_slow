@@ -1,0 +1,301 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+
+statement ok
+CREATE SERVER eifn_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+
+statement ok
+CREATE SCHEMA eifn_${__DATABASE__}.${__DATABASE__};
+
+
+statement ok
+CREATE TABLE eifn_${__DATABASE__}.${__DATABASE__}.eifn_t (id INTEGER, body TEXT);
+
+
+statement count 2
+INSERT INTO eifn_${__DATABASE__}.${__DATABASE__}.eifn_t VALUES (1, 'pudge'), (2, 'anchin');
+
+
+statement ok
+DROP ROLE IF EXISTS eifn_vedernikoff;
+
+
+statement ok
+CREATE ROLE eifn_vedernikoff LOGIN PASSWORD 'eifn_pw';
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t;
+----
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist
+DETAIL: There is no database or server "eifn_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM iceberg_snapshots('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM iceberg_metadata('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM iceberg_column_stats('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM iceberg_partition_stats('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM iceberg_scan_plan('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}');
+----
+db error: ERROR: schema "eifn_<slt:ignore>" does not exist
+DETAIL: There is no database or server "eifn_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM iceberg_load_table_response('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: permission denied for function iceberg_load_table_response
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT * FROM set_iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', {'eifn.owner': 'vedernikoff'});
+----
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT * FROM remove_iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', ['eifn.owner']);
+----
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT * FROM iceberg_rollback_to_snapshot('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', 1);
+----
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT * FROM iceberg_rewrite_data_files('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
+
+
+statement ok
+CREATE VIEW eifn_rewrite WITH (security_invoker=true) AS SELECT * FROM iceberg_rewrite_data_files('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+
+
+statement ok
+GRANT SELECT ON eifn_rewrite TO eifn_vedernikoff;
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT * FROM eifn_rewrite;
+----
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT * FROM set_iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}', {'eifn.owner': 'vedernikoff'});
+----
+db error: ERROR: schema "eifn_<slt:ignore>" does not exist<slt:ignore>
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT * FROM remove_iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}', ['eifn.owner']);
+----
+db error: ERROR: schema "eifn_<slt:ignore>" does not exist<slt:ignore>
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER eifn_${__DATABASE__} TO eifn_vedernikoff;
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+query
+SELECT count(*) FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t;
+----
+count
+2
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+query
+SELECT count(*) > 0 FROM iceberg_snapshots('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+?column?
+t
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+SET VARIABLE eifn_manifest_list = (SELECT manifest_list FROM iceberg_snapshots('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t') LIMIT 1);
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t, read_blob(getvariable('eifn_manifest_list'));
+----
+db error: ERROR: permission denied to access "<slt:ignore>"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+RESET VARIABLE eifn_manifest_list;
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM iceberg_load_table_response('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: permission denied for function iceberg_load_table_response
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+SELECT * FROM set_iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', {'eifn.owner': 'vedernikoff', 'eifn.gone': 'soon'});
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+SELECT * FROM remove_iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', ['eifn.gone']);
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+query
+SELECT key, value FROM iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t') WHERE key LIKE 'eifn.%';
+----
+key	value
+eifn.owner	vedernikoff
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+SELECT * FROM eifn_rewrite;
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+query
+SELECT id, body FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t ORDER BY id;
+----
+id	body
+1	pudge
+2	anchin
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+SELECT * FROM set_iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}', {'eifn.owner': 'vedernikoff', 'eifn.gone': 'soon'});
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+SELECT * FROM remove_iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}', ['eifn.gone']);
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+query
+SELECT key, value FROM iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}') WHERE key LIKE 'eifn.%';
+----
+key	value
+eifn.owner	vedernikoff
+
+
+statement ok
+CREATE SERVER eifn_default_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS}, default_schema '${__DATABASE__}');
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER eifn_default_${__DATABASE__} TO eifn_vedernikoff;
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+USE eifn_default_${__DATABASE__};
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+SELECT * FROM set_iceberg_table_properties('eifn_t', {'eifn.name': 'alone'});
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+SELECT * FROM set_iceberg_table_properties('${__DATABASE__}.eifn_t', {'eifn.schema': 'written'});
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+USE ${__DATABASE__};
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+query
+SELECT key, value FROM iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t') WHERE key LIKE 'eifn.%' ORDER BY key;
+----
+key	value
+eifn.name	alone
+eifn.owner	vedernikoff
+eifn.schema	written
+
+
+statement ok
+DROP VIEW eifn_rewrite;
+
+
+statement ok
+DROP SERVER eifn_default_${__DATABASE__};
+
+
+statement ok
+DROP SERVER eifn_${__DATABASE__};
+
+
+statement ok
+DROP ROLE eifn_vedernikoff;

@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: Test ALTER TABLE ADD COLUMN: add column to a struct nested
+
+statement ok
+CREATE TABLE test(s STRUCT(s2 STRUCT(v1 INT, v2 INT)))
+
+statement ok
+INSERT INTO test VALUES (ROW(ROW(1, 1))), (ROW(ROW(2, 2)))
+
+# add a column to a nested struct
+statement ok
+ALTER TABLE test ADD COLUMN s.s2.k INTEGER
+
+query rowsort
+SELECT * FROM test
+----
+("(1,1,)")
+("(2,2,)")
+
+# already exists
+statement error field already exists in struct "s2"
+ALTER TABLE test ADD COLUMN s.s2.v1 VARCHAR
+
+# this just gets ignored
+statement ok
+ALTER TABLE test ADD COLUMN IF NOT EXISTS s.s2.v1 VARCHAR
+
+# we can add columns at all levels
+statement ok
+ALTER TABLE test ADD COLUMN s.i INTEGER DEFAULT 100
+
+query rowsort
+SELECT * FROM test
+----
+("(1,1,)",100)
+("(2,2,)",100)
+
+statement error Column "v1" is not a nested type, ADD COLUMN can only be used on nested types
+ALTER TABLE test ADD COLUMN s.s2.v1.x INTEGER

@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: Test error position
+
+statement ok
+set errors_as_json=true;
+
+# error within table macro
+onlyif duckdb
+statement error
+create macro checksum(x) as table SELECT bit_xor(md5_number(CAST(COLUMNS(*) AS VARCHAR))) FROM query_table(table_name);
+----
+<REGEX>:.*"position".*:.*"5".*
+
+
+# DUCKDB_ERROR: <REGEX>:.*"position".*:.*"5".*
+skipif duckdb
+statement error
+create macro checksum(x) as table SELECT bit_xor(md5_number(CAST(COLUMNS(*) AS VARCHAR))) FROM query_table(table_name);

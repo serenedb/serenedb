@@ -1,0 +1,45 @@
+control substitution on
+
+statement ok
+CREATE OR REPLACE SECRET gcs_write_${__DATABASE__} (
+    TYPE gcs,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL false,
+    SCOPE 'gs://${MINIO_BUCKET}/${__DATABASE__}_gcs/'
+);
+
+statement ok
+CREATE TABLE items AS
+SELECT *
+FROM (VALUES (1, 'alpha', 10), (2, 'beta', 20)) AS t(id, name, value);
+
+# DOCS_TEST: write
+
+# DOCS_TEST_RAW
+#| COPY items TO 'gs://⟨gcs_bucket⟩/items.parquet';
+#|
+#| SELECT *
+#| FROM read_parquet('gs://⟨gcs_bucket⟩/items.parquet')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement count 2
+COPY items TO 'gs://${MINIO_BUCKET}/${__DATABASE__}_gcs/items.parquet';
+
+query
+SELECT *
+FROM read_parquet('gs://${MINIO_BUCKET}/${__DATABASE__}_gcs/items.parquet')
+ORDER BY id;
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST_END
+
+statement ok
+DROP SECRET gcs_write_${__DATABASE__};

@@ -1,0 +1,21 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Parquet fuzzer issues
+
+# internal issue 6129
+statement error invalid number of miniblocks per block
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/internal_6129.parquet'
+
+# internal issue 6165
+statement error row group does not have enough columns
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/internal_6165.parquet';
+
+# duckdb-fuzzer issue 4381: negative data_page_offset causes assertion failure
+statement error metadata is corrupt
+from read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/fuzzer4381.parquet', filename='my_cool_filename');
+
+# duckdb fuzzer issue 4384
+statement error schema element has no children
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/duckdb_fuzzer_4384.parquet';

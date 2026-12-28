@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Equality-only MARK joins preserve native nested-key comparisons
+
+foreach external false true
+
+query
+SELECT __mark_join_marker FROM (VALUES (1,row(1,2))) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,row(1,NULL::INT))) b(b,d) ON a=b AND c = d;
+----
+f
+
+query
+SELECT __mark_join_marker FROM (VALUES (2,row(1,2))) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,row(1,NULL::INT))) b(b,d) ON a=b AND c = d;
+----
+f
+
+endloop

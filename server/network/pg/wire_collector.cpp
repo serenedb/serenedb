@@ -18,41 +18,40 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/wire_collector.h"
+#include "network/pg/wire_collector.hpp"
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/execution/operator/helper/physical_execute.hpp>
-#include <duckdb/execution/operator/helper/physical_result_collector.hpp>
-#include <duckdb/execution/physical_plan_generator.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/main/query_result.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <absl/algorithm/container.h>
 
-#include "network/connection.h"
-#include "network/pg/wire_frames.h"
-#include "pg/connection_context.h"
+#include <algorithm>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/execution/operator/helper/physical_execute.hpp>
+#include <iresearch/execution/operator/helper/physical_result_collector.hpp>
+#include <iresearch/execution/physical_plan_generator.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <optional>
+#include <vector>
+
+#include "network/pg/wire_frames.hpp"
+#include "network/stream_transport.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::network::pg {
 namespace {
 
 // The settings template is cloned per lstate (SerializationContext owns a
 // per-lstate types cache and buffer pointer, so it is not copyable as-is).
-sdb::pg::SerializationContext CloneProto(
-  const sdb::pg::SerializationContext& proto) {
-  sdb::pg::SerializationContext context;
-  context.extra_float_digits = proto.extra_float_digits;
-  context.bytea_output = proto.bytea_output;
-  if (proto.time_zone) {
-    context.time_zone = proto.time_zone->Copy();
-  }
-  context.client = proto.client;
-  context.quote_seq = proto.quote_seq;
-  context.backslash_count = proto.backslash_count;
-  context.copy_text = proto.copy_text;
-  context.copy_delim = proto.copy_delim;
-  context.copy_null = proto.copy_null;
+irs::pg::SerializationContext CloneProto(
+  const irs::pg::SerializationContext& proto) {
+  irs::pg::SerializationContext context;
+  static_cast<irs::pg::SerializationSettings&>(context) = proto;
   return context;
 }
 
@@ -63,12 +62,13 @@ class PgWireCollectorGlobalState final : public duckdb::GlobalSinkState {
 
 class PgWireCollectorLocalState final : public duckdb::LocalSinkState {
  public:
-  // Parallel mode encodes into this; direct mode points sctx at the session's
+  // Parallel mode encodes into this; direct mode encodes into the session's
   // _send instead and never touches it. Starts tiny: short queries seal one
   // small chain (or none in direct mode).
   message::Buffer buffer{kWireChunkMin, kWireChunkMax};
-  sdb::pg::SerializationContext sctx;
-  std::vector<sdb::pg::SerializationFunction> serializers;
+  std::optional<RowEncoder> encoder;
+  duckdb::ColumnDataAppendState append;
+  const duckdb::ColumnDataCollection* appended = nullptr;
   // Committed-bytes watermark at the last Seal; the gap to the buffer's
   // TotalCommitted() drives the next seal. Direct mode reads ctx.send instead.
   size_t sealed_total = 0;
@@ -76,7 +76,6 @@ class PgWireCollectorLocalState final : public duckdb::LocalSinkState {
   // collector then feeds pg_stat_progress_copy per chunk. Null on every other
   // statement.
   sdb::pg::ProgressMetrics* progress = nullptr;
-  bool initialized = false;
 };
 
 class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
@@ -89,21 +88,20 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
   duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
                               duckdb::DataChunk& chunk,
                               duckdb::OperatorSinkInput& input) const override {
-    auto& ctx = *input.global_state.Cast<PgWireCollectorGlobalState>().ctx;
-    auto& lstate = input.local_state.Cast<PgWireCollectorLocalState>();
-    if (!lstate.initialized) {
-      lstate.sctx = CloneProto(ctx.proto);
-      lstate.serializers.reserve(types.size());
-      for (size_t column = 0; column < types.size(); ++column) {
-        lstate.serializers.push_back(sdb::pg::GetSerialization(
-          types[column], FormatFor(ctx.formats, column), lstate.sctx));
-      }
+    auto& ctx =
+      *irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state).ctx;
+    auto& lstate =
+      irs::utils::downCast<PgWireCollectorLocalState>(input.local_state);
+    if (!lstate.encoder) {
+      lstate.encoder.emplace(context.client, ctx, types);
       if (ctx.row_encoding != RowEncoding::DataRow) {
         lstate.progress = &ConnectionContext::Get(context.client).Progress();
       }
-      lstate.initialized = true;
     }
-
+    if (ctx.paged) {
+      return SinkPage(context.client, chunk, ctx, lstate,
+                      input.interrupt_state);
+    }
     if (OverHighWater(ctx)) {
       ctx.BlockSink(input.interrupt_state);
       return duckdb::SinkResultType::BLOCKED;
@@ -111,59 +109,32 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
 
     auto& out =
       ctx.mode == WireSinkContext::Mode::Direct ? *ctx.send : lstate.buffer;
-    if (ctx.paged) {
-      // Protocol max_rows: emit up to the row budget on the single Direct sink,
-      // then suspend. DuckDB re-delivers this chunk after BLOCKED, so
-      // page_offset resumes a partially emitted chunk on the next Execute.
-      const auto sent = ctx.rows.load(std::memory_order_relaxed);
-      const auto budget = ctx.row_budget.load(std::memory_order_acquire);
-      if (sent >= budget) {
-        ctx.BlockSink(input.interrupt_state);
-        return duckdb::SinkResultType::BLOCKED;
-      }
-      const duckdb::idx_t start = ctx.page_offset;
-      const duckdb::idx_t take =
-        std::min<duckdb::idx_t>(chunk.size() - start, budget - sent);
-      WriteDataChunk(out, chunk, lstate.serializers, lstate.sctx, start,
-                     start + take);
-      ctx.direct_committed.store(out.TotalCommitted(),
-                                 std::memory_order_release);
-      ctx.rows.fetch_add(take, std::memory_order_release);
-      if (start + take < chunk.size() || sent + take == budget) {
-        ctx.page_offset = start + take;
-        ctx.BlockSink(input.interrupt_state);
-        return duckdb::SinkResultType::BLOCKED;
-      }
-      ctx.page_offset = 0;
-      return duckdb::SinkResultType::NEED_MORE_INPUT;
-    }
-
+    auto& encoder = *lstate.encoder;
+    auto& rows = encoder.Render(context.client, chunk);
     switch (ctx.row_encoding) {
       case RowEncoding::DataRow:
-        WriteDataChunk(out, chunk, lstate.serializers, lstate.sctx, 0,
-                       chunk.size());
+        WriteDataChunk(out, rows, encoder.Serializer(), encoder.Settings(), 0,
+                       rows.size());
         break;
       case RowEncoding::CopyBinary: {
         const bool header = ctx.mode == WireSinkContext::Mode::Direct &&
-                            ctx.copy_binary_header && chunk.size() > 0;
-        WriteCopyChunk<RowEncoding::CopyBinary>(out, chunk, lstate.serializers,
-                                                lstate.sctx, header);
+                            ctx.copy_binary_header && rows.size() > 0;
+        WriteCopyChunk<RowEncoding::CopyBinary>(out, rows, encoder.Serializer(),
+                                                encoder.Settings(), header);
         if (header) {
           ctx.copy_binary_header = false;
         }
         break;
       }
       case RowEncoding::CopyText:
-        WriteCopyChunk<RowEncoding::CopyText>(out, chunk, lstate.serializers,
-                                              lstate.sctx, false);
+        WriteCopyChunk<RowEncoding::CopyText>(out, rows, encoder.Serializer(),
+                                              encoder.Settings(), false);
         break;
     }
     ctx.rows.fetch_add(chunk.size(), std::memory_order_relaxed);
     if (lstate.progress) {
-      sdb::pg::ProgressMetrics::Add(lstate.progress->tuples_processed,
-                                    static_cast<int64_t>(chunk.size()));
-      sdb::pg::ProgressMetrics::Add(
-        lstate.progress->bytes_processed,
+      lstate.progress->AddProcessed(
+        static_cast<int64_t>(chunk.size()),
         static_cast<int64_t>(chunk.GetAllocationSize()));
       SDB_WAIT_ON_FAILURE("pause_copy_to_mid_stream");
     }
@@ -182,35 +153,36 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
   duckdb::SinkCombineResultType Combine(
     duckdb::ExecutionContext& context,
     duckdb::OperatorSinkCombineInput& input) const override {
-    auto& ctx = *input.global_state.Cast<PgWireCollectorGlobalState>().ctx;
-    auto& lstate = input.local_state.Cast<PgWireCollectorLocalState>();
-    if (lstate.initialized) {
+    auto& ctx =
+      *irs::utils::downCast<PgWireCollectorGlobalState>(input.global_state).ctx;
+    auto& lstate =
+      irs::utils::downCast<PgWireCollectorLocalState>(input.local_state);
+    if (lstate.encoder) {
       Seal(ctx, lstate);
     }
     return duckdb::SinkCombineResultType::FINISHED;
   }
 
-  duckdb::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const override {
-    auto state = duckdb::make_uniq<PgWireCollectorGlobalState>();
+    auto state = std::make_unique<PgWireCollectorGlobalState>();
     state->ctx = _ctx;
     return std::move(state);
   }
 
-  duckdb::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
+  std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
     duckdb::ExecutionContext& context) const override {
-    return duckdb::make_uniq<PgWireCollectorLocalState>();
+    return std::make_unique<PgWireCollectorLocalState>();
   }
 
   // The rows already went to the wire; the session only needs a valid result
   // object for the standard fetch/cleanup path.
-  duckdb::unique_ptr<duckdb::QueryResult> GetResult(
+  std::unique_ptr<duckdb::QueryResult> GetResult(
     duckdb::GlobalSinkState& state) const override {
-    auto collection = duckdb::make_uniq<duckdb::ColumnDataCollection>(
+    auto collection = std::make_unique<duckdb::ColumnDataCollection>(
       duckdb::Allocator::DefaultAllocator(), types);
-    return duckdb::make_uniq<duckdb::QueryResult>(statement_type, properties,
-                                                  names, std::move(collection),
-                                                  duckdb::ClientProperties{});
+    return std::make_unique<duckdb::QueryResult>(statement_type, properties,
+                                                 names, std::move(collection));
   }
 
   bool ParallelSink() const override {
@@ -226,6 +198,60 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
   }
 
  private:
+  // Protocol max_rows: emit up to the row budget on the single Direct sink,
+  // then suspend. DuckDB re-delivers this chunk after BLOCKED, so page_offset
+  // resumes a partially emitted chunk on the next Execute.
+  duckdb::SinkResultType SinkPage(duckdb::ClientContext& context,
+                                  duckdb::DataChunk& chunk,
+                                  WireSinkContext& ctx,
+                                  PgWireCollectorLocalState& lstate,
+                                  const duckdb::InterruptState& state) const {
+    auto* rest = ctx.rest.get();
+    const auto sent = ctx.rows.load(std::memory_order_relaxed);
+    const auto budget = ctx.row_budget.load(std::memory_order_acquire);
+    const auto start = ctx.page_offset;
+    const auto end =
+      start + std::min<duckdb::idx_t>(chunk.size() - start, budget - sent);
+    if (start != end) {
+      if (OverHighWater(ctx)) {
+        ctx.BlockSink(state);
+        return duckdb::SinkResultType::BLOCKED;
+      }
+      auto& encoder = *lstate.encoder;
+      WriteDataChunk(*ctx.send, encoder.Render(context, chunk),
+                     encoder.Serializer(), encoder.Settings(), start, end);
+      ctx.direct_committed.store(ctx.send->TotalCommitted(),
+                                 std::memory_order_release);
+      ctx.page_offset = end;
+      ctx.rows.fetch_add(end - start, std::memory_order_release);
+    }
+    if (!rest && (end < chunk.size() || sent + (end - start) == budget)) {
+      ctx.BlockSink(state);
+      return duckdb::SinkResultType::BLOCKED;
+    }
+    if (end < chunk.size()) {
+      Keep(*rest, chunk, end, lstate);
+    }
+    ctx.page_offset = 0;
+    return duckdb::SinkResultType::NEED_MORE_INPUT;
+  }
+
+  void Keep(duckdb::ColumnDataCollection& rest, duckdb::DataChunk& chunk,
+            duckdb::idx_t begin, PgWireCollectorLocalState& lstate) const {
+    if (lstate.appended != &rest) {
+      rest.InitializeAppend(lstate.append);
+      lstate.appended = &rest;
+    }
+    if (begin == 0) {
+      rest.Append(lstate.append, chunk);
+      return;
+    }
+    duckdb::DataChunk part;
+    part.InitializeEmpty(types);
+    part.Slice(chunk, begin, chunk.size());
+    rest.Append(lstate.append, part);
+  }
+
   bool OverHighWater(const WireSinkContext& ctx) const {
     if (ctx.mode == WireSinkContext::Mode::Direct) {
       return ctx.send->TotalCommitted() -
@@ -261,7 +287,7 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
 duckdb::PhysicalOperator& ExecutedPlan(duckdb::PhysicalOperator& root) {
   auto* op = &root;
   while (op->type == duckdb::PhysicalOperatorType::EXECUTE) {
-    op = &op->Cast<duckdb::PhysicalExecute>().plan;
+    op = &irs::utils::downCast<duckdb::PhysicalExecute>(*op).plan;
   }
   return *op;
 }
@@ -279,9 +305,94 @@ bool PlanRunsParallel(duckdb::ClientContext& context,
   return true;
 }
 
+bool FitsDescription(const duckdb::PreparedStatementData& data,
+                     const RowShape& described) {
+  if (data.types.size() != described.types.size()) {
+    return false;
+  }
+  for (size_t column = 0; column < data.types.size(); ++column) {
+    const auto& type = described.types[column];
+    if (!type.IsUnknown() &&
+        (irs::pg::Type2Oid(data.types[column]) != irs::pg::Type2Oid(type) ||
+         data.names[column] != described.names[column])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
-duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
+RowEncoder::RowEncoder(duckdb::ClientContext& context,
+                       const WireSinkContext& wire,
+                       std::span<const duckdb::LogicalType> types)
+  : _settings{CloneProto(wire.proto)} {
+  std::vector<irs::pg::VarFormat> formats;
+  formats.reserve(types.size());
+  for (size_t column = 0; column < types.size(); ++column) {
+    formats.push_back(FormatFor(wire.formats, column));
+  }
+  std::vector<duckdb::LogicalType> sent;
+  if (wire.duckdb_rendering) {
+    sent.reserve(types.size());
+    _rendered.reserve(types.size());
+    for (size_t column = 0; column < types.size(); ++column) {
+      _rendered.push_back(formats[column] != irs::pg::VarFormat::Binary &&
+                          types[column] != duckdb::LogicalType::VARCHAR);
+      sent.push_back(_rendered.back() ? duckdb::LogicalType::VARCHAR
+                                      : types[column]);
+    }
+    if (absl::c_linear_search(_rendered, true)) {
+      _text.Initialize(duckdb::Allocator::Get(context), sent);
+      types = sent;
+    } else {
+      _rendered.clear();
+    }
+  }
+  _serializer.emplace(types, formats, _settings);
+}
+
+duckdb::DataChunk& RowEncoder::Render(duckdb::ClientContext& context,
+                                      duckdb::DataChunk& rows) {
+  if (_rendered.empty()) {
+    return rows;
+  }
+  _text.Reset();
+  for (size_t column = 0; column < _rendered.size(); ++column) {
+    if (_rendered[column]) {
+      duckdb::VectorOperations::Cast(context, rows.data[column],
+                                     _text.data[column], rows.size());
+    } else {
+      _text.data[column].Reference(rows.data[column]);
+    }
+  }
+  _text.SetCardinalityUnsafe(rows.size());
+  return _text;
+}
+
+KeptRows::KeptRows(duckdb::ClientContext& context, WireSinkContext& wire)
+  : _rows{std::move(wire.rest)}, _encoder{context, wire, _rows->Types()} {
+  _rows->InitializeScan(_scan);
+  _rows->InitializeScanChunk(_scan, _chunk);
+}
+
+duckdb::idx_t KeptRows::Write(duckdb::ClientContext& context,
+                              message::Buffer& out, duckdb::idx_t limit) {
+  if (_offset == _chunk.size()) {
+    if (!_rows->Scan(_scan, _chunk)) {
+      return 0;
+    }
+    _page = &_encoder.Render(context, _chunk);
+    _offset = 0;
+  }
+  const auto begin = _offset;
+  _offset += std::min(limit, _chunk.size() - begin);
+  WriteDataChunk(out, *_page, _encoder.Serializer(), _encoder.Settings(), begin,
+                 _offset);
+  return _offset - begin;
+}
+
+std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   duckdb::ClientContext& context, duckdb::PreparedStatementData& data) {
   auto ctx = ConnectionContext::Get(context).wire_sink;
   if (!ctx || data.properties.return_type !=
@@ -291,8 +402,16 @@ duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   ctx->context = context.shared_from_this();
   ctx->engaged = true;
   if (ctx->announce_rowdesc) {
-    WriteRowDescription(*ctx->send, context, data.types, data.names,
+    WriteRowDescription(*ctx->send, data.types, data.names, data.origins,
                         ctx->formats);
+  } else if (ctx->described && !FitsDescription(data, *ctx->described)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("cached plan must not change result type"));
+  }
+  if (ctx->paged &&
+      data.properties.result_eagerness == duckdb::ResultEagerness::FORCED) {
+    ctx->rest =
+      std::make_unique<duckdb::ColumnDataCollection>(context, data.types);
   }
   auto& physical_plan = *data.physical_plan;
   auto& root = physical_plan.Root();
@@ -311,7 +430,7 @@ duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
         !duckdb::PhysicalPlanGenerator::PreserveInsertionOrder(context, plan)
       ? WireSinkContext::Mode::Parallel
       : WireSinkContext::Mode::Direct;
-  return duckdb::make_uniq<PhysicalPgWireCollector>(physical_plan, data, ctx);
+  return std::make_unique<PhysicalPgWireCollector>(physical_plan, data, ctx);
 }
 
 }  // namespace sdb::network::pg

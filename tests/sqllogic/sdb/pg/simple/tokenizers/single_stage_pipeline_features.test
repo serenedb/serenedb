@@ -1,0 +1,35 @@
+statement error
+CREATE TEXT SEARCH DICTIONARY geo_kw_frequency AS encode_geojson() | keyword() WITH (frequency);
+----
+db error: ERROR: Unsupported index features are specified: frequency
+HINT: encode_geojson supports no index features.
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY wildcard_kw_norm AS generate_wildcard_ngrams(keyword(), 3) | keyword() WITH (frequency, norm);
+----
+db error: ERROR: Unsupported index features are specified: norm
+HINT: generate_wildcard_ngrams supports frequency, position.
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY wildcard_kw AS generate_wildcard_ngrams(keyword(), 3) | keyword();
+
+statement ok
+CREATE TABLE words (pk INTEGER PRIMARY KEY, v VARCHAR);
+
+statement ok
+INSERT INTO words VALUES (1, 'naïve'), (2, 'naxve'), (3, 'nave');
+
+statement ok
+CREATE INDEX words_idx ON words USING inverted(pk, v wildcard_kw);
+
+statement ok
+VACUUM (FLUSH_TABLE) words;
+
+query
+SELECT pk FROM words_idx WHERE v @@ ts_like('na_ve') ORDER BY pk;
+----
+pk
+1
+2

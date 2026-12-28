@@ -1,0 +1,12 @@
+show-column-names false
+
+statement ok
+CREATE OR REPLACE TABLE t1(type VARCHAR, id VARCHAR, problem VARCHAR);
+
+statement ok
+INSERT INTO t1(type,id,problem) select 'events', 'test', NULL from range(40)
+
+query
+SELECT COUNT(*) FROM t1 WHERE problem IS NULL;
+----
+40

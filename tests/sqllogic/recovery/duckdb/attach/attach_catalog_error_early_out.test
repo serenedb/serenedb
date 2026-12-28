@@ -1,0 +1,21 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test limiting 'did you mean' to the same schema.
+
+statement ok
+SET catalog_error_max_schemas = 0;
+
+loop i 0 10
+
+statement ok
+CREATE DATABASE did_you_mean_db_${i};
+
+endloop
+
+statement error
+FROM tbl;
+----
+db error: ERROR: relation "tbl" does not exist<slt:ignore>

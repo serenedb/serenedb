@@ -1,0 +1,87 @@
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE srdt (id INT, body TEXT, tag TEXT, n INT) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX srdt_idx ON srdt USING inverted (body, tag, n);
+
+
+statement ok
+INSERT INTO srdt SELECT i, CASE WHEN i % 2 = 0 THEN 'w1' ELSE 'w2' END,
+  CASE WHEN i % 5 = 1 THEN 'beta' ELSE 'alpha' END, (i * 7919) % 1000 - 500
+FROM range(1, 4201) r(i);
+
+
+statement ok
+DELETE FROM srdt WHERE id >= 4000;
+
+
+query
+SELECT count(*) AS n FROM range(1, 4000) r(i)
+WHERE (i % 2 = 0)::INT + (i % 5 = 1)::INT + ((i * 7919) % 1000 - 500 >= 338)::INT >= 2;
+----
+n
+728
+
+
+query
+SELECT count(*) AS n FROM srdt WHERE (body @@ 'w1' OR tag = 'beta' OR n >= 338)::min_match(2);
+----
+n
+728
+
+
+query
+SELECT count(s) AS n FROM (SELECT BM25(srdt_idx.tableoid) AS s FROM srdt_idx
+  WHERE (body @@ 'w1' OR tag = 'beta' OR n >= 338)::min_match(2)) q;
+----
+n
+728
+
+
+query
+SELECT count(*) AS n FROM (SELECT id FROM srdt_idx
+  WHERE (body @@ 'w1' OR tag = 'beta' OR n >= 338)::min_match(2)
+  ORDER BY BM25(srdt_idx.tableoid) DESC LIMIT 5) q;
+----
+n
+5
+
+
+statement ok
+CREATE TABLE srdt_excl (id INT, body TEXT, tag TEXT, n INT) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX srdt_excl_idx ON srdt_excl USING inverted (body, tag, n);
+
+
+statement ok
+INSERT INTO srdt_excl SELECT i, CASE WHEN i % 2 = 0 THEN 'w1' ELSE 'w2' END,
+  CASE WHEN i % 5 = 1 THEN 'beta' ELSE 'alpha' END, (i * 7919) % 1000 - 500
+FROM range(1, 8301) r(i);
+
+
+statement ok
+DELETE FROM srdt_excl WHERE id >= 8000;
+
+
+query
+SELECT count(*) AS n FROM range(1, 8000) r(i)
+WHERE ((i * 7919) % 1000 - 500 < 106 OR (i * 7919) % 1000 - 500 >= 480)
+  AND NOT (i * 7919) % 1000 - 500 BETWEEN -234 AND 61;
+----
+n
+2639
+
+
+query
+SELECT count(s) AS n FROM (SELECT BM25(srdt_excl_idx.tableoid) AS s FROM srdt_excl_idx
+  WHERE (n < 106 OR n >= 480) AND NOT n BETWEEN -234 AND 61) q;
+----
+n
+2639

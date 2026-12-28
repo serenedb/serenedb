@@ -1,0 +1,41 @@
+# A generated column without a declared type takes the type of its expression, a domain included: a virtual one
+# cannot have a domain type, also nested, and a stored one keeps the domain.
+
+statement ok
+CREATE DOMAIN d_gen AS int4 CHECK (VALUE > 0);
+
+statement error
+CREATE TABLE t_gen_v (a d_gen, b AS (a));
+----
+db error: ERROR: virtual generated column "b" cannot have a domain type
+
+
+statement error
+CREATE TABLE t_gen_va (a d_gen, b AS (ARRAY[a, a]));
+----
+db error: ERROR: virtual generated column "b" cannot have a domain type
+
+
+statement ok
+CREATE TABLE t_gen_f (a d_gen, b AS (a + 1));
+
+statement ok
+INSERT INTO t_gen_f (a) VALUES (1);
+
+query
+SELECT a, b, pg_typeof(b) AS t FROM t_gen_f;
+----
+a	b	t
+1	2	integer
+
+statement ok
+CREATE TABLE t_gen_s (a d_gen, b AS (a) STORED);
+
+statement ok
+INSERT INTO t_gen_s (a) VALUES (1);
+
+query
+SELECT a, b, pg_typeof(b) AS t FROM t_gen_s;
+----
+a	b	t
+1	1	d_gen

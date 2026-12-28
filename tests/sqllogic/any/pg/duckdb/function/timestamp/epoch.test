@@ -1,0 +1,8 @@
+# description: Test epoch_ms function
+
+# Frational seconds in UTC
+query
+SELECT to_timestamp(1284352323.5);
+----
+to_timestamp
+2010-09-13 04:32:03.5+00

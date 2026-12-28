@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A FROM item whose columns repeat a name keeps the names as written
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query rowsort
+SELECT column_name FROM (DESCRIBE SELECT * FROM (SELECT 1 AS a, 2 AS a, 3 AS "a:1") s)
+----
+a
+a
+a:1
+
+query
+SELECT "a:1" FROM (SELECT 1 AS a, 2 AS a, 3 AS "a:1") s
+----
+3
+
+query rowsort
+SELECT column_name FROM (DESCRIBE SELECT s.* FROM (SELECT * FROM (SELECT 1 AS a, 2 AS a) t) s)
+----
+a
+a
+
+query rowsort
+SELECT column_name FROM (DESCRIBE WITH c AS (SELECT 1 AS a, 2 AS a) SELECT * FROM c)
+----
+a
+a
+
+query rowsort
+SELECT column_name FROM (DESCRIBE WITH RECURSIVE r(a, a) AS (SELECT 1, 2 UNION ALL SELECT 3, 4 FROM r WHERE false) SELECT * FROM r)
+----
+a
+a
+
+query rowsort
+SELECT column_name FROM (DESCRIBE SELECT * FROM (VALUES (1, 2)) v(x, x))
+----
+x
+x
+
+query
+SELECT * FROM (SELECT 1 AS a, 20 AS a UNION ALL SELECT 2, 10) s ORDER BY a
+----
+1	20
+2	10
+
+query rowsort
+SELECT column_name FROM (DESCRIBE SELECT COLUMNS(*) FROM (SELECT 1 AS a, 2 AS a) s)
+----
+a
+a
+
+query rowsort
+SELECT column_name FROM (DESCRIBE SELECT #1, #2 FROM (SELECT 1 AS a, 2 AS a) s)
+----
+a
+a
+
+query rowsort
+SELECT column_name, min, max FROM (SUMMARIZE SELECT * FROM (SELECT 1 AS a, 2 AS a) s)
+----
+a	1	1
+a	2	2
+
+statement ok
+CREATE TABLE repeated_ctas AS SELECT * FROM (SELECT 1 AS id, 2 AS id, 3 AS id_1) s
+
+query
+SELECT id, id_1, id_2 FROM repeated_ctas
+----
+1	3	2
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS a) TO '${__TEST_DIR__}/repeated_partition' (FORMAT csv, PARTITION_BY (a))
+
+query
+SELECT count(*) FROM glob('${__TEST_DIR__}/repeated_partition/a=1/*.csv')
+----
+1

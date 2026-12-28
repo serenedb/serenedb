@@ -1,0 +1,67 @@
+show-column-names false
+
+# description: least/greatest on types with a collation hook compare the collated key and keep the first of equal keys
+
+# a month equals 30 days, and serened keeps the first of equal values, as PostgreSQL does and DuckDB's test expects
+query
+SELECT least(INTERVAL '1 month', INTERVAL '30 days'), least(INTERVAL '30 days', INTERVAL '1 month')
+----
+1 mon	30 days
+
+# as above
+query
+SELECT greatest(INTERVAL '1 month', INTERVAL '30 days'), greatest(INTERVAL '30 days', INTERVAL '1 month')
+----
+1 mon	30 days
+
+# a day equals 24 hours in serened, as in PostgreSQL and DuckDB's test
+query
+SELECT greatest(INTERVAL '1 day', NULL, INTERVAL '25 hours')
+----
+25:00:00
+
+query
+SELECT least(NULL::INTERVAL, NULL::INTERVAL)
+----
+NULL
+
+# as above: 24 hours equals a day and 25 hours is more
+query rowsort
+SELECT least(i * INTERVAL '1 hour', INTERVAL '1 day') FROM range(22, 26) t(i)
+----
+1 day
+22:00:00
+23:00:00
+24:00:00
+
+# as above, inside a list
+query rowsort
+SELECT greatest([i * INTERVAL '1 hour'], [INTERVAL '1 day']) FROM range(23, 26) t(i)
+----
+{"1 day"}
+{24:00:00}
+{25:00:00}
+
+# serened orders TIMETZ values by their UTC time, as PostgreSQL does and DuckDB's test expects
+query
+SELECT least({'a': '10:00:00+05'::TIMETZ}, {'a': '08:00:00+00'::TIMETZ})
+----
+(10:00:00+05)
+
+query
+SELECT list_min([INTERVAL '25 hours', INTERVAL '1 day', INTERVAL '23 hours']), list_max(['10:00:00+05'::TIMETZ, '08:00:00+00'::TIMETZ])
+----
+23:00:00	08:00:00+00
+
+statement ok
+CREATE TABLE intervals AS SELECT i, i * INTERVAL '1 minute' AS a, (4000 - i) * INTERVAL '1 minute' AS b FROM range(4000) t(i)
+
+query
+SELECT count(*), sum(epoch(greatest(a, b))) FROM intervals
+----
+4000	720000000
+
+query
+SELECT count(*) FROM intervals WHERE least(a, b) = a
+----
+2001

@@ -1,0 +1,60 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test azure extension scope definition and full path definition
+
+# Define secrets
+statement ok
+CREATE SECRET s1 (
+    TYPE AZURE,
+    CONNECTION_STRING 'INVALID CONNECTION STRING'
+)
+
+statement ok
+CREATE SECRET s2 (
+    TYPE AZURE,
+    SCOPE 'azure://devstoreaccount1.blob.core.windows.net',
+    CONNECTION_STRING 'INVALID CONNECTION STRING'
+)
+
+# Start with default provider
+statement ok
+CREATE SECRET s3 (
+    TYPE AZURE,
+    SCOPE 'azure://devstoreaccount1.blob.core.windows.net/testing-private',
+    CONNECTION_STRING '${AZURITE_CONNECTION_STRING}'
+)
+
+# Ensure that the right secret is choose
+query
+SELECT count(*) FROM 'azure://devstoreaccount1.blob.core.windows.net/testing-private/lineitem.csv';
+----
+60175
+
+# Ensure that the right secret is choose using wildcard
+query
+SELECT count(*) FROM 'azure://devstoreaccount1.blob.core.windows.net/testing-private/li*.csv';
+----
+60175
+
+statement ok
+DROP SECRET s1
+
+statement ok
+DROP SECRET s2
+
+statement ok
+DROP SECRET s3
+
+# Check that the endpoint and azure storage are deduce from the path
+
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}'
+
+# Now the wildcard scope should match
+query
+SELECT count(*) FROM 'azure://devstoreaccount1.blob.core.windows.net/testing-public/lineitem.csv';
+----
+60175

@@ -1,0 +1,13 @@
+# name: test/sql/storage/wal_size.test
+# description: A database file without a restart runs on our storage
+# group: [storage]
+
+load __TEST_DIR__/wal_size.db
+
+statement ok
+CREATE TABLE w(i INTEGER)
+
+query I
+SELECT count(*) FROM w
+----
+0

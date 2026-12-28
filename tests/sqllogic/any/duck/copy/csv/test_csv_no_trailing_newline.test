@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV file without trailing newline
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# no newline at end of file with simple delimiter
+# load CSV file into a table
+statement ok
+CREATE TABLE no_newline (a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement count 1024
+COPY no_newline FROM '${TEST_RESOURCES}/duckdb/data/csv/test/no_newline.csv';
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/no_newline_unicode.csv', delim= '🦆') limit 5;
+----
+0	0	 test
+1	1	 test
+2	2	 test
+3	3	 test
+4	4	 test

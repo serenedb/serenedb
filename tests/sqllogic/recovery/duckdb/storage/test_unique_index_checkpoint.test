@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Verify that unique indexes are correctly checkpointed
+
+# issue #6214
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER);
+
+statement ok
+INSERT INTO test VALUES (1,100),(2,200);
+
+statement ok
+CREATE UNIQUE INDEX idx ON test (i);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# DUCKDB_ERROR: Duplicate key "i: 1" violates unique constraint
+statement error
+INSERT INTO test VALUES (1,101),(2,201);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE TABLE IF NOT EXISTS unique_index_test AS
+SELECT i AS ordernumber, j AS quantity FROM test;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE UNIQUE INDEX unique_index_test_ordernumber_idx_unique ON unique_index_test (ordernumber);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# DUCKDB_ERROR: Duplicate key "ordernumber: 1" violates unique constraint
+statement error
+INSERT INTO unique_index_test VALUES (1,101),(2,201);

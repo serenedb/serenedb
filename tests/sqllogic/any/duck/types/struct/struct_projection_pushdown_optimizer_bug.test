@@ -1,0 +1,41 @@
+show-column-names false
+
+statement ok
+CREATE TABLE tbl(
+	-- 0
+	s1 STRUCT(
+		i SMALLINT
+	),
+	-- 1
+	s2 STRUCT(
+		f DATE
+	),
+	-- 2
+	id INT
+);
+
+statement ok
+INSERT INTO tbl VALUES
+	(ROW(1), ROW(DATE '2024-01-30'), 0);
+
+query
+WITH subq AS
+  (FROM tbl) -- project 0,1,2
+SELECT 
+       id, -- 2
+       min(subq.s1.i), -- 0.0
+       min(subq.s2.f) -- 1.0
+FROM subq
+GROUP BY id;
+----
+0	1	2024-01-30
+
+statement ok
+CREATE TABLE t0(c1 BOOLEAN, c2 STRUCT(k0 BOOLEAN, k1 VARCHAR));
+
+statement ok
+CREATE TABLE t1(c0 INT, c1 VARCHAR(500));
+
+query
+SELECT t1.* FROM t1, t0 INNER JOIN (SELECT t0.c2 AS col0 FROM t0) AS sub0 ON t0.c2['k0'] WHERE ((true)IS NOT DISTINCT FROM(t0.c1));
+----

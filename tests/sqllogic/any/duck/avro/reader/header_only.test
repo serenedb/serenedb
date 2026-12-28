@@ -1,0 +1,20 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro reads a file without blocks, only its header, as its schema and no rows
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/header_only.avro'))
+----
+id	BIGINT
+word	VARCHAR
+
+query
+SELECT count(*) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/header_only.avro')
+----
+0
+
+query
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/header_only.avro')
+----

@@ -1,0 +1,278 @@
+show-column-names false
+
+# description: Test levenshtein function
+
+# normal queries
+query
+SELECT levenshtein('hallo', 'hallo')
+----
+0
+
+query
+SELECT levenshtein('hallo', 'hello')
+----
+1
+
+query
+SELECT levenshtein('hello', 'hallo')
+----
+1
+
+query
+SELECT levenshtein('lawn', 'flaw')
+----
+2
+
+query
+SELECT levenshtein('flaw', 'lawn')
+----
+2
+
+query
+SELECT levenshtein('kitten', 'sitting')
+----
+3
+
+query
+SELECT levenshtein('sitting', 'kitten')
+----
+3
+
+query
+SELECT levenshtein('hallo', 'hoi')
+----
+4
+
+query
+SELECT levenshtein('hoi', 'hallo')
+----
+4
+
+query
+SELECT levenshtein(NULL, 'hi')
+----
+NULL
+
+query
+SELECT levenshtein('hi', NULL)
+----
+NULL
+
+query
+SELECT levenshtein(NULL, NULL)
+----
+NULL
+
+query
+SELECT levenshtein('', NULL)
+----
+NULL
+
+query
+SELECT levenshtein(NULL, '')
+----
+NULL
+
+query
+SELECT levenshtein('', 'hi')
+----
+2
+
+query
+SELECT levenshtein('hi', '')
+----
+2
+
+query
+SELECT levenshtein('', '')
+----
+0
+
+statement ok
+CREATE TABLE strings(s VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES ('hello'), ('hallo'), ('aloha'), ('fello'), ('fellow'), ('ducks')
+
+query
+SELECT levenshtein(s, 'hallo') FROM strings ORDER BY s
+----
+4
+5
+2
+3
+0
+1
+
+query
+SELECT levenshtein('hallo', s) FROM strings ORDER BY s
+----
+4
+5
+2
+3
+0
+1
+
+query rowsort
+SELECT levenshtein(NULL, s) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT levenshtein(NULL, s) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+query
+SELECT levenshtein('', s) FROM strings ORDER BY s
+----
+5
+5
+5
+6
+5
+5
+
+query
+SELECT levenshtein(s, '') FROM strings ORDER BY s
+----
+5
+5
+5
+6
+5
+5
+
+statement ok
+DROP TABLE strings
+
+statement ok
+CREATE TABLE strings(s VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES (NULL)
+
+query
+SELECT levenshtein(s, NULL) from strings
+----
+NULL
+
+query
+SELECT levenshtein(NULL, s) from strings
+----
+NULL
+
+query
+SELECT levenshtein('hi', s) from strings
+----
+NULL
+
+query
+SELECT levenshtein(s, 'hi') from strings
+----
+NULL
+
+query
+SELECT levenshtein('', s)  FROM strings
+----
+NULL
+
+query
+SELECT levenshtein(s, '')  FROM strings
+----
+NULL
+
+statement ok
+DROP TABLE strings
+
+statement ok
+CREATE TABLE strings(s VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES ('')
+
+query
+SELECT levenshtein(NULL, s)  FROM strings
+----
+NULL
+
+query
+SELECT levenshtein(s, NULL)  FROM strings
+----
+NULL
+
+query
+SELECT levenshtein(s, '')  FROM strings
+----
+0
+
+query
+SELECT levenshtein('', s)  FROM strings
+----
+0
+
+query
+SELECT levenshtein(s, 'hi')  FROM strings
+----
+2
+
+query
+SELECT levenshtein('hi', s)  FROM strings
+----
+2
+
+# editdist3
+query
+SELECT editdist3('hallo', 'hello')
+----
+1
+
+query
+SELECT editdist3(s, 'hello') FROM strings
+----
+5
+
+# Comparing fields from two columns row wise
+
+statement ok
+DROP TABLE strings
+
+statement ok
+CREATE TABLE strings(s VARCHAR, t VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES 	('hello', 'hello'), ('hello', 'hallo'), ('flaw', 'lawn'),
+							('sitting', 'kitten'), ('hallo', 'aloha'), ('hello', 'aloha'),
+							(NULL, NULL), ('', ''),
+							(NULL, 'bora'), ('bora', NULL),
+							('hi', ''), ('', 'hi'),
+							(NULL, ''), ('', NULL)
+
+query rowsort
+SELECT levenshtein(s, t) ld FROM strings
+----
+0
+0
+1
+2
+2
+2
+3
+4
+5
+NULL
+NULL
+NULL
+NULL
+NULL

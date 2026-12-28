@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test count aggregate state
+
+query
+SELECT COUNT(*) export_state
+----
+1
+
+query
+SELECT COUNT(*) export_state FROM range(10);
+----
+10
+
+query
+SELECT finalize(combine_aggr(s)) from (select COUNT(*) export_state AS s FROM range(10) union all select count(*) export_state AS s from range(5));
+----
+15

@@ -1,0 +1,107 @@
+# Examples for the documentation-function page. They assert that each example
+# still runs rather than pinning output that changes whenever docs/ changes.
+
+# DOCS_TEST: example_001
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT kind, count(*) FROM sdb_docs.objects GROUP BY kind ORDER BY count(*) DESC;
+
+# DOCS_TEST: example_002
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT name, signature, summary
+FROM sdb_docs.objects
+WHERE kind = 'function' AND name = 'date_trunc'
+ORDER BY path;
+
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT name, summary FROM sdb_docs.objects WHERE kind = 'tokenizer' ORDER BY name;
+
+# DOCS_TEST: example_004
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT name, aliases FROM sdb_docs.objects WHERE kind = 'type' AND aliases IS NOT NULL ORDER BY name;
+
+# DOCS_TEST: example_005
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT path, title, breadcrumb, score FROM sdb_docs.search('inverted index options', 5);
+
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT content FROM sdb_docs.docs WHERE path = 'search/inverted-index.md#Index_types_and_CREATE_INDEX';
+
+# DOCS_TEST: example_007
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT path, title FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/functions/search/') ORDER BY path;
+
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT path, title, breadcrumb FROM sdb_docs.object('date_trunc');
+
+# DOCS_TEST: example_010
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT sdb_md_to_ansi(markdown, 100, false, path)
+FROM sdb_docs.docs WHERE path = 'search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types';
+
+# DOCS_TEST: example_011
+
+# DOCS_TEST_BODY
+
+connection docs database=postgres
+statement ok
+SELECT sdb_md_to_ansi('See [date and time functions](./date-and-time.md).', 72, false,
+                      'reference/sql/functions/date-formatting.md');
+
+# DOCS_TEST_END
+
+connection docs database=postgres
+query
+SELECT count(*) FROM sdb_docs.docs WHERE path IN (
+    'reference/limits.md',
+    'search/inverted-index.md#Index_types_and_CREATE_INDEX',
+    'search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types',
+    'search/inverted-index.md#Index_types_and_CREATE_INDEX#CREATE_INDEX_and_DROP_INDEX#DROP_INDEX');
+----
+count
+4
+
+connection docs database=postgres
+query
+SELECT count(*) > 0 FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/functions/search/');
+----
+?column?
+t

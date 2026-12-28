@@ -1,0 +1,28 @@
+show-column-names false
+
+# description: Test cross products
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 1), (12, 2);
+
+query
+SELECT * FROM test t1, test t2 ORDER BY 1, 2, 3, 4;
+----
+11	1	11	1
+11	1	12	2
+12	2	11	1
+12	2	12	2
+
+# big cross product
+query
+SELECT COUNT(*) FROM test t1, range(2000) t2
+----
+4000
+
+query
+SELECT COUNT(*) FROM range(2000) t1, test t2
+----
+4000

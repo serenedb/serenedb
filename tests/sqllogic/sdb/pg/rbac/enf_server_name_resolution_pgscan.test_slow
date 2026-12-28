@@ -1,0 +1,81 @@
+control substitution on
+
+statement ok
+DROP SERVER IF EXISTS esnr_rpt_${__DATABASE__};
+
+
+statement ok
+DROP ROLE IF EXISTS esnr_app;
+
+
+statement ok
+CREATE ROLE esnr_app LOGIN PASSWORD 'esnr_pw';
+
+
+statement ok
+CREATE TABLE public.esnr_settings_${__DATABASE__} (k TEXT);
+
+
+statement ok
+INSERT INTO public.esnr_settings_${__DATABASE__} VALUES ('OWN');
+
+
+statement ok
+GRANT SELECT ON public.esnr_settings_${__DATABASE__} TO esnr_app;
+
+
+statement ok
+CREATE SCHEMA esnr_rpt_${__DATABASE__};
+
+
+statement ok
+CREATE SERVER esnr_rpt_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+statement ok
+CREATE TABLE esnr_rpt_${__DATABASE__}.public.esnr_settings_${__DATABASE__} (k TEXT);
+
+
+statement ok
+INSERT INTO esnr_rpt_${__DATABASE__}.public.esnr_settings_${__DATABASE__} VALUES ('FOREIGN');
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER esnr_rpt_${__DATABASE__} TO PUBLIC;
+
+
+statement ok
+ALTER ROLE esnr_app IN DATABASE ${__DATABASE__} SET search_path = esnr_rpt_${__DATABASE__}, public;
+
+
+connection c_esnr_app user=esnr_app password=esnr_pw
+query
+SELECT current_database() = '${__DATABASE__}' AS same_database, k FROM esnr_settings_${__DATABASE__};
+----
+same_database	k
+t	OWN
+
+
+statement ok
+DROP TABLE esnr_rpt_${__DATABASE__}.public.esnr_settings_${__DATABASE__};
+
+
+statement ok
+ALTER ROLE esnr_app IN DATABASE ${__DATABASE__} RESET search_path;
+
+
+statement ok
+DROP SERVER esnr_rpt_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA esnr_rpt_${__DATABASE__};
+
+
+statement ok
+DROP TABLE public.esnr_settings_${__DATABASE__};
+
+
+statement ok
+DROP ROLE esnr_app;

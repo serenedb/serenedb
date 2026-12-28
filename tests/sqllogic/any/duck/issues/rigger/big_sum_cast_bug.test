@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: SQLancer bug that detected an error in casting of the result of a sum to double
+
+query
+SELECT SUM(-9223372036854775808)::DOUBLE AS agg0 FROM (VALUES (0), (1)) t1;
+----
+-1.8446744073709552e+19
+
+query
+SELECT SUM(-9223372036854775808) AS agg0 FROM (VALUES (0), (1)) t1;
+----
+-18446744073709551616

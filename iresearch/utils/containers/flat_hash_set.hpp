@@ -45,14 +45,17 @@ constexpr bool SetSizeofChecker() noexcept {
 
 }  // namespace detail
 
-template<typename T, typename Hash = typename absl::flat_hash_set<T>::hasher,
-         typename Eq = typename absl::flat_hash_set<T, Hash>::key_equal,
+template<typename T,
+         typename Hash =
+           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultHash,
+         typename Eq =
+           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq,
          typename Allocator =
-           typename absl::flat_hash_set<T, Hash, Eq>::allocator_type
+           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultAlloc
 #if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \
   !defined(ABSL_HAVE_MEMORY_SANITIZER)
-         ,  // TODO(mbkkt) After additional benchmarks change Sizeof
-         typename = std::enable_if_t<detail::SetSizeofChecker<32, T>()>
+         ,
+         typename = std::enable_if_t<detail::SetSizeofChecker<128, T>()>
 #endif
          >
 using FlatHashSet = absl::flat_hash_set<T, Hash, Eq, Allocator>;

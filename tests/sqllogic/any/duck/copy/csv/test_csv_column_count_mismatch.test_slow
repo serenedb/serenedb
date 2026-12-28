@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Test cranlogs broken gzip copy and temp table
+
+# We can read with auto just fine
+statement ok
+select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/people.csv');
+
+# Specifying columns, but not specifying the right amount throws an error
+statement error Expected Number of Columns: 1 Found: 2
+select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/people.csv', columns={'a': 'VARCHAR'}, auto_detect = false, strict_mode=True)
+
+# When we do specify the right amount of columns, everything works
+statement ok
+select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/people.csv', columns={'a': 'VARCHAR', 'b': 'VARCHAR'})

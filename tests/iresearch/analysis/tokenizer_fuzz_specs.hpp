@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
 #include <functional>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
 #include <string>
 #include <vector>
 
@@ -34,8 +34,8 @@ namespace tests::fuzz {
 
 struct Spec {
   std::string name;
-  std::function<irs::analysis::TokenizerConfig()> config;
-  std::function<void(irs::analysis::Tokenizer&)> setup;
+  std::function<irs::analysis::TokenizerOptions()> config;
+  duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR;
   std::vector<std::string> dict;
   std::vector<std::string> native;
   Model model = Model::None;
@@ -52,7 +52,5 @@ duckdb::Connection Connect();
 
 irs::analysis::Tokenizer::ptr Make(const Spec& spec,
                                    duckdb::ClientContext& ctx);
-
-bool ModelsAvailable();
 
 }  // namespace tests::fuzz

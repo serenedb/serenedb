@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/compiled_phrase.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 
@@ -34,7 +34,7 @@ namespace irs {
 
 class TokenPhraseQuery : public QueryBuilderImpl<TokenPhraseQuery> {
  public:
-  TokenPhraseQuery(const SubReader& segment, const TermReader& reader,
+  TokenPhraseQuery(const SegmentView& segment, const TermReader& reader,
                    QueryBuilder::ptr&& approx,
                    ByPhraseOptions::TokenizerFactory tokenizer,
                    const ColumnReader& column, const ByPhraseOptions& phrase,
@@ -43,10 +43,10 @@ class TokenPhraseQuery : public QueryBuilderImpl<TokenPhraseQuery> {
                    std::span<const PostingMeta* const> word_metas,
                    score_t boost)
     : QueryBuilderImpl{segment, approx->EstimateMax(), QueryKind::Other},
+      _explicit_pos{phrase.explicit_pos()},
       _approx{std::move(approx)},
       _reader{&reader},
       _tokenizer{std::move(tokenizer)},
-      _explicit_pos{phrase.explicit_pos()},
       _column{&column},
       _compiled{phrase, std::move(expanded), words},
       _boost{boost} {
@@ -83,13 +83,11 @@ class TokenPhraseQuery : public QueryBuilderImpl<TokenPhraseQuery> {
 
   score_t Boost() const noexcept final { return _boost; }
 
-  void SetBoost(score_t value) noexcept final { _boost = value; }
-
  private:
+  bool _explicit_pos;
   QueryBuilder::ptr _approx;
   const TermReader* _reader;
   ByPhraseOptions::TokenizerFactory _tokenizer;
-  bool _explicit_pos;
   const ColumnReader* _column;
   CompiledPhrase _compiled;
   std::optional<PostingMeta> _anchor;

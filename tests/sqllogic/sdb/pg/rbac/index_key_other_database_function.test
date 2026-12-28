@@ -1,0 +1,50 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS ikod_other_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE ikod_other_${__DATABASE__};
+
+
+statement ok
+CREATE FUNCTION ikod_other_${__DATABASE__}.public.ikod_double(x INTEGER) RETURNS INTEGER AS $$ SELECT x * 2 $$ LANGUAGE sql IMMUTABLE;
+
+
+statement ok
+CREATE TABLE ikod_items (a INTEGER);
+
+
+# Like every stored definition, an index may use a function of another database.
+statement ok
+CREATE INDEX ikod_items_double ON ikod_items (ikod_other_${__DATABASE__}.public.ikod_double(a));
+
+
+statement ok
+INSERT INTO ikod_items VALUES (1), (2);
+
+
+query
+SELECT a, ikod_other_${__DATABASE__}.public.ikod_double(a) AS doubled FROM ikod_items
+WHERE ikod_other_${__DATABASE__}.public.ikod_double(a) = 4;
+----
+a	doubled
+2	4
+
+
+statement error
+DROP FUNCTION ikod_other_${__DATABASE__}.public.ikod_double(INTEGER);
+----
+db error: ERROR: cannot drop function ikod_other_<slt:ignore>.public.ikod_double(integer) because other objects depend on it
+DETAIL: index ikod_items_double depends on function ikod_other_<slt:ignore>.public.ikod_double(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE ikod_items;
+
+
+statement ok
+DROP DATABASE ikod_other_${__DATABASE__};

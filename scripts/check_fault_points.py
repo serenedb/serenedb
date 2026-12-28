@@ -12,29 +12,27 @@ in .pre-commit-config.yaml):
   2. Test -> Source: every fault NAME activated in a recovery .test must be
      defined in C++ source (SDB_IF_FAILURE / SDB_WAIT_ON_FAILURE /
      SDB_PARK_ONCE_ON_FAILURE / FaultPoints::WaitWhileArmed /
-     FaultPoints::ParkOnce string literal in server/, iresearch/ or DuckDB).
+     FaultPoints::ParkOnce string literal in server/, iresearch/ or the
+     directories of third_party/ kept as DuckDB keeps them).
      A park-once point NAME also defines NAME:parked and NAME:release, the
      names a test polls and arms to observe and release the parked thread.
 
   3. Source -> Test: every fault NAME defined in C++ source must be exercised by
-     at least one test (a recovery .test, or a C++/Python test under tests/).
+     at least one test (a recovery .test or a C++/Python test under tests/).
 """
 
 import os
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from sources import ROOT, files_with
 
 RECOVERY_DIR = "tests/sqllogic/recovery"
-SOURCE_DIRS = ("server", "iresearch")
-DUCKDB_CHECKOUT = "third_party/duckdb/.git"
-DUCKDB_DIRS = ("third_party/duckdb/src", "third_party/duckdb/extension")
-DUCKDB_FAULTS = frozenset({"slow_expression_bind"})
-DUCKDB_PARK_FAULTS = frozenset({"attached_database_close"})
+SOURCE_DIRS = ("server", "iresearch", "third_party/dbgen", "third_party/dsdgen", "third_party/linenoise")
 TEST_DIR = "tests"
 
 TEST_EXTS = (".test", ".test_slow")
+FAULT_WORDS = ("_FAILURE", "FaultPoints::")
 SOURCE_EXTS = (".cpp", ".cc", ".hpp", ".hh", ".h", ".ipp", ".tpp")
 # Test net for check #3: gtests, header-only test helpers, and the python
 # driver tests that drive faults over the wire via `set sdb_faults='...'`.
@@ -52,7 +50,7 @@ SET_FAULT_HEAD = re.compile(r"SET\s+(?:(?:LOCAL|SESSION)\s+)?sdb_faults\b", re.I
 # Source-side definitions: SDB_IF_FAILURE("NAME") / SDB_WAIT_ON_FAILURE("NAME")
 # / FaultPoints::WaitWhileArmed("NAME").
 SOURCE_DEF = re.compile(
-    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|'
+    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|SDB_FAILURE_ARMED|SDB_FAILURE_VALUE|'
     r'FaultPoints::WaitWhileArmed|FaultPoints::ParkOnce)'
     r'\s*\(\s*"([^"]+)"'
 )
@@ -65,14 +63,15 @@ PARK_SUFFIXES = (":parked", ":release")
 # Names referenced by C++/python tests (string literal in any of these calls,
 # or a SET sdb_faults activation).
 TESTNET_LITERAL = re.compile(
-    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|'
-    r'FaultPoints::Arm|FaultPoints::Armed|'
+    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|SDB_FAILURE_ARMED|SDB_FAILURE_VALUE|'
+    r'FaultPoints::Arm|FaultPoints::Armed|FaultPoints::ArmedValue|'
     r'FaultPoints::WaitWhileArmed|FaultPoints::ParkOnce)'
     r'\s*\(\s*"([^"]+)"'
 )
 # Python driver tests activate faults through f-strings (`SET sdb_faults =
-# '{name}'`), so the SET literal itself carries no name; the names live in
-# module constants by convention: <SOMETHING>_FAULT = "name".
+# '{name}'`) or, for startup paths, through the SDB_FAULTS environment
+# variable, so the activation itself carries no name; the names live in module
+# constants by convention: <SOMETHING>_FAULT = "name".
 PY_FAULT_CONST = re.compile(r'FAULT\w*\s*=\s*"([^"]+)"')
 CPP_NAME_CONST = re.compile(r'constexpr\s+std::string_view\s+(\w+)\s*=\s*"([^"]+)"')
 
@@ -95,49 +94,37 @@ KNOWN_MISSING_SOURCE_FAULTS = {
 # Source faults that no test exercises yet. Each is a deliberate, documented
 # gap rather than a silent skip; remove an entry once a test covers it.
 KNOWN_UNTESTED_SOURCE_FAULTS = {
-    # Search compaction task fault points; no recovery test drives compaction yet.
-    "SearchCompactionTask::compactUnsafe",
-    "SearchCompactionTask::lockInvertedIndexStorage",
     # Truncate failure injection; no test drives a failed search truncate yet.
     "SereneSearchTruncateFailure",
     # Crash before the drop-task wipes the sequence counter; recovery test pending.
     "crash_before_seq_counter_wipe",
+    # Armed only by DuckDB's C++ tests, which wait for their port: #2984 and #2988.
+    "async_write_failure_completed",
+    "commit_appended",
+    "recursive_cte_wait",
 }
 
 
-def walk_files(rel_dir, exts):
-    base = os.path.join(ROOT, rel_dir)
-    for dirpath, _, filenames in os.walk(base):
-        for fn in filenames:
-            if fn.endswith(exts):
-                yield os.path.join(dirpath, fn)
-
-
 def read(path):
-    with open(path, encoding="utf-8", errors="replace") as f:
+    with open(os.path.join(ROOT, path), encoding="utf-8", errors="replace") as f:
         return f.read()
-
-
-def rel(path):
-    return os.path.relpath(path, ROOT).replace("\\", "/")
 
 
 def lineno(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
+def may_name_faults(text):
+    return any(word in text for word in FAULT_WORDS)
+
+
 def scan_sources(dirs):
-    # Substring pre-filters gate the regex: the bulk of the tree (notably the
-    # ~630MB of sqlite-derived .test_slow files) contains no fault points, and a
-    # plain `in` is far cheaper than running finditer over every byte.
     faults = {}  # name -> "path:line"
     parks = set()
-    for path in (p for d in dirs for p in walk_files(d, SOURCE_EXTS)):
+    for path in files_with(FAULT_WORDS, dirs, SOURCE_EXTS):
         text = read(path)
-        if "FAIL" not in text and "Fail" not in text:
-            continue
         for m in SOURCE_DEF.finditer(text):
-            faults.setdefault(m.group(1), f"{rel(path)}:{lineno(text, m.start())}")
+            faults.setdefault(m.group(1), f"{path}:{lineno(text, m.start())}")
         for m in PARK_DEF.finditer(text):
             parks.add(m.group(1))
     return faults, parks
@@ -148,65 +135,38 @@ def main():
 
     # ----- collect source-side definitions -----
     source_faults, park_faults = scan_sources(SOURCE_DIRS)
-    if os.path.exists(os.path.join(ROOT, DUCKDB_CHECKOUT)):
-        duckdb_faults, duckdb_parks = scan_sources(DUCKDB_DIRS)
-        for name, loc in sorted(duckdb_faults.items()):
-            parks = name in duckdb_parks
-            if name not in (DUCKDB_PARK_FAULTS if parks else DUCKDB_FAULTS):
-                listing = "DUCKDB_PARK_FAULTS" if parks else "DUCKDB_FAULTS"
-                errors.append(
-                    f"{loc}: fault '{name}' is missing from {listing} in "
-                    "scripts/check_fault_points.py, which CI's pre-commit reads "
-                    "instead of DuckDB's sources when the change leaves the duckdb "
-                    "gitlink alone"
-                )
-        for name in sorted(DUCKDB_PARK_FAULTS - duckdb_parks):
-            errors.append(
-                f"scripts/check_fault_points.py: DUCKDB_PARK_FAULTS lists '{name}', "
-                "which DuckDB's sources do not park on"
-            )
-        for name in sorted(DUCKDB_FAULTS - (duckdb_faults.keys() - duckdb_parks)):
-            errors.append(
-                f"scripts/check_fault_points.py: DUCKDB_FAULTS lists '{name}', "
-                "which DuckDB's sources do not define as a fault that does not park"
-            )
-    for name in sorted(DUCKDB_FAULTS | DUCKDB_PARK_FAULTS):
-        source_faults.setdefault(name, DUCKDB_DIRS[0])
-    park_faults |= DUCKDB_PARK_FAULTS
 
     # ----- single pass over tests/ (checks #1 and the #3 test net) -----
     test_faults = {}  # name -> "path:line" (recovery activations only)
     exercised = set()  # any test reference, for check #3
-    for path in walk_files(TEST_DIR, TESTNET_EXTS):
+    for path in files_with((*FAULT_WORDS, "sdb_faults", "SDB_FAULTS"), (TEST_DIR,), TESTNET_EXTS):
         text = read(path)
         has_set = "sdb_faults" in text
-        has_lit = "FAIL" in text or "Fail" in text
+        has_lit = may_name_faults(text)
         has_points = "FaultPoints::" in text
-        if not has_set and not has_lit and not has_points:
-            continue
-        normalized = rel(path)
-        is_recovery = normalized.startswith(RECOVERY_DIR + "/")
+        has_env = "SDB_FAULTS" in text
+        is_recovery = path.startswith(RECOVERY_DIR + "/")
         is_sqllogic = path.endswith(TEST_EXTS)
         if has_set:
             # check #1: SET sdb_faults only belongs under recovery/ (.test files).
             if is_sqllogic and not is_recovery:
                 for m in SET_FAULT_HEAD.finditer(text):
                     errors.append(
-                        f"{normalized}:{lineno(text, m.start())}: "
+                        f"{path}:{lineno(text, m.start())}: "
                         "'SET sdb_faults' must live under tests/sqllogic/recovery/ "
                         "(move this test to the recovery folder)"
                     )
             for m in SET_FAULT.finditer(text):
-                name = m.group(2)
+                name = m.group(2).split("=", 1)[0]
                 if not name:  # RESET-like empty activation
                     continue
                 exercised.add(name)
                 if is_recovery and is_sqllogic:
-                    test_faults.setdefault(name, f"{normalized}:{lineno(text, m.start())}")
+                    test_faults.setdefault(name, f"{path}:{lineno(text, m.start())}")
         if has_lit:
             for m in TESTNET_LITERAL.finditer(text):
                 exercised.add(m.group(1))
-        if path.endswith(".py") and (has_set or has_lit):
+        if path.endswith(".py") and (has_set or has_lit or has_env):
             for m in PY_FAULT_CONST.finditer(text):
                 exercised.add(m.group(1))
         if has_points:
@@ -228,7 +188,7 @@ def main():
             f"{loc}: fault '{name}' is activated by a test but is not defined in "
             "C++ source (no SDB_IF_FAILURE/SDB_WAIT_ON_FAILURE/"
             "SDB_PARK_ONCE_ON_FAILURE/FaultPoints::WaitWhileArmed/"
-            "FaultPoints::ParkOnce literal in server/, iresearch/ or DuckDB)"
+            "FaultPoints::ParkOnce literal in server/, iresearch/ or third_party/{dbgen,dsdgen,linenoise})"
         )
 
     # ----- check #3: source -> test -----

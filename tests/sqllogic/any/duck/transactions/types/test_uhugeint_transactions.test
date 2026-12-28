@@ -1,0 +1,103 @@
+show-column-names false
+
+# description: Test transaction ops with uhugeints
+
+# create table
+connection con1
+statement ok
+CREATE TABLE uhugeints (h UHUGEINT);
+
+connection con1
+statement ok
+INSERT INTO uhugeints VALUES (100::UHUGEINT), (1023819078293589341789412412), (42);
+
+# update
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+UPDATE uhugeints SET h=100 WHERE h=42;
+
+# now we only have two distinct values in con
+connection con1
+query
+SELECT * FROM uhugeints ORDER BY 1
+----
+100
+100
+1023819078293589341789412412
+
+connection con1
+query
+SELECT COUNT(DISTINCT h) FROM uhugeints
+----
+2
+
+# in con2 we still have 3
+connection con2
+query
+SELECT * FROM uhugeints ORDER BY 1
+----
+42
+100
+1023819078293589341789412412
+
+connection con2
+query
+SELECT COUNT(DISTINCT h) FROM uhugeints
+----
+3
+
+# rollback
+connection con1
+statement ok
+ROLLBACK
+
+# after the rollback we are back to 3
+connection con1
+query
+SELECT COUNT(DISTINCT h) FROM uhugeints
+----
+3
+
+# now commit it
+connection con1
+statement ok
+UPDATE uhugeints SET h=100 WHERE h=42;
+
+connection con1
+query
+SELECT h, COUNT(*) FROM uhugeints GROUP BY h ORDER BY 2 DESC
+----
+100	2
+1023819078293589341789412412	1
+
+connection con1
+query
+SELECT COUNT(DISTINCT h) FROM uhugeints
+----
+2
+
+connection con2
+query
+SELECT COUNT(DISTINCT h) FROM uhugeints
+----
+2
+
+# increment 100 by 1
+statement ok
+UPDATE uhugeints SET h=h+1 WHERE h=100;
+
+connection con1
+query
+SELECT COUNT(DISTINCT h) FROM uhugeints
+----
+2
+
+connection con2
+query
+SELECT COUNT(DISTINCT h) FROM uhugeints
+----
+2

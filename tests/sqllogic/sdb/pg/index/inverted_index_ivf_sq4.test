@@ -1,7 +1,7 @@
 hash-threshold 100
 
-# SQ4-quantized IVF vector index: 4-bit per-dimension scalar codes (faiss
-# QT_4bit, code_size = ceil(d/2)). Like SQ8 but lossier, so determinism comes
+# SQ4-quantized IVF vector index: 4-bit per-dimension scalar codes
+# (code_size = ceil(d/2)). Like SQ8 but lossier, so determinism comes
 # from well-separated vectors plus an exhaustive nprobe; assertions check row
 # identity/order only, never the distance score. The quantizer stats are a
 # single global [vmin, vdiff] stored once in the .idx (not per cluster).

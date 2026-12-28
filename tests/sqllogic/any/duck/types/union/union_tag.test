@@ -1,0 +1,45 @@
+show-column-names false
+
+# description: Test union_tag
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Union type must be fully resolved
+statement error
+SELECT union_tag(1);
+
+query
+SELECT union_tag(1::UNION(a INT, b VARCHAR));
+----
+a
+
+# Table queries
+statement ok
+CREATE TABLE tbl1 (u UNION(a INT, b FLOAT, c VARCHAR));
+
+statement ok
+INSERT INTO tbl1 VALUES (1), ('text'), (2.0);
+
+# Prepared statements
+statement ok
+PREPARE p1 as SELECT union_tag(u) FROM tbl1;
+
+query rowsort
+EXECUTE p1;
+----
+a
+b
+c
+
+statement ok
+PREPARE p2 as SELECT union_tag(?);
+
+statement error
+EXECUTE p2(1);
+
+query
+EXECUTE p2('woo'::UNION(a INT, b VARCHAR));
+----
+b

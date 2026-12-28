@@ -1,0 +1,63 @@
+hash-threshold 100
+
+control substitution on
+
+statement ok
+CREATE TABLE src AS SELECT i::BIGINT AS id, (i % 7)::BIGINT AS grp, 'n' || i AS name, (i * 1.5)::DOUBLE AS amount FROM generate_series(0, 9999) t(i);
+
+
+statement count 10000
+COPY src TO '${__TEST_DIR__}/copy_binary_where.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE dst (id BIGINT, grp BIGINT, name TEXT, amount DOUBLE);
+
+
+statement count 1357
+COPY dst FROM '${__TEST_DIR__}/copy_binary_where.bin' (FORMAT binary) WHERE grp = 3 AND id > 500;
+
+
+query
+SELECT count(*), sum(id), max(name), sum(amount) FROM dst;
+----
+count	sum	max	sum
+1357	7128321	n9999	10692481.5
+
+
+query
+SELECT count(*) FROM (SELECT * FROM dst EXCEPT ALL SELECT * FROM src WHERE grp = 3 AND id > 500) t;
+----
+count
+0
+
+
+statement ok
+DELETE FROM dst;
+
+
+statement count 11
+COPY dst FROM '${__TEST_DIR__}/copy_binary_where.bin' (FORMAT binary) WHERE name LIKE 'n999%';
+
+
+query
+SELECT min(id), max(id) FROM dst;
+----
+min	max
+999	9999
+
+
+statement count 0
+COPY dst FROM '${__TEST_DIR__}/copy_binary_where.bin' (FORMAT binary) WHERE id < 0;
+
+
+statement ok
+CREATE TABLE narrow AS SELECT i::BIGINT AS id, (i % 7)::BIGINT AS grp, 'n' || i AS name, (i * 1.5)::REAL AS amount FROM generate_series(0, 9999) t(i);
+
+
+statement count 10000
+COPY narrow TO '${__TEST_DIR__}/copy_binary_where_real.bin' (FORMAT binary);
+
+
+statement error incorrect binary data format
+COPY dst FROM '${__TEST_DIR__}/copy_binary_where_real.bin' (FORMAT binary) WHERE id > 100 AND grp = 2;

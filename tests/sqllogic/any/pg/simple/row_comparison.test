@@ -1,0 +1,683 @@
+query
+SELECT ROW(1, 2) < ROW(1, NULL) AS lt, ROW(1, 2) = ROW(1, NULL) AS eq, ROW(1, 2) <> ROW(2, NULL) AS ne,
+       ROW(1, NULL) < ROW(2, 1) AS decided, ROW(1, 2) <= ROW(1, 2) AS le, ROW(2, 1) > ROW(1, NULL) AS gt,
+       ROW(1, 2) >= ROW(1, 3) AS ge;
+----
+lt	eq	ne	decided	le	gt	ge
+NULL	NULL	t	t	t	t	f
+
+
+query
+SELECT ROW(NULL, 1) = ROW(1, 2) AS eq_differs, ROW(NULL, 1) = ROW(NULL, 1) AS eq_null,
+       ROW(NULL, 1) <> ROW(1, 2) AS ne_differs, ROW(NULL, 1) <> ROW(NULL, 1) AS ne_null;
+----
+eq_differs	eq_null	ne_differs	ne_null
+f	NULL	t	NULL
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1, NULL), (1, 2), (2, 3)) t(a, b) WHERE (a, b) = (1, NULL::int);
+----
+n
+0
+
+
+query
+SELECT a, b FROM (VALUES (1, NULL), (1, 2), (2, 3), (3, 1)) t(a, b) WHERE (a, b) > (1, 2) ORDER BY a;
+----
+a	b
+2	3
+3	1
+
+
+query
+SELECT a, b, ROW(a, b) < ROW(2, 2) AS lt, ROW(a, b) > ROW(2, 2) AS gt, ROW(a, b) < ROW(2, 2) AS lt_again
+FROM (VALUES (1, 5), (2, NULL), (3, 0)) t(a, b)
+ORDER BY a;
+----
+a	b	lt	gt	lt_again
+1	5	t	f	t
+2	NULL	NULL	NULL	NULL
+3	0	f	t	f
+
+
+query
+SELECT a, b, c, ROW(a, b, c) < ROW(2, 2, 2) AS lt
+FROM (VALUES (1, 9, 9), (2, 1, 9), (2, 2, 1), (2, 2, 2), (2, 2, NULL), (2, NULL, 1), (3, 0, 0)) t(a, b, c)
+ORDER BY a, b, c;
+----
+a	b	c	lt
+1	9	9	t
+2	1	9	t
+2	2	1	t
+2	2	2	f
+2	2	NULL	NULL
+2	NULL	1	NULL
+3	0	0	f
+
+
+query
+SELECT a, b
+FROM (
+  SELECT * FROM (VALUES (1, 5), (2, 1)) l(a, b)
+  UNION ALL
+  SELECT * FROM (VALUES (2, 3), (3, 0)) r(a, b)
+) u
+WHERE ROW(a, b) >= ROW(2, 2)
+ORDER BY a, b;
+----
+a	b
+2	3
+3	0
+
+
+statement error
+SELECT ROW(1, 2) = ROW(1, 2, 3);
+----
+db error: ERROR: unequal number of entries in row expressions
+
+
+statement error
+SELECT (1, 2) < (1, 2, 3);
+----
+db error: ERROR: unequal number of entries in row expressions
+
+
+statement error
+SELECT ROW() < ROW();
+----
+db error: ERROR: cannot compare rows of zero length
+
+
+statement error
+SELECT ROW() = ROW();
+----
+db error: ERROR: cannot compare rows of zero length
+
+
+query
+SELECT ROW() IS DISTINCT FROM ROW() AS distinct_rows;
+----
+distinct_rows
+f
+
+
+statement error (column "rc_missing" does not exist|Referenced column "rc_missing" not found)
+SELECT ROW(a, rc_missing) < ROW(1, 2) FROM (VALUES (1, 2)) t(a, b);
+
+
+statement error (operator does not exist: integer < integer\[\]|Cannot compare values of type INTEGER and type INTEGER\[\])
+SELECT ROW(a, b) < ROW(1, ARRAY[1]) FROM (VALUES (1, 2)) t(a, b);
+
+
+statement ok
+CREATE SEQUENCE rc_seq;
+
+
+query
+SELECT ROW(nextval('rc_seq'), 1) < ROW(5, 2) AS lt;
+----
+lt
+t
+
+
+query
+SELECT currval('rc_seq') AS calls;
+----
+calls
+1
+
+
+statement ok
+DROP SEQUENCE rc_seq;
+
+
+statement ok
+CREATE TABLE rc_lazy (a INT, b INT);
+
+
+statement ok
+INSERT INTO rc_lazy VALUES (1, 0), (2, 1), (3, 0);
+
+
+statement ok
+CREATE SEQUENCE rc_lazy_seq;
+
+
+query
+SELECT a FROM rc_lazy WHERE ROW(a, 10 / b) < ROW(2, 11) ORDER BY a;
+----
+a
+1
+2
+
+
+query
+SELECT a, ROW(a, nextval('rc_lazy_seq')) < ROW(2, 5) AS lt FROM rc_lazy ORDER BY a;
+----
+a	lt
+1	t
+2	t
+3	f
+
+
+query
+SELECT nextval('rc_lazy_seq') AS next;
+----
+next
+2
+
+
+statement ok
+DROP SEQUENCE rc_lazy_seq;
+
+
+statement ok
+DROP TABLE rc_lazy;
+
+
+statement ok
+CREATE TABLE rc_many AS SELECT i AS a, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 7 END AS b, i % 5 AS c FROM generate_series(1, 5000) AS g(i);
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(b, c) < ROW(3, 2);
+----
+n
+2209
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE a > 1000 AND ROW(b, c) >= ROW(3, 2);
+----
+n
+1868
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(b, c) <= ROW(3, 2) OR a < 10;
+----
+n
+2343
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE NOT (ROW(b, c) > ROW(3, 2));
+----
+n
+2339
+
+
+query
+SELECT count(*) FILTER (WHERE lt) AS t, count(*) FILTER (WHERE NOT lt) AS f, count(*) FILTER (WHERE lt IS NULL) AS nulls
+FROM (SELECT ROW(b, c) < ROW(3, 2) AS lt FROM rc_many) AS s;
+----
+t	f	nulls
+2209	2337	454
+
+
+query
+SELECT sum(CASE WHEN ROW(b, c) < ROW(3, 2) THEN 1 ELSE 0 END) AS s FROM rc_many;
+----
+s
+2209
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(a, a % 3) < ROW(2500, 1);
+----
+n
+2499
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(c, 100 / c) < ROW(1, 60);
+----
+n
+1000
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE a > 2500 AND ROW(c, 100 / c) <= ROW(1, 100);
+----
+n
+1000
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(c, 10 / c, a) < ROW(1, 10, 2000);
+----
+n
+1400
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(c, a / c, a) < ROW(1, 501, 600);
+----
+n
+1101
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(c, a) < ROW(1, 1000 / c);
+----
+n
+1200
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(3, 2) > ROW(b, c);
+----
+n
+2209
+
+
+statement ok
+PREPARE rc_page(int, int) AS SELECT count(*) AS n FROM rc_many WHERE ROW(b, c) > ROW($1, $2);
+
+
+query
+EXECUTE rc_page(3, 2);
+----
+n
+2207
+
+
+statement ok
+DEALLOCATE rc_page;
+
+
+statement ok
+PREPARE rc_values(int, int) AS
+SELECT x, y, ROW(x, y) < ROW($1, $2) AS lt FROM (VALUES (1, 1), (1, 3), (2, 0)) t(x, y) ORDER BY x, y;
+
+
+query
+EXECUTE rc_values(1, 2);
+----
+x	y	lt
+1	1	t
+1	3	f
+2	0	f
+
+
+statement ok
+DEALLOCATE rc_values;
+
+
+statement ok
+DROP TABLE rc_many;
+
+
+skipif serenedb
+statement error collation "nocase"
+SELECT ROW('a' COLLATE NOCASE, 2) > ROW('A', 1) AS gt;
+
+
+onlyif serenedb
+query
+SELECT ROW('a' COLLATE NOCASE, 2) > ROW('A', 1) AS gt, ROW('a' COLLATE NOCASE, 1) >= ROW('A', 1) AS ge;
+----
+gt	ge
+t	t
+
+
+query
+SELECT ROW(ROW(1, NULL::int), 3) = ROW(ROW(1, NULL::int), 3) AS nested_eq,
+       ROW(ROW(1, NULL::int), 3) <> ROW(ROW(1, NULL::int), 3) AS nested_ne,
+       ROW(ROW(1, NULL::int)) = ROW(ROW(1, NULL::int)) AS nested_one;
+----
+nested_eq	nested_ne	nested_one
+t	f	t
+
+
+query
+SELECT ROW(1, NULL) BETWEEN ROW(0, 0) AND ROW(2, 0) AS decided,
+       ROW(1, NULL) BETWEEN ROW(1, 0) AND ROW(2, 0) IS NULL AS tied_null,
+       ROW(1, NULL) NOT BETWEEN ROW(1, 0) AND ROW(2, 0) IS NULL AS not_tied_null,
+       ROW(3, 1) BETWEEN ROW(1, 0) AND ROW(2, 9) AS above;
+----
+decided	tied_null	not_tied_null	above
+t	t	t	f
+
+
+statement error unequal number of entries in row expressions
+SELECT ROW(1, 2) BETWEEN ROW(1, 1) AND ROW(2);
+
+
+query
+SELECT ROW((SELECT 1), 2) BETWEEN ROW(0, 0) AND ROW(5, 5) AS sub_between,
+       ROW((SELECT 3), 2) BETWEEN ROW(0, 0) AND ROW(2, 9) AS sub_above;
+----
+sub_between	sub_above
+t	f
+
+
+skipif serenedb
+statement error
+SELECT ROW(1, 2) = (SELECT ROW(1, 2)) AS sub_eq;
+----
+db error: ERROR: subquery has too few columns
+
+
+onlyif serenedb
+query
+SELECT ROW(1, 2) = (SELECT ROW(1, 2)) AS sub_eq;
+----
+sub_eq
+t
+
+
+query
+SELECT r = ROW(1, NULL::int) AS value_eq FROM (SELECT ROW(1, NULL::int) AS r) t;
+----
+value_eq
+t
+
+
+statement ok
+CREATE TABLE rc_cmp (a int, b int, c int, d int);
+
+
+statement ok
+INSERT INTO rc_cmp SELECT i % 5, i % 3, i % 4, i % 2 FROM generate_series(0, 99) g(i);
+
+
+statement ok
+CREATE TABLE rc_div (a int, b int);
+
+
+statement ok
+INSERT INTO rc_div VALUES (1, 0);
+
+
+statement error (?i)division by zero
+SELECT ROW(a, 10 / b) < ROW(1, 5) FROM rc_div;
+
+
+statement error (?i)division by zero
+SELECT * FROM (SELECT a, 10 / b AS x FROM rc_div) s WHERE ROW(a, x) < ROW(1, 5);
+
+
+statement ok
+CREATE VIEW rc_div_view AS SELECT a, 10 / b AS x FROM rc_div;
+
+
+statement error (?i)division by zero
+SELECT * FROM rc_div_view WHERE ROW(a, x) < ROW(1, 5);
+
+
+statement error (?i)division by zero
+WITH c AS (SELECT a, 10 / b AS x FROM rc_div) SELECT * FROM c WHERE ROW(a, x) < ROW(1, 5);
+
+
+statement ok
+DROP VIEW rc_div_view;
+
+
+query
+SELECT 'lt' AS op, count(*) AS n FROM rc_cmp WHERE ROW(a, b) < ROW(c, d)
+UNION ALL
+SELECT 'gt', count(*) FROM rc_cmp WHERE ROW(a, b) > ROW(c, d)
+ORDER BY op;
+----
+op	n
+gt	60
+lt	34
+
+
+query
+WITH x AS NOT MATERIALIZED (SELECT ROW(a, b) < ROW(c, d) AS v FROM rc_cmp)
+SELECT count(*) AS n FROM x x1, x x2 WHERE x1.v AND x2.v;
+----
+n
+1156
+
+
+query
+WITH x AS NOT MATERIALIZED (SELECT ROW(a, 10 / (b + 1)) < ROW(c, d) AS v FROM rc_cmp)
+SELECT count(*) AS n FROM x x1, x x2 WHERE x1.v AND x2.v;
+----
+n
+900
+
+
+statement ok
+CREATE TABLE rc_merge_target (id int, v text);
+
+
+statement ok
+INSERT INTO rc_merge_target SELECT i, 'old' FROM generate_series(0, 6) g(i);
+
+
+statement ok
+CREATE TABLE rc_merge_source (id int, a int, b int);
+
+
+statement ok
+INSERT INTO rc_merge_source VALUES (0, 1, 0), (1, 9, 0), (2, 5, 0), (3, 9, 0), (4, 5, 0), (5, 9, 0), (6, 1, 0);
+
+
+statement ok
+MERGE INTO rc_merge_target t USING rc_merge_source s ON t.id = s.id
+WHEN MATCHED AND s.id % 2 = 1 THEN UPDATE SET v = 'odd'
+WHEN MATCHED AND ROW(s.a, s.b) < ROW(3, 0) THEN UPDATE SET v = 'small';
+
+
+query
+SELECT id, v FROM rc_merge_target ORDER BY id;
+----
+id	v
+0	small
+1	odd
+2	old
+3	odd
+4	old
+5	odd
+6	small
+
+
+query
+SELECT x, count(*) FILTER (WHERE ROW(x, 0) > ROW(0, 0)) OVER (ORDER BY x ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS c
+FROM generate_series(1, 5) t(x)
+ORDER BY x;
+----
+x	c
+1	1
+2	1
+3	1
+4	1
+5	1
+
+
+statement ok
+CREATE TABLE rc_lazy (a int, b int);
+
+
+statement ok
+INSERT INTO rc_lazy VALUES (1, NULL), (1, 2), (2, NULL);
+
+
+query
+SELECT a, b, ROW(a, 10 / b) < ROW(1, 6) AS lt FROM rc_lazy ORDER BY a, b;
+----
+a	b	lt
+1	2	t
+1	NULL	NULL
+2	NULL	f
+
+
+query
+SELECT sum(CASE WHEN ROW(a, b) < ROW(c, d) THEN 1 ELSE 0 END) AS lt,
+       sum(CASE WHEN a = 0 THEN 0 WHEN ROW(a, b) > ROW(c, d) THEN 1 ELSE 0 END) AS gt_nonzero
+FROM rc_cmp;
+----
+lt	gt_nonzero
+34	57
+
+
+query
+SELECT sum(CASE WHEN a > 1 THEN CASE WHEN ROW(a, b) < ROW(c, d) THEN 1 ELSE 0 END ELSE 0 END) AS lt_above_one
+FROM rc_cmp;
+----
+lt_above_one
+7
+
+
+statement ok
+CREATE TABLE rc_value AS
+SELECT i AS a, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 3 END AS x, CASE WHEN i % 7 = 0 THEN NULL ELSE i % 4 END AS y,
+       i % 5 AS z, CASE WHEN i % 500 = 3 THEN NULL ELSE i % 2 END AS w
+FROM generate_series(1, 5000) AS g(i);
+
+
+query
+SELECT sum(lt::int) AS lt, count(lt) AS lt_known, sum(ge::int) AS ge, count(ge) AS ge_known, count(x) AS x_known,
+       count(y) AS y_known
+FROM (SELECT x, y, ROW(x, y) < ROW(1, 2) AS lt, ROW(x, y) >= ROW(1, 2) AS ge FROM rc_value) AS s;
+----
+lt	lt_known	ge	ge_known	x_known	y_known
+2165	4329	2164	4329	4546	4286
+
+
+query
+SELECT sum(lt::int) AS lt, sum(le::int) AS le, sum(gt::int) AS gt, count(lt) AS known, count(y) AS y_known,
+       sum(sparse::int) AS sparse, count(sparse) AS sparse_known
+FROM (SELECT y, ROW(z, y) < ROW(3, 2) AS lt, ROW(z, y) <= ROW(3, 2) AS le, ROW(z, y) > ROW(3, 2) AS gt,
+             ROW(z, w) < ROW(3, 1) AS sparse
+      FROM rc_value) AS s;
+----
+lt	le	gt	known	y_known	sparse	sparse_known
+3429	3643	1214	4857	4286	3500	4990
+
+
+query
+SELECT sum(three::int) AS three, count(three) AS three_known, sum(untied::int) AS untied,
+       count(untied) AS untied_known, sum(decided::int) AS decided, sum(single::int) AS single,
+       count(single) AS single_known, sum(mixed::int) AS mixed, count(mixed) AS mixed_known
+FROM (SELECT ROW(z, x, y) < ROW(3, 1, 2) AS three, ROW(z, a, y) < ROW(3, 0, 2) AS untied,
+             ROW(a, y) > ROW(0, 2) AS decided, ROW(x) < ROW(1) AS single, ROW(x, z) < ROW(y, a) AS mixed
+      FROM rc_value) AS s;
+----
+three	three_known	untied	untied_known	decided	single	single_known	mixed	mixed_known
+3432	4865	3000	5000	5000	1515	4546	2918	3896
+
+
+query
+SELECT sum(skipped::int) AS skipped, count(skipped) AS skipped_known, sum(skipped_last::int) AS skipped_last,
+       sum(below::int) AS below, sum(above::int) AS above, count(unknown) AS unknown,
+       count(unknown_bound) AS unknown_bound, count(unknown_later) AS unknown_later
+FROM (SELECT ROW(1, z, y) < ROW(1, 3, 2) AS skipped, ROW(1, x) < ROW(1, 2) AS skipped_last,
+             ROW(1, x) < ROW(2, 0) AS below, ROW(2, x) < ROW(1, 9) AS above, ROW(NULL::int, x) < ROW(1, 2) AS unknown,
+             ROW(x, y) < ROW(NULL::int, 2) AS unknown_bound, ROW(1, NULL::int, x) < ROW(1, 2, 3) AS unknown_later
+      FROM rc_value) AS s;
+----
+skipped	skipped_known	skipped_last	below	above	unknown	unknown_bound	unknown_later
+3429	4857	3031	5000	0	0	0	0
+
+
+query
+SELECT sum(null_pair::int) AS null_pair, count(null_pair) AS null_pair_known, sum(lower_pair::int) AS lower_pair,
+       sum(higher_pair::int) AS higher_pair, sum(equal_pair::int) AS equal_pair, sum(last_le::int) AS last_le,
+       sum(last_lt::int) AS last_lt
+FROM (SELECT ROW(z, NULL::int, a) < ROW(3, 1, 100) AS null_pair, ROW(z, 1, a) < ROW(3, 2, 100) AS lower_pair,
+             ROW(z, 2, a) < ROW(3, 1, 100) AS higher_pair, ROW(z, 1, a) < ROW(3, 1, 2500) AS equal_pair,
+             ROW(z, 1) <= ROW(3, 1) AS last_le, ROW(z, 2) < ROW(3, 1) AS last_lt
+      FROM rc_value) AS s;
+----
+null_pair	null_pair_known	lower_pair	higher_pair	equal_pair	last_le	last_lt
+3000	4000	4000	3000	3500	4000	3000
+
+
+query
+SELECT sum(lazy_last::int) AS lazy_last, sum(lazy_null::int) AS lazy_null, count(lazy_null) AS lazy_null_known,
+       sum(lazy_mid::int) AS lazy_mid, count(lazy_mid) AS lazy_mid_known, sum(lazy_mid_null::int) AS lazy_mid_null,
+       count(lazy_mid_null) AS lazy_mid_null_known, sum(lazy_untied::int) AS lazy_untied
+FROM (SELECT ROW(z, a % 3) < ROW(3, 1) AS lazy_last, ROW(z, NULLIF(a % 3, 0)) < ROW(3, 2) AS lazy_null,
+             ROW(z, a % 3, y) < ROW(3, 1, 2) AS lazy_mid, ROW(z, NULLIF(a % 3, 0), y) < ROW(3, 1, 2) AS lazy_mid_null,
+             ROW(z, a % 3 + 10, y) < ROW(3, 1, 2) AS lazy_untied
+      FROM rc_value) AS s;
+----
+lazy_last	lazy_null	lazy_null_known	lazy_mid	lazy_mid_known	lazy_mid_null	lazy_mid_null_known	lazy_untied
+3334	3333	4666	3477	4952	3143	4618	3000
+
+
+query
+SELECT sum(nested::int) AS nested, count(nested) AS nested_known, sum(nested_skipped::int) AS nested_skipped,
+       sum(nested_pair::int) AS nested_pair, sum(txt::int) AS txt, count(txt) AS txt_known
+FROM (SELECT ROW(ROW(z, 1), y) < ROW(ROW(3, 1), 2) AS nested,
+             ROW(ROW(1, 2), z, y) < ROW(ROW(1, 2), 3, 2) AS nested_skipped,
+             ROW(z, ROW(1, 2), y) < ROW(3, ROW(1, 2), 2) AS nested_pair, ROW(z::text, y) < ROW('3', 2) AS txt
+      FROM rc_value) AS s;
+----
+nested	nested_known	nested_skipped	nested_pair	txt	txt_known
+3429	4857	3429	3429	3429	4857
+
+
+query
+SELECT sum(CASE WHEN z > 1 THEN (ROW(x, y) < ROW(1, 2))::int ELSE 0 END) AS selected,
+       sum(CASE WHEN z > 1 THEN (ROW(x, a % 3, y) < ROW(1, 1, 2))::int ELSE 0 END) AS selected_lazy,
+       count(CASE WHEN z > 1 THEN ROW(x, a % 3, y) < ROW(1, 1, 2) END) AS selected_known
+FROM rc_value;
+----
+selected	selected_lazy	selected_known
+1298	1298	2596
+
+
+statement ok
+PREPARE rc_lazy_constant(int) AS
+SELECT x, y, ROW(x, $1 + 1, y) < ROW(1, 2, 2) AS lt, ROW(x, $1 + 1) <= ROW(1, 2) AS le
+FROM (VALUES (0, 5), (1, 1), (1, 3), (1, NULL), (2, 0)) t(x, y)
+ORDER BY x, y;
+
+
+query
+EXECUTE rc_lazy_constant(1);
+----
+x	y	lt	le
+0	5	t	t
+1	1	t	t
+1	3	f	t
+1	NULL	NULL	t
+2	0	f	f
+
+
+query
+EXECUTE rc_lazy_constant(0);
+----
+x	y	lt	le
+0	5	t	t
+1	1	t	t
+1	3	t	t
+1	NULL	t	t
+2	0	f	f
+
+
+query
+EXECUTE rc_lazy_constant(5);
+----
+x	y	lt	le
+0	5	t	t
+1	1	f	f
+1	3	f	f
+1	NULL	f	f
+2	0	f	f
+
+
+query
+EXECUTE rc_lazy_constant(NULL);
+----
+x	y	lt	le
+0	5	t	t
+1	1	NULL	NULL
+1	3	NULL	NULL
+1	NULL	NULL	NULL
+2	0	f	f
+
+
+statement ok
+DEALLOCATE rc_lazy_constant;
+
+
+statement ok
+DROP TABLE rc_value;

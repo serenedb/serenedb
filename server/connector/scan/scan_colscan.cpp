@@ -20,17 +20,17 @@
 
 #include <algorithm>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/full_scanner.h"
-#include "connector/scan/scan_state.h"
+#include "connector/full_scanner.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {
 
 void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
-  const auto& reader = *g.reader;
+  const auto& reader = g.reader;
   if (l.full_scanners.size() < reader.size()) {
     l.full_scanners.resize(reader.size());
   }
@@ -39,48 +39,101 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     slot.reset();
   }
   if (!slot) {
-    const auto* col_reader = reader[l.unit.seg].GetColReader();
-    SDB_ENSURE(col_reader != nullptr,
-               "bulk cs scan: segment has no columnstore reader");
-    slot = std::make_unique<FullScanner>(*col_reader, g.cs_projections,
-                                         l.seg_cls.active, g.client_context,
-                                         l.filter_states);
+    const auto& segment = reader[l.unit.seg];
+    std::vector<MultiColumnCheck> multi;
+    BuildMultiColumnChecks(g, segment, multi);
+    slot = std::make_unique<FullScanner>(
+      segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
+      l.filter_states, g.Bind().share_payloads);
   }
   l.scanner = slot.get();
+}
+
+uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {
+  l.counted_rows +=
+    l.doc_cursor - l.counted_end -
+    DeletedRows(g.reader[l.unit.seg], l.counted_end, l.doc_cursor);
+  l.counted_end = l.doc_cursor;
+  return l.counted_rows;
+}
+
+duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,
+                         duckdb::idx_t take, duckdb::idx_t live) {
+  const bool every_row = live == take;
+  if (every_row) {
+    l.live_sel.Initialize(l.live_sel_data);
+  }
+  duckdb::idx_t kept = 0;
+  const auto first = RowsBeforeCursor(g, l);
+  for (duckdb::idx_t i = 0; i != live; ++i) {
+    const auto row = every_row ? i : l.live_sel.get_index(i);
+    if (g.sampling.KeepsRow(first + i)) {
+      l.live_sel.set_index(kept++, row);
+    }
+  }
+  return kept;
 }
 
 duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
                            duckdb::DataChunk& output) {
   auto& scanner = *l.scanner;
+  const bool sampled = g.sampling.do_system_sample;
+  const bool sample_rows =
+    sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
   while (l.doc_cursor < l.doc_end) {
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
     if (dead_end > l.doc_cursor) {
       l.doc_cursor = std::min<uint64_t>(dead_end, l.doc_end);
       continue;
     }
+    if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
+      MoveReadAhead(g, l, l.doc_cursor);
+    }
     const auto take = static_cast<duckdb::idx_t>(
       std::min<uint64_t>(STANDARD_VECTOR_SIZE, l.doc_end - l.doc_cursor));
-    const auto first =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(l.doc_cursor);
-    duckdb::idx_t produced;
+    if (sampled && g.sampling.is_percentage &&
+        !g.sampling.KeepsVector(SampleRandom(g, l))) {
+      l.doc_cursor += take;
+      continue;
+    }
+    const irs::doc_id_t first = l.doc_cursor;
+    const duckdb::SelectionVector* live = nullptr;
+    duckdb::idx_t live_count = take;
     if (l.has_mask) {
       l.live_sel.Initialize(l.live_sel_data);
-      const auto live =
+      live_count =
         l.mask.FillLive(first, static_cast<uint32_t>(take), l.live_sel.data());
-      produced = live == take ? scanner.Scan(l.doc_cursor, take, output)
-                              : scanner.Scan(l.doc_cursor, take, output,
-                                             &l.live_sel, live);
-    } else {
-      produced = scanner.Scan(l.doc_cursor, take, output);
+      live = &l.live_sel;
+    }
+    if (sample_rows) {
+      live_count = SampleRows(g, l, take, live_count);
+      if (live_count == 0) {
+        l.doc_cursor += take;
+        continue;
+      }
+      live = &l.live_sel;
+    }
+    const auto produced =
+      scanner.Filter(l.doc_cursor, take, output, live, live_count);
+    if (produced == 0) {
+      l.doc_cursor += take;
+      output.Reset();
+      continue;
+    }
+    if (l.doc_cursor >= l.projected_until) [[unlikely]] {
+      DeclareProjected(g, l, l.doc_cursor);
+    }
+    scanner.Project(l.doc_cursor, take, produced, output);
+    if (g.NumbersRows()) {
+      SDB_ASSERT(produced == live_count);
+      output.data[g.numbering_output_idx].Sequence(
+        static_cast<int64_t>(RowsBeforeCursor(g, l)) + 1, 1, produced);
     }
     l.doc_cursor += take;
-    if (produced != 0) {
-      WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
-                        output);
-      WriteVirtualColumns(g, produced, nullptr, output);
-      return produced;
-    }
-    output.Reset();
+    WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
+                      output);
+    WriteVirtualColumns(g, produced, nullptr, output);
+    return produced;
   }
   return 0;
 }
@@ -91,7 +144,7 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output) {
   if (!l.live_sel_data) {
-    l.live_sel_data = duckdb::make_buffer<duckdb::SelectionData>(
+    l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
   }
   for (;;) {
@@ -106,11 +159,13 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     if (!NextLiveUnit(g, l)) {
       break;
     }
-    const auto& sub = (*g.reader)[l.unit.seg];
+    const auto& sub = g.reader[l.unit.seg];
     const auto rows = g.RowsOf(l.unit);
     l.doc_cursor = rows.begin;
     l.doc_end = rows.end;
-    l.has_mask = sub.docs_mask() != nullptr;
+    l.counted_end = 0;
+    l.counted_rows = g.segments[l.unit.seg].first_row;
+    l.has_mask = static_cast<bool>(sub.Deleted());
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);
   }

@@ -11,7 +11,6 @@ ENV = {
     "iceberg_fixtures": ["/fixture/plain_v1", "/fixture/part_v1"],
     "host": "127.0.0.1",
     "port": 1234,
-    "attach_root": "/tmp/attach",
 }
 ITERATIONS = 8000
 LOCAL_SCENARIOS = sorted(set(scenarios.SCENARIOS) - config.SCENARIOS_NEEDING_ICEBERG_REST)
@@ -27,7 +26,6 @@ def drive(name, seed=31):
         ops_seen.append(op)
         st.note_created(op)
         st.note_rows(op)
-        st.note_attachment(op)
         st.note_dropped(op)
     return st, ops_seen
 
@@ -40,7 +38,7 @@ def test_no_bucket_grows_without_bound(name):
         ("tables", st.tables), ("views", st.views), ("indexes", st.indexes),
         ("sequences", st.sequences), ("iceberg_views", st.iceberg_views),
         ("tokenizers", st.tokenizers), ("servers", st.servers),
-        ("databases", st.databases), ("attachments", st.attachments),
+        ("databases", st.databases),
     ):
         assert len(bucket) <= ceiling, (
             f"{name}: {label} reached {len(bucket)}, over the {ceiling} ceiling -- "
@@ -73,7 +71,6 @@ def test_an_inverted_index_is_only_built_over_an_iceberg_view(name):
             )
         st.note_created(op)
         st.note_rows(op)
-        st.note_attachment(op)
         st.note_dropped(op)
 
 
@@ -91,7 +88,6 @@ def test_a_search_only_targets_an_index_whose_column_is_known(name):
             )
         st.note_created(op)
         st.note_rows(op)
-        st.note_attachment(op)
         st.note_dropped(op)
 
 
@@ -109,7 +105,6 @@ def test_a_tokenizer_is_only_dropped_once_unreferenced(name):
             )
         st.note_created(op)
         st.note_rows(op)
-        st.note_attachment(op)
         st.note_dropped(op)
 
 

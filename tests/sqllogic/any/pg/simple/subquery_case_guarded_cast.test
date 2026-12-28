@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE prc(s VARCHAR, v INTEGER)
+
+statement ok
+INSERT INTO prc VALUES ('1', 1), ('x', 2), ('3', 3)
+
+query
+SELECT CASE WHEN ok THEN x END AS r FROM (SELECT s::INT AS x, s ~ '^[0-9]+$' AS ok, v FROM prc) q WHERE v > 0 ORDER BY v
+----
+r
+1
+NULL
+3
+
+onlyif postgres
+query
+SELECT CASE WHEN ok THEN x END AS r FROM (SELECT s::INT AS x, s ~ '^[0-9]+$' AS ok, v FROM prc) q ORDER BY v
+----
+r
+1
+NULL
+3
+
+skipif postgres
+statement error
+SELECT CASE WHEN ok THEN x END AS r FROM (SELECT s::INT AS x, s ~ '^[0-9]+$' AS ok, v FROM prc) q ORDER BY v
+----
+db error: ERROR: Could not convert string 'x' to INT32 when casting from source column s
+
+
+statement ok
+DROP TABLE prc

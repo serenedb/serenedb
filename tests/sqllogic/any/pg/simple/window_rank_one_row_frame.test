@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE wrof (id INT, p INT, x INT);
+
+
+statement ok
+INSERT INTO wrof VALUES (1, 1, 10), (2, 1, 10), (3, 1, 20), (4, 2, 5), (5, 2, 7), (6, 2, NULL);
+
+
+query
+SELECT id, rank() OVER w AS rank, dense_rank() OVER w AS dense,
+       round(percent_rank() OVER w::NUMERIC, 3) AS percent, round(cume_dist() OVER w::NUMERIC, 3) AS cume
+FROM wrof
+WINDOW w AS (ORDER BY x ROWS BETWEEN CURRENT ROW AND CURRENT ROW)
+ORDER BY id;
+----
+id	rank	dense	percent	cume
+1	3	3	0.400	0.667
+2	3	3	0.400	0.667
+3	5	4	0.800	0.833
+4	1	1	0.000	0.167
+5	2	2	0.200	0.333
+6	6	5	1.000	1.000
+
+
+query
+SELECT id, rank() OVER w AS rank, dense_rank() OVER w AS dense, row_number() OVER w AS number,
+       sum(x) OVER w AS sum, first_value(x) OVER w AS first
+FROM wrof
+WINDOW w AS (PARTITION BY p ORDER BY x, id ROWS BETWEEN 0 PRECEDING AND 0 FOLLOWING)
+ORDER BY id;
+----
+id	rank	dense	number	sum	first
+1	1	1	1	10	10
+2	2	2	2	10	10
+3	3	3	3	20	20
+4	1	1	1	5	5
+5	2	2	2	7	7
+6	3	3	3	NULL	NULL
+
+
+query
+SELECT id, rank() OVER (ORDER BY x RANGE BETWEEN CURRENT ROW AND CURRENT ROW EXCLUDE TIES) AS range_ties,
+       dense_rank() OVER (ORDER BY x GROUPS BETWEEN CURRENT ROW AND CURRENT ROW EXCLUDE TIES) AS groups_ties
+FROM wrof
+ORDER BY id;
+----
+id	range_ties	groups_ties
+1	3	3
+2	3	3
+3	5	4
+4	1	1
+5	2	2
+6	6	5

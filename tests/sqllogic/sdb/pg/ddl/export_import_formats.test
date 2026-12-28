@@ -21,7 +21,7 @@ CREATE TABLE neg (iv INTERVAL);
 
 
 statement ok
-INSERT INTO neg VALUES (INTERVAL '-1 day');
+INSERT INTO neg VALUES (INTERVAL '-1 day'), (INTERVAL '-0.000001 seconds');
 
 
 statement ok
@@ -129,7 +129,7 @@ query
 SELECT id, n::TEXT AS n, encode(b, 'hex') AS b, j::TEXT AS j, j IS NULL AS j_null, bits::TEXT AS bits, iv::TEXT AS iv, t FROM exf_json.public.f ORDER BY id;
 ----
 id	n	b	j	j_null	bits	iv	t
-1	1234567890.0123457536	5c7830305c784646	{"a":[1,2]}	f	1011	1 day 02:03:04	x
+1	1234567890.0123456789	00ff	{"a":[1,2]}	f	1011	1 day 02:03:04	x
 2	0.0000000000	(empty)	NULL	t	0	00:00:00	(empty)
 3	NULL	NULL	NULL	t	NULL	NULL	NULL
 
@@ -139,16 +139,7 @@ SELECT iv::TEXT AS iv FROM exf_json.public.neg;
 ----
 iv
 -1 days
-
-
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/exf_parquet_neg' (FORMAT parquet);
-----
-db error: ERROR: Parquet files do not support negative intervals
-
-
-statement ok
-DROP TABLE neg;
+-00:00:00.000001
 
 
 statement ok
@@ -172,10 +163,10 @@ USE exf_src;
 
 
 query
-SELECT (SELECT count(*) FROM (SELECT * FROM exf_src.public.f EXCEPT ALL SELECT * FROM exf_parquet.public.f)) AS only_src, (SELECT count(*) FROM (SELECT * FROM exf_parquet.public.f EXCEPT ALL SELECT * FROM exf_src.public.f)) AS only_dst;
+SELECT (SELECT count(*) FROM (SELECT * FROM exf_src.public.f EXCEPT ALL SELECT * FROM exf_parquet.public.f)) AS only_src, (SELECT count(*) FROM (SELECT * FROM exf_parquet.public.f EXCEPT ALL SELECT * FROM exf_src.public.f)) AS only_dst, (SELECT count(*) FROM (SELECT * FROM exf_src.public.neg EXCEPT ALL SELECT * FROM exf_parquet.public.neg)) AS neg_diff;
 ----
-only_src	only_dst
-0	0
+only_src	only_dst	neg_diff
+0	0	0
 
 
 statement ok

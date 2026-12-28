@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test macro overloads
+
+# simple overloaded macro
+statement ok
+CREATE MACRO multi_add
+	() AS 0,
+	(a) AS a,
+	(a, b) AS a + b,
+	(a, b, c) AS  a + b + c,
+	(a, b, c, d) AS  a + b + c + d,
+	(a, b, c, d, e) AS  a + b + c + d + e
+
+# named parameters
+statement ok
+CREATE MACRO arithmetic
+	(a, b, mult := 1) AS (a + b) * mult,
+	(a, b, c, division := 1) AS  (a + b + c) / division
+
+# table macro overloads
+statement ok
+CREATE MACRO generate_numbers
+	(a, b) AS TABLE (SELECT * FROM range(a + b) t(i)),
+	(a, b, c, mult := 1) AS TABLE (SELECT * FROM range((a + b + c) * mult) t(i))
+
+# view overloads in duckdb_functions
+query
+SELECT function_name, parameters FROM sdb_functions() WHERE function_name IN ('arithmetic', 'multi_add', 'generate_numbers') ORDER BY function_name, len(parameters)
+----
+arithmetic	{a,b,mult}
+arithmetic	{a,b,c,division}
+generate_numbers	{a,b}
+generate_numbers	{a,b,c,mult}
+multi_add	{}
+multi_add	{a}
+multi_add	{a,b}
+multi_add	{a,b,c}
+multi_add	{a,b,c,d}
+multi_add	{a,b,c,d,e}

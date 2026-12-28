@@ -23,22 +23,22 @@
 #include <string_view>
 
 #include "benchmark/benchmark.h"
-#include "network/http/router.h"
-#include "network/http/routes.h"
+#include "network/http/router.hpp"
+#include "network/http/routes.hpp"
 
 namespace {
 
-using sdb::network::HttpApi;
 using sdb::network::HttpMethod;
 using sdb::network::HttpRequest;
 using sdb::network::HttpRouter;
+using Apis = irs::Registry<sdb::network::http::Api>;
 
 HttpRouter& Router() {
   static HttpRouter router = [] {
     HttpRouter built;
-    constexpr std::array kApis{HttpApi::Es, HttpApi::Mcp, HttpApi::Otel,
-                               HttpApi::Test};
-    sdb::network::http::AddRoutes(built, kApis);
+    const std::array apis{Apis::Find("es"), Apis::Find("mcp"),
+                          Apis::Find("otel"), Apis::Find("test")};
+    sdb::network::http::AddRoutes(built, apis);
     return built;
   }();
   return router;
@@ -49,9 +49,10 @@ void Match(benchmark::State& state, HttpMethod method,
   auto& router = Router();
   HttpRequest request;
   request.method = method;
-  request.target = std::string{target};
+  request.target = target;
+  sdb::network::RouteScratch scratch;
   for (auto _ : state) {
-    benchmark::DoNotOptimize(router.Match(request));
+    benchmark::DoNotOptimize(router.Match(request, scratch));
   }
 }
 

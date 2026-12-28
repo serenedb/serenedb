@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+/// Copyright 2025 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/acl.h"
+#include "pg/catalog/utils/acl.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -26,28 +26,35 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/keyword_helper.hpp>
+#include <array>
+#include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <ranges>
-#include <tuple>
+#include <utility>
 
-#include "auth/role_closure.h"
-#include "catalog/base_catalog.h"
+#include "catalog/builtin.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+
+using sdb::catalog::AclMode;
+using sdb::catalog::Grant;
+using sdb::catalog::kAclPrivileges;
+using sdb::catalog::Kind;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
 
-constexpr auto kAclModes = [] {
-  std::array<char, kAclPrivileges.size()> modes{};
-  for (size_t i = 0; i < modes.size(); ++i) {
-    modes[i] = kAclPrivileges[i].chr;
+constexpr auto kAclLetters = [] {
+  std::array<char, std::size(kAclPrivileges)> letters{};
+  for (size_t i = 0; i < letters.size(); ++i) {
+    letters[i] = kAclPrivileges[i].letter;
   }
-  return modes;
+  return letters;
 }();
+
+constexpr bool Any(AclMode modes) noexcept {
+  return modes != AclMode::NoRights;
+}
 
 bool IsAclNameChar(char c) {
   return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_' ||
@@ -85,13 +92,13 @@ irs::pg::SqlErrorData AclSyntaxError(std::string message,
                         ERR_MSG(std::move(message)), ERR_HINT(hint));
 }
 
-std::optional<duckdb::idx_t> AclRole(
-  const auth::RoleGraph& roles, std::string_view name, bool oids,
-  std::optional<irs::pg::SqlErrorData>& error) {
-  if (const auto* role = roles.FindByName(name)) {
-    return role->first;
+std::optional<Oid> AclRole(const catalog::CatalogView& view,
+                           std::string_view name, bool oids,
+                           std::optional<irs::pg::SqlErrorData>& error) {
+  if (const auto* role = FindRole(view, name)) {
+    return role->header.oid;
   }
-  if (duckdb::idx_t oid = 0; oids && absl::SimpleAtoi(name, &oid)) {
+  if (Oid oid = 0; oids && absl::SimpleAtoi(name, &oid)) {
     return oid;
   }
   error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -106,42 +113,47 @@ void PutId(std::string& out, std::string_view name) {
     out.append(name);
     return;
   }
-  out.append(duckdb::KeywordHelper::WriteQuotedAndEscaped(name, '"'));
+  duckdb::KeywordHelper::AppendQuotedAndEscaped(&out, name, '"');
 }
 
-void PutRole(std::string& out, duckdb::idx_t role,
-             const auth::RoleGraph& roles) {
-  if (const auto name = roles.NameOf(role); !name.empty()) {
+void PutRole(std::string& out, Oid role, const catalog::CatalogView& view) {
+  if (const auto name = RoleName(view, role); !name.empty()) {
     PutId(out, name);
     return;
   }
   absl::StrAppend(&out, role);
 }
 
+constexpr std::array<Grant, 2> BuiltinGrants(AclMode owner, AclMode others) {
+  return {
+    Grant{catalog::kBootstrapRole, catalog::kBootstrapRole, owner},
+    Grant{catalog::kPublic, catalog::kBootstrapRole, others},
+  };
+}
+
 }  // namespace
 
-void AppendAcl(std::string& out, const duckdb::AclItem& item,
-               const auth::RoleGraph& roles) {
-  if (item.grantee != kPublicGrantee) {
-    PutRole(out, item.grantee, roles);
+void AppendAcl(std::string& out, const Grant& grant,
+               const catalog::CatalogView& view) {
+  if (grant.role != catalog::kPublic) {
+    PutRole(out, grant.role, view);
   }
   out.push_back('=');
-  for (const auto& p : kAclPrivileges) {
-    if ((item.privs & p.mode) != duckdb::AclMode::NoRights) {
-      out.push_back(p.chr);
-      if ((item.grant_option & p.mode) != duckdb::AclMode::NoRights) {
+  for (const auto& privilege : kAclPrivileges) {
+    if (Any(grant.rights & privilege.mode)) {
+      out.push_back(privilege.letter);
+      if (Any(grant.options & privilege.mode)) {
         out.push_back('*');
       }
     }
   }
   out.push_back('/');
-  PutRole(out, item.grantor, roles);
+  PutRole(out, grant.grantor, view);
 }
 
 std::optional<irs::pg::SqlErrorData> ParseAcl(std::string_view text,
-                                              const auth::RoleGraph& roles,
-                                              bool oids,
-                                              duckdb::AclItem& item) {
+                                              const catalog::CatalogView& view,
+                                              bool oids, Grant& grant) {
   auto grantee = ReadAclName(text);
   if (!text.starts_with('=')) {
     if (grantee != "group" && grantee != "user") {
@@ -160,48 +172,47 @@ std::optional<irs::pg::SqlErrorData> ParseAcl(std::string_view text,
     }
   }
   text.remove_prefix(1);
-  item.privs = duckdb::AclMode::NoRights;
-  item.grant_option = duckdb::AclMode::NoRights;
-  auto read = duckdb::AclMode::NoRights;
+  grant = {};
+  auto read = AclMode::NoRights;
   for (; !text.empty() &&
          (absl::ascii_isalpha(static_cast<unsigned char>(text.front())) ||
           text.front() == '*');
        text.remove_prefix(1)) {
     if (text.front() == '*') {
-      item.grant_option |= read;
+      grant.options |= read;
       continue;
     }
     const auto it = absl::c_find_if(kAclPrivileges, [&](const auto& privilege) {
-      return privilege.chr == text.front();
+      return privilege.letter == text.front();
     });
-    if (it == kAclPrivileges.end()) {
+    if (it == std::end(kAclPrivileges)) {
       return AclSyntaxError(absl::StrCat(
         "invalid mode character: must be one of \"",
-        std::string_view{kAclModes.data(), kAclModes.size()}, "\""));
+        std::string_view{kAclLetters.data(), kAclLetters.size()}, "\""));
     }
     read = it->mode;
-    item.privs |= read;
+    grant.rights |= read;
   }
   std::optional<irs::pg::SqlErrorData> error;
-  if (grantee.empty()) {
-    item.grantee = kPublicGrantee;
-  } else if (const auto role = AclRole(roles, grantee, oids, error)) {
-    item.grantee = *role;
-  } else {
-    return error;
+  if (!grantee.empty()) {
+    const auto role = AclRole(view, grantee, oids, error);
+    if (!role) {
+      return error;
+    }
+    grant.role = *role;
   }
-  item.grantor = kRootUser;
+  grant.grantor = catalog::kBootstrapRole;
   if (text.starts_with('/')) {
     text.remove_prefix(1);
     const auto grantor = ReadAclName(text);
     if (grantor.empty()) {
       return AclSyntaxError("a name must follow the \"/\" sign");
     }
-    const auto role = AclRole(roles, grantor, oids, error);
+    const auto role = AclRole(view, grantor, oids, error);
     if (!role) {
       return error;
     }
-    item.grantor = *role;
+    grant.grantor = *role;
   }
   if (!absl::StripLeadingAsciiWhitespace(text).empty()) {
     return AclSyntaxError("extra garbage at the end of the ACL specification");
@@ -209,24 +220,38 @@ std::optional<irs::pg::SqlErrorData> ParseAcl(std::string_view text,
   return std::nullopt;
 }
 
-void VisitDefaultAcls(
-  duckdb::ClientContext& context, const duckdb::CatalogEntry& database,
-  absl::FunctionRef<void(duckdb::idx_t oid, const duckdb::DefaultAcl& row)>
-    visitor) {
-  auto attached =
-    duckdb::DatabaseManager::Get(context).GetDatabase(context, database.name);
-  if (!attached || attached->oid != database.oid) {
-    return;
+std::optional<std::span<const Grant>> GrantsOf(const catalog::Object& object) {
+  static constexpr auto kRelation =
+    BuiltinGrants(catalog::RightsOf(Kind::Table).privileges, AclMode::Select);
+  static constexpr auto kSchema =
+    BuiltinGrants(catalog::RightsOf(Kind::Schema).privileges, AclMode::Usage);
+  const auto& header = object.header;
+  if (header.grants_given) {
+    return header.grants;
   }
-  auto& catalog = attached->GetCatalog().Cast<catalog::BaseCatalog>();
-  const auto transaction = catalog.GetCatalogTransaction(context);
-  duckdb::idx_t oid = 0;
-  for (const auto& row : database.permissions.defaults) {
-    ++oid;
-    if (row.scope == kInvalidOid || catalog.LookupOid(transaction, row.scope)) {
-      visitor(oid, row);
-    }
+  if (!catalog::IsBuiltin(header.oid)) {
+    return std::nullopt;
   }
+  switch (header.kind) {
+    case Kind::SystemTable:
+      return std::span{kRelation}.first(
+        object.As<catalog::SystemTableDefinition>().superuser_only ? 1 : 2);
+    case Kind::View:
+      return kRelation;
+    case Kind::Schema:
+      return kSchema;
+    default:
+      return std::nullopt;
+  }
+}
+
+std::optional<std::span<const Grant>> GrantsOf(const catalog::Object& object,
+                                               Oid part) {
+  const auto* found = catalog::FindPart(object.header, part);
+  if (!found || found->grants.empty()) {
+    return std::nullopt;
+  }
+  return found->grants;
 }
 
 }  // namespace sdb::pg

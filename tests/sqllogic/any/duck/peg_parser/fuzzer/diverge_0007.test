@@ -1,0 +1,10 @@
+show-column-names false
+
+# description: PEG should reject (currently accepts): Not implemented Error: Unimplemented explain type: entry
+
+statement error Unimplemented explain type: entry
+EXPLAIN ( entry ) RESET SESSION item
+
+onlyif duckdb
+statement error Unimplemented explain type: t
+EXPLAIN ( t , s , t ) LOAD XMLCONCAT

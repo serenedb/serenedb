@@ -1,0 +1,92 @@
+# description: Test basic TIME functionality
+
+statement ok
+CREATE TABLE times(i TIME)
+
+statement ok
+INSERT INTO times VALUES ('00:01:20'), ('20:08:10.998'), ('20:08:10.33'), ('20:08:10.001'), (NULL)
+
+query rowsort
+SELECT * FROM times
+----
+i
+00:01:20
+20:08:10.001
+20:08:10.33
+20:08:10.998
+NULL
+
+query rowsort
+SELECT cast(i AS VARCHAR) FROM times
+----
+i
+00:01:20
+20:08:10.001
+20:08:10.33
+20:08:10.998
+NULL
+
+# serened words this error as DuckDB does
+statement error
+SELECT ''::TIME
+----
+<REGEX>:.*(invalid input syntax for type time|time field value out of range): "".*
+
+
+# as above
+statement error
+SELECT '  '::TIME
+----
+<REGEX>:.*(invalid input syntax for type time|time field value out of range): "  ".*
+
+
+# as above
+statement error
+SELECT '  	'::TIME
+----
+<REGEX>:.*(invalid input syntax for type time|time field value out of range): "  \t".*
+
+
+# as above
+statement error
+SELECT '1'::TIME
+----
+<REGEX>:.*(invalid input syntax for type time|time field value out of range): "1".*
+
+
+# as above
+statement error
+SELECT '11'::TIME
+----
+<REGEX>:.*(invalid input syntax for type time|time field value out of range): "11".*
+
+
+query
+SELECT '11:'::TIME
+----
+time
+11:00:00
+
+query
+SELECT '11:1'::TIME
+----
+time
+11:01:00
+
+query
+SELECT '11:11'::TIME
+----
+time
+11:11:00
+
+query
+SELECT '11:11:'::TIME
+----
+time
+11:11:00
+
+# as above
+statement error
+SELECT '11:11:f'::TIME
+----
+<REGEX>:.*(invalid input syntax for type time|time field value out of range): "11:11:f".*

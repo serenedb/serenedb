@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test USE statements in the PEG transformer
+
+statement ok
+CREATE DATABASE trampoline_use_catalog;
+
+statement ok
+CREATE DATABASE "my""db";
+
+query
+SELECT 1;
+----
+1
+
+# serened has no schema main: its default schema is public, as in PostgreSQL, and USE takes a database
+statement error database "main" does not exist
+USE main
+
+statement error database "main" does not exist
+USE MAIN
+
+statement error database "main" does not exist
+USE "main"
+
+statement ok
+USE trampoline_use_catalog.public
+
+statement ok
+USE "trampoline_use_catalog".public
+
+statement ok
+USE "my""db"
+
+# serened's temporary objects are in the schema pg_temp, and it has no database temp
+statement error database "temp" does not exist
+USE temp
+
+# serened names the part of the name that is missing
+statement error
+USE main.temp
+----
+db error: ERROR: database "main" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+statement error
+USE main.extra
+----
+db error: ERROR: database "main" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+statement error
+USE main.main.extra
+----
+<slt:ignore>Expected "USE database" or "USE database.schema"<slt:ignore>

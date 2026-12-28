@@ -1,0 +1,36 @@
+# description: Issue #3017: Querying View of a View Crashes
+
+statement ok
+CREATE TABLE IF NOT EXISTS test (val INTEGER);
+
+statement ok
+INSERT INTO test(val) VALUES (1), (2), (3);
+
+# recursive view definition
+statement ok
+CREATE OR REPLACE VIEW foo AS (SELECT * FROM test);
+
+# serened refuses a view that would read itself, where DuckDB fails when it is read
+statement error
+CREATE OR REPLACE VIEW foo AS (SELECT * FROM foo);
+----
+db error: ERROR: infinite recursion detected in rules for relation "foo"
+
+
+# more complex recursive view definition
+statement ok
+CREATE OR REPLACE VIEW foo AS (SELECT * FROM test);
+
+statement ok
+CREATE OR REPLACE VIEW foo2 AS (SELECT * FROM foo);
+
+# as above
+statement error
+CREATE OR REPLACE VIEW foo AS (SELECT (SELECT * FROM foo2));
+----
+db error: ERROR: infinite recursion detected in rules for relation "foo"
+
+
+# foo still reads test: CREATE OR REPLACE VIEW failed above
+statement ok
+SELECT * FROM foo;

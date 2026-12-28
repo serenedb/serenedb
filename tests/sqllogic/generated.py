@@ -12,15 +12,27 @@ KEY_WIDTH = 16
 NEW_ERRORS = "SDB_RECORD_NEW_ERRORS"
 
 
+def multiline_error(block):
+    start = head(block)
+    return block[start] in ("query error", "statement error") and "----" in block[start:]
+
+
 def blocks(text):
     out = []
     current = []
+    gap = False
     for line in text.split("\n"):
         if line:
+            if gap:
+                current.append("")
+                gap = False
             current.append(line)
+        elif current and not gap and multiline_error(current):
+            gap = True
         elif current:
             out.append(current)
             current = []
+            gap = False
     if current:
         out.append(current)
     return out
@@ -72,14 +84,20 @@ def parts(text):
     return re.split(rf"^{re.escape(PART)}\n\n", text, flags=re.M)
 
 
+def generated_suffix(target):
+    return ".gen.test_slow" if target.endswith(".gen.test_slow") else ".gen.test"
+
+
 def part_path(target, k):
-    return f"{target[:-len('.gen.test')]}.{k}.gen.test"
+    suffix = generated_suffix(target)
+    return f"{target[:-len(suffix)]}.{k}{suffix}"
 
 
 def written(target):
-    stem = target[:-len(".gen.test")]
-    found = [path for path in glob.glob(f"{glob.escape(stem)}.*.gen.test")
-             if path[len(stem) + 1:-len(".gen.test")].isdigit()]
+    suffix = generated_suffix(target)
+    stem = target[:-len(suffix)]
+    found = [path for path in glob.glob(f"{glob.escape(stem)}.*{suffix}")
+             if path[len(stem) + 1:-len(suffix)].isdigit()]
     return found + ([target] if os.path.exists(target) else [])
 
 

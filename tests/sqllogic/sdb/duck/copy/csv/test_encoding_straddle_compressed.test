@@ -1,0 +1,44 @@
+control substitution on
+
+# CP932 and GB18030 need DuckDB's encodings extension. Split a UTF-16
+# surrogate pair at the same encoded-buffer boundaries instead. Check the
+# split character as well as both original suffixes after sniffing gzip.
+# The header and "z," take twelve code units. The first surrogate ends at 1024.
+statement ok
+COPY (SELECT 'z' AS key, repeat('p', 499) || chr(65536) || 'ppp市tail' AS value)
+TO '${__TEST_DIR__}/straddle_1k.csv.gz'
+(FORMAT CSV, HEADER true, ENCODING 'utf-16le', COMPRESSION gzip);
+
+system ok
+gzip -dc "$__TEST_DIR__/straddle_1k.csv.gz" | od -An -tx1 -j1022 -N4 | tr -d '[:space:]'
+----
+00d800dc
+
+
+query
+SELECT right(value, 8) AS suffix, unicode(left(right(value, 9), 1)) AS split_point
+FROM read_csv('${__TEST_DIR__}/straddle_1k.csv.gz', header=true, all_varchar=true, encoding='utf-16le', buffer_size=1024)
+WHERE key='z';
+----
+suffix	split_point
+ppp市tail	65536
+
+# A 503-unit first row places the next split at 2048 bytes.
+statement ok
+COPY (SELECT * FROM (VALUES ('x', repeat('x', 500)), ('z', repeat('p', 508) || chr(65536) || 'ppp¡tail')) t(key, value) ORDER BY key)
+TO '${__TEST_DIR__}/straddle_2k.csv.gz'
+(FORMAT CSV, HEADER true, ENCODING 'utf-16be', COMPRESSION gzip);
+
+system ok
+gzip -dc "$__TEST_DIR__/straddle_2k.csv.gz" | od -An -tx1 -j2046 -N4 | tr -d '[:space:]'
+----
+d800dc00
+
+
+query
+SELECT right(value, 8) AS suffix, unicode(left(right(value, 9), 1)) AS split_point
+FROM read_csv('${__TEST_DIR__}/straddle_2k.csv.gz', header=true, all_varchar=true, encoding='utf-16be', buffer_size=1024)
+WHERE key='z';
+----
+suffix	split_point
+ppp¡tail	65536

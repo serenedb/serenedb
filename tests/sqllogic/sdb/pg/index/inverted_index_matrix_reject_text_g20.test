@@ -21,12 +21,13 @@ CREATE TEXT SEARCH DICTIONARY any_text_dict AS
 #
 # Closes the remaining gaps in text-tokenizer rejection:
 #
-#   (1) LIST<UUID>, LIST<GEOMETRY('OGC:CRS84')>, ARRAY<GEOMETRY('OGC:CRS84'),3>:
+#   (1) LIST<GEOMETRY('OGC:CRS84')>, ARRAY<GEOMETRY('OGC:CRS84'),3>:
 #       the element type cannot be indexed at all.
 #       Wording: "has unsupported type X and can not be indexed".
 #
-#   (2) LIST<INTEGER>, LIST<BIGINT>, LIST<DOUBLE>, ARRAY<INTEGER,3>: the
-#       elements can be indexed, but a tokenizer needs text. Wording: "uses a
+#   (2) LIST<INTEGER>, LIST<BIGINT>, LIST<DOUBLE>, LIST<UUID>,
+#       ARRAY<INTEGER,3>: the elements can be indexed as numbers, but a
+#       tokenizer needs text. Wording: "uses a
 #       tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB
 #       (got X)".
 #
@@ -48,8 +49,7 @@ CREATE TEXT SEARCH DICTIONARY any_text_dict AS
 #
 # kw_dict / ng_dict / any_text_dict are already declared near the top of this
 # file -- not redeclared. No rows are inserted: every cell is a CREATE INDEX
-# alone, so rocksdb-incompatible types (BIT, ENUM) sit safely in a regular
-# table without ever reaching the storage path.
+# alone.
 # ============================================================================
 
 statement ok
@@ -98,15 +98,15 @@ CREATE INDEX g20_kw_ld ON g20_t USING inverted(pk, list_d kw_dict);
 db error: ERROR: Column 'list_d' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got DOUBLE[])
 
 
-# (d) kw_dict on LIST<UUID>: UUID elements cannot be indexed.
+# (d) kw_dict on LIST<UUID>: UUID elements are numbers, not text.
 statement error
 CREATE INDEX g20_kw_lu ON g20_t USING inverted(pk, list_u kw_dict);
 ----
-db error: ERROR: Column 'list_u' has unsupported type UUID[] and can not be indexed
+db error: ERROR: Column 'list_u' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got UUID[])
 
 
 # (e) kw_dict on LIST<GEOMETRY('OGC:CRS84')>: explicit child-GEOMETRY guard
-#     in term_dict::Validate fires regardless of CRS.
+#     fires regardless of CRS.
 statement error
 CREATE INDEX g20_kw_lg ON g20_t USING inverted(pk, list_g kw_dict);
 ----
@@ -155,9 +155,8 @@ CREATE INDEX g20_kw_expr_n ON g20_t USING inverted(pk, (n + 1) kw_dict);
 db error: ERROR: Column '(n + 1)' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got INTEGER)
 
 
-# (l) kw_dict on GEOMETRY('OGC:CRS84') expression source: term_dict accepts
-#     (String, non-empty opclass), ValidateTokenizerVsColumn rejects. The
-#     DuckDB parser normalizes the single-identifier paren `(g)` to a bare
+# (l) kw_dict on GEOMETRY('OGC:CRS84') expression source: indexable, but not
+#     text. The parser normalizes the single-identifier paren `(g)` to a bare
 #     column reference, so the error label collapses to 'g'.
 statement error
 CREATE INDEX g20_kw_expr_g ON g20_t USING inverted(pk, (g) kw_dict);
@@ -194,7 +193,7 @@ db error: ERROR: Column 'list_d' uses a tokenizer; must be VARCHAR, BLOB, or a L
 statement error
 CREATE INDEX g20_ng_lu ON g20_t USING inverted(pk, list_u ng_dict);
 ----
-db error: ERROR: Column 'list_u' has unsupported type UUID[] and can not be indexed
+db error: ERROR: Column 'list_u' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got UUID[])
 
 
 # (e) ng_dict on LIST<GEOMETRY('OGC:CRS84')>: not previously covered for
@@ -281,7 +280,7 @@ db error: ERROR: Column 'list_d' uses a tokenizer; must be VARCHAR, BLOB, or a L
 statement error
 CREATE INDEX g20_at_lu ON g20_t USING inverted(pk, list_u any_text_dict);
 ----
-db error: ERROR: Column 'list_u' has unsupported type UUID[] and can not be indexed
+db error: ERROR: Column 'list_u' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got UUID[])
 
 
 # (e) any_text_dict on LIST<GEOMETRY('OGC:CRS84')>.

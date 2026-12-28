@@ -1,0 +1,26 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test SELECT Macro
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE MACRO my_values(m,s) as TABLE select * from (values  (1.0*m+s,'adam'), (2.0*m+s,'ben'),
+(3.0*m+s,'cris'), (4.0*m+s,'desmond'),(5.0*m+s, 'eric'));
+
+query
+SELECT sum(column1) from my_values(10.0,5.0);
+----
+175.00
+
+# recursive union select  macro
+statement ok
+CREATE MACRO my_values_union(m1,s1,m2,s2) as TABLE select * from my_values(m1,s1) UNION select * from my_values(m2,s2);
+
+query
+select max(column1)  from my_values_union(1.0,2.0,3.0,20.0);
+----
+35.00

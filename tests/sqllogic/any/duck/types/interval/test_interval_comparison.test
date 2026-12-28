@@ -1,0 +1,231 @@
+show-column-names false
+
+# description: Test interval comparisons
+
+# 30 days = 1 month for ordering purposes
+query
+SELECT INTERVAL '30' DAY > INTERVAL '1' MONTH
+----
+f
+
+query
+SELECT INTERVAL '30' DAY = INTERVAL '1' MONTH
+----
+t
+
+query
+SELECT INTERVAL '30' DAY >= INTERVAL '1' MONTH
+----
+t
+
+query
+SELECT INTERVAL '31' DAY > INTERVAL '1' MONTH
+----
+t
+
+query
+SELECT INTERVAL '1' HOUR < INTERVAL '1' DAY
+----
+t
+
+query
+SELECT INTERVAL '30' HOUR <= INTERVAL '1' DAY
+----
+f
+
+query
+SELECT INTERVAL '1' HOUR = INTERVAL '1' HOUR
+----
+t
+
+query
+SELECT INTERVAL '1' YEAR = INTERVAL '12' MONTH
+----
+t
+
+# Double carry left
+query
+select interval '28 days 432000 seconds' = interval '1 month 3 days';
+----
+t
+
+# Borrow left when carrying leaves a negative field
+query
+select interval '1 month' - interval '4 days' = interval '26 days';
+----
+t
+
+query
+select interval '26 days' < (interval '1 month' - interval '4 days');
+----
+f
+
+query
+select interval '1 day' - interval '1 hour' = interval '23 hours';
+----
+t
+
+query
+select interval '2 months' - interval '40 days' = interval '20 days';
+----
+t
+
+query
+select interval '-1 month' + interval '4 days' = interval '-26 days';
+----
+t
+
+# Normalising the extremes saturates instead of overflowing the borrowed field
+query
+select normalized_interval(interval '-2147483648 months -2147483648 days -9223372036854775807 microseconds');
+----
+-178956970 years -8 mons -2147483648 days -2562047788:00:54.775808
+
+query
+select normalized_interval(interval '2147483647 months 2147483647 days 9223372036854775807 microseconds');
+----
+178956970 years 7 mons 2147483647 days 2562047788:00:54.775807
+
+# Sorting with normalisation
+statement ok
+CREATE TABLE issue14384(i INTERVAL);
+
+statement ok
+INSERT INTO issue14384(i) VALUES 
+	('2 years 3 months'),
+	('-1734799452 DAYS'), 
+	('2 DAYS'),
+	('13 days'),
+	('1 month'),
+	('3 days'),
+;
+
+query
+SELECT i FROM issue14384 ORDER BY ALL;
+----
+-1734799452 days
+2 days
+3 days
+13 days
+1 mon
+2 years 3 mons
+
+# PiecewiseMergeJoin
+query
+SELECT * 
+FROM issue14384 
+INNER JOIN (
+	SELECT INTERVAL 1000 DAY AS col0 
+	FROM issue14384) AS sub0  
+	ON (issue14384.i < sub0.col0)
+ORDER BY ALL;
+----
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+2 days	1000 days
+2 days	1000 days
+2 days	1000 days
+2 days	1000 days
+2 days	1000 days
+2 days	1000 days
+3 days	1000 days
+3 days	1000 days
+3 days	1000 days
+3 days	1000 days
+3 days	1000 days
+3 days	1000 days
+13 days	1000 days
+13 days	1000 days
+13 days	1000 days
+13 days	1000 days
+13 days	1000 days
+13 days	1000 days
+1 mon	1000 days
+1 mon	1000 days
+1 mon	1000 days
+1 mon	1000 days
+1 mon	1000 days
+1 mon	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+
+# NestedLoopJoin
+query
+SELECT * 
+FROM issue14384 
+INNER  JOIN  (
+	SELECT  INTERVAL 1000 DAY AS col0 FROM issue14384) AS sub0  
+	ON (issue14384.i < sub0.col0) 
+WHERE (NOT (issue14384.i != issue14384.i))
+ORDER BY ALL;
+----
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+-1734799452 days	1000 days
+2 days	1000 days
+2 days	1000 days
+2 days	1000 days
+2 days	1000 days
+2 days	1000 days
+2 days	1000 days
+3 days	1000 days
+3 days	1000 days
+3 days	1000 days
+3 days	1000 days
+3 days	1000 days
+3 days	1000 days
+13 days	1000 days
+13 days	1000 days
+13 days	1000 days
+13 days	1000 days
+13 days	1000 days
+13 days	1000 days
+1 mon	1000 days
+1 mon	1000 days
+1 mon	1000 days
+1 mon	1000 days
+1 mon	1000 days
+1 mon	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+2 years 3 mons	1000 days
+
+statement ok
+INSERT INTO issue14384(i) VALUES 
+	('1000 DAY'),
+	('28 days 432000 seconds'),
+	('1 month 3 days'),
+	('2147483647 months 2147483647 days 9223372036854775807 microseconds'),
+	('-2147483648 months -2147483648 days -9223372036854775807 microseconds'),
+	(NULL)
+;
+
+query
+SELECT i FROM issue14384 ORDER BY ALL;
+----
+-178956970 years -8 mons -2147483648 days -2562047788:00:54.775807
+-1734799452 days
+2 days
+3 days
+13 days
+1 mon
+28 days 120:00:00
+1 mon 3 days
+2 years 3 mons
+1000 days
+178956970 years 7 mons 2147483647 days 2562047788:00:54.775807
+NULL

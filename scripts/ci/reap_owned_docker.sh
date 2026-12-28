@@ -8,6 +8,12 @@ fi
 
 filter="label=serenedb.owner=$owner"
 
+mapfile -t tuning < <(docker ps --filter "$filter" --filter label=serenedb.tune --format '{{.Names}}')
+if [[ ${#tuning[@]} -ne 0 ]]; then
+	echo "Stopping the CPU tuning of $owner, so that it restores the machine:"
+	docker stop -t 30 "${tuning[@]}"
+fi
+
 mapfile -t containers < <(docker ps -a --filter "$filter" --format '{{.Names}}')
 if [[ ${#containers[@]} -ne 0 ]]; then
 	echo "Removing the containers of $owner:"

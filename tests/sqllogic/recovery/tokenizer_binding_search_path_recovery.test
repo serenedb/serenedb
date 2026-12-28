@@ -1,0 +1,80 @@
+control substitution on
+
+# An index keeps the type its dictionary's lambda was bound to when the index
+# was created. The creator found mood through its search_path; after a crash
+# neither the replay, which has no session, nor a session with another
+# search_path resolves the name again.
+
+statement ok
+CREATE SCHEMA tbs_one;
+
+
+statement ok
+CREATE SCHEMA tbs_two;
+
+
+statement ok
+CREATE TYPE tbs_one.mood AS ENUM ('happy');
+
+
+statement ok
+CREATE TYPE tbs_two.mood AS ENUM ('sad');
+
+
+statement ok
+SET search_path = tbs_one, public;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tbs_mood AS (lambda x: (x::mood)::text);
+
+
+statement ok
+CREATE TABLE public.tbs (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX tbs_idx ON public.tbs USING inverted (id, body public.tbs_mood);
+
+
+statement ok
+INSERT INTO public.tbs VALUES (1, 'happy');
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+statement ok
+SET search_path = tbs_two, public;
+
+
+connection after_crash
+statement error
+INSERT INTO public.tbs VALUES (2, 'sad');
+----
+db error: ERROR: Could not convert string 'sad' to mood when casting from source column input
+
+
+connection after_crash
+statement ok
+INSERT INTO public.tbs VALUES (3, 'happy');
+
+
+connection after_crash
+query
+SELECT id FROM public.tbs_idx WHERE body @@ 'happy' ORDER BY id;
+----
+id
+1
+3

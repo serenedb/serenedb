@@ -1,0 +1,79 @@
+control substitution on
+
+# description: Fix #5779: write subsection of list vector to Parquet
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE empty_lists(i INTEGER[]);
+
+statement ok
+INSERT INTO empty_lists SELECT CASE WHEN i < 10 THEN [] ELSE [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] END FROM range(11) t(i)
+
+statement ok
+COPY (SELECT * FROM empty_lists LIMIT 10) TO '${__TEST_DIR__}/emptylist_int.parquet';
+
+query rowsort
+SELECT * FROM '${__TEST_DIR__}/emptylist_int.parquet'
+----
+i
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+
+statement ok
+CREATE TABLE empty_lists_varchar(i VARCHAR[]);
+
+statement ok
+INSERT INTO empty_lists_varchar SELECT CASE WHEN i < 10 THEN [] ELSE ['hello', 'world', 'this', 'is', 'a', 'varchar', 'list'] END FROM range(11) t(i)
+
+statement ok
+COPY (SELECT * FROM empty_lists_varchar LIMIT 10) TO '${__TEST_DIR__}/emptylist_varchar.parquet';
+
+query rowsort
+SELECT * FROM '${__TEST_DIR__}/emptylist_varchar.parquet'
+----
+i
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+
+statement ok
+CREATE TABLE empty_list_nested(i INT[][]);
+
+statement ok
+INSERT INTO empty_list_nested SELECT CASE WHEN i < 10 THEN [] ELSE [[1, 2, 3], [4, 5], [6, 7, 8]] END FROM range(11) t(i)
+
+statement ok
+COPY (SELECT * FROM empty_list_nested LIMIT 10) TO '${__TEST_DIR__}/empty_list_nested.parquet';
+
+query rowsort
+SELECT * FROM '${__TEST_DIR__}/empty_list_nested.parquet'
+----
+i
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}

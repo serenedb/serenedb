@@ -1,0 +1,73 @@
+show-column-names false
+control comparemode duckdb
+
+# description: CIDR is an INET without host bits that always prints its netmask
+
+query
+SELECT '10.1.2.3'::CIDR::VARCHAR, '10.0.0.0/8'::CIDR::VARCHAR, '::1'::CIDR::VARCHAR, '2001:db8::/32'::CIDR::VARCHAR
+----
+10.1.2.3/32	10.0.0.0/8	::1/128	2001:db8::/32
+
+statement error
+SELECT '192.168.1.5/24'::CIDR
+----
+<slt:ignore>invalid cidr value: "192.168.1.5/24"<slt:ignore>
+
+
+statement error invalid cidr value: "::1/64"
+SELECT '::1/64'::CIDR
+
+statement error invalid input syntax for type cidr: "garbage"
+SELECT 'garbage'::CIDR
+
+query
+SELECT '192.168.1.5/24'::INET::CIDR::VARCHAR, typeof(network('10.1.2.3/8'::INET)), network('10.0.0.1'::INET)::VARCHAR
+----
+192.168.1.0/24	CIDR	10.0.0.1/32
+
+query
+SELECT typeof(COALESCE('10.0.0.0/8'::CIDR, '1.2.3.4'::INET)), typeof(['10.0.0.0/8'::CIDR, '10.0.0.5/8'::INET]), COALESCE('10.0.0.0/8'::CIDR, '10.0.0.5/8'::INET)::VARCHAR, (SELECT max(x) FROM (SELECT '10.0.0.0/8'::CIDR AS x UNION ALL SELECT '10.0.0.5/8'::INET))::VARCHAR
+----
+INET	INET[]	10.0.0.0/8	10.0.0.5/8
+
+query
+SELECT '10.0.0.0/16'::CIDR > '10.0.0.5/8'::INET, '10.0.0.0/8'::CIDR >>= '10.1.2.3'::INET, ('10.0.0.0/8'::CIDR + 1)::VARCHAR
+----
+t	t	10.0.0.1/8
+
+statement error Invalid CIDR value: bits are set to the right of the mask
+SELECT {'ip_type': 1, 'address': 5, 'mask': 24}::CIDR
+
+query
+SELECT '{"ip_type": 1, "address": 0, "mask": 24}'::JSON::CIDR::VARCHAR, {'ip_type': 1, 'address': NULL, 'mask': 24}::CIDR, TRY_CAST('10.0.0.1/8' AS CIDR)
+----
+0.0.0.0/24	NULL	NULL
+
+query
+SELECT list(c::VARCHAR ORDER BY c) FROM (VALUES ('10.0.0.0/16'::CIDR), ('10.0.0.0/8'::CIDR), ('9.0.0.0/8'::CIDR)) t(c)
+----
+{9.0.0.0/8,10.0.0.0/8,10.0.0.0/16}
+
+# a CIDR string may abbreviate an IPv4 network: the octets left out are zero, and without a netmask the
+# network's class gives it, widened to the octets written
+query
+SELECT '10/8'::CIDR::VARCHAR, '128.1'::CIDR::VARCHAR, '192.168'::CIDR::VARCHAR, '10.1.2'::CIDR::VARCHAR, '224'::CIDR::VARCHAR, '10'::CIDR::VARCHAR
+----
+10.0.0.0/8	128.1.0.0/16	192.168.0.0/24	10.1.2.0/24	224.0.0.0/4	10.0.0.0/8
+
+statement error
+SELECT '10.1/8'::CIDR
+----
+<slt:ignore>invalid cidr value: "10.1/8"<slt:ignore>
+
+
+statement error
+SELECT '1.2.3.4.5'::CIDR
+----
+<slt:ignore>invalid input syntax for type cidr: "1.2.3.4.5"<slt:ignore>
+
+
+query
+SELECT TRY_CAST('10.1/8' AS CIDR), TRY_CAST('10' AS INET)
+----
+NULL	NULL

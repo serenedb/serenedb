@@ -1,0 +1,48 @@
+show-column-names false
+
+# description: Test ALTER of table that owns a sequence
+
+# FIXME: we don't preserve OWNED BY on restarts
+statement ok
+create sequence seq;
+
+statement ok
+create sequence other_seq;
+
+statement ok
+create table tbl (
+	a integer default nextval('other_seq')
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+alter sequence seq owned by tbl;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+alter table tbl rename to tbl2;
+
+# seq has no owner, so nothing depends on it
+statement ok
+drop sequence seq;
+
+# serened words the error as PostgreSQL does, and the column's default is what depends on the sequence
+statement error
+drop sequence other_seq;
+----
+db error: ERROR: cannot drop sequence other_seq because other objects depend on it
+DETAIL: default value for column a of table tbl2 depends on sequence other_seq
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+drop table tbl2;
+
+statement error sequence "seq" does not exist
+drop sequence seq;
+
+statement ok
+drop sequence other_seq;

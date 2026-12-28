@@ -20,8 +20,8 @@
 
 #include "iresearch/search/detail/row_values.hpp"
 
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
 
 namespace irs {
 
@@ -30,14 +30,12 @@ void RowValues::Bind(duckdb::Vector& values, duckdb::idx_t count) {
   const auto& type = values.GetType();
   _type = type.id();
   _json = type.IsJSONType();
-  values.ToUnifiedFormat(count, _format);
+  values.ToUnifiedFormat(_format);
   if (_type == duckdb::LogicalTypeId::LIST) {
-    duckdb::ListVector::GetEntry(values).ToUnifiedFormat(
-      duckdb::ListVector::GetListSize(values), _children);
+    duckdb::ListVector::GetChild(values).ToUnifiedFormat(_children);
   } else if (_type == duckdb::LogicalTypeId::ARRAY) {
     _array_size = duckdb::ArrayType::GetSize(type);
-    duckdb::ArrayVector::GetEntry(values).ToUnifiedFormat(
-      duckdb::ArrayVector::GetTotalSize(values), _children);
+    duckdb::ArrayVector::GetChild(values).ToUnifiedFormat(_children);
   }
 }
 

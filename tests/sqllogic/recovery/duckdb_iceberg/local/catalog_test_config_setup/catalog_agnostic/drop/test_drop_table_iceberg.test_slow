@@ -1,0 +1,54 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test drop table with iceberg catalog read
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists test_drop_table;
+
+statement ok
+create table test_drop_table (a int);
+
+query
+select * from test_drop_table;
+----
+
+statement ok
+insert into test_drop_table select range a from range(10);
+
+query rowsort
+select * from test_drop_table;
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+statement ok
+drop table test_drop_table;
+
+# table should no longer exist
+query
+select count(*) from (show tables) where name like '%test_drop_table%';
+----
+0

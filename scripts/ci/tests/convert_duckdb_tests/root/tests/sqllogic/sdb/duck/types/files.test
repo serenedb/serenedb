@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Data files, labels, connections and the test directory
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+skipif postgres
+connection con1
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+connection con1
+statement ok
+CREATE TABLE f AS SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/sample.csv')
+
+skipif postgres
+connection con2
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+connection con2
+query
+SELECT count(*) FROM f
+----
+3
+
+query rowsort q1
+SELECT count(*) FROM f
+----
+
+query rowsort q1
+SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/sample.csv')
+----
+
+statement maybe .*
+SELECT * FROM f
+
+statement ok
+COPY f TO '${__TEST_DIR__}/out.csv'
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/out.csv')
+----
+<FILE>:${TEST_RESOURCES}/duckdb/data/csv/sample.csv
+
+statement ok
+COPY f TO '${__TEST_DIR__}/out.csv'
+
+system ok
+gzip -dc ${TEST_RESOURCES}/duckdb/data/csv/sample.csv.gz > ${__TEST_DIR__}/unzipped.csv
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/unzipped.csv')
+----
+3
+
+query
+SELECT replace(filename, '${TEST_RESOURCES}/duckdb/data/csv/', 'data/') FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/sample.csv', filename = true) LIMIT 1
+----
+<slt:ignore>data/sample.csv

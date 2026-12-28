@@ -1,0 +1,74 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE "My T" ("A b" int, k int);
+
+
+statement error
+SELECT * EXCLUDE ("A b", "A b") FROM "My T";
+----
+db error: ERROR: Duplicate entry "A b" in EXCLUDE list
+
+
+statement error
+SELECT * EXCLUDE ("My T"."A b", "My T"."A b") FROM "My T";
+----
+db error: ERROR: Duplicate entry "My T.A b" in EXCLUDE list
+
+
+statement error
+SELECT "My T".* FROM "My T" JOIN "My T" ON true;
+----
+db error: ERROR: Ambiguous reference to table "My T" (duplicate alias "My T", explicitly alias one of the tables using "AS my_alias")
+
+
+statement error
+WITH RECURSIVE t(k, "V v") USING KEY ("V v", max("V v" + 1) AS "V v") AS (SELECT 1, 1 UNION SELECT k + 1, "V v" FROM t WHERE k < 3) SELECT k FROM t;
+----
+db error: ERROR: Column "V v" cannot be used as both key and aggregate in USING KEY clause.
+Try using an alias for the aggregation.
+
+
+statement error
+CREATE INDEX i ON "My T" USING inverted (k "My Dict");
+----
+db error: ERROR: Unknown opclass 'My Dict' on column 'k': no text dictionary by that name in schema 'public'
+
+
+statement ok
+COPY "My T" TO '${__TEST_DIR__}/errors_name_with_quotes.csv' (FORMAT CSV, HEADER);
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/errors_name_with_quotes.csv', hive_types := {'My r': 'INTEGER'}, hive_partitioning := true);
+----
+db error: ERROR: Unknown hive_type: "My r" does not appear to be a partition
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/errors_name_with_quotes.csv', hive_types := {'My r': 5}, hive_partitioning := true);
+----
+db error: ERROR: hive_types: "My r" must be a VARCHAR, instead: 'INTEGER' was provided
+
+
+statement error
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/errors_name_with_quotes.parquet' (FORMAT PARQUET, SHREDDING {"No v": 'INTEGER'});
+----
+db error: ERROR: VARIANT by name "No v" specified in SHREDDING not found. There are no VARIANT columns present.
+
+
+statement error
+COPY "My T" TO '${__TEST_DIR__}/errors_name_with_quotes' (FORMAT CSV, PARTITION_BY (k), PARTITION_PATH "A b");
+----
+db error: ERROR: Column "A b" referenced in PARTITION_PATH is not a PARTITION_BY column
+
+
+statement error
+SELECT write_log('text', "My arg" := 1);
+----
+db error: ERROR: write_log: Unknown argument "My arg"
+
+
+statement ok
+DROP TABLE "My T";

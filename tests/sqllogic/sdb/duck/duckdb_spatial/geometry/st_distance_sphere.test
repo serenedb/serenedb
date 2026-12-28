@@ -1,0 +1,20 @@
+show-column-names false
+control comparemode duckdb
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Distance between JFK and AMS in meters
+query
+SELECT ST_Distance_Sphere(ST_Point(40.639722, -73.778889), ST_Point(52.3, 4.765));
+----
+5847000
+
+statement ok
+SET geometry_always_xy = NULL;
+
+query
+SELECT ST_Distance_Sphere(ST_Point(40.639722, -73.778889), ST_Point(52.3, 4.765)), ST_Distance_Sphere(ST_Point2D(40.639722, -73.778889), ST_Point2D(52.3, 4.765));
+----
+5847000	5847000

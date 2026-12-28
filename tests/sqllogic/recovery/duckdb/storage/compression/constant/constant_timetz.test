@@ -1,0 +1,35 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that constant compression stores and scans TIMETZ columns
+
+statement ok
+CREATE TABLE constant_timetz AS SELECT '04:00:00-05'::TIMETZ AS t FROM range(3);
+
+statement ok
+CHECKPOINT
+
+loop i 0 2
+
+query
+SELECT t, count(*) FROM constant_timetz GROUP BY t;
+----
+04:00:00-05	3
+
+query
+SELECT min(t), max(t) FROM constant_timetz;
+----
+04:00:00-05	04:00:00-05
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+endloop

@@ -60,229 +60,126 @@ pk
 30
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip = '10.1.2.3';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip = '10.1.2.3';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────╮
-│ Index: inet_idx     │
-│ Lookup: search      │
-│ Index Filter:       │
-│ ╭─ Term ──────────╮ │
-│ │ Field: ip(inet) │ │
-│ │ Value: 10.1.2.3 │ │
-│ ╰─────────────────╯ │
-│ Projections: pk     │
-│ ~401 rows           │
-╰─────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Term {Field: ip(inet); Value: 10.1.2.3}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip IN ('10.1.2.3', '2001:db8:1::5');
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip IN ('10.1.2.3', '2001:db8:1::5');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: inet_idx                     │
-│ Lookup: search                      │
-│ Index Filter:                       │
-│ ╭─ Or ────────────────────────────╮ │
-│ ╰────────────────┬────────────────╯ │
-│ ╭─ Terms ────────┴────────────────╮ │
-│ │ Field: ip(inet)                 │ │
-│ │ Values: 10.1.2.3, 2001:db8:1::5 │ │
-│ ╰─────────────────────────────────╯ │
-│ Projections: pk                     │
-│ ~401 rows                           │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Or
+      Terms {Field: ip(inet); Values: 10.1.2.3, 2001:db8:1::5}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip < '10.1.0.0';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip < '10.1.0.0';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────────────────────╮
-│ Index: inet_idx                                                                                   │
-│ Lookup: search                                                                                    │
-│ Index Filter:                                                                                     │
-│ ╭─ Or ────────────────╮                                                                           │
-│ ╰──────────┬──────────╯                                                                           │
-│            ├──────────────────────────────┬────────────────────────────────────╮                  │
-│ ╭─ Terms ──┴──────────╮  ╭─ Range ────────┴────────────────╮  ╭─ Range ────────┴────────────────╮ │
-│ │ Field: ip(inet)     │  │ Field: ip(inet)                 │  │ Field: ip(inet)                 │ │
-│ │ Values: 10.0.0.0/16 │  │ Range: >=0.0.0.0/8, <=9.0.0.0/8 │  │ Range: >=10.1.0.0/16, <10.1.0.0 │ │
-│ ╰─────────────────────╯  ╰─────────────────────────────────╯  ╰─────────────────────────────────╯ │
-│ Projections: pk                                                                                   │
-│ ~401 rows                                                                                         │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Or
+      Terms {Field: ip(inet); Values: 10.0.0.0/16}
+      Range {Field: ip(inet); Range: >=0.0.0.0/8, <=9.0.0.0/8}
+      Range {Field: ip(inet); Range: >=10.1.0.0/16, <10.1.0.0}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip BETWEEN '10.1.0.0' AND '10.2.255.255';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip BETWEEN '10.1.0.0' AND '10.2.255.255';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────╮
-│ Index: inet_idx                                                              │
-│ Lookup: search                                                               │
-│ Index Filter:                                                                │
-│ ╭─ Bool ──────────────────────────────╮                                      │
-│ ╰──────────────────┬──────────────────╯                                      │
-│                    ├──────────────────────────────────────╮                  │
-│ ╭─ Must ───────────┴──────────────────╮  ╭─ Must Not ─────┴────────────────╮ │
-│ ╰──────────────────┬──────────────────╯  ╰────────────────┬────────────────╯ │
-│ ╭─ Range ──────────┴──────────────────╮  ╭─ Range ────────┴────────────────╮ │
-│ │ Field: ip(inet)                     │  │ Field: ip(inet)                 │ │
-│ │ Range: >=10.1.0.0/16, <=10.2.0.0/16 │  │ Range: >=10.1.0.0/16, <10.1.0.0 │ │
-│ ╰─────────────────────────────────────╯  ╰─────────────────────────────────╯ │
-│ Projections: pk                                                              │
-│ ~401 rows                                                                    │
-╰──────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Bool
+      Must
+        Range {Field: ip(inet); Range: >=10.1.0.0/16, <=10.2.0.0/16}
+      Must Not
+        Range {Field: ip(inet); Range: >=10.1.0.0/16, <10.1.0.0}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip BETWEEN '10.1.0.0/16' AND '10.2.255.255';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip BETWEEN '10.1.0.0/16' AND '10.2.255.255';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────╮
-│ Index: inet_idx                         │
-│ Lookup: search                          │
-│ Index Filter:                           │
-│ ╭─ Range ─────────────────────────────╮ │
-│ │ Field: ip(inet)                     │ │
-│ │ Range: >=10.1.0.0/16, <=10.2.0.0/16 │ │
-│ ╰─────────────────────────────────────╯ │
-│ Projections: pk                         │
-│ ~401 rows                               │
-╰─────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Range {Field: ip(inet); Range: >=10.1.0.0/16, <=10.2.0.0/16}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip BETWEEN '10.1.0.0' AND '10.2.255.254';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip BETWEEN '10.1.0.0' AND '10.2.255.254';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: inet_idx                                                                                                                                     │
-│ Lookup: search                                                                                                                                      │
-│ Index Filter:                                                                                                                                       │
-│ ╭─ Bool ──────────────╮                                                                                                                             │
-│ ╰──────────┬──────────╯                                                                                                                             │
-│            ├─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮                  │
-│ ╭─ Must ───┴──────────╮                                                                                         ╭─ Must Not ─────┴────────────────╮ │
-│ ╰──────────┬──────────╯                                                                                         ╰────────────────┬────────────────╯ │
-│ ╭─ Or ─────┴──────────╮                                                                                         ╭─ Range ────────┴────────────────╮ │
-│ ╰──────────┬──────────╯                                                                                         │ Field: ip(inet)                 │ │
-│            ├─────────────────────────────────┬───────────────────────────────────────────╮                      │ Range: >=10.1.0.0/16, <10.1.0.0 │ │
-│ ╭─ Terms ──┴──────────╮  ╭─ Range ───────────┴───────────────────╮  ╭─ Range ────────────┴───────────────────╮  ╰─────────────────────────────────╯ │
-│ │ Field: ip(inet)     │  │ Field: ip(inet)                       │  │ Field: ip(inet)                        │                                      │
-│ │ Values: 10.1.0.0/16 │  │ Range: >=10.2.0.0/24, <=10.2.254.0/24 │  │ Range: >=10.2.255.0/24, <=10.2.255.254 │                                      │
-│ ╰─────────────────────╯  ╰───────────────────────────────────────╯  ╰────────────────────────────────────────╯                                      │
-│ Projections: pk                                                                                                                                     │
-│ ~401 rows                                                                                                                                           │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Bool
+      Must
+        Or
+          Terms {Field: ip(inet); Values: 10.1.0.0/16}
+          Range {Field: ip(inet); Range: >=10.2.0.0/24, <=10.2.254.0/24}
+          Range {Field: ip(inet); Range: >=10.2.255.0/24, <=10.2.255.254}
+      Must Not
+        Range {Field: ip(inet); Range: >=10.1.0.0/16, <10.1.0.0}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip BETWEEN '255.0.0.0/8' AND '0:ffff:ffff:ffff:ffff:ffff:ffff:ffff';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip BETWEEN '255.0.0.0/8' AND '0:ffff:ffff:ffff:ffff:ffff:ffff:ffff';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: inet_idx                │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Or ───────────────────────╮ │
-│ ╰──────────────┬─────────────╯ │
-│ ╭─ Terms ──────┴─────────────╮ │
-│ │ Field: ip(inet)            │ │
-│ │ Values: 255.0.0.0/8, ::/16 │ │
-│ ╰────────────────────────────╯ │
-│ Projections: pk                │
-│ ~401 rows                      │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Or
+      Terms {Field: ip(inet); Values: 255.0.0.0/8, ::/16}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip <<= '10.1.0.0/16';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip <<= '10.1.0.0/16';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: inet_idx        │
-│ Lookup: search         │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: ip(inet)    │ │
-│ │ Value: 10.1.0.0/16 │ │
-│ ╰────────────────────╯ │
-│ Projections: pk        │
-│ ~401 rows              │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Term {Field: ip(inet); Value: 10.1.0.0/16}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip <<= '10.0.0.0/12';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip <<= '10.0.0.0/12';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────╮
-│ Index: inet_idx                                                  │
-│ Lookup: search                                                   │
-│ Index Filter:                                                    │
-│ ╭─ Bool ───────────────────────────────╮                         │
-│ ╰───────────────────┬──────────────────╯                         │
-│                     ├────────────────────────────────╮           │
-│ ╭─ Must ────────────┴──────────────────╮  ╭─ Must Not ─────────╮ │
-│ ╰───────────────────┬──────────────────╯  ╰──────────┬─────────╯ │
-│ ╭─ Range ───────────┴──────────────────╮  ╭─ Range ──┴─────────╮ │
-│ │ Field: ip(inet)                      │  │ Field: ip(inet)    │ │
-│ │ Range: >=10.0.0.0/16, <=10.15.0.0/16 │  │ Range: >=/7, <=/11 │ │
-│ ╰──────────────────────────────────────╯  ╰────────────────────╯ │
-│ Projections: pk                                                  │
-│ ~401 rows                                                        │
-╰──────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Bool
+      Must
+        Range {Field: ip(inet); Range: >=10.0.0.0/16, <=10.15.0.0/16}
+      Must Not
+        Range {Field: ip(inet); Range: >=/7, <=/11}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip <<= '10.1.2.0/28';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip <<= '10.1.2.0/28';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: inet_idx                       │
-│ Lookup: search                        │
-│ Index Filter:                         │
-│ ╭─ Range ───────────────────────────╮ │
-│ │ Field: ip(inet)                   │ │
-│ │ Range: >=10.1.2.0/28, <=10.1.2.15 │ │
-│ ╰───────────────────────────────────╯ │
-│ Projections: pk                       │
-│ ~401 rows                             │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Range {Field: ip(inet); Range: >=10.1.2.0/28, <=10.1.2.15}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip >>= '10.0.0.0/2';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip >>= '10.0.0.0/2';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────╮
-│ Index: inet_idx                         │
-│ Lookup: search                          │
-│ Index Filter:                           │
-│ ╭─ Starts With Any ───────────────────╮ │
-│ │ Field: ip(inet)                     │ │
-│ │ Prefixes: 3, 0.0.0.0/0 .. 0.0.0.0/2 │ │
-│ ╰─────────────────────────────────────╯ │
-│ Projections: pk                         │
-│ ~401 rows                               │
-╰─────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Starts With Any {Field: ip(inet); Prefixes: 3, 0.0.0.0/0 .. 0.0.0.0/2}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE NOT (ip <<= '10.0.0.0/8');
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE NOT (ip <<= '10.0.0.0/8');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────╮
-│ Index: inet_idx                                                  │
-│ Lookup: search                                                   │
-│ Index Filter:                                                    │
-│ ╭─ Not ───────────╮                                              │
-│ ╰────────┬────────╯                                              │
-│          ├──────────────────────╮                                │
-│ ╭─ Terms ┴────────╮  ╭─ Bool ───┴─────────╮                      │
-│ │ Field: ip(null) │  ╰──────────┬─────────╯                      │
-│ ╰─────────────────╯             ├─────────────────────╮          │
-│                      ╭─ Must ───┴─────────╮  ╭─ Must Not ──────╮ │
-│                      ╰──────────┬─────────╯  ╰────────┬────────╯ │
-│                      ╭─ Terms ──┴─────────╮  ╭─ Terms ┴────────╮ │
-│                      │ Field: ip(inet)    │  │ Field: ip(inet) │ │
-│                      │ Values: 10.0.0.0/8 │  │ Values: /7      │ │
-│                      ╰────────────────────╯  ╰─────────────────╯ │
-│ Projections: pk                                                  │
-│ ~401 rows                                                        │
-╰──────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Not
+      Terms {Field: ip(null)}
+      Bool
+        Must
+          Terms {Field: ip(inet); Values: 10.0.0.0/8}
+        Must Not
+          Terms {Field: ip(inet); Values: /7}
 
 query
 SELECT a.n, a.s IS NOT DISTINCT FROM b.s AS same FROM (SELECT count(*) AS n, string_agg(pk::text, ',' ORDER BY pk) AS s FROM inet_idx WHERE ip = '10.1.2.3') a, (SELECT string_agg(pk::text, ',' ORDER BY pk) AS s FROM inet_plain_t WHERE ip = '10.1.2.3') b;
@@ -851,61 +748,35 @@ n	same
 0	t
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip << '10.0.0.0/8';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip << '10.0.0.0/8';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────╮
-│ Index: inet_idx                                                     │
-│ Lookup: search                                                      │
-│ Index Filter:                                                       │
-│ ╭─ Bool ─────────────╮                                              │
-│ ╰──────────┬─────────╯                                              │
-│            ├─────────────────────╮                                  │
-│ ╭─ Must ───┴─────────╮  ╭─ Must Not ──────╮                         │
-│ ╰──────────┬─────────╯  ╰────────┬────────╯                         │
-│ ╭─ Terms ──┴─────────╮           ├──────────────────────╮           │
-│ │ Field: ip(inet)    │  ╭─ Terms ┴────────╮  ╭─ Starts With ──────╮ │
-│ │ Values: 10.0.0.0/8 │  │ Field: ip(inet) │  │ Field: ip(inet)    │ │
-│ ╰────────────────────╯  │ Values: /7      │  │ Prefix: 10.0.0.0/8 │ │
-│                         ╰─────────────────╯  ╰────────────────────╯ │
-│ Projections: pk                                                     │
-│ ~401 rows                                                           │
-╰─────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: ip(inet); Values: 10.0.0.0/8}
+      Must Not
+        Terms {Field: ip(inet); Values: /7}
+        Starts With {Field: ip(inet); Prefix: 10.0.0.0/8}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip >> '10.0.0.0/2';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip >> '10.0.0.0/2';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────╮
-│ Index: inet_idx                         │
-│ Lookup: search                          │
-│ Index Filter:                           │
-│ ╭─ Starts With Any ───────────────────╮ │
-│ │ Field: ip(inet)                     │ │
-│ │ Prefixes: 2, 0.0.0.0/0 .. 0.0.0.0/1 │ │
-│ ╰─────────────────────────────────────╯ │
-│ Projections: pk                         │
-│ ~401 rows                               │
-╰─────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Starts With Any {Field: ip(inet); Prefixes: 2, 0.0.0.0/0 .. 0.0.0.0/1}
 
 query
-EXPLAIN SELECT pk FROM inet_idx WHERE ip && '10.1.0.0/16';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_idx WHERE ip && '10.1.0.0/16';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────╮
-│ Index: inet_idx                                                     │
-│ Lookup: search                                                      │
-│ Index Filter:                                                       │
-│ ╭─ Or ────────────────╮                                             │
-│ ╰──────────┬──────────╯                                             │
-│            ├──────────────────────────────────╮                     │
-│ ╭─ Terms ──┴──────────╮  ╭─ Starts With Any ──┴───────────────────╮ │
-│ │ Field: ip(inet)     │  │ Field: ip(inet)                        │ │
-│ │ Values: 10.1.0.0/16 │  │ Prefixes: 17, 0.0.0.0/0 .. 10.1.0.0/16 │ │
-│ ╰─────────────────────╯  ╰────────────────────────────────────────╯ │
-│ Projections: pk                                                     │
-│ ~401 rows                                                           │
-╰─────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=401) Index: inet_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Or
+      Terms {Field: ip(inet); Values: 10.1.0.0/16}
+      Starts With Any {Field: ip(inet); Prefixes: 17, 0.0.0.0/0 .. 10.1.0.0/16}
 
 query
 SELECT a.n, a.s IS NOT DISTINCT FROM b.s AS same FROM (SELECT count(*) AS n, string_agg(pk::text, ',' ORDER BY pk) AS s FROM inet_idx WHERE ip >>= '9.3.2.6') a, (SELECT string_agg(pk::text, ',' ORDER BY pk) AS s FROM inet_plain_t WHERE ip >>= '9.3.2.6') b;
@@ -1122,20 +993,12 @@ statement ok
 CREATE TABLE inet_expr_plain_t AS SELECT * FROM inet_expr_t;
 
 query
-EXPLAIN SELECT pk FROM inet_expr_idx WHERE network(ip) = '10.1.2.0/24';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_expr_idx WHERE network(ip) = '10.1.2.0/24';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: inet_expr_idx   │
-│ Lookup: search         │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: network(ip) │ │
-│ │ Value: 10.1.2.0/24 │ │
-│ ╰────────────────────╯ │
-│ Projections: pk        │
-│ ~392 rows              │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=392) Index: inet_expr_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Term {Field: network(ip); Value: 10.1.2.0/24}
 
 query
 SELECT a.n, a.s IS NOT DISTINCT FROM b.s AS same FROM (SELECT count(*) AS n, string_agg(pk::text, ',' ORDER BY pk) AS s FROM inet_expr_idx WHERE network(ip) = '10.1.2.0/24') a, (SELECT string_agg(pk::text, ',' ORDER BY pk) AS s FROM inet_expr_plain_t WHERE network(ip) = '10.1.2.0/24') b;
@@ -1272,20 +1135,12 @@ statement ok
 INSERT INTO inet_cidr_expr_t SELECT pk, ip FROM inet_plain_t;
 
 query
-EXPLAIN SELECT pk FROM inet_cidr_expr_idx WHERE ip::CIDR = '10.1.2.0/24';
+EXPLAIN (FORMAT compact) SELECT pk FROM inet_cidr_expr_idx WHERE ip::CIDR = '10.1.2.0/24';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: inet_cidr_expr_idx   │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────────╮ │
-│ │ Field: CAST(ip AS cidr) │ │
-│ │ Value: 10.1.2.0/24      │ │
-│ ╰─────────────────────────╯ │
-│ Projections: pk             │
-│ ~391 rows                   │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=391) Index: inet_cidr_expr_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Term {Field: CAST(ip AS cidr); Value: 10.1.2.0/24}
 
 query
 SELECT a.n, a.s IS NOT DISTINCT FROM b.s AS same FROM (SELECT count(*) AS n, string_agg(pk::text, ',' ORDER BY pk) AS s FROM inet_cidr_expr_idx WHERE ip::CIDR = '10.1.2.0/24') a, (SELECT string_agg(pk::text, ',' ORDER BY pk) AS s FROM inet_plain_t WHERE ip::CIDR = '10.1.2.0/24') b;

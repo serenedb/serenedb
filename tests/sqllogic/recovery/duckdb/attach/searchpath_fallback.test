@@ -1,0 +1,155 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test the default schema fallback for queries.
+
+# A view's owning catalog should take precedence over the caller's search path
+# for unqualified non-table entries in the catalog's default schema.
+# Validate the use of the correct macro.
+statement ok
+CREATE DATABASE view_path_c1;
+
+statement ok
+CREATE SCHEMA view_path_c1.s1;
+
+statement ok
+CREATE MACRO view_path_c1.public.fn() AS 1;
+
+statement ok
+CREATE DATABASE view_path_c2;
+
+statement ok
+CREATE MACRO view_path_c2.public.fn() AS 'caller';
+
+statement ok
+SET search_path = 'view_path_c2.main';
+
+# serened looks a view's names up through the search path of whoever creates it, and view_path_c2 has no schema main, so fn isn't found
+statement error
+CREATE VIEW view_path_c1.s1.v AS SELECT fn() AS result;
+----
+db error: ERROR: function "fn" does not exist<slt:ignore>
+
+
+# Verify CREATE VIEW used the owning catalog's INTEGER-returning macro.
+# the view wasn't created
+query
+SELECT data_type
+FROM sdb_columns()
+WHERE database_name = 'view_path_c1'
+  AND schema_name = 's1'
+  AND table_name = 'v'
+  AND column_name = 'result';
+----
+
+# Verify rebinding the view also uses the owning catalog.
+# as above
+statement error
+FROM view_path_c1.s1.v;
+----
+db error: ERROR: relation "view_path_c1.s1.v" does not exist<slt:ignore>
+
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP DATABASE view_path_c2;
+
+statement ok
+DROP DATABASE view_path_c1;
+
+# A view's owning catalog should take precedence over the caller's search path
+# for unqualified non-table entries in the catalog's default schema.
+statement ok
+CREATE DATABASE view_path_c1;
+
+statement ok
+CREATE SCHEMA view_path_c1.s1;
+
+statement ok
+CREATE MACRO view_path_c1.public.fn() AS 1;
+
+# serened looks the names up when the view is created, so fn is named in full and stays the one of view_path_c1
+statement ok
+CREATE VIEW view_path_c1.s1.v AS SELECT view_path_c1.public.fn() AS result;
+
+statement ok
+CREATE DATABASE view_path_c2;
+
+statement ok
+CREATE MACRO view_path_c2.public.fn() AS 2;
+
+statement ok
+SET search_path = 'view_path_c2.main';
+
+query
+FROM view_path_c1.s1.v;
+----
+1
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP DATABASE view_path_c2;
+
+statement ok
+DROP DATABASE view_path_c1;
+
+# Test with an alter column set type
+statement ok
+CREATE TYPE my_enum AS ENUM ('x');
+
+statement ok
+CREATE DATABASE c2;
+
+statement ok
+CREATE SCHEMA c2.s1;
+
+statement ok
+CREATE TYPE c2.public.my_enum AS ENUM ('y');
+
+statement ok
+CREATE TABLE c2.s1.t(a VARCHAR);
+
+statement ok
+INSERT INTO c2.s1.t VALUES ('x');
+
+statement ok
+ALTER TABLE c2.s1.t ALTER COLUMN a SET DATA TYPE my_enum;
+
+query
+FROM c2.s1.t;
+----
+x
+
+statement ok
+DROP DATABASE c2;
+
+# Declare macro and use it in different catalog
+statement ok
+CREATE DATABASE test;
+
+statement ok
+use test;
+
+statement ok
+CREATE DATABASE test2;
+
+statement ok
+CREATE OR REPLACE MACRO fn(a) as a+1;
+
+statement ok
+CREATE SCHEMA other_schema;
+
+statement ok
+CREATE VIEW other_schema.some_view AS SELECT fn(1) AS t;
+
+statement ok
+use test2;
+
+query
+from test.other_schema.some_view;
+----
+2

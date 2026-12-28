@@ -18,39 +18,20 @@ statement ok
 INSERT INTO st_topk SELECT i, CASE WHEN i % 1000 = 500 THEN repeat('fox ', 30 + i / 1000) WHEN i % 17 = 0 THEN repeat('fox ', 1 + i % 3) ELSE 'dog ' END || repeat('filler ', (i * 104729) % 30) FROM range(30000) t(i);
 
 query
-EXPLAIN SELECT id FROM st_topk WHERE body @@ ts_phrase('fox') ORDER BY BM25(st_topk.tableoid) DESC LIMIT 8;
+EXPLAIN (FORMAT compact) SELECT id FROM st_topk WHERE body @@ ts_phrase('fox') ORDER BY BM25(st_topk.tableoid) DESC LIMIT 8;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Table: st_topk              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 8, optimized           │
-│ Projections: id             │
-│ ~6,000 rows                 │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=6000) Table: st_topk; Score: bm25(k1=1.2, b=0.75); Top: 8, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 query
-EXPLAIN SELECT id FROM st_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(st_topk_idx.tableoid) DESC LIMIT 8;
+EXPLAIN (FORMAT compact) SELECT id FROM st_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(st_topk_idx.tableoid) DESC LIMIT 8;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: st_topk_idx          │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 8, optimized           │
-│ Projections: id             │
-│ ~6,000 rows                 │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=6000) Index: st_topk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 8, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 query
 SELECT (SELECT list(id) FROM (SELECT id FROM st_topk WHERE body @@ ts_phrase('fox') ORDER BY BM25(st_topk.tableoid) DESC LIMIT 8)) AS table_top8,
@@ -61,22 +42,12 @@ table_top8	index_top8	full_sort_top8
 {28500,25500,22500,19500,16500,13500,10500,7500}	{28500,25500,22500,19500,16500,13500,10500,7500}	{28500,25500,22500,19500,16500,13500,10500,7500}
 
 query
-EXPLAIN SELECT id FROM st_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY TFIDF(st_topk_idx.tableoid) DESC LIMIT 8;
+EXPLAIN (FORMAT compact) SELECT id FROM st_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY TFIDF(st_topk_idx.tableoid) DESC LIMIT 8;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: st_topk_idx             │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Term ──────────────╮        │
-│ │ Field: body(string) │        │
-│ │ Value: fox          │        │
-│ ╰─────────────────────╯        │
-│ Score: tfidf(with_norms=false) │
-│ Top: 8                         │
-│ Projections: id                │
-│ ~6,000 rows                    │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=6000) Index: st_topk_idx; Lookup: search; Score: tfidf(with_norms=false); Top: 8; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 statement ok
 CREATE TABLE st_plain (id INTEGER PRIMARY KEY, body VARCHAR)
@@ -89,21 +60,12 @@ statement ok
 INSERT INTO st_plain VALUES (1, 'fox quick'), (2, 'fox lazy'), (3, 'lazy dog');
 
 query
-EXPLAIN SELECT id FROM st_plain WHERE body @@ ts_phrase('fox') ORDER BY BM25(st_plain.tableoid) DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM st_plain WHERE body @@ ts_phrase('fox') ORDER BY BM25(st_plain.tableoid) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Table: st_plain             │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 2                      │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: st_plain; Score: bm25(k1=1.2, b=0.75); Top: 2; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 statement ok
 CREATE TABLE st_empty (id INTEGER PRIMARY KEY, body VARCHAR)

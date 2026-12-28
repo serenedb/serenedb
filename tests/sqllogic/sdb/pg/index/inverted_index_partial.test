@@ -7,23 +7,17 @@ INSERT INTO goshandr_subscribers SELECT g, md5(g::text), g % 2 = 0 FROM generate
 
 
 query
-EXPLAIN CREATE INDEX pt_live ON goshandr_subscribers USING inverted(label) WHERE live;
+EXPLAIN (FORMAT compact) CREATE INDEX pt_live ON goshandr_subscribers USING inverted(label) WHERE live;
 ----
 QUERY PLAN
-╭─ EXTENSION ────╮
-╰────────┬───────╯
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+CREATE_INDEX
 
 
 query
-EXPLAIN CREATE INDEX pt_full ON goshandr_subscribers USING inverted(label);
+EXPLAIN (FORMAT compact) CREATE INDEX pt_full ON goshandr_subscribers USING inverted(label);
 ----
 QUERY PLAN
-╭─ EXTENSION ────╮
-╰────────┬───────╯
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+CREATE_INDEX
 
 
 statement ok
@@ -38,21 +32,12 @@ count
 
 
 query
-EXPLAIN SELECT x FROM pt_live WHERE label = md5('2'::text);
+EXPLAIN (FORMAT compact) SELECT x FROM pt_live WHERE label = md5('2'::text);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────╮
-│ Index: pt_live                              │
-│ Lookup: search                              │
-│ Index Filter:                               │
-│ ╭─ Term ──────────────────────────────────╮ │
-│ │ Field: label(string)                    │ │
-│ │ Value: c81e728d9d4c2f636f067f89cc14862c │ │
-│ ╰─────────────────────────────────────────╯ │
-│ Column Filter: live                         │
-│ Projections: x                              │
-│ ~400 rows                                   │
-╰─────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=400) Index: pt_live; Lookup: search; Column Filter: live; Projections: x
+  Index Filter:
+    Term {Field: label(string); Value: c81e728d9d4c2f636f067f89cc14862c}
 
 
 query
@@ -393,13 +378,13 @@ CREATE INDEX p_art ON goshandr_subscribers(x) WHERE live;
 statement error
 CREATE INDEX p_bad ON goshandr_subscribers USING inverted(label) WHERE label;
 ----
-db error: ERROR: argument of WHERE must be type boolean, not type VARCHAR
+db error: ERROR: argument of WHERE must be type boolean, not type text
 
 
 statement error
 CREATE INDEX vmin_bad ON vmin USING inverted(label) WHERE label;
 ----
-db error: ERROR: argument of WHERE must be type boolean, not type VARCHAR
+db error: ERROR: argument of WHERE must be type boolean, not type text
 
 
 statement ok
@@ -409,13 +394,13 @@ CREATE TABLE p_bad_empty (label TEXT, n INT);
 statement error
 CREATE INDEX p_bad_empty_inv ON p_bad_empty USING inverted(label) WHERE label;
 ----
-db error: ERROR: argument of WHERE must be type boolean, not type VARCHAR
+db error: ERROR: argument of WHERE must be type boolean, not type text
 
 
 statement error
 CREATE INDEX p_bad_empty_art ON p_bad_empty (n) WHERE n;
 ----
-db error: ERROR: argument of WHERE must be type boolean, not type INTEGER
+db error: ERROR: argument of WHERE must be type boolean, not type integer
 
 
 statement ok

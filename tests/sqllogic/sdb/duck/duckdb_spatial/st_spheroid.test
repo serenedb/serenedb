@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+query
+SELECT ST_DWithin_Spheroid(
+    st_point(40.6446, -73.7797),
+    st_point(52.3130, 4.7725),
+    6000000.0
+);
+----
+t
+
+# Points within 5000km should return false
+query
+SELECT ST_DWithin_Spheroid(
+    st_point(40.6446, -73.7797),
+    st_point(52.3130, 4.7725),
+    5000000.0
+);
+----
+f
+
+# Same point should be within any positive distance
+query
+SELECT ST_DWithin_Spheroid(
+    st_point(40.6446, -73.7797),
+    st_point(40.6446, -73.7797),
+    0.0
+);
+----
+t
+
+# Same point should be within distance 0
+query
+SELECT ST_DWithin_Spheroid(
+    st_point(0.0, 0.0),
+    st_point(0.0, 0.0),
+    0.0
+);
+----
+t
+
+# Very close points within 1 meter
+query
+SELECT ST_DWithin_Spheroid(
+    st_point(52.373123, 4.892360),
+    st_point(52.373124, 4.892361),
+    1.0
+);
+----
+t
+
+# Verify consistency with ST_Distance_Spheroid
+query
+SELECT ST_DWithin_Spheroid(
+    st_point(40.6446, -73.7797),
+    st_point(52.3130, 4.7725),
+    ST_Distance_Spheroid(
+        st_point(40.6446, -73.7797),
+        st_point(52.3130, 4.7725)
+    )
+);
+----
+t

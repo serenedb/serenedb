@@ -1,0 +1,82 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+SET warnings_as_errors = True;
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_add_column_same_txn_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_add_column_same_txn_table WITH ('format-version' = 3) AS (select range a FROM range(10));
+
+statement ok
+begin;
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_column_same_txn_table ADD COLUMN b int;
+
+query rowsort
+from my_datalake.default_${__DATABASE__}.alter_add_column_same_txn_table;
+----
+0	NULL
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+7	NULL
+8	NULL
+9	NULL
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_column_same_txn_table ADD COLUMN c int DEFAULT 42;
+
+query rowsort
+from my_datalake.default_${__DATABASE__}.alter_add_column_same_txn_table;
+----
+0	NULL	42
+1	NULL	42
+2	NULL	42
+3	NULL	42
+4	NULL	42
+5	NULL	42
+6	NULL	42
+7	NULL	42
+8	NULL	42
+9	NULL	42
+
+statement ok
+commit;
+
+query rowsort
+FROM my_datalake.default_${__DATABASE__}.alter_add_column_same_txn_table;
+----
+0	NULL	42
+1	NULL	42
+2	NULL	42
+3	NULL	42
+4	NULL	42
+5	NULL	42
+6	NULL	42
+7	NULL	42
+8	NULL	42
+9	NULL	42

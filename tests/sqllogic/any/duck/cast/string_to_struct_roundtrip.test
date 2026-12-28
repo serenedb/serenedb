@@ -1,0 +1,61 @@
+show-column-names false
+
+query
+select $${
+	a:{
+		b:{
+			b:300
+		},
+		c:12
+	},
+	c:{
+		a:"\{DuckParty\}"
+	}
+}$$::STRUCT(
+	a STRUCT(
+		b STRUCT(
+			a INT,
+			b VARCHAR
+		),
+		c INT
+	),
+	b INT,
+	c STRUCT(
+		a VARCHAR,
+		b STRUCT(
+			a INT
+		)
+	)
+)
+----
+("(""(,300)"",12)",,"({DuckParty},)")
+
+# Leading and trailing spaces in struct name
+query
+select $${"  test  ": 42}$$::STRUCT("  test  " INTEGER) a, a::VARCHAR::STRUCT("  test  " INTEGER) b, a == b
+----
+(42)	(42)	t
+
+# Escaped quotes in struct name (double quote)
+query
+select $${"  \"test\"  ": 42}$$::STRUCT("  ""test""  " INTEGER) a, a::VARCHAR::STRUCT("  ""test""  " INTEGER) b, a == b
+----
+(42)	(42)	t
+
+# Escaped quotes in struct name (single quote)
+query
+select $${"  \'test\'  ": 42}$$::STRUCT("  'test'  " INTEGER) a, a::VARCHAR::STRUCT("  'test'  " INTEGER) b, a == b
+----
+(42)	(42)	t
+
+# Start and end name with escaped backslashes
+query
+select $${"\\  test  \\": 42}$$::STRUCT("\  test  \" INTEGER) a, a::VARCHAR::STRUCT("\  test  \" INTEGER) b, a == b
+----
+(42)	(42)	t
+
+# Start and end value with escaped backslashes
+query
+select $${"test": \\  test  \\}$$::STRUCT("test" VARCHAR) a, a::VARCHAR::STRUCT("test" VARCHAR) b, a == b
+----
+("\\\\\\\\  test  \\\\\\\\")	("\\\\\\\\  test  \\\\\\\\")	t

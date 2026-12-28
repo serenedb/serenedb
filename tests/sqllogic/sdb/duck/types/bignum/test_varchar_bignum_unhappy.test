@@ -1,0 +1,175 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test unhappy paths of varchar bignum
+
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
+query
+select '-0'::BIGNUM::TEXT
+----
+0
+
+# as above
+query
+select '+0'::BIGNUM::TEXT
+----
+0
+
+# for BC reasons VARINT is an alias for BIGNUM
+# as above
+query
+select '+0'::VARINT::TEXT
+----
+0
+
+statement error
+select '+-0'::BIGNUM
+----
+<slt:ignore>Could not convert string '+-0'<slt:ignore>
+
+
+statement error
+select '-+0'::BIGNUM
+----
+<slt:ignore>Could not convert string '-+0'<slt:ignore>
+
+
+statement error Could not convert string '-'
+select '-'::BIGNUM
+
+# as above
+query
+select '-0010'::BIGNUM::TEXT
+----
+-10
+
+# as above
+query
+select '-0010.'::BIGNUM::TEXT
+----
+-10
+
+# as above
+query
+select '-0010.5'::BIGNUM::TEXT
+----
+-11
+
+# as above
+query
+select '-0010.4999'::BIGNUM::TEXT
+----
+-10
+
+# as above
+query
+select '0010.5'::BIGNUM::TEXT
+----
+11
+
+# as above
+query
+select '0010.4999'::BIGNUM::TEXT
+----
+10
+
+# as above
+query
+select '0.5'::BIGNUM::TEXT
+----
+1
+
+# as above
+query
+select '-0.5'::BIGNUM::TEXT
+----
+-1
+
+# as above
+query
+select '+0.5'::BIGNUM::TEXT
+----
+1
+
+# as above
+query
+select '0.'::BIGNUM::TEXT
+----
+0
+
+# as above
+query
+select '.5'::BIGNUM::TEXT
+----
+1
+
+# as above
+query
+select '-.5'::BIGNUM::TEXT
+----
+-1
+
+statement error
+select '.'::BIGNUM
+----
+<slt:ignore>Could not convert string '.'<slt:ignore>
+
+
+statement error Could not convert string '00-0010'
+select '00-0010'::BIGNUM
+
+# as above
+query
+select '-0010.2'::BIGNUM::TEXT
+----
+-10
+
+# as above
+query
+select '-0010.9'::BIGNUM::TEXT
+----
+-11
+
+# as above
+query
+select '0010.2'::BIGNUM::TEXT
+----
+10
+
+# as above
+query
+select '0010.9'::BIGNUM::TEXT
+----
+11
+
+statement error Could not convert string ''
+select ''::BIGNUM
+
+# as above
+query
+select (-0)::BIGNUM::TEXT
+----
+0
+
+statement error Could not convert string 'bla'
+select 'bla'::BIGNUM
+
+statement error Could not convert string '1000bla'
+select '1000bla'::BIGNUM
+
+statement error
+select '1000.bla'::BIGNUM
+----
+<slt:ignore>Could not convert string '1000.bla'<slt:ignore>
+
+
+statement error
+select '1000...'::BIGNUM
+----
+<slt:ignore>Could not convert string '1000...'<slt:ignore>
+
+
+statement error
+select '1000.0.0'::BIGNUM
+----
+<slt:ignore>Could not convert string '1000.0.0'<slt:ignore>

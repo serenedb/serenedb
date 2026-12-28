@@ -1,0 +1,47 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_day_timestamp;
+
+# Test day transform on TIMESTAMP column
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_day_timestamp (id int, ts TIMESTAMP)
+PARTITIONED BY (day(ts));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_day_timestamp
+select range, make_timestamp(2020, 1, (range % 10) + 1, range % 24, 0, 0)
+from range(50);
+
+statement ok
+create table local_day_ts as
+select range as id, make_timestamp(2020, 1, (range % 10) + 1, range % 24, 0, 0) as ts
+from range(50);
+
+query nosort expected_result
+select * from local_day_ts order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_day_timestamp order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_day_timestamp;
+----
+50

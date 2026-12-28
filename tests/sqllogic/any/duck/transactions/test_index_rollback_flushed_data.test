@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: Test that we revert the global storage correctly after a constraint violation
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER UNIQUE);
+
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (-10);
+
+connection con2
+statement ok
+INSERT INTO integers SELECT range FROM range(2, 4097, 1);
+
+# constraint violation
+connection con2
+statement ok
+INSERT INTO integers VALUES (-10);
+
+# con1 commits first
+connection con1
+statement ok
+COMMIT;
+
+# con2 fails to commit because of the conflict
+onlyif duckdb
+connection con2
+statement error PRIMARY KEY or UNIQUE constraint violation
+COMMIT;
+
+# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation
+skipif duckdb
+connection con2
+statement error
+COMMIT;
+
+statement ok
+INSERT INTO integers SELECT i FROM range(2, 4097, 1) t1(i)
+
+query
+SELECT MAX(i) FROM integers
+----
+4096

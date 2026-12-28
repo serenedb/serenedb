@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: a VARIANT built by a cast holds only bytes the cast wrote, so hashing and plan serialization, which read its blob whole, see no unwritten bytes: a NULL list or array element after a value, and an empty list or JSON array
+
+query
+SELECT count(DISTINCT v) FROM (SELECT ['some long string value', NULL]::VARIANT AS v FROM range(2));
+----
+1
+
+query
+SELECT count(DISTINCT v) FROM (SELECT ['some long string value', NULL]::VARCHAR[2]::VARIANT AS v FROM range(2));
+----
+1
+
+query
+SELECT count(DISTINCT v) FROM (SELECT {'a': []::INTEGER[], 'b': 'some long string value'}::VARIANT AS v FROM range(2));
+----
+1
+
+query
+SELECT count(DISTINCT v) FROM (SELECT '{"a": [], "b": "some long string value"}'::JSON::VARIANT AS v FROM range(2));
+----
+1
+
+query
+SELECT count(*), count(DISTINCT v) FROM (
+	SELECT * FROM (SELECT ['some long string value', NULL]::VARIANT AS v)
+	UNION ALL
+	SELECT * FROM (SELECT ['some long string value', NULL]::VARIANT AS v)
+);
+----
+2	1

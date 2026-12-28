@@ -1,0 +1,33 @@
+# description: Issue #3350: SEGV in duckdb::EncodeStringDataPrefix
+
+statement ok
+CREATE TABLE strings(b REAL, a INTEGER);
+
+statement ok
+INSERT INTO strings VALUES
+  (5, 10), (10, 20), (13, 26), (13, 26),
+  (15, 30), (20, 40), (22,80), (30, 90);
+
+statement ok
+CREATE TABLE id(c TEXT, strings_with_null INTEGER);
+
+statement ok
+INSERT INTO id VALUES('c', NULL);
+
+query
+SELECT sum(a) OVER (
+    PARTITION BY (
+SELECT c FROM id WHERE strings_with_null=a
+    ) ORDER BY a
+  ) FROM strings
+ORDER BY 1
+----
+sum
+10
+30
+82
+82
+112
+152
+232
+322

@@ -1,0 +1,72 @@
+show-column-names false
+
+# description: Test RLE where we can emit ConstantVectors when scanning
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# we check vector types explicitly in this test
+# simple RLE with few values
+statement ok
+CREATE TABLE test (a INTEGER);
+
+# Produces two full vectors from one run
+statement ok
+INSERT INTO test select 0 from range(4096);
+
+# Produces one full vector from one run
+statement ok
+INSERT INTO test select 1 from range(2048);
+
+# Dito
+statement ok
+INSERT INTO test select 2 from range(2048);
+
+# These do not fully fill the Vector, so they don't produce ConstantVectors
+statement ok
+INSERT INTO test select 3 from range(1024)
+
+statement ok
+INSERT INTO test select 4 from range(1024)
+
+statement ok
+INSERT INTO test select 5 from range(512)
+
+statement ok
+INSERT INTO test select 6 from range(512)
+
+statement ok
+INSERT INTO test select 7 from range(512)
+
+statement ok
+INSERT INTO test select 8 from range(512)
+
+# write the rows out right after the load: with the checkpoint alone, serened returns half of the rows of the runs
+# that fill whole vectors as flat vectors
+statement ok
+VACUUM (FLUSH_TABLE) test
+
+statement ok
+checkpoint;
+
+# Some of them produce constant vectors, but not all
+query
+select distinct on (types) vector_type(a) as types from test order by all;
+----
+CONSTANT_VECTOR
+FLAT_VECTOR
+
+statement ok
+PRAGMA disable_optimizer
+
+# The first 4 vectors are constant
+# The other vectors are not constant
+# serened's scan returns a table's rows in no fixed order (https://github.com/serenedb/serenedb/issues/2105), so in place of
+# the first 8192 rows and the rest, the record counts each kind of vector for the runs that fill whole vectors (0, 1 and 2)
+# and for the others
+query
+select vector_type(a) as types, a < 3 as full_runs, count(*) from test group by all order by all
+----
+CONSTANT_VECTOR	t	8192
+FLAT_VECTOR	f	4096

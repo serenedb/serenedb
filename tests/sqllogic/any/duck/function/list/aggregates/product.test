@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: Test the list_product aggregate function
+
+# incorrect usage
+statement error
+select list_product()
+
+statement ok
+CREATE TABLE integers(i INTEGER[]);
+
+statement ok
+INSERT INTO integers VALUES ([1, 2, 4]), (NULL), ([]), ([NULL]), ([1, 2, NULL, 4, NULL])
+
+query rowsort
+SELECT list_product(i)  FROM integers
+----
+8
+8
+NULL
+NULL
+NULL
+
+statement ok
+CREATE TABLE prods AS SELECT LIST(2) AS i FROM range(100) t1(i)
+
+query
+SELECT list_product(i) FROM prods;
+----
+1.2676506002282294e+30
+
+statement ok
+drop table prods
+
+statement ok
+CREATE TABLE prods AS SELECT LIST(2) AS i FROM range(100 // 2) t1(i)
+
+query
+SELECT list_product(i) FROM prods;
+----
+1.125899906842624e+15

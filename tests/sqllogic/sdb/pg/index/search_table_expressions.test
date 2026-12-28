@@ -29,20 +29,12 @@ id
 
 # The predicate pushes down to the expression's own term field.
 query
-EXPLAIN SELECT id FROM num_idx WHERE a + b = 30;
+EXPLAIN (FORMAT compact) SELECT id FROM num_idx WHERE a + b = 30;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: num_idx              │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────────╮ │
-│ │ Field: (a + b)(numeric) │ │
-│ │ Value: 30               │ │
-│ ╰─────────────────────────╯ │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: num_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: (a + b)(numeric); Value: 30}
 
 # --- String expression ---
 statement ok

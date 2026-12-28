@@ -1,0 +1,100 @@
+show-column-names false
+
+control substitution on
+
+# description: json_transform and read_json skip a value that the result has no use for, also when it is NaN, Infinity or a number beyond DOUBLE
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT v, from_json('{"v": ' || v || ', "w": 1}', '{"w": "INTEGER"}'), from_json_strict('{"v": ' || v || ', "w": 1}', '{"w": "INTEGER"}'), from_json('{"o": {"v": ' || v || ', "w": 1}, "d": 1.10}', '{"o": {"w": "INTEGER"}, "d": "DECIMAL(5,2)"}') FROM (VALUES ('NaN'), ('nan'), ('Infinity'), ('-Infinity'), ('-inf'), ('1e999'), ('-1e999'), ('[1, NaN]'), ('{"a": {"b": [-Infinity]}}'), ('[1e999, {"a": NaN}]'), ('[1, NaN,]')) t(v);
+----
+NaN	(1)	(1)	("(1)",1.10)
+nan	(1)	(1)	("(1)",1.10)
+Infinity	(1)	(1)	("(1)",1.10)
+-Infinity	(1)	(1)	("(1)",1.10)
+-inf	(1)	(1)	("(1)",1.10)
+1e999	(1)	(1)	("(1)",1.10)
+-1e999	(1)	(1)	("(1)",1.10)
+[1, NaN]	(1)	(1)	("(1)",1.10)
+{"a": {"b": [-Infinity]}}	(1)	(1)	("(1)",1.10)
+[1e999, {"a": NaN}]	(1)	(1)	("(1)",1.10)
+[1, NaN,]	(1)	(1)	("(1)",1.10)
+
+query
+SELECT v, from_json(v, '"DATE"'), from_json(v, '"TIMESTAMP"'), from_json(v, '"UUID"'), from_json(v, '{"w": "INTEGER"}'), from_json(v, '["INTEGER"]'), from_json(v, '"MAP(VARCHAR, INTEGER)"'), from_json(v, '"INTEGER[2]"'), from_json(v, '"UNION(a INTEGER)"'), from_json(v, '"GEOMETRY"'), from_json(v, '"NULL"') FROM (VALUES ('NaN'), ('nan'), ('Infinity'), ('-Infinity'), ('1e999')) t(v);
+----
+NaN	NULL	NULL	NULL	()	NULL	NULL	NULL	NULL	NULL	NULL
+nan	NULL	NULL	NULL	()	NULL	NULL	NULL	NULL	NULL	NULL
+Infinity	NULL	NULL	NULL	()	NULL	NULL	NULL	NULL	NULL	NULL
+-Infinity	NULL	NULL	NULL	()	NULL	NULL	NULL	NULL	NULL	NULL
+1e999	NULL	NULL	NULL	()	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT v, from_json('{"v": ' || v || ', "d": 1.10}', '{"v": "DATE", "d": "DECIMAL(5,2)"}'), from_json('{"v": [' || v || ', "2024-01-02"], "d": 1.10}', '{"v": ["DATE"], "d": "DECIMAL(5,2)"}'), from_json('{"v": {"a": ' || v || '}}', '{"v": "MAP(VARCHAR, DATE)"}'), from_json('{"v": [' || v || ']}', '{"v": "DOUBLE"}'), from_json('{"v": {"a": ' || v || '}}', '{"v": "DECIMAL(5,2)"}'), from_json('{"v": [1, 2, ' || v || ']}', '{"v": "INTEGER[2]"}') FROM (VALUES ('NaN'), ('Infinity'), ('-Infinity'), ('1e999')) t(v);
+----
+NaN	(,1.10)	("{NULL,2024-01-02}",1.10)	("{""(a,)""}")	()	()	()
+Infinity	(,1.10)	("{NULL,2024-01-02}",1.10)	("{""(a,)""}")	()	()	()
+-Infinity	(,1.10)	("{NULL,2024-01-02}",1.10)	("{""(a,)""}")	()	()	()
+1e999	(,1.10)	("{NULL,2024-01-02}",1.10)	("{""(a,)""}")	()	()	()
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"id": 1, "v": {"a": 1, "x": [NaN, {"y": -Infinity}]}, "t": Infinity}'), (2, '{"id": 2, "v": NaN, "t": "2024-01-02"}'), (3, '{"id": 3, "v": {"a": 3, "x": 1e999}, "t": [NaN]}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/skipped_values.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/skipped_values.ndjson', columns = {'id': 'DECIMAL(5,2)', 'v': 'STRUCT(a INTEGER)', 't': 'DATE'}, ignore_errors = true) ORDER BY id;
+----
+1.00	(1)	NULL
+2.00	()	2024-01-02
+3.00	(3)	NULL
+
+query
+SELECT id FROM read_json('${__TEST_DIR__}/skipped_values.ndjson', columns = {'id': 'INTEGER', 'v': 'STRUCT(a INTEGER)', 't': 'DATE'}, ignore_errors = true) WHERE v.a = 3 OR t = '2024-01-02' ORDER BY id;
+----
+2
+3
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"name":"a"}}'), (2, '{"type":"Feature","geometry":{"type":"Point","coordinates":[3,4]},"properties":NaN}'), (3, '{"type":"Feature","geometry":{"type":"Point","coordinates":[5,6]},"properties":[Infinity]}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/skipped_properties.geojsonl' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT name, geometry::VARCHAR FROM read_json('${__TEST_DIR__}/skipped_properties.geojsonl', sample_size = 1, ignore_errors = true) ORDER BY 2;
+----
+a	POINT (1 2)
+NULL	POINT (3 4)
+NULL	POINT (5 6)
+
+query
+SELECT from_json('[1, NaN]', '"TUPLE(INTEGER)"'), from_json('[1, [Infinity], "x"]', '"TUPLE(INTEGER)"');
+----
+(1)	(1)
+
+onlyif duckdb
+statement error
+SELECT from_json_strict('[1, 2, NaN]', '"INTEGER[2]"');
+----
+Invalid Input Error: Expected array of size 2, but got '[1,2,NaN]' with size 3
+
+
+skipif duckdb
+statement error
+SELECT from_json_strict('[1, 2, NaN]', '"INTEGER[2]"');
+----
+db error: ERROR: Expected array of size 2, but got '[1,2,NaN]' with size 3
+
+
+# a type that JSON is not read into gives the same error for every value
+onlyif duckdb
+statement error
+SELECT from_json('{"v": NaN}', '{"v": "VARIANT"}');
+----
+Not implemented Error: Cannot read a value of type VARIANT from a json file
+
+
+skipif duckdb
+statement error
+SELECT from_json('{"v": NaN}', '{"v": "VARIANT"}');
+----
+db error: ERROR: Cannot read a value of type VARIANT from a json file

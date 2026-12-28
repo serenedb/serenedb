@@ -1,0 +1,73 @@
+control substitution on
+
+# An attachment belongs to its session: no other one sees it, whoever it is.
+
+statement ok
+DROP ROLE IF EXISTS eaw_reader;
+
+
+statement ok
+CREATE ROLE eaw_reader LOGIN PASSWORD 'eaw_pw';
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS eaw_side_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+DROP SCHEMA IF EXISTS eaw_side_${__DATABASE__}.eaw_${__DATABASE__} CASCADE;
+
+
+statement ok
+CREATE SCHEMA eaw_side_${__DATABASE__}.eaw_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t AS SELECT 1 AS a;
+
+
+query
+SELECT a FROM eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t;
+----
+a
+1
+
+
+connection c_eaw user=eaw_reader password=eaw_pw
+statement error
+SELECT a FROM eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t;
+----
+db error: ERROR: relation "eaw_side_<slt:ignore>.eaw_t" does not exist
+DETAIL: There is no database or server "eaw_side_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+connection c_eaw user=eaw_reader password=eaw_pw
+statement error
+INSERT INTO eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t VALUES (2);
+----
+db error: ERROR: relation "eaw_side_<slt:ignore>.eaw_t" does not exist
+DETAIL: There is no database or server "eaw_side_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+connection other
+statement error
+SELECT a FROM eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t;
+----
+db error: ERROR: relation "eaw_side_<slt:ignore>.eaw_t" does not exist
+DETAIL: There is no database or server "eaw_side_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+connection default
+statement ok
+DROP SCHEMA eaw_side_${__DATABASE__}.eaw_${__DATABASE__} CASCADE;
+
+
+statement ok
+DETACH eaw_side_${__DATABASE__};
+
+
+statement ok
+DROP ROLE eaw_reader;

@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: Test constant or null
+
+query
+SELECT constant_or_null(1, NULL), constant_or_null(1, 10)
+----
+NULL	1
+
+query rowsort
+SELECT constant_or_null(1, case when i%2=0 then null else i end) from range(5) tbl(i)
+----
+1
+1
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT constant_or_null(1, case when i%2=0 then null else i end, case when i%2=1 then null else i end) from range(5) tbl(i)
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+
+statement error
+SELECT constant_or_null(1);
+
+statement error
+SELECT constant_or_null();

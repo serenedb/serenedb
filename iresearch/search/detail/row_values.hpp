@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/json_leaf.hpp"
@@ -64,7 +64,7 @@ class RowValues {
       visit(value);
       return;
     }
-    const auto leaf = _reader.Read({value.GetData(), value.GetSize()});
+    const auto leaf = _reader.Read(value.AsView());
     if (leaf.kind == JsonLeafKind::String) {
       visit(duckdb::string_t{leaf.string.data(),
                              static_cast<uint32_t>(leaf.string.size())});
@@ -75,8 +75,8 @@ class RowValues {
   duckdb::UnifiedVectorFormat _format;
   duckdb::UnifiedVectorFormat _children;
   duckdb::LogicalTypeId _type = duckdb::LogicalTypeId::VARCHAR;
-  uint64_t _array_size = 0;
   bool _json = false;
+  uint64_t _array_size = 0;
   duckdb::ArenaAllocator _strings{duckdb::Allocator::DefaultAllocator()};
   JsonLeafReader _reader{_strings};
 };

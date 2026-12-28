@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+# description: Test glob **
+
+# tests without previous directories
+# the globs start at the crawl data: a relative glob starts at the server's working directory, which differs
+# between serened and DuckDB's runner, and from the repository's root it would crawl the whole tree
+query
+select count(*) > 0 from glob('${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/**');
+----
+t
+
+# as above; both engines find the 8 files DuckDB's own test expects
+query
+select count(*) from glob('${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/**/samename/*');
+----
+8

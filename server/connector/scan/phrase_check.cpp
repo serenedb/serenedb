@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/detail/compiled_phrase.hpp>
 #include <iresearch/search/detail/token_phrase.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
@@ -29,7 +29,7 @@
 #include <memory>
 #include <utility>
 
-#include "connector/scan/deferred_check.h"
+#include "connector/scan/deferred_check.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -40,7 +40,7 @@ const irs::ByPhrase& PhraseOf(const irs::Filter& source) noexcept {
 
 struct PhraseCheckData {
   explicit PhraseCheckData(irs::Filter::ptr phrase,
-                           const irs::IndexReader& reader)
+                           std::span<const irs::SegmentView> reader)
     : source{std::move(phrase)},
       compiled{PhraseOf(*source).options(),
                {},
@@ -64,8 +64,8 @@ struct PhraseCheckState final : duckdb::FunctionLocalState {
 
 void CheckPhrase(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                  duckdb::Vector& result) {
-  auto& check = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                  ->Cast<PhraseCheckState>()
+  auto& check = irs::utils::downCast<PhraseCheckState>(
+                  *duckdb::ExecuteFunctionState::GetFunctionState(state))
                   .check;
   check.Bind(args.data[0], args.size());
   auto* out = duckdb::FlatVector::GetDataMutable<bool>(result);
@@ -78,12 +78,12 @@ void CheckPhrase(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 DeferredCheck MakePhraseCheck(irs::Filter::ptr source, irs::field_id column,
                               const duckdb::LogicalType& type,
-                              const irs::IndexReader& reader) {
+                              std::span<const irs::SegmentView> reader) {
   auto data =
     std::make_shared<const PhraseCheckData>(std::move(source), reader);
   const auto& phrase = PhraseOf(*data->source);
   return Split(phrase, column, type, "sdb_phrase_check", CheckPhrase,
-               duckdb::make_uniq<PhraseCheckBind>(std::move(data)),
+               std::make_unique<PhraseCheckBind>(std::move(data)),
                InitCheck<PhraseCheckState, PhraseCheckData>);
 }
 

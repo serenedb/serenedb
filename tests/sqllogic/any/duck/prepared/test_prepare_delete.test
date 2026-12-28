@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: PREPARE for DELETE
+
+statement ok
+CREATE TABLE b (i TINYINT)
+
+statement ok
+INSERT INTO b VALUES (1), (2), (3), (4), (5)
+
+statement ok
+PREPARE ps1 AS DELETE FROM b WHERE i=$1
+
+query
+SELECT * FROM b ORDER BY 1
+----
+1
+2
+3
+4
+5
+
+statement ok
+EXECUTE ps1(3)
+
+query
+SELECT * FROM b ORDER BY 1
+----
+1
+2
+4
+5
+
+statement ok
+DROP TABLE b CASCADE

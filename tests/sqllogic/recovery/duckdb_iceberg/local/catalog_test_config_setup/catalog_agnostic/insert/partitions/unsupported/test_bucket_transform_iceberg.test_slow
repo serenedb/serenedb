@@ -1,0 +1,35 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test that BUCKET partition transform is supported for INSERT
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_bucket_transform;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_bucket_transform (id int, val varchar);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_bucket_transform SET PARTITIONED BY (bucket(16, id));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_bucket_transform select range, 'val' from range(10);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_bucket_transform;
+----
+10

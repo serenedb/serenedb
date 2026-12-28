@@ -1,0 +1,54 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test UUID with persistent storage
+
+# load the DB from disk
+# create a table with uuid
+statement ok
+CREATE TABLE uuids (u uuid);
+
+statement ok
+INSERT INTO uuids VALUES ('A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11'), (NULL), ('47183823-2574-4bfd-b411-99ed177d3e43'), ('{10203040506070800102030405060708}');
+
+# reload the database from disk a few times, and check that the data is still there
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM uuids
+----
+10203040-5060-7080-0102-030405060708
+47183823-2574-4bfd-b411-99ed177d3e43
+NULL
+a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+
+# can query by the upper case
+query
+SELECT * FROM uuids WHERE u = 'A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11'
+----
+a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+
+# can also query by the standard format
+query
+SELECT * FROM uuids WHERE u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'
+----
+a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+
+query
+SELECT u FROM uuids WHERE u > '10203040-5060-7080-0102-030405060708' ORDER BY 1;
+----
+47183823-2574-4bfd-b411-99ed177d3e43
+a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+
+endloop

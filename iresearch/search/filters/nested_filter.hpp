@@ -24,6 +24,7 @@
 
 #include <compare>
 #include <functional>
+#include <memory>
 #include <variant>
 
 #include "iresearch/search/filters/filter.hpp"
@@ -36,7 +37,7 @@ class ByNestedFilter;
 
 struct Match {
   constexpr explicit Match(doc_id_t value) noexcept
-    : Match{value, doc_limits::eof()} {}
+    : Match{value, doc_limits::kEOF} {}
 
   constexpr Match(doc_id_t min, doc_id_t max) noexcept : min(min), max(max) {}
 
@@ -55,14 +56,14 @@ static constexpr Match kMatchNone{0, 0};
 static constexpr Match kMatchAny{1};
 
 struct ParentDocs : lead::Node {
-  using ptr = memory::managed_ptr<ParentDocs>;
+  using ptr = std::unique_ptr<ParentDocs>;
 
   virtual doc_id_t Prev() const noexcept = 0;
 };
 
-using ParentProvider = std::function<ParentDocs::ptr(const SubReader&)>;
+using ParentProvider = std::function<ParentDocs::ptr(const SegmentView&)>;
 
-using MatchProvider = std::function<lead::Node::ptr(const SubReader&)>;
+using MatchProvider = std::function<lead::Node::ptr(const SegmentView&)>;
 
 struct ByNestedOptions {
   using FilterType = ByNestedFilter;
@@ -99,7 +100,7 @@ bool IsValidMatch(const ByNestedOptions::MatchType& match) noexcept;
 
 class ByNestedFilter final : public FilterWithOptions<ByNestedOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

@@ -1,0 +1,63 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test warning for OFFSET over non-deterministic row order
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET enable_logging=true;
+
+statement ok
+SET warnings_as_errors=true;
+
+statement ok
+SET preserve_insertion_order=true;
+
+statement ok
+CREATE TABLE t AS SELECT range i FROM range(100);
+
+# a table keeps no insertion order, also with preserve_insertion_order=true
+statement error
+SELECT i FROM t OFFSET 5;
+----
+db error: ERROR: OFFSET is applied to a query whose row order is not guaranteed<slt:ignore>
+
+
+# LIMIT without OFFSET does not warn, even if the order is not guaranteed
+statement ok
+SELECT i % 3, COUNT(*) FROM t GROUP BY 1 LIMIT 2;
+
+# OFFSET over an aggregate: order is not guaranteed, warns
+statement error
+SELECT i % 3, COUNT(*) FROM t GROUP BY 1 OFFSET 1;
+----
+db error: ERROR: OFFSET is applied to a query whose row order is not guaranteed<slt:ignore>
+
+
+# same for LIMIT combined with OFFSET
+statement error
+SELECT i % 3, COUNT(*) FROM t GROUP BY 1 LIMIT 2 OFFSET 1;
+----
+db error: ERROR: OFFSET is applied to a query whose row order is not guaranteed<slt:ignore>
+
+
+# ORDER BY makes it deterministic again
+statement ok
+SELECT i % 3, COUNT(*) FROM t GROUP BY 1 ORDER BY 1 OFFSET 1;
+
+statement ok
+SET preserve_insertion_order=false;
+
+# and without it
+statement error
+SELECT i FROM t OFFSET 5;
+----
+db error: ERROR: OFFSET is applied to a query whose row order is not guaranteed<slt:ignore>
+
+
+# but not with LIMIT only
+statement ok
+SELECT i FROM t LIMIT 5;

@@ -1,0 +1,49 @@
+query
+SELECT unnest([[1,2],[3]], recursive := true) AS u ORDER BY u;
+----
+u
+1
+2
+3
+
+
+statement error
+SELECT unnest([[1,2],[3]], recursive := (SELECT true)) AS u;
+----
+<REGEX>:.*UNNEST (parameter "recursive" must be a constant|- unsupported extra argument).*
+
+
+statement error
+SELECT unnest([[1,2],[3]], recursive := random() > 2) AS u;
+----
+<REGEX>:.*UNNEST parameter "recursive" must be a constant.*
+
+
+statement ok
+CREATE TABLE unco_lists (l INT[][], b BOOLEAN);
+
+
+statement ok
+INSERT INTO unco_lists VALUES ([[1,2],[3]], true);
+
+
+statement error
+SELECT unnest(l, recursive := b) AS u FROM unco_lists;
+----
+<REGEX>:.*UNNEST (parameter "recursive" must be a constant|- unsupported extra argument).*
+
+
+statement error
+SELECT unnest([[1,2],[3]], recursive := NULL) AS u;
+----
+<REGEX>:.*UNNEST parameter "recursive" cannot be NULL.*
+
+
+statement error
+SELECT unnest([[1,2],[3]], max_depth := NULL::INT) AS u;
+----
+<REGEX>:.*UNNEST parameter "max_depth" cannot be NULL.*
+
+
+statement ok
+DROP TABLE unco_lists;

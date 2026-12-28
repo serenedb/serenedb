@@ -1,0 +1,101 @@
+show-column-names false
+control comparemode duckdb
+
+# description: DISCARD PLANS, SEQUENCES, TEMP and ALL
+
+statement ok
+PREPARE s AS SELECT 1
+
+statement ok
+DISCARD PLANS
+
+statement ok
+DISCARD SEQUENCES
+
+statement ok
+DISCARD TEMP
+
+statement ok
+DISCARD TEMPORARY
+
+statement ok
+CREATE TABLE pt (a INTEGER)
+
+statement ok
+CREATE TEMP TABLE tt (a INTEGER)
+
+statement ok
+CREATE TEMP VIEW tv AS SELECT * FROM tt
+
+statement ok
+CREATE TEMP SEQUENCE ts
+
+statement ok
+CREATE TEMP MACRO tm() AS 42
+
+statement ok
+BEGIN
+
+statement ok
+DISCARD TEMP
+
+statement error does not exist
+SELECT * FROM tt
+
+statement ok
+ROLLBACK
+
+query
+SELECT count(*) FROM tv
+----
+0
+
+statement ok
+DISCARD TEMP
+
+statement error does not exist
+SELECT * FROM tt
+
+statement error does not exist
+SELECT * FROM tv
+
+statement error does not exist
+SELECT nextval('ts')
+
+statement error does not exist
+SELECT tm()
+
+query
+SELECT 42::INTEGER
+----
+42
+
+query
+SELECT count(*) FROM pt
+----
+0
+
+statement ok
+CREATE TEMP TABLE tt (a INTEGER)
+
+statement ok
+SET explain_output = 'all'
+
+statement ok
+DISCARD ALL
+
+query
+SELECT lower(current_setting('explain_output')::VARCHAR)
+----
+physical_only
+
+statement error prepared statement "s" does not exist
+EXECUTE s
+
+statement error does not exist
+SELECT * FROM tt
+
+query
+SELECT count(*) FROM pt
+----
+0

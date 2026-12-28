@@ -1,0 +1,246 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.bounds_nested_types;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.bounds_nested_types (
+date_array DATE[],
+timestamp_array TIMESTAMP[],
+timestamptz_array TIMESTAMPTZ[]
+);
+
+statement error
+insert into my_datalake.default_${__DATABASE__}.bounds_nested_types values
+(
+    [DATE 'infinity'],
+    [TIMESTAMP 'infinity'],
+    [TIMESTAMPTZ 'infinity'],
+);
+----
+<REGEX>:.*Cannot write infinity.*
+
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.bounds_nested_types values
+(
+    [DATE '1990-01-01'],
+    [TIMESTAMP '1990-01-01 00:00:00'],
+    [TIMESTAMPTZ '1990-01-01 00:00:00'],
+);
+
+query
+select column_name, upper_bound, lower_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.bounds_nested_types') order by all;
+----
+date_array	NULL	NULL
+element	1990-01-01	1990-01-01
+element	1990-01-01 00:00:00	1990-01-01 00:00:00
+element	1990-01-01 00:00:00+00	1990-01-01 00:00:00+00
+timestamp_array	NULL	NULL
+timestamptz_array	NULL	NULL
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.duckdb_nested_types;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.duckdb_nested_types (
+ id INT,
+ name VARCHAR,
+ address STRUCT(
+     street VARCHAR,
+     city VARCHAR,
+     zip VARCHAR
+ ),
+ phone_numbers VARCHAR[],
+ metadata MAP(VARCHAR, VARCHAR)
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.duckdb_nested_types VALUES (
+    1,
+    'Alice',
+    {'street': '123 Main St', 'city': 'Metropolis', 'zip': '12345'},
+    ['123-456-7890', '987-654-3210'],
+    MAP(['age', 'membership'], ['30', 'gold'])
+);
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.duckdb_nested_types;
+----
+1	Alice	("123 Main St",Metropolis,12345)	{123-456-7890,987-654-3210}	{"(age,30)","(membership,gold)"}
+
+query
+select column_name,column_type, upper_bound, lower_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.duckdb_nested_types') order by column_name;
+----
+address	STRUCT(street VARCHAR, city VARCHAR, zip VARCHAR)	NULL	NULL
+city	VARCHAR	Metropolis	Metropolis
+element	VARCHAR	987-654-3210	123-456-7890
+id	INTEGER	1	1
+key	VARCHAR	membership	age
+metadata	MAP(VARCHAR, VARCHAR)	NULL	NULL
+name	VARCHAR	Alice	Alice
+phone_numbers	VARCHAR[]	NULL	NULL
+street	VARCHAR	123 Main St	123 Main St
+value	VARCHAR	gold	30
+zip	VARCHAR	12345	12345
+
+# value_counts are written to the manifest on INSERT (one row -> value_count of 1 for the top-level columns)
+query
+select column_name, value_count from iceberg_column_stats('my_datalake.default_${__DATABASE__}.duckdb_nested_types') where column_name in ('id', 'name') order by column_name;
+----
+id	1
+name	1
+
+# --- write.metadata.metrics.* gates the primitive-leaf bounds ---------------
+
+# truncate(8): leaf string bounds are truncated on a code-point boundary
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_nested_trunc;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_nested_trunc (
+    s STRUCT(sf VARCHAR),
+    l VARCHAR[],
+    m MAP(VARCHAR, VARCHAR)
+) WITH ('write.metadata.metrics.default'='truncate(8)');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_nested_trunc VALUES (
+    {'sf': 'abcdefghijklmnop'},
+    ['abcdefghijklmnop'],
+    MAP(['abcdefghijklmnop'], ['abcdefghijklmnop'])
+);
+
+query
+select column_name, lower_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.mm_nested_trunc')
+where column_name in ('sf', 'element', 'key', 'value') order by column_name;
+----
+element	abcdefgh
+key	abcdefgh
+sf	abcdefgh
+value	abcdefgh
+
+# full: leaf string bounds are written untruncated
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_nested_full;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_nested_full (
+    s STRUCT(sf VARCHAR),
+    l VARCHAR[],
+    m MAP(VARCHAR, VARCHAR)
+) WITH ('write.metadata.metrics.default'='full');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_nested_full VALUES (
+    {'sf': 'abcdefghijklmnop'},
+    ['abcdefghijklmnop'],
+    MAP(['abcdefghijklmnop'], ['abcdefghijklmnop'])
+);
+
+query
+select column_name, lower_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.mm_nested_full')
+where column_name in ('sf', 'element', 'key', 'value') order by column_name;
+----
+element	abcdefghijklmnop
+key	abcdefghijklmnop
+sf	abcdefghijklmnop
+value	abcdefghijklmnop
+
+# none: no leaf bounds and no value_counts for any column
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_nested_none;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_nested_none (
+    s STRUCT(sf VARCHAR),
+    l VARCHAR[],
+    m MAP(VARCHAR, VARCHAR)
+) WITH ('write.metadata.metrics.default'='none');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_nested_none VALUES (
+    {'sf': 'abcdefghijklmnop'},
+    ['abcdefghijklmnop'],
+    MAP(['abcdefghijklmnop'], ['abcdefghijklmnop'])
+);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable nested_none_mp = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.mm_nested_none') order by manifest_sequence_number desc limit 1);
+
+query
+select
+    (select count(*) from (select unnest(map_keys(lower_bounds)) k from (select unnest(data_file) from read_avro(getvariable('nested_none_mp'))))),
+    (select count(*) from (select unnest(map_keys(value_counts)) k from (select unnest(data_file) from read_avro(getvariable('nested_none_mp')))));
+----
+0	0
+
+statement ok
+commit
+
+# --- per-column overrides on nested leaves via the Iceberg dotted field name -----
+# Iceberg names the synthetic nested fields 'element' (list), 'key'/'value' (map),
+# so a leaf override is keyed as write.metadata.metrics.column.<parent>.<leaf> - the
+# same path DuckDB resolves via GetFromPath. Give each leaf a different truncate
+# length and let one leaf fall through to the table default to prove each override
+# is honored independently.
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_nested_percol;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_nested_percol (
+    s STRUCT(sf VARCHAR),
+    l VARCHAR[],
+    m MAP(VARCHAR, VARCHAR)
+) WITH (
+    'write.metadata.metrics.default'='truncate(16)',
+    'write.metadata.metrics.column.s.sf'='truncate(4)',
+    'write.metadata.metrics.column.l.element'='full',
+    'write.metadata.metrics.column.m.key'='truncate(8)'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_nested_percol VALUES (
+    {'sf': 'abcdefghijklmnopqrstuvwxyz'},
+    ['abcdefghijklmnopqrstuvwxyz'],
+    MAP(['abcdefghijklmnopqrstuvwxyz'], ['abcdefghijklmnopqrstuvwxyz'])
+);
+
+# sf -> truncate(4); element -> full (untruncated); key -> truncate(8);
+# value has no override so it inherits the table default truncate(16)
+query
+select column_name, lower_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.mm_nested_percol')
+where column_name in ('sf', 'element', 'key', 'value') order by column_name;
+----
+element	abcdefghijklmnopqrstuvwxyz
+key	abcdefgh
+sf	abcd
+value	abcdefghijklmnop

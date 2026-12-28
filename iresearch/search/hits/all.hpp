@@ -23,7 +23,7 @@
 #include <algorithm>
 #include <span>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/hits/root.hpp"
@@ -36,9 +36,7 @@ namespace irs::hits {
 class All : public Root {
  public:
   All(ColumnArgsFetcher& fetcher, doc_id_t count, score_t score = 0) noexcept
-    : _end{doc_limits::min() + count},
-      _score{ScoreFunction::Constant(score)},
-      _fetcher{fetcher} {}
+    : _end{count}, _score{ScoreFunction::Constant(score)}, _fetcher{fetcher} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out,
                score_t* IRS_RESTRICT scores) final {
@@ -47,15 +45,15 @@ class All : public Root {
     for (uint32_t i = 0; i != n; ++i) {
       out[i] = min + i;
     }
+    static_assert(kPostingBlock > kScoreBlock);
     uint32_t offset = 0;
-    for (; offset + kScoreBlock <= n; offset += kScoreBlock) {
-      _fetcher.FetchScoreBlock(
-        std::span<const doc_id_t, kScoreBlock>{out + offset, kScoreBlock});
-      _score.ScoreBlock(scores + offset);
+    for (; offset + kPostingBlock <= n; offset += kPostingBlock) {
+      FetchAndScorePostingBlock(_fetcher, _score, out + offset, scores + offset,
+                                doc_limits::kInvalid);
     }
     if (offset != n) {
-      _fetcher.Fetch(std::span<const doc_id_t>{out + offset, n - offset});
-      _score.Score(scores + offset, static_cast<scores_size_t>(n - offset));
+      FetchAndScore(_fetcher, _score, out + offset, scores + offset,
+                    n - offset);
     }
     return n;
   }

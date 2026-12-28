@@ -1,0 +1,55 @@
+# description: Test ART index on table with multiple columns
+
+statement ok
+CREATE TABLE integers(i BIGINT, j INTEGER, k VARCHAR)
+
+statement ok
+CREATE INDEX i_index ON integers(j)
+
+statement ok
+INSERT INTO integers VALUES (10, 1, 'hello'), (11, 2, 'world')
+
+# condition on "i"
+query
+SELECT i FROM integers WHERE i=10
+----
+i
+10
+
+query
+SELECT * FROM integers WHERE i=10
+----
+i	j	k
+10	1	hello
+
+# condition on "j"
+query
+SELECT j FROM integers WHERE j=1
+----
+j
+1
+
+query
+SELECT * FROM integers WHERE j=1
+----
+i	j	k
+10	1	hello
+
+# condition on "k"
+query
+SELECT k FROM integers WHERE k='hello'
+----
+k
+hello
+
+query
+SELECT i, k FROM integers WHERE k='hello'
+----
+i	k
+10	hello
+
+query
+SELECT * FROM integers WHERE k='hello'
+----
+i	j	k
+10	1	hello

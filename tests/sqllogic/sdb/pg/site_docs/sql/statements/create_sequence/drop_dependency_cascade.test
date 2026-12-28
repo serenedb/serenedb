@@ -18,7 +18,8 @@ statement ok
 DROP SEQUENCE id_sequence CASCADE;
 
 query
-SELECT * FROM tbl;
+SELECT *
+FROM tbl;
 ----
 id	s
 1	default is the next value from id_sequence

@@ -1,0 +1,54 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: RLE filtering preserves rows across runs, vectors, and partial row groups
+
+statement ok
+CREATE DATABASE fragments;
+
+statement ok
+USE fragments;
+
+statement ok
+CREATE TABLE runs AS SELECT i AS id,((i//997)%3)::BIGINT k FROM range(122891) t(i);
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT count(*),sum(id),sum(k) FROM runs WHERE k=1;
+----
+40877	2506373255	40877
+
+query
+SELECT count(*),sum(id),sum(k) FROM runs WHERE k>=1;
+----
+81754	5053500879	122631
+
+query
+SELECT count(*),sum(id),sum(k) FROM runs WHERE k=0 OR k=2;
+----
+82014	5044664240	81754
+
+query
+SELECT count(*),sum(id),sum(k) FROM runs WHERE id%7=0 AND k=1;
+----
+5840	358088360	5840
+
+query
+SELECT count(*),sum(id),sum(k) FROM runs WHERE id>=1001 AND id<122883 AND k=2;
+----
+40877	2547127624	81754
+
+query
+SELECT count(*),sum(id),sum(k) FROM runs JOIN (VALUES (2::BIGINT)) b(k) USING(k);
+----
+40877	2547127624	81754
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DROP DATABASE fragments;

@@ -1,7 +1,6 @@
 # COMMENT ON for non-table catalog objects: views (and view columns),
 # sequences, types, macros/functions, and indexes. Each comment persists in
 # the SereneDB catalog and surfaces through the matching duckdb_*() function.
-# COMMENT ON TABLE also accepts a view (PG and native duckdb behavior).
 # tables and table columns are covered by comment.test.
 
 statement ok
@@ -32,21 +31,24 @@ statement ok
 COMMENT ON VIEW cob_v IS 'view note';
 
 query
-SELECT comment FROM duckdb_views() WHERE view_name = 'cob_v' AND database_name = current_database();
+SELECT comment FROM sdb_views() WHERE view_name = 'cob_v' AND database_name = current_database();
 ----
 comment
 view note
 
 
-# COMMENT ON TABLE on a view targets the view.
-statement ok
+# COMMENT ON TABLE rejects a view.
+statement error
 COMMENT ON TABLE cob_v IS 'view via table form';
+----
+db error: ERROR: "cob_v" is not a table
+
 
 query
-SELECT comment FROM duckdb_views() WHERE view_name = 'cob_v' AND database_name = current_database();
+SELECT comment FROM sdb_views() WHERE view_name = 'cob_v' AND database_name = current_database();
 ----
 comment
-view via table form
+view note
 
 
 # View column comments resolve aliases to the underlying query column.
@@ -54,7 +56,7 @@ statement ok
 COMMENT ON COLUMN cob_v.bv IS 'view col note';
 
 query
-SELECT column_name, comment FROM duckdb_columns() WHERE table_name = 'cob_v' AND database_name = current_database() ORDER BY 1;
+SELECT column_name, comment FROM sdb_columns() WHERE table_name = 'cob_v' AND database_name = current_database() ORDER BY 1;
 ----
 column_name	comment
 av	NULL
@@ -64,7 +66,7 @@ bv	view col note
 statement error
 COMMENT ON COLUMN cob_v.nope IS 'x';
 ----
-db error: ERROR: View "cob_v" does not have a column with name "nope"
+db error: ERROR: column "nope" of relation "cob_v" does not exist
 
 
 # COMMENT ON VIEW rejects non-views.
@@ -80,7 +82,7 @@ statement ok
 COMMENT ON SEQUENCE cob_seq IS 'seq note';
 
 query
-SELECT comment FROM duckdb_sequences() WHERE sequence_name = 'cob_seq' AND database_name = current_database();
+SELECT comment FROM sdb_sequences() WHERE sequence_name = 'cob_seq' AND database_name = current_database();
 ----
 comment
 seq note
@@ -100,7 +102,7 @@ statement ok
 COMMENT ON TYPE cob_mood IS 'type note';
 
 query
-SELECT comment FROM duckdb_types() WHERE type_name = 'cob_mood' AND database_name = current_database();
+SELECT comment FROM sdb_types() WHERE type_name = 'cob_mood' AND database_name = current_database();
 ----
 comment
 type note
@@ -112,7 +114,7 @@ statement ok
 COMMENT ON MACRO cob_add1 IS 'macro note';
 
 query
-SELECT DISTINCT comment FROM duckdb_functions() WHERE function_name = 'cob_add1' AND database_name = current_database();
+SELECT DISTINCT comment FROM sdb_functions() WHERE function_name = 'cob_add1' AND database_name = current_database();
 ----
 comment
 macro note
@@ -127,7 +129,7 @@ statement ok
 COMMENT ON INDEX cob_inv IS 'inverted note';
 
 query
-SELECT index_name, comment FROM duckdb_indexes() WHERE index_name LIKE 'cob_%' AND database_name = current_database() ORDER BY 1;
+SELECT index_name, comment FROM sdb_indexes() WHERE index_name LIKE 'cob_%' AND database_name = current_database() ORDER BY 1;
 ----
 index_name	comment
 cob_inv	inverted note
@@ -149,28 +151,28 @@ statement ok
 COMMENT ON INDEX cob_inv IS NULL;
 
 query
-SELECT comment FROM duckdb_views() WHERE view_name = 'cob_v' AND database_name = current_database();
+SELECT comment FROM sdb_views() WHERE view_name = 'cob_v' AND database_name = current_database();
 ----
 comment
 NULL
 
 
 query
-SELECT comment FROM duckdb_columns() WHERE table_name = 'cob_v' AND column_name = 'bv' AND database_name = current_database();
+SELECT comment FROM sdb_columns() WHERE table_name = 'cob_v' AND column_name = 'bv' AND database_name = current_database();
 ----
 comment
 NULL
 
 
 query
-SELECT comment FROM duckdb_sequences() WHERE sequence_name = 'cob_seq' AND database_name = current_database();
+SELECT comment FROM sdb_sequences() WHERE sequence_name = 'cob_seq' AND database_name = current_database();
 ----
 comment
 NULL
 
 
 query
-SELECT comment FROM duckdb_indexes() WHERE index_name = 'cob_inv' AND database_name = current_database();
+SELECT comment FROM sdb_indexes() WHERE index_name = 'cob_inv' AND database_name = current_database();
 ----
 comment
 NULL

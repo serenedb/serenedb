@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: ENUM types used in temporary table
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TEMP TABLE tbl_temp (name varchar , cur_mood mood);
+
+statement ok
+insert into tbl_temp values ('bla', 'sad'), ('bla_2', 'happy')
+
+query
+select count(*) from tbl_temp;
+----
+2
+
+statement error Could not convert string 'invalid'
+insert into tbl_temp values ('bla', 'invalid')
+
+# We can drop the type and the temp table is still fine
+# serened refuses to drop a type that a column uses, as PostgreSQL does and its docs on enums say
+statement error
+DROP TYPE mood;
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column cur_mood of table pg_temp.tbl_temp depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+insert into tbl_temp values ('bla', 'sad'), ('bla_2', 'happy')
+
+query
+select count(*) from tbl_temp;
+----
+4
+
+statement error Could not convert string 'invalid'
+insert into tbl_temp values ('bla', 'invalid')

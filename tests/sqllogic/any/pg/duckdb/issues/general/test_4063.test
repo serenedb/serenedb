@@ -1,0 +1,7 @@
+# description: Issue 4063: First_value window function sanitizer issue
+
+query
+SELECT first_value(1) OVER ()
+----
+first_value
+1

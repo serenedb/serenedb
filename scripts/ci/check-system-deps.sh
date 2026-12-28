@@ -63,6 +63,6 @@ while IFS= read -r binary; do
 			failed=1
 		fi
 	done < <(readelf -d "$binary" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
-done < <(find "$BUILD_DIR/bin" "$BUILD_DIR/third_party/duckdb/test" -maxdepth 1 -type f -perm -u+x 2>/dev/null)
+done < <(find "$BUILD_DIR/bin" -maxdepth 1 -type f -perm -u+x 2>/dev/null)
 
 exit "$failed"

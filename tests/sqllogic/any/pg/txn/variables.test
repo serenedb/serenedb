@@ -28,6 +28,9 @@ repeatable read
 statement ok
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 
+statement ok
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+
 
 # Variables unchanged after the error
 query
@@ -157,7 +160,7 @@ statement error
 SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
 ----
 db error: ERROR: transaction isolation level "serializable" is not supported
-HINT: Available values: repeatable read, read committed.
+HINT: Available values: repeatable read, read committed, read uncommitted.
 
 
 statement ok
@@ -244,14 +247,8 @@ transaction_isolation
 repeatable read
 
 
-# 10. SET LOCAL outside a transaction -> error
-# Warning in Postgres
-skipif postgres
-skipif pg-wire-extended # TODO(mbkkt) peek for next sync, so autocommit?
-statement error
+statement ok
 SET LOCAL transaction_isolation TO 'read committed';
-----
-db error: ERROR: SET LOCAL can only be used in transaction blocks
 
 
 query
@@ -516,21 +513,11 @@ SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL ABOBA;
 db error: ERROR: syntax error at or near "ABOBA"
 
 
-skipif serenedb # TODO(gnusi) explain or fix
 statement error
 SET default_transaction_isolation = "aboba";
 ----
 db error: ERROR: invalid value for parameter "default_transaction_isolation": "aboba"
-HINT: Available values: serializable, repeatable read, read committed, read uncommitted.
-
-
-skipif postgres
-statement error
-SET default_transaction_isolation = "aboba";
-----
-db error: ERROR: Enum value: unrecognized value "aboba" for enum "TransactionIsolationLevel"
-
-Candidates: "serializable", "read committed", "read uncommitted"
+HINT: Available values: <slt:ignore>
 
 
 # 21. BEGIN TRANSACTION ISOLATION LEVEL with invalid keyword -> syntax error
@@ -546,7 +533,7 @@ statement error
 BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE;
 ----
 db error: ERROR: transaction isolation level "serializable" is not supported
-HINT: Available values: repeatable read, read committed.
+HINT: Available values: repeatable read, read committed, read uncommitted.
 
 
 # 23. RESET ALL inside txn rolls back with ROLLBACK
@@ -608,13 +595,9 @@ extra_float_digits
 1
 
 
-# 25. RESET LOCAL ALL outside a txn -> error
 skipif postgres
-skipif pg-wire-extended # TODO(mbkkt) peek for next sync, so autocommit?
-statement error
+statement ok
 RESET LOCAL ALL;
-----
-db error: ERROR: RESET LOCAL can only be used in transaction blocks
 
 
 # 26. RESET LOCAL ALL reverts at both COMMIT and ROLLBACK

@@ -1,0 +1,74 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Insert into a truncate-partitioned BLOB table and verify round-trip
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_truncate_blob;
+
+# truncate(2, val): blobs are partitioned by their first 2 bytes.
+# Rows with the same 2-byte prefix land in the same partition.
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_truncate_blob (id int, val blob)
+PARTITIONED BY (truncate(2, val));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_truncate_blob values
+    (1, from_hex('010203')::BLOB),
+    (2, from_hex('010204')::BLOB),
+    (3, from_hex('030405')::BLOB),
+    (4, from_hex('030406')::BLOB),
+    (5, from_hex('050607')::BLOB),
+    (6, from_hex('050608')::BLOB);
+
+statement ok
+create table local_truncate_blob as
+select * from (values
+    (1, from_hex('010203')::BLOB),
+    (2, from_hex('010204')::BLOB),
+    (3, from_hex('030405')::BLOB),
+    (4, from_hex('030406')::BLOB),
+    (5, from_hex('050607')::BLOB),
+    (6, from_hex('050608')::BLOB)
+) t(id, val);
+
+query nosort expected_result
+select * from local_truncate_blob order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_truncate_blob order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_truncate_blob;
+----
+6
+
+# Pairs (1,2), (3,4), (5,6) share the same 2-byte prefix; each pair should be
+# in the same partition. Verify by checking 2 rows are returned per prefix.
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_truncate_blob
+where val in (from_hex('010203')::BLOB, from_hex('010204')::BLOB);
+----
+2
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_truncate_blob
+where val in (from_hex('030405')::BLOB, from_hex('030406')::BLOB);
+----
+2

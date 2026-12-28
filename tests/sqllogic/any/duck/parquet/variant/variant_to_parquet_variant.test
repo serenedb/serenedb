@@ -1,0 +1,10 @@
+show-column-names false
+
+query
+select variant_to_parquet_variant(NULL)
+----
+("\\\\x010000","\\\\x00")
+
+# We don't expose the overload with a shredded type, only internally will we use that
+statement error
+select variant_to_parquet_variant(NULL, 'STRUCT(a VARCHAR)'::VARCHAR)

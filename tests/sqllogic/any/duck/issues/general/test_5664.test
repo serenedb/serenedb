@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Issue 5664: Create type from non-existing type causes INTERNAL Error
+
+# create a type with a non-existant type as source
+statement error
+CREATE TYPE alias as BLOBL;
+----
+<REGEX>:.*(Type.*does not exist|type "blobl" does not exist).*
+
+
+statement ok
+CREATE TYPE a as BLOB;
+
+statement ok
+CREATE TYPE b as a;
+
+statement ok
+CREATE TABLE test (x b);
+
+statement ok
+INSERT INTO test VALUES ('duckdb');
+
+onlyif duckdb
+query
+SELECT typeof(x) FROM test;
+----
+BLOB
+
+# SereneDB says the name of the type, as PostgreSQL's pg_typeof does
+skipif duckdb
+query
+SELECT typeof(x) FROM test;
+----
+b

@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Test the sniffer properly detects quotes values
+
+query
+SELECT quote FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/all_quotes.csv', ignore_errors = 1)
+----
+"

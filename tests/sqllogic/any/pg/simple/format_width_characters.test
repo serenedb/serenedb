@@ -1,0 +1,110 @@
+query
+SELECT replace(format('|%5s|', 'é'), ' ', '_') AS a, replace(format('|%-4s|', '日本'), ' ', '_') AS b,
+       replace(format('|%4L|', 'é'), ' ', '_') AS c, replace(format('|%5I|', 'é'), ' ', '_') AS d;
+----
+a	b	c	d
+|____é|	|日本__|	|_'é'|	|__"é"|
+
+
+query
+SELECT replace(format(f, 'é'), ' ', '_') AS padded FROM (VALUES ('|%-3s|')) t(f);
+----
+padded
+|é__|
+
+
+statement error number is out of range
+SELECT format('%4294967396s', 'a')
+
+
+statement error number is out of range
+SELECT format('%2147483648$s', 'a')
+
+
+query
+SELECT replace(format('|%*s|', 5, 'é'), ' ', '_') AS star, replace(format('|%-*s|', 4, '日本'), ' ', '_') AS flag,
+       replace(format('|%*s|', -4, 'é'), ' ', '_') AS negative, replace(format('|%--3s|', 'a'), ' ', '_') AS flags;
+----
+star	flag	negative	flags
+|____é|	|日本__|	|é___|	|a__|
+
+
+query
+SELECT replace(format('|%1$*2$s|%3$s|', 'é', 3, 'x'), ' ', '_') AS positions,
+       replace(format('|%*s|%s|', NULL, 'a', 'b'), ' ', '_') AS null_width,
+       replace(format(f, 2, 'a'), ' ', '_') AS from_column
+FROM (VALUES ('|%*s|')) t(f);
+----
+positions	null_width	from_column
+|__é|x|	|a|b|	|_a|
+
+
+statement error
+SELECT format('%*s', 'x', 'a')
+----
+db error: ERROR: invalid input syntax for type integer: "x"
+
+
+statement error
+SELECT format('%*s', 3000000000::bigint, 'a')
+----
+db error: ERROR: value "3000000000" is out of range for type integer
+
+
+statement error
+SELECT format('%*s', -2147483648, 'a')
+----
+db error: ERROR: number is out of range
+
+
+statement error
+SELECT format('%*5s', 3, 'a')
+----
+db error: ERROR: width argument position must be ended by "$"
+
+
+statement error
+SELECT format('%*0$s', 3, 'a')
+----
+db error: ERROR: format specifies argument 0, but arguments are numbered from 1
+
+
+statement error
+SELECT format('%*s', 3)
+----
+db error: ERROR: too few arguments for format()
+
+
+statement error
+SELECT format('abc%')
+----
+db error: ERROR: unterminated format() type specifier
+HINT: For a single "%" use "%%".
+
+
+statement error
+SELECT format('|%*2', 3)
+----
+db error: ERROR: unterminated format() type specifier
+HINT: For a single "%" use "%%".
+
+
+statement error
+SELECT format('|%*', 3)
+----
+db error: ERROR: unterminated format() type specifier
+HINT: For a single "%" use "%%".
+
+
+statement error
+SELECT format('%é', 'x')
+----
+db error: ERROR: unrecognized format() type specifier "é"
+HINT: For a single "%" use "%%".
+
+
+statement error
+SELECT format('%1$5é', 'x')
+----
+db error: ERROR: unrecognized format() type specifier "é"
+HINT: For a single "%" use "%%".

@@ -22,33 +22,52 @@
 
 #include <cstdint>
 
+#include "iresearch/utils/dispatch.hpp"
+
 namespace irs::detail {
 
 enum class PhraseMatch : uint8_t {
   Plain,
   Intervals,
   Slop,
+  OpenGap,
 };
+
+constexpr bool IsScaled(PhraseMatch match) noexcept {
+  return match == PhraseMatch::Slop || match == PhraseMatch::OpenGap;
+}
 
 template<typename Query>
 PhraseMatch MatchOf(const Query& query) noexcept {
   if (query.slop != 0) {
     return PhraseMatch::Slop;
   }
+  if (query.has_open) {
+    return PhraseMatch::OpenGap;
+  }
   return query.has_intervals ? PhraseMatch::Intervals : PhraseMatch::Plain;
 }
 
-template<typename Query, typename F>
-auto ResolveMatch(const Query& query, F&& f) {
-  switch (MatchOf(query)) {
-    case PhraseMatch::Slop:
-      return f.template operator()<PhraseMatch::Slop>();
-    case PhraseMatch::Intervals:
-      return f.template operator()<PhraseMatch::Intervals>();
-    case PhraseMatch::Plain:
-      break;
+struct PhraseMatchAxis : EnumAxis<PhraseMatch> {
+  template<typename Query>
+  static PhraseMatch Of(const Query& query) noexcept {
+    return MatchOf(query);
   }
-  return f.template operator()<PhraseMatch::Plain>();
-}
+
+  template<typename F>
+  IRS_FORCE_INLINE static decltype(auto) Dispatch(PhraseMatch match, F&& f) {
+    switch (match) {
+      case PhraseMatch::Slop:
+        return f.template operator()<PhraseMatch::Slop>();
+      case PhraseMatch::OpenGap:
+        return f.template operator()<PhraseMatch::OpenGap>();
+      case PhraseMatch::Intervals:
+        return f.template operator()<PhraseMatch::Intervals>();
+      case PhraseMatch::Plain:
+        break;
+    }
+    return f.template operator()<PhraseMatch::Plain>();
+  }
+};
 
 }  // namespace irs::detail

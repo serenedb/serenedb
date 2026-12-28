@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test the binary data type
+
+statement ok
+CREATE TABLE t(b binary, c blob, d varbinary);
+
+statement ok
+INSERT INTO t VALUES (NULL, NULL, NULL);
+
+query
+SELECT typeof(b), typeof(c), typeof(d) FROM t;
+----
+BLOB	BLOB	BLOB

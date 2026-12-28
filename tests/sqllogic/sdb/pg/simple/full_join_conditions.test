@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE fjc_a (x INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO fjc_a VALUES (0, 2), (1, 0), (2, 1), (3, 2), (4, 4);
+
+
+statement ok
+CREATE TABLE fjc_b (x INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO fjc_b VALUES (1, 0), (1, 1), (2, 3), (3, 3), (0, NULL);
+
+
+query
+SELECT a.x, b.x AS z
+FROM (SELECT * FROM fjc_a WHERE y = 2) AS a FULL JOIN (SELECT * FROM fjc_b WHERE y = 3) AS b ON a.y < b.y AND b.y > 2
+ORDER BY 1, 2;
+----
+x	z
+0	2
+0	3
+3	2
+3	3
+
+
+query
+SELECT count(*) AS n
+FROM (SELECT * FROM fjc_a WHERE y = 2) AS a FULL JOIN (SELECT * FROM fjc_b WHERE y = 3) AS b ON a.y < b.y AND b.y > 2;
+----
+n
+4
+
+
+statement ok
+DROP TABLE fjc_a, fjc_b;

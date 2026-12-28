@@ -21,12 +21,14 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <duckdb.hpp>
+#include <iresearch/main/connection.hpp>
 #include <memory>
+#include <optional>
 #include <thread>
+#include <utility>
 
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
+#include "pg/connection_context.hpp"
+#include "pg/progress_registry.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -60,7 +62,8 @@ TEST(ProgressRegistryTest, RegisterSnapshotUnregister) {
   EXPECT_EQ(snap->user, "postgres");
   EXPECT_EQ(snap->database, "postgres");
   EXPECT_EQ(snap->backend_start_us, 123456);
-  EXPECT_EQ(snap->query_start_us, 0);
+  EXPECT_EQ(snap->status.state, BackendState::Idle);
+  EXPECT_EQ(snap->status.query_start_us, 0);
   EXPECT_EQ(snap->query, "");
   EXPECT_EQ(snap->percent, -1);
 
@@ -72,19 +75,91 @@ TEST(ProgressRegistryTest, QueryLifecycle) {
   auto source = MakeSource(1002);
   ProgressRegistry::Instance().Register(source);
 
-  source->BeginQuery("SELECT 1");
+  source->BeginQuery("SELECT 1", 1000, false);
   auto snap = FindByPid(1002);
   ASSERT_TRUE(snap.has_value());
   EXPECT_EQ(snap->query, "SELECT 1");
-  EXPECT_GT(snap->query_start_us, 0);
+  EXPECT_EQ(snap->status.state, BackendState::Active);
+  EXPECT_EQ(snap->status.query_start_us, 1000);
+  EXPECT_EQ(snap->status.xact_start_us, 1000);
+  EXPECT_EQ(snap->status.state_change_us, snap->status.query_start_us);
+  const auto started = snap->status.query_start_us;
 
-  source->EndQuery();
+  source->ReportIdle(BackendState::Idle);
   snap = FindByPid(1002);
   ASSERT_TRUE(snap.has_value());
-  // last statement text stays visible, only the start timestamp is cleared
   EXPECT_EQ(snap->query, "SELECT 1");
-  EXPECT_EQ(snap->query_start_us, 0);
+  EXPECT_EQ(snap->status.state, BackendState::Idle);
+  EXPECT_EQ(snap->status.query_start_us, started);
+  EXPECT_EQ(snap->status.xact_start_us, 0);
+  EXPECT_GE(snap->status.state_change_us, started);
 
+  ProgressRegistry::Instance().Unregister(source.get());
+}
+
+TEST(ProgressRegistryTest, TransactionBlockLifecycle) {
+  auto source = MakeSource(1007);
+  ProgressRegistry::Instance().Register(source);
+
+  source->BeginQuery("BEGIN", 2000, false);
+  source->ReportIdle(BackendState::IdleInTransaction);
+  auto snap = FindByPid(1007);
+  ASSERT_TRUE(snap.has_value());
+  EXPECT_EQ(snap->status.xact_start_us, 2000);
+  EXPECT_EQ(snap->status.state, BackendState::IdleInTransaction);
+
+  source->BeginQuery("SELECT 1/0", 2500, true);
+  snap = FindByPid(1007);
+  ASSERT_TRUE(snap.has_value());
+  EXPECT_EQ(snap->status.state, BackendState::Active);
+  EXPECT_EQ(snap->status.xact_start_us, 2000);
+  EXPECT_EQ(snap->status.query_start_us, 2500);
+
+  source->ReportIdle(BackendState::IdleInTransactionAborted);
+  snap = FindByPid(1007);
+  ASSERT_TRUE(snap.has_value());
+  EXPECT_EQ(snap->status.state, BackendState::IdleInTransactionAborted);
+  EXPECT_EQ(snap->status.xact_start_us, 0);
+
+  source->BeginQuery("ROLLBACK", 2600, true);
+  source->ReportIdle(BackendState::Idle);
+  snap = FindByPid(1007);
+  ASSERT_TRUE(snap.has_value());
+  EXPECT_EQ(snap->status.state, BackendState::Idle);
+  EXPECT_EQ(snap->status.xact_start_us, 0);
+  EXPECT_GE(snap->status.state_change_us, snap->status.query_start_us);
+
+  source->BeginQuery("SELECT 2", 3000, false);
+  snap = FindByPid(1007);
+  ASSERT_TRUE(snap.has_value());
+  EXPECT_EQ(snap->status.xact_start_us, 3000);
+
+  ProgressRegistry::Instance().Unregister(source.get());
+}
+
+TEST(ProgressRegistryTest, SnapshotsNeverMixTwoStates) {
+  auto source = MakeSource(1008);
+  ProgressRegistry::Instance().Register(source);
+  std::atomic<bool> stop{false};
+  std::thread session{[&] {
+    while (!stop.load(std::memory_order_relaxed)) {
+      source->BeginQuery("BEGIN", 4000, false);
+      source->ReportIdle(BackendState::IdleInTransaction);
+      source->BeginQuery("COMMIT", 4100, true);
+      source->ReportIdle(BackendState::Idle);
+    }
+  }};
+  for (int i = 0; i < 2000; ++i) {
+    const auto snap = FindByPid(1008);
+    if (!snap) {
+      ADD_FAILURE() << "the session is not registered";
+      break;
+    }
+    EXPECT_EQ(snap->status.state == BackendState::Idle,
+              snap->status.xact_start_us == 0);
+  }
+  stop.store(true, std::memory_order_relaxed);
+  session.join();
   ProgressRegistry::Instance().Unregister(source.get());
 }
 
@@ -92,14 +167,13 @@ TEST(ProgressRegistryTest, BeginQueryResetsMetrics) {
   auto source = MakeSource(1003);
   ProgressRegistry::Instance().Register(source);
 
-  source->BeginQuery("COPY t FROM STDIN");
+  source->BeginQuery("COPY t FROM STDIN", 5000, false);
   auto& m = source->metrics;
   m.SetCommand(ProgressCommand::CopyFrom);
   m.SetIoType(ProgressIoType::Pipe);
   ProgressMetrics::Set(m.relid, 42);
-  ProgressMetrics::Add(m.tuples_processed, 100);
-  ProgressMetrics::Add(m.tuples_processed, 50);
-  ProgressMetrics::Add(m.bytes_processed, 4096);
+  m.AddTuples(100);
+  m.AddProcessed(50, 4096);
 
   auto snap = FindByPid(1003);
   ASSERT_TRUE(snap.has_value());
@@ -109,8 +183,8 @@ TEST(ProgressRegistryTest, BeginQueryResetsMetrics) {
   EXPECT_EQ(snap->tuples_processed, 150);
   EXPECT_EQ(snap->bytes_processed, 4096);
 
-  source->EndQuery();
-  source->BeginQuery("SELECT 1");
+  source->ReportIdle(BackendState::Idle);
+  source->BeginQuery("SELECT 1", 6000, false);
   snap = FindByPid(1003);
   ASSERT_TRUE(snap.has_value());
   EXPECT_EQ(snap->command, 0);
@@ -125,7 +199,7 @@ TEST(ProgressRegistryTest, BeginQueryResetsMetrics) {
 TEST(ProgressRegistryTest, StageAndStepCounters) {
   auto source = MakeSource(1004);
   ProgressRegistry::Instance().Register(source);
-  source->BeginQuery("VACUUM");
+  source->BeginQuery("VACUUM", 7000, false);
 
   auto& m = source->metrics;
   m.SetCommand(ProgressCommand::Vacuum);
@@ -152,7 +226,7 @@ TEST(ProgressRegistryTest, StageAndStepCounters) {
 TEST(ProgressRegistryTest, DetachedSourceReportsNoDuckDBProgress) {
   auto source = MakeSource(1005);
   ProgressRegistry::Instance().Register(source);
-  source->BeginQuery("SELECT 1");
+  source->BeginQuery("SELECT 1", 6000, false);
   source->Detach();
 
   auto snap = FindByPid(1005);
@@ -163,18 +237,30 @@ TEST(ProgressRegistryTest, DetachedSourceReportsNoDuckDBProgress) {
   ProgressRegistry::Instance().Unregister(source.get());
 }
 
-TEST(ProgressRegistryTest,
-     ClosedRegistrationDetachesBeforeTheConnectionIsDestroyed) {
-  duckdb::DuckDB db{nullptr};
-  auto conn = std::make_unique<duckdb::Connection>(
-    duckdb::make_shared_ptr<ConnectionContext>(
-      *db.instance, SessionIdentity{.user = "postgres",
-                                    .database = "memory",
-                                    .backend_pid = 1006,
-                                    .client_backend = true}));
-  auto& state = ConnectionContext::Get(*conn->context);
-  ProgressRegistration registration{state.ProgressSource()};
-  state.ProgressSource()->BeginQuery("SELECT 1");
+TEST(ProgressRegistryTest, ListsSessionsOfClientsAndOfWork) {
+  auto login = EmbeddedLogin();
+  login.process = 1007;
+  {
+    const duckdb::Connection embedded{SessionIdentity{.login = login}};
+    EXPECT_FALSE(FindByPid(1007));
+  }
+  {
+    const duckdb::Connection job{
+      SessionIdentity{.login = login, .work = "job \"j\""}};
+    EXPECT_TRUE(FindByPid(1007));
+  }
+  EXPECT_FALSE(FindByPid(1007));
+}
+
+TEST(ProgressRegistryTest, AConnectionIsListedUntilItIsDestroyed) {
+  auto login = EmbeddedLogin();
+  login.process = 1006;
+  login.client = true;
+  std::optional<duckdb::Connection> conn;
+  conn.emplace(SessionIdentity{.login = std::move(login)});
+  ConnectionContext::Get(*conn->context)
+    .ProgressSource()
+    ->BeginQuery("SELECT 1", 8000, false);
 
   bool listed = false;
   std::atomic_bool snapshotted;
@@ -184,7 +270,6 @@ TEST(ProgressRegistryTest,
   }};
   while (!snapshotted.load(std::memory_order_relaxed)) {
   }
-  registration = {};
   conn.reset();
   observer.join();
 

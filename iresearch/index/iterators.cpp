@@ -30,29 +30,15 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/misc.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/singleton.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 namespace {
 
-// A term whose posting list holds nothing
-struct EmptyTermPostings : TermPostings {
-  uint32_t NextDocs(doc_id_t* /*docs*/, uint32_t* /*freqs*/) noexcept final {
-    return 0;
-  }
-};
-
-EmptyTermPostings gEmptyTermPostings;
-
-// Represents an iterator without terms
 struct EmptySeekTermIterator : SeekTermIterator {
   bytes_view value() const noexcept final { return {}; }
-
-  TermPostings::ptr postings(IndexFeatures /*features*/) const noexcept final {
-    return TermPostings::empty();
-  }
 
   bool next() noexcept final { return false; }
 
@@ -67,22 +53,19 @@ struct EmptySeekTermIterator : SeekTermIterator {
   bool seek(bytes_view /*value*/) noexcept final { return false; }
 
   const PostingMeta& cookie() const noexcept final { return kNoPosting; }
+  PostingPositions positions() const noexcept final { return {}; }
 };
 
 EmptySeekTermIterator gEmptySeekIterator;
 
 }  // namespace
 
-void LoserScoreCollector::SortHits() noexcept {
-  std::span keys{_tree.data(), _size};
-  if (_size == _k) {
-    keys[0] = _root;
-  } else {
-    for (uint32_t i = 0; i != _size; ++i) {
-      keys[i] = MakeNode(_hits[i].score, i);
-    }
+void LoserScoreCollector::SortHits() {
+  const std::span keys = _tree.Dissolve(_size);
+  for (uint32_t i = 0; i != _size; ++i) {
+    keys[i] = MakeNode(_hits[i].score, i);
   }
-  absl::c_sort(keys, std::greater<>{});
+  ordering::UnstableSort(keys, std::greater<>{});
   for (size_t i = 0; i != _size; ++i) {
     if (Leaf(keys[i]) == kNone) {
       continue;
@@ -101,12 +84,14 @@ void LoserScoreCollector::SortHits() noexcept {
   }
 }
 
-SeekTermIterator::ptr SeekTermIterator::empty() noexcept {
-  return memory::to_managed<SeekTermIterator>(gEmptySeekIterator);
+void TermIterator::Deleter::operator()(TermIterator* it) const noexcept {
+  if (it != &gEmptySeekIterator) {
+    delete it;
+  }
 }
 
-TermPostings::ptr TermPostings::empty() noexcept {
-  return memory::to_managed<TermPostings>(gEmptyTermPostings);
+SeekTermIterator::ptr SeekTermIterator::empty() noexcept {
+  return ptr{&gEmptySeekIterator};
 }
 
 }  // namespace irs

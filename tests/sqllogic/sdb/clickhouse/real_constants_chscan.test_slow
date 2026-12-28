@@ -1,0 +1,66 @@
+control substitution on
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE IF EXISTS default.rcc_real');
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} database=default',
+  'CREATE TABLE default.rcc_real (id Int32, r Float32) ENGINE = MergeTree ORDER BY id');
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
+  'INSERT INTO default.rcc_real VALUES (1, 0.1), (2, 0.5), (3, 1.5), (4, -inf)');
+----
+n
+1
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS rcc (TYPE clickhouse);
+
+query
+SELECT id FROM rcc.default.rcc_real WHERE r = 0.1::real ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM rcc.default.rcc_real WHERE r > 0.1::real ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id FROM rcc.default.rcc_real WHERE r <= 0.1::real ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM rcc.default.rcc_real WHERE r IN (0.1::real, 0.5::real) ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM rcc.default.rcc_real WHERE r = '-infinity'::real ORDER BY id;
+----
+id
+4
+
+statement ok
+DETACH rcc;
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE default.rcc_real');
+----
+n
+1

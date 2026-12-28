@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Test ALTER TABLE ALTER TYPE with Generated Column
+
+statement ok
+CREATE TABLE test(i AS (1), j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1), (2)
+
+# Alter generated column
+statement error
+ALTER TABLE test ALTER i TYPE VARCHAR
+
+# Alter normal column
+statement ok
+ALTER TABLE test ALTER j TYPE VARCHAR
+
+query rowsort
+SELECT * FROM test
+----
+1	1
+1	2

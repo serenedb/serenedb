@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Test describe all
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER, a INTEGER);
+
+statement ok
+DESCRIBE;
+
+# DESCRIBE lists every database on serened's server, so this keeps the file's own; its tables are in public
+query
+SELECT * FROM (DESCRIBE) WHERE database = current_database()
+----
+<slt:ignore>	public	integers	{i,j,a}	{INTEGER,INTEGER,INTEGER}	f
+
+# Issue 6393
+
+statement ok
+DROP TABLE integers
+
+statement ok
+CREATE TABLE t(plant TEXT, dt DATE, mwh BIGINT);
+
+# as above
+query
+SELECT * FROM (DESCRIBE) WHERE database = current_database()
+----
+<slt:ignore>	public	t	{plant,dt,mwh}	{VARCHAR,DATE,BIGINT}	f

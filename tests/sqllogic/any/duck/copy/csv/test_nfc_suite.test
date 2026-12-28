@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV with Unicode NFC Normalization test suite
+
+# http:www.unicode.org/Public/UCD/latest/ucd/NormalizationTest.txt
+statement ok
+CREATE TABLE nfcstrings (source STRING, nfc STRING, nfd STRING);
+
+statement count 18819
+COPY nfcstrings FROM '${TEST_RESOURCES}/duckdb/data/csv/real/nfc_normalization.csv' (DELIMITER '|', HEADER 0);
+
+query
+SELECT COUNT(*) FROM nfcstrings
+----
+18819
+
+query
+SELECT COUNT(*) FROM nfcstrings WHERE source COLLATE NFC=nfc
+----
+18819
+
+query
+SELECT COUNT(*) FROM nfcstrings WHERE nfc COLLATE NFC=nfd
+----
+18819
+
+statement ok
+DROP TABLE nfcstrings
+
+statement ok
+CREATE TABLE nfcstrings (source STRING, nfc STRING, nfd STRING);
+
+statement count 18819
+COPY nfcstrings FROM '${TEST_RESOURCES}/duckdb/data/csv/real/nfc_normalization_rn.csv' (DELIMITER '|', HEADER 0);
+
+query
+SELECT COUNT(*) FROM nfcstrings
+----
+18819
+
+query
+SELECT COUNT(*) FROM nfcstrings WHERE source COLLATE NFC=nfc
+----
+18819
+
+query
+SELECT COUNT(*) FROM nfcstrings WHERE nfc COLLATE NFC=nfd
+----
+18819

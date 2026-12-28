@@ -24,15 +24,16 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
 #include <format>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <set>
 
+#include "bound_config.hpp"
 #include "tests_shared.hpp"
 #include "tokenizer_fuzz_corpus.hpp"
 #include "tokenizer_fuzz_mutator.hpp"
@@ -79,7 +80,7 @@ class BlockCollector final : public irs::TokenConsumer, public irs::StoreSink {
   void Consume(irs::TokenBatch& batch, irs::DocRuns runs) final {
     uint32_t tok = 0;
     for (const auto& run : runs) {
-      const auto idx = static_cast<size_t>(run.doc - _first_doc);
+      const auto idx = static_cast<uint32_t>(run.doc - _first_doc);
       if (idx >= rows.size()) {
         overflow = true;
         return;
@@ -111,7 +112,7 @@ class BlockCollector final : public irs::TokenConsumer, public irs::StoreSink {
   }
 
   void OnStore(irs::doc_id_t doc, irs::bytes_view blob) final {
-    const auto idx = static_cast<size_t>(doc - _first_doc);
+    const auto idx = static_cast<uint32_t>(doc - _first_doc);
     if (idx >= rows.size()) {
       overflow = true;
       return;
@@ -250,7 +251,7 @@ Result AnalyzeValue(irs::analysis::Tokenizer& tokenizer, std::string_view value,
                     irs::TokenLayout layout, irs::BlockTraits hint) {
   Result out;
   const auto handle = Handle(value);
-  irs::ResolveLayout(layout, [&]<irs::TokenLayout L>() {
+  irs::Resolve(layout, [&]<irs::TokenLayout L>() {
     irs::ValueAnalyzer analyzer;
     auto tokens = [&] {
       if constexpr (L == irs::TokenLayout::Terms) {
@@ -287,7 +288,7 @@ std::vector<Result> FillBlock(irs::analysis::Tokenizer& tokenizer,
                               irs::TokenLayout layout, BlockMode mode,
                               std::string* error) {
   const auto count = static_cast<uint32_t>(rows.size());
-  const auto first_doc = irs::doc_limits::min();
+  const auto first_doc = irs::doc_limits::kMin;
   BlockCollector collector{layout, tokenizer.Traits(), first_doc, rows.size()};
   if (count == 0) {
     return std::move(collector.rows);
@@ -346,7 +347,7 @@ std::vector<Result> FillBlock(irs::analysis::Tokenizer& tokenizer,
   }
 
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(count, fmt);
+  vec.ToUnifiedFormat(fmt);
   tokenizer.Fill(fmt, count, first_doc, collector.writer, {layout});
   collector.writer.Finish();
 
@@ -450,6 +451,9 @@ Probe::Probe(const Spec& spec) : _spec{&spec}, _conn{Connect()} {
     _children = spec.model_children();
   }
   _traits = _primary->Traits();
+  _terms = ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input},
+                          *_conn.context)
+             .term_type;
   _layouts = DeclaredLayouts(_traits);
 }
 
@@ -594,9 +598,16 @@ std::optional<std::string> Probe::operator()(std::string_view value,
   }
 
   const auto& rich = per_layout.back();
+  const bool text_terms = _terms == duckdb::LogicalTypeId::VARCHAR &&
+                          _spec->input == duckdb::LogicalTypeId::VARCHAR &&
+                          IsValidUtf8(value);
   size_t term_bytes = 0;
   size_t max_term = 0;
   for (const auto& t : rich.tokens) {
+    if (text_terms && !IsValidUtf8(t.term)) {
+      return std::format("text term {} of valid UTF-8 is not valid UTF-8",
+                         Describe(t.term));
+    }
     term_bytes += t.term.size();
     max_term = std::max(max_term, t.term.size());
   }
@@ -719,8 +730,8 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
       slots[i] = Handle(values[base + i]);
     }
     duckdb::UnifiedVectorFormat fmt;
-    vec.ToUnifiedFormat(n, fmt);
-    tokenizer.Fill(fmt, n, irs::doc_limits::min(), writer, {layout});
+    vec.ToUnifiedFormat(fmt);
+    tokenizer.Fill(fmt, n, irs::doc_limits::kMin, writer, {layout});
     writer.Finish();
   }
   return counter.tokens;

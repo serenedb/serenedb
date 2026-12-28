@@ -1,0 +1,98 @@
+control substitution on
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS aort_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=aort' AS aort_${__DATABASE__} (TYPE postgres);
+
+
+query
+SELECT coalesce(options['application_name'] = 'aort', false) AS replaced FROM sdb_databases() WHERE database_name = 'aort_${__DATABASE__}';
+----
+replaced
+t
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT coalesce(options['application_name'] = 'aort', false) AS replaced FROM sdb_databases() WHERE database_name = 'aort_${__DATABASE__}';
+----
+replaced
+f
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=aort' AS aort_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT coalesce(options['application_name'] = 'aort', false) AS replaced FROM sdb_databases() WHERE database_name = 'aort_${__DATABASE__}';
+----
+replaced
+t
+
+
+# Each session has its own attachments, also under the same name.
+connection b
+query
+SELECT count(*) AS attached FROM sdb_databases() WHERE database_name = 'aort_${__DATABASE__}';
+----
+attached
+0
+
+
+connection b
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=aort_b' AS aort_${__DATABASE__} (TYPE postgres);
+
+
+connection b
+query
+SELECT app FROM postgres_query('aort_${__DATABASE__}', 'SELECT current_setting(''application_name'') AS app');
+----
+app
+aort_b
+
+
+connection default
+query
+SELECT app FROM postgres_query('aort_${__DATABASE__}', 'SELECT current_setting(''application_name'') AS app');
+----
+app
+aort
+
+
+connection default
+statement ok
+DETACH aort_${__DATABASE__};
+
+
+connection b
+query
+SELECT count(*) AS attached FROM sdb_databases() WHERE database_name = 'aort_${__DATABASE__}';
+----
+attached
+1
+
+
+connection b
+statement ok
+DETACH aort_${__DATABASE__};

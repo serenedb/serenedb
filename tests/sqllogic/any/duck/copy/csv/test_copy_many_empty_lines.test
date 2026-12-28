@@ -1,0 +1,18 @@
+show-column-names false
+
+control substitution on
+
+# description: Test copy statement with many empty lines
+
+# CSV file with many empty lines
+# load CSV file into a table
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement count 20000
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/many_empty_lines.csv' (HEADER 0);
+
+query
+SELECT SUM(a) FROM test;
+----
+1

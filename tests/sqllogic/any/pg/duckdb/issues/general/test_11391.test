@@ -1,0 +1,7 @@
+# description: Issue 11391: Catalog Error with nested CTEs
+
+query
+with foo as (with foo as (select 1) select * from foo) select * from foo;
+----
+?column?
+1

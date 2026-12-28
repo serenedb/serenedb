@@ -48,28 +48,17 @@ class WalkDocs {
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     auto doc = From(min);
     while (doc < max) {
-      const size_t offset = doc - min;
+      const uint32_t offset = doc - min;
       SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
       doc = _leaf.Next();
     }
     return _doc = doc;
   }
 
-  doc_id_t FillAnd(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    detail::AndCursor cursor{.words = mask};
-    auto doc = From(min);
-    while (doc < max) {
-      cursor.Doc(doc - min);
-      doc = _leaf.Next();
-    }
-    cursor.Settle(max - min);
-    return _doc = doc;
-  }
-
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     auto doc = From(min);
     while (doc < max) {
-      const size_t offset = doc - min;
+      const uint32_t offset = doc - min;
       UnsetBit(mask[offset / detail::kWindowBits],
                offset % detail::kWindowBits);
       doc = _leaf.Next();
@@ -88,7 +77,7 @@ class WalkDocs {
   }
 
   Leaf _leaf;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Leaf>
@@ -109,20 +98,26 @@ class WalkScored {
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
                 score_t* IRS_RESTRICT scores) {
+    ABSL_CACHELINE_ALIGNED doc_id_t docs[kScoreBlock];
+    ABSL_CACHELINE_ALIGNED score_t batch[kScoreBlock];
     auto doc = From(min);
     scores_size_t n = 0;
     while (doc < max) {
       const uint32_t offset = doc - min;
       SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
-      _docs[n] = doc;
+      docs[n] = doc;
       _leaf.FetchScoreArgs(n);
       if (++n == kScoreBlock) {
-        Settle(min, n, scores);
+        FetchAndScoreBlock(_fetcher, _score, docs, batch);
+        Settle(min, docs, batch, kScoreBlock, scores);
         n = 0;
       }
       doc = _leaf.Next();
     }
-    Settle(min, n, scores);
+    if (n != 0) {
+      FetchAndScore(_fetcher, _score, docs, batch, n);
+      Settle(min, docs, batch, n, scores);
+    }
     return _doc = doc;
   }
 
@@ -136,32 +131,22 @@ class WalkScored {
     return doc;
   }
 
-  void Settle(doc_id_t min, scores_size_t n, score_t* IRS_RESTRICT scores) {
-    if (n == 0) {
-      return;
-    }
-    if (n == kScoreBlock) [[likely]] {
-      _fetcher.FetchScoreBlock(
-        std::span<const doc_id_t, kScoreBlock>{_docs, kScoreBlock});
-      _score.ScoreBlock(_scores);
-    } else {
-      _fetcher.Fetch(std::span<const doc_id_t>{_docs, n});
-      _score.Score(_scores, n);
-    }
-    irs::ResolveMergeType(_merge, [&]<ScoreMergeType Merge> {
+  void Settle(doc_id_t min, const doc_id_t* IRS_RESTRICT docs,
+              const score_t* IRS_RESTRICT batch, scores_size_t n,
+              score_t* IRS_RESTRICT scores) const {
+    Resolve(_merge, [&]<ScoreMergeType Merge> IRS_FORCE_INLINE {
       for (scores_size_t i = 0; i != n; ++i) {
-        irs::Merge<Merge>(scores[_docs[i] - min], _scores[i]);
+        const uint32_t offset = docs[i] - min;
+        irs::Merge<Merge>(scores[offset], batch[i]);
       }
     });
   }
 
-  ABSL_CACHELINE_ALIGNED doc_id_t _docs[kScoreBlock];
-  ABSL_CACHELINE_ALIGNED score_t _scores[kScoreBlock];
   Leaf _leaf;
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
   ScoreMergeType _merge;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Node>

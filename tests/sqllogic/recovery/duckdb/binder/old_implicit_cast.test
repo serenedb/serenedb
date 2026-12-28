@@ -1,0 +1,14 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE TABLE integers AS SELECT 42 AS i, '5' AS v;
+
+statement error an explicit cast is required
+SELECT i >= v FROM integers
+
+statement error No function matches
+SELECT i[1] FROM integers
+
+statement error Cannot deduce template type
+SELECT [i, v] FROM integers

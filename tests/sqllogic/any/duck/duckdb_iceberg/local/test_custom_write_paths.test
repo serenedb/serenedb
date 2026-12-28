@@ -1,0 +1,18 @@
+show-column-names false
+
+control substitution on
+
+# description: test that write.data.path and write.metadata.path properties are properly parsed
+
+# Test that a table with custom write.data.path and write.metadata.path properties can be read
+# and the properties are properly parsed from the metadata
+
+query
+SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/custom_write_paths', allow_moved_paths=true);
+----
+
+# Verify the metadata is properly parsed by checking the table metadata
+query
+SELECT COUNT(*) FROM iceberg_metadata('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/custom_write_paths', allow_moved_paths=true);
+----
+0

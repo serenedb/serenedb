@@ -1,0 +1,49 @@
+# description: Test index with versioned data from updates in secondary columns
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER PRIMARY KEY, j INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1, 1), (2, 2), (3, 3)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+UPDATE integers SET j=4 WHERE i=1
+
+connection con1
+query
+SELECT j FROM integers WHERE i=1
+----
+j
+4
+
+connection con2
+query
+SELECT j FROM integers WHERE i=1
+----
+j
+1
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+query
+SELECT j FROM integers WHERE i=1
+----
+j
+1
+
+connection con2
+query
+SELECT j FROM integers WHERE i=1
+----
+j
+1

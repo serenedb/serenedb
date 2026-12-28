@@ -1,0 +1,29 @@
+statement ok
+create table tbl(a varchar primary key);
+
+statement ok
+create table tbl2(
+	a varchar,
+	foreign key (a) references tbl(a)
+)
+
+statement ok
+insert into tbl values('abc');
+
+statement ok
+insert into tbl2 values ('abc');
+
+statement ok
+alter table tbl add column b integer default 5;
+
+query
+select * from tbl;
+----
+a	b
+abc	5
+
+query
+select * from tbl2;
+----
+a
+abc

@@ -1,0 +1,116 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A failed async file open must fail the query, never hang or quiet-finish it
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads=4
+
+loop i 0 20
+
+statement ok
+COPY (SELECT range AS b FROM range(1000)) TO '${__TEST_DIR__}/oe_${i}.parquet' (FORMAT parquet)
+
+endloop
+
+statement ok
+COPY (SELECT 'garbage' AS g) TO '${__TEST_DIR__}/oe_0x.parquet' (FORMAT csv)
+
+# default depth: the failing open runs detached on the async pool
+loop x 0 5
+
+statement error
+SELECT sum(b) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+# zero-column jobs never wait on job I/O: the produce-side error check is the only error surface
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+endloop
+
+# explicit depth: production is slot-serialized but opens still run detached
+statement ok
+SET read_ahead_depth=1
+
+loop x 0 5
+
+statement error
+SELECT sum(b) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+endloop
+
+# single consumer: the failing open lands while the only thread waits inside its claim on the front file
+connection reader
+statement ok
+SET threads=1
+
+statement ok
+SET sdb_faults = 'pause_failed_file_open'
+
+statement ok
+SET sdb_faults = 'pause_async_open_wait'
+
+connection reader
+statement async error
+SELECT sum(b) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+----
+db error: ERROR: File '<slt:ignore>/oe_0x.parquet' too small to be a Parquet file
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_failed_file_open:parked'
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_async_open_wait:parked'
+
+connection default
+statement ok
+SET sdb_faults = 'pause_async_open_wait:release'
+
+connection default
+statement ok
+SET sdb_faults = 'pause_failed_file_open:release'
+
+wait
+
+statement ok
+SET sdb_faults = 'pause_failed_file_open'
+
+statement ok
+SET sdb_faults = 'pause_async_open_wait'
+
+connection reader
+statement async error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+----
+db error: ERROR: File '<slt:ignore>/oe_0x.parquet' too small to be a Parquet file
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_failed_file_open:parked'
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_async_open_wait:parked'
+
+connection default
+statement ok
+SET sdb_faults = 'pause_async_open_wait:release'
+
+connection default
+statement ok
+SET sdb_faults = 'pause_failed_file_open:release'
+
+wait

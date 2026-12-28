@@ -1,0 +1,45 @@
+show-column-names false
+
+# description: ALTER TYPE reads values visible to the altering transaction
+
+connection con1
+statement ok
+CREATE TABLE test(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1)
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+query
+SELECT i FROM test
+----
+1
+
+connection con1
+statement ok
+UPDATE test SET i = 2
+
+connection con1
+statement ok
+ALTER TABLE test ALTER COLUMN i SET DATA TYPE BIGINT
+
+connection con1
+query
+SELECT i FROM test
+----
+2
+
+connection con2
+query
+SELECT i FROM test
+----
+1
+
+connection con2
+statement ok
+COMMIT

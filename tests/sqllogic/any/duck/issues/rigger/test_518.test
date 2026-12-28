@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Issue 518
+
+statement ok
+SET ieee_floating_point_ops=true;
+
+# Query using the LN() function does not terminate
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+CREATE TABLE t1(c0 INT);
+
+statement ok
+INSERT INTO t0(c0) VALUES (0);
+
+statement ok
+INSERT INTO t1(c0) VALUES (0), (0), (1), (-1);
+
+query rowsort
+SELECT LN(t1.c0) FROM t0, t1 WHERE LN(t1.c0) < t0.c0;
+----
+-Infinity
+-Infinity
+
+query
+SELECT t1.c0, LN(t1.c0) FROM t1 ORDER BY t1.c0;
+----
+-1	NaN
+0	-Infinity
+0	-Infinity
+1	0

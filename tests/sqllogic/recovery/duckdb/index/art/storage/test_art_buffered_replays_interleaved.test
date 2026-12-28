@@ -1,0 +1,45 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test interleaved buffered index replays with multi-chunk batches
+
+statement ok
+CREATE TABLE tbl (i INTEGER);
+
+statement ok
+CREATE UNIQUE INDEX idx_i ON tbl (i);
+
+loop i 0 9
+
+statement ok
+INSERT INTO tbl SELECT r FROM range(${i} * 10000, ${i} * 10000 + 3000) t(r);
+
+statement ok
+DELETE FROM tbl WHERE i >= ${i} * 10000 AND i < ${i} * 10000 + 2500;
+
+endloop
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# DUCKDB_ERROR: <slt:ignore>Duplicate key "i: 12501" violates unique constraint.<slt:ignore>
+statement error
+INSERT INTO tbl VALUES (12501);
+
+
+query
+SELECT i FROM tbl WHERE i = 12501;
+----
+12501
+
+query
+SELECT i FROM tbl WHERE i = 1;
+----

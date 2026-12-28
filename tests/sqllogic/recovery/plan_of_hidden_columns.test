@@ -1,0 +1,39 @@
+# A plan with a hidden column is text like any other: it can be logged and serialized
+
+statement ok
+CREATE TABLE phc_users (id INT);
+
+
+statement ok
+INSERT INTO phc_users VALUES (1), (2);
+
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+
+# The rows of s that the join found no match for are told apart by a hidden column
+query
+SELECT u.id, (SELECT to_json(s)) AS s, (SELECT count(*) FROM phc_users WHERE s IS NULL) AS n FROM phc_users u LEFT JOIN (SELECT 1 AS k) s ON s.k = u.id ORDER BY u.id;
+----
+id	s	n
+1	{"k":1}	0
+2	NULL	2
+
+
+statement ok
+CALL disable_logging();
+
+
+query
+SELECT count(*) > 0 AS logged FROM sdb_logs_parsed('PhysicalOperator') WHERE class = 'PhysicalHashJoin';
+----
+logged
+t
+
+
+query
+SELECT json_serialize_plan('SELECT u.id, to_json(s) AS s FROM phc_users u LEFT JOIN (SELECT 1 AS k) s ON s.k = u.id', optimize := true)->>'error' AS error;
+----
+error
+false

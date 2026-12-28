@@ -1,0 +1,1 @@
+CreateDictionaryStmt <- 'TEXT' 'SEARCH' 'DICTIONARY' IfNotExists? QualifiedName 'AS' Expression WithOptionList?

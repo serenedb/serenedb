@@ -1,0 +1,64 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: WAL replay into an unbound index where a generated column shifts logical vs physical IDs
+
+# b is logical column 2 but physical column 1
+statement ok
+CREATE TABLE t(a INTEGER, g AS (a + 1), b VARCHAR)
+
+statement ok
+CREATE INDEX i ON t(b)
+
+statement ok
+CHECKPOINT
+
+statement ok
+INSERT INTO t SELECT v, 'x' || v FROM range(122880) r(v)
+
+statement ok
+INSERT INTO t VALUES (7, 'y')
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM t
+----
+122881
+
+# bind the index and apply the buffered replays
+statement ok
+CHECKPOINT
+
+# force index scans so the lookups probe the index content
+onlyif duckdb
+statement ok
+SET index_scan_percentage=1
+
+onlyif duckdb
+statement ok
+SET index_scan_max_count=999999999
+
+query
+SELECT count(*) FROM t WHERE b='y'
+----
+1
+
+query
+SELECT count(*) FROM t WHERE b='x123'
+----
+1
+
+query
+SELECT g, b FROM t WHERE b='y'
+----
+8	y

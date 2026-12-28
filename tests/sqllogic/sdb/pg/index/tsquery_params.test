@@ -772,6 +772,22 @@ wire	cast
 ('fox red'::tsquery ^ 2)::merge('max')::min_match(2)	('fox red'::tsquery ^ 2)::merge('max')::min_match(2)
 
 
+query
+SELECT ($$a'$$::tsquery)::boost(3) AS wire,
+       ($$a'$$::tsquery)::boost(3)::VARCHAR AS cast;
+----
+wire	cast
+('a'''::tsquery ^ 3)	('a'''::tsquery ^ 3)
+
+
+query
+SELECT ('fox red'::tsquery)::slop(2)::boost(3) AS wire,
+       ('fox red'::tsquery)::slop(2)::boost(3)::VARCHAR AS cast;
+----
+wire	cast
+('fox red'::slop(2) ^ 3)	('fox red'::slop(2) ^ 3)
+
+
 # An unmodified value still renders as its bare text, in both paths.
 query
 SELECT 'fox'::tsquery AS wire, 'fox'::tsquery::VARCHAR AS cast;

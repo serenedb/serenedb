@@ -35,6 +35,8 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "re2/regexp.h"
 
 namespace irs {
@@ -126,7 +128,7 @@ GramQuery Combine(Kind op, GramQuery a, GramQuery b) {
   return out;
 }
 
-size_t MinLen(const RuneSet& set) noexcept {
+size_t MinLen(std::span<const std::u32string> set) noexcept {
   size_t len = set.empty() ? 0 : set.front().size();
   for (const auto& s : set) {
     len = std::min(len, s.size());
@@ -134,7 +136,7 @@ size_t MinLen(const RuneSet& set) noexcept {
   return len;
 }
 
-size_t MaxLen(const RuneSet& set) noexcept {
+size_t MaxLen(std::span<const std::u32string> set) noexcept {
   size_t len = 0;
   for (const auto& s : set) {
     len = std::max(len, s.size());
@@ -151,10 +153,11 @@ void Clean(RuneSet& set, bool suffix) {
   } else {
     absl::c_sort(set);
   }
-  set.erase(std::unique(set.begin(), set.end()), set.end());
+  set.erase(std::ranges::unique(set).begin(), set.end());
 }
 
-RuneSet Cross(const RuneSet& x, const RuneSet& y, bool suffix) {
+RuneSet Cross(std::span<const std::u32string> x,
+              std::span<const std::u32string> y, bool suffix) {
   RuneSet out;
   out.reserve(x.size() * y.size());
   for (const auto& a : x) {
@@ -166,7 +169,7 @@ RuneSet Cross(const RuneSet& x, const RuneSet& y, bool suffix) {
   return out;
 }
 
-RuneSet Union(RuneSet x, const RuneSet& y, bool suffix) {
+RuneSet Union(RuneSet x, std::span<const std::u32string> y, bool suffix) {
   x.insert(x.end(), y.begin(), y.end());
   Clean(x, suffix);
   return x;
@@ -187,22 +190,14 @@ bstring Encode(const Runes& runes, byte_type boundary, bool bytes) {
       out += boundary;
       continue;
     }
-    if (bytes) {
-      out += static_cast<byte_type>(r);
-      continue;
-    }
-    char utf8[re2::UTFmax];
-    const auto rune = static_cast<re2::Rune>(r);
-    const int n = re2::runetochar(utf8, &rune);
-    out.append(reinterpret_cast<const byte_type*>(utf8),
-               static_cast<size_t>(n));
+    AppendRune(out, r, bytes);
   }
   return out;
 }
 
 size_t RuneLength(bytes_view utf8) noexcept {
-  return static_cast<size_t>(
-    absl::c_count_if(utf8, [](byte_type b) { return (b & 0xC0) != 0x80; }));
+  return static_cast<size_t>(absl::c_count_if(
+    utf8, [](byte_type b) { return !irs::utf8_utils::IsContinuation(b); }));
 }
 
 bool Latin1(re2::Regexp* re) noexcept {
@@ -296,7 +291,7 @@ class Extractor {
  public:
   Extractor(size_t gram_size, byte_type boundary, const GramQueryLimits& limits,
             bool bytes)
-    : _n{gram_size}, _boundary{boundary}, _limits{limits}, _bytes{bytes} {}
+    : _n{gram_size}, _boundary{boundary}, _bytes{bytes}, _limits{limits} {}
 
   GramQuery Extract(re2::Regexp* root) {
     std::vector<Info> pieces;
@@ -465,7 +460,7 @@ class Extractor {
 
   // Exact neighbours are joined before the left fold: folding `.*` + `abc` +
   // edge would cut the suffix set to `bc` before the edge arrives.
-  Info ConcatAll(std::vector<Info>& pieces) {
+  Info ConcatAll(std::span<Info> pieces) {
     std::vector<Info> groups;
     groups.reserve(pieces.size());
     for (auto& piece : pieces) {
@@ -560,6 +555,8 @@ class Extractor {
         return;
       }
       AddExact(info);
+      irs::containers::ReserveMore(info.prefix, info.exact.size());
+      irs::containers::ReserveMore(info.suffix, info.exact.size());
       for (const auto& s : info.exact) {
         const auto len = std::min(s.size(), _n - 1);
         info.prefix.push_back(s.substr(0, len));
@@ -597,7 +594,8 @@ class Extractor {
     set = std::move(kept);
   }
 
-  void AndLiterals(GramQuery& match, const RuneSet& set) const {
+  void AndLiterals(GramQuery& match,
+                   std::span<const std::u32string> set) const {
     if (set.empty() || MinLen(set) < _n) {
       return;
     }
@@ -605,6 +603,8 @@ class Extractor {
     for (const auto& s : set) {
       any = Combine(Kind::Or, std::move(any),
                     GramQuery{.kind = Kind::Literal,
+                              .begin = s.front() == kEdge,
+                              .end = s.back() == kEdge,
                               .literal = Encode(s, _boundary, _bytes)});
     }
     match = Combine(Kind::And, std::move(match), std::move(any));
@@ -618,10 +618,10 @@ class Extractor {
 
   size_t _n;
   byte_type _boundary;
-  GramQueryLimits _limits;
   bool _bytes;
-  size_t _visits{0};
   bool _poisoned{false};
+  GramQueryLimits _limits;
+  size_t _visits{0};
 };
 
 bool AnyButNewline(re2::Regexp* re) {
@@ -641,33 +641,34 @@ class LikeShape {
     if (!Collect(root, 0)) {
       return std::nullopt;
     }
-    std::vector<Spellings> parts;
-    Spellings best{bstring{}};
-    const auto flush = [&](Spellings& piece) {
-      const auto& first = piece.front();
+    std::vector<Piece> parts;
+    Piece best;
+    const auto flush = [&](Piece& piece) {
+      const auto& first = piece.spellings.front();
       if ((_bytes ? first.size() : RuneLength(first)) >= _n) {
         parts.push_back(std::move(piece));
-      } else if (best.front().size() <= first.size()) {
+      } else if (best.spellings.front().size() <= first.size()) {
         best = std::move(piece);
       }
     };
     bool exact = true;
-    Spellings piece{bstring(1, _boundary)};
+    Piece piece{.spellings = {bstring(1, _boundary)}, .begin = true};
     for (size_t i = 0; i != _tokens.size(); ++i) {
       const auto& token = _tokens[i];
       if (token.unit == Unit::Literal) {
-        piece = Cross(piece, token.spellings);
+        piece.spellings = Cross(piece.spellings, token.spellings);
         continue;
       }
       exact = exact && token.unit == Unit::Any && token.dot_nl &&
               (i == 0 || i + 1 == _tokens.size());
       flush(piece);
-      piece = {bstring{}};
+      piece = {};
     }
-    if (!piece.front().empty()) {
-      for (auto& spelling : piece) {
+    if (!piece.spellings.front().empty()) {
+      for (auto& spelling : piece.spellings) {
         spelling += _boundary;
       }
+      piece.end = true;
       flush(piece);
     }
     GramPlan plan{.exact = exact};
@@ -677,8 +678,8 @@ class LikeShape {
           Combine(Kind::And, std::move(plan.query), AnyOf(std::move(part)));
       }
       plan.query = Prune(std::move(plan.query), limits.max_leaves);
-    } else if (exact || best.front() != bytes_view{&_boundary, 1}) {
-      SDB_ASSERT(!best.front().empty());
+    } else if (exact || !best.begin || best.spellings.front().size() != 1) {
+      SDB_ASSERT(!best.spellings.front().empty());
       plan.query = AnyOf(std::move(best));
     }
     return plan;
@@ -686,6 +687,12 @@ class LikeShape {
 
  private:
   using Spellings = std::vector<bstring>;
+
+  struct Piece {
+    Spellings spellings{bstring{}};
+    bool begin{false};
+    bool end{false};
+  };
 
   enum class Unit : uint8_t {
     Literal,
@@ -699,7 +706,8 @@ class LikeShape {
     Spellings spellings;
   };
 
-  static Spellings Cross(const Spellings& heads, const Spellings& tails) {
+  static Spellings Cross(std::span<const bstring> heads,
+                         std::span<const bstring> tails) {
     Spellings out;
     out.reserve(heads.size() * tails.size());
     for (const auto& head : heads) {
@@ -710,13 +718,15 @@ class LikeShape {
     return out;
   }
 
-  static GramQuery AnyOf(Spellings spellings) {
-    absl::c_sort(spellings);
+  static GramQuery AnyOf(Piece piece) {
+    absl::c_sort(piece.spellings);
     GramQuery any{.kind = Kind::None};
-    for (auto& spelling : spellings) {
-      any = Combine(
-        Kind::Or, std::move(any),
-        GramQuery{.kind = Kind::Literal, .literal = std::move(spelling)});
+    for (auto& spelling : piece.spellings) {
+      any = Combine(Kind::Or, std::move(any),
+                    GramQuery{.kind = Kind::Literal,
+                              .begin = piece.begin,
+                              .end = piece.end,
+                              .literal = std::move(spelling)});
     }
     return any;
   }
@@ -793,6 +803,7 @@ class LikeShape {
           _limits.max_class) {
         return false;
       }
+      irs::containers::ReserveMore(runes, range.hi - range.lo + 1);
       for (auto rune = range.lo; rune <= range.hi; ++rune) {
         runes.push_back(rune);
       }
@@ -817,15 +828,7 @@ class LikeShape {
       if (IsSurrogate(rune)) {
         return false;
       }
-      auto& tail = tails.emplace_back();
-      if (_bytes) {
-        tail += static_cast<byte_type>(rune);
-        continue;
-      }
-      char utf8[re2::UTFmax];
-      const int n = re2::runetochar(utf8, &rune);
-      tail.append(reinterpret_cast<const byte_type*>(utf8),
-                  static_cast<size_t>(n));
+      AppendRune(tails.emplace_back(), rune, _bytes);
     }
     if (tails.size() == 1) {
       for (auto& spelling : spellings) {
@@ -848,9 +851,9 @@ class LikeShape {
   size_t _n;
   byte_type _boundary;
   bool _bytes;
+  bool _end{false};
   std::vector<Token> _tokens;
   GramQueryLimits _limits;
-  bool _end{false};
 };
 
 }  // namespace

@@ -1,0 +1,111 @@
+show-column-names false
+
+# description: Test unnest in subqueries
+
+# uncorrelated
+query
+SELECT (SELECT UNNEST([1]))
+----
+1
+
+query
+SELECT (SELECT UNNEST([NULL]))
+----
+NULL
+
+query
+SELECT (SELECT UNNEST([]))
+----
+NULL
+
+# correlated
+query
+SELECT (SELECT UNNEST(i)) FROM (VALUES ([1])) tbl(i);
+----
+1
+
+query
+SELECT (SELECT UNNEST(i)) FROM (VALUES ([NULL])) tbl(i);
+----
+NULL
+
+query
+SELECT (SELECT UNNEST(i)) FROM (VALUES ([])) tbl(i);
+----
+NULL
+
+# now with an aggregate
+query
+SELECT (SELECT SUM(k) FROM (SELECT UNNEST(i)) tbl(k)) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+6
+
+query
+SELECT (SELECT SUM(k)+SUM(l) FROM (SELECT UNNEST(i), UNNEST(j) FROM (VALUES ([1, 2, 3])) tbl(j)) tbl(k, l)) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+12
+
+# ANY
+query
+SELECT 1=ANY(SELECT UNNEST(i)) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+t
+
+query
+SELECT 4=ANY(SELECT UNNEST(i)) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+f
+
+query
+SELECT NULL=ANY(SELECT UNNEST(i)) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+NULL
+
+query
+SELECT 4=ANY(SELECT UNNEST(i)) FROM (VALUES ([1, 2, 3, NULL])) tbl(i);
+----
+NULL
+
+# IN
+query
+SELECT 1 IN (SELECT UNNEST(i)) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+t
+
+# INSIDE a subquery
+query
+SELECT (SELECT 1=ANY(SELECT UNNEST(i))) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+t
+
+query
+SELECT (SELECT 4=ANY(SELECT UNNEST(i))) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+f
+
+query
+SELECT (SELECT 4=ANY(SELECT UNNEST(i))) FROM (VALUES ([1, 2, 3, NULL])) tbl(i);
+----
+NULL
+
+# INSIDE a subquery
+query
+SELECT (SELECT 1=ANY(SELECT UNNEST(i))) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+t
+
+query
+SELECT (SELECT 4=ANY(SELECT UNNEST(i))) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+f
+
+query
+SELECT (SELECT 4=ANY(SELECT UNNEST(i))) FROM (VALUES ([1, 2, 3, NULL])) tbl(i);
+----
+NULL
+
+# double correlated subqueries
+query
+SELECT (SELECT 1+i[1]=ANY(SELECT UNNEST(i))) FROM (VALUES ([1, 2, 3])) tbl(i);
+----
+t

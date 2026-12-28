@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test structs with aggregations
+
+statement ok
+CREATE VIEW million_structs AS
+SELECT {'m': (i+1) % 998513, 'i': i+1} as s FROM range(999983) tbl(i);
+
+query
+SELECT min(s), max(s) FROM million_structs;
+----
+(0,998513)	(998512,998512)

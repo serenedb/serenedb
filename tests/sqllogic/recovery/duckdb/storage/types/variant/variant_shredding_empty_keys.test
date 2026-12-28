@@ -1,0 +1,66 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# the tables shred their VARIANT columns only with this setting: they hold fewer rows than the default threshold
+statement ok
+SET variant_minimum_shredding_size=0;
+
+statement ok
+create table succeeds as SELECT '{"": 1, "x": {"y": "t"}}'::JSON::VARIANT;
+
+# serened shreds a VARIANT only once it writes the rows out, a few seconds after the last write
+# (https://github.com/serenedb/serenedb/issues/3745), so the file writes each table out before it reads it
+statement ok
+VACUUM (FLUSH_TABLE) succeeds;
+
+statement ok
+checkpoint;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+select * from succeeds;
+
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size=0;
+
+statement ok
+create table fails as SELECT '{"x": "hello", "": "world"}'::JSON::VARIANT AS j;
+
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) fails;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CHECKPOINT
+
+# serened sends a VARIANT to the client as JSON
+query
+select * from fails;
+----
+{"":"world","x":"hello"}
+
+# as above
+query
+select * from succeeds;
+----
+{"":1,"x":{"y":"t"}}

@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <iresearch/formats/posting/block_codec.hpp>
+#include <iresearch/formats/posting/block_encode.hpp>
 #include <iresearch/formats/posting/block_io.hpp>
 #include <iresearch/formats/posting/block_kernels.hpp>
 #include <random>
@@ -34,6 +35,7 @@ namespace {
 namespace bc = irs::block_codec;
 
 using Codec = bc::BlockCodec;
+using Encoder = bc::BlockEncoder;
 
 constexpr uint32_t kSlack = 16;
 constexpr uint32_t kWidths = bc::kMaxWidth + 1;
@@ -47,7 +49,7 @@ uint32_t Draw(std::mt19937& rng) {
   if constexpr (B == 0) {
     return 0;
   } else {
-    return static_cast<uint32_t>(rng()) & bc::LowMask<B>();
+    return static_cast<uint32_t>(rng()) & irs::bitpack::LowMask<uint32_t, B>();
   }
 }
 
@@ -106,21 +108,22 @@ void CheckVerticalDelta(std::mt19937& rng) {
   Packed packed;
   bc::PackVertical<B>(gaps.data(), packed.data());
   const irs::doc_id_t prev = 7;
-  Values expected;
+  std::array<irs::doc_id_t, bc::kBlock> expected;
   auto doc = prev;
   for (uint32_t i = 0; i != expected.size(); ++i) {
     doc += gaps[i] + 1;
     expected[i] = doc;
   }
-  Values out;
+  std::array<irs::doc_id_t, bc::kBlock> out;
+  auto* const gaps_out = reinterpret_cast<uint32_t*>(out.data());
   bc::UnpackVerticalDelta<B>(packed.data(), prev, out.data());
   EXPECT_EQ(expected, out) << "fused, width " << B;
-  bc::UnpackVertical<B, 0>(packed.data(), out.data());
+  bc::UnpackVertical<B, 0>(packed.data(), gaps_out);
   bc::ScanDocs(out.data(), bc::kBlock, prev);
   EXPECT_EQ(expected, out) << "two pass, width " << B;
   bc::UnpackVerticalDelta16<B>(packed.data(), prev, out.data());
   EXPECT_EQ(expected, out) << "fused 16 lanes, width " << B;
-  bc::UnpackVertical<B, 0>(packed.data(), out.data());
+  bc::UnpackVertical<B, 0>(packed.data(), gaps_out);
   bc::ScanDocs16(out.data(), prev);
   EXPECT_EQ(expected, out) << "two pass 16 lanes, width " << B;
 }
@@ -162,14 +165,11 @@ using Buffer = std::array<irs::byte_type, bc::kMaxBlockBytes + kSlack>;
 std::vector<bc::DeltaDecoders> SupportedAvx512Decoders() {
   std::vector<bc::DeltaDecoders> decoders;
 #ifdef __AVX2__
-  __builtin_cpu_init();
-  if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vl") &&
-      __builtin_cpu_supports("avx512bw") &&
-      __builtin_cpu_supports("avx512dq")) {
+  if (irs::HasAvx512()) {
     decoders.push_back(bc::kDeltaDecodersOf<true>);
-    if (__builtin_cpu_supports("avx512vbmi2")) {
-      decoders.push_back(bc::kDeltaDecodersOf<true, true>);
-    }
+  }
+  if (irs::HasAvx512Vbmi2()) {
+    decoders.push_back(bc::kDeltaDecodersOf<true, true>);
   }
 #endif
   return decoders;
@@ -199,9 +199,9 @@ void CheckDocs(const std::vector<irs::doc_id_t>& docs, irs::doc_id_t prev,
   Buffer encoded;
   encoded.fill(0xEF);
   const auto size =
-    full
-      ? Codec::EncodeDeltaBlock(docs.data(), prev, encoded.data(), options)
-      : Codec::EncodeDeltaTail(docs.data(), len, prev, encoded.data(), options);
+    full ? Encoder::EncodeDeltaBlock(docs.data(), prev, encoded.data(), options)
+         : Encoder::EncodeDeltaTail(docs.data(), len, prev, encoded.data(),
+                                    options);
   ASSERT_LE(size, bc::kMaxBlockBytes);
   EXPECT_EQ(size, full ? Codec::DeltaBlockSize(encoded.data())
                        : Codec::DeltaTailSize(encoded.data(), len));
@@ -232,8 +232,9 @@ void CheckValues(const std::vector<uint32_t>& values,
   Buffer encoded;
   encoded.fill(0xEF);
   const auto size =
-    full ? Codec::EncodeValuesBlock(values.data(), encoded.data(), options)
-         : Codec::EncodeValuesTail(values.data(), len, encoded.data(), options);
+    full
+      ? Encoder::EncodeValuesBlock(values.data(), encoded.data(), options)
+      : Encoder::EncodeValuesTail(values.data(), len, encoded.data(), options);
   ASSERT_LE(size, bc::kMaxBlockBytes);
   EXPECT_EQ(size, full ? Codec::ValuesBlockSize(encoded.data())
                        : Codec::ValuesTailSize(encoded.data(), len));
@@ -321,14 +322,15 @@ TEST(BlockCodecTest, DocsRoundTrip) {
   std::mt19937 rng{44};
   for (const auto& options : AllOptions()) {
     for (const auto len : Lengths()) {
-      for (const irs::doc_id_t prev : {0U, 1U, 1000U, 50'000'000U}) {
+      for (const irs::doc_id_t prev :
+           {irs::doc_limits::kInvalid, 0, 1, 1000, 50'000'000}) {
         for (const uint32_t max_gap :
              {1U, 2U, 3U, 16U, 64U, 1000U, 70'000U, 1U << 20}) {
           for (const uint32_t outliers : {0U, 1U, 3U, 20U}) {
             for (const uint32_t outlier_gap :
                  {5'000U, 3'000'000U, 2'000'000'000U}) {
-              if (uint64_t{prev} + uint64_t{len} * max_gap +
-                    uint64_t{outliers} * outlier_gap >
+              if (int64_t{prev} + int64_t{len} * max_gap +
+                    int64_t{outliers} * outlier_gap >
                   std::numeric_limits<int32_t>::max()) {
                 continue;
               }
@@ -348,6 +350,33 @@ TEST(BlockCodecTest, DocsFirstBlockOfTerm) {
   for (const auto len : Lengths()) {
     auto docs = MakeDocs(rng, len, 50'000'000, 64, 0, 0);
     CheckDocs(docs, 0, {});
+  }
+}
+
+TEST(BlockCodecTest, BitsetsFromEveryOffsetInAWord) {
+  std::mt19937 rng{47};
+  constexpr irs::doc_id_t kWord = 1 << 20;
+  for (irs::doc_id_t prev = kWord - 1; prev != kWord + 63; ++prev) {
+    uint32_t bitsets = 0;
+    for (const uint32_t every : {2U, 3U, 5U}) {
+      for (const uint32_t len : {bc::kBlock, 100U, 33U}) {
+        std::vector<irs::doc_id_t> docs(len);
+        irs::doc_id_t doc = prev;
+        for (auto& d : docs) {
+          doc += rng() % every == 0 ? 2 : 1;
+          d = doc;
+        }
+        Buffer encoded;
+        const auto size =
+          len == bc::kBlock
+            ? Encoder::EncodeDeltaBlock(docs.data(), prev, encoded.data())
+            : Encoder::EncodeDeltaTail(docs.data(), len, prev, encoded.data());
+        ASSERT_LE(size, bc::kMaxBlockBytes);
+        bitsets += bc::IsTokenBitset(encoded[0]);
+        CheckDocs(docs, prev, {});
+      }
+    }
+    EXPECT_LE(3U, bitsets) << "prev " << prev;
   }
 }
 
@@ -384,13 +413,13 @@ TEST(BlockCodecTest, ChosenEncodings) {
   for (uint32_t i = 0; i != kN; ++i) {
     docs[i] = 10 + i;
   }
-  EXPECT_EQ(1U, Codec::EncodeDeltaBlock(docs.data(), 9, encoded.data()));
+  EXPECT_EQ(1U, Encoder::EncodeDeltaBlock(docs.data(), 9, encoded.data()));
   EXPECT_EQ(static_cast<irs::byte_type>(bc::DeltaEncoding::Run), encoded[0]);
 
   for (uint32_t i = 0; i != kN; ++i) {
     docs[i] = 12 + 3 * i;
   }
-  EXPECT_EQ(2U, Codec::EncodeDeltaBlock(docs.data(), 9, encoded.data()));
+  EXPECT_EQ(2U, Encoder::EncodeDeltaBlock(docs.data(), 9, encoded.data()));
   EXPECT_EQ(static_cast<irs::byte_type>(bc::DeltaEncoding::Same08), encoded[0]);
 
   for (uint32_t i = 0, doc = 0; i != kN; ++i) {
@@ -399,16 +428,32 @@ TEST(BlockCodecTest, ChosenEncodings) {
   }
   constexpr uint32_t kSpread = (kN + kN / 16 + 63) / 64;
   EXPECT_EQ(1 + 8 * kSpread,
-            Codec::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
+            Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
   EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + kSpread - 1, encoded[0]);
 
   for (uint32_t i = 0, doc = 0; i != kN; ++i) {
     doc += i % 4 == 3 ? 5 : 1;
     docs[i] = doc;
   }
-  EXPECT_EQ(1 + kN / 4,
-            Codec::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
-  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + kN / 32 - 1, encoded[0]);
+  EXPECT_EQ(1 + 8 * (kN / 32 + 1),
+            Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + kN / 32, encoded[0]);
+
+  for (uint32_t i = 0, doc = 0; i != kN; ++i) {
+    doc += i % 2 == 0 ? 6 : 9;
+    docs[i] = doc;
+  }
+  EXPECT_EQ(1 + 8 * 31U,
+            Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + 31 - 1, encoded[0]);
+
+  for (uint32_t i = 0, doc = 0; i != kN; ++i) {
+    doc += i % 2 == 0 ? 7 : 10;
+    docs[i] = doc;
+  }
+  EXPECT_EQ(1 + kN / 2,
+            Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::Pack) + 3, encoded[0]);
 
   for (uint32_t i = 0, doc = 0; i != kN; ++i) {
     doc += i % 2 == 0 ? 25 : 23;
@@ -416,24 +461,24 @@ TEST(BlockCodecTest, ChosenEncodings) {
   }
   static_assert((24 * kN + 63) / 64 > bc::kMaxBitsetWords);
   EXPECT_EQ(1 + kN * 5 / 8,
-            Codec::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
+            Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
   EXPECT_EQ(bc::Code(bc::DeltaEncoding::Pack) + 4, encoded[0]);
   std::vector<irs::doc_id_t> decoded(kN + bc::kOutSlack);
   Codec::DecodeDeltaBlock(encoded.data(), 0, decoded.data());
   EXPECT_TRUE(std::equal(docs.begin(), docs.end(), decoded.begin()));
 
   docs.assign({1U, 2'000'000'002U});
-  EXPECT_EQ(8U, Codec::EncodeDeltaTail(docs.data(), 2, 0, encoded.data()));
+  EXPECT_EQ(8U, Encoder::EncodeDeltaTail(docs.data(), 2, 0, encoded.data()));
   EXPECT_EQ(bc::Code(bc::DeltaEncoding::PatchBit), encoded[0]);
   EXPECT_EQ(1U, encoded[1]);
   EXPECT_EQ(31U, encoded[2]);
 
   std::vector<uint32_t> values(kN, 0);
-  EXPECT_EQ(1U, Codec::EncodeValuesBlock(values.data(), encoded.data()));
+  EXPECT_EQ(1U, Encoder::EncodeValuesBlock(values.data(), encoded.data()));
   EXPECT_EQ(static_cast<irs::byte_type>(bc::ValueEncoding::Zero), encoded[0]);
 
   std::fill(values.begin(), values.end(), 1);
-  EXPECT_EQ(2U, Codec::EncodeValuesBlock(values.data(), encoded.data()));
+  EXPECT_EQ(2U, Encoder::EncodeValuesBlock(values.data(), encoded.data()));
   EXPECT_EQ(static_cast<irs::byte_type>(bc::ValueEncoding::Same08), encoded[0]);
 
   for (uint32_t i = 0; i != kN; ++i) {
@@ -442,7 +487,7 @@ TEST(BlockCodecTest, ChosenEncodings) {
   values[17] = 39;
   values[90] = 99;
   EXPECT_EQ(6 + kN / 4,
-            Codec::EncodeValuesBlock(values.data(), encoded.data()));
+            Encoder::EncodeValuesBlock(values.data(), encoded.data()));
   EXPECT_EQ(bc::Code(bc::ValueEncoding::PatchByte) + 2, encoded[0]);
   EXPECT_EQ(2U, encoded[1]);
 
@@ -450,14 +495,14 @@ TEST(BlockCodecTest, ChosenEncodings) {
     values[i] = i % 4;
   }
   EXPECT_EQ(1 + kN / 4,
-            Codec::EncodeValuesBlock(values.data(), encoded.data()));
+            Encoder::EncodeValuesBlock(values.data(), encoded.data()));
   EXPECT_EQ(bc::Code(bc::ValueEncoding::Pack) + 1, encoded[0]);
 
   for (uint32_t i = 0; i != kN; ++i) {
     values[i] = i % 3;
   }
   EXPECT_EQ(1 + kN / 4,
-            Codec::EncodeValuesBlock(values.data(), encoded.data()));
+            Encoder::EncodeValuesBlock(values.data(), encoded.data()));
   EXPECT_EQ(bc::Code(bc::ValueEncoding::Pack) + 1, encoded[0]);
 
   for (uint32_t i = 0; i != kN; ++i) {
@@ -465,11 +510,11 @@ TEST(BlockCodecTest, ChosenEncodings) {
   }
   constexpr uint32_t kSparse = (kN + 6) / 7;
   EXPECT_EQ(1 + kN / 4,
-            Codec::EncodeValuesBlock(values.data(), encoded.data()));
+            Encoder::EncodeValuesBlock(values.data(), encoded.data()));
   EXPECT_EQ(bc::Code(bc::ValueEncoding::Pack) + 1, encoded[0]);
   EXPECT_EQ(3 + kSparse + (2 * kSparse + 7) / 8,
-            Codec::EncodeValuesBlock(values.data(), encoded.data(),
-                                     {.narrow_highs = true}));
+            Encoder::EncodeValuesBlock(values.data(), encoded.data(),
+                                       {.narrow_highs = true}));
   EXPECT_EQ(bc::Code(bc::ValueEncoding::PatchBit), encoded[0]);
   EXPECT_EQ(kSparse, encoded[1]);
   EXPECT_EQ(2U, encoded[2]);
@@ -484,23 +529,23 @@ TEST(BlockIoTest, HolesBecomeBitset) {
       std::vector<irs::doc_id_t> docs(len);
       irs::doc_id_t doc = kPrev;
       for (uint32_t i = 0; i != len; ++i) {
-        doc += i % 23 == 5 ? 1 + i % 3 : 1;
+        doc += i % 32 == 5 ? 2 + i % 3 : 1;
         docs[i] = doc;
       }
       const bc::EncodeOptions options{.narrow_highs = narrow};
       Buffer encoded;
       encoded.fill(0xEF);
       const auto size = len == kN
-                          ? io::Codec::EncodeDeltaBlock(docs.data(), kPrev,
-                                                        encoded.data(), options)
-                          : io::Codec::EncodeDeltaTail(docs.data(), len, kPrev,
-                                                       encoded.data(), options);
+                          ? io::Encoder::EncodeDeltaBlock(
+                              docs.data(), kPrev, encoded.data(), options)
+                          : io::Encoder::EncodeDeltaTail(
+                              docs.data(), len, kPrev, encoded.data(), options);
       ASSERT_EQ(bc::Code(narrow ? bc::DeltaEncoding::PatchBit
                                 : bc::DeltaEncoding::PatchByte),
                 encoded[0])
         << "len " << len << " narrow " << narrow;
       std::array<uint64_t, io::kHoleWords> holes{};
-      std::vector<uint32_t> out(kN + bc::kOutSlack);
+      std::vector<irs::doc_id_t> out(kN + bc::kOutSlack);
       const irs::byte_type* end = nullptr;
       const auto leaf =
         io::FillAt(len, encoded.data(), holes.data(), out.data(), kPrev, end);
@@ -510,7 +555,7 @@ TEST(BlockIoTest, HolesBecomeBitset) {
       std::vector<irs::doc_id_t> bits;
       for (uint32_t w = 0; w != leaf.words; ++w) {
         for (auto word = leaf.bitset[w]; word != 0; word &= word - 1) {
-          bits.push_back(kPrev + 1 + w * 64 +
+          bits.push_back(bc::BitsetBase(kPrev) + w * 64 +
                          static_cast<uint32_t>(std::countr_zero(word)));
         }
       }

@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: Slicing a shredded variant vector and consuming it (hash/aggregate)
+
+# Always shred
+statement ok
+create table bluesky (j VARIANT)
+
+# heterogeneous schemas -> the variant column is only partially shredded
+statement ok
+insert into bluesky select
+  case when i%3=0
+       then {'kind':'commit','did':'c'|| (i%4),'commit':{'collection':'coll'|| (i%2),'operation':'create'}}::VARIANT
+       else {'kind':'identity','did':'d'|| (i%5)}::VARIANT
+  end
+from range(4096) t(i)
+
+statement ok
+checkpoint
+
+# count(DISTINCT) hashes a shredded variant - the distinct aggregate slices/hashes the shredded vector
+query
+SELECT count(DISTINCT j.did), count(*) FROM bluesky;
+----
+9	4096

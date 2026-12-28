@@ -1,0 +1,71 @@
+show-column-names false
+
+# description: Test the __internal_barrier() optimizer barrier
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# __internal_barrier() returns its argument unchanged, for any type
+query
+SELECT __internal_barrier(42), __internal_barrier('hello'), __internal_barrier(NULL), __internal_barrier([1, 2, 3]), __internal_barrier({'a': 1})
+----
+42	hello	NULL	{1,2,3}	(1)
+
+query
+SELECT typeof(__internal_barrier(42::TINYINT))
+----
+TINYINT
+
+query
+SELECT __internal_barrier(i) FROM range(3) t(i) ORDER BY 1
+----
+0
+1
+2
+
+# errors inside the barrier still propagate
+statement error
+SELECT __internal_barrier(error('boom'))
+----
+<REGEX>:.*boom.*
+
+
+statement ok
+CREATE TABLE secrets(id INTEGER, s VARCHAR)
+
+statement ok
+INSERT INTO secrets VALUES (1, 'top_secret'), (2, '42')
+
+statement ok
+CREATE TABLE allowed(id INTEGER)
+
+statement ok
+INSERT INTO allowed VALUES (2)
+
+statement ok
+SET disabled_optimizers='join_filter_pushdown'
+
+statement ok
+RESET disabled_optimizers
+
+# a barrier is never pushed below an operator that removes rows
+statement ok
+CREATE TABLE t AS SELECT i FROM range(10) t(i)
+
+statement ok
+CREATE SEQUENCE seq
+
+# the LIMIT removes rows, so the barrier stays above it and is evaluated 3 times, not 10
+query
+SELECT count(*) FROM (SELECT * FROM t LIMIT 3) WHERE __internal_barrier(nextval('seq') >= 0)
+----
+3
+
+query
+SELECT currval('seq')
+----
+3

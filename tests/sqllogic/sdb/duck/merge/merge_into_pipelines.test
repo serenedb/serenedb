@@ -1,0 +1,85 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test that MERGE INTO actions are expanded into the query plan
+
+statement ok
+CREATE TABLE stock(item_id INTEGER, balance INTEGER);
+
+statement ok
+INSERT INTO stock VALUES (10, 2200), (20, 1900);
+
+statement ok
+CREATE TABLE buy(item_id INTEGER, volume INTEGER);
+
+statement ok
+INSERT INTO buy VALUES (10, 1000), (30, 300);
+
+# the operators that the merge into pushes data into are part of the plan
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN UPDATE SET balance = balance + buy.volume
+WHEN NOT MATCHED THEN INSERT VALUES (buy.item_id, buy.volume)
+----
+physical_plan	<REGEX>:.*MERGE_ACTION_SOURCE.*
+
+query
+EXPLAIN MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN UPDATE SET balance = balance + buy.volume
+WHEN NOT MATCHED THEN INSERT VALUES (buy.item_id, buy.volume)
+----
+physical_plan	<REGEX>:.*UPDATE.*
+
+query
+EXPLAIN MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN UPDATE SET balance = balance + buy.volume
+WHEN NOT MATCHED THEN INSERT VALUES (buy.item_id, buy.volume)
+----
+physical_plan	<REGEX>:.*INSERT.*
+
+# the actions are executed as part of the pipelines - and show up in EXPLAIN ANALYZE
+query
+EXPLAIN ANALYZE MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN UPDATE SET balance = balance + buy.volume
+WHEN NOT MATCHED THEN INSERT VALUES (buy.item_id, buy.volume)
+----
+analyzed_plan	<REGEX>:.*MERGE_ACTION_SOURCE.*
+
+query rowsort
+SELECT * FROM stock
+----
+10	3200
+20	1900
+30	300
+
+# actions that do not have an operator are executed by the merge into itself
+query
+EXPLAIN MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN DO NOTHING
+----
+physical_plan	<REGEX>:.*MERGE_INTO.*
+
+statement ok
+MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN DO NOTHING
+
+# RETURNING - the actions emit their own rows
+query
+EXPLAIN MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN UPDATE SET balance = balance + buy.volume
+WHEN NOT MATCHED THEN INSERT VALUES (buy.item_id, buy.volume)
+RETURNING merge_action, *
+----
+physical_plan	<REGEX>:.*MERGE_ACTION_SOURCE.*
+
+query rowsort
+MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN UPDATE SET balance = balance + buy.volume
+WHEN NOT MATCHED THEN INSERT VALUES (buy.item_id, buy.volume)
+RETURNING merge_action, *
+----
+UPDATE	10	4200
+UPDATE	30	600

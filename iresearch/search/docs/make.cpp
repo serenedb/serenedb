@@ -20,17 +20,20 @@
 
 #include "iresearch/search/docs/make.hpp"
 
+#include <memory>
+
 #include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/docs/empty.hpp"
+#include "iresearch/search/filters/query_profile.hpp"
 
 namespace irs::docs {
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {
-    return memory::make_managed<Empty>();
+    return std::make_unique<Empty>();
   }
   const detail::FoldReachScope reach{ctx.span};
-  return query.PlanDocs(ctx);
+  return ProfileRoot(query, [&] { return query.PlanDocs(ctx); });
 }
 
 }  // namespace irs::docs

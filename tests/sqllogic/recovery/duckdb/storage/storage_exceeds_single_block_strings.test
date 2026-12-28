@@ -1,0 +1,75 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test storing strings that exceed a single block
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+statement ok
+INSERT INTO test VALUES ('a'), ('bb'), ('ccc'), ('dddd'), ('eeeee')
+
+loop i 0 14
+
+statement ok
+INSERT INTO test FROM test
+
+endloop
+
+query
+SELECT a, COUNT(*) FROM test GROUP BY a ORDER BY a
+----
+a	16384
+bb	16384
+ccc	16384
+dddd	16384
+eeeee	16384
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, COUNT(*) FROM test GROUP BY a ORDER BY a
+----
+a	16384
+bb	16384
+ccc	16384
+dddd	16384
+eeeee	16384
+
+# now perform an update of the database
+
+query
+SELECT count(a) FROM test WHERE a='a'
+----
+16384
+
+statement count 16384
+UPDATE test SET a='aaa' WHERE a='a'
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, COUNT(*) FROM test GROUP BY a ORDER BY a
+----
+aaa	16384
+bb	16384
+ccc	16384
+dddd	16384
+eeeee	16384

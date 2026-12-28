@@ -1,0 +1,17 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A md_block attribute that must be a number fails the conversion instead of falling back to a default
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement error md_block attribute heading_level is not an integer: 'abc'
+SELECT md_block_to_md({kind: 'block', element_type: 'heading', content: 'H', level: NULL, encoding: 'text', attributes: MAP{'heading_level': 'abc'}, element_order: 0});
+
+statement error md_block attribute heading_level is not an integer: 'abc'
+SELECT md_blocks_to_sections([{kind: 'block', element_type: 'heading', content: 'H', level: NULL, encoding: 'text', attributes: MAP{'heading_level': 'abc'}, element_order: 0}]);
+
+statement error md_block attribute heading_level is not an integer: '2abc'
+SELECT md_block_to_md({kind: 'block', element_type: 'heading', content: 'H', level: NULL, encoding: 'text', attributes: MAP{'heading_level': '2abc'}, element_order: 0});

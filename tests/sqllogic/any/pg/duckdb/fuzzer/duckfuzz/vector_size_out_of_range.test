@@ -1,0 +1,4 @@
+# description: Coverage for wrong vector size
+
+statement error
+SELECT DISTINCT OPERATOR ( / ) + ARRAY [ ] :: INTERVAL SECONDS [9] [ ] :: NCHAR ARRAY :: FLOAT ;

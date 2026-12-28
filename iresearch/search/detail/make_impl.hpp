@@ -28,8 +28,8 @@
 namespace irs::detail {
 
 template<typename Family, typename Kind, typename Query>
-typename Family::Result MakeDocs(const Query& query,
-                                 const typename Family::DocsContext& ctx) {
+typename Family::Result DocsMaker<Family, Kind, Query>::Make(
+  const Query& query, const typename Family::DocsContext& ctx) {
   return Build<typename Family::Result, false>(
     Kind{}, query, Family::Interrogations(ctx),
     [&]<typename Slots>(auto&&... args) -> typename Family::Result {
@@ -40,9 +40,9 @@ typename Family::Result MakeDocs(const Query& query,
 }
 
 template<typename Family, typename Kind, typename Query>
-typename Family::Result MakeConstant(const Query& query,
-                                     const typename Family::ScoredContext& ctx,
-                                     score_t value) {
+typename Family::Result ConstantMaker<Family, Kind, Query>::Make(
+  const Query& query, const typename Family::ScoredContext& ctx,
+  score_t value) {
   return Build<typename Family::Result, false>(
     Kind{}, query, Family::Interrogations(ctx),
     [&]<typename Slots>(auto&&... args) -> typename Family::Result {
@@ -53,12 +53,12 @@ typename Family::Result MakeConstant(const Query& query,
 }
 
 template<typename Family, typename Kind, typename Query>
-typename Family::Result MakeScored(const Query& query,
-                                   const typename Family::ScoredContext& ctx) {
+typename Family::Result ScoredMaker<Family, Kind, Query>::Make(
+  const Query& query, const typename Family::ScoredContext& ctx) {
   const auto& scoring = Family::Scoring(ctx);
   if constexpr (Kind::kConstant) {
-    return MakeConstant<Family, Kind>(query, ctx,
-                                      AllDocsScoreOf(query, scoring));
+    return ConstantMaker<Family, Kind, Query>::Make(
+      query, ctx, AllDocsScoreOf(query, scoring));
   } else {
     const auto record = query.Stats(scoring);
     const ScoreArgs args{.scorer = record.scorer,
@@ -66,7 +66,7 @@ typename Family::Result MakeScored(const Query& query,
                          .fetcher = scoring.fetcher,
                          .boost = query.Boost()};
     if (const auto value = ConstantOf(Kind{}, query, args)) {
-      return MakeConstant<Family, Kind>(query, ctx, *value);
+      return ConstantMaker<Family, Kind, Query>::Make(query, ctx, *value);
     }
     return Build<typename Family::Result, true>(
       Kind{}, query, Family::Interrogations(ctx),

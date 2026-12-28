@@ -1,0 +1,60 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Remove column from persistent table
+
+# create a table and add a column to it
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22), (12, 21)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+ALTER TABLE test ALTER b TYPE VARCHAR
+
+query
+SELECT * FROM test ORDER BY 1
+----
+11	22
+12	21
+13	22
+
+statement ok
+INSERT INTO test VALUES (10, 'hello')
+
+query
+SELECT * FROM test ORDER BY 1
+----
+10	hello
+11	22
+12	21
+13	22
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY 1
+----
+10	hello
+11	22
+12	21
+13	22

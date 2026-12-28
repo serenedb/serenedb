@@ -28,11 +28,24 @@
 #include <atomic>
 #include <cstdio>
 #include <filesystem>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/resource_manager.hpp>
+#include <iresearch/utils/string.hpp>
 #include <memory>
+#include <string>
+#include <string_view>
 
 #define SOURCE_LOCATION (__FILE__ ":" IRS_TO_STRING(__LINE__))
+
+namespace irs {
+
+template<typename Char>
+inline constexpr Char kEmptyChar{};
+
+template<typename Char>
+constexpr basic_string_view<Char> kEmptyStringView{&kEmptyChar<Char>, 0};
+
+}  // namespace irs
 
 #define ASSERT_SQL_ERROR(statement, code)                                  \
   do {                                                                     \
@@ -49,7 +62,8 @@ class TestEnv {
  public:
   static const std::string kTestResults;
 
-  static int initialize(int argc, char* argv[]);
+  static int initialize(int argc, char* argv[],
+                        bool (*mine)(std::string_view file));
   static const std::filesystem::path& exec_path() { return gExecPath; }
   static const std::filesystem::path& exec_dir() { return gExecDir; }
   static const std::filesystem::path& exec_file() { return gExecFile; }
@@ -58,6 +72,20 @@ class TestEnv {
 
   // returns path to resource with the specified name
   static std::filesystem::path resource(const std::string& name);
+  static std::string MemoryRoot();
+
+  static bool ArmFaultPoint(std::string_view name) {
+#ifdef SDB_FAULT_INJECTION
+    return duckdb::FaultPoints::Arm(name);
+#else
+    return false;
+#endif
+  }
+  static void ClearFaultPoints() noexcept {
+#ifdef SDB_FAULT_INJECTION
+    duckdb::FaultPoints::Clear();
+#endif
+  }
 
   static uint32_t iteration();
 
@@ -84,76 +112,19 @@ class TestEnv {
   static std::filesystem::path gResPath;  // res_dir_/test_detail.xml
 };
 
-struct SimpleMemoryAccounter : public irs::IResourceManager {
-  void Increase(size_t value) override {
-    _counter.fetch_add(value, std::memory_order_relaxed);
-    if (!result) {
-      throw std::runtime_error{"SimpleMemoryAccounter"};
-    }
-  }
-
-  void Decrease(size_t value) noexcept override {
-    _counter.fetch_sub(value, std::memory_order_relaxed);
-  }
-
-  auto Counter() const noexcept {
-    return _counter.load(std::memory_order_relaxed);
-  }
-
-  bool result{true};
-
- private:
-  std::atomic_size_t _counter{0};
-};
-
-struct MaxMemoryCounter final : irs::IResourceManager {
-  void Reset() noexcept {
-    current = 0;
-    max = 0;
-  }
-
-  void Increase(size_t value) final {
-    current += value;
-    max = std::max(max, current);
-  }
-
-  void Decrease(size_t value) noexcept final { current -= value; }
-
-  size_t current{0};
-  size_t max{0};
-};
-
-struct TestResourceManager {
-  SimpleMemoryAccounter cached_columns;
-  SimpleMemoryAccounter compactions;
-  SimpleMemoryAccounter file_descriptors;
-  SimpleMemoryAccounter readers;
-  SimpleMemoryAccounter transactions;
-
-  irs::ResourceManagementOptions options{.transactions = &transactions,
-                                         .readers = &readers,
-                                         .compactions = &compactions,
-                                         .file_descriptors = &file_descriptors,
-                                         .cached_columns = &cached_columns};
-};
-
 class TestBase : public TestEnv, public ::testing::Test {
  public:
   const std::filesystem::path& test_dir() const { return _test_dir; }
-  const std::filesystem::path& test_case_dir() const { return _test_case_dir; }
-  TestResourceManager& GetResourceManager() const noexcept {
-    return _resource_manager;
-  }
 
  protected:
-  TestBase() = default;
+  TestBase();
+  ~TestBase() override;
   void SetUp() override;
   void TearDown() override;
 
  private:
-  std::filesystem::path _test_dir;       // res_dir_/<test-name>
-  std::filesystem::path _test_case_dir;  // test_dir/<test-case-name>
-  mutable TestResourceManager _resource_manager;
+  const uint64_t _memory_limit;
+  std::filesystem::path _test_dir;  // res_dir_/<test-name>
 };
 
 template<typename T>

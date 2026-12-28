@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/hash.h"
+#include "connector/functions/hash.hpp"
 
 #include <absl/hash/internal/city.h>
 
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
@@ -41,27 +41,17 @@ static_assert(std::endian::native == std::endian::little);
 bool IsHashable(const duckdb::LogicalType& type) {
   switch (type.id()) {
     case duckdb::LogicalTypeId::BOOLEAN:
-    case duckdb::LogicalTypeId::TINYINT:
-    case duckdb::LogicalTypeId::SMALLINT:
-    case duckdb::LogicalTypeId::INTEGER:
-    case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::HUGEINT:
-    case duckdb::LogicalTypeId::UTINYINT:
-    case duckdb::LogicalTypeId::USMALLINT:
-    case duckdb::LogicalTypeId::UINTEGER:
-    case duckdb::LogicalTypeId::UBIGINT:
-    case duckdb::LogicalTypeId::UHUGEINT:
     case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
     case duckdb::LogicalTypeId::VARCHAR:
     case duckdb::LogicalTypeId::BLOB:
       return true;
     default:
-      return false;
+      return type.IsIntegral();
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> HashCity64Bind(
+std::unique_ptr<duckdb::FunctionData> HashCity64Bind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   for (auto& arg : input.GetArguments()) {
@@ -84,7 +74,7 @@ std::string_view ValueBytes(duckdb::PhysicalType type,
                             const duckdb::data_t* data, duckdb::idx_t idx) {
   if (type == duckdb::PhysicalType::VARCHAR) {
     const auto& value = reinterpret_cast<const duckdb::string_t*>(data)[idx];
-    return {value.GetData(), value.GetSize()};
+    return value.AsView();
   }
   const auto width = duckdb::GetTypeIdSize(type);
   return {reinterpret_cast<const char*>(data + idx * width), width};
@@ -97,7 +87,7 @@ void HashCity64Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
   std::vector<duckdb::UnifiedVectorFormat> formats(column_count);
   std::vector<duckdb::PhysicalType> types(column_count);
   for (duckdb::idx_t c = 0; c < column_count; ++c) {
-    args.data[c].ToUnifiedFormat(count, formats[c]);
+    args.data[c].ToUnifiedFormat(formats[c]);
     types[c] = args.data[c].GetType().InternalType();
   }
   auto hash_row = [&](duckdb::idx_t row, uint64_t& hash) {
@@ -137,15 +127,14 @@ void HashCity64Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 }  // namespace
 
-void RegisterHashFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+void RegisterHashFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction func{"hash_city64",
                               {duckdb::LogicalType::ANY},
                               duckdb::LogicalType::UBIGINT,
                               HashCity64Function,
                               HashCity64Bind};
   func.GetSignature().AddArgs("values", duckdb::LogicalType::ANY);
-  loader.RegisterFunction(func);
+  loader.AddFunction(func);
 }
 
 }  // namespace sdb::connector

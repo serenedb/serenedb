@@ -1,0 +1,5 @@
+# description: Test union types with ambiguous members
+
+# disallow inserting ambiguous values
+statement error
+INSERT INTO tbl VALUES (1), (2), (3);

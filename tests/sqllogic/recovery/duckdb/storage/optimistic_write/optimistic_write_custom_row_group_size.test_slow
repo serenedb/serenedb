@@ -1,0 +1,55 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test large appends within individual transactions
+
+statement ok
+CREATE DATABASE attached_db WITH (ROW_GROUP_SIZE = 204800);
+
+statement ok
+USE attached_db
+
+statement ok
+CREATE OR REPLACE TABLE test (a INTEGER);
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000)
+
+query
+SELECT SUM(a) FROM test
+----
+499999500000
+
+# re-attach, this time with a different row group size
+statement ok
+CREATE DATABASE mem;
+
+statement ok
+USE mem
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+USE attached_db
+
+query
+SELECT SUM(a) FROM test
+----
+499999500000
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000)
+
+query
+SELECT SUM(a) FROM test
+----
+999999000000

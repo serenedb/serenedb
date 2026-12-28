@@ -1,0 +1,132 @@
+show-column-names false
+
+# description: Extract function
+
+statement ok
+CREATE TABLE dates(i DATE)
+
+statement ok
+INSERT INTO dates VALUES ('1993-08-14'), (NULL)
+
+# extract various parts of the date
+# year
+query rowsort
+SELECT EXTRACT(year FROM i) FROM dates
+----
+1993
+NULL
+
+# month
+query rowsort
+SELECT EXTRACT(month FROM i) FROM dates
+----
+8
+NULL
+
+# quarter
+query rowsort
+SELECT EXTRACT(quarter FROM i) FROM dates
+----
+3
+NULL
+
+# day
+query rowsort
+SELECT EXTRACT(day FROM i) FROM dates
+----
+14
+NULL
+
+# decade
+query rowsort
+SELECT EXTRACT(decade FROM i) FROM dates
+----
+199
+NULL
+
+# century
+query rowsort
+SELECT EXTRACT(century FROM i) FROM dates
+----
+20
+NULL
+
+# day of the week (Sunday = 0, Saturday = 6)
+query rowsort
+SELECT EXTRACT(DOW FROM i) FROM dates
+----
+6
+NULL
+
+# day of the year (1 - 365/366)
+query rowsort
+SELECT EXTRACT(DOY FROM i) FROM dates
+----
+226
+NULL
+
+# epoch
+query rowsort
+SELECT EXTRACT(epoch FROM i) FROM dates
+----
+745286400
+NULL
+
+# isodow (Monday = 1, Sunday = 7)
+query rowsort
+SELECT EXTRACT(ISODOW FROM i) FROM dates
+----
+6
+NULL
+
+# week (1-53)
+query rowsort
+SELECT EXTRACT(WEEK FROM i) FROM dates
+----
+32
+NULL
+
+# yearweek (YYYYWW)
+query rowsort
+SELECT EXTRACT(YEARWEEK FROM i) FROM dates
+----
+199332
+NULL
+
+# millennium (change of millennium is January 1, X001)
+query rowsort
+SELECT EXTRACT(millennium FROM i) FROM dates
+----
+2
+NULL
+
+# timestamp variants all give 0 for date
+query rowsort
+SELECT EXTRACT(second FROM i) FROM dates
+----
+0
+NULL
+
+query rowsort
+SELECT EXTRACT(minute FROM i) FROM dates
+----
+0
+NULL
+
+query rowsort
+SELECT EXTRACT(hour FROM i) FROM dates
+----
+0
+NULL
+
+query rowsort
+SELECT EXTRACT(milliseconds FROM i) FROM dates
+----
+0
+NULL
+
+query rowsort
+SELECT EXTRACT(microsecond FROM i) FROM dates
+----
+0
+NULL

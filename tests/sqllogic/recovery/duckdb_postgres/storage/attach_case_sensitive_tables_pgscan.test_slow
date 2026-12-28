@@ -1,0 +1,56 @@
+control substitution on
+
+# description: Test for multiple tables with names that differ only in case
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# when there are "clone tables" they become case sensitive
+# Only the quoted name preserves mixed case. All unquoted spellings resolve to the lowercase table and its column s.
+query
+SELECT * FROM s.public."SameCaseName"
+----
+i
+42
+
+query
+SELECT * FROM s.public.SameCaseName
+----
+s
+hello world
+
+query
+SELECT * FROM s.public.samecasename
+----
+s
+hello world
+
+query
+SELECT * FROM s.public.SAMECASENAME
+----
+s
+hello world
+
+# A name that exists only in another case is found, with and without quotes.
+query
+SELECT * FROM s.public.OIDS ORDER BY i
+----
+i
+42
+43
+
+query
+SELECT * FROM s.public."OiDs" ORDER BY i
+----
+i
+42
+43

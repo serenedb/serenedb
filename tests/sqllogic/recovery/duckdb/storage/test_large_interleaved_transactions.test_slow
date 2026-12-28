@@ -1,0 +1,91 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test large interleaved transactions
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# both con1 and con2 insert a large amount of tuples
+connection con1
+statement ok
+INSERT INTO test SELECT a, b FROM (VALUES (11, 22), (13, 22), (12, 21)) tbl1(a,b), repeat(0, 138345) tbl2(c)
+
+connection con2
+statement ok
+INSERT INTO test SELECT a, b FROM (VALUES (14, 27), (10, 28), (13, 24)) tbl1(a,b), repeat(0, 218983) tbl2(c)
+
+# both con1 and con2 do some deletes/updates
+connection con1
+statement ok
+DELETE FROM test WHERE a=12
+
+connection con1
+statement ok
+UPDATE test SET b=30 WHERE a=11
+
+connection con2
+statement ok
+DELETE FROM test WHERE a=13
+
+connection con2
+statement ok
+UPDATE test SET b=37 WHERE a=10
+
+connection con1
+query
+SELECT a, b, COUNT(*) FROM test GROUP BY a, b ORDER BY a, b
+----
+11	30	138345
+13	22	138345
+
+connection con2
+query
+SELECT a, b, COUNT(*) FROM test GROUP BY a, b ORDER BY a, b
+----
+10	37	218983
+14	27	218983
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement ok
+COMMIT
+
+query
+SELECT a, b, COUNT(*) FROM test GROUP BY a, b ORDER BY a, b
+----
+10	37	218983
+11	30	138345
+13	22	138345
+14	27	218983
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b, COUNT(*) FROM test GROUP BY a, b ORDER BY a, b
+----
+10	37	218983
+11	30	138345
+13	22	138345
+14	27	218983

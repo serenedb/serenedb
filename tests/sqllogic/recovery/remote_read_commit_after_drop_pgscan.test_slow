@@ -1,0 +1,71 @@
+control substitution on
+
+# The remote database goes while two transactions use it: the one that only read
+# commits, the one that wrote can't know what became of its rows.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rcda_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('rcda_${__DATABASE__}', 'CREATE DATABASE rcddb_${__DATABASE__}', use_transaction := false);
+
+
+statement ok
+CREATE SERVER rcd_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'rcddb_${__DATABASE__}', user '${PGUSER}');
+
+
+statement ok
+CALL postgres_execute('rcd_${__DATABASE__}', 'CREATE TABLE t (id integer PRIMARY KEY)');
+
+
+connection reader
+statement ok
+BEGIN;
+
+
+connection reader
+query
+SELECT count(*) AS n FROM rcd_${__DATABASE__}.public.t;
+----
+n
+0
+
+
+connection writer
+statement ok
+BEGIN;
+
+
+connection writer
+statement ok
+INSERT INTO rcd_${__DATABASE__}.public.t VALUES (1);
+
+
+connection default
+statement ok
+CALL postgres_execute('rcda_${__DATABASE__}', 'DROP DATABASE rcddb_${__DATABASE__} WITH (FORCE)', use_transaction := false);
+
+
+connection reader
+statement ok
+COMMIT;
+
+
+connection writer
+statement error
+COMMIT;
+----
+db error: ERROR: server "rcd_<slt:ignore>" did not confirm the commit
+HINT: The changes may be there or not. Check the data before you make them again.
+
+
+connection default
+statement ok
+DROP SERVER rcd_${__DATABASE__};
+
+
+connection default
+statement ok
+DETACH rcda_${__DATABASE__};

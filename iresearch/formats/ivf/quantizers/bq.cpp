@@ -18,12 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
+#include <absl/random/internal/pcg_engine.h>
 
+#include <cmath>
 #include <limits>
-#include <pcg_random.hpp>
+#include <span>
 
+#include "iresearch/common/radix.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -174,8 +180,10 @@ struct BqLloyd {
   std::array<float, 3> means{};
 };
 
-BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
-  std::sort(col.begin(), col.end());
+BqLloyd BqLloydCuts(std::span<float> col, uint32_t levels) {
+  ordering::RadixSortInPlace(col, ordering::OneWord{[](float value) {
+                               return duckdb::Radix::EncodeFloat(value);
+                             }});
   const size_t n = col.size();
   std::vector<double> prefix(n + 1, 0.0);
   for (size_t i = 0; i < n; ++i) {
@@ -201,8 +209,8 @@ BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
     for (uint32_t k = 1; k < levels; ++k) {
       const auto cut = static_cast<float>((mean[k - 1] + mean[k]) / 2.0);
       out.cuts[k - 1] = cut;
-      const auto at = k == 1 ? std::upper_bound(col.begin(), col.end(), cut)
-                             : std::lower_bound(col.begin(), col.end(), cut);
+      const auto at =
+        k == 1 ? absl::c_upper_bound(col, cut) : absl::c_lower_bound(col, cut);
       const auto e = static_cast<size_t>(at - col.begin());
       moved |= e != edge[k];
       edge[k] = e;
@@ -217,8 +225,8 @@ BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
   return out;
 }
 
-void BqFitQueryLevels(uint32_t levels, std::vector<int8_t>& q0,
-                      std::vector<int8_t>& q1) noexcept {
+void BqFitQueryLevels(uint32_t levels, std::span<int8_t> q0,
+                      std::span<int8_t> q1) noexcept {
   SDB_ASSERT(levels >= 2 && levels <= kBqMaxQueryLevels);
   std::array<uint32_t, kBqQueryBins> count{};
   for (const int8_t v : q0) {
@@ -412,7 +420,7 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     return {.group_size = 1, .record_size = _lay.record_size};
   }
 
-  void Encode(IndexOutput& out, const float* vecs, size_t n) final {
+  void Encode(duckdb::WriteStream& out, const float* vecs, size_t n) final {
     Finalize();
     _row.resize(_lay.record_size);
     for (size_t r = 0; r < n; ++r) {
@@ -438,12 +446,12 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     return out;
   }
 
-  void Finish(IndexOutput& /*out*/) final {}
+  void Finish(duckdb::WriteStream& /*out*/) final {}
 
-  void Serialize(DataOutput& out) const final {
-    out.WriteU64(sizeof(BqStatsHeader) + _model.size() * sizeof(float));
-    WritePod(out, BqStatsHeader{
-                    .layout = kBqLayout,
+  void Serialize(duckdb::WriteStream& out) const final {
+    out.Write<uint64_t>(sizeof(BqStatsHeader) + _model.size() * sizeof(float));
+    out.Write(
+      BqStatsHeader{.layout = kBqLayout,
                     .bits = static_cast<uint8_t>(_lay.bits),
                     .half = static_cast<uint8_t>(_lay.half ? 1 : 0),
                     .query_bits = static_cast<uint8_t>(_query_bits),
@@ -515,15 +523,15 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
 
   BqLayout _lay;
   uint32_t _query_bits;
+  bool _ready = false;
+  bool _normalized = true;
   std::vector<float> _model;
   std::vector<double> _sum;
   std::vector<double> _sum2;
   uint64_t _count = 0;
   std::vector<float> _sample;
   uint64_t _seen = 0;
-  pcg32 _rng{kBqSampleSeed};
-  bool _ready = false;
-  bool _normalized = true;
+  absl::random_internal::pcg32_oneseq_engine _rng{kBqSampleSeed};
   std::vector<double> _cell_count;
   std::vector<double> _cell_sum;
   std::vector<uint8_t> _row;
@@ -612,7 +620,7 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
     const float* step1 = _stats->Model(kBqStep1);
     const float* joint = _stats->Model(kBqJoint);
     const bool two_planes = lay.plane1_bytes != 0;
-    std::fill(_w1.begin(), _w1.end(), 0.f);
+    absl::c_fill(_w1, 0.f);
     double bias = 0.0;
     for (uint32_t i = 0; i < lay.d; ++i) {
       const uint32_t j = BqPlane1Index(lay, i);
@@ -691,11 +699,11 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
 
  private:
   static void Quantize(std::span<const float> w, float scale,
-                       std::vector<int8_t>& q) noexcept {
-    constexpr auto kTop = static_cast<float>(kBqQueryTop);
+                       std::span<int8_t> q) noexcept {
+    constexpr int64_t kTop = kBqQueryTop;
     for (size_t k = 0; k < w.size(); ++k) {
       q[k] = static_cast<int8_t>(
-        std::clamp(std::nearbyint(w[k] * scale), -kTop, kTop));
+        std::clamp<int64_t>(std::lrint(w[k] * scale), -kTop, kTop));
     }
   }
 

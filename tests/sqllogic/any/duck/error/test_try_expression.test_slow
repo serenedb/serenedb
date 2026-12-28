@@ -1,0 +1,183 @@
+show-column-names false
+
+statement ok
+SET ieee_floating_point_ops = false;
+
+# --- OPERATOR_CAST ---
+
+query
+select TRY('abc'::INTEGER)
+----
+NULL
+
+# --- OPERATOR_NOT ---
+
+statement error Could not convert string
+select ~CAST('abc' as INTEGER)
+
+query
+select TRY(~CAST('abc' as INTEGER))
+----
+NULL
+
+# --- OPERATOR_IS_NULL ---
+
+query
+select TRY(CAST('abc' as INTEGER) IS NULL);
+----
+NULL
+
+# --- OPERATOR_IS_NOT_NULL ---
+
+query
+select TRY(CAST('abc' as INTEGER) IS NOT NULL);
+----
+NULL
+
+# --- COMPARE_EQUAL ---
+
+query
+select TRY(CAST('abc' as INTEGER) == 'abc')
+----
+NULL
+
+# --- COMPARE_EQUAL ---
+
+query
+select TRY(CAST('abc' as INTEGER) == 'abc')
+----
+NULL
+
+# --- COMPARE_NOTEQUAL ---
+
+query
+select TRY(CAST('abc' as INTEGER) != 'abc')
+----
+NULL
+
+# --- Functions ---
+
+query
+select TRY(ln(0));
+----
+NULL
+
+query rowsort
+with cte as (
+	select * from (VALUES
+		('123'),
+		('test'),
+		('235')
+	) t(a)
+)
+select try(a::INTEGER) from cte
+----
+123
+235
+NULL
+
+# Using TRY('abc'::BIGINT) results in null
+# Making the result of these queries equivalent
+
+query rowsort expected_result
+with cte as (
+	select i % 5 i from range(100_000) t(i)
+),
+cte2 as (
+	select if(i == 0, NULL, i) res from cte
+)
+select count(res) from cte2;
+----
+
+query rowsort expected_result
+with cte as (
+	select i % 5 i from range(100_000) t(i)
+),
+cte2 as (
+	select TRY(if(i == 0, 'abc', i::VARCHAR)::BIGINT) res from cte
+)
+select count(res) from cte2;
+----
+
+statement error TRY can not be used in combination with a volatile function
+select try(if(random() > 2.0, '123', 'abc')::TINYINT)
+
+statement error TRY can not be used in combination with a scalar subquery
+select try(CAST((select 'ABC') as INTEGER))
+
+# Aggregates or plain column references are also not allowed.
+
+statement error aggregates are not allowed inside the TRY expression
+with cte(x) as (
+	select 123 a
+)
+SELECT try(avg(x)) FROM cte;
+
+statement error window functions are not allowed in try
+SELECT try(row_number() over ());
+
+# column reference can be used just fine
+query
+with cte(x) as (
+	select 123 a
+)
+SELECT TRY(x) FROM cte
+----
+123
+
+# Aggregate appearing in a deeper nested expression
+statement error aggregates are not allowed inside the TRY expression
+with cte(x) as (
+	select 123 a
+)
+select TRY(2 + avg(x)) from cte
+
+# The values below are literals, which do not have a PhysicalType, caused a crash before fixing duckdb-internal/issues/5047
+
+statement ok
+select TRY('hello');
+
+statement ok
+select TRY(123);
+
+query rowsort
+select if(a, try(b), null) x
+from values (0, null), (1, 1), (1, 1) t(a, b);
+----
+1
+1
+NULL
+
+statement ok
+RESET ieee_floating_point_ops;
+
+# --- lambda parameters referenced inside TRY ---
+# Previously failed to bind: "Referenced column x was not found"
+
+query
+select list_transform([1, 2, 3], lambda x: TRY(x + 1));
+----
+{2,3,4}
+
+query
+select list_transform([1, 2], lambda x: TRY(x));
+----
+{1,2}
+
+# multiple lambda parameters inside TRY
+query
+select list_reduce([1, 2, 3, 4], lambda acc, x: TRY(acc + x));
+----
+10
+
+# TRY catches a per-row error referencing the lambda parameter
+query
+select list_transform([4, 0, 2], lambda x: TRY(10 // x));
+----
+{2,NULL,5}
+
+# the originally reported query: decimal overflow caught per-element via TRY
+query
+select list_transform([100.00, 101.21], lambda x: TRY(x = 1234567890123456789012345678901234567.8));
+----
+{NULL,NULL}

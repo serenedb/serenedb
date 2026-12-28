@@ -1,0 +1,175 @@
+show-column-names false
+
+# description: Test casting structs
+
+statement error
+SELECT struct_pack(b => 42)::STRUCT(a INT);
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+statement error
+SELECT struct_extract(struct_pack(b => 42)::STRUCT(a INT), 'a');
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+query
+SELECT struct_extract(struct_pack(a => 42)::STRUCT(a STRING), 'a');
+----
+42
+
+statement error
+SELECT struct_extract(struct_pack(b => 42)::ROW(a INT), 'a');
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+query
+SELECT struct_extract(struct_pack(a => 42)::ROW(a INT), 'a');
+----
+42
+
+statement error
+SELECT struct_extract(struct_pack(b => 42::DOUBLE)::STRUCT(a INT), 'a');
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+query
+SELECT struct_extract(struct_pack(a => 42::DOUBLE)::STRUCT(a INT), 'a');
+----
+42
+
+statement error
+SELECT struct_extract(struct_pack(b => '42'::DOUBLE)::STRUCT(a INT), 'a');
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+query
+SELECT struct_extract(struct_pack(a => '42'::DOUBLE)::STRUCT(a INT), 'a');
+----
+42
+
+statement error
+SELECT struct_pack(b => '42'::DOUBLE)::STRUCT(a INT, c STRING)
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+statement error Could not convert string 'hello' to INT32
+SELECT struct_pack(b => 'hello'::STRING)::STRUCT(b INT)
+
+statement error Could not convert string 'world' to INT32
+SELECT struct_pack(a => 'hello'::STRING, b => 'world'::STRING)::STRUCT(a STRING, b INT)
+
+statement error
+SELECT struct_pack(a => [1, 2, 3])::STRUCT(a INT)
+----
+<slt:ignore>Unimplemented type for cast (INTEGER[] -> INTEGER)<slt:ignore>
+
+
+statement error
+SELECT struct_pack(a => struct_pack(b => 42)::STRUCT(b INT))::STRUCT(a INT)
+----
+<slt:ignore>Unimplemented type for cast (STRUCT(b INTEGER) -> INTEGER)<slt:ignore>
+
+
+statement error
+SELECT struct_pack(b => 'hello'::STRING)::STRUCT(a INT)
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+statement error
+SELECT struct_pack(b => '42'::DOUBLE, c => 'asdf'::STRING)::STRUCT(a1 INT, a2 STRING);
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+query
+SELECT struct_pack(a1 => '42'::DOUBLE, a2 => 'asdf'::STRING)::STRUCT(a1 INT, a2 STRING);
+----
+(42,asdf)
+
+query
+SELECT ROW(42, 'asdf');
+----
+(42,asdf)
+
+# ROW() with no arguments produces an empty (unnamed) TUPLE
+query
+SELECT ROW();
+----
+()
+
+query
+SELECT ROW(NULL);
+----
+()
+
+query
+SELECT ROW(NULL, NULL);
+----
+(,)
+
+# MB example
+query
+SELECT CAST(ROW(1, 2) AS ROW(a INTEGER, b INTEGER))
+----
+(1,2)
+
+query rowsort
+SELECT a::ROW(a INT, b STRING) r FROM (VALUES (ROW(1, 'asdf')), (ROW(4, 'fdsa'))) s(a);
+----
+(1,asdf)
+(4,fdsa)
+
+statement error
+SELECT struct_extract({'a': a}, a) FROM (SELECT a::VARCHAR AS a FROM range(10) tbl(a));
+----
+<REGEX>:.*struct_extract.*must be a constant expression.*
+
+
+statement error
+SELECT struct_extract({'a': 42}, 42)
+----
+<REGEX>:.*can only be used on unnamed structs.*
+
+
+query
+SELECT struct_extract_at({'a': 42}, 1)
+----
+42
+
+statement error
+SELECT struct_extract_at({'a': 42}, 0)
+----
+<REGEX>:.*out of range.*
+
+
+statement error
+SELECT struct_extract_at({'a': 42}, 42)
+----
+<REGEX>:.*out of range.*
+
+
+# Test string to struct cast within struct casting.
+query
+SELECT {a: {b: '{a: 3, b: "Hello World"}'}}::STRUCT(a STRUCT(b STRUCT(a INT, b VARCHAR)));
+----
+("(""(3,""""Hello World"""")"")")
+
+# Test if try_cast continues after encountering error.
+query
+SELECT TRY_CAST(struct_pack(a => 4, b => 'Ducky', c => '1964-06-15')
+AS STRUCT(a INT, b DOUBLE, c DATE));
+----
+(4,,1964-06-15)
+
+query
+SELECT TRY_CAST(struct_pack(a => 4, b => 'Ducky', c => 'Tommorow', d => {a:3.0})
+AS STRUCT(a VARCHAR[], b VARCHAR, c DATE, d STRUCT(a INT)));
+----
+(,Ducky,,"(3)")

@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test abs
+
+# test abs on negative zero
+query
+SELECT abs('-0.0'::float), abs('-0.0'::double)
+----
+0	0

@@ -1,0 +1,23 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test various DDL statements on an attached database
+
+statement ok
+CREATE DATABASE new_database;
+
+# serened has no schemas in schemas, as PostgreSQL
+statement error
+CREATE SCHEMA new_database.s1.xxx;
+----
+db error: ERROR: improper qualified name (too many dotted names): new_database.s1.xxx
+
+
+statement error
+CREATE SCHEMA IF NOT EXISTS new_database.s1.xxx;
+----
+db error: ERROR: improper qualified name (too many dotted names): new_database.s1.xxx
+
+
+statement ok
+CREATE SCHEMA new_database.s1;

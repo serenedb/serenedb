@@ -1,0 +1,172 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test case insensitive binding of columns
+
+# we can bind case insensitive column names
+
+statement ok
+CREATE TABLE test ("HeLlO" INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1)
+
+# lowercase names are aliased
+statement ok
+SELECT HeLlO FROM test
+
+statement ok
+SELECT hello FROM test
+
+statement ok
+SELECT "HeLlO" FROM test
+
+statement ok
+SELECT "HELLO" FROM test
+
+statement ok
+SELECT "HELLo" FROM test
+
+# verify that the column name of the original column is returned
+query
+SELECT alias(HeLlO) FROM test
+----
+HeLlO
+
+query
+SELECT alias(hello) FROM test
+----
+HeLlO
+
+# verify that an alias here still works
+query
+SELECT alias(x) FROM (SELECT HeLlO as x FROM test) tbl;
+----
+x
+
+# verify that it also works when we specify the table-name explicitly
+statement ok
+SELECT test.HeLlO FROM test
+
+statement ok
+SELECT test.hello FROM test
+
+statement ok
+SELECT test."HeLlO" FROM test
+
+statement ok
+SELECT test."HELLO" FROM test
+
+statement ok
+SELECT test."HELLo" FROM test
+
+statement ok
+UPDATE test SET hello=3
+
+statement ok
+UPDATE test SET HeLlO=3
+
+statement ok
+DROP TABLE test
+
+# names that differ in case are two columns
+statement ok
+CREATE TABLE test("HeLlO" INTEGER, "HELLO" INTEGER)
+
+# conflicts can come from different sources!
+statement ok
+CREATE TABLE test1("HeLlO" INTEGER)
+
+statement ok
+CREATE TABLE test2("HELLO" INTEGER)
+
+statement error
+SELECT HeLlO FROM test1, test2
+----
+db error: ERROR: column reference "hello" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+statement error
+SELECT hello FROM test1, test2
+----
+db error: ERROR: column reference "hello" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+# the exact name goes first in serened, so none is ambiguous
+statement ok
+SELECT "HeLlO" FROM test1, test2
+
+statement ok
+SELECT "HELLO" FROM test1, test2
+
+statement error
+SELECT "HELLo" FROM test1, test2
+
+# in this case we can eliminate the conflict by specifically selecting the source
+statement ok
+SELECT test1.HeLlO FROM test1, test2
+
+statement ok
+SELECT test1.hello FROM test1, test2
+
+statement ok
+SELECT test1."HeLlO" FROM test1, test2
+
+statement ok
+SELECT test1."HELLO" FROM test1, test2
+
+statement ok
+SELECT test1."HELLo" FROM test1, test2
+
+statement ok
+SELECT test2.HeLlO FROM test1, test2
+
+statement ok
+SELECT test2.hello FROM test1, test2
+
+statement ok
+SELECT test2."HeLlO" FROM test1, test2
+
+statement ok
+SELECT test2."HELLO" FROM test1, test2
+
+statement ok
+SELECT test2."HELLo" FROM test1, test2
+
+statement ok
+SELECT * FROM test1 JOIN test2 USING (hello)
+
+query
+SELECT hello FROM (SELECT 42) tbl("HeLlO")
+----
+42
+
+# MixedCase is folded to mixedcase when the table is made, so that is the name the copy keeps
+statement ok
+CREATE TABLE case_test(MixedCase INTEGER);
+
+statement ok
+CREATE TABLE case_output AS
+SELECT mixedcase
+FROM case_test;
+
+query
+SELECT column_name
+FROM sdb_columns()
+WHERE table_name = 'case_output';
+----
+mixedcase
+
+statement ok
+CREATE TABLE case_alias_output AS
+SELECT mixedcase AS custom_name
+FROM case_test;
+
+query
+SELECT column_name
+FROM sdb_columns()
+WHERE table_name = 'case_alias_output';
+----
+custom_name

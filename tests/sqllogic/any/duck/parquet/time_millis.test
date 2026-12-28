@@ -1,0 +1,15 @@
+show-column-names false
+
+control substitution on
+
+# description: Read Parquet TIME(MILLIS) values
+
+query
+SELECT typeof(t), t::VARCHAR
+FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/time-millis.parquet'
+ORDER BY t NULLS LAST
+----
+TIME	00:00:00
+TIME	12:34:56.789
+TIME	23:59:59.999
+TIME	NULL

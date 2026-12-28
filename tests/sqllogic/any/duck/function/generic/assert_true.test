@@ -1,0 +1,47 @@
+show-column-names false
+
+# description: Test assert_true function
+
+# like Spark's assert_true, returns NULL when the assertion holds
+query
+SELECT assert_true(true)
+----
+NULL
+
+# the message must be castable to VARCHAR, even when the assertion passes
+statement error
+SELECT assert_true(true, ['a','b'])
+----
+<slt:ignore>Cannot concatenate types VARCHAR and VARCHAR[]<slt:ignore>
+
+
+query
+SELECT assert_true(1 = 1, 'never shown')
+----
+NULL
+
+statement error Assertion failed
+SELECT assert_true(false)
+
+statement error Assertion failed
+SELECT assert_true(NULL)
+
+statement error Assertion: my custom message
+SELECT assert_true(false, 'my custom message')
+
+# a NULL message still fires, falling back to the default assertion error
+statement error Assertion failed
+SELECT assert_true(false, NULL)
+
+statement error Assertion failed
+SELECT assert_true(NULL, NULL)
+
+statement error Assertion: row 3 is too large
+SELECT assert_true(i < 3, 'row ' || i || ' is too large') FROM range(5) t(i)
+
+query rowsort
+SELECT assert_true(i < 10) FROM range(3) t(i)
+----
+NULL
+NULL
+NULL

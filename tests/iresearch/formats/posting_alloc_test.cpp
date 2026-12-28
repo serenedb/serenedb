@@ -22,10 +22,8 @@
 //
 // Building a posting iterator is the per-term cost of every scored query, so it
 // is the place where an extra allocation is paid once per term per segment
-// rather than once per query. `memory::make_managed` is plain `new`, so
-// `IResourceManager` cannot see any of it -- a counting resource manager reads
-// zero here. jemalloc's own per-thread accounting can, and it needs no
-// production change to read.
+// rather than once per query. jemalloc's own per-thread accounting sees it, and
+// it needs no production change to read.
 //
 // This reports a NUMBER rather than asserting a bound: the useful comparison is
 // against the same number on another build, so the test prints bytes and count
@@ -33,39 +31,16 @@
 // artefact -- a path that allocates without bound, or one that leaks.
 
 #include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/lead/make.hpp>
 
 #include "index/index_tests.hpp"
-
-#ifdef SERENEDB_HAVE_JEMALLOC
-#include <jemalloc/jemalloc.h>
-#endif
+#include "utils/thread_allocated_bytes.hpp"
 
 namespace {
 
-#ifdef SERENEDB_HAVE_JEMALLOC
-// jemalloc counts per thread and never resets, so only deltas mean anything.
-// `thread.allocated` is bytes requested; `nmalloc` under `thread` is not
-// exposed, so the count comes from the arena-independent bin totals being
-// unavailable -- bytes is what this instrument reports.
-uint64_t ThreadAllocatedBytes() {
-  uint64_t allocated = 0;
-  size_t size = sizeof(allocated);
-  // A refresh is needed before every read: the value is cached per thread.
-  uint64_t epoch = 1;
-  size_t epoch_size = sizeof(epoch);
-  mallctl("epoch", &epoch, &epoch_size, &epoch, sizeof(epoch));
-  if (mallctl("thread.allocated", &allocated, &size, nullptr, 0) != 0) {
-    return 0;
-  }
-  return allocated;
-}
-constexpr bool kHaveCounter = true;
-#else
-uint64_t ThreadAllocatedBytes() { return 0; }
-constexpr bool kHaveCounter = false;
-#endif
+using tests::kHaveCounter;
+using tests::ThreadAllocatedBytes;
 
 class PostingAllocTestCase : public tests::IndexTestBase {};
 
@@ -86,10 +61,10 @@ TEST_P(PostingAllocTestCase, doc_iterator_construction_bytes) {
   // iterator has to set up its block machinery rather than take the df == 1
   // shortcut.
   const irs::TermReader* field = nullptr;
-  const irs::SubReader* found_segment = nullptr;
+  const irs::SegmentView* found_segment = nullptr;
   for (auto& segment : reader) {
-    for (auto field_id : segment.field_ids()) {
-      const auto* f = segment.field(field_id, irs::StringLayout::kStrings);
+    for (auto field_id : segment.FieldIds()) {
+      const auto* f = segment.Field(field_id, irs::StringLayout::kStrings);
       if (f && f->size() > 64) {
         field = f;
         found_segment = &segment;
@@ -151,9 +126,9 @@ TEST_P(PostingAllocTestCase, doc_iterator_construction_bytes) {
   EXPECT_LT(per_iterator, 64u * 1024u);
 }
 
-INSTANTIATE_TEST_SUITE_P(posting_alloc_test, PostingAllocTestCase,
-                         ::testing::Combine(::testing::Values(
-                           &tests::Directory<&tests::MemoryDirectory>)),
-                         PostingAllocTestCase::to_string);
+INSTANTIATE_TEST_SUITE_P(
+  posting_alloc_test, PostingAllocTestCase,
+  ::testing::Combine(::testing::Values(tests::kMemoryDirParam)),
+  PostingAllocTestCase::to_string);
 
 }  // namespace

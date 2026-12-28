@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <collation_collator.hpp>
+#include <iresearch/icu/collation/collation_collator.hpp>
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/utils/locale_serde.hpp"
@@ -36,21 +36,17 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
     using Owner = CollationTokenizer;
     duckdb::text::Locale locale;
   };
-  static ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{
+    .unique = true,
+    .offsets = true,
+  };
+  static constexpr auto kTermType = duckdb::LogicalTypeId::BLOB;
 
   static constexpr std::string_view type_name() noexcept {
     return "collate_tokens";
   }
 
   explicit CollationTokenizer(const Options& options);
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .output = duckdb::LogicalTypeId::BLOB,
-      .unique = true,
-      .offsets = true,
-    };
-  }
 
   size_t MemoryUsage() const noexcept final {
     return _buffer.text.capacity() * sizeof(uint32_t) +
@@ -65,5 +61,8 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
   duckdb::collation::Collator _collator;
   duckdb::collation::CollationBuffer _buffer;
 };
+
+extern template class TypedTokenizer<CollationTokenizer>;
+extern template struct TypedTokenStage<CollationTokenizer>;
 
 }  // namespace irs::analysis

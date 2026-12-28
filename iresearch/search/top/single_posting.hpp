@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/search/scorers/all_docs_score.hpp"
-#include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/detail/inline_hits.hpp"
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -31,29 +28,23 @@
 namespace irs::top {
 
 template<typename Table>
-class SinglePosting : public Root {
+class InlinePosting : public Root {
  public:
-  explicit SinglePosting(Table table) noexcept : _admit{table} {}
-
-  void Prepare(const PostingMeta& meta, const SubReader& segment,
-               const TermReader& field, const irs::detail::ScoreArgs& args) {
-    SDB_ASSERT(meta.docs_count == 1);
-    _doc = doc_limits::min() + meta.doc_delta;
-    _score = irs::detail::SingleDocScore(segment, field, _doc, meta.freq, args);
-  }
+  InlinePosting(Table table, const PostingMeta& meta,
+                const SegmentView& segment, const TermReader& field,
+                const irs::detail::ScoreArgs& args)
+    : _hits{meta, segment, field, args}, _admit{table} {}
 
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
-    if (!doc_limits::valid(_doc) || _doc < min || _doc >= max) {
-      return;
-    }
-    _admit.Add(collector, _score, _doc);
-    _doc = doc_limits::invalid();
-    _admit.Flush(collector);
+    _hits.Take(min, max,
+               [&](const doc_id_t* docs, const score_t* scores, uint32_t n) {
+                 _admit.AddDocs(collector, docs, n, scores);
+                 _admit.Flush(collector);
+               });
   }
 
  private:
-  doc_id_t _doc = doc_limits::invalid();
-  score_t _score = 0;
+  irs::detail::InlineHits _hits;
   [[no_unique_address]] Admit<Table> _admit;
 };
 

@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Issue 19575 - [1.4.1] Interesting error with like expression on some character. (Invalid unicode)
+
+statement ok
+create or replace table aaa(name varchar);
+
+statement ok
+insert into aaa values('绿色'),(chr('0x10FFFF')),(chr('0xD7FF'));
+
+query
+select count(*) from aaa;
+----
+3
+
+query
+select * from aaa where name like '绿%';
+----
+绿色
+
+query
+select count(*) from aaa where name like '红%';
+----
+0

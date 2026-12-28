@@ -2,14 +2,15 @@ import os
 import re
 import subprocess
 
-from ..scheduler import CRASHED, FAILED, PASSED, Outcome, Unit
+import services
+
+from ..scheduler import CRASHED, FAILED, Outcome, Unit
 from ..servers import Server, ServerPool
 from . import plan, skipped
 
 LANGS = ("python", "java", "js", "go", "rust", "php", "csharp", "c", "ruby", "r", "psql")
 CPUS = {"java": 4, "csharp": 2, "js": 2}
 OWN_SERVER = ("psql",)
-HTTP_TOKEN = "drivers-ci-token"
 TRUST_HBA = "host all all 0.0.0.0/0 trust\nhost all all ::0/0 trust\nlocal all all trust\n"
 
 
@@ -37,7 +38,7 @@ def driver_units(ctx, args, skips):
                 continue
             file_cost, file_timeout = plan(ctx, fid, cost / ctx.config.slowdown / len(files))
             units.append(Unit(fid, "drivers", _driver_run(ctx, lang, own, name),
-                              cpus=CPUS.get(lang, 2), mem_gb=2.0, fixtures=fixtures,
+                              cpus=CPUS.get(lang, 2), mem_gb=2.0, fixtures=fixtures + _resources(ctx, name),
                               cost=file_cost, timeout=file_timeout))
     uid = "network:hba"
     if not skipped(skips, uid):
@@ -51,6 +52,11 @@ def _python_files(ctx):
     res = subprocess.run([ctx.root / "tests" / "drivers" / "python" / "run.sh"], capture_output=True,
                          text=True, check=True, env={**os.environ, "SDB_DRV_PY_LIST": "1"})
     return res.stdout.split()
+
+
+def _resources(ctx, name):
+    path = ctx.root / "tests" / "drivers" / "python" / f"{name}.py"
+    return tuple(f"svc:{n}" for n in services.resources_read_in(path, path.read_text())) if path.is_file() else ()
 
 
 def _summary_line(text, lang):
@@ -68,8 +74,8 @@ def _run_lang(ctx, r, lang, server, only):
                    "--host", "127.0.0.1", "--port", str(server.port),
                    "--database", "postgres", "--user", "postgres",
                    "--junit", str(r.dir / "junit")],
-                  env={"SDB_DRV_HTTP_PORT": str(server.http_port),
-                       "SDB_DRV_HTTP_TOKEN": HTTP_TOKEN,
+                  env={"SDB_DRV_HTTP_PORT": str(server.http_port("mcp")),
+                       "SDB_DRV_ES_PORT": str(server.http_port("es")),
                        "SDB_DRV_SHARED_DIR": str(shared),
                        "SDB_DRV_PY_ONLY": only})
 
@@ -96,7 +102,7 @@ def _driver_run(ctx, lang, own, only):
                 pool.release(i)
             out = r.outcome(res)
             crash = pool.crashed_during(i, generation)
-        if crash and out.status != PASSED:
+        if crash:
             return Outcome(CRASHED, f"serened died during this unit: {crash}", signature=crash)
         summary = _summary_line(r.log.read_text(errors="replace") if r.log.exists() else "", lang)
         if out.status != FAILED:
@@ -117,8 +123,9 @@ def _network_run(ctx):
     return run
 
 
-SERVER = {"threads": 0, "listen_ssl": False, "http_apis": ("es", "mcp", "test", "otel"),
-          "hba": TRUST_HBA, "extra_args": (f"--auth_bearer_token={HTTP_TOKEN}",)}
+SERVER = {"threads": 0, "listen_ssl": False,
+          "http_listeners": (("es",), ("mcp", "test", "otel")),
+          "hba": TRUST_HBA}
 
 
 def fixture_factories(ctx, args):

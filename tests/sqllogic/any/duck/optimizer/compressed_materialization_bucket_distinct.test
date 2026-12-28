@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: DISTINCT over a GROUP BY whose group was compressed: the bucket rewrite of an integer division must read statistics of the compressed type
+
+statement ok
+CREATE TABLE t1(col0 INTEGER);
+
+statement ok
+INSERT INTO t1 VALUES (51), (85);
+
+query
+SELECT DISTINCT col0 // 42 FROM t1 GROUP BY col0 ORDER BY 1
+----
+1
+2
+
+query
+SELECT DISTINCT col0 // 42 FROM t1 GROUP BY col0, col0 ORDER BY 1
+----
+1
+2
+
+statement ok
+CREATE TABLE t8(col0 BIGINT);
+
+statement ok
+INSERT INTO t8 VALUES (51), (85);
+
+query
+SELECT DISTINCT col0 // 42 FROM t8 GROUP BY col0 ORDER BY 1
+----
+1
+2
+
+query
+SELECT DISTINCT round(col0 / 42) FROM t1 GROUP BY col0 ORDER BY 1
+----
+1
+2
+
+statement ok
+CREATE TABLE bucket_nulls(ts TIMESTAMP, v INTEGER);
+
+statement ok
+INSERT INTO bucket_nulls VALUES ('2024-01-15 01:10:00', 1), ('2024-01-15 02:20:00', 2), (NULL, 3), (NULL, 5);
+
+query
+SELECT date_trunc('hour', ts)::TIME, count(*), median(v) FROM bucket_nulls GROUP BY 1 ORDER BY 1 NULLS LAST
+----
+01:00:00	1	1
+02:00:00	1	2
+NULL	2	4

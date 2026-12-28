@@ -1,0 +1,57 @@
+show-column-names false
+
+# description: Test changes from 0-based indexing to 1-based indexing
+
+statement ok
+CREATE TABLE test (l INTEGER[]);
+
+statement ok
+INSERT INTO test VALUES ([1, 2, 3]), ([NULL]), (NULL), ([-2, NULL, 4, 2]);
+
+query rowsort
+SELECT list_extract(l, 0) FROM test;
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT list_extract(l, 1) FROM test;
+----
+-2
+1
+NULL
+NULL
+
+query rowsort
+SELECT l[:] FROM test;
+----
+NULL
+{-2,NULL,4,2}
+{1,2,3}
+{NULL}
+
+query rowsort
+SELECT l[0:0] FROM test;
+----
+NULL
+{}
+{}
+{}
+
+query rowsort
+SELECT l[0:1] FROM test;
+----
+NULL
+{-2}
+{1}
+{NULL}
+
+query rowsort
+SELECT l[1:0] FROM test;
+----
+NULL
+{}
+{}
+{}

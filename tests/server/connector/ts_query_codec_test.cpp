@@ -19,15 +19,21 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
+#include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 
-#include "connector/functions/search.h"
-#include "connector/functions/ts_query_codec.h"
+#include "connector/functions/search.hpp"
+#include "connector/functions/ts_query_codec.hpp"
 #include "gtest/gtest.h"
 
 namespace {
 
 using namespace sdb::connector;
+
+std::string ValueText(const TSQueryRowView& parts) {
+  std::string scratch;
+  return std::string{RenderTSQueryValueText(parts, scratch)};
+}
 
 TEST(ts_query_codec_test, plain_value_round_trips_as_bare_text) {
   const auto value = MakeTSQueryValue(MakeTSQueryType(), "quick brown fox");
@@ -49,16 +55,16 @@ TEST(ts_query_codec_test, parts_for_a_bare_type_are_defaults) {
 }
 
 TEST(ts_query_codec_test, unmodified_value_renders_bare_text) {
-  EXPECT_EQ("fox", RenderTSQueryValueText({.text = "fox"}));
+  EXPECT_EQ("fox", ValueText({.text = "fox"}));
 }
 
 TEST(ts_query_codec_test, modifiers_render_into_the_sql_form) {
-  const auto sql = RenderTSQueryValueText({.text = "fox",
-                                           .tokenizer = "en",
-                                           .scorer = "bm25(1.2, 0.75)",
-                                           .slop = 3,
-                                           .boost = 2.5f,
-                                           .merge = TSQueryMerge::Max});
+  const auto sql = ValueText({.text = "fox",
+                              .tokenizer = "en",
+                              .scorer = "bm25(1.2, 0.75)",
+                              .slop = 3,
+                              .boost = 2.5f,
+                              .merge = TSQueryMerge::Max});
   EXPECT_NE(std::string::npos, sql.find("fox"));
   EXPECT_NE(std::string::npos, sql.find("en"));
   EXPECT_NE(std::string::npos, sql.find("bm25(1.2, 0.75)"));
@@ -67,22 +73,19 @@ TEST(ts_query_codec_test, modifiers_render_into_the_sql_form) {
 }
 
 TEST(ts_query_codec_test, unscored_renders_as_score_null) {
-  EXPECT_EQ("fox", RenderTSQueryValueText({.text = "fox"}));
-  EXPECT_EQ(
-    "'fox'::score(NULL)",
-    RenderTSQueryValueText(
-      {.text = "fox", .scorer = std::string{irs::Unscored::type_name()}}));
+  EXPECT_EQ("fox", ValueText({.text = "fox"}));
+  EXPECT_EQ("'fox'::score(NULL)",
+            ValueText({.text = "fox", .scorer = irs::Unscored::type_name()}));
 }
 
 TEST(ts_query_codec_test, named_scorer_renders_with_its_parameters) {
-  EXPECT_EQ(
-    "'fox'::score('bm25(1.2, 0.75)')",
-    RenderTSQueryValueText({.text = "fox", .scorer = "bm25(1.2, 0.75)"}));
+  EXPECT_EQ("'fox'::score('bm25(1.2, 0.75)')",
+            ValueText({.text = "fox", .scorer = "bm25(1.2, 0.75)"}));
 }
 
 TEST(ts_query_codec_test, min_match_renders_as_its_modifier) {
   EXPECT_EQ("'quick fox'::min_match(2)",
-            RenderTSQueryValueText({.text = "quick fox", .min_match = 2}));
+            ValueText({.text = "quick fox", .min_match = 2}));
 }
 
 duckdb::LogicalType TruncatedTSQueryType(size_t n) {
@@ -99,12 +102,12 @@ duckdb::LogicalType TruncatedTSQueryType(size_t n) {
   for (size_t i = 0; i < n; ++i) {
     ch.emplace_back(all[i].first, all[i].second);
   }
-  return duckdb::LogicalType::STRUCT(ch).WithAlias(
-    std::string{kTSQueryTypeName});
+  return duckdb::LogicalType::STRUCT(ch).WithOid(irs::pg::kTsquery,
+                                                 std::string{kTSQueryTypeName});
 }
 
 duckdb::Value FullStruct(const duckdb::Value& scorer) {
-  duckdb::vector<duckdb::Value> children;
+  std::vector<duckdb::Value> children;
   children.emplace_back("fox");
   children.emplace_back("en");
   children.emplace_back(duckdb::Value::FLOAT(2.5f));
@@ -139,7 +142,7 @@ TEST(ts_query_codec_test, null_and_empty_scorer_both_decode_to_empty) {
 }
 
 TEST(ts_query_codec_test, a_struct_missing_trailing_children_keeps_defaults) {
-  duckdb::vector<duckdb::Value> children;
+  std::vector<duckdb::Value> children;
   children.emplace_back("fox");
   children.emplace_back("en");
   children.emplace_back(duckdb::Value::FLOAT(2.0f));
@@ -155,7 +158,7 @@ TEST(ts_query_codec_test, a_struct_missing_trailing_children_keeps_defaults) {
 }
 
 TEST(ts_query_codec_test, null_text_is_not_a_tsquery) {
-  duckdb::vector<duckdb::Value> children;
+  std::vector<duckdb::Value> children;
   children.emplace_back(duckdb::Value{duckdb::LogicalType::VARCHAR});
   children.emplace_back(duckdb::Value{duckdb::LogicalType::VARCHAR});
   children.emplace_back(duckdb::Value::FLOAT(1.0f));

@@ -18,35 +18,31 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_context_state.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/parser/sql_statement.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "network/pg/protocol_state.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/connection_context.h"
-#include "pg/types/mapping.h"
+#include "pg/catalog/tables/tables.hpp"
+
+using irs::pg::Type2Oid;
 
 namespace sdb::pg {
 namespace {
 
 struct PreparedStatement {
   std::string name;
-  duckdb::shared_ptr<duckdb::PreparedStatementData> data;
+  std::shared_ptr<duckdb::PreparedStatementEntry> entry;
   std::vector<uint32_t> parameter_types;
   std::optional<std::vector<uint32_t>> result_types;
-  bool from_sql;
 };
 
 std::vector<uint32_t> ParameterTypes(duckdb::PreparedStatementData& data) {
   const auto& parameters = data.unbound_statement->named_param_map;
-  std::vector<uint32_t> oids(parameters.size(), kUnknown);
+  std::vector<uint32_t> oids(parameters.size(), irs::pg::kUnknown);
   for (const auto& [identifier, index] : parameters) {
     if (index < 1 || index > oids.size()) {
       continue;
@@ -77,22 +73,17 @@ std::optional<std::vector<uint32_t>> ResultTypes(
   return oids;
 }
 
-SystemRows<PreparedStatement> LoadPreparedStatements(SystemScan& scan) {
-  auto& context = scan.Context();
-  const auto* protocol = ConnectionContext::Get(context).protocol_state;
+SystemRows<PreparedStatement> LoadPreparedStatements(
+  duckdb::ClientContext& context) {
   std::vector<PreparedStatement> rows;
-  for (const auto& [name, data] :
-       duckdb::ClientData::Get(context).prepared_statements) {
+  for (const auto& [name, entry] : context.prepared_statements) {
     if (duckdb::ClientContext::IsPreparedStatementHandle(name)) {
       continue;
     }
-    const auto& text = name.GetIdentifierName();
-    rows.push_back(
-      {.name = text,
-       .data = data,
-       .parameter_types = ParameterTypes(*data),
-       .result_types = ResultTypes(*data),
-       .from_sql = !protocol || !protocol->statements.Named().contains(text)});
+    rows.push_back({.name = name,
+                    .entry = entry,
+                    .parameter_types = ParameterTypes(*entry->plan),
+                    .result_types = ResultTypes(*entry->plan)});
   }
   return rows;
 }
@@ -108,20 +99,28 @@ class PgPreparedStatement final
   static constexpr auto kStatement = Shape<kSql, const PreparedStatement>(
     Col<"name">([](const auto& row) -> const auto& { return row.name; }),
     Col<"statement">([](const auto& row) -> const auto& {
-      return row.data->unbound_statement->query;
+      return row.entry->plan->unbound_statement->query;
     }),
-    Col<"prepare_time">([](const auto& row) { return row.data->prepare_time; }),
+    Col<"prepare_time">(
+      [](const auto& row) { return row.entry->prepare_time; }),
     Col<"parameter_types">(
       [](const auto& row) -> const auto& { return row.parameter_types; }),
     Col<"result_types">(
       [](const auto& row) -> const auto& { return row.result_types; }),
-    Col<"from_sql">(&PreparedStatement::from_sql));
+    Col<"from_sql">([](const auto& row) { return row.entry->from_sql; }),
+    Col<"generic_plans">([](const auto& row) {
+      return static_cast<int64_t>(row.entry->generic_plans);
+    }),
+    Col<"custom_plans">([](const auto& row) {
+      return static_cast<int64_t>(row.entry->custom_plans);
+    }));
 
   void Row(const PreparedStatement& statement) { Emit<kStatement>(statement); }
 };
 
 }  // namespace
 
-SystemTable gPgPreparedStatement = SystemTableOf<PgPreparedStatement>();
+constinit const SystemTable gPgPreparedStatement =
+  SystemTableOf<PgPreparedStatement>();
 
 }  // namespace sdb::pg

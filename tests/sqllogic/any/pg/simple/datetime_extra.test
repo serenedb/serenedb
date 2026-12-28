@@ -200,6 +200,70 @@ SELECT make_timestamp(2024, 1, 1, 0, 0, 60);
 make_timestamp
 2024-01-01 00:01:00<slt:ignore>
 
+# make_timestamp rounds its seconds to the microsecond
+
+query
+SELECT make_timestamp(2013, 7, 15, 8, 15, 23.7) AS tenths,
+       make_timestamp(2024, 1, 1, 0, 0, 1.000001) AS micros,
+       make_timestamp(2024, 1, 1, 0, 0, 59.9999996) AS up;
+----
+tenths	micros	up
+2013-07-15 08:15:23.7	2024-01-01 00:00:01.000001	2024-01-01 00:01:00
+
+query
+SELECT make_timestamp(2024, 1, 1, 0, 0, -0.0000001) AS zero;
+----
+zero
+2024-01-01 00:00:00
+
+# make_timestamp takes an hour of 24 up to 24:00:00
+
+query
+SELECT make_timestamp(1999, 12, 31, 24, 0, 0) AS hour_24, make_timestamp(1999, 12, 31, 23, 59, 60) AS second_60;
+----
+hour_24	second_60
+2000-01-01 00:00:00	2000-01-01 00:00:00
+
+query
+SELECT id, make_timestamp(y, mo, d, h, mi, s) AS made
+FROM (VALUES (1, 2024, 2, 29, 12, 30, 15.5::float8), (2, NULL, 2, 29, 12, 30, 15.5), (3, 2024, 2, 29, 12, 30, NULL), (4, 1999, 12, 31, 24, 0, 0)) t(id, y, mo, d, h, mi, s)
+ORDER BY id;
+----
+id	made
+1	2024-02-29 12:30:15.5
+2	NULL
+3	NULL
+4	2000-01-01 00:00:00
+
+statement error
+SELECT make_timestamp(1999, 12, 31, 24, 0, 1);
+----
+<slt:ignore>out of range<slt:ignore>
+
+
+statement error
+SELECT make_timestamp(1999, 12, 31, 24, 0, 0.000001);
+----
+<slt:ignore>out of range<slt:ignore>
+
+
+statement error
+SELECT make_timestamp(2024, 1, 1, 0, 0, 60.000001);
+----
+<slt:ignore>out of range<slt:ignore>
+
+
+statement error
+SELECT make_timestamp(2024, 1, 1, 0, 0, 'NaN'::float8);
+----
+<slt:ignore>out of range<slt:ignore>
+
+
+statement error
+SELECT make_timestamp(2024, 1, 1, 0, 0, 'Infinity'::float8);
+----
+<slt:ignore>out of range<slt:ignore>
+
 
 # date_bin with pre-epoch timestamps
 

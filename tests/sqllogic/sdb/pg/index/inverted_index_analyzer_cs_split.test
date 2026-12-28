@@ -47,28 +47,15 @@ CREATE INDEX t_geo_inc_idx ON t_geo_inc
   USING inverted(geo g_dict) INCLUDE (geo);
 
 query
-EXPLAIN SELECT pk, geo FROM t_geo_inc_idx
+EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_inc_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: t_geo_inc_idx     │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Geo Distance ─────╮   │
-│ │ Field: geo(string) │   │
-│ │ Range: *, <1000    │   │
-│ │ Verify: false      │   │
-│ ╰────────────────────╯   │
-│ Table Filter:            │
-│ ╭─ Geo Distance ───────╮ │
-│ │ Field: geo(string)   │ │
-│ │ Range: *, <1000      │ │
-│ │ Verify: table filter │ │
-│ ╰──────────────────────╯ │
-│ Projections: pk, geo     │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: t_geo_inc_idx; Lookup: search; Projections: pk, geo
+  Index Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+  Table Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_inc_idx
@@ -89,28 +76,15 @@ statement ok
 CREATE INDEX t_geo_noi_idx ON t_geo_noi USING inverted(geo g_dict);
 
 query
-EXPLAIN SELECT pk, geo FROM t_geo_noi_idx
+EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_noi_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: t_geo_noi_idx     │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Geo Distance ─────╮   │
-│ │ Field: geo(string) │   │
-│ │ Range: *, <1000    │   │
-│ │ Verify: false      │   │
-│ ╰────────────────────╯   │
-│ Table Filter:            │
-│ ╭─ Geo Distance ───────╮ │
-│ │ Field: geo(string)   │ │
-│ │ Range: *, <1000      │ │
-│ │ Verify: table filter │ │
-│ ╰──────────────────────╯ │
-│ Projections: pk, geo     │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: t_geo_noi_idx; Lookup: search; Projections: pk, geo
+  Index Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+  Table Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_noi_idx
@@ -134,28 +108,15 @@ statement ok
 CREATE INDEX t_geo_src_noi_idx ON t_geo_src_noi USING inverted(geo g_src_dict);
 
 query
-EXPLAIN SELECT pk, geo FROM t_geo_src_noi_idx
+EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_src_noi_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: t_geo_src_noi_idx │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Geo Distance ─────╮   │
-│ │ Field: geo(string) │   │
-│ │ Range: *, <1000    │   │
-│ │ Verify: false      │   │
-│ ╰────────────────────╯   │
-│ Table Filter:            │
-│ ╭─ Geo Distance ───────╮ │
-│ │ Field: geo(string)   │ │
-│ │ Range: *, <1000      │ │
-│ │ Verify: table filter │ │
-│ ╰──────────────────────╯ │
-│ Projections: pk, geo     │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: t_geo_src_noi_idx; Lookup: search; Projections: pk, geo
+  Index Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+  Table Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_src_noi_idx
@@ -182,28 +143,15 @@ CREATE INDEX t_geo_src_zstd_idx ON t_geo_src_zstd
   USING inverted(geo g_src_dict, geo included (compression = 'zstd'));
 
 query
-EXPLAIN SELECT pk, geo FROM t_geo_src_zstd_idx
+EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_src_zstd_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: t_geo_src_zstd_idx │
-│ Lookup: search            │
-│ Index Filter:             │
-│ ╭─ Geo Distance ─────╮    │
-│ │ Field: geo(string) │    │
-│ │ Range: *, <1000    │    │
-│ │ Verify: false      │    │
-│ ╰────────────────────╯    │
-│ Table Filter:             │
-│ ╭─ Geo Distance ───────╮  │
-│ │ Field: geo(string)   │  │
-│ │ Range: *, <1000      │  │
-│ │ Verify: table filter │  │
-│ ╰──────────────────────╯  │
-│ Projections: pk, geo      │
-│ ~1 row                    │
-╰───────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: t_geo_src_zstd_idx; Lookup: search; Projections: pk, geo
+  Index Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+  Table Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_src_zstd_idx
@@ -232,36 +180,15 @@ CREATE INDEX t_wild_inc_idx ON t_wild_inc
   USING inverted(b w_dict) INCLUDE (b);
 
 query
-EXPLAIN SELECT pk, b FROM t_wild_inc_idx
+EXPLAIN (FORMAT compact) SELECT pk, b FROM t_wild_inc_idx
 WHERE b @@ ts_like('percent_alpha_one');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: t_wild_inc_idx                      │
-│ Lookup: search                             │
-│ Index Filter:                              │
-│ ╭─ Wildcard NGram ───────────────────────╮ │
-│ │ Field: b(string)                       │ │
-│ │ Pattern: (?s)\\Apercent.alpha.one\\z     │ │
-│ │ Syntax: perl                           │ │
-│ │ Has Pos: false                         │ │
-│ │ Query:                                 │ │
-│ │ And("\\xffpercent", "alpha", "one\\xff") │ │
-│ │ Verify: false                          │ │
-│ ╰────────────────────────────────────────╯ │
-│ Table Filter:                              │
-│ ╭─ Wildcard NGram ───────────────────────╮ │
-│ │ Field: b(string)                       │ │
-│ │ Pattern: (?s)\\Apercent.alpha.one\\z     │ │
-│ │ Syntax: perl                           │ │
-│ │ Has Pos: false                         │ │
-│ │ Query:                                 │ │
-│ │ And("\\xffpercent", "alpha", "one\\xff") │ │
-│ │ Verify: table filter                   │ │
-│ ╰────────────────────────────────────────╯ │
-│ Projections: pk, b                         │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: t_wild_inc_idx; Lookup: search; Projections: pk, b
+  Index Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\Apercent.alpha.one\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffpercent\\", \\"alpha\\", \\"one\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\Apercent.alpha.one\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffpercent\\", \\"alpha\\", \\"one\\\\xff\\")"; Verify: table filter}
 
 query
 SELECT pk, b FROM t_wild_inc_idx WHERE b @@ ts_like('percent_alpha_one');
@@ -281,36 +208,15 @@ statement ok
 CREATE INDEX t_wild_noi_idx ON t_wild_noi USING inverted(b w_dict);
 
 query
-EXPLAIN SELECT pk, b FROM t_wild_noi_idx
+EXPLAIN (FORMAT compact) SELECT pk, b FROM t_wild_noi_idx
 WHERE b @@ ts_like('percent_alpha_one');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: t_wild_noi_idx                      │
-│ Lookup: search                             │
-│ Index Filter:                              │
-│ ╭─ Wildcard NGram ───────────────────────╮ │
-│ │ Field: b(string)                       │ │
-│ │ Pattern: (?s)\\Apercent.alpha.one\\z     │ │
-│ │ Syntax: perl                           │ │
-│ │ Has Pos: false                         │ │
-│ │ Query:                                 │ │
-│ │ And("\\xffpercent", "alpha", "one\\xff") │ │
-│ │ Verify: false                          │ │
-│ ╰────────────────────────────────────────╯ │
-│ Table Filter:                              │
-│ ╭─ Wildcard NGram ───────────────────────╮ │
-│ │ Field: b(string)                       │ │
-│ │ Pattern: (?s)\\Apercent.alpha.one\\z     │ │
-│ │ Syntax: perl                           │ │
-│ │ Has Pos: false                         │ │
-│ │ Query:                                 │ │
-│ │ And("\\xffpercent", "alpha", "one\\xff") │ │
-│ │ Verify: table filter                   │ │
-│ ╰────────────────────────────────────────╯ │
-│ Projections: pk, b                         │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: t_wild_noi_idx; Lookup: search; Projections: pk, b
+  Index Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\Apercent.alpha.one\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffpercent\\", \\"alpha\\", \\"one\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\Apercent.alpha.one\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffpercent\\", \\"alpha\\", \\"one\\\\xff\\")"; Verify: table filter}
 
 query
 SELECT pk, b FROM t_wild_noi_idx WHERE b @@ ts_like('percent_alpha_one');

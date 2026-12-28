@@ -1,0 +1,13 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV with a timestamp with timestamp offset
+
+query rowsort
+SELECT col1, typeof(col1) FROM '${TEST_RESOURCES}/duckdb/data/csv/test/timestampoffset.csv' t1(col1);
+----
+2020-12-30 00:25:58.745232+00	TIMESTAMP WITH TIME ZONE
+2020-12-30 01:25:58.745232+00	TIMESTAMP WITH TIME ZONE
+2020-12-30 02:25:58.745232+00	TIMESTAMP WITH TIME ZONE
+2020-12-30 03:25:58.745232+00	TIMESTAMP WITH TIME ZONE

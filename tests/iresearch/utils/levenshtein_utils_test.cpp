@@ -20,15 +20,13 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/store/store_utils.hpp>
-#include <iresearch/utils/bytes_output.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <optional>
 
 #include "tests_shared.hpp"
+#include "utils/edit_distance.hpp"
 
 using namespace std::literals;
 
@@ -39,7 +37,8 @@ void AssertDescription(
   const irs::bytes_view& term,
   const std::vector<std::tuple<irs::bytes_view, size_t, size_t, size_t>>&
     candidates) {
-  const irs::LevenshteinAcceptor acceptor{description, prefix, term};
+  using Acceptor = irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>;
+  const Acceptor acceptor{description, prefix, term};
 
   irs::bstring target(prefix.data(), prefix.size());
   target += term;
@@ -48,7 +47,7 @@ void AssertDescription(
     auto state = acceptor.Start();
     for (const auto label : candidate) {
       state = acceptor.Step(state, label);
-      if (!irs::LevenshteinAcceptor::Alive(state)) {
+      if (!Acceptor::Alive(state)) {
         return std::optional<size_t>{};
       }
     }
@@ -71,23 +70,15 @@ void AssertDescription(
                  << "' , Distance: " << expected_distance
                  << " , Precise distance: " << expected_distance_precise);
 
-    std::vector<uint32_t> utf8_target, utf8_candidate;
+    std::u32string utf8_target, utf8_candidate;
     irs::utf8_utils::ToUTF32<true>(target, std::back_inserter(utf8_target));
     irs::utf8_utils::ToUTF32<true>(candidate,
                                    std::back_inserter(utf8_candidate));
-    const std::span<const uint32_t> utf8_target_ref(utf8_target.data(),
-                                                    utf8_target.size());
-    const std::span<const uint32_t> utf8_candidate_ref(utf8_candidate.data(),
-                                                       utf8_candidate.size());
 
-    ASSERT_EQ(
-      expected_distance_precise,
-      irs::EditDistance(utf8_candidate_ref.data(), utf8_candidate_ref.size(),
-                        utf8_target_ref.data(), utf8_target_ref.size()));
-    ASSERT_EQ(
-      expected_distance_precise,
-      irs::EditDistance(utf8_target_ref.data(), utf8_target_ref.size(),
-                        utf8_candidate_ref.data(), utf8_candidate_ref.size()));
+    ASSERT_EQ(expected_distance_precise, tests::ReferenceFuzzyDistance(
+                                           utf8_candidate, utf8_target, false));
+    ASSERT_EQ(expected_distance_precise, tests::ReferenceFuzzyDistance(
+                                           utf8_target, utf8_candidate, false));
 
     {
       size_t actual_distance;
@@ -125,86 +116,59 @@ void AssertDescription(
                            target, candidates);
 }
 
-void AssertReadWrite(const irs::ParametricDescription& description) {
-  irs::bstring buf;
-  {
-    irs::BytesOutput out(buf);
-    description.Write(out);
-    ASSERT_FALSE(buf.empty());
-  }
-  {
-    irs::BytesViewInput in(buf);
-    ASSERT_EQ(description, irs::ParametricDescription::Read(in));
-  }
-}
-
 }  // namespace
 
 TEST(levenshtein_utils_test, test_distance) {
+  const auto distance = [](std::string_view lhs, std::string_view rhs) {
+    return irs::EditDistance(irs::kLevenshtein, irs::TextUnit::Character, lhs,
+                             rhs);
+  };
   {
     const std::string_view lhs = "aec";
     const std::string_view rhs = "abcd";
 
-    ASSERT_EQ(
-      2, irs::EditDistance(lhs.data(), lhs.size(), rhs.data(), rhs.size()));
-    ASSERT_EQ(
-      2, irs::EditDistance(rhs.data(), rhs.size(), lhs.data(), lhs.size()));
+    ASSERT_EQ(2, distance(lhs, rhs));
+    ASSERT_EQ(2, distance(rhs, lhs));
   }
 
   {
     const std::string_view lhs = "elephant";
     const std::string_view rhs = "relevant";
 
-    ASSERT_EQ(
-      3, irs::EditDistance(lhs.data(), lhs.size(), rhs.data(), rhs.size()));
-    ASSERT_EQ(
-      3, irs::EditDistance(rhs.data(), rhs.size(), lhs.data(), lhs.size()));
+    ASSERT_EQ(3, distance(lhs, rhs));
+    ASSERT_EQ(3, distance(rhs, lhs));
   }
 
   {
     const std::string_view lhs = "\xD0\xBF\xD1\x83\xD1\x82\xD0\xB8\xD0\xBD";
     const std::string_view rhs = "\xD1\x85\xD1\x83\xD0\xB9\xD0\xBB\xD0\xBE";
 
-    std::vector<uint32_t> lhs_utf8, rhs_utf8;
-    irs::utf8_utils::ToUTF32<false>(irs::ViewCast<irs::byte_type>(lhs),
-                                    std::back_inserter(lhs_utf8));
-    irs::utf8_utils::ToUTF32<false>(irs::ViewCast<irs::byte_type>(rhs),
-                                    std::back_inserter(rhs_utf8));
-
-    ASSERT_EQ(4, irs::EditDistance(lhs_utf8.data(), lhs_utf8.size(),
-                                   rhs_utf8.data(), rhs_utf8.size()));
-    ASSERT_EQ(4, irs::EditDistance(rhs_utf8.data(), rhs_utf8.size(),
-                                   lhs_utf8.data(), lhs_utf8.size()));
+    ASSERT_EQ(4, distance(lhs, rhs));
+    ASSERT_EQ(4, distance(rhs, lhs));
   }
 
   {
     const std::string_view lhs = "";
     const std::string_view rhs = "aec";
 
-    ASSERT_EQ(
-      3, irs::EditDistance(lhs.data(), lhs.size(), rhs.data(), rhs.size()));
-    ASSERT_EQ(
-      3, irs::EditDistance(rhs.data(), rhs.size(), lhs.data(), lhs.size()));
+    ASSERT_EQ(3, distance(lhs, rhs));
+    ASSERT_EQ(3, distance(rhs, lhs));
   }
 
   {
     const std::string_view lhs = "";
     const std::string_view rhs = "";
 
-    ASSERT_EQ(
-      0, irs::EditDistance(lhs.data(), lhs.size(), rhs.data(), rhs.size()));
-    ASSERT_EQ(
-      0, irs::EditDistance(rhs.data(), rhs.size(), lhs.data(), lhs.size()));
+    ASSERT_EQ(0, distance(lhs, rhs));
+    ASSERT_EQ(0, distance(rhs, lhs));
   }
 
   {
     const std::string_view lhs;
     const std::string_view rhs;
 
-    ASSERT_EQ(
-      0, irs::EditDistance(lhs.data(), lhs.size(), rhs.data(), rhs.size()));
-    ASSERT_EQ(
-      0, irs::EditDistance(rhs.data(), rhs.size(), lhs.data(), lhs.size()));
+    ASSERT_EQ(0, distance(lhs, rhs));
+    ASSERT_EQ(0, distance(rhs, lhs));
   }
 }
 
@@ -246,8 +210,6 @@ TEST(levenshtein_utils_test, test_description_0) {
     ASSERT_EQ(description, irs::MakeParametricDescription(0, false));
     assert_distance(description);
     assert_transitions(description);
-    AssertReadWrite(description);
-
     AssertDescription(
       description, irs::ViewCast<irs::byte_type>("alphabet"sv),
       {
@@ -283,8 +245,6 @@ TEST(levenshtein_utils_test, test_description_0) {
     ASSERT_EQ(description, irs::MakeParametricDescription(0, false));
     assert_distance(description);
     assert_transitions(description);
-    AssertReadWrite(description);
-
     AssertDescription(description, irs::ViewCast<irs::byte_type>("alpha"sv),
                       irs::ViewCast<irs::byte_type>("bet"sv),
                       {
@@ -310,8 +270,6 @@ TEST(levenshtein_utils_test, test_description_0) {
     ASSERT_EQ(description, irs::MakeParametricDescription(0, false));
     assert_distance(description);
     assert_transitions(description);
-    AssertReadWrite(description);
-
     AssertDescription(description, irs::ViewCast<irs::byte_type>("alphabet"sv),
                       {
                         {irs::ViewCast<irs::byte_type>("alphabet"sv), 0, 0, 0},
@@ -337,8 +295,6 @@ TEST(levenshtein_utils_test, test_description_0) {
     ASSERT_EQ(description, irs::MakeParametricDescription(0, false));
     assert_distance(description);
     assert_transitions(description);
-    AssertReadWrite(description);
-
     AssertDescription(description, irs::ViewCast<irs::byte_type>("al"sv),
                       irs::ViewCast<irs::byte_type>("phabet"sv),
                       {
@@ -498,8 +454,6 @@ TEST(levenshtein_utils_test, test_description_1) {
     ASSERT_EQ(description, irs::MakeParametricDescription(1, false));
     assert_distance(description);
     assert_transitions(description);
-    AssertReadWrite(description);
-
     AssertDescription(
       description, irs::ViewCast<irs::byte_type>("a"sv),
       {
@@ -707,8 +661,6 @@ TEST(levenshtein_utils_test, test_description_1) {
     ASSERT_EQ(1, description.max_distance());
     ASSERT_EQ(description, irs::MakeParametricDescription(1, true));
     ASSERT_NE(description, irs::MakeParametricDescription(1, false));
-    AssertReadWrite(description);
-
     AssertDescription(description, irs::ViewCast<irs::byte_type>("alphabet"sv),
                       {
                         {irs::ViewCast<irs::byte_type>("alphabet"sv), 0, 0, 0},
@@ -905,8 +857,6 @@ TEST(levenshtein_utils_test, test_description_2) {
     ASSERT_EQ(32, description.chi_max());
     ASSERT_EQ(2, description.max_distance());
     ASSERT_NE(description, irs::MakeParametricDescription(2, true));
-    AssertReadWrite(description);
-
     AssertDescription(
       description, irs::ViewCast<irs::byte_type>("\xF0\x9F\x98\x81"sv),
       {
@@ -1040,8 +990,6 @@ TEST(levenshtein_utils_test, test_description_2) {
     ASSERT_EQ(32, description.chi_max());
     ASSERT_EQ(2, description.max_distance());
     ASSERT_NE(description, irs::MakeParametricDescription(2, false));
-    AssertReadWrite(description);
-
     AssertDescription(
       description, irs::ViewCast<irs::byte_type>("\xF0\x9F\x98\x81"sv),
       {
@@ -1136,8 +1084,6 @@ TEST(levenshtein_utils_test, test_description_3) {
     ASSERT_EQ(7, description.chi_size());
     ASSERT_EQ(128, description.chi_max());
     ASSERT_EQ(3, description.max_distance());
-    AssertReadWrite(description);
-
     AssertDescription(description, irs::ViewCast<irs::byte_type>("alphabet"sv),
                       {
                         {irs::ViewCast<irs::byte_type>("alphabet"sv), 0, 0, 0},
@@ -1234,8 +1180,6 @@ TEST(levenshtein_utils_test, test_description_3) {
     ASSERT_EQ(7, description.chi_size());
     ASSERT_EQ(128, description.chi_max());
     ASSERT_EQ(3, description.max_distance());
-    AssertReadWrite(description);
-
     AssertDescription(description, irs::ViewCast<irs::byte_type>("alphabet"sv),
                       {
                         {irs::ViewCast<irs::byte_type>("alphabet"sv), 0, 0, 0},
@@ -1276,8 +1220,6 @@ TEST(levenshtein_utils_test, test_description_4) {
     ASSERT_EQ(512, description.chi_max());
     ASSERT_EQ(4, description.max_distance());
     ASSERT_EQ(description, description);
-    AssertReadWrite(description);
-
     AssertDescription(description, irs::ViewCast<irs::byte_type>("alphabet"sv),
                       {
                         {irs::ViewCast<irs::byte_type>("alphabet"sv), 0, 0, 0},

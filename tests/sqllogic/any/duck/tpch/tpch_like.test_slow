@@ -1,0 +1,70 @@
+show-column-names false
+
+# description: Test LIKE statement on TPC-H
+
+statement ok
+CALL dbgen(sf=0.1)
+
+# LIKE
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment LIKE '%horse%'
+----
+1230
+
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment LIKE 'horse%'
+----
+50
+
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment LIKE '%horse'
+----
+62
+
+# with underscore
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment LIKE '%h_rse%'
+----
+1230
+
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment LIKE 'h_rse%'
+----
+50
+
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment LIKE '%h_rse'
+----
+62
+
+# NOT LIKE
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment NOT LIKE '%a%'
+----
+106409
+
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment NOT LIKE 'h%'
+----
+588151
+
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment NOT LIKE '%a'
+----
+564066
+
+# with underscore
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment NOT LIKE '%a_%'
+----
+115225
+
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment NOT LIKE 'a_%'
+----
+563905
+
+query
+SELECT COUNT(*) FROM lineitem WHERE l_comment NOT LIKE '%_a'
+----
+564066

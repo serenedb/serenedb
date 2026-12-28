@@ -1,0 +1,50 @@
+control substitution on
+
+# The fixture describes 5,000 missing files. Keep them local so a pruning error cannot contact S3.
+system ok
+cp -R "${TEST_RESOURCES}/duckdb_iceberg/data/persistent/generated_bounds/metadata" "$__TEST_DIR__/metadata"
+
+# Equal-length prefixes preserve the uncompressed Avro block sizes and all original column bounds.
+statement ok
+COPY (
+    SELECT unhex(replace(hex(content), hex('s3://fake-bucket'), hex('data/fake-bucket')))
+    FROM read_blob('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/generated_bounds/metadata/manifest-m0.avro')
+) TO '${__TEST_DIR__}/metadata/manifest-m0.avro' (FORMAT BLOB);
+
+query
+SELECT count(*), bool_and(starts_with(data_file.file_path, 'data/fake-bucket/'))
+FROM read_avro('${__TEST_DIR__}/metadata/manifest-m0.avro');
+----
+count	bool_and
+5000	t
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT
+	COUNT(*)
+FROM iceberg_scan('${__TEST_DIR__}', allow_moved_paths = true)
+WHERE
+	block_number BETWEEN 5000000 AND 5000100;
+----
+count
+0
+
+query rowsort
+select lower_bound FROM iceberg_column_stats('${__TEST_DIR__}', allow_moved_paths = true) where column_name = 'block_number'
+order by file_path offset 2999 limit 2;
+----
+lower_bound
+299901
+300001
+
+# Only after 3000 rows this bound gets written
+query rowsort
+select lower_bound FROM iceberg_column_stats('${__TEST_DIR__}', allow_moved_paths = true) where column_name = 'from'
+order by file_path offset 2999 limit 2;
+----
+lower_bound
+0x0000000000000000000000000000000000000bb8
+NULL

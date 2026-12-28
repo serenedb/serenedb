@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test large insert into temporal-partitioned table with many rows
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_large_temporal;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_large_temporal (id int, ts TIMESTAMP, data int)
+PARTITIONED BY (month(ts));
+
+# Insert 50k rows spanning 24 months (2 years)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_large_temporal
+select range,
+       make_timestamp(2020 + floor(range/25000)::INT, (range % 12) + 1, 15, 12, 0, 0),
+       range * 7
+from range(50000);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_large_temporal;
+----
+50000
+
+# Each of 24 months should have roughly 50000/24 = ~2083 rows
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_large_temporal
+where ts >= '2020-01-01'::TIMESTAMP and ts < '2020-02-01'::TIMESTAMP;
+----
+2084
+
+# Verify we have data in both years
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_large_temporal
+where ts >= '2020-01-01'::TIMESTAMP and ts < '2021-01-01'::TIMESTAMP;
+----
+25000
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_large_temporal
+where ts >= '2021-01-01'::TIMESTAMP and ts < '2022-01-01'::TIMESTAMP;
+----
+25000

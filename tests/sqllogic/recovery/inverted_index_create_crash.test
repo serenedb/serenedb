@@ -7,7 +7,8 @@ CREATE TEXT SEARCH DICTIONARY cc_dict AS
     WITH (frequency, position);
 
 statement ok
-CREATE TABLE cc_t(a INTEGER PRIMARY KEY, b TEXT);
+CREATE TABLE cc_t(a INTEGER PRIMARY KEY, b TEXT)
+  WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO cc_t VALUES (1, 'alpha bravo charlie'), (2, 'delta echo foxtrot');
@@ -39,8 +40,8 @@ count
 
 connection cc_after
 query
-SELECT count(*) AS leftover FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/store/*/*')
-WHERE file NOT LIKE '%/engine_v1/store/' || (SELECT oid FROM pg_class WHERE relname = 'cc_t') || '/%';
+SELECT (SELECT count(*) FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*'))
+       - (SELECT coalesce(sum(value), 0) FROM sdb_metrics WHERE metric = 'num_files') AS leftover;
 ----
 leftover
 0
@@ -60,7 +61,7 @@ VACUUM (FLUSH_TABLE) cc_t;
 
 connection cc_after
 query
-SELECT count(*) > 0 AS indexed FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/store/*/*');
+SELECT count(*) > 0 AS indexed FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*');
 ----
 indexed
 t

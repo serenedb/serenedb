@@ -77,7 +77,7 @@ struct ChildIterator : irs::lead::Node {
  private:
   std::unique_ptr<tests::LeadCursor> _it;
   std::set<irs::doc_id_t> _parents;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 class PrevDocWrapper : public irs::ParentDocs {
@@ -97,7 +97,7 @@ class PrevDocWrapper : public irs::ParentDocs {
 
  private:
   irs::lead::Node::ptr _it;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 class VectorDocs : public irs::lead::Node {
@@ -107,7 +107,7 @@ class VectorDocs : public irs::lead::Node {
 
   irs::doc_id_t Next() final {
     if (_pos >= _docs.size()) {
-      return _doc = irs::doc_limits::eof();
+      return _doc = irs::doc_limits::kEOF;
     }
     return _doc = _docs[_pos++];
   }
@@ -124,7 +124,7 @@ class VectorDocs : public irs::lead::Node {
  private:
   std::vector<irs::doc_id_t> _docs;
   size_t _pos{0};
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 struct DocIdScorer : public irs::ScorerBase<void> {
@@ -178,9 +178,9 @@ class ParentDocIterator : public irs::ParentDocs {
   irs::doc_id_t Next() final {
     if (_pos >= _parents.size()) {
       _prev = _doc;
-      return _doc = irs::doc_limits::eof();
+      return _doc = irs::doc_limits::kEOF;
     }
-    _prev = _pos == 0 ? irs::doc_limits::invalid() : _parents[_pos - 1];
+    _prev = _pos == 0 ? irs::doc_limits::kInvalid : _parents[_pos - 1];
     return _doc = _parents[_pos++];
   }
 
@@ -191,10 +191,10 @@ class ParentDocIterator : public irs::ParentDocs {
     auto it = std::lower_bound(_parents.begin() + _pos, _parents.end(), target);
     _pos = static_cast<size_t>(it - _parents.begin());
     if (_pos >= _parents.size()) {
-      _prev = _parents.empty() ? irs::doc_limits::invalid() : _parents.back();
-      return _doc = irs::doc_limits::eof();
+      _prev = _parents.empty() ? irs::doc_limits::kInvalid : _parents.back();
+      return _doc = irs::doc_limits::kEOF;
     }
-    _prev = _pos == 0 ? irs::doc_limits::invalid() : _parents[_pos - 1];
+    _prev = _pos == 0 ? irs::doc_limits::kInvalid : _parents[_pos - 1];
     return _doc = _parents[_pos++];
   }
 
@@ -203,24 +203,23 @@ class ParentDocIterator : public irs::ParentDocs {
  private:
   std::vector<irs::doc_id_t> _parents;
   size_t _pos{0};
-  irs::doc_id_t _doc{irs::doc_limits::invalid()};
-  irs::doc_id_t _prev{irs::doc_limits::invalid()};
+  irs::doc_id_t _doc{irs::doc_limits::kInvalid};
+  irs::doc_id_t _prev{irs::doc_limits::kInvalid};
 };
 
 auto MakeParentProvider(irs::field_id id) {
-  return [id](const irs::SubReader& segment) -> irs::ParentDocs::ptr {
+  return [id](const irs::SegmentView& segment) -> irs::ParentDocs::ptr {
     const auto* col = segment.Column(id);
     if (col == nullptr) {
       return nullptr;
     }
     std::vector<irs::doc_id_t> parents;
-    irs::tests::VisitBlobColumn(*segment.GetColReader(), *col,
+    irs::tests::VisitBlobColumn(segment.Base().Reader(), *col,
                                 [&](irs::doc_id_t doc, irs::bytes_view) {
                                   parents.push_back(doc);
                                   return true;
                                 });
-    return irs::memory::make_managed<irs::ParentDocs, ParentDocIterator>(
-      std::move(parents));
+    return std::make_unique<ParentDocIterator>(std::move(parents));
   };
 }
 
@@ -317,7 +316,7 @@ auto MakeOptions(irs::field_id parent, irs::field_id child,
 
 TEST(NestedFilterTest, CheckMatch) {
   static_assert(irs::Match{0, 0} == irs::kMatchNone);
-  static_assert(irs::Match{1, irs::doc_limits::eof()} == irs::kMatchAny &&
+  static_assert(irs::Match{1, irs::doc_limits::kEOF} == irs::kMatchAny &&
                 irs::kMatchAny.IsMinMatch());
 }
 
@@ -369,7 +368,7 @@ class NestedFilterTestCase : public tests::FilterTestCaseBase {
     std::vector<Item> items;
   };
 
-  static void InsertItemDocument(tests::IndexWriter::Transaction& trx,
+  static void InsertItemDocument(irs::SegmentSession& trx,
                                  std::string_view item, int32_t price,
                                  int32_t count) {
     auto doc = trx.Insert();
@@ -385,7 +384,7 @@ class NestedFilterTestCase : public tests::FilterTestCaseBase {
     ASSERT_TRUE(doc);
   }
 
-  static void InsertOrderDocument(tests::IndexWriter::Transaction& trx,
+  static void InsertOrderDocument(irs::SegmentSession& trx,
                                   std::string_view customer,
                                   std::string_view date) {
     auto doc = trx.Insert();
@@ -393,7 +392,7 @@ class NestedFilterTestCase : public tests::FilterTestCaseBase {
       tests::StringField customer_field{"customer", customer};
       customer_field.id = kCustomer;
       ASSERT_TRUE(tests::InsertField(doc, customer_field));
-      auto* cs = doc.GetColWriter();
+      auto* cs = doc.Columns();
       ASSERT_NE(nullptr, cs);
       irs::tests::StoreFieldAt(*cs, kParent, doc.DocId(), customer_field);
     }
@@ -403,65 +402,60 @@ class NestedFilterTestCase : public tests::FilterTestCaseBase {
     ASSERT_TRUE(doc);
   }
 
-  static void InsertOrder(tests::IndexWriter& writer, const Order& order) {
-    auto trx = writer.GetBatch();
+  static void InsertOrder(irs::SegmentSession& writer, const Order& order) {
+    auto& trx = writer;
     for (const auto& [item, price, count] : order.items) {
       InsertItemDocument(trx, item, price, count);
     }
     InsertOrderDocument(trx, order.customer, order.date);
-    trx.Commit();
   }
 
   void InitDataSet();
 };
 
 void NestedFilterTestCase::InitDataSet() {
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
+  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+  // Parent document: 5
+  InsertOrder(writer, {"SereneDB",
+                       "May",
+                       {{"Keyboard", 100, 1},
+                        {"Mouse", 50, 2},
+                        {"Display", 1000, 2},
+                        {"CPU", 5000, 1},
+                        {"RAM", 5000, 1}}});
 
-  // Parent document: 6
-  InsertOrder(*writer, {"SereneDB",
-                        "May",
-                        {{"Keyboard", 100, 1},
-                         {"Mouse", 50, 2},
-                         {"Display", 1000, 2},
-                         {"CPU", 5000, 1},
-                         {"RAM", 5000, 1}}});
+  // Parent document: 7
+  InsertOrder(writer, {"Quest", "June", {{"CPU", 1000, 3}}});
 
-  // Parent document: 8
-  InsertOrder(*writer, {"Quest", "June", {{"CPU", 1000, 3}}});
+  // Parent document: 12
+  InsertOrder(writer, {"Dell",
+                       "April",
+                       {{"Mouse", 10, 2},
+                        {"Display", 1000, 2},
+                        {"CPU", 1000, 2},
+                        {"RAM", 5000, 2}}});
 
-  // Parent document: 13
-  InsertOrder(*writer, {"Dell",
-                        "April",
-                        {{"Mouse", 10, 2},
-                         {"Display", 1000, 2},
-                         {"CPU", 1000, 2},
-                         {"RAM", 5000, 2}}});
-
-  // Parent document: 15, missing "customer" field
+  // Parent document: 14, missing "customer" field
   // 'Mouse' is treated as a part of the next order
-  InsertOrder(*writer, {"", "April", {{"Mouse", 10, 2}}});
+  InsertOrder(writer, {"", "April", {{"Mouse", 10, 2}}});
 
-  // Parent document: 20
-  InsertOrder(*writer, {"BAE",
-                        "March",
-                        {{"Stand", 10, 2},
-                         {"Display", 1000, 2},
-                         {"CPU", 1000, 2},
-                         {"RAM", 5000, 2}}});
+  // Parent document: 19
+  InsertOrder(writer, {"BAE",
+                       "March",
+                       {{"Stand", 10, 2},
+                        {"Display", 1000, 2},
+                        {"CPU", 1000, 2},
+                        {"RAM", 5000, 2}}});
 
-  ASSERT_TRUE(writer->RefreshCommit());
-  AssertSnapshotEquality(*writer);
+  dir().Commit(writer);
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
 }
 
 TEST_P(NestedFilterTestCase, EmptyFilter) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   {
     irs::ByNestedFilter filter;
@@ -485,30 +479,30 @@ TEST_P(NestedFilterTestCase, EmptyFilter) {
 
 TEST_P(NestedFilterTestCase, JoinAny0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTerm(kItem, "Keyboard");
   opts.parent = MakeParentProvider(kParent);
 
-  CheckQuery(filter, Docs{6}, Costs{1}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{5}, Costs{1}, reader, SOURCE_LOCATION);
 }
 
 TEST_P(NestedFilterTestCase, JoinAny1) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTerm(kItem, "Mouse");
   opts.parent = MakeParentProvider(kParent);
 
-  CheckQuery(filter, Docs{6, 13, 20}, Costs{3}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{5, 12, 19}, Costs{3}, reader, SOURCE_LOCATION);
 
   {
     const Tests tests = {
-      {Seek{6}, 6}, {Seek{7}, 13}, {Seek{7}, 13}, {Seek{16}, 20}};
+      {Seek{5}, 5}, {Seek{6}, 12}, {Seek{6}, 12}, {Seek{15}, 19}};
 
     CheckQuery(filter, {}, {tests}, reader, SOURCE_LOCATION);
   }
@@ -520,11 +514,11 @@ TEST_P(NestedFilterTestCase, JoinAny1) {
     std::array<irs::Scorer::ptr, 1> scorers{std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Seek{6}, 6, {2.f}},
-      {Seek{7}, 13, {9.f}},
+      {Seek{5}, 5, {1.f}},
+      {Seek{6}, 12, {8.f}},
       // FIXME(gnusi): should be 9, currently
       // fails due to we don't cache score
-      /*{Seek{6}, 13, {25.f}}*/
+      /*{Seek{5}, 12, {24.f}}*/
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -538,40 +532,40 @@ TEST_P(NestedFilterTestCase, JoinAny1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {2.f}},
-      {Next{}, 13, {9.f}},
-      {Next{}, 20, {14.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {1.f}},
+      {Next{}, 12, {8.f}},
+      {Next{}, 19, {13.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
   }
 
   {
-    const Tests tests = {{Seek{21}, irs::doc_limits::eof()},
-                         {Next{}, irs::doc_limits::eof()},
-                         {Next{}, irs::doc_limits::eof()}};
+    const Tests tests = {{Seek{20}, irs::doc_limits::kEOF},
+                         {Next{}, irs::doc_limits::kEOF},
+                         {Next{}, irs::doc_limits::kEOF}};
     CheckQuery(filter, {}, {tests}, reader, SOURCE_LOCATION);
   }
 
   {
     const Tests tests = {
-      // Seek to doc_limits::invalid() is implementation specific
-      {Seek{irs::doc_limits::invalid()}, irs::doc_limits::invalid()},
-      {Seek{2}, 6},
-      {Next{}, 13},
-      {Next{}, 20},
-      {Next{}, irs::doc_limits::eof()},
-      {Seek{2}, irs::doc_limits::eof()},
-      {Next{}, irs::doc_limits::eof()}};
+      // Seek to doc_limits::kInvalid is implementation specific
+      {Seek{irs::doc_limits::kInvalid}, irs::doc_limits::kInvalid},
+      {Seek{1}, 5},
+      {Next{}, 12},
+      {Next{}, 19},
+      {Next{}, irs::doc_limits::kEOF},
+      {Seek{1}, irs::doc_limits::kEOF},
+      {Next{}, irs::doc_limits::kEOF}};
     CheckQuery(filter, {}, {tests}, reader, SOURCE_LOCATION);
   }
 
   {
-    const Tests tests = {{Seek{6}, 6},
-                         {Next{}, 13},
-                         {Next{}, 20},
-                         {Next{}, irs::doc_limits::eof()}};
+    const Tests tests = {{Seek{5}, 5},
+                         {Next{}, 12},
+                         {Next{}, 19},
+                         {Next{}, irs::doc_limits::kEOF}};
 
     CheckQuery(filter, {}, {tests}, reader, SOURCE_LOCATION);
   }
@@ -579,26 +573,26 @@ TEST_P(NestedFilterTestCase, JoinAny1) {
 
 TEST_P(NestedFilterTestCase, JoinAny2) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTermAndRange(kItem, "Mouse", kPrice, 11);
   opts.parent = MakeParentProvider(kParent);
 
-  CheckQuery(filter, Docs{13, 20}, Costs{3}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{12, 19}, Costs{3}, reader, SOURCE_LOCATION);
 }
 
 TEST_P(NestedFilterTestCase, JoinAny3) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 2);
   opts.parent = MakeParentProvider(kParent);
 
-  CheckQuery(filter, Docs{6, 13, 20}, Costs{11}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{5, 12, 19}, Costs{11}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(MakeByNumericTerm(kCount, 2),
@@ -609,10 +603,10 @@ TEST_P(NestedFilterTestCase, JoinAny3) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {3.f}},
-      {Next{}, 13, {12.f}},
-      {Next{}, 20, {19.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {2.f}},
+      {Next{}, 12, {11.f}},
+      {Next{}, 19, {18.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -625,10 +619,10 @@ TEST_P(NestedFilterTestCase, JoinAny3) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {2.f}},
-      {Next{}, 13, {9.f}},
-      {Next{}, 20, {14.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {1.f}},
+      {Next{}, 12, {8.f}},
+      {Next{}, 19, {13.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -643,10 +637,10 @@ TEST_P(NestedFilterTestCase, JoinAny3) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {}},
-      {Next{}, 13, {}},
-      {Next{}, 20, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {}},
+      {Next{}, 12, {}},
+      {Next{}, 19, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -655,34 +649,29 @@ TEST_P(NestedFilterTestCase, JoinAny3) {
 
 TEST_P(NestedFilterTestCase, JoinAll0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
-
-  MaxMemoryCounter counter;
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 2);
   opts.parent = MakeParentProvider(kParent);
-  opts.match = [&](const irs::SubReader& segment) -> irs::lead::Node::ptr {
+  opts.match = [&](const irs::SegmentView& segment) -> irs::lead::Node::ptr {
     const irs::All all;
-    tests::PreparedFilter prepared{all, segment, nullptr, counter};
-    return irs::memory::make_managed<irs::lead::Node, ChildIterator>(
-      prepared.Execute(0), std::set{6U, 13U, 15U, 20U});
+    tests::PreparedFilter prepared{all, segment};
+    return std::make_unique<ChildIterator>(
+      prepared.Execute(0), std::set<irs::doc_id_t>{5, 12, 14, 19});
   };
 
   {
-    CheckQuery(filter, Docs{13, 20}, Costs{20}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
+    CheckQuery(filter, Docs{12, 19}, Costs{20}, reader, SOURCE_LOCATION);
   }
 
   auto make_match = [&]() -> irs::ByNestedOptions::MatchType {
-    return [&](const irs::SubReader& segment) -> irs::lead::Node::ptr {
+    return [&](const irs::SegmentView& segment) -> irs::lead::Node::ptr {
       const irs::All all;
-      tests::PreparedFilter prepared{all, segment, nullptr, counter};
-      return irs::memory::make_managed<irs::lead::Node, ChildIterator>(
-        prepared.Execute(0), std::set{6U, 13U, 15U, 20U});
+      tests::PreparedFilter prepared{all, segment};
+      return std::make_unique<ChildIterator>(
+        prepared.Execute(0), std::set<irs::doc_id_t>{5, 12, 14, 19});
     };
   };
 
@@ -695,15 +684,12 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 13, {12.f}},
-      {Next{}, 20, {19.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 12, {11.f}},
+      {Next{}, 19, {18.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 
   if constexpr (false) {
@@ -713,15 +699,12 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 13, {9.f}},
-      {Next{}, 20, {14.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 12, {8.f}},
+      {Next{}, 19, {13.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 
   {
@@ -733,21 +716,18 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 13, {}},
-      {Next{}, 20, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 12, {}},
+      {Next{}, 19, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 }
 
 TEST_P(NestedFilterTestCase, JoinMin0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -755,7 +735,7 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
   opts.parent = MakeParentProvider(kParent);
   opts.match = irs::Match{3};
 
-  CheckQuery(filter, Docs{13, 20}, Costs{11}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{12, 19}, Costs{11}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -766,9 +746,9 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 13, {12.f}},
-      {Next{}, 20, {19.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 12, {11.f}},
+      {Next{}, 19, {18.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -781,9 +761,9 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 13, {9.f}},
-      {Next{}, 20, {14.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 12, {8.f}},
+      {Next{}, 19, {13.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -798,9 +778,9 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 13, {}},
-      {Next{}, 20, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 12, {}},
+      {Next{}, 19, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -809,7 +789,7 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
 
 TEST_P(NestedFilterTestCase, JoinMin1) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -817,7 +797,7 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
   opts.parent = MakeParentProvider(kParent);
   opts.match = irs::Match{3};
 
-  CheckQuery(filter, Docs{6}, Costs{3}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{5}, Costs{3}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -828,8 +808,8 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {5.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {4.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -842,8 +822,8 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {1.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {0.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -858,8 +838,8 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -868,7 +848,7 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
 
 TEST_P(NestedFilterTestCase, JoinMin2) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -876,7 +856,7 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
   opts.parent = MakeParentProvider(kParent);
   opts.match = irs::Match{0};  // Match all parents
 
-  CheckQuery(filter, Docs{6, 8, 13, 20}, Costs{20}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{5, 7, 12, 19}, Costs{20}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -887,11 +867,11 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {5.f}},
-      {Next{}, 8, {0.f}},
-      {Next{}, 13, {0.f}},
-      {Next{}, 20, {0.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {4.f}},
+      {Next{}, 7, {0.f}},
+      {Next{}, 12, {0.f}},
+      {Next{}, 19, {0.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -904,11 +884,11 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {0.f}},
-      {Next{}, 8, {0.f}},
-      {Next{}, 13, {0.f}},
-      {Next{}, 20, {0.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {0.f}},
+      {Next{}, 7, {0.f}},
+      {Next{}, 12, {0.f}},
+      {Next{}, 19, {0.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -923,11 +903,11 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {}},
-      {Next{}, 8, {}},
-      {Next{}, 13, {}},
-      {Next{}, 20, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {}},
+      {Next{}, 7, {}},
+      {Next{}, 12, {}},
+      {Next{}, 19, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -936,7 +916,7 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
 
 TEST_P(NestedFilterTestCase, JoinMin3) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -944,7 +924,7 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
   opts.parent = MakeParentProvider(kParent);
   opts.match = irs::Match{0};  // Match all parents
 
-  CheckQuery(filter, Docs{6, 8, 13, 20}, Costs{20}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{5, 7, 12, 19}, Costs{20}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -955,11 +935,11 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {0.f}},
-      {Next{}, 8, {0.f}},
-      {Next{}, 13, {0.f}},
-      {Next{}, 20, {0.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {0.f}},
+      {Next{}, 7, {0.f}},
+      {Next{}, 12, {0.f}},
+      {Next{}, 19, {0.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -972,11 +952,11 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {0.f}},
-      {Next{}, 8, {0.f}},
-      {Next{}, 13, {0.f}},
-      {Next{}, 20, {0.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {0.f}},
+      {Next{}, 7, {0.f}},
+      {Next{}, 12, {0.f}},
+      {Next{}, 19, {0.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -991,11 +971,11 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {}},
-      {Next{}, 8, {}},
-      {Next{}, 13, {}},
-      {Next{}, 20, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {}},
+      {Next{}, 7, {}},
+      {Next{}, 12, {}},
+      {Next{}, 19, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1004,7 +984,7 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
 
 TEST_P(NestedFilterTestCase, JoinRange0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1012,7 +992,7 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
   opts.parent = MakeParentProvider(kParent);
   opts.match = irs::Match{3, 5};
 
-  CheckQuery(filter, Docs{13, 20}, Costs{11}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{12, 19}, Costs{11}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -1023,9 +1003,9 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 13, {12.f}},
-      {Next{}, 20, {19.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 12, {11.f}},
+      {Next{}, 19, {18.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1038,9 +1018,9 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 13, {9.f}},
-      {Next{}, 20, {14.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 12, {8.f}},
+      {Next{}, 19, {13.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1055,9 +1035,9 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 13, {}},
-      {Next{}, 20, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 12, {}},
+      {Next{}, 19, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1066,7 +1046,7 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
 
 TEST_P(NestedFilterTestCase, JoinRange1) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1074,7 +1054,7 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
   opts.parent = MakeParentProvider(kParent);
   opts.match = irs::Match{3, 3};
 
-  CheckQuery(filter, Docs{6}, Costs{3}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{5}, Costs{3}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -1085,8 +1065,8 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {5.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {4.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1099,8 +1079,8 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {1.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {0.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1115,8 +1095,8 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1125,7 +1105,7 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
 
 TEST_P(NestedFilterTestCase, JoinRange2) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1133,7 +1113,7 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
   opts.parent = MakeParentProvider(kParent);
   opts.match = irs::Match{0, 5};
 
-  CheckQuery(filter, Docs{6, 8, 13, 20}, Costs{20}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{5, 7, 12, 19}, Costs{20}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -1144,11 +1124,11 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {3.f}},
-      {Next{}, 8, {0.f}},
-      {Next{}, 13, {12.f}},
-      {Next{}, 20, {19.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {2.f}},
+      {Next{}, 7, {0.f}},
+      {Next{}, 12, {11.f}},
+      {Next{}, 19, {18.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1161,11 +1141,11 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {2.f}},
-      {Next{}, 8, {0.f}},
-      {Next{}, 13, {9.f}},
-      {Next{}, 20, {14.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {1.f}},
+      {Next{}, 7, {0.f}},
+      {Next{}, 12, {8.f}},
+      {Next{}, 19, {13.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1180,11 +1160,11 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {}},
-      {Next{}, 8, {}},
-      {Next{}, 13, {}},
-      {Next{}, 20, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {}},
+      {Next{}, 7, {}},
+      {Next{}, 12, {}},
+      {Next{}, 19, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1193,7 +1173,7 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
 
 TEST_P(NestedFilterTestCase, JoinNone0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1201,7 +1181,7 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
   opts.parent = MakeParentProvider(kParent);
   opts.match = irs::kMatchNone;
 
-  CheckQuery(filter, Docs{8}, Costs{20}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{7}, Costs{20}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -1212,8 +1192,8 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 8, {1.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 7, {1.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1226,8 +1206,8 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 8, {1.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 7, {1.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1242,8 +1222,8 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 8, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 7, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1252,7 +1232,7 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
 
 TEST_P(NestedFilterTestCase, JoinNone1) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1261,7 +1241,7 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
   opts.match = irs::kMatchNone;
   filter.SetBoost(0.5f);
 
-  CheckQuery(filter, Docs{8}, Costs{20}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{7}, Costs{20}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -1272,8 +1252,8 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 8, {0.5f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 7, {0.5f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1286,8 +1266,8 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 8, {0.5f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 7, {0.5f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1302,8 +1282,8 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 8, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 7, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1312,7 +1292,7 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
 
 TEST_P(NestedFilterTestCase, JoinNone2) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1321,7 +1301,7 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
   opts.match = irs::kMatchNone;
   filter.SetBoost(1.f);
 
-  CheckQuery(filter, Docs{6, 8, 13, 20}, Costs{20}, reader, SOURCE_LOCATION);
+  CheckQuery(filter, Docs{5, 7, 12, 19}, Costs{20}, reader, SOURCE_LOCATION);
 
   {
     auto filter = MakeScoredNestedFilter(
@@ -1332,11 +1312,11 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {1.f}},
-      {Next{}, 8, {1.f}},
-      {Next{}, 13, {1.f}},
-      {Next{}, 20, {1.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {1.f}},
+      {Next{}, 7, {1.f}},
+      {Next{}, 12, {1.f}},
+      {Next{}, 19, {1.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1349,11 +1329,11 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {1.f}},
-      {Next{}, 8, {1.f}},
-      {Next{}, 13, {1.f}},
-      {Next{}, 20, {1.f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {1.f}},
+      {Next{}, 7, {1.f}},
+      {Next{}, 12, {1.f}},
+      {Next{}, 19, {1.f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1368,11 +1348,11 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {}},
-      {Next{}, 8, {}},
-      {Next{}, 13, {}},
-      {Next{}, 20, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {}},
+      {Next{}, 7, {}},
+      {Next{}, 12, {}},
+      {Next{}, 19, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1381,30 +1361,28 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
 
 TEST_P(NestedFilterTestCase, JoinNone3) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = std::make_unique<irs::Empty>();
 
-  opts.parent = [](const irs::SubReader&) -> irs::ParentDocs::ptr {
-    return irs::memory::make_managed<irs::ParentDocs, PrevDocWrapper>(
-      irs::memory::make_managed<irs::lead::Node, VectorDocs>(
-        std::vector<irs::doc_id_t>{6, 8, 13, 20}));
+  opts.parent = [](const irs::SegmentView&) -> irs::ParentDocs::ptr {
+    return std::make_unique<PrevDocWrapper>(
+      std::make_unique<VectorDocs>(std::vector<irs::doc_id_t>{5, 7, 12, 19}));
   };
 
   MakeParentProvider(kParent);
   opts.match = irs::kMatchNone;
   filter.SetBoost(0.5f);
 
-  CheckQuery(tests::FilterWrapper{filter}, Docs{6, 8, 13, 20}, Costs{20},
+  CheckQuery(tests::FilterWrapper{filter}, Docs{5, 7, 12, 19}, Costs{20},
              reader, SOURCE_LOCATION);
 
   auto make_parent = []() -> irs::ParentProvider {
-    return [](const irs::SubReader&) -> irs::ParentDocs::ptr {
-      return irs::memory::make_managed<irs::ParentDocs, PrevDocWrapper>(
-        irs::memory::make_managed<irs::lead::Node, VectorDocs>(
-          std::vector<irs::doc_id_t>{6, 8, 13, 20}));
+    return [](const irs::SegmentView&) -> irs::ParentDocs::ptr {
+      return std::make_unique<PrevDocWrapper>(
+        std::make_unique<VectorDocs>(std::vector<irs::doc_id_t>{5, 7, 12, 19}));
     };
   };
 
@@ -1417,11 +1395,11 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {0.5f}},
-      {Next{}, 8, {0.5f}},
-      {Next{}, 13, {0.5f}},
-      {Next{}, 20, {0.5f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {0.5f}},
+      {Next{}, 7, {0.5f}},
+      {Next{}, 12, {0.5f}},
+      {Next{}, 19, {0.5f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1434,11 +1412,11 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {0.5f}},
-      {Next{}, 8, {0.5f}},
-      {Next{}, 13, {0.5f}},
-      {Next{}, 20, {0.5f}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {0.5f}},
+      {Next{}, 7, {0.5f}},
+      {Next{}, 12, {0.5f}},
+      {Next{}, 19, {0.5f}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
@@ -1453,18 +1431,18 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
                                             std::make_unique<DocIdScorer>()};
 
     const Tests tests = {
-      {Next{}, 6, {}},
-      {Next{}, 8, {}},
-      {Next{}, 13, {}},
-      {Next{}, 20, {}},
-      {Next{}, irs::doc_limits::eof()},
+      {Next{}, 5, {}},
+      {Next{}, 7, {}},
+      {Next{}, 12, {}},
+      {Next{}, 19, {}},
+      {Next{}, irs::doc_limits::kEOF},
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 static const auto kDirectories = ::testing::ValuesIn(kTestDirs);
 
@@ -1479,34 +1457,34 @@ class NestedFilterFormatsTestCase : public NestedFilterTestCase {
 
 TEST_P(NestedFilterFormatsTestCase, JoinAny0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTerm(kItem, "Mouse");
   opts.parent = MakeParentProvider(kParent);
 
-  const auto expected = HasPrevDocSupport() ? Docs{6, 13, 20} : Docs{};
+  const auto expected = HasPrevDocSupport() ? Docs{5, 12, 19} : Docs{};
   CheckQuery(filter, expected, Costs{expected.size()}, reader, SOURCE_LOCATION);
 }
 
 TEST_P(NestedFilterFormatsTestCase, JoinAnyAll) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = std::make_unique<irs::All>();
   opts.parent = MakeParentProvider(kParent);
 
-  const auto expected = HasPrevDocSupport() ? Docs{6, 8, 13, 20} : Docs{};
+  const auto expected = HasPrevDocSupport() ? Docs{5, 7, 12, 19} : Docs{};
   CheckQuery(filter, expected, Costs{(HasPrevDocSupport() ? 20U : 0U)}, reader,
              SOURCE_LOCATION);
 }
 
 TEST_P(NestedFilterFormatsTestCase, JoinAnyParent) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();

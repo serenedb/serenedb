@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/search/filters/wildcard_ngram_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -28,7 +28,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 
-#include "string.h"
+#include "string.hpp"
 #include "ts_common.hpp"
 
 namespace sdb::connector {
@@ -57,8 +57,7 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
                "analyzer."));
   }
   CheckLikePattern(pattern);
-  const bool bytes =
-    column_info.logical_type.id() == duckdb::LogicalTypeId::BLOB;
+  const bool bytes = ComparesBytes(column_info, func);
 
   if (column_info.tokenizer.analyzer->type() ==
       irs::Type<irs::analysis::WildcardTokenizer>::id()) {

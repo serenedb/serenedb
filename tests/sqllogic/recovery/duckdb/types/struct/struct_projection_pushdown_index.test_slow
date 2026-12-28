@@ -1,0 +1,73 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test struct projection pushdown with an index
+
+# Always shred
+foreach type struct variant
+
+onlyif type=struct
+statement ok
+CREATE TABLE test_structs(
+	id INT PRIMARY KEY,
+	s STRUCT(
+		a integer,
+		b bool,
+		c varchar,
+		d int[]
+	)
+);
+
+onlyif type=variant
+statement ok
+CREATE OR REPLACE TABLE test_structs(
+	id INT PRIMARY KEY,
+	s VARIANT
+);
+
+statement ok
+INSERT INTO test_structs
+SELECT i, case when i%10=0 then null else {'a': i, b: i%2, c: 'thisisastring' || i::VARCHAR, 'd': [i, i + 2]} end
+FROM range(1000000) t(i);
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(LENGTH(s.c::VARCHAR)), COUNT(s.c::VARCHAR) FROM test_structs
+----
+17000001	900000
+
+query
+SELECT s.c::VARCHAR FROM test_structs WHERE id=473564
+----
+thisisastring473564
+
+# Add a cast
+query
+SELECT s.c::BLOB FROM test_structs WHERE id=473564
+----
+\\x74686973697361737472696e67343733353634
+
+query
+SELECT s.d::INT[] FROM test_structs WHERE id=473564
+----
+{473564,473566}
+
+query
+SELECT SUM(LENGTH(s.c::VARCHAR)), COUNT(s.c::VARCHAR) FROM test_structs WHERE id > 47356
+----
+16242822	857379
+
+endloop

@@ -6,51 +6,49 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH IF EXISTS db9;
+DROP DATABASE IF EXISTS db9;
 
 statement ok
-DETACH IF EXISTS db10;
+DROP DATABASE IF EXISTS db10;
 
 # DOCS_TEST_RAW
-#| ATTACH 'db1.db' AS db1;
+#| CREATE DATABASE db1;
 #|
-#| CREATE TABLE db1.tbl AS SELECT 42 AS x, 3 AS y;
+#| CREATE TABLE db1.public.tbl AS SELECT 42 AS x, 3 AS y;
 #|
-#| CREATE MACRO db1.two_x_plus_y(x, y) AS 2 * x + y;
+#| CREATE MACRO db1.public.two_x_plus_y(x, y) AS 2 * x + y;
 #|
-#| ATTACH 'db2.db' AS db2;
+#| CREATE DATABASE db2;
 #|
 #| COPY FROM DATABASE db1 TO db2;
 #|
-#| SELECT db2.two_x_plus_y(x, y) AS z FROM db2.tbl;
+#| SELECT db2.public.two_x_plus_y(x, y) AS z FROM db2.public.tbl;
 
 # DOCS_TEST_BODY
 
 statement ok
-ATTACH '${__TEST_DIR__}/db9.db' AS db9;
+CREATE DATABASE db9;
 
 statement ok
-CREATE TABLE db9.tbl AS SELECT 42 AS x, 3 AS y;
+CREATE TABLE db9.public.tbl AS SELECT 42 AS x, 3 AS y;
 
 statement ok
-CREATE MACRO db9.two_x_plus_y(x, y) AS 2 * x + y;
+CREATE MACRO db9.public.two_x_plus_y(x, y) AS 2 * x + y;
 
 statement ok
-ATTACH '${__TEST_DIR__}/db10.db' AS db10;
+CREATE DATABASE db10;
 
-skipif pg-wire-extended
 statement ok
 COPY FROM DATABASE db9 TO db10;
 
-skipif pg-wire-extended
 query
-SELECT db10.two_x_plus_y(x, y) AS z FROM db10.tbl;
+SELECT db10.public.two_x_plus_y(x, y) AS z FROM db10.public.tbl;
 ----
 z
 87
 
 statement ok
-DETACH IF EXISTS db9;
+DROP DATABASE IF EXISTS db9;
 
 statement ok
-DETACH IF EXISTS db10;
+DROP DATABASE IF EXISTS db10;

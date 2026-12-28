@@ -1,0 +1,88 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test running repeated deletes and checkpoints
+
+statement ok
+CREATE TABLE test (pk INT);
+
+statement ok
+INSERT INTO test SELECT * FROM generate_series(0, 1000000);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement count 240262
+DELETE FROM test WHERE pk > 738645 AND pk < 978908;
+
+query
+SELECT COUNT(*), SUM(pk) FROM test;
+----
+759739	293669140557
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement count 240262
+DELETE FROM test WHERE pk > 282475 AND pk < 522738;
+
+query
+SELECT COUNT(*), SUM(pk) FROM test;
+----
+519477	196938097654
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement count 101
+INSERT INTO test SELECT * FROM generate_series(1201414, 1201514);
+
+query
+SELECT COUNT(*), SUM(pk) FROM test;
+----
+519578	197059445518
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), SUM(pk) FROM test;
+----
+519578	197059445518
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT COUNT(*), SUM(pk) FROM test;
+----
+519578	197059445518

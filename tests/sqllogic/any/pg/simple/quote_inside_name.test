@@ -1,0 +1,82 @@
+# In a text that names objects, a quote inside a name written without quotes is an ordinary character.
+statement ok
+CREATE TABLE "qin""t" (x INT);
+
+
+query
+SELECT 'qin"t'::regclass::text AS a, 'QIN"T'::regclass::text AS b, '"qin""t"'::regclass::text AS c;
+----
+a	b	c
+"qin""t"	"qin""t"	"qin""t"
+
+
+query
+SELECT to_regclass('qin"t"') IS NULL AS a, has_table_privilege('qin"t', 'select') AS b;
+----
+a	b
+t	t
+
+
+statement error invalid name syntax
+SELECT '"qin""t'::regclass;
+
+
+statement error invalid name syntax
+SELECT '"qin"t'::regclass;
+
+
+statement error invalid name syntax
+SELECT 'qin "t"'::regclass;
+
+
+statement ok
+SELECT set_config('search_path', 'qin"s, public', false);
+
+
+query
+SELECT current_schemas(false) AS a;
+----
+a
+{public}
+
+
+statement ok
+CREATE SCHEMA "qin""s";
+
+
+query
+SELECT current_schemas(false) AS a;
+----
+a
+{"qin\\"s",public}
+
+
+statement ok
+SET search_path TO 'qin"s', public;
+
+
+query
+SELECT current_schema() AS a;
+----
+a
+qin"s
+
+
+statement error invalid value for parameter "search_path"
+SELECT set_config('search_path', '"qin"s, public', false);
+
+
+statement error invalid value for parameter "search_path"
+SELECT set_config('search_path', 'public,', false);
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP SCHEMA "qin""s";
+
+
+statement ok
+DROP TABLE "qin""t";

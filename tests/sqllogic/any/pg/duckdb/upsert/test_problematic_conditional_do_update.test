@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE users (
+	id BIGINT PRIMARY KEY,
+	username TEXT UNIQUE,
+	email TEXT
+);
+
+# FIXME: not consistent
+
+# The condition skips the last tuple
+statement error
+INSERT INTO users (id, username, email)
+VALUES
+	(3, 'inner_conflict', 'test'),
+	(3, 'inner_conflict2', 'other_test'),
+	(3, 'inner_conflict3', 'filtered_out')
+ON CONFLICT (id) DO
+    UPDATE SET email = EXCLUDED.email
+    WHERE EXCLUDED.email != 'filtered_out'
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
+
+
+# The result of the condition can also be influenced based on previous updates
+statement error
+INSERT INTO users (id, username, email)
+VALUES
+	(3, 'inner_conflict', 'test'),
+	(3, 'inner_conflict2', 'other_test'),
+	(3, 'inner_conflict3', 'yet_another_test'),
+	(3, 'inner_conflict4', 'dont_skip_me')
+ON CONFLICT (id) DO
+    UPDATE SET email = EXCLUDED.email
+    WHERE users.email != 'other_test' OR EXCLUDED.email = 'dont_skip_me'
+RETURNING *;
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.

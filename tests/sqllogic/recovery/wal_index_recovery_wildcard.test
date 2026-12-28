@@ -36,35 +36,14 @@ VACUUM (FLUSH_TABLE) wal_wild_t;
 
 # Plan check: ts_like filter served by the inverted index.
 query
-EXPLAIN SELECT pk FROM wal_wild_idx WHERE b @@ ts_like('percent_alpha_one');
+EXPLAIN (FORMAT compact) SELECT pk FROM wal_wild_idx WHERE b @@ ts_like('percent_alpha_one');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: wal_wild_idx                        │
-│ Lookup: search                             │
-│ Index Filter:                              │
-│ ╭─ Wildcard NGram ───────────────────────╮ │
-│ │ Field: b(string)                       │ │
-│ │ Pattern: (?s)\\Apercent.alpha.one\\z     │ │
-│ │ Syntax: perl                           │ │
-│ │ Has Pos: false                         │ │
-│ │ Query:                                 │ │
-│ │ And("\\xffpercent", "alpha", "one\\xff") │ │
-│ │ Verify: false                          │ │
-│ ╰────────────────────────────────────────╯ │
-│ Table Filter:                              │
-│ ╭─ Wildcard NGram ───────────────────────╮ │
-│ │ Field: b(string)                       │ │
-│ │ Pattern: (?s)\\Apercent.alpha.one\\z     │ │
-│ │ Syntax: perl                           │ │
-│ │ Has Pos: false                         │ │
-│ │ Query:                                 │ │
-│ │ And("\\xffpercent", "alpha", "one\\xff") │ │
-│ │ Verify: table filter                   │ │
-│ ╰────────────────────────────────────────╯ │
-│ Projections: pk                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wal_wild_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\Apercent.alpha.one\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffpercent\\", \\"alpha\\", \\"one\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\Apercent.alpha.one\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffpercent\\", \\"alpha\\", \\"one\\\\xff\\")"; Verify: table filter}
 
 # Pre-crash row: wildcard query works.
 query

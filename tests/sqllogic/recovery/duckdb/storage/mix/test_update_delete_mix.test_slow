@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test mix of updates and deletes with storage
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22), (12, 21)
+
+statement ok
+BEGIN TRANSACTION;
+
+loop i 0 1000
+
+statement ok
+UPDATE test SET b=b+1 WHERE a=11
+
+endloop
+
+statement count 1
+DELETE FROM test WHERE a=12
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	1022
+13	22
+
+statement ok
+COMMIT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	1022
+13	22

@@ -1,0 +1,6 @@
+show-column-names false
+control comparemode duckdb
+
+# DuckDB refuses a second alias for one database file; serened's databases have no file, so this creates db2
+statement ok
+CREATE DATABASE IF NOT EXISTS db2;

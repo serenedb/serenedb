@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Issue #4573: Date = int optimized vs non optimized
+
+statement ok
+CREATE TABLE t0 (c0 INT);
+
+query
+SELECT 1 FROM t0 WHERE DATE '2010-1-1' = 2;
+----
+
+query
+SELECT 1 FROM (VALUES (1),(2),(NULL),(4)) t0(c0) WHERE c0 BETWEEN 3 AND (CAST('inf' AS REAL) - 2);
+----
+1

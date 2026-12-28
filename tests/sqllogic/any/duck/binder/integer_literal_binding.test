@@ -1,0 +1,42 @@
+show-column-names false
+
+control substitution on
+
+# description: Test integer literal binding
+
+# integer literal binding for arithmetic
+foreach type UTINYINT USMALLINT UINTEGER UBIGINT TINYINT SMALLINT INTEGER BIGINT
+
+query
+SELECT typeof(100::${type} + 1) == '${type}';
+----
+t
+
+query
+SELECT typeof(100 + 1::${type}) == '${type}';
+----
+t
+
+endloop
+
+# integer literals out of range for type
+query
+SELECT typeof(1::TINYINT + 100);
+----
+TINYINT
+
+query
+SELECT typeof(1::TINYINT + 10000);
+----
+INTEGER
+
+# integer literals with decimals
+query
+SELECT typeof(1.05 + 1)
+----
+DECIMAL(13,2)
+
+query
+SELECT typeof(1 + 1);
+----
+INTEGER

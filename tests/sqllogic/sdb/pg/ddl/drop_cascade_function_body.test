@@ -3,7 +3,7 @@ CREATE SEQUENCE iceberg_snapshot_seq;
 
 
 statement ok
-CREATE FUNCTION iceberg_next_snapshot() AS nextval('public.iceberg_snapshot_seq');
+CREATE FUNCTION iceberg_next_snapshot() RETURNS bigint RETURN nextval('public.iceberg_snapshot_seq');
 
 
 query
@@ -35,7 +35,7 @@ CREATE FUNCTION clickclack_inner_plan(x INT) AS x + 1;
 
 
 statement ok
-CREATE FUNCTION clickclack_outer_plan(x INT) AS clickclack_inner_plan(x) * 2;
+CREATE FUNCTION clickclack_outer_plan(x INT) RETURNS int RETURN clickclack_inner_plan(x) * 2;
 
 
 query
@@ -71,11 +71,11 @@ CREATE FUNCTION iceberg_unmarshal_v1(x INT) AS x + 1;
 
 
 statement ok
-CREATE FUNCTION iceberg_unmarshal_v2(x INT) AS iceberg_unmarshal_v1(x) + 10;
+CREATE FUNCTION iceberg_unmarshal_v2(x INT) RETURNS int RETURN iceberg_unmarshal_v1(x) + 10;
 
 
 statement ok
-CREATE FUNCTION iceberg_unmarshal_v3(x INT) AS iceberg_unmarshal_v2(x) + 100;
+CREATE FUNCTION iceberg_unmarshal_v3(x INT) RETURNS int RETURN iceberg_unmarshal_v2(x) + 100;
 
 
 query
@@ -119,11 +119,11 @@ CREATE FUNCTION iceberg_unmarshal_v1(x INT) AS x + 1;
 
 
 statement ok
-CREATE FUNCTION iceberg_unmarshal_v2(x INT) AS iceberg_unmarshal_v1(x) + 10;
+CREATE FUNCTION iceberg_unmarshal_v2(x INT) RETURNS int RETURN iceberg_unmarshal_v1(x) + 10;
 
 
 statement ok
-CREATE FUNCTION iceberg_unmarshal_v3(x INT) AS iceberg_unmarshal_v2(x) + 100;
+CREATE FUNCTION iceberg_unmarshal_v3(x INT) RETURNS int RETURN iceberg_unmarshal_v2(x) + 100;
 
 
 statement ok
@@ -147,7 +147,7 @@ CREATE SEQUENCE mop_listing_seq;
 
 
 statement ok
-CREATE FUNCTION mop_use_listing() AS nextval('public.mop_listing_seq');
+CREATE FUNCTION mop_use_listing() RETURNS bigint RETURN nextval('public.mop_listing_seq');
 
 
 statement ok

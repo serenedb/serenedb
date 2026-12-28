@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Identical set-returning calls in one select list are evaluated once per row
+
+statement ok
+CREATE MACRO pairs(n) AS TABLE SELECT random() AS r, i FROM range(n) t(i)
+
+statement ok
+CREATE SEQUENCE seq
+
+statement ok
+CREATE MACRO numbered(n) AS TABLE SELECT nextval('seq') AS v, i FROM range(n) t(i)
+
+statement ok
+CREATE MACRO options_of(o) AS TABLE SELECT split_part(x, '=', 1) AS option_name, split_part(x, '=', 2) AS option_value FROM unnest(o) t(x)
+
+statement ok
+CREATE TABLE rel(id INT, reloptions VARCHAR[])
+
+statement ok
+INSERT INTO rel VALUES (1, ['fillfactor=70', 'autovacuum_enabled=off']), (2, NULL), (3, ['fillfactor=90'])
+
+statement ok
+CREATE SEQUENCE plain_seq
+
+query
+SELECT a <> b FROM (SELECT unnest([nextval('plain_seq')]) AS a, unnest([nextval('plain_seq')]) AS b)
+----
+t

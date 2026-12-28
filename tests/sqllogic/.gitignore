@@ -1,1 +1,2 @@
 *.gen.test
+*.gen.test_slow

@@ -1,0 +1,33 @@
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.show_table_duplicates;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.show_table_duplicates (id INTEGER, nested STRUCT(value INTEGER));
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# information_schema.tables covers only the current database. Count each matching row from the attached catalog.
+query
+SELECT table_name
+FROM sdb_tables()
+WHERE database_name = 'my_datalake' AND schema_name = 'default_${__DATABASE__}' AND table_name = 'show_table_duplicates';
+----
+table_name
+show_table_duplicates

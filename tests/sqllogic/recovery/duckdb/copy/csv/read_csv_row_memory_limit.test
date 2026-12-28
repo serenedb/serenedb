@@ -1,0 +1,32 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: a local file is read in place through its mapping, so a row larger than memory_limit takes none of it; the window that holds a row of an unmapped input counts against the limit (test_row_ranges.cpp)
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 1;
+
+statement ok
+COPY (SELECT CASE WHEN i = 1000 THEN repeat('x', 20000000) ELSE 'y' || i END AS s FROM range(2000000) t(i)) TO '${__TEST_DIR__}/big_row.csv' (FORMAT csv, HEADER false);
+
+statement ok
+SET memory_limit='10MiB';
+
+query
+SELECT max(length(s)) FROM read_csv('${__TEST_DIR__}/big_row.csv', columns = {'s': 'VARCHAR'}, header = false, auto_detect = false, new_line = '\n', max_line_size = 32000000, buffer_size = 32000000);
+----
+20000000
+
+statement ok
+RESET memory_limit;
+
+query
+SELECT max(length(s)) FROM read_csv('${__TEST_DIR__}/big_row.csv', columns = {'s': 'VARCHAR'}, header = false, auto_detect = false, new_line = '\n', max_line_size = 32000000, buffer_size = 32000000);
+----
+20000000

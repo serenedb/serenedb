@@ -67,51 +67,37 @@ inline IRS_FORCE_INLINE uint32_t* LiveWord(
   if (live == ~uint64_t{0}) {
     return Sequence(offset, 64, out);
   }
-#ifdef __AVX2__
   return MaterializeWord(offset, live, out);
-#else
-  for (; live != 0; live &= live - 1) {
-    *out++ = offset + static_cast<uint32_t>(std::countr_zero(live));
-  }
-  return out;
-#endif
 }
 
 template<bool kAndNot>
 inline void ApplyWords(const uint64_t* IRS_RESTRICT src, uint32_t src_words,
-                       uint64_t src_base, uint64_t lo, uint64_t hi,
-                       doc_id_t min, doc_id_t max,
+                       uint32_t src_base, uint32_t lo, uint32_t hi,
+                       uint32_t min, uint32_t max,
                        uint64_t* IRS_RESTRICT dst) noexcept {
-  const auto first = static_cast<uint32_t>((lo - min) / 64);
-  const auto last = static_cast<uint32_t>((hi - min + 63) / 64);
+  const uint32_t first = (lo - min) / 64;
+  const uint32_t last = (hi - min + 63) / 64;
   const uint32_t full = (max - min) / 64;
-  const auto offset =
-    static_cast<int64_t>(min) - static_cast<int64_t>(src_base);
+  const int32_t offset = min - src_base;
   const auto stop = std::min(last, full);
   auto w = first;
-  if (w < stop && offset + static_cast<int64_t>(w) * 64 < 0) {
-    Apply<kAndNot>(
-      dst[w],
-      detail::WordAt(src, src_words, offset + static_cast<int64_t>(w) * 64));
+  if (const int32_t at = offset + w * 64; w < stop && at < 0) {
+    Apply<kAndNot>(dst[w], detail::WordAt(src, src_words, at));
     ++w;
   }
   if (w < stop) {
-    SDB_ASSERT(offset + static_cast<int64_t>(w) * 64 >= 0);
+    const int32_t start = offset + w * 64;
+    SDB_ASSERT(start >= 0);
     auto* IRS_RESTRICT out = dst + w;
-    const auto start =
-      static_cast<uint32_t>(offset + static_cast<int64_t>(w) * 64);
     const auto count = stop - w;
     for (uint32_t i = 0; i != count; ++i) {
-      Apply<kAndNot>(out[i], detail::WordAt(src, src_words,
-                                            int64_t{start} + int64_t{i} * 64));
+      Apply<kAndNot>(out[i], detail::WordAt(src, src_words, start + i * 64));
     }
   }
   if (last > full) {
-    const uint32_t rest = (max - min) % 64;
     Apply<kAndNot>(
       dst[full],
-      detail::WordAt(src, src_words, offset + static_cast<int64_t>(full) * 64) &
-        (~uint64_t{0} >> (64 - rest)));
+      detail::WordAt(src, src_words, offset + full * 64) & TailMask(max - min));
   }
 }
 

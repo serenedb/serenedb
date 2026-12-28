@@ -1,0 +1,20 @@
+# description: Test referencing an alias that exists earlier on in the SELECT clause
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3);
+
+# the original columns take priority over aliases
+query
+SELECT i + 1 AS i, i + 1 AS b FROM integers ORDER BY b
+----
+i	b
+2	2
+3	3
+4	4
+
+# we cannot refer to aliases that are defined LATER ON in the select clause
+statement error
+SELECT a + 1 AS b, i + 1 AS a FROM integers

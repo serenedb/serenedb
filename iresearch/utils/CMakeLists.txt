@@ -3,29 +3,54 @@ target_sources(
     PRIVATE
         application_exit.cpp
         attributes.cpp
-        bit_packing.cpp
+        cgroup.cpp
+        compression.cpp
         conjunction_acceptor.cpp
+        cpu_groups.cpp
         cpu_features.cpp
         crash_handler.cpp
-        directory_utils.cpp
-        duckdb_engine.cpp
-        file_utils_ext.cpp
+        crypto_hash.cpp
+        down_cast.cpp
+        fsst.cpp
+        fsst12.cpp
         huge_page_allocator.cpp
         index_utils.cpp
+        number_of_cores.cpp
+        levenshtein_acceptor.cpp
         levenshtein_default_pdp.cpp
         levenshtein_utils.cpp
         log.cpp
         log_flags.cpp
-        mmap_utils.cpp
-        numeric_utils.cpp
+        parallel_for.cpp
+        pg/error_mapping.cpp
+        read_file.cpp
         regexp_acceptor.cpp
         regexp_ngram.cpp
         regexp_utils.cpp
+        registry.cpp
         remap_executable.cpp
-        string_utils.cpp
-        timer_utils.cpp
+        startup.cpp
+        string_distance/edit_costs.cpp
+        string_distance/edit_distance.cpp
+        string_distance/hamming.cpp
+        string_distance/jaccard.cpp
+        string_distance/jaro.cpp
+        string_distance/weighted_distance.cpp
+        utf8_grapheme.cpp
+        utf8_utils.cpp
         wildcard_utils.cpp
 )
+set_source_files_properties(
+    startup.cpp
+    TARGET_DIRECTORY iresearch
+    PROPERTIES
+        COMPILE_OPTIONS
+            "${SDB_ARCH_BASELINE_FLAGS};-fno-sanitize=all;-fno-stack-protector;-fno-builtin"
+        COMPILE_DEFINITIONS "SDB_STATIC=$<IF:$<BOOL:${SDB_STATIC}>,true,false>"
+)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(iresearch INTERFACE "LINKER:-e,SdbStart")
+endif()
 
 if(IRESEARCH_BENCH)
     return()

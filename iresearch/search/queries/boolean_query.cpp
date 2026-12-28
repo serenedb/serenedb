@@ -24,8 +24,10 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <memory>
 #include <utility>
 
+#include "iresearch/search/count/disjoint.hpp"
 #include "iresearch/search/detail/estimate.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
@@ -38,9 +40,7 @@ namespace irs {
 namespace {
 
 bool SamePosting(const PostingMeta& l, const PostingMeta& r) noexcept {
-  return l.doc_start == r.doc_start && l.docs_count > 1 && r.docs_count > 1 &&
-         l.pos_start == r.pos_start && l.pos_offset == r.pos_offset &&
-         l.Inline() == r.Inline();
+  return l.doc_start == r.doc_start && !IsInline(l) && !IsInline(r);
 }
 
 bool SameStats(const detail::StatsRecord& lhs,
@@ -73,7 +73,7 @@ bool Unique(Clauses& clauses, Same same, ScoreMergeType merge) {
 }
 
 score_t AbsorbedOf(const BooleanQuery::Clauses& clauses,
-                   const SubReader& segment, ScoreMergeType merge,
+                   const SegmentView& segment, ScoreMergeType merge,
                    ColumnArgsFetcher& fetcher) {
   score_t out = 0;
   bool any = false;
@@ -83,12 +83,7 @@ score_t AbsorbedOf(const BooleanQuery::Clauses& clauses,
       if (record.stats == nullptr) {
         continue;
       }
-      const auto one = detail::AllDocsScore(segment, detail::ScoreArgs{
-                                                       .scorer = record.scorer,
-                                                       .stats = record.stats,
-                                                       .fetcher = &fetcher,
-                                                       .boost = clause.boost,
-                                                     });
+      const auto one = detail::AllDocsScore(segment, clause, &fetcher);
       if (!any) {
         any = true;
         out = one;
@@ -181,9 +176,11 @@ Expected AnyOf(const BooleanQuery::PreparedBucket& bucket, uint32_t docs) {
 
 void BooleanBuilder::Push(BooleanQuery::PreparedBucket& bucket,
                           const TermReader* reader, const PostingMeta& meta,
-                          score_t boost, detail::StatsRecord stats) {
+                          score_t boost, detail::StatsRecord stats,
+                          uint32_t group, const PostingPositions& positions) {
   SDB_ASSERT(meta.docs_count != 0);
-  bucket.postings.emplace_back(TermState{reader, meta}, boost, stats);
+  bucket.postings.emplace_back(TermState{reader, meta, positions}, boost, group,
+                               stats);
 }
 
 bool BooleanBuilder::Absorb(QueryKind kind, Occur occur) {
@@ -201,12 +198,13 @@ bool BooleanBuilder::Absorb(QueryKind kind, Occur occur) {
 
 void BooleanBuilder::AddTerm(const TermReader* reader, const PostingMeta& meta,
                              score_t boost, Occur occur,
-                             detail::StatsRecord stats) {
+                             detail::StatsRecord stats,
+                             const PostingPositions& positions) {
   if (_empty) {
     return;
   }
   auto& bucket = _clauses[OccurIndex(occur)];
-  const auto docs = _segment.docs_count();
+  const uint32_t docs = _segment.Docs();
   const auto keeps = KeepsTerms();
   const auto kind = meta.docs_count == 0                ? QueryKind::Empty
                     : meta.docs_count == docs && !keeps ? QueryKind::All
@@ -217,7 +215,7 @@ void BooleanBuilder::AddTerm(const TermReader* reader, const PostingMeta& meta,
     }
     return;
   }
-  Push(bucket, reader, meta, boost, stats);
+  Push(bucket, reader, meta, boost, stats, 0, positions);
 }
 
 void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
@@ -235,7 +233,8 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
   if (kind == QueryKind::Term) {
     const auto& term = irs::utils::downCast<TermQuery>(*query);
     const auto& state = term.State();
-    Push(bucket, state.reader, state.cookie, query->Boost(), term.Stats());
+    Push(bucket, state.reader, state.cookie, query->Boost(), term.Stats(),
+         term.RangePosting() ? ++_groups : 0, state.positions);
     return;
   }
   if (kind == QueryKind::Terms && SplicesTerms(occur)) {
@@ -246,16 +245,23 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
     }
     const auto& state = multi.State();
     const auto boost = multi.Boost();
+    const uint32_t group = state.HasRangePostings() ? ++_groups : 0;
+    const auto positions_at = [&](size_t i) {
+      const auto* positions = state.PositionsAt(i);
+      return positions ? *positions : PostingPositions{};
+    };
     if (occur == Occur::MustNot) {
-      for (const auto& entry : state.Terms()) {
-        Push(bucket, state.Reader(), entry.cookie, kNoBoost, {});
+      for (size_t i = 0; const auto& entry : state.Terms()) {
+        Push(bucket, state.Reader(), entry.cookie, kNoBoost, {}, group,
+             positions_at(i++));
       }
       return;
     }
     const auto* const scorer = multi.Stats().scorer;
-    for (const auto& entry : state.Terms()) {
+    for (size_t i = 0; const auto& entry : state.Terms()) {
       Push(bucket, state.Reader(), entry.cookie, boost * entry.boost,
-           detail::StatsRecord{entry.stats, entry.stats ? scorer : nullptr});
+           detail::StatsRecord{entry.stats, entry.stats ? scorer : nullptr},
+           group, positions_at(i++));
     }
     return;
   }
@@ -305,23 +311,22 @@ void BooleanBuilder::FlattenAll() {
   }
 }
 
-void BooleanBuilder::MergeBucket(BooleanQuery::PreparedBucket& from, Occur to,
-                                 score_t boost) {
+void BooleanBuilder::MergeBucket(BooleanQuery::PreparedBucket& from, Occur to) {
+  if (to == Occur::MustNot && !from.all_docs.empty()) {
+    _empty = true;
+    return;
+  }
   auto& bucket = _clauses[OccurIndex(to)];
-  const auto fold = [boost](auto& clauses) {
-    for (auto& clause : clauses) {
-      clause.boost *= boost;
+  const uint32_t base = _groups;
+  for (auto& clause : from.postings) {
+    if (clause.group != 0) {
+      clause.group += base;
+      _groups = std::max(_groups, clause.group);
     }
-  };
-  fold(from.postings);
-  fold(from.all_docs);
+  }
   Append(bucket.postings, from.postings);
   Append(bucket.all_docs, from.all_docs);
   for (auto& clause : from.filters) {
-    if (clause && boost != kNoBoost && !QueryBuilder::IsEmpty(*clause)) {
-      auto& child = const_cast<QueryBuilder&>(*clause);
-      child.SetBoost(child.Boost() * boost);
-    }
     Add(std::move(clause), to);
   }
   from.filters.clear();
@@ -329,23 +334,19 @@ void BooleanBuilder::MergeBucket(BooleanQuery::PreparedBucket& from, Occur to,
 
 void BooleanBuilder::Inherit(const BooleanQuery& nested) {
   for (const auto occur : kAllOccur) {
-    MergeBucket(BooleanQuery::Steal(nested, occur), occur, kNoBoost);
+    MergeBucket(BooleanQuery::Steal(nested, occur), occur);
   }
 }
 
 void BooleanBuilder::Merge(const BooleanQuery& nested, Occur to) {
-  const auto boost = nested.Boost();
   switch (to) {
     case Occur::Must:
-      MergeBucket(BooleanQuery::Steal(nested, Occur::Must), Occur::Must, boost);
-      MergeBucket(BooleanQuery::Steal(nested, Occur::MustNot), Occur::MustNot,
-                  kNoBoost);
+      MergeBucket(BooleanQuery::Steal(nested, Occur::Must), Occur::Must);
+      MergeBucket(BooleanQuery::Steal(nested, Occur::MustNot), Occur::MustNot);
       return;
     case Occur::Should:
-      MergeBucket(BooleanQuery::Steal(nested, Occur::Should), to, boost);
-      return;
     case Occur::MustNot:
-      MergeBucket(BooleanQuery::Steal(nested, Occur::Should), to, kNoBoost);
+      MergeBucket(BooleanQuery::Steal(nested, Occur::Should), to);
       return;
   }
   SDB_UNREACHABLE();
@@ -453,6 +454,12 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
   if (Dedup(msm) && _empty) {
     return QueryBuilder::Empty();
   }
+  for (auto& bucket : _clauses) {
+    bucket.disjoint = count::Disjoint(bucket.postings);
+  }
+  if (must.postings.size() >= 2 && must.disjoint) {
+    return QueryBuilder::Empty();
+  }
 
   if (must_not.empty() && must.all_docs.empty() && should.all_docs.empty()) {
     const auto lone =
@@ -462,14 +469,15 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
       }
       if (bucket.filters.empty() && bucket.postings.size() == 1) {
         const auto& clause = bucket.postings.front();
-        return MakeTermQuery(_memory, _segment, clause.state.reader,
-                             clause.state.cookie, clause.boost, clause.stats);
+        return MakeTermQuery(_segment, clause.state.reader, clause.state.cookie,
+                             clause.boost, clause.stats, clause.group != 0,
+                             clause.state.positions);
       }
       return nullptr;
     };
     if (msm == 0 && should.empty()) {
       if (must.empty()) {
-        auto all = memory::make_tracked<AllQuery>(_memory, _segment, _boost);
+        auto all = std::make_unique<AllQuery>(_segment, _boost);
         all->SetStats(_collector != nullptr ? _collector->Record()
                                             : detail::StatsRecord{});
         return all;
@@ -496,7 +504,7 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     msm - std::min<uint32_t>(
             msm, static_cast<uint32_t>(should.size()) - matching_should);
 
-  const auto docs = static_cast<uint32_t>(_segment.docs_count());
+  const auto docs = static_cast<uint32_t>(_segment.Docs());
 
   const auto threshold_estimate = [&] {
     return ClampEstimate(SumEstimate(should) / matching_msm, _segment);
@@ -527,7 +535,10 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     if (must.all_docs.empty() && should.all_docs.empty()) {
       return QueryBuilder::Empty();
     }
-    estimate = docs - std::min(docs, MaxEstimate(must_not));
+    const uint64_t excluded = must_not.filters.empty() && must_not.disjoint
+                                ? SumEstimate(must_not)
+                                : MaxEstimate(must_not);
+    estimate = docs - static_cast<uint32_t>(std::min<uint64_t>(docs, excluded));
   }
   if (!must_not.empty()) {
     const auto excluded = SumEstimate(must_not);
@@ -540,9 +551,9 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     std::clamp(static_cast<uint32_t>(
                  std::llround(expected.share * static_cast<double>(docs))),
                least, estimate);
-  auto query = memory::make_tracked<BooleanQuery>(
-    _memory, _segment, std::move(_clauses), msm, matching_msm, _boost, least,
-    matches, estimate, _merge_type);
+  auto query = std::make_unique<BooleanQuery>(_segment, std::move(_clauses),
+                                              msm, matching_msm, _boost, least,
+                                              matches, estimate, _merge_type);
   query->SetStats(_collector != nullptr ? _collector->Record()
                                         : detail::StatsRecord{});
   return query;

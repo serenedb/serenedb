@@ -1,0 +1,98 @@
+show-column-names false
+
+control substitution on
+
+# description: Test partitioned windowing
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE partitioned_tbl AS 
+	SELECT 
+		i%2 AS partition, 
+		i col1, 
+		i // 7 col2, 
+		(i%3)::VARCHAR col3 
+	FROM range(10000) t(i)
+
+statement ok
+COPY partitioned_tbl TO '${__TEST_DIR__}/partition_window' (FORMAT parquet, PARTITION_BY (partition))
+
+statement ok
+DROP TABLE partitioned_tbl
+
+statement ok
+CREATE VIEW partitioned_tbl AS FROM '${__TEST_DIR__}/partition_window/**/*.parquet'
+
+# partition on a single column
+query
+SELECT partition, LAG(col1) OVER w AS prev
+FROM partitioned_tbl
+WINDOW w AS (PARTITION BY partition ORDER BY col1)
+QUALIFY (col1 - prev) <> 2
+----
+
+# partition on multiple columns
+statement ok
+CREATE TABLE partitioned_tbl2 AS 
+	SELECT 
+		i%2 AS partition1, 
+		i%3 AS partition2, 
+		i col1, 
+		i + 1 col2 
+	FROM range(10000) t(i)
+
+statement ok
+COPY partitioned_tbl2 TO '${__TEST_DIR__}/partition_group_by_multiple' (FORMAT parquet, PARTITION_BY (partition1, partition2))
+
+statement ok
+DROP TABLE partitioned_tbl2
+
+statement ok
+CREATE VIEW partitioned_tbl2 AS FROM '${__TEST_DIR__}/partition_group_by_multiple/**/*.parquet'
+
+query
+SELECT partition1, partition2, LAG(col1) OVER w AS prev
+FROM partitioned_tbl2
+WINDOW w AS (PARTITION BY partition1, partition2 ORDER BY col1)
+QUALIFY (col1 - prev) <> 6
+----
+
+# Single partition key with double partitioning
+query
+SELECT count(*)
+FROM (
+	SELECT partition1, partition2, lag(col1) OVER w AS prev
+	FROM partitioned_tbl2
+	WINDOW w AS (PARTITION BY partition1 ORDER BY col1)
+	QUALIFY col1 - prev <> 2
+)
+----
+0
+
+query
+SELECT count(*)
+FROM (
+	SELECT partition1, partition2, lag(col1) OVER w AS prev
+	FROM partitioned_tbl2
+	WINDOW w AS (PARTITION BY partition2 ORDER BY col1)
+	QUALIFY col1 - prev <> 3
+)
+----
+0
+
+# Use expression index, not operator index...
+query
+SELECT count(*)
+FROM (
+	SELECT
+		lag(col1) OVER (PARTITION BY partition2 ORDER BY col1) AS prev_p2,
+		lag(col1) OVER (PARTITION BY partition1 ORDER BY col1) AS prev_p1,
+		col1
+	FROM partitioned_tbl2
+) t
+WHERE col1 - prev_p1 <> 2
+----
+0

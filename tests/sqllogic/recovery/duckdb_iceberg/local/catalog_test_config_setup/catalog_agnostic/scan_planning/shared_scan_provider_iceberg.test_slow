@@ -1,0 +1,77 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Filtered scan views share snapshot discovery and keep independent pruning and cursors
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.shared_scan_provider;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.shared_scan_provider (id INTEGER, part INTEGER)
+PARTITIONED BY (part);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.shared_scan_provider SELECT range, range // 10 FROM range(30);
+
+statement ok
+CALL enable_logging(level='debug');
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Cardinality and execution may initialize different filtered views of the same scan.
+query
+SELECT sum(id) FROM my_datalake.default_${__DATABASE__}.shared_scan_provider WHERE part IN (0, 2);
+----
+290
+
+# Server planning must not issue a new request for each view.
+query
+SELECT count(*) <= 1 FROM sdb_logs()
+WHERE type = 'Iceberg' AND message.contains('/plan body=');
+----
+t
+
+query
+SELECT count(*) <= 1 FROM sdb_logs()
+WHERE type = 'Iceberg' AND message.contains('phase=manifest_list_loaded');
+----
+t
+
+statement ok
+CREATE TABLE shared_scan_provider_filter AS SELECT 2 AS part;
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Join filters can create another view after the initial planning pass.
+query
+SELECT sum(id) FROM my_datalake.default_${__DATABASE__}.shared_scan_provider JOIN shared_scan_provider_filter USING (part);
+----
+245
+
+query
+SELECT count(*) <= 1 FROM sdb_logs()
+WHERE type = 'Iceberg' AND message.contains('/plan body=');
+----
+t
+
+statement ok
+CALL disable_logging();
+
+statement ok
+DROP TABLE shared_scan_provider_filter;
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.shared_scan_provider;

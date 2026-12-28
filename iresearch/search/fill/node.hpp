@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 
 #include "iresearch/types.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -33,16 +33,15 @@ namespace irs::detail {
 class BitsetStorage;
 
 }
+
 namespace irs::fill {
 
-struct Node : memory::Managed {
-  using ptr = memory::managed_ptr<Node>;
+struct Node {
+  using ptr = std::unique_ptr<Node>;
+
+  virtual ~Node() = default;
 
   virtual doc_id_t FillOr(doc_id_t, doc_id_t, uint64_t* IRS_RESTRICT) {
-    SDB_UNREACHABLE();
-  }
-
-  virtual doc_id_t FillAnd(doc_id_t, doc_id_t, uint64_t* IRS_RESTRICT) {
     SDB_UNREACHABLE();
   }
 
@@ -54,6 +53,16 @@ struct Node : memory::Managed {
                         score_t* IRS_RESTRICT) {
     return FillOr(min, max, mask);
   }
+
+  virtual uint32_t Keep(const doc_id_t*, uint32_t, doc_id_t*) {
+    SDB_UNREACHABLE();
+  }
+
+  virtual uint32_t Drop(const doc_id_t*, uint32_t, doc_id_t*) {
+    SDB_UNREACHABLE();
+  }
+
+  virtual bool FillCostAbove(uint64_t, doc_id_t, doc_id_t) { return false; }
 
   virtual detail::BitsetStorage* Folded() noexcept { return nullptr; }
 };

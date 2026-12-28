@@ -10,10 +10,11 @@ from pg_catalog import claims  # noqa: E402
 EXEMPT = {
     # A subscription lists its tables only once it has reached its publisher.
     "pg_subscription_rel",
+    "pg_ident_file_mappings",
 }
+SERVER = {"pg_foreign_server"}
 
 FIXTURE = [
-    "DROP SERVER IF EXISTS stc_srv",
     "DROP SUBSCRIPTION IF EXISTS stc_sub",
     "DROP TEXT SEARCH DICTIONARY IF EXISTS stc_dict",
     "DROP SCHEMA IF EXISTS stc_s CASCADE",
@@ -22,11 +23,13 @@ FIXTURE = [
     "DROP TABLE IF EXISTS stc_parent",
     "DROP TABLE IF EXISTS stc_audit",
     "DROP TYPE IF EXISTS stc_mood",
+    "DROP DOMAIN IF EXISTS stc_dom",
     "DROP SEQUENCE IF EXISTS stc_seq",
     "DROP ROLE IF EXISTS stc_member",
     "DROP ROLE IF EXISTS stc_role",
     "CREATE SCHEMA stc_s",
     "CREATE TYPE stc_mood AS ENUM ('ok', 'bad')",
+    "CREATE DOMAIN stc_dom AS INT CHECK (VALUE > 0)",
     "CREATE TABLE stc_parent (id INT PRIMARY KEY, name TEXT NOT NULL UNIQUE)",
     "CREATE TABLE stc_child (\n  id INT PRIMARY KEY,\n  pid INT REFERENCES stc_parent(id),\n"
     "  amt NUMERIC CHECK (amt >= 0),\n  note TEXT DEFAULT 'x',\n  mood stc_mood)",
@@ -39,6 +42,7 @@ FIXTURE = [
     "COMMENT ON TABLE stc_parent IS 'fixture parent'",
     "COMMENT ON COLUMN stc_parent.name IS 'fixture column'",
     "CREATE ROLE stc_role",
+    "COMMENT ON ROLE stc_role IS 'fixture role'",
     "CREATE ROLE stc_member",
     "GRANT stc_role TO stc_member",
     "GRANT SELECT ON stc_parent TO stc_role",
@@ -50,11 +54,9 @@ FIXTURE = [
     "INSERT INTO stc_child VALUES (1, 1, 5, 'n', 'ok')",
     "CREATE SUBSCRIPTION stc_sub CONNECTION 'host=localhost dbname=stc' PUBLICATION stc_pub "
     "WITH (connect = false, slot_name = NONE)",
-    "CREATE SERVER stc_srv FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path ':memory:')",
 ]
 
 TEARDOWN = [
-    "DROP SERVER IF EXISTS stc_srv",
     "DROP SUBSCRIPTION IF EXISTS stc_sub",
     "DEALLOCATE stc_prep",
     "DROP TEXT SEARCH DICTIONARY IF EXISTS stc_dict",
@@ -65,21 +67,28 @@ TEARDOWN = [
     "DROP TABLE IF EXISTS stc_parent",
     "DROP TABLE IF EXISTS stc_audit",
     "DROP TYPE IF EXISTS stc_mood",
+    "DROP DOMAIN IF EXISTS stc_dom",
     "DROP SEQUENCE IF EXISTS stc_seq",
     "DROP ROLE IF EXISTS stc_member",
     "DROP ROLE IF EXISTS stc_role",
 ]
 
-t = Test("Claims made by docs/compatibility/system-table-compatibility.md. A relation "
-         "documented as supported returns rows against the fixture below; one documented "
-         "as a compatibility stub only has to be queryable, since another file's DDL may "
-         "legitimately put rows in a stub.")
-for sql in FIXTURE:
-    t.statement(sql)
-for _, schema, name, mark in claims.parse(claims.DOCS):
-    t.statement(f'SELECT * FROM {schema}."{name}" LIMIT 0')
-    if mark == "🟢" and name not in EXEMPT:
-        t.query(f'SELECT count(*) > 0 AS populated FROM {schema}."{name}"', ["populated"], [["t"]])
-for sql in TEARDOWN:
-    t.statement(sql)
-t.write()
+
+def main():
+    t = Test("Claims made by docs/reference/system-catalogs/pg-catalog.md. A relation "
+             "documented as supported returns rows against the fixture below; one documented "
+             "as a compatibility stub only has to be queryable, since another file's DDL may "
+             "legitimately put rows in a stub.")
+    for sql in FIXTURE:
+        t.statement(sql)
+    for _, schema, name, mark in claims.parse(claims.DOCS):
+        t.statement(f'SELECT * FROM {schema}."{name}" LIMIT 0')
+        if mark == "🟢" and name not in EXEMPT | SERVER:
+            t.query(f'SELECT count(*) > 0 AS populated FROM {schema}."{name}"', ["populated"], [["t"]])
+    for sql in TEARDOWN:
+        t.statement(sql)
+    t.write()
+
+
+if __name__ == "__main__":
+    main()

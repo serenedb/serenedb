@@ -1,0 +1,167 @@
+show-column-names false
+
+# description: ubigint try cast
+
+# ubigint casts
+statement ok
+CREATE TABLE ubigints AS SELECT i::UBIGINT i FROM (VALUES (0), (18446744073709551615)) tbl(i)
+
+# unsigned
+statement error
+SELECT i::UTINYINT FROM ubigints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS UTINYINT) FROM ubigints ORDER BY i
+----
+0
+NULL
+
+statement error
+SELECT i::USMALLINT FROM ubigints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS USMALLINT) FROM ubigints ORDER BY i
+----
+0
+NULL
+
+statement error
+SELECT i::UINTEGER FROM ubigints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS UINTEGER) FROM ubigints ORDER BY i
+----
+0
+NULL
+
+# signed
+statement error
+SELECT i::TINYINT FROM ubigints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS TINYINT) FROM ubigints ORDER BY i
+----
+0
+NULL
+
+statement error
+SELECT i::SMALLINT FROM ubigints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS SMALLINT) FROM ubigints ORDER BY i
+----
+0
+NULL
+
+statement error
+SELECT i::INTEGER FROM ubigints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS INTEGER) FROM ubigints ORDER BY i
+----
+0
+NULL
+
+statement error
+SELECT i::BIGINT FROM ubigints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS BIGINT) FROM ubigints ORDER BY i
+----
+0
+NULL
+
+query
+SELECT i::HUGEINT FROM ubigints ORDER BY i
+----
+0
+18446744073709551615
+
+# -> float
+query
+SELECT i::FLOAT FROM ubigints ORDER BY i
+----
+0
+1.8446744e+19
+
+query
+SELECT i::DOUBLE FROM ubigints ORDER BY i
+----
+0
+1.8446744073709552e+19
+
+# -> bool
+query
+SELECT i::BOOL FROM ubigints ORDER BY i
+----
+f
+t
+
+# -> varchar
+query
+SELECT i::VARCHAR FROM ubigints ORDER BY i
+----
+0
+18446744073709551615
+
+# from string casts
+statement ok
+CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-1000'), ('-1'), ('-0'), ('0'), ('18446744073709551615'), ('100000000000000000000')) tbl(s)
+
+statement error
+SELECT s::UBIGINT FROM strings
+
+query rowsort
+SELECT TRY_CAST(s AS UBIGINT) FROM strings
+----
+0
+0
+18446744073709551615
+NULL
+NULL
+NULL
+NULL
+NULL
+
+# -> decimal casts
+statement error
+SELECT i::DECIMAL(3,0)::UBIGINT FROM ubigints ORDER BY i
+
+statement error
+SELECT i::DECIMAL(9,0)::UBIGINT FROM ubigints ORDER BY i
+
+statement error
+SELECT i::DECIMAL(18,0)::UBIGINT FROM ubigints ORDER BY i
+
+query
+SELECT i::DECIMAL(38,0)::UBIGINT FROM ubigints ORDER BY i
+----
+0
+18446744073709551615
+
+statement error
+SELECT i::DECIMAL(38,20)::UBIGINT FROM ubigints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS DECIMAL(3,0))::UBIGINT FROM ubigints ORDER BY i
+----
+0
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(9,0))::UBIGINT FROM ubigints ORDER BY i
+----
+0
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(18,0))::UBIGINT FROM ubigints ORDER BY i
+----
+0
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(38,20))::UBIGINT FROM ubigints ORDER BY i
+----
+0
+NULL

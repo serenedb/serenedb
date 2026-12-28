@@ -1,0 +1,43 @@
+query
+SELECT 1 AS one FROM (
+	values
+	(1,2),
+	(3,2)
+) t(a, b)
+HAVING 1 < 2;
+----
+one
+1
+
+query
+SELECT 1 AS one FROM (
+	values
+	(1,2),
+	(3,2)
+) t(a, b)
+HAVING false;
+----
+one
+
+# serened words this error as DuckDB does
+statement error
+select a FROM (
+	values
+	(1,2),
+	(3,2)
+) t(a, b)
+HAVING true
+----
+<REGEX>:.*column "(t\.)?a" must appear in the GROUP BY clause.*
+
+
+query
+select sum(a) FROM (
+	values
+	(1,2),
+	(3,2)
+) t(a, b)
+HAVING true
+----
+sum
+4

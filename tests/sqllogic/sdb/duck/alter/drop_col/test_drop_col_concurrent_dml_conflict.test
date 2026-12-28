@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: A transaction that only deletes rows commits though another connection drops a column concurrently; DuckDB fails it
+
+statement ok
+CREATE TABLE t1 (id INTEGER PRIMARY KEY, val INTEGER, extra INTEGER)
+
+statement ok
+INSERT INTO t1 SELECT i, i * 10, i FROM range(1000) tbl(i)
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+DELETE FROM t1 WHERE id < 500
+
+connection con2
+statement ok
+ALTER TABLE t1 DROP COLUMN extra
+
+# in serened only rows written without a column that the table has now fail
+connection con1
+statement ok
+COMMIT
+
+# con1's DELETE committed
+query
+SELECT val FROM t1 WHERE id = 499
+----
+
+query
+SELECT val FROM t1 WHERE id = 500
+----
+5000

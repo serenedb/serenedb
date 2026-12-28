@@ -31,18 +31,30 @@ namespace irs {
 struct TermReader;
 
 struct TermState {
-  TermState(const TermReader* reader, const PostingMeta& cookie)
-    : reader{reader}, cookie{cookie} {}
+  TermState(const TermReader* reader, const PostingMeta& cookie,
+            const PostingPositions& positions = {})
+    : reader{reader}, cookie{cookie}, positions{positions} {}
 
   const TermReader* reader;
   PostingMeta cookie;
+  PostingPositions positions;
 };
 
 namespace detail {
 
 struct PostingClause {
+  ScoreArgs Args(ColumnArgsFetcher* fetcher) const noexcept {
+    return {
+      .scorer = stats.scorer,
+      .stats = stats.stats,
+      .fetcher = fetcher,
+      .boost = boost,
+    };
+  }
+
   TermState state;
   score_t boost = kNoBoost;
+  uint32_t group = 0;
   StatsRecord stats{};
 };
 

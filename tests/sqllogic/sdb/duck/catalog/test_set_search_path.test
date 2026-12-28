@@ -1,0 +1,310 @@
+show-column-names false
+
+# description: SET schema and SET search_path
+
+# create a couple of schemas with a table each
+statement ok
+CREATE TABLE main_table(i INTEGER);
+
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.test_table(i INTEGER);
+
+statement ok
+CREATE SCHEMA test2;
+
+statement ok
+CREATE TABLE test2.bye(i INTEGER);
+
+statement ok
+CREATE TABLE test2.test2_table(i INTEGER);
+
+statement ok
+CREATE SCHEMA test3;
+
+statement ok
+CREATE SCHEMA test4;
+
+statement ok
+CREATE SCHEMA test5;
+
+statement ok
+CREATE TABLE test5.test5_table(i INTEGER);
+
+# Reading the config - It should be empty for now.
+statement ok
+SELECT CURRENT_SETTING('search_path');
+
+statement ok
+SELECT CURRENT_SETTING('schema');
+
+# Setting the default value.
+statement ok
+SET SEARCH_PATH = 'test';
+
+statement ok
+SET SEARCH_PATH = 'test,test2';
+
+statement ok
+SET SEARCH_PATH = '"test","test2"';
+
+statement ok
+SET SEARCH_PATH = '"test","test2"';
+
+# serened takes a search path whose schema does not exist, as PostgreSQL does
+statement ok
+SET SEARCH_PATH = 'does_not_exist';
+
+# Setting the default value through 'schema'
+
+statement ok
+SET SCHEMA = 'test';
+
+# serened's default schema is public, as in PostgreSQL
+statement ok
+SET SCHEMA 'public';
+
+statement ok
+SET SCHEMA 'test';
+
+statement error
+SET SCHEMA = 'test,test2';
+----
+db error: ERROR: invalid value for parameter "schema": "test,test2"
+DETAIL: One schema is expected.
+HINT: search_path takes several.
+
+
+# serened takes a schema that does not exist here too, as PostgreSQL does
+statement ok
+SET SCHEMA = 'does_not_exist';
+
+# Reading out to see how aliasing works.
+
+statement ok
+SET SEARCH_PATH = 'test,test2';
+
+# serened reads the string as one schema name, as PostgreSQL does (any/pg/system/functions.test)
+statement ok
+SET SEARCH_PATH = '"invalid quoted string list';
+
+# serened's built-in functions are in pg_catalog, as PostgreSQL's are, and the path is the one name set above
+query
+SELECT pg_catalog.CURRENT_SETTING('search_path');
+----
+"""invalid quoted string list"
+
+# serened's built-in functions are in pg_catalog, as PostgreSQL's are, and no schema has the name set above
+query
+SELECT pg_catalog.CURRENT_SCHEMAS(false);
+----
+{}
+
+# no schema has the name set above
+query
+SELECT pg_catalog.CURRENT_SCHEMAS(false);
+----
+{}
+
+statement ok
+SET SCHEMA = 'test';
+
+# serened's built-in functions are in pg_catalog, as PostgreSQL's are
+query
+SELECT pg_catalog.CURRENT_SETTING('search_path');
+----
+test
+
+# as above
+query
+SELECT pg_catalog.CURRENT_SCHEMA();
+----
+test
+
+query
+SELECT pg_catalog.CURRENT_SCHEMA();
+----
+test
+
+query
+SELECT current_schema();
+----
+test
+
+# serened searches pg_catalog before the path, as PostgreSQL does (docs/reference/sql/statements/use.md)
+query
+SELECT current_schemas(true);
+----
+{pg_catalog,test}
+
+query
+SELECT current_schemas(false);
+----
+{test}
+
+# Case insensitivity
+
+statement ok
+SET schema = 'test2';
+
+query
+SELECT CURRENT_SETTING('search_path');
+----
+test2
+
+statement ok
+SET search_path = 'test3';
+
+query
+SELECT CURRENT_SETTING('search_path');
+----
+test3
+
+# Looking up from multiple schemas
+
+# serened reads a string as one schema name, as PostgreSQL does (any/pg/system/functions.test), so the path lists the schemas as identifiers
+statement ok
+SET SEARCH_PATH = test, test2;
+
+statement ok
+SELECT i FROM test_table;
+
+statement ok
+SELECT i FROM test2_table;
+
+# serened searches only the schemas of the path, as PostgreSQL does, and public is not on it
+statement error
+SELECT i FROM main_table;
+----
+db error: ERROR: relation "main_table" does not exist
+HINT: Did you mean "public.main_table"?
+
+
+# serened's default schema is public, as in PostgreSQL
+statement ok
+CREATE TABLE public.table_with_same_name(in_main INTEGER);
+
+statement ok
+CREATE TABLE test.table_with_same_name(in_test INTEGER);
+
+statement ok
+CREATE TABLE test2.table_with_same_name(in_test2 INTEGER);
+
+statement error
+SELECT in_main FROM table_with_same_name;
+----
+<REGEX>:.*not found in FROM clause.*
+
+
+statement error
+SELECT in_test2 FROM table_with_same_name;
+----
+<REGEX>:.*not found in FROM clause.*
+
+
+statement ok
+SELECT in_test FROM table_with_same_name;
+
+# Or even more schemas
+
+# serened reads a string as one schema name, as PostgreSQL does (any/pg/system/functions.test), so the path lists the schemas as identifiers
+statement ok
+SET SEARCH_PATH = test, test2, test3, test4, test5;
+
+statement ok
+SELECT i FROM test5_table;
+
+statement ok
+SELECT i FROM test_table;
+
+statement ok
+SELECT i FROM test2_table;
+
+# serened searches only the schemas of the path, as PostgreSQL does, and public is not on it
+statement error
+SELECT i FROM main_table;
+----
+db error: ERROR: relation "main_table" does not exist
+HINT: Did you mean "public.main_table"?
+
+
+# Duplicate entry in the path (is allowed)
+
+# serened reads a string as one schema name, as PostgreSQL does (any/pg/system/functions.test), so the path lists the schemas as identifiers
+statement ok
+SET SEARCH_PATH = test, test, test2;
+
+statement ok
+SELECT i FROM test_table;
+
+statement ok
+SELECT i FROM test2_table;
+
+# serened searches only the schemas of the path, as PostgreSQL does, and public is not on it
+statement error
+SELECT i FROM main_table;
+----
+db error: ERROR: relation "main_table" does not exist
+HINT: Did you mean "public.main_table"?
+
+
+# Multiple connections
+
+connection con1
+statement ok
+SET schema = 'test';
+
+connection con2
+statement ok
+SET schema = 'test2';
+
+connection con1
+statement ok
+SELECT i FROM test_table;
+
+connection con2
+statement error
+SELECT i FROM test_table;
+----
+<REGEX>:.*does not exist.*
+
+
+connection con1
+statement error
+SELECT i FROM test2_table;
+----
+<REGEX>:.*does not exist.*
+
+
+connection con2
+statement ok
+SELECT i FROM test2_table;
+
+# Same system functions in pg and duckdb
+
+statement ok
+SET search_path = pg_catalog;
+
+statement ok
+SELECT current_database();
+
+statement ok
+SELECT current_catalog();
+
+query
+SELECT current_schema();
+----
+pg_catalog
+
+# serened lists pg_catalog once, as PostgreSQL does (docs/reference/sql/statements/use.md)
+query
+SELECT current_schemas(true);
+----
+{pg_catalog}
+
+query
+SELECT current_query();
+----
+SELECT current_query();

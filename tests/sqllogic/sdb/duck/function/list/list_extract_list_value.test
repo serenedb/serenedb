@@ -1,0 +1,42 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Extracting a constant index from a list literal reads the element directly
+
+query
+SELECT [10, 20, 30][2], [10, 20, 30][-1], [10, 20, 30][0], [10, 20, 30][4], [10, 20, 30][-4], [10, 20, 30][1 + 1]
+----
+20	30	NULL	NULL	NULL	20
+
+query
+SELECT [10, 20, 30][NULL]
+----
+NULL
+
+query
+SELECT [1, 2.5][1]
+----
+1.0
+
+query
+SELECT sum([i, i + 1, i + 2][2]) FROM range(10) t(i)
+----
+55
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT [i, i + 1, i + 2][2] FROM range(10) t(i)
+----
+physical_plan	<!REGEX>:.*list_value.*
+
+query
+SELECT [random() < 2, true][2]
+----
+t
+
+query
+EXPLAIN SELECT [random() < 2, i > 3][2] FROM range(10) t(i)
+----
+physical_plan	<REGEX>:.*list_value.*

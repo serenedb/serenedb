@@ -1,0 +1,57 @@
+show-column-names false
+
+# description: Test similar to suggestions
+
+statement ok
+CREATE TABLE depdelay_minutes(depdelay_minutes INTEGER);
+
+statement error depdelay_minutes
+SELECT * FROM depdelay
+
+statement error depdelay_minutes
+SELECT depdelay FROM depdelay_minutes
+
+statement ok
+CREATE TABLE lineitem(i INTEGER);
+
+statement error lineitem
+SELECT * FROM li
+
+statement error lineitem
+SELECT * FROM lineitem_long
+
+statement error jaro_winkler_similarity
+select jaro_winkler_('x', 'y');
+
+# check entries in other schemas
+statement ok
+create schema s1;
+
+statement ok
+create table s1.my_lineitem(i int);
+
+# exact match: show it
+statement error
+select * from my_lineitem;
+----
+<slt:ignore>s1.my_lineitem<slt:ignore>
+
+
+# we prefer the current schema even if another schema has a slightly better match
+statement error lineitem
+select * from m_lineitem;
+
+statement ok
+create table s1.orders(i int)
+
+onlyif duckdb
+statement error
+select * from ord
+----
+<slt:ignore>s1.orders<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>s1.orders<slt:ignore>
+skipif duckdb
+statement error
+select * from ord

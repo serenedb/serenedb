@@ -1,0 +1,114 @@
+show-column-names false
+
+control substitution on
+
+# description: GeoParquet 'geo' metadata that is not JSON is ignored, metadata that breaks the GeoParquet schema is an error, and a null CRS leaves the column without one
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT ST_AsWKB('POINT (1 2)'::GEOMETRY) AS g) TO '${__TEST_DIR__}/geo_not_json.parquet' (FORMAT parquet, KV_METADATA {geo: 'not json'});
+
+query
+SELECT typeof(g) FROM '${__TEST_DIR__}/geo_not_json.parquet';
+----
+BLOB
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_array.parquet' (FORMAT parquet, KV_METADATA {geo: '[]'});
+
+statement error Geoparquet metadata is not an object
+SELECT * FROM '${__TEST_DIR__}/geo_array.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_no_version.parquet' (FORMAT parquet, KV_METADATA {geo: '{"columns": {}}'});
+
+statement error Geoparquet metadata does not have a version
+SELECT * FROM '${__TEST_DIR__}/geo_no_version.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_number_version.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": 1, "columns": {}}'});
+
+statement error Geoparquet metadata does not have a version
+SELECT * FROM '${__TEST_DIR__}/geo_number_version.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_version_3.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "3.0.0", "columns": {}}'});
+
+statement error
+SELECT * FROM '${__TEST_DIR__}/geo_version_3.parquet';
+----
+<slt:ignore>Geoparquet version 3.0.0 is not supported<slt:ignore>
+
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_no_columns.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.0.0"}'});
+
+statement error Geoparquet metadata does not have a columns object
+SELECT * FROM '${__TEST_DIR__}/geo_no_columns.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_array_columns.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.0.0", "columns": ["g"]}'});
+
+statement error Geoparquet metadata does not have a columns object
+SELECT * FROM '${__TEST_DIR__}/geo_array_columns.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_string_column.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.0.0", "columns": {"g": "WKB"}}'});
+
+statement error Geoparquet column 'g' is not an object
+SELECT * FROM '${__TEST_DIR__}/geo_string_column.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_no_encoding.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.0.0", "columns": {"g": {"geometry_types": []}}}'});
+
+statement error Geoparquet column 'g' does not have an encoding
+SELECT * FROM '${__TEST_DIR__}/geo_no_encoding.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_number_encoding.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.0.0", "columns": {"g": {"encoding": 1, "geometry_types": []}}}'});
+
+statement error Geoparquet column 'g' does not have an encoding
+SELECT * FROM '${__TEST_DIR__}/geo_number_encoding.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_unknown_encoding.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.0.0", "columns": {"g": {"encoding": "geoarrow.point", "geometry_types": []}}}'});
+
+statement error Geoparquet column 'g' has an unsupported encoding
+SELECT * FROM '${__TEST_DIR__}/geo_unknown_encoding.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_no_types.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.0.0", "columns": {"g": {"encoding": "WKB"}}}'});
+
+statement error Geoparquet column 'g' does not have geometry types
+SELECT * FROM '${__TEST_DIR__}/geo_no_types.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_string_types.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.0.0", "columns": {"g": {"encoding": "WKB", "geometry_types": "Point"}}}'});
+
+statement error Geoparquet column 'g' does not have geometry types
+SELECT * FROM '${__TEST_DIR__}/geo_string_types.parquet';
+
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/geo_string_crs.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.0.0", "columns": {"g": {"encoding": "WKB", "geometry_types": [], "crs": "OGC:CRS84"}}}'});
+
+statement error Geoparquet column 'g' has invalid CRS
+SELECT * FROM '${__TEST_DIR__}/geo_string_crs.parquet';
+
+statement ok
+COPY (SELECT ST_AsWKB('POINT (1 2)'::GEOMETRY) AS g) TO '${__TEST_DIR__}/geo_null_crs.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.1.0", "primary_column": "g", "columns": {"g": {"encoding": "WKB", "geometry_types": ["Point"], "crs": null}}}'});
+
+query
+SELECT typeof(g), ST_AsText(g) FROM '${__TEST_DIR__}/geo_null_crs.parquet';
+----
+GEOMETRY	POINT (1 2)
+
+statement ok
+COPY (SELECT ST_AsWKB('POINT (1 2)'::GEOMETRY) AS g) TO '${__TEST_DIR__}/geo_default_crs.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.1.0", "primary_column": "g", "columns": {"g": {"encoding": "WKB", "geometry_types": ["Point"]}}}'});
+
+query
+SELECT typeof(g), ST_AsText(g) FROM '${__TEST_DIR__}/geo_default_crs.parquet';
+----
+GEOMETRY('OGC:CRS84')	POINT (1 2)

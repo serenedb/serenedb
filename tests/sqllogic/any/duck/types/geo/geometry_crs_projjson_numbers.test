@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: a PROJJSON coordinate system reads an integer past 64 bits as a double and refuses a number past the double range
+
+query
+SELECT ST_CRS('POINT(0 1)'::GEOMETRY('{"type": "GeographicCRS", "name": "big", "id": {"authority": "X", "code": 18446744073709551616}}'));
+----
+{"type":"GeographicCRS","name":"big","id":{"authority":"X","code":18446744073709552000.0}}
+
+statement error Encountered unrecognized coordinate system
+SELECT 'POINT(0 1)'::GEOMETRY('{"type": "GeographicCRS", "name": "inf", "id": {"authority": "X", "code": 1e400}}');

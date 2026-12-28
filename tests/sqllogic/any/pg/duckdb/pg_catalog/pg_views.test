@@ -1,0 +1,18 @@
+# description: Test pg_views function
+
+statement ok
+CREATE VIEW v1 AS SELECT 42
+
+query rowsort pg_view
+SELECT * FROM pg_views
+----
+
+query rowsort pg_view
+SELECT * FROM pg_catalog.pg_views
+----
+
+query
+SELECT viewname, viewowner FROM pg_views WHERE viewname='v1'
+----
+viewname	viewowner
+v1	postgres

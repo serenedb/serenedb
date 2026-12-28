@@ -23,9 +23,8 @@
 #include <algorithm>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/posting_leaf.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -42,28 +41,15 @@ class PostingLeadScored : public PostingLeaf<InputType, kCursorScoredShape> {
  public:
   PostingLeadScored() = default;
 
-  PostingLeadScored(const PostingMeta& meta, const IndexInput& doc_in,
-                    const SubReader& segment, const TermReader& field,
+  PostingLeadScored(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                    const SegmentView& segment, const TermReader& field,
                     const ScoreArgs& args) {
     Prepare(meta, doc_in, segment, field, args);
   }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               const SubReader& segment, const TermReader& field,
-               const ScoreArgs& args) {
-    SDB_ASSERT(meta.docs_count != 0);
-    SDB_ASSERT(FeaturesHaveFreq(field.meta().index_features));
-    this->SetRecipe(segment, field, args);
-
-    if (meta.docs_count == 1) {
-      this->SetSingle(meta);
-      return;
-    }
-
-    const auto bounds = field.HasScoreBounds();
-    this->OpenInput(meta, doc_in, bounds);
-    this->ArmWalk(meta, field.meta().index_features, bounds);
-  }
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               const SegmentView& segment, const TermReader& field,
+               const ScoreArgs& args);
 
   ScoreFunction PrepareScore() { return this->MakeDeferredScore(); }
 
@@ -71,5 +57,30 @@ class PostingLeadScored : public PostingLeaf<InputType, kCursorScoredShape> {
     _gather.data[slot] = _freqs.data[kBlock - _left_in_leaf - 1];
   }
 };
+
+template<typename InputType>
+void PostingLeadScored<InputType>::Prepare(const PostingMeta& meta,
+                                           const duckdb::InputFile* doc_in,
+                                           const SegmentView& segment,
+                                           const TermReader& field,
+                                           const ScoreArgs& args) {
+  SDB_ASSERT(FeaturesHaveFreq(field.meta().index_features));
+  this->SetRecipe(segment, field, args);
+  if (!this->OpenList(meta, doc_in, field.meta().index_features,
+                      field.HasScoreBounds())) {
+    this->SetInline(meta);
+  }
+}
+
+extern template void PostingLeaf<duckdb::MemoryReader,
+                                 kCursorScoredShape>::ReadLeafDelta(doc_id_t);
+extern template bool
+  PostingLeaf<duckdb::MemoryReader, kCursorScoredShape>::ReadToDelta(doc_id_t);
+extern template void PostingLeaf<duckdb::InputFileReader,
+                                 kCursorScoredShape>::ReadLeafDelta(doc_id_t);
+extern template bool PostingLeaf<duckdb::InputFileReader,
+                                 kCursorScoredShape>::ReadToDelta(doc_id_t);
+extern template class PostingLeadScored<duckdb::MemoryReader>;
+extern template class PostingLeadScored<duckdb::InputFileReader>;
 
 }  // namespace irs::detail

@@ -1,0 +1,92 @@
+show-column-names false
+
+statement ok
+CREATE TABLE test(
+	s MAP(
+		STRUCT(
+			n INTEGER,
+			m INTEGER
+		),
+		STRUCT(
+			i INTEGER,
+			j INTEGER
+		)
+	)
+)
+
+statement ok
+INSERT INTO test VALUES
+	(MAP {ROW(3,3): ROW(1, 1)}),
+	(MAP {ROW(4,4): ROW(2, 2)})
+
+# attempt to rename 'key'
+statement error Cannot rename field "key" from column "s" - can only rename fields inside a struct
+ALTER TABLE test RENAME COLUMN s.key to anything
+
+# attempt to rename 'value'
+statement error Cannot rename field "value" from column "s" - can only rename fields inside a struct
+ALTER TABLE test RENAME COLUMN s.value to anything
+
+# rename a column from the struct inside the 'value'
+statement ok
+ALTER TABLE test RENAME COLUMN s.value.j TO abc
+
+query rowsort
+select * from test;
+----
+{"(\\"(3,3)\\",\\"(1,1)\\")"}
+{"(\\"(4,4)\\",\\"(2,2)\\")"}
+
+# rename a column from the struct inside the 'key'
+statement ok
+ALTER TABLE test RENAME COLUMN s.key.n TO def
+
+query rowsort
+select * from test;
+----
+{"(\\"(3,3)\\",\\"(1,1)\\")"}
+{"(\\"(4,4)\\",\\"(2,2)\\")"}
+
+statement ok
+drop table test;
+
+statement ok
+CREATE TABLE test(
+	s STRUCT(
+		a MAP(
+			STRUCT(
+				n INTEGER,
+				m INTEGER
+			),
+			STRUCT(
+				i INTEGER,
+				j INTEGER
+			)
+		)
+	)
+)
+
+statement ok
+INSERT INTO test VALUES
+	(ROW(MAP {ROW(3,3): ROW(1, 1)})),
+	(ROW(MAP {ROW(4,4): ROW(2, 2)}))
+
+# rename a column from the struct in the 'key'
+statement ok
+ALTER TABLE test RENAME COLUMN s.a.key.m TO abc
+
+query rowsort
+select * from test;
+----
+("{""(\\\\""(3,3)\\\\"",\\\\""(1,1)\\\\"")""}")
+("{""(\\\\""(4,4)\\\\"",\\\\""(2,2)\\\\"")""}")
+
+# rename a column from the struct in the 'value'
+statement ok
+ALTER TABLE test RENAME COLUMN s.a.value.j TO def
+
+query rowsort
+select * from test;
+----
+("{""(\\\\""(3,3)\\\\"",\\\\""(1,1)\\\\"")""}")
+("{""(\\\\""(4,4)\\\\"",\\\\""(2,2)\\\\"")""}")

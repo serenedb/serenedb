@@ -28,20 +28,21 @@ CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.mtr_pudge (id INTEGER);
 connection fresh
 statement ok
 CREATE TABLE mtr_http_mark AS
-SELECT count(*) AS n FROM duckdb_logs_parsed('HTTP') WHERE connection_id = current_connection_id();
+SELECT count(*) AS n FROM sdb_logs_parsed('HTTP') WHERE connection_id = current_connection_id();
 
 
 connection fresh
 statement error
 SELECT * FROM mtr_pudg;
 ----
-db error: ERROR: Table with name mtr_pudg does not exist!<slt:ignore>
+db error: ERROR: relation "mtr_pudg" does not exist
+HINT: Did you mean "mtr_http_mark"?
 
 
 connection fresh
 query
 SELECT count(*) - (SELECT n FROM mtr_http_mark) AS http_requests
-FROM duckdb_logs_parsed('HTTP') WHERE connection_id = current_connection_id();
+FROM sdb_logs_parsed('HTTP') WHERE connection_id = current_connection_id();
 ----
 http_requests
 0

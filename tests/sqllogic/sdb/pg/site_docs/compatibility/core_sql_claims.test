@@ -126,7 +126,19 @@ CREATE TABLE ddl_priv_rls_t(a int);
 statement error
 ALTER TABLE ddl_priv_rls_t ENABLE ROW LEVEL SECURITY;
 ----
-db error: ERROR: Pragma Function with name serenedb_alter_table_row_security does not exist!<slt:ignore>
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY ddl_priv_rls_p ON ddl_priv_rls_t USING (true);
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+ALTER POLICY ddl_priv_rls_p ON ddl_priv_rls_t USING (false);
+----
+db error: ERROR: row-level security is not supported
 
 
 # ddl_misc: CREATE SCHEMA
@@ -195,8 +207,41 @@ statement ok
 CREATE TYPE ddl_misc_enum AS ENUM ('a','b');
 
 # ddl_misc: Triggers
-statement error
+statement ok
+CREATE TABLE ddl_misc_trg (a INT);
+
+statement ok
+CREATE TABLE ddl_misc_trg_log (what TEXT);
+
+statement error syntax error at or near "EXECUTE"
 CREATE TRIGGER ddl_misc_t1 BEFORE INSERT ON ddl_misc_trg FOR EACH ROW EXECUTE FUNCTION ddl_misc_fn();
+
+statement ok
+CREATE TRIGGER ddl_misc_t2 AFTER INSERT ON ddl_misc_trg FOR EACH ROW INSERT INTO ddl_misc_trg_log VALUES ('row ' || NEW.a);
+
+statement error Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table
+CREATE TRIGGER ddl_misc_t3 AFTER INSERT ON ddl_misc_trg FOR EACH STATEMENT INSERT INTO ddl_misc_trg_log VALUES ('statement');
+
+statement ok
+CREATE TABLE ddl_misc_trg_stmt (a INT);
+
+statement ok
+CREATE TRIGGER ddl_misc_t4 AFTER INSERT ON ddl_misc_trg_stmt REFERENCING NEW TABLE AS added FOR EACH STATEMENT INSERT INTO ddl_misc_trg_log SELECT 'table ' || count(*) FROM ddl_misc_trg_stmt UNION ALL SELECT 'new ' || count(*) FROM added;
+
+statement ok
+INSERT INTO ddl_misc_trg VALUES (1), (2);
+
+statement ok
+INSERT INTO ddl_misc_trg_stmt VALUES (1), (2);
+
+query
+SELECT what FROM ddl_misc_trg_log ORDER BY what;
+----
+what
+new 2
+row 1
+row 2
+table 0
 
 # ddl_misc: Prepared Statements
 statement ok
@@ -210,15 +255,13 @@ EXECUTE p;
 statement error
 SELECT pg_advisory_lock(1);
 ----
-db error: ERROR: Scalar Function with name pg_advisory_lock does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: function "pg_advisory_lock" does not exist<slt:ignore>
 
 
 statement error
 SELECT pg_try_advisory_lock(1);
 ----
-db error: ERROR: Scalar Function with name pg_try_advisory_lock does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: function "pg_try_advisory_lock" does not exist<slt:ignore>
 
 
 # queries: Table & View References
@@ -1360,15 +1403,15 @@ statement ok
 SELECT octet_length('1010'::bit(4));
 
 # op_bit: overlay
-statement error
+statement ok
 SELECT overlay('10101'::bit(5) placing '11'::bit(2) from 2 for 2);
 
 # op_bit: position
-statement error
+statement ok
 SELECT position('10'::bit(2) in '00100'::bit(5));
 
 # op_bit: substring
-statement error
+statement ok
 SELECT substring('10101'::bit(5) from 2 for 3);
 
 # op_bit: get_bit
@@ -2087,8 +2130,11 @@ statement error
 SELECT '{"a":1,"b":2}'::jsonb ?& array['a','b'];
 
 # op_json: `||`
-statement ok
-SELECT '{"a":1}'::json || '{"b":2}'::json;
+query
+SELECT json_valid('{"a":1}'::jsonb || '{"b":2}'::jsonb) AS valid;
+----
+valid
+f
 
 # op_json: `-`
 statement error

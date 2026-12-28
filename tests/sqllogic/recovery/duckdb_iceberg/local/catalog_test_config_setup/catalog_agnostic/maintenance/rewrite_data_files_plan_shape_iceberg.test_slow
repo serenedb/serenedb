@@ -1,0 +1,72 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: partitioned rewrite uses one Iceberg scan and one Copy To File
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_plan_shape;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_plan_shape (id INTEGER, category VARCHAR, payload VARCHAR)
+partitioned by (category);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_plan_shape values (1, 'a', 'a1'), (2, 'b', 'b1');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_plan_shape values (3, 'a', 'a2'), (4, 'b', 'b2');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_plan_shape values (5, 'a', 'a3'), (6, 'b', 'b3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_plan_shape values (7, 'a', 'a4'), (8, 'b', 'b4');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_plan_shape values (9, 'a', 'a5'), (10, 'b', 'b5');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_plan_shape values (11, 'a', 'a6'), (12, 'b', 'b6');
+
+# One partitioned COPY over a single Iceberg scan — no UNION of per-partition copies.
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select * from iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.rewrite_plan_shape');
+----
+physical_plan	<REGEX>:.*ICEBERG_REWRITE_DATA_FILES.*COPY_TO_FILE.*ICEBERG_SCAN.*
+
+query
+explain select * from iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.rewrite_plan_shape');
+----
+physical_plan	<!REGEX>:.*UNION.*
+
+query
+call iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.rewrite_plan_shape');
+----
+12	2	<REGEX>:[1-9][0-9]*
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_plan_shape')
+where content = 'DATA' and status <> 'DELETED';
+----
+2
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_plan_shape;

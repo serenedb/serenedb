@@ -1,0 +1,7 @@
+# description: iceberg_scan_plan accepts a table location, with the same options as iceberg_scan
+
+# Not a table: neither a catalog table nor a readable location.
+statement error
+SELECT * FROM iceberg_scan_plan('not_a_table');
+----
+<REGEX>:.*(No such file|not found|Failed to read|Cannot open|does not exist).*

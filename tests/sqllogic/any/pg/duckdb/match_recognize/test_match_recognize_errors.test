@@ -1,0 +1,52 @@
+# description: MATCH_RECOGNIZE error handling and unimplemented features
+
+statement ok
+create table q(i integer, j integer);
+
+statement ok
+insert into q values (1,1),(2,2);
+
+# the pattern may not be empty
+statement error
+SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN () DEFINE A as true)
+----
+<REGEX>:.*syntax error.*
+
+
+# an empty MATCH_RECOGNIZE is not a table reference
+statement error
+SELECT 1 FROM q MATCH_RECOGNIZE()
+----
+<REGEX>:.*syntax error.*
+
+
+# MEASURES entries require an alias
+statement error
+SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i PATTERN (A) DEFINE A as true)
+----
+<REGEX>:.*syntax error.*
+
+
+# DEFINE entries require a body
+statement error
+SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A) DEFINE A)
+----
+<REGEX>:.*syntax error.*
+
+
+# it remains usable as a column alias, like other reserved keywords
+statement ok
+SELECT 1 AS match_recognize
+
+# MEASURES is not reserved and remains usable as an identifier
+statement ok
+CREATE TABLE measures(measures INTEGER)
+
+statement ok
+SELECT measures FROM measures
+
+statement ok
+create table skips(seq integer, c varchar);
+
+statement ok
+insert into skips values (1,'a'),(2,'a'),(3,'b'),(4,'a'),(5,'c');

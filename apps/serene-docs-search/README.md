@@ -282,6 +282,7 @@ npm install
 npm run build          # all five packages
 npm test               # unit tests: parsers, ranking, client, react hook
 npm run eval           # relevance eval against a running backend (opt-in test suite)
+SERENEDB_TEST=1 npm test  # also builds the schema on the SereneDB at SERENEDB_HOST:SERENEDB_PORT
 ```
 
 ### Relevance evaluation

@@ -1,0 +1,45 @@
+statement ok
+SET application_name = 'scr_start'
+
+
+statement ok
+CREATE TABLE scr_names AS SELECT 'application_name' AS n, 'pg_class' AS r FROM range(8000000)
+
+
+query
+SELECT count(s) AS total
+FROM (
+  SELECT set_config('application_name', i::text, false) AS s FROM range(2000000) t(i)
+  UNION ALL
+  SELECT current_setting(n) FROM scr_names
+)
+----
+total
+10000000
+
+
+query
+SELECT count(s) AS total
+FROM (
+  SELECT set_config('search_path', 'public, pg_catalog', false) AS s FROM range(2000000) t(i)
+  UNION ALL
+  SELECT to_regclass(r)::text FROM scr_names
+)
+----
+total
+10000000
+
+
+query
+SELECT current_setting('application_name') AS app
+----
+app
+1999999
+
+
+statement ok
+RESET search_path
+
+
+statement ok
+RESET application_name

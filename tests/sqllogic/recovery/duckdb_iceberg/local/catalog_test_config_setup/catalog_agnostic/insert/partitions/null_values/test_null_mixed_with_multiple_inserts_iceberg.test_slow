@@ -1,0 +1,81 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test NULL partition values across multiple inserts and verify manifest skipping
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_null_multi_insert;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_null_multi_insert (id int, partition_key int)
+PARTITIONED BY (partition_key);
+
+# Insert 1: only NULLs
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_multi_insert
+select range, NULL::int from range(50);
+
+# Insert 2: non-NULL values (partition_key = 1)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_multi_insert
+select 100 + range, 1 from range(50);
+
+# Insert 3: mix of NULLs and non-NULLs
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_multi_insert
+select 200 + range, case when range % 2 = 0 then NULL else 2 end from range(50);
+
+# Total: 50 + 50 + 50 = 150
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_multi_insert;
+----
+150
+
+# Count NULLs: 50 (insert 1) + 25 (insert 3) = 75
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_multi_insert where partition_key is null;
+----
+75
+
+# Count partition_key = 1
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_multi_insert where partition_key = 1;
+----
+50
+
+# Count partition_key = 2
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_multi_insert where partition_key = 2;
+----
+25
+
+# Verify data correctness
+statement ok
+create table local_null_multi as
+select range as id, NULL::int as partition_key from range(50)
+union all
+select 100 + range, 1 from range(50)
+union all
+select 200 + range, case when range % 2 = 0 then NULL else 2 end from range(50);
+
+query nosort expected_result
+select * from local_null_multi order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_null_multi_insert order by id;
+----

@@ -15,24 +15,13 @@ statement ok
 CREATE INDEX dd_idx ON dd USING inverted (body dd_en);
 
 query
-EXPLAIN SELECT id FROM dd_idx WHERE body @@ ts_any(['fox', 'cat']) ORDER BY BM25(dd_idx.tableoid) DESC LIMIT 10;
+EXPLAIN (FORMAT compact) SELECT id FROM dd_idx WHERE body @@ ts_any(['fox', 'cat']) ORDER BY BM25(dd_idx.tableoid) DESC LIMIT 10;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: dd_idx               │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Or ─────────────────╮    │
-│ ╰───────────┬──────────╯    │
-│ ╭─ Terms ───┴──────────╮    │
-│ │ Field: body(string)  │    │
-│ │ Values: 'cat', 'fox' │    │
-│ ╰──────────────────────╯    │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 10, optimized          │
-│ Projections: id             │
-│ ~1,200 rows                 │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1200) Index: dd_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10, optimized; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'cat', 'fox'}
 
 query
 SELECT id FROM dd_idx WHERE body @@ ts_any(['fox', 'cat']) ORDER BY BM25(dd_idx.tableoid) DESC, id LIMIT 10;

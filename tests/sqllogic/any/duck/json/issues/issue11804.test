@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Test issue 11804 - json_type(...) with path does not return "NULL"
+
+query
+select json_type(JSON 'null') = 'NULL';
+----
+t
+
+query
+select json_type(JSON '{"a": null}', '/a') = 'NULL';
+----
+t
+
+query
+select json_type(JSON '{"a": null}', '$.a') = 'NULL';
+----
+t
+
+# Test issue 13436 - JSON_TYPE function produces wrong result if path is a column expression
+query
+SELECT
+  json_type (json '{"a":1,"b":null}', p),
+  json_type (json '{"a":1,"b":null}', 'b')
+FROM (VALUES ('b')) AS t (p);
+----
+NULL	NULL
+
+# let's also test the extract many functionality
+query rowsort
+select unnest(json_type(JSON '{"a": null}', ['$.a', '$.a'])) = 'NULL';
+----
+t
+t

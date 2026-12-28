@@ -18,13 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/highlight/memory_index.h"
+#include "connector/highlight/memory_index.hpp"
 
-#include <duckdb/main/database.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <absl/strings/str_cat.h>
+
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 
 namespace sdb::connector::highlight {
 
-MemoryIndex::MemoryIndex() : _db{&irs::DuckDBEngine::Instance().instance()} {}
+MemoryIndex::MemoryIndex()
+  : _directory{std::make_shared<const irs::SegmentDirectory>(
+      _fs, absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "highlight"), nullptr,
+      std::make_shared<irs::HnswBases>(), /*pack=*/true)} {}
 
 }  // namespace sdb::connector::highlight

@@ -1,0 +1,18 @@
+show-column-names false
+
+control substitution on
+
+# description: Test auto globbing a directory
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT i%2 AS grp, i FROM range(1000) t(i)) TO '${__TEST_DIR__}/partitioned_glob_csv' (FORMAT csv, PARTITION_BY (grp));
+
+query
+SELECT grp, COUNT(*) FROM read_csv('${__TEST_DIR__}/partitioned_glob_csv') GROUP BY ALL ORDER BY ALL
+----
+0	500
+1	500

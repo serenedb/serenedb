@@ -1,0 +1,72 @@
+show-column-names false
+
+control substitution on
+
+# description: The markdown-file guard tolerates VFS/URI decoration on the path (issue #31)
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+#===================================================================
+# A path whose final component carries VFS decoration (`name.md@REF`)
+# is still a markdown file. All three readers share the same guard in
+# MarkdownReader::GetFiles(), so all three must accept it.
+#===================================================================
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/data/vfs_decorated.md@HEAD');
+----
+1
+
+query
+SELECT count(*) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/vfs_decorated.md@HEAD') WHERE level > 0;
+----
+2
+
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/vfs_decorated.md@HEAD');
+----
+t
+
+# The content really is parsed, not just accepted
+query
+SELECT title FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/vfs_decorated.md@HEAD') WHERE level = 1;
+----
+VFS Decorated Doc
+
+# Decoration also survives inside a list argument
+query
+SELECT count(*) FROM read_markdown(['${TEST_RESOURCES}/duckdb/data/markdown/data/vfs_decorated.md@HEAD', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md']);
+----
+2
+
+# The replacement scan shares the same recognition test, so a bare decorated
+# markdown path in FROM position is routed to read_markdown as well
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/markdown/data/vfs_decorated.md@HEAD';
+----
+1
+
+#===================================================================
+# The guard's intent is preserved: stripping decoration must not turn
+# a non-markdown file into a markdown one.
+#===================================================================
+
+statement error File is not a markdown file
+SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/data/vfs_decorated.png@HEAD');
+
+#===================================================================
+# Ordinary local filenames containing '@' keep working unchanged: the
+# literal name is tested before any decoration is stripped
+#===================================================================
+
+query
+SELECT title FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/local@name.md') WHERE level = 1;
+----
+Local At Name
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md');
+----
+1

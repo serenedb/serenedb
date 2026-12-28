@@ -1,0 +1,9 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test deeply nested input with the PEG parser
+
+query
+FROM query('SELECT ' || repeat('(', 2000) || '1' || repeat(')', 2000));
+----
+1

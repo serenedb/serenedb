@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -29,7 +30,7 @@
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/document_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/fold_reach.hpp"
@@ -37,7 +38,9 @@
 #include "iresearch/search/detail/posting_fill.hpp"
 #include "iresearch/search/fill/bitset_docs.hpp"
 #include "iresearch/search/lead/bitset_docs.hpp"
+#include "iresearch/search/lead/constant_scored.hpp"
 #include "iresearch/search/probe/bitset_docs.hpp"
+#include "iresearch/search/probe/constant_scored.hpp"
 
 namespace irs::detail {
 
@@ -75,9 +78,8 @@ inline constexpr double kWindowBlockCost = 2.0;
 inline constexpr double kWindowDirtyTestCost = 2.0;
 inline constexpr double kBitClearCost = 0.25;
 inline constexpr double kBitTestCost = 1.0;
-inline constexpr double kBitsetBlockCost = 100.0;
-inline constexpr double kBitsetBlockWordCost = 1.0;
-inline constexpr double kBitsetDirtyTestCost = 0.5;
+inline constexpr double kBitsetBatchCost = 20.0;
+inline constexpr double kBitsetCandidateCost = 2.0;
 inline constexpr double kEagerChildWindowCost = 50.0;
 inline constexpr double kWindowLeadFillCost = 0.5;
 inline constexpr double kWindowLeadCost = 200.0;
@@ -127,6 +129,40 @@ inline double DocsEmitCost(double docs, double words) noexcept {
   return kEmitWordCost * words * (1.0 - std::exp(-docs / words));
 }
 
+inline constexpr double kLeafDocsReadCost =
+  kStepBaseCost + kStepJumpCost +
+  static_cast<double>(doc_limits::kBlockSize) * kDecodeCost;
+inline constexpr double kLeafReadCost =
+  kLeafDocsReadCost + static_cast<double>(doc_limits::kBlockSize) * kDecodeCost;
+inline constexpr double kNormFetchCost = kStepJumpCost;
+inline constexpr double kBoundCheckCost =
+  kStepJumpCost + kNormFetchCost + kHitCost;
+
+inline double LeadLocateCost(uint64_t lead_docs, uint64_t docs) noexcept {
+  return std::min(1.0,
+                  static_cast<double>(docs) /
+                    static_cast<double>(std::max<uint64_t>(lead_docs, 1))) *
+         kStepBaseCost;
+}
+
+inline double LeadLeafReads(uint64_t lead_docs, uint64_t docs) noexcept {
+  return static_cast<double>(docs) /
+         static_cast<double>(std::max<uint64_t>(lead_docs, 1)) /
+         static_cast<double>(doc_limits::kBlockSize);
+}
+
+inline double BoundCheckSaving(double share, double read, double locate,
+                               double pass, double match) noexcept {
+  const auto admitted = share * pass;
+  const auto none = std::exp(-admitted);
+  const auto checked = admitted > 0 ? (1.0 - none) / admitted : 1.0;
+  const auto unread =
+    share > 0 ? (none - std::exp(-share)) / share : 1.0 - pass;
+  return read * unread +
+         checked * ((1.0 - pass) * (locate + match * kStepBaseCost) -
+                    (1.0 - match) * kBoundCheckCost - match * kHitCost);
+}
+
 inline ClauseCost TermClauseCost(uint64_t docs, doc_id_t docs_count) noexcept {
   const auto d = static_cast<double>(docs);
   return {.docs = docs,
@@ -142,110 +178,11 @@ inline ClauseCost TermClauseCost(uint64_t docs, doc_id_t docs_count) noexcept {
           .nested = false};
 }
 
-inline ClauseCost MaskClauseCost(const SubReader& segment,
-                                 doc_id_t docs_count) noexcept {
-  const auto* mask = segment.docs_mask();
-  double fill = 0;
-  double spans = 0;
-  bool words = false;
-  uint64_t masked = 0;
-  if (mask != nullptr && !mask->Empty()) {
-    masked = mask->Count();
-    const auto runs = static_cast<double>(mask->RunsBound());
-    spans += runs;
-    const auto chunk_words =
-      static_cast<double>(DocumentMask::kChunkDocs / kWindowBits);
-    const auto chunks = static_cast<double>(mask->ContainerCount());
-    switch (docs_mask::Plural(mask->Kind())) {
-      case MaskKind::Bitsets:
-        words = true;
-        [[fallthrough]];
-      case MaskKind::Mixed:
-        fill += chunks * chunk_words * kFoldWordCost;
-        break;
-      case MaskKind::Arrays:
-        fill += static_cast<double>(masked) * kMaskScatterCost;
-        break;
-      case MaskKind::Runs:
-        fill += runs * kMaskRunCost;
-        break;
-      default:
-        SDB_UNREACHABLE();
-    }
-  }
-  return {
-    .docs = masked,
-    .matches = static_cast<double>(masked),
-    .sparse = spans,
-    .fill = fill,
-    .lazy_fill = fill,
-    .probe = words ? kMaskWordProbeCost : kMaskCursorProbeCost,
-    .block_probe = kMaskBlockProbeCost,
-    .hit = 0.0,
-    .leaves = 1,
-    .exact = false,
-    .nested = false,
-    .mask = true,
-  };
-}
+ClauseCost MaskClauseCost(const SegmentView& segment,
+                          doc_id_t docs_count) noexcept;
 
-inline ClauseCost ChildClauseCost(const QueryBuilder& child,
-                                  doc_id_t docs_count) noexcept {
-  const uint64_t docs = child.EstimateMax();
-  const auto d = static_cast<double>(docs);
-  const uint64_t leaves = std::max<uint32_t>(child.Leaves(), 1);
-  const auto l = static_cast<double>(leaves);
-  switch (child.Kind()) {
-    case QueryKind::Term:
-    case QueryKind::All:
-      return TermClauseCost(docs, docs_count);
-    case QueryKind::Terms:
-      return {.docs = docs,
-              .matches = d,
-              .sparse = d,
-              .fill = PostingBuildCost(docs, docs_count, kBuildCost),
-              .lazy_fill = kLazyFillCost * d,
-              .probe = kSparseProbeCost + kMultiProbeCost * l,
-              .block_probe = kMultiProbeCost * l,
-              .hit = kHitCost,
-              .leaves = leaves,
-              .exact = true,
-              .nested = false};
-    case QueryKind::DocsMask:
-      return MaskClauseCost(child.Segment(), docs_count);
-    case QueryKind::Phrase: {
-      const auto matches = static_cast<double>(child.EstimateMatches());
-      const auto fill =
-        kPositionalMatchCost * matches + kPositionalLeastCost * d;
-      return {.docs = docs,
-              .matches = matches,
-              .sparse = matches / static_cast<double>(kPhraseMatchShare),
-              .fill = fill,
-              .lazy_fill = fill,
-              .probe = kSparseProbeCost + kErasedProbeCost * l,
-              .block_probe = kBlockPhraseProbeCost,
-              .hit = kPositionalMatchCost,
-              .leaves = leaves,
-              .exact = false,
-              .nested = false};
-    }
-    default: {
-      const auto postings =
-        kBooleanFillWeight * static_cast<double>(child.Postings());
-      return {.docs = docs,
-              .matches = d,
-              .sparse = d,
-              .fill = postings,
-              .lazy_fill = postings,
-              .probe = kSparseProbeCost + kErasedProbeCost * l,
-              .block_probe = kBlockChildProbeCost,
-              .hit = kBooleanHitCost * std::max(l - 1.0, 1.0),
-              .leaves = leaves,
-              .exact = false,
-              .nested = true};
-    }
-  }
-}
+ClauseCost ChildClauseCost(const QueryBuilder& child,
+                           doc_id_t docs_count) noexcept;
 
 struct FoldEmit {
   double word;
@@ -254,7 +191,12 @@ struct FoldEmit {
 };
 
 template<typename Result>
-inline constexpr uint64_t kFoldPostings = 0;
+inline constexpr uint64_t kFoldPostings = [] {
+  static_assert(false,
+                "this position has not said what a window costs it; a probed "
+                "one is decided by TakeProbeBitset");
+  return 0;
+}();
 
 template<>
 inline constexpr uint64_t kFoldPostings<FillNode::ptr> = 4;
@@ -276,35 +218,24 @@ uint64_t SumDocs(Terms terms) noexcept {
   return docs;
 }
 
-template<typename Term>
-uint64_t FoldReadClause(std::span<const Term> terms, doc_id_t docs_count,
-                        uint64_t words) noexcept {
-  uint64_t cost = 0;
-  for (size_t i = 0; i != terms.size(); ++i) {
-    cost += FoldRead(CookieOf(terms[i]).docs_count, docs_count, words);
-  }
-  return cost;
-}
-
 inline bool FoldIsFaster(uint64_t per_window, size_t terms, uint64_t docs,
-                         doc_id_t docs_count) noexcept {
-  const uint64_t windows = docs_count / kWindowDocs + 1;
-  return terms * docs >= per_window * windows;
+                         uint32_t docs_count) noexcept {
+  return terms * docs >= per_window * SegmentWindows(docs_count);
 }
 
 template<typename Leaf>
 inline constexpr size_t kWindowLeafBytes =
   sizeof(Leaf) + sizeof(Leaf*) + sizeof(doc_id_t);
 
-inline bool FoldIsSmaller(size_t terms, const IndexInput& doc,
-                          doc_id_t docs_count) noexcept {
-  const uint64_t leaf = ResolveInput(doc, []<typename Input> -> uint64_t {
+inline bool FoldIsSmaller(size_t terms, const duckdb::InputFile* doc,
+                          uint32_t docs_count) noexcept {
+  const uint64_t leaf = Resolve(doc, []<typename Input> -> uint64_t {
     return kWindowLeafBytes<PostingFill<Input>>;
   });
-  return terms * leaf >= (uint64_t{docs_count} + doc_limits::min()) / 8;
+  return terms * leaf >= docs_count / 8;
 }
 
-inline bool TakeFold(bool faster, size_t terms, const IndexInput& doc,
+inline bool TakeFold(bool faster, size_t terms, const duckdb::InputFile* doc,
                      doc_id_t docs_count) noexcept {
   if (!faster || !FoldReachesSegment(docs_count)) {
     return false;
@@ -315,17 +246,14 @@ inline bool TakeFold(bool faster, size_t terms, const IndexInput& doc,
   return true;
 }
 
-template<typename Result, typename Terms>
-bool TakeBitset(Terms terms, const IndexInput& doc, doc_id_t docs_count) {
-  static_assert(kFoldPostings<Result> != 0,
-                "this position has not said what a window costs it; a probed "
-                "one is decided by TakeProbeBitset");
+template<typename Terms>
+bool TakeBitset(Terms terms, const duckdb::InputFile* doc, doc_id_t docs_count,
+                uint64_t fold_postings) noexcept {
   if (terms.size() < 2) {
     return false;
   }
-  const auto docs = SumDocs(terms);
   const auto faster =
-    FoldIsFaster(kFoldPostings<Result>, terms.size(), docs, docs_count);
+    FoldIsFaster(fold_postings, terms.size(), SumDocs(terms), docs_count);
   return TakeFold(faster, terms.size(), doc, docs_count);
 }
 
@@ -335,8 +263,8 @@ inline bool FoldProbeIsFaster(uint64_t interrogations, size_t terms,
 }
 
 template<typename Terms>
-bool TakeProbeBitset(Terms terms, const IndexInput& doc, doc_id_t docs_count,
-                     uint64_t interrogations) noexcept {
+bool TakeProbeBitset(Terms terms, const duckdb::InputFile* doc,
+                     doc_id_t docs_count, uint64_t interrogations) noexcept {
   if (terms.size() < 2) {
     return false;
   }
@@ -345,83 +273,64 @@ bool TakeProbeBitset(Terms terms, const IndexInput& doc, doc_id_t docs_count,
   return TakeFold(faster, terms.size(), doc, docs_count);
 }
 
-inline uint64_t FoldConjunctionCost(
+uint64_t FoldConjunctionCost(
   std::span<const std::vector<PostingClause>> clauses, size_t lead, size_t seed,
-  doc_id_t docs_count) noexcept {
-  const auto words = SegmentWords(docs_count);
-  uint64_t cost = words;
-  for (size_t i = 0; i != clauses.size(); ++i) {
-    const std::span<const PostingClause> clause{clauses[i]};
-    if (i != lead) {
-      cost += FoldReadClause(clause, docs_count, words);
-    }
-    if (i != seed) {
-      cost += AppliedInPlace(clause, docs_count) ? words : 2 * words;
-    }
-  }
-  return cost;
-}
+  doc_id_t docs_count) noexcept;
 
-inline uint64_t WalkConjunctionCost(
+uint64_t WalkConjunctionCost(
   std::span<const std::vector<PostingClause>> clauses, size_t lead,
-  uint64_t candidates) noexcept {
-  uint64_t terms = 0;
-  for (size_t i = 0; i != clauses.size(); ++i) {
-    if (i != lead) {
-      terms += clauses[i].size();
-    }
-  }
-  return candidates * terms;
-}
+  uint64_t candidates) noexcept;
 
-inline bool TakeConjunctionFold(const BitsetBuckets& buckets,
-                                const IndexInput& doc, doc_id_t docs_count,
-                                uint64_t candidates) noexcept {
-  if (!buckets.NeedsSet()) {
+template<typename DocsOf>
+bool FoldBeatsWindow(size_t terms, DocsOf&& docs_of,
+                     uint32_t docs_count) noexcept {
+  if (terms < 3) {
     return false;
   }
-  const std::span clauses{buckets.must};
-  SDB_ASSERT(clauses.size() > 1);
-  const auto cost =
-    FoldConjunctionCost(clauses, 0, buckets.Seed(docs_count), docs_count);
-  size_t terms = 0;
-  for (const auto& clause : clauses) {
-    terms += clause.size();
-  }
-  return TakeFold(WalkConjunctionCost(clauses, 0, candidates) >= cost, terms,
-                  doc, docs_count);
+  const uint64_t docs = docs_count;
+  const uint64_t pair = docs_of(0) * docs_of(1) / std::max<uint64_t>(docs, 1);
+  return pair * kWindowDocs >= docs;
 }
+
+bool TakeTermsFold(const BitsetBuckets& buckets, const duckdb::InputFile* doc,
+                   doc_id_t docs_count) noexcept;
+
+bool TakeConjunctionFold(const BitsetBuckets& buckets,
+                         const duckdb::InputFile* doc, doc_id_t docs_count,
+                         uint64_t candidates) noexcept;
 
 template<typename Result>
-Result MakeBitsetNode(BitsetBuckets&& buckets, const IndexInput& doc,
-                      doc_id_t docs_count, TableFilter* table);
+struct BitsetNode;
 
 template<>
-inline FillNode::ptr MakeBitsetNode<FillNode::ptr>(BitsetBuckets&& buckets,
-                                                   const IndexInput& doc,
-                                                   doc_id_t docs_count,
-                                                   TableFilter*) {
-  return memory::make_managed<fill::Impl<fill::BitsetDocs>>(
-    BuildBitset(buckets, doc, docs_count));
-}
+struct BitsetNode<FillNode::ptr> {
+  static FillNode::ptr Make(BitsetBuckets&& buckets,
+                            const duckdb::InputFile* doc, doc_id_t docs_count,
+                            TableFilter*) {
+    return std::make_unique<fill::Impl<fill::BitsetDocs>>(
+      BuildBitset(buckets, doc, docs_count));
+  }
+};
 
 template<>
-inline ProbeNode::ptr MakeBitsetNode<ProbeNode::ptr>(BitsetBuckets&& buckets,
-                                                     const IndexInput& doc,
-                                                     doc_id_t docs_count,
-                                                     TableFilter*) {
-  return memory::make_managed<probe::Impl<probe::BitsetDocs>>(
-    BuildBitset(buckets, doc, docs_count));
-}
+struct BitsetNode<ProbeNode::ptr> {
+  static ProbeNode::ptr Make(BitsetBuckets&& buckets,
+                             const duckdb::InputFile* doc, doc_id_t docs_count,
+                             TableFilter*) {
+    return std::make_unique<probe::Impl<probe::BitsetDocs>>(
+      BuildBitset(buckets, doc, docs_count));
+  }
+};
 
 template<>
-inline LeadNode::ptr MakeBitsetNode<LeadNode::ptr>(BitsetBuckets&& buckets,
-                                                   const IndexInput& doc,
-                                                   doc_id_t docs_count,
-                                                   TableFilter*) {
-  return memory::make_managed<lead::Impl<lead::BitsetDocs>>(
-    BuildBitset(buckets, doc, docs_count));
-}
+struct BitsetNode<LeadNode::ptr> {
+  static LeadNode::ptr Make(BitsetBuckets&& buckets,
+                            const duckdb::InputFile* doc, doc_id_t docs_count,
+                            TableFilter*) {
+    return std::make_unique<lead::Impl<lead::BitsetDocs>>(
+      BuildBitset(buckets, doc, docs_count));
+  }
+};
 
 template<typename Term>
 BitsetBuckets DisjunctionBuckets(std::span<const Term> terms,
@@ -437,13 +346,36 @@ BitsetBuckets DisjunctionBuckets(std::span<const Term> terms,
 
 template<typename Result, typename Term>
 Result MakeBitsetOf(std::span<const Term> terms, const TermReader* field,
-                    const IndexInput& doc, doc_id_t docs_count,
+                    const duckdb::InputFile* doc, doc_id_t docs_count,
                     TableFilter* table) {
-  if (!TakeBitset<Result>(terms, doc, docs_count)) {
+  if (!TakeBitset(terms, doc, docs_count, kFoldPostings<Result>)) {
     return {};
   }
-  return MakeBitsetNode<Result>(DisjunctionBuckets(terms, field), doc,
-                                docs_count, table);
+  return BitsetNode<Result>::Make(DisjunctionBuckets(terms, field), doc,
+                                  docs_count, table);
 }
+
+template<typename Result>
+struct ConstantBitsetNode;
+
+template<>
+struct ConstantBitsetNode<ProbeNode::ptr> {
+  static ProbeNode::ptr Make(BitsetBuckets&& buckets,
+                             const duckdb::InputFile* doc, doc_id_t docs_count,
+                             score_t value) {
+    return std::make_unique<probe::ConstantScoredImpl<probe::BitsetDocs>>(
+      value, BuildBitset(buckets, doc, docs_count));
+  }
+};
+
+template<>
+struct ConstantBitsetNode<LeadNode::ptr> {
+  static LeadNode::ptr Make(BitsetBuckets&& buckets,
+                            const duckdb::InputFile* doc, doc_id_t docs_count,
+                            score_t value) {
+    return std::make_unique<lead::ConstantScoredImpl<lead::BitsetDocs>>(
+      value, BuildBitset(buckets, doc, docs_count));
+  }
+};
 
 }  // namespace irs::detail

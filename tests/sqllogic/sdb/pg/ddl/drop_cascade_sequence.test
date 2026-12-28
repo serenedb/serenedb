@@ -114,7 +114,8 @@ id	v
 statement error
 INSERT INTO mop_applications (v) VALUES ('after');
 ----
-db error: ERROR: NOT NULL constraint failed: mop_applications.id
+db error: ERROR: null value in column "id" of relation "mop_applications" violates not-null constraint
+DETAIL: Failing row contains (null, after).
 
 
 statement count 1

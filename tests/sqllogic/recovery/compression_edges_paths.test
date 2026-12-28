@@ -3,14 +3,18 @@
 # equal to itself, and every codec's analyze runs on the auto path -- forcing any codec masks it).
 #
 # The last coverable classes: codec-hostile SPECIAL VALUES (NaN/Inf/-0.0, INT64 extremes
-# under bitpacking's frame-of-reference, INT128 decimals, the 12/13-byte string_t inline boundary,
+# under a frame of reference, INT128 decimals, the 12/13-byte string_t inline boundary,
 # BOOLEAN), the AUTO-checkpoint write path (compression triggered by WAL size with nobody calling
 # CHECKPOINT), OPTIMISTIC writes (one transaction big enough to spill row groups before COMMIT,
-# plus its ROLLBACK twin), CONCURRENT writers, and the READ side of plus-compressed segments
+# plus its ROLLBACK twin), CONCURRENT writers, and the READ side of fsst segments
 # (point lookups by rowid, selective filters over zone maps, projection subsets) -- everything
 # else verifies via full scans only.
 
 control substitution on
+
+
+statement ok
+SET compaction_interval = 0;
 
 
 statement ok
@@ -20,7 +24,7 @@ CREATE DATABASE ce WITH (ROW_GROUP_SIZE = 1048576);
 # --- special values, auto codec choice pinned per column ---
 
 statement ok
-CREATE TABLE ce.specials AS
+CREATE TABLE ce.public.specials AS
   SELECT ord,
          CASE WHEN ord % 50000 = 100 THEN 'nan'::DOUBLE
               WHEN ord % 50000 = 200 THEN 'inf'::DOUBLE
@@ -52,31 +56,31 @@ SELECT count(*) AS n,
        bool_and(flt IS NOT DISTINCT FROM CASE WHEN ord % 50000 = 500 THEN 'nan'::REAL ELSE ((ord % 1000) * 0.25)::REAL END) AS flt_ok,
        count(*) FILTER (isnan(dbl)) AS nans,
        count(*) FILTER (isnan(flt)) AS fnans
-  FROM ce.specials;
+  FROM ce.public.specials;
 ----
 n	dbl_ok	big_ok	dec38_ok	s1213_ok	flag_ok	flt_ok	nans	fnans
 400000	t	t	t	t	t	t	8	8
 
 
-# the inline-boundary strings landed in dict_fsst. INT64_MIN/MAX spikes do NOT de-bitpack the
-# column: bitpacking chooses widths per 2048-value group, so only the spike's group degrades --
-# the deliberate contrast with UUID, where one outlier costs the whole row group its codec
+# the inline-boundary strings landed in an fsst codec. INT64_MIN/MAX spikes do NOT cost the column
+# its codec: the row groups that hold them store their steps bit-packed like the plain sequence
+# around them
 query
-SELECT 's1213_dict_fsst' AS combo, (SELECT bool_or(compression = 'DICT_FSST') FROM pragma_storage_info('ce.specials', include_segment_info=true) WHERE column_name='s1213' AND segment_type='VARCHAR') AS ok
-UNION ALL SELECT 'flag_bitpacks', (SELECT bool_or(compression = 'BitPacking') FROM pragma_storage_info('ce.specials', include_segment_info=true) WHERE column_name='flag' AND segment_type='BOOLEAN')
-UNION ALL SELECT 'big_extremes_still_bitpack', (SELECT bool_or(compression = 'BitPacking') FROM pragma_storage_info('ce.specials', include_segment_info=true) WHERE column_name='big' AND segment_type NOT IN ('VALIDITY'))
+SELECT 's1213_fsst' AS combo, (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('ce.public.specials', include_segment_info=true) WHERE column_name='s1213' AND segment_type='VARCHAR') AS ok
+UNION ALL SELECT 'flag_bitpacking', (SELECT bool_and(compression = 'BitPacking') FROM pragma_storage_info('ce.public.specials', include_segment_info=true) WHERE column_name='flag' AND segment_type='BOOLEAN')
+UNION ALL SELECT 'big_extremes_still_delta', (SELECT bool_and(compression = 'BitPacking') FROM pragma_storage_info('ce.public.specials', include_segment_info=true) WHERE column_name='big' AND segment_type NOT IN ('VALIDITY'))
 ORDER BY combo;
 ----
 combo	ok
-big_extremes_still_bitpack	t
-flag_bitpacks	t
-s1213_dict_fsst	t
+big_extremes_still_delta	t
+flag_bitpacking	t
+s1213_fsst	t
 
 
 # --- optimistic write: one transaction spills multiple row groups before COMMIT; rollback twin ---
 
 statement ok
-CREATE TABLE ce.opti (ord BIGINT, v VARCHAR);
+CREATE TABLE ce.public.opti (ord BIGINT, v VARCHAR);
 
 
 statement ok
@@ -84,7 +88,7 @@ BEGIN;
 
 
 statement ok
-INSERT INTO ce.opti
+INSERT INTO ce.public.opti
   SELECT ord, 'o/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR)
   FROM range(500000) t(ord) ORDER BY ord;
 
@@ -94,7 +98,7 @@ ROLLBACK;
 
 
 query
-SELECT count(*) AS n FROM ce.opti;
+SELECT count(*) AS n FROM ce.public.opti;
 ----
 n
 0
@@ -105,7 +109,7 @@ BEGIN;
 
 
 statement ok
-INSERT INTO ce.opti
+INSERT INTO ce.public.opti
   SELECT ord, 'o/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR)
   FROM range(500000) t(ord) ORDER BY ord;
 
@@ -120,37 +124,37 @@ CHECKPOINT ce;
 
 query
 SELECT count(*) AS n, bool_and(v = 'o/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR)) AS rows_match,
-       (SELECT bool_or(compression = 'DICT_FSST') FROM pragma_storage_info('ce.opti', include_segment_info=true) WHERE column_name='v' AND segment_type='VARCHAR') AS dict_fsst
-  FROM ce.opti;
+       (SELECT bool_and(compression = 'FSST') FROM pragma_storage_info('ce.public.opti', include_segment_info=true) WHERE column_name='v' AND segment_type='VARCHAR') AS fsst
+  FROM ce.public.opti;
 ----
-n	rows_match	dict_fsst
+n	rows_match	fsst
 500000	t	t
 
 
 # --- concurrent writers: two connections interleave into one table, then compress ---
 
 statement ok
-CREATE TABLE ce.conc (ord BIGINT, v VARCHAR);
+CREATE TABLE ce.public.conc (ord BIGINT, v VARCHAR);
 
 
 connection writer1
 statement ok
-INSERT INTO ce.conc SELECT ord, 'w1/' || md5(ord::VARCHAR) FROM range(0, 60000) t(ord);
+INSERT INTO ce.public.conc SELECT ord, 'w1/' || md5(ord::VARCHAR) FROM range(0, 60000) t(ord);
 
 
 connection writer2
 statement ok
-INSERT INTO ce.conc SELECT ord, 'w2/' || md5(ord::VARCHAR) FROM range(60000, 120000) t(ord);
+INSERT INTO ce.public.conc SELECT ord, 'w2/' || md5(ord::VARCHAR) FROM range(60000, 120000) t(ord);
 
 
 connection writer1
 statement ok
-INSERT INTO ce.conc SELECT ord, 'w1/' || md5(ord::VARCHAR) FROM range(120000, 180000) t(ord);
+INSERT INTO ce.public.conc SELECT ord, 'w1/' || md5(ord::VARCHAR) FROM range(120000, 180000) t(ord);
 
 
 connection writer2
 statement ok
-INSERT INTO ce.conc SELECT ord, 'w2/' || md5(ord::VARCHAR) FROM range(180000, 240000) t(ord);
+INSERT INTO ce.public.conc SELECT ord, 'w2/' || md5(ord::VARCHAR) FROM range(180000, 240000) t(ord);
 
 
 statement ok
@@ -161,16 +165,16 @@ query
 SELECT count(*) AS n,
        bool_and(v = CASE WHEN (ord // 60000) % 2 = 0 THEN 'w1/' || md5(ord::VARCHAR) ELSE 'w2/' || md5(ord::VARCHAR) END) AS rows_match,
        count(DISTINCT ord) AS dn
-  FROM ce.conc;
+  FROM ce.public.conc;
 ----
 n	rows_match	dn
 240000	t	240000
 
 
-# --- the read side of plus-compressed segments: point lookups, zone-map filters, projections ---
+# --- the read side of fsst segments: point lookups, zone-map filters, projections ---
 
 statement ok
-CREATE TABLE ce.readside AS
+CREATE TABLE ce.public.readside AS
   SELECT ord, 'c' || lpad((ord // 8)::VARCHAR, 7, '0') || chr(31) || substr(md5(ord::VARCHAR), 1, 12) AS v
   FROM range(34600) t(ord) ORDER BY ord;
 
@@ -179,20 +183,20 @@ statement ok
 CHECKPOINT ce;
 
 
-# the shape commits a plus mode, so these reads decompress cleaved segments
+# the column is stored with an fsst codec, so these reads decode single rows of its segments
 query
-SELECT bool_or(segment_info LIKE '%PLUS%') AS has_plus
-  FROM pragma_storage_info('ce.readside', include_segment_info=true)
+SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) AS fsst
+  FROM pragma_storage_info('ce.public.readside', include_segment_info=true)
  WHERE column_name='v' AND segment_type='VARCHAR';
 ----
-has_plus
+fsst
 t
 
 
 # scattered point lookups by rowid
 query
 SELECT rowid, v = 'c' || lpad((ord // 8)::VARCHAR, 7, '0') || chr(31) || substr(md5(ord::VARCHAR), 1, 12) AS m
-  FROM ce.readside WHERE rowid IN (0, 4999, 17300, 33999, 34599) ORDER BY rowid;
+  FROM ce.public.readside WHERE rowid IN (0, 4999, 17300, 33999, 34599) ORDER BY rowid;
 ----
 rowid	m
 0	t
@@ -206,7 +210,7 @@ rowid	m
 # the compressed column
 query
 SELECT count(*) AS n, min(v) LIKE 'c0002000%' AS lo_ok, max(v) LIKE 'c0002499%' AS hi_ok
-  FROM ce.readside
+  FROM ce.public.readside
  WHERE v >= 'c0002000' AND v < 'c0002500';
 ----
 n	lo_ok	hi_ok
@@ -217,42 +221,33 @@ statement ok
 DROP DATABASE ce;
 
 
-# --- the auto-checkpoint path: WAL crosses the threshold, compression runs with no CHECKPOINT ---
-
-statement ok
-SET wal_autocheckpoint='512KB';
-
+# --- compression runs with no CHECKPOINT ---
 
 statement ok
 CREATE DATABASE ca WITH (ROW_GROUP_SIZE = 1048576);
 
 
 statement ok
-CREATE TABLE ca.autockpt (ord BIGINT, v VARCHAR);
+CREATE TABLE ca.public.autockpt (ord BIGINT, v VARCHAR);
 
 
 statement ok
-INSERT INTO ca.autockpt SELECT ord, 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(0, 60000) t(ord);
+INSERT INTO ca.public.autockpt SELECT ord, 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(0, 60000) t(ord);
 
 
 statement ok
-INSERT INTO ca.autockpt SELECT ord, 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(60000, 120000) t(ord);
+INSERT INTO ca.public.autockpt SELECT ord, 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(60000, 120000) t(ord);
 
 
 statement ok
-INSERT INTO ca.autockpt SELECT ord, 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(120000, 180000) t(ord);
+INSERT INTO ca.public.autockpt SELECT ord, 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(120000, 180000) t(ord);
 
 
-statement ok
-SET wal_autocheckpoint='16.0 MiB';
-
-
-# the WAL crossed 512KB several times over, so segments exist WITHOUT any manual CHECKPOINT, and
-# every row still round-trips
+# segments exist WITHOUT any manual CHECKPOINT, and every row still round-trips
 query
-SELECT (SELECT count(*) > 0 FROM pragma_storage_info('ca.autockpt', include_segment_info=true) WHERE column_name='v' AND compression='DICT_FSST') AS auto_compressed,
-       (SELECT count(*) FROM ca.autockpt) AS n,
-       (SELECT bool_and(v = 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR)) FROM ca.autockpt) AS rows_match;
+SELECT (SELECT count(*) > 0 FROM pragma_storage_info('ca.public.autockpt', include_segment_info=true) WHERE column_name='v' AND compression='FSST') AS auto_compressed,
+       (SELECT count(*) FROM ca.public.autockpt) AS n,
+       (SELECT bool_and(v = 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR)) FROM ca.public.autockpt) AS rows_match;
 ----
 auto_compressed	n	rows_match
 t	180000	t

@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: Test uhugeint auto cast
+
+# test auto cast of all integer types to uhugeint
+query
+SELECT 10000000000000000000::UHUGEINT + 100::TINYINT, 10000000000000000000::UHUGEINT + 100::SMALLINT, 10000000000000000000::UHUGEINT + 100::INTEGER, 10000000000000000000::UHUGEINT + 100::BIGINT;
+----
+1e+19	1e+19	1e+19	1e+19
+
+# test auto cast of UHUGEINT -> DOUBLE
+query
+SELECT 100::UHUGEINT + 0.5
+----
+100.5
+
+control comparemode duckdb
+
+query
+SELECT COS(100::UHUGEINT)
+----
+0.8623188722876839
+
+control comparemode exact
+
+# test auto cast of UHUGEINT -> VARCHAR
+query
+SELECT CONCAT('hello number ', 100::UHUGEINT)
+----
+hello number 100

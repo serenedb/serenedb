@@ -1,0 +1,67 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test serialization of NOT NULL constraint
+
+# load the DB from disk
+# create a schema and table and insert values
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test.test VALUES (11, 22), (13, 22);
+
+# drop the schema/table
+statement ok
+DROP TABLE test.test
+
+statement ok
+DROP SCHEMA test
+
+# now create then again
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test.test VALUES (11, 22), (13, 22);
+
+# restart the database
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# after reload the table and schema are there: we can drop them again
+statement ok
+DROP TABLE test.test
+
+statement ok
+DROP SCHEMA test
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# after another reload they are still gone: create them again
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.test (a INTEGER, b INTEGER);

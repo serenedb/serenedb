@@ -20,33 +20,28 @@
 
 #pragma once
 
+#include "iresearch/analysis/fast_text/model.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 
-namespace fasttext {
-
-class ImmutableFastText;
-class Dictionary;
-
-}  // namespace fasttext
-namespace duckdb {
-
-class SharedObjectCache;
-
-}  // namespace duckdb
 namespace irs::analysis {
 
 class NearestNeighborsTokenizer final
   : public TypedTokenizer<NearestNeighborsTokenizer>,
     private util::Noncopyable {
  public:
-  using model_ptr = duckdb::shared_ptr<const fasttext::ImmutableFastText>;
+  using model_ptr = std::shared_ptr<const fast_text::Model>;
 
   struct Options {
     using Owner = NearestNeighborsTokenizer;
     std::string model_location;
     int32_t top_k{1};
   };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  static constexpr TokenTraits kTraits{
+    .explicit_pos = true,
+    .offsets = true,
+  };
+  static constexpr auto kTermType = duckdb::LogicalTypeId::VARCHAR;
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "find_nearest_words";
@@ -55,22 +50,16 @@ class NearestNeighborsTokenizer final
   explicit NearestNeighborsTokenizer(const Options& options,
                                      model_ptr model) noexcept;
 
-  TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
-  }
-
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
  private:
   model_ptr _model;
-  std::shared_ptr<const fasttext::Dictionary> _model_dict;
-  std::vector<int32_t> _line_token_ids;
-  std::vector<int32_t> _line_token_label_ids;
+  fast_text::Model::Scratch _scratch;
+  std::vector<fast_text::Neighbor> _neighbors;
   int32_t _top_k;
 };
+
+extern template class TypedTokenizer<NearestNeighborsTokenizer>;
 
 }  // namespace irs::analysis

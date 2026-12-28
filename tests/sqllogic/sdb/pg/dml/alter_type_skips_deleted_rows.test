@@ -1,0 +1,98 @@
+statement ok
+CREATE TABLE atsd (id INT PRIMARY KEY, x TEXT, n INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO atsd VALUES (1, '1', 5), (2, 'abc', 0), (3, '3', 2);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) atsd;
+
+
+statement ok
+DELETE FROM atsd WHERE id = 2;
+
+
+statement ok
+ALTER TABLE atsd ALTER COLUMN x TYPE INT USING x::INT;
+
+
+statement ok
+ALTER TABLE atsd ALTER COLUMN n TYPE INT USING 10 / n;
+
+
+query
+SELECT id, x, n FROM atsd ORDER BY id;
+----
+id	x	n
+1	1	2
+3	3	5
+
+
+statement ok
+CREATE TABLE atsd_own (id INT PRIMARY KEY, x TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO atsd_own VALUES (1, '1'), (2, 'abc'), (3, '3'), (4, 'def');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) atsd_own;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DELETE FROM atsd_own WHERE id = 2;
+
+
+statement ok
+UPDATE atsd_own SET x = '4' WHERE id = 4;
+
+
+statement ok
+ALTER TABLE atsd_own ALTER COLUMN x TYPE INT USING x::INT;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT id, x FROM atsd_own ORDER BY id;
+----
+id	x
+1	1
+3	3
+4	4
+
+
+statement ok
+CREATE TABLE atsd_many (id INT PRIMARY KEY, x TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO atsd_many SELECT i, CASE WHEN i % 3 = 0 THEN 'bad' ELSE i::TEXT END FROM range(0, 5000) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) atsd_many;
+
+
+statement ok
+DELETE FROM atsd_many WHERE id % 3 = 0;
+
+
+statement ok
+ALTER TABLE atsd_many ALTER COLUMN x TYPE BIGINT USING x::BIGINT;
+
+
+query
+SELECT count(*) AS n, sum(x) AS s, count(*) FILTER (WHERE x <> id) AS differ FROM atsd_many;
+----
+n	s	differ
+3333	8331667	0

@@ -1,0 +1,28 @@
+CreateSequenceStmt <- 'SEQUENCE' IfNotExists? QualifiedName SequenceOption*
+
+SequenceOption <-
+	SeqCycle /
+	SeqNoCycle /
+	SeqIncrement /
+	SeqMinValue /
+	SeqMaxValue /
+	SeqNoMinValue /
+	SeqNoMaxValue /
+	SeqStartWith /
+	SeqCache /
+	SeqAsType /
+	SeqOwnedByNone /
+	SeqOwnedBy
+
+SeqCycle <- 'CYCLE'
+SeqNoCycle <- 'NO' 'CYCLE'
+SeqIncrement <- 'INCREMENT' 'BY'? Expression
+SeqMinValue <- 'MINVALUE' Expression
+SeqMaxValue <- 'MAXVALUE' Expression
+SeqNoMinValue <- 'NO' 'MINVALUE'
+SeqNoMaxValue <- 'NO' 'MAXVALUE'
+SeqStartWith <- 'START' 'WITH'? Expression
+SeqCache <- 'CACHE' Expression
+SeqAsType <- 'AS' Type
+SeqOwnedBy <- 'OWNED' 'BY' DottedIdentifier
+SeqOwnedByNone <- 'OWNED' 'BY' 'NONE'

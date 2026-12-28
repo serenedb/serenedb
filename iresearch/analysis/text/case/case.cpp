@@ -20,7 +20,7 @@
 
 #include "iresearch/analysis/text/case/case.hpp"
 
-#include <text_locale.hpp>
+#include <iresearch/icu/text/text_locale.hpp>
 
 namespace irs::analysis::casing {
 

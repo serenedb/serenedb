@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test INTERVAL with persistent storage with WAL
+
+# load the DB from disk
+# create a table with hugeints
+statement ok
+CREATE TABLE interval (t INTERVAL);
+
+statement ok
+INSERT INTO interval VALUES (INTERVAL '1' DAY), (NULL), (INTERVAL '3 months 2 days 5 seconds')
+
+# reload the database from disk a few times, and check that the data is still there
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM interval
+----
+1 day
+3 mons 2 days 00:00:05
+NULL
+
+query
+SELECT t FROM interval WHERE t = INTERVAL '1' DAY;
+----
+1 day
+
+query
+SELECT t FROM interval WHERE t >= INTERVAL '1' DAY ORDER BY 1;
+----
+1 day
+3 mons 2 days 00:00:05
+
+query
+SELECT t FROM interval WHERE t > INTERVAL '10' YEAR ORDER BY 1;
+----
+
+endloop

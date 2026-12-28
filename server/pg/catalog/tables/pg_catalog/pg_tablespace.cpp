@@ -18,18 +18,44 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
+
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
 
-constexpr auto kTablespace = Shape<kPgTablespaceSql, const SystemObject>(
-  Col<"oid">(&SystemObject::oid), Col<"spcname">(&SystemObject::name),
-  Col<"spcowner">([](const auto&) { return kRootUser; }));
+constexpr catalog::Kind kTablespaces[] = {catalog::Kind::Tablespace};
+
+constexpr SystemIndex kTablespaceIndexes[] = {
+  {kPgTablespaceSql["oid"], SystemLookup::Object},
+  {kPgTablespaceSql["spcname"], SystemLookup::Object},
+};
+
+class PgTablespace final : public SystemTableScan<kPgTablespaceSql> {
+ public:
+  using SystemTableScan::SystemTableScan;
+
+  static constexpr duckdb::idx_t kRows = 10;
+
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kTablespaces,
+    .indexes = kTablespaceIndexes,
+    .builtin = true,
+  }};
+
+  static constexpr auto kTablespace =
+    Shape<kSql, const Object>(Col<"oid">(kOid), Col<"spcname">(kName),
+                              Col<"spcowner">(kOwner), Col<"spcacl">(kAcl));
+
+  void Row(const Object& object, const catalog::TablespaceDefinition&) {
+    Emit<kTablespace>(object);
+  }
+};
 
 }  // namespace
 
-SystemTable gPgTablespace =
-  SystemTableOf<StaticTable<kTablespace, kSystemTablespaces>>();
+constinit const SystemTable gPgTablespace = SystemTableOf<PgTablespace>();
 
 }  // namespace sdb::pg

@@ -1,8 +1,7 @@
 # Session-timezone behavior of TIMESTAMPTZ and TIMETZ across many zones:
 # whole-hour, half-hour (+05:30, -03:30, +10:30), +05:45, +14, and both DST
 # hemispheres. Raw TIMESTAMPTZ text renders in the session zone (matching
-# PG); the binary protocol carries the UTC instant, so extended-mode output
-# is pinned separately as UTC.
+# PG).
 
 statement ok
 SET TIME ZONE 'UTC';
@@ -35,19 +34,11 @@ SELECT (TIMESTAMPTZ '2024-01-01 12:00:00+00')::VARCHAR AS r;
 r
 2024-01-01 17:30:00+05:30
 
-skipif pg-wire-extended
 query
 SELECT TIMESTAMPTZ '2024-01-01 12:00:00+00' AS raw;
 ----
 raw
 2024-01-01 17:30:00+05:30
-
-onlyif pg-wire-extended
-query
-SELECT TIMESTAMPTZ '2024-01-01 12:00:00+00' AS raw;
-----
-raw
-2024-01-01 12:00:00+00
 
 query
 SELECT extract(epoch FROM TIMESTAMPTZ '2024-01-01 17:30:00')::BIGINT AS ep;
@@ -94,21 +85,12 @@ SELECT (TIMESTAMPTZ '2024-01-15 12:00:00+00')::VARCHAR AS winter,
 winter	summer
 2024-01-15 07:00:00-05	2024-07-15 08:00:00-04
 
-skipif pg-wire-extended
 query
 SELECT TIMESTAMPTZ '2024-01-15 12:00:00+00' AS raw_w,
        TIMESTAMPTZ '2024-07-15 12:00:00+00' AS raw_s;
 ----
 raw_w	raw_s
 2024-01-15 07:00:00-05	2024-07-15 08:00:00-04
-
-onlyif pg-wire-extended
-query
-SELECT TIMESTAMPTZ '2024-01-15 12:00:00+00' AS raw_w,
-       TIMESTAMPTZ '2024-07-15 12:00:00+00' AS raw_s;
-----
-raw_w	raw_s
-2024-01-15 12:00:00+00	2024-07-15 12:00:00+00
 
 # Spring-forward: local 01:00 -> 03:00 are one wall-clock hour apart.
 query
@@ -259,3 +241,47 @@ id	ep
 
 statement ok
 DROP TABLE tz_many;
+
+# ---------------------------------------------------------------------------
+# An offset with seconds, until the zone's first whole-hour offset.
+# ---------------------------------------------------------------------------
+
+statement ok
+SET TIME ZONE 'Europe/Berlin';
+
+query
+SELECT ts::VARCHAR AS r, ts::VARCHAR::TIMESTAMPTZ = ts AS reads_back
+FROM (VALUES (TIMESTAMPTZ '1850-06-01 12:34:56.5+00'), ('1893-03-31 23:06:31+00'), ('1893-03-31 23:06:32+00')) v(ts) ORDER BY ts;
+----
+r	reads_back
+1850-06-01 13:28:24.5+00:53:28	t
+1893-03-31 23:59:59+00:53:28	t
+1893-04-01 00:06:32+01	t
+
+
+# A NULL needs no offset, also in a zone whose offset no time can have.
+statement ok
+SET TimeZone = 'GMT+18:00';
+
+
+statement ok
+CREATE TABLE tz_null (t TIME, l TIME[]);
+
+
+statement ok
+INSERT INTO tz_null VALUES (NULL, ARRAY[NULL]::TIME[]);
+
+
+query
+SELECT t::TIMETZ AS t, l::TIMETZ[1] AS l FROM tz_null;
+----
+t	l
+NULL	{NULL}
+
+
+statement ok
+DROP TABLE tz_null;
+
+
+statement ok
+RESET TimeZone;

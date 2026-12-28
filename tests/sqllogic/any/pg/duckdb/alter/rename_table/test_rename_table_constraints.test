@@ -1,0 +1,46 @@
+# description: Test RENAME TABLE with constraints
+
+# create a table with a check constraint
+statement ok
+CREATE TABLE tbl(i INTEGER PRIMARY KEY, j INTEGER CHECK(j < 10))
+
+# check primary key constrain
+statement ok
+INSERT INTO tbl VALUES (999, 4), (1000, 5)
+
+statement error
+INSERT INTO tbl VALUES (999, 4), (1000, 5)
+
+# check value constrain (j < 10)
+statement ok
+INSERT INTO tbl VALUES (9999, 0), (10000, 1)
+
+statement error
+INSERT INTO tbl VALUES (777, 10), (888, 10)
+
+query rowsort
+SELECT * FROM tbl
+----
+i	j
+1000	5
+10000	1
+999	4
+9999	0
+
+statement ok
+ALTER TABLE tbl RENAME TO new_tbl
+
+# insert two conflicting pairs at the same time
+statement error
+INSERT INTO new_tbl VALUES (999, 0), (1000, 1)
+
+# insert two conflicting pairs at the same time
+statement error
+INSERT INTO new_tbl VALUES (9999, 0), (10000, 1)
+
+# insert values out of range constrain
+statement error
+INSERT INTO new_tbl VALUES (1, 10), (2, 999)
+
+statement ok
+INSERT INTO new_tbl VALUES (66, 6), (55, 5)

@@ -1,0 +1,147 @@
+statement ok
+CREATE TABLE uirc_v0 (v2 VARCHAR, v1 INT);
+
+
+statement ok
+INSERT INTO uirc_v0 (v2, v1) VALUES ('358677 4 2 1', 7), ('a%', 1);
+
+
+statement ok
+CREATE UNIQUE INDEX uirc_v3 ON uirc_v0
+  (v1, v1, v1, v1, v1, v2, v1, v2, v1, v2, v2, v1, v2, v2,
+  v2, v2, v2, v2, v1, v1, v2, v2, v1, v1, v2, v1);
+
+
+statement error
+INSERT INTO uirc_v0 (v2, v1) VALUES ('a%', 1);
+----
+db error: ERROR: duplicate key value violates unique constraint "uirc_v3"
+DETAIL: Key (v1, v1, v1, v1, v1, v2, v1, v2, v1, v2, v2, v1, v2, v2, v2, v2, v2, v2, v1, v1, v2, v2, v1, v1, v2, v1)=(1, 1, 1, 1, 1, a%, 1, a%, 1, a%, a%, 1, a%, a%, a%, a%, a%, a%, 1, 1, a%, a%, 1, 1, a%, 1) already exists.
+
+
+statement ok
+INSERT INTO uirc_v0 (v2, v1) VALUES ('a%', 7), ('358677 4 2 1', 1);
+
+
+statement ok
+CREATE INDEX uirc_v0_v2 ON uirc_v0 (v2, v2);
+
+
+query
+SELECT v1, v2 FROM uirc_v0 ORDER BY v1, v2;
+----
+v1	v2
+1	358677 4 2 1
+1	a%
+7	358677 4 2 1
+7	a%
+
+
+query
+SELECT v1 FROM uirc_v0 WHERE v2 = 'a%' ORDER BY v1;
+----
+v1
+1
+7
+
+
+statement ok
+CREATE TABLE uirc_dup (id INT, c TEXT);
+
+
+statement ok
+INSERT INTO uirc_dup VALUES (1, 'x'), (2, 'x');
+
+
+statement error
+CREATE UNIQUE INDEX uirc_dup_cc ON uirc_dup (c, c);
+----
+db error: ERROR: could not create unique index "uirc_dup_cc"
+DETAIL: Key (c, c)=(x, x) is duplicated.
+
+
+statement ok
+DELETE FROM uirc_dup WHERE id = 2;
+
+
+statement ok
+CREATE UNIQUE INDEX uirc_dup_cc ON uirc_dup (c, c);
+
+
+statement error
+INSERT INTO uirc_dup VALUES (2, 'x');
+----
+db error: ERROR: duplicate key value violates unique constraint "uirc_dup_cc"
+DETAIL: Key (c, c)=(x, x) already exists.
+
+
+statement ok
+INSERT INTO uirc_dup VALUES (3, 'y'), (4, NULL), (5, NULL);
+
+
+statement ok
+CREATE UNIQUE INDEX uirc_dup_lower ON uirc_dup (lower(c), lower(c));
+
+
+statement error
+INSERT INTO uirc_dup VALUES (6, 'X');
+----
+db error: ERROR: duplicate key value violates unique constraint "uirc_dup_lower"
+DETAIL: Key (lower(c), lower(c))=(x, x) already exists.
+
+
+query
+SELECT id, c FROM uirc_dup ORDER BY id;
+----
+id	c
+1	x
+3	y
+4	NULL
+5	NULL
+
+
+statement ok
+CREATE TABLE uirc_oc (a INT, b TEXT);
+
+
+statement ok
+CREATE UNIQUE INDEX uirc_oc_aa ON uirc_oc (a, a);
+
+
+statement ok
+INSERT INTO uirc_oc VALUES (1, 'x');
+
+
+statement ok
+INSERT INTO uirc_oc VALUES (1, 'y'), (2, 'y') ON CONFLICT (a) DO NOTHING;
+
+
+statement ok
+CREATE UNIQUE INDEX uirc_oc_ab ON uirc_oc (a, b);
+
+
+statement error
+INSERT INTO uirc_oc VALUES (1, 'w') ON CONFLICT (a, b) DO NOTHING;
+----
+db error: ERROR: duplicate key value violates unique constraint "uirc_oc_aa"
+DETAIL: Key (a, a)=(1, 1) already exists.
+
+
+statement ok
+INSERT INTO uirc_oc VALUES (2, 'y') ON CONFLICT (a, b) DO NOTHING;
+
+
+statement ok
+CREATE UNIQUE INDEX uirc_oc_lower ON uirc_oc (lower(b), a);
+
+
+statement ok
+INSERT INTO uirc_oc VALUES (1, 'x') ON CONFLICT (a, b) DO NOTHING;
+
+
+query
+SELECT a, b FROM uirc_oc ORDER BY a;
+----
+a	b
+1	x
+2	y

@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Execute prepared statement with random function
+
+statement ok
+PREPARE p AS SELECT ?;
+
+statement ok
+EXECUTE p (random());

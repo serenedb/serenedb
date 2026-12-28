@@ -1,0 +1,38 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.check_insert_count;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.check_insert_count (a int);
+
+# Default TARGET_FILE_SIZE = 8.4MB
+# We create ~18MB of data, which spreads out over 3 files
+statement count 2000000
+INSERT INTO my_datalake.default_${__DATABASE__}.check_insert_count SELECT range a FROM range(2000000);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain analyze select * from my_datalake.default_${__DATABASE__}.check_insert_count
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 1.*

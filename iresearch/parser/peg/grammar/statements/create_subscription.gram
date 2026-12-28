@@ -1,0 +1,19 @@
+CreateSubscriptionStmt <- 'SUBSCRIPTION' ColId 'CONNECTION' StringLiteral 'PUBLICATION' List(ColId) WithOptionList?
+
+AlterSubscriptionStmt <- 'SUBSCRIPTION' PlaceName AlterSubscriptionAction
+AlterSubscriptionAction <-
+	SubscriptionEnable /
+	SubscriptionDisable /
+	SubscriptionConnection /
+	SubscriptionPublication /
+	SubscriptionRefresh /
+	SubscriptionSkip /
+	SubscriptionOptions
+SubscriptionEnable <- 'ENABLE'
+SubscriptionDisable <- 'DISABLE'
+SubscriptionConnection <- 'CONNECTION' StringLiteral
+SubscriptionPublication <- PublicationChange 'PUBLICATION' List(ColId) WithOptionList?
+PublicationChange <- 'SET' / 'ADD' / 'DROP'
+SubscriptionRefresh <- 'REFRESH' 'PUBLICATION' WithOptionList?
+SubscriptionSkip <- 'SKIP' Parens(RelOption)
+SubscriptionOptions <- 'SET' OptionList

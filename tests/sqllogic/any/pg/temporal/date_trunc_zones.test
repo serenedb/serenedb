@@ -1,0 +1,164 @@
+statement ok
+SET TIME ZONE 'Europe/Berlin';
+
+query
+SELECT ts, date_trunc('hour', ts) AS hour, date_trunc('minute', ts) AS minute, date_trunc('second', ts) AS second,
+  date_trunc('day', ts) AS day
+FROM (VALUES (TIMESTAMPTZ '2026-10-25 02:15:30.5+02'), ('2026-10-25 02:15:30.5+01'), ('2026-03-29 01:59:59.5+01'),
+  ('2026-03-29 03:10:30.5+02'), ('1893-03-31 23:40:30.5+00'), ('1850-06-01 12:34:56.5+00')) v(ts)
+ORDER BY ts;
+----
+ts	hour	minute	second	day
+1850-06-01 13:28:24.5+00:53:28	1850-06-01 13:00:00+00:53:28	1850-06-01 13:28:00+00:53:28	1850-06-01 13:28:24+00:53:28	1850-06-01 00:00:00+00:53:28
+1893-04-01 00:40:30.5+01	1893-03-31 23:53:28+00:53:28	1893-04-01 00:40:00+01	1893-04-01 00:40:30+01	1893-04-01 00:06:32+01
+2026-03-29 01:59:59.5+01	2026-03-29 01:00:00+01	2026-03-29 01:59:00+01	2026-03-29 01:59:59+01	2026-03-29 00:00:00+01
+2026-03-29 03:10:30.5+02	2026-03-29 03:00:00+02	2026-03-29 03:10:00+02	2026-03-29 03:10:30+02	2026-03-29 00:00:00+01
+2026-10-25 02:15:30.5+02	2026-10-25 02:00:00+02	2026-10-25 02:15:00+02	2026-10-25 02:15:30+02	2026-10-25 00:00:00+02
+2026-10-25 02:15:30.5+01	2026-10-25 02:00:00+01	2026-10-25 02:15:00+01	2026-10-25 02:15:30+01	2026-10-25 00:00:00+02
+
+query
+SELECT part, ts, date_trunc(part, ts, 'Europe/Berlin') AS berlin, date_trunc(part, ts, 'Asia/Kolkata') AS kolkata
+FROM (VALUES ('minute'), ('hour'), ('day'), ('week'), ('month'), ('quarter'), ('year')) p(part),
+  (VALUES (TIMESTAMPTZ '2026-10-25 02:15:30+02'), ('2026-10-25 02:15:30+01')) v(ts)
+ORDER BY part, ts;
+----
+part	ts	berlin	kolkata
+day	2026-10-25 02:15:30+02	2026-10-25 00:00:00+02	2026-10-24 20:30:00+02
+day	2026-10-25 02:15:30+01	2026-10-25 00:00:00+02	2026-10-24 20:30:00+02
+hour	2026-10-25 02:15:30+02	2026-10-25 02:00:00+02	2026-10-25 01:30:00+02
+hour	2026-10-25 02:15:30+01	2026-10-25 02:00:00+01	2026-10-25 02:30:00+02
+minute	2026-10-25 02:15:30+02	2026-10-25 02:15:00+02	2026-10-25 02:15:00+02
+minute	2026-10-25 02:15:30+01	2026-10-25 02:15:00+01	2026-10-25 02:15:00+01
+month	2026-10-25 02:15:30+02	2026-10-01 00:00:00+02	2026-09-30 20:30:00+02
+month	2026-10-25 02:15:30+01	2026-10-01 00:00:00+02	2026-09-30 20:30:00+02
+quarter	2026-10-25 02:15:30+02	2026-10-01 00:00:00+02	2026-09-30 20:30:00+02
+quarter	2026-10-25 02:15:30+01	2026-10-01 00:00:00+02	2026-09-30 20:30:00+02
+week	2026-10-25 02:15:30+02	2026-10-19 00:00:00+02	2026-10-18 20:30:00+02
+week	2026-10-25 02:15:30+01	2026-10-19 00:00:00+02	2026-10-18 20:30:00+02
+year	2026-10-25 02:15:30+02	2026-01-01 00:00:00+01	2025-12-31 19:30:00+01
+year	2026-10-25 02:15:30+01	2026-01-01 00:00:00+01	2025-12-31 19:30:00+01
+
+statement ok
+SET TIME ZONE 'Australia/Lord_Howe';
+
+query
+SELECT ts, date_trunc('hour', ts) AS hour, date_trunc('minute', ts) AS minute
+FROM (VALUES (TIMESTAMPTZ '2026-04-05 01:45:30+11'), ('2026-04-05 01:45:30+10:30'), ('2026-04-05 02:15:30+10:30')) v(ts)
+ORDER BY ts;
+----
+ts	hour	minute
+2026-04-05 01:45:30+11	2026-04-05 01:00:00+11	2026-04-05 01:45:00+11
+2026-04-05 01:45:30+10:30	2026-04-05 01:30:00+11	2026-04-05 01:45:00+10:30
+2026-04-05 02:15:30+10:30	2026-04-05 02:00:00+10:30	2026-04-05 02:15:00+10:30
+
+statement ok
+SET TIME ZONE 'America/Sao_Paulo';
+
+query
+SELECT part, date_trunc(part, TIMESTAMPTZ '2018-11-04 12:34:56-02') AS missing_midnight,
+  date_trunc(part, TIMESTAMPTZ '1950-12-15 12:34:56-02') AS missing_month_start,
+  date_trunc(part, TIMESTAMPTZ '1950-12-15 12:34:56-02', 'America/Sao_Paulo') AS named
+FROM (VALUES ('hour'), ('day'), ('week'), ('month'), ('quarter'), ('year')) p(part)
+ORDER BY part;
+----
+part	missing_midnight	missing_month_start	named
+day	2018-11-04 01:00:00-02	1950-12-15 00:00:00-02	1950-12-15 00:00:00-02
+hour	2018-11-04 12:00:00-02	1950-12-15 12:00:00-02	1950-12-15 12:00:00-02
+month	2018-11-01 00:00:00-03	1950-12-01 01:00:00-02	1950-12-01 01:00:00-02
+quarter	2018-10-01 00:00:00-03	1950-10-01 00:00:00-03	1950-10-01 00:00:00-03
+week	2018-10-29 00:00:00-03	1950-12-11 00:00:00-02	1950-12-11 00:00:00-02
+year	2018-01-01 00:00:00-02	1950-01-01 00:00:00-02	1950-01-01 00:00:00-02
+
+statement ok
+SET TIME ZONE 'Pacific/Apia';
+
+query
+SELECT ts, date_trunc('day', ts) AS day, date_trunc('week', ts) AS week
+FROM (VALUES (TIMESTAMPTZ '2011-12-30 09:59:59+00'), ('2011-12-30 10:00:00+00'), ('2012-01-02 10:00:00+00')) v(ts)
+ORDER BY ts;
+----
+ts	day	week
+2011-12-29 23:59:59-10	2011-12-29 00:00:00-10	2011-12-26 00:00:00-10
+2011-12-31 00:00:00+14	2011-12-31 00:00:00+14	2011-12-26 00:00:00-10
+2012-01-03 00:00:00+14	2012-01-03 00:00:00+14	2012-01-02 00:00:00+14
+
+statement ok
+SET TIME ZONE 'America/St_Johns';
+
+statement ok
+CREATE TABLE repeated_midnight (id INT, ts TIMESTAMPTZ);
+
+statement ok
+INSERT INTO repeated_midnight VALUES (1, '2006-10-28 12:00:00-02:30'), (2, '2006-10-29 00:00:30-02:30'),
+  (3, '2006-10-28 23:30:00-03:30');
+
+query
+SELECT id, date_trunc('day', ts) AS day, date_trunc('month', ts) AS month FROM repeated_midnight ORDER BY id;
+----
+id	day	month
+1	2006-10-28 00:00:00-02:30	2006-10-01 00:00:00-02:30
+2	2006-10-29 00:00:00-03:30	2006-10-01 00:00:00-02:30
+3	2006-10-28 00:00:00-02:30	2006-10-01 00:00:00-02:30
+
+query
+SELECT id FROM repeated_midnight WHERE date_trunc('day', ts) = '2006-10-29 00:00:00-03:30' ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM repeated_midnight WHERE date_trunc('day', ts) > '2006-10-28 12:00:00-02:30' ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM repeated_midnight WHERE date_trunc('day', ts) < '2006-10-28 12:00:00-02:30' ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT date_trunc('day', ts) AS day, count(*) AS rows FROM repeated_midnight GROUP BY 1 ORDER BY 1;
+----
+day	rows
+2006-10-28 00:00:00-02:30	2
+2006-10-29 00:00:00-03:30	1
+
+query
+SELECT max(date_trunc('day', ts)) AS last, min(date_trunc('hour', ts)) AS first FROM repeated_midnight;
+----
+last	first
+2006-10-29 00:00:00-03:30	2006-10-28 12:00:00-02:30
+
+statement ok
+DROP TABLE repeated_midnight;
+
+statement ok
+SET TIME ZONE 'Europe/Athens';
+
+statement ok
+CREATE TABLE skipped_minutes (id INT, ts TIMESTAMPTZ);
+
+statement ok
+INSERT INTO skipped_minutes VALUES (1, '1916-07-27 22:25:30+00'), (2, '1916-07-27 22:26:30+00');
+
+query
+SELECT id, date_trunc('hour', ts) AS hour FROM skipped_minutes ORDER BY id;
+----
+id	hour
+1	1916-07-28 00:00:00+01:34:52
+2	1916-07-27 23:34:52+01:34:52
+
+query
+SELECT id FROM skipped_minutes WHERE date_trunc('hour', ts) = '1916-07-27 22:00:00+00';
+----
+id
+2
+
+statement ok
+DROP TABLE skipped_minutes;
+
+statement error (time zone "Mars/Olympus" not recognized|Unknown TimeZone 'Mars/Olympus')
+SELECT date_trunc('day', ts, zone) FROM (VALUES (TIMESTAMPTZ '2026-10-25 02:15:00+02', 'Mars/Olympus')) v(ts, zone);

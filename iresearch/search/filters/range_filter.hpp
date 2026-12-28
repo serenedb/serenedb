@@ -37,18 +37,16 @@ struct ByRangeFilterOptions {
 
   range_type range;
 
-  bool operator==(const ByRangeFilterOptions& rhs) const noexcept {
-    return range == rhs.range;
-  }
+  bool operator==(const ByRangeFilterOptions& rhs) const noexcept = default;
 };
 
 struct ByRangeOptions : ByRangeFilterOptions {
   using FilterType = ByRange;
   using filter_options = ByRangeFilterOptions;
 
-  bool operator==(const ByRangeOptions& rhs) const noexcept {
-    return filter_options::operator==(rhs);
-  }
+  ScoreMergeType merge{ScoreMergeType::Max};
+
+  bool operator==(const ByRangeOptions& rhs) const noexcept = default;
 };
 
 struct RangeMinAcceptor {
@@ -96,16 +94,15 @@ class ByRange : public FilterWithField<ByRangeOptions> {
  public:
   ByRange() noexcept { SetScorer(&DefaultConstScore()); }
 
-  static void visit(const SubReader& segment, const TermReader& reader,
+  static void visit(const SegmentView& segment, const TermReader& reader,
                     const ByRangeOptions& options, FilterVisitor& visitor);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
-  static QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
-                                          const options_type::range_type& rng,
-                                          score_t boost);
+                                          const options_type& options);
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,

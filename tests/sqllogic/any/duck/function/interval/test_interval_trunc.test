@@ -1,0 +1,491 @@
+show-column-names false
+
+control substitution on
+
+# description: Extract function
+
+statement ok
+CREATE TABLE intervals(i INTERVAL, s VARCHAR);
+
+statement ok
+INSERT INTO intervals VALUES
+	('1247 years 4 months', 'millennium'),
+	('-1448 years -5 months', 'millennium'),
+	('548 years 7 months', 'century'),
+	('-118 years -3 months', 'century'),
+	('45 years 1 months', 'decade'),
+	('-97 years -11 months', 'decade'),
+	('5 years 6 months', 'year'),
+	('-4 years -8 months', 'year'),
+	('2 years 2 months', 'quarter'),
+	('-3 years -10 months', 'quarter'),
+	('3 years 4 months 5 days', 'month'),
+	('-7 years -3 months 29 days', 'month'),
+	('4 months 22 days', 'week'),
+	('-3 months -3 days', 'week'),
+	('5 months 7 days 12:34:56.789012', 'day'),
+	('-3 months -3 days 12:34:56.789012', 'day'),
+	('1 month 11 days 12:34:56.789012', 'hour'),
+	('-1 month -2 days 12:34:56.789012', 'hour'),
+	('1 month 16 days 12:34:56.789012', 'minute'),
+	('-1 month -9 days 12:34:56.789012', 'minute'),
+	('1 month 24 days 12:34:56.789012', 'second'),
+	('-1 month -17 days 12:34:56.789012', 'second'),
+	('1 month 29 days 12:34:56.789012', 'milliseconds'),
+	('-1 month -26 days 12:34:56.789012', 'milliseconds'),
+	('1 month 7 days 12:34:56.789012', 'microseconds'),
+	('-1 month -29 days 12:34:56.789012', 'microseconds'),
+	(NULL, NULL),
+;
+
+query rowsort
+SELECT i FROM intervals;
+----
+-1 mons -17 days +12:34:56.789012
+-1 mons -2 days +12:34:56.789012
+-1 mons -26 days +12:34:56.789012
+-1 mons -29 days +12:34:56.789012
+-1 mons -9 days +12:34:56.789012
+-118 years -3 mons
+-1448 years -5 mons
+-3 mons -3 days
+-3 mons -3 days +12:34:56.789012
+-3 years -10 mons
+-4 years -8 mons
+-7 years -3 mons +29 days
+-97 years -11 mons
+1 mon 11 days 12:34:56.789012
+1 mon 16 days 12:34:56.789012
+1 mon 24 days 12:34:56.789012
+1 mon 29 days 12:34:56.789012
+1 mon 7 days 12:34:56.789012
+1247 years 4 mons
+2 years 2 mons
+3 years 4 mons 5 days
+4 mons 22 days
+45 years 1 mon
+5 mons 7 days 12:34:56.789012
+5 years 6 mons
+548 years 7 mons
+NULL
+
+query rowsort
+SELECT DATE_TRUNC('millennium', i) FROM intervals
+----
+-1000 years
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+1000 years
+NULL
+
+query rowsort
+SELECT DATE_TRUNC('century', i) FROM intervals
+----
+-100 years
+-1400 years
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+1200 years
+500 years
+NULL
+
+query rowsort
+SELECT DATE_TRUNC('decade', i) FROM intervals
+----
+-110 years
+-1440 years
+-90 years
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+1240 years
+40 years
+540 years
+NULL
+
+foreach datepart year isoyear
+
+query rowsort
+SELECT DATE_TRUNC('${datepart}', i) FROM intervals
+----
+-118 years
+-1448 years
+-3 years
+-4 years
+-7 years
+-97 years
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+1247 years
+2 years
+3 years
+45 years
+5 years
+548 years
+NULL
+
+endloop
+
+foreach datepart week yearweek
+
+query rowsort
+SELECT DATE_TRUNC('${datepart}', i) FROM intervals
+----
+-1 mons
+-1 mons -14 days
+-1 mons -21 days
+-1 mons -28 days
+-1 mons -7 days
+-118 years -3 mons
+-1448 years -5 mons
+-3 mons
+-3 mons
+-3 years -10 mons
+-4 years -8 mons
+-7 years -3 mons +28 days
+-97 years -11 mons
+1 mon 14 days
+1 mon 21 days
+1 mon 28 days
+1 mon 7 days
+1 mon 7 days
+1247 years 4 mons
+2 years 2 mons
+3 years 4 mons
+4 mons 21 days
+45 years 1 mon
+5 mons 7 days
+5 years 6 mons
+548 years 7 mons
+NULL
+
+endloop
+
+foreach datepart dayofmonth dayofweek isodow dayofyear
+
+query rowsort
+SELECT DATE_TRUNC('${datepart}', i) FROM intervals
+----
+-1 mons -17 days
+-1 mons -2 days
+-1 mons -26 days
+-1 mons -29 days
+-1 mons -9 days
+-118 years -3 mons
+-1448 years -5 mons
+-3 mons -3 days
+-3 mons -3 days
+-3 years -10 mons
+-4 years -8 mons
+-7 years -3 mons +29 days
+-97 years -11 mons
+1 mon 11 days
+1 mon 16 days
+1 mon 24 days
+1 mon 29 days
+1 mon 7 days
+1247 years 4 mons
+2 years 2 mons
+3 years 4 mons 5 days
+4 mons 22 days
+45 years 1 mon
+5 mons 7 days
+5 years 6 mons
+548 years 7 mons
+NULL
+
+endloop
+
+query rowsort
+SELECT DATE_TRUNC('hour', i) FROM intervals
+----
+-1 mons -17 days +12:00:00
+-1 mons -2 days +12:00:00
+-1 mons -26 days +12:00:00
+-1 mons -29 days +12:00:00
+-1 mons -9 days +12:00:00
+-118 years -3 mons
+-1448 years -5 mons
+-3 mons -3 days
+-3 mons -3 days +12:00:00
+-3 years -10 mons
+-4 years -8 mons
+-7 years -3 mons +29 days
+-97 years -11 mons
+1 mon 11 days 12:00:00
+1 mon 16 days 12:00:00
+1 mon 24 days 12:00:00
+1 mon 29 days 12:00:00
+1 mon 7 days 12:00:00
+1247 years 4 mons
+2 years 2 mons
+3 years 4 mons 5 days
+4 mons 22 days
+45 years 1 mon
+5 mons 7 days 12:00:00
+5 years 6 mons
+548 years 7 mons
+NULL
+
+query rowsort
+SELECT DATE_TRUNC('minute', i) FROM intervals
+----
+-1 mons -17 days +12:34:00
+-1 mons -2 days +12:34:00
+-1 mons -26 days +12:34:00
+-1 mons -29 days +12:34:00
+-1 mons -9 days +12:34:00
+-118 years -3 mons
+-1448 years -5 mons
+-3 mons -3 days
+-3 mons -3 days +12:34:00
+-3 years -10 mons
+-4 years -8 mons
+-7 years -3 mons +29 days
+-97 years -11 mons
+1 mon 11 days 12:34:00
+1 mon 16 days 12:34:00
+1 mon 24 days 12:34:00
+1 mon 29 days 12:34:00
+1 mon 7 days 12:34:00
+1247 years 4 mons
+2 years 2 mons
+3 years 4 mons 5 days
+4 mons 22 days
+45 years 1 mon
+5 mons 7 days 12:34:00
+5 years 6 mons
+548 years 7 mons
+NULL
+
+foreach datepart second epoch
+
+query rowsort
+SELECT DATE_TRUNC('${datepart}', i) FROM intervals
+----
+-1 mons -17 days +12:34:56
+-1 mons -2 days +12:34:56
+-1 mons -26 days +12:34:56
+-1 mons -29 days +12:34:56
+-1 mons -9 days +12:34:56
+-118 years -3 mons
+-1448 years -5 mons
+-3 mons -3 days
+-3 mons -3 days +12:34:56
+-3 years -10 mons
+-4 years -8 mons
+-7 years -3 mons +29 days
+-97 years -11 mons
+1 mon 11 days 12:34:56
+1 mon 16 days 12:34:56
+1 mon 24 days 12:34:56
+1 mon 29 days 12:34:56
+1 mon 7 days 12:34:56
+1247 years 4 mons
+2 years 2 mons
+3 years 4 mons 5 days
+4 mons 22 days
+45 years 1 mon
+5 mons 7 days 12:34:56
+5 years 6 mons
+548 years 7 mons
+NULL
+
+endloop
+
+query rowsort
+SELECT DATE_TRUNC('millisecond', i) FROM intervals
+----
+-1 mons -17 days +12:34:56.789
+-1 mons -2 days +12:34:56.789
+-1 mons -26 days +12:34:56.789
+-1 mons -29 days +12:34:56.789
+-1 mons -9 days +12:34:56.789
+-118 years -3 mons
+-1448 years -5 mons
+-3 mons -3 days
+-3 mons -3 days +12:34:56.789
+-3 years -10 mons
+-4 years -8 mons
+-7 years -3 mons +29 days
+-97 years -11 mons
+1 mon 11 days 12:34:56.789
+1 mon 16 days 12:34:56.789
+1 mon 24 days 12:34:56.789
+1 mon 29 days 12:34:56.789
+1 mon 7 days 12:34:56.789
+1247 years 4 mons
+2 years 2 mons
+3 years 4 mons 5 days
+4 mons 22 days
+45 years 1 mon
+5 mons 7 days 12:34:56.789
+5 years 6 mons
+548 years 7 mons
+NULL
+
+query rowsort
+SELECT DATE_TRUNC('microsecond', i) FROM intervals
+----
+-1 mons -17 days +12:34:56.789012
+-1 mons -2 days +12:34:56.789012
+-1 mons -26 days +12:34:56.789012
+-1 mons -29 days +12:34:56.789012
+-1 mons -9 days +12:34:56.789012
+-118 years -3 mons
+-1448 years -5 mons
+-3 mons -3 days
+-3 mons -3 days +12:34:56.789012
+-3 years -10 mons
+-4 years -8 mons
+-7 years -3 mons +29 days
+-97 years -11 mons
+1 mon 11 days 12:34:56.789012
+1 mon 16 days 12:34:56.789012
+1 mon 24 days 12:34:56.789012
+1 mon 29 days 12:34:56.789012
+1 mon 7 days 12:34:56.789012
+1247 years 4 mons
+2 years 2 mons
+3 years 4 mons 5 days
+4 mons 22 days
+45 years 1 mon
+5 mons 7 days 12:34:56.789012
+5 years 6 mons
+548 years 7 mons
+NULL
+
+# Variable part name
+query rowsort
+SELECT DATE_TRUNC(s, i) FROM intervals
+----
+-1 mons -17 days +12:34:56
+-1 mons -2 days +12:00:00
+-1 mons -26 days +12:34:56.789
+-1 mons -29 days +12:34:56.789012
+-1 mons -9 days +12:34:00
+-100 years
+-1000 years
+-3 mons
+-3 mons -3 days
+-3 years -9 mons
+-4 years
+-7 years -3 mons
+-90 years
+1 mon 11 days 12:00:00
+1 mon 16 days 12:34:00
+1 mon 24 days 12:34:56
+1 mon 29 days 12:34:56.789
+1 mon 7 days 12:34:56.789012
+1000 years
+2 years
+3 years 4 mons
+4 mons 21 days
+40 years
+5 mons 7 days
+5 years
+500 years
+NULL
+
+# NULL part name
+query rowsort
+SELECT DATE_TRUNC(NULL, i) FROM intervals
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL

@@ -1,0 +1,111 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test RENAME TABLE two parallel transactions
+
+connection con1
+statement ok
+CREATE TABLE tbl(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO tbl VALUES (999), (100)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+ALTER TABLE tbl RENAME TO tbl2
+
+connection con1
+query rowsort
+SELECT * FROM tbl2
+----
+100
+999
+
+connection con1
+statement error relation "tbl" does not exist
+SELECT * FROM tbl
+
+connection con2
+query rowsort
+SELECT * FROM tbl
+----
+100
+999
+
+connection con2
+statement error relation "tbl2" does not exist
+SELECT * FROM tbl2
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement ok
+COMMIT
+
+# in serened the errors above aborted both transactions, as in PostgreSQL, so con1's COMMIT rolled the rename back
+connection con1
+statement ok
+SELECT * FROM tbl
+
+connection con2
+statement ok
+SELECT * FROM tbl
+
+connection con1
+statement error
+SELECT * FROM tbl2
+----
+db error: ERROR: relation "tbl2" does not exist
+HINT: Did you mean "tbl"?
+
+
+connection con2
+statement error
+SELECT * FROM tbl2
+----
+db error: ERROR: relation "tbl2" does not exist
+HINT: Did you mean "tbl"?
+
+
+# we can create "tbl" again
+# the rename rolled back, so "tbl" is taken
+connection con1
+statement error
+CREATE TABLE tbl(i INTEGER);
+----
+db error: ERROR: relation "tbl" already exists
+
+
+# tbl2 is still occupied though
+# the rename rolled back, so "tbl2" is free
+connection con1
+statement ok
+CREATE TABLE tbl2(i INTEGER);
+
+# we can drop and re-create the table
+connection con1
+statement ok
+DROP TABLE tbl2;
+
+connection con1
+statement ok
+CREATE TABLE tbl2(i INTEGER);
+
+# a rename fails now
+# serened words this error as PostgreSQL does
+connection con1
+statement error
+ALTER TABLE tbl RENAME TO tbl2
+----
+db error: ERROR: relation "tbl2" already exists

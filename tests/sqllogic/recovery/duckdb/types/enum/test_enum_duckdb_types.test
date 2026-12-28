@@ -1,0 +1,21 @@
+show-column-names false
+control comparemode duckdb
+
+# description: ENUM types in duckdb_types() function
+
+query
+SELECT type_name, logical_type FROM sdb_types() WHERE NOT internal
+----
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+query
+select 'happy'::mood;
+----
+happy
+
+query
+SELECT type_name, logical_type FROM sdb_types() WHERE NOT internal
+----
+mood	ENUM

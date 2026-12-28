@@ -1,0 +1,222 @@
+# EXPORT prints what the catalog has, in an order in which IMPORT can make it:
+# keys that refer to each other or to their own table, names that need quotes,
+# functions in generated columns, bodies that name tables of their database.
+
+control substitution on
+
+statement ok
+CREATE DATABASE xir_src_${__DATABASE__};
+
+
+statement ok
+USE xir_src_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE "Orders" (id SERIAL, v TEXT);
+
+
+statement ok
+INSERT INTO "Orders" (v) VALUES ('a');
+
+
+statement ok
+CREATE TABLE gen (a INT, g INT GENERATED ALWAYS AS (a + 1) STORED NOT NULL);
+
+
+statement ok
+INSERT INTO gen (a) VALUES (1);
+
+
+statement ok
+CREATE TABLE orders (id INT PRIMARY KEY, last_payment INT);
+
+
+statement ok
+CREATE TABLE payments (id INT PRIMARY KEY, order_id INT REFERENCES orders (id));
+
+
+statement ok
+ALTER TABLE orders ADD CONSTRAINT orders_last FOREIGN KEY (last_payment) REFERENCES payments (id);
+
+
+statement ok
+INSERT INTO orders VALUES (1, NULL);
+
+
+statement ok
+INSERT INTO payments VALUES (10, 1);
+
+
+statement ok
+UPDATE orders SET last_payment = 10;
+
+
+statement ok
+CREATE TABLE emp (id INT PRIMARY KEY, boss INT REFERENCES emp (id));
+
+
+statement ok
+INSERT INTO emp VALUES (1, 2), (2, NULL);
+
+
+statement ok
+CREATE FUNCTION f(b INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT b + 0.7';
+
+
+statement ok
+CREATE TABLE by_f (x INT, y TEXT GENERATED ALWAYS AS (f(x)::text) STORED);
+
+
+statement ok
+INSERT INTO by_f (x) VALUES (5);
+
+
+statement ok
+CREATE FUNCTION d(a TEXT) RETURNS TEXT LANGUAGE sql STABLE STRICT SECURITY DEFINER
+SET search_path = public AS 'SELECT upper(a)';
+
+
+statement ok
+CREATE TABLE log (a INT);
+
+
+statement ok
+CREATE PROCEDURE ins(a INT) LANGUAGE sql AS 'INSERT INTO log VALUES (a)';
+
+
+statement ok
+CREATE SCHEMA s1;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY s1.words AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE docs (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+SET search_path TO s1, public;
+
+
+statement ok
+CREATE INDEX docs_i ON public.docs USING inverted (id, body words);
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+INSERT INTO docs VALUES (1, 'One TWO');
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_import_references';
+
+
+statement ok
+CREATE DATABASE xir_dst_${__DATABASE__};
+
+
+statement ok
+USE xir_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/export_import_references';
+
+
+query
+INSERT INTO "Orders" (v) VALUES ('b') RETURNING id;
+----
+id
+2
+
+
+statement ok
+INSERT INTO gen (a) VALUES (2);
+
+
+query
+SELECT a, g FROM gen ORDER BY a;
+----
+a	g
+1	2
+2	3
+
+
+query
+SELECT o.id, o.last_payment, p.order_id FROM orders o JOIN payments p ON p.id = o.last_payment;
+----
+id	last_payment	order_id
+1	10	1
+
+
+statement error violates foreign key constraint "orders_last"
+INSERT INTO orders VALUES (2, 99);
+
+
+query
+SELECT id, boss FROM emp ORDER BY id;
+----
+id	boss
+1	2
+2	NULL
+
+
+statement error violates foreign key constraint "emp_boss_fkey"
+INSERT INTO emp VALUES (3, 9);
+
+
+query
+SELECT y, f(5) AS f, d('x') AS d FROM by_f;
+----
+y	f	d
+6	6	X
+
+
+query
+SELECT provolatile, proisstrict, prosecdef, proconfig AS config FROM pg_proc WHERE proname = 'd' AND pronamespace = 'public'::regnamespace;
+----
+provolatile	proisstrict	prosecdef	config
+s	t	t	{search_path=public}
+
+
+statement ok
+CALL ins(1);
+
+
+query
+SELECT a FROM log;
+----
+a
+1
+
+
+query
+SELECT pg_get_indexdef('docs_i'::regclass) AS def;
+----
+def
+CREATE INDEX docs_i ON public.docs USING inverted (id, body s1.words)
+
+
+query
+SELECT id FROM docs WHERE body @@ 'two';
+----
+id
+1
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE xir_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE xir_dst_${__DATABASE__};

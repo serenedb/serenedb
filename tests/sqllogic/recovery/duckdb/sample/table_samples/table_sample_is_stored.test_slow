@@ -1,0 +1,202 @@
+control substitution on
+
+# description: Test sampling of larger relations
+
+# required when testing table samples. See basic_sample_test.test
+statement ok
+create table materialized_range as select * from range(5000000);
+
+statement ok
+CREATE TABLE integers_1 AS SELECT range + 5 a, range b, get_current_time() AS time FROM materialized_range;
+
+query nosort initial_sample
+SELECT a::INT, b
+FROM (FROM (SELECT a, b FROM integers_1 ORDER BY b) ordered USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42)) sampled ORDER BY ALL;
+----
+
+statement ok
+CREATE TABLE integers_2 AS SELECT range + 5 a, range b, get_current_time() AS time FROM materialized_range;
+
+## samples should be the same given the same table and the same contents.
+query nosort initial_sample
+SELECT a::INT, b
+FROM (FROM (SELECT a, b FROM integers_2 ORDER BY b) ordered USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42)) sampled ORDER BY ALL;
+----
+
+statement ok
+CREATE OR REPLACE TABLE integers_1 AS SELECT range + 5 a, range b FROM materialized_range;
+
+statement ok
+CREATE OR REPLACE TABLE integers_2 AS SELECT range + 5 a, range b FROM materialized_range;
+
+statement ok
+CREATE TABLE saved_1 AS
+FROM (SELECT a, b FROM integers_1 ORDER BY b) ordered USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42);
+
+statement ok
+CREATE TABLE saved_2 AS
+FROM (SELECT a, b FROM integers_2 ORDER BY b) ordered USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42);
+
+# sample only has values in the table it was sampled from
+query
+SELECT count(*) FROM (SELECT b FROM saved_1 INTERSECT SELECT b FROM integers_1);
+----
+count
+2048
+
+query
+SELECT count(*) FROM (SELECT b FROM saved_2 INTERSECT SELECT b FROM integers_2);
+----
+count
+2048
+
+# sample exists after restart
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM saved_1;
+----
+count
+2048
+
+query
+SELECT count(*) FROM saved_2;
+----
+count
+2048
+
+query nosort initial_sample
+SELECT a::INT, b FROM saved_1 ORDER BY ALL;
+----
+
+query nosort initial_sample
+SELECT a::INT, b FROM saved_2 ORDER BY ALL;
+----
+
+query nosort histogram_5m
+SELECT floor(range / 1000000) AS bucket, count(*) AS frequency
+FROM (FROM range(5000000) USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42)) sampled
+GROUP BY bucket ORDER BY ALL;
+----
+
+query nosort histogram_5m
+SELECT floor(b / 1000000) AS bucket, count(*) AS frequency FROM saved_1 GROUP BY bucket ORDER BY ALL;
+----
+
+# adding another interval should subtract an equal number from the rest of the intervals
+statement ok
+INSERT INTO integers_1 SELECT range + 5 a, range b FROM range(5000000,6000000);
+
+statement ok
+CREATE OR REPLACE TABLE saved_1 AS
+FROM (SELECT a, b FROM integers_1 ORDER BY b) ordered USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42);
+
+query nosort histogram_6m
+SELECT floor(range / 1000000) AS bucket, count(*) AS frequency
+FROM (FROM range(6000000) USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42)) sampled
+GROUP BY bucket ORDER BY ALL;
+----
+
+query nosort histogram_6m
+SELECT floor(b / 1000000) AS bucket, count(*) AS frequency FROM saved_1 GROUP BY bucket ORDER BY ALL;
+----
+
+# If double the table count is appended, around half the sample should account for the new values.
+statement ok
+INSERT INTO integers_1 SELECT -1, -1 FROM range(6000000);
+
+query
+select count(*) from integers_1;
+----
+count
+12000000
+
+statement ok
+CREATE OR REPLACE TABLE saved_1 AS
+FROM (SELECT a, b FROM integers_1 ORDER BY b) ordered USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42);
+
+query nosort doubled
+SELECT count(*) FILTER (WHERE range < 6000000)
+FROM range(12000000) USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42);
+----
+
+## about half of the samples should have the pair '-1', 1.
+# on latest storage test its something like 997
+query nosort doubled
+SELECT count(*) FROM saved_1 WHERE a = -1 AND b = -1;
+----
+
+query nosort appended_sample
+SELECT a, b FROM saved_1 ORDER BY ALL;
+----
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# updated sample is also newly serialized
+query nosort doubled
+SELECT count(*) FROM saved_1 WHERE a = -1 AND b = -1;
+----
+
+query nosort appended_sample
+SELECT a, b FROM saved_1 ORDER BY ALL;
+----
+
+# create a view on top of the sample
+statement ok
+CREATE VIEW sample_view AS
+FROM (SELECT a, b FROM integers_1 ORDER BY b) ordered USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42);
+
+# update the sample
+statement ok
+INSERT INTO integers_1 SELECT -2, -2 FROM range(6000000);
+
+query nosort tripled
+SELECT count(*) FILTER (WHERE range < 6000000)
+FROM range(18000000) USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42);
+----
+
+# 2048 / 3 = 682 (639 is good)
+query nosort tripled
+select count(*) from sample_view where a = -2 and b = -2;
+----
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query nosort tripled
+select count(*)  from sample_view where a = -2 and b = -2;
+----
+
+# currently have 18_000_000 values in the table.
+# to try and get 1 value in the sample, we should add
+# 18000000 / 2048 = 8789 values to see 1
+
+statement ok
+INSERT INTO integers_1 SELECT -3, -3 FROM range(7000);
+
+# 1 value makes it
+query
+select count(*) from sample_view where a = -3 and b = -3;
+----
+count
+1

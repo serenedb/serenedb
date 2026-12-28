@@ -54,10 +54,6 @@ INSERT INTO tcw VALUES (3, 'c');
 
 connection default
 statement ok
-SET GLOBAL checkpoint_threshold = '1KB';
-
-connection default
-statement ok
 SET GLOBAL max_wal_size = '1KB';
 
 connection writer
@@ -96,10 +92,6 @@ SELECT (SELECT count(*) FROM tcw) AS search_rows, (SELECT count(*) FROM tcw_rows
 ----
 search_rows	duck_rows
 0	100
-
-connection after_crash
-statement ok
-SET GLOBAL checkpoint_threshold = '16MB';
 
 connection after_crash
 statement ok

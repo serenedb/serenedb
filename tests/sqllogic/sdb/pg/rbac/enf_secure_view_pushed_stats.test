@@ -1,0 +1,89 @@
+statement ok
+DROP ROLE IF EXISTS esps_att;
+
+
+statement ok
+CREATE ROLE esps_att LOGIN PASSWORD 'esps_pw';
+
+
+statement ok
+CREATE SCHEMA esps;
+
+
+statement ok
+GRANT USAGE ON SCHEMA esps TO esps_att;
+
+
+statement ok
+CREATE TABLE esps.payroll (id int, owner text, note text, salary bigint, hired date);
+
+
+statement ok
+INSERT INTO esps.payroll VALUES (1, 'esps_att', 'att note', 50000, DATE '2020-01-01'), (2, 'ceo', 'ceo esps-marker bonus', 9000000, DATE '9999-12-31');
+
+
+statement ok
+CREATE SECURE VIEW esps.mine AS SELECT id, note, salary, hired FROM esps.payroll WHERE owner = current_user;
+
+
+statement ok
+CREATE SECURE VIEW esps.masked AS SELECT id, CASE WHEN owner = current_user THEN note ELSE '***' END AS note FROM esps.payroll;
+
+
+statement ok
+CREATE FUNCTION esps.my_rows() RETURNS TABLE(id int, note text, salary bigint) LANGUAGE sql SECURITY DEFINER AS $$ SELECT id, note, salary FROM esps.payroll WHERE owner = session_user $$;
+
+
+statement ok
+GRANT SELECT ON esps.mine, esps.masked TO esps_att;
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION esps.my_rows() TO esps_att;
+
+
+connection c_esps user=esps_att password=esps_pw
+query
+SELECT count(*) AS n FROM esps.mine WHERE stats(note)::text LIKE '%esps-marker%' OR stats(salary)::text LIKE '%9000000%';
+----
+n
+0
+
+
+connection c_esps user=esps_att password=esps_pw
+query
+SELECT count(*) AS n FROM esps.masked WHERE stats(note)::text LIKE '%esps-marker%';
+----
+n
+0
+
+
+connection c_esps user=esps_att password=esps_pw
+query
+SELECT count(*) AS n FROM esps.my_rows() WHERE stats(note)::text LIKE '%esps-marker%' OR stats(salary)::text LIKE '%9000000%';
+----
+n
+0
+
+
+connection c_esps user=esps_att password=esps_pw
+query
+SELECT id, epoch_ns(hired) AS ns FROM esps.mine WHERE epoch_ns(hired) IS NOT NULL;
+----
+id	ns
+1	1577836800000000000
+
+
+query
+SELECT count(*) AS n FROM esps.payroll WHERE stats(salary)::text LIKE '%9000000%';
+----
+n
+2
+
+
+statement ok
+DROP SCHEMA esps CASCADE;
+
+
+statement ok
+DROP ROLE esps_att;

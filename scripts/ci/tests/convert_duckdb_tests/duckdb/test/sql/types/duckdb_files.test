@@ -1,0 +1,43 @@
+# name: test/sql/types/duckdb_files.test
+# description: A database file of the test becomes ours, the sections that read DuckDB's files go
+# group: [types]
+
+statement ok
+CREATE TABLE a(i INTEGER)
+
+# a DuckDB database file
+statement ok
+ATTACH '__TEST_DIR__/other.db' AS other
+
+statement ok
+CREATE TABLE other.t(i INTEGER)
+
+query I
+SELECT count(*) FROM other.t
+----
+0
+
+# a database file of DuckDB's data
+statement ok
+ATTACH 'data/storage/old.db' AS old (READ_ONLY)
+
+query I
+SELECT count(*) FROM old.t
+----
+1
+
+# a PostgreSQL database keeps its section
+statement ok
+ATTACH 'dbname=x' AS remote (TYPE postgres)
+
+# the storage of the table
+query I
+SELECT count(*) > 0 FROM pragma_storage_info('a')
+----
+true
+
+# back to the table
+query I
+SELECT count(*) FROM a
+----
+0

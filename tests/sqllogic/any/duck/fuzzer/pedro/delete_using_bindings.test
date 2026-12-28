@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test correlated limit
+
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement error "t0" not found
+DELETE FROM t0 USING ((SELECT 1) t1 INNER JOIN (SELECT 2) t2 ON t0.c0);
+
+statement error "c0" not found
+DELETE FROM t0 USING ((SELECT 1) t1 INNER JOIN (SELECT 2) t2 ON c0);

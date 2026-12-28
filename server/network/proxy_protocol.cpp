@@ -18,8 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/proxy_protocol.h"
+#include "network/proxy_protocol.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_split.h>
 #include <arpa/inet.h>
 #include <fast_float/fast_float.h>
@@ -72,7 +73,7 @@ ProxyResult ParseV2(std::span<const uint8_t> data) {
   }
   const uint8_t ver_cmd = data[12];
   const uint8_t fam = data[13];
-  const size_t addr_len = (static_cast<size_t>(data[14]) << 8) | data[15];
+  const size_t addr_len = absl::big_endian::Load16(data.data() + 14);
   const size_t total = 16 + addr_len;
   if ((ver_cmd >> 4) != 0x2) {
     return ProxyResult{.status = ProxyParse::Invalid};
@@ -93,12 +94,12 @@ ProxyResult ParseV2(std::span<const uint8_t> data) {
     if (::inet_ntop(AF_INET, data.data() + 16, buf, sizeof(buf)) != nullptr) {
       out.source_addr = buf;
     }
-    out.source_port = (static_cast<uint16_t>(data[24]) << 8) | data[25];
+    out.source_port = absl::big_endian::Load16(data.data() + 24);
   } else if (family == 0x2 && addr_len >= 36) {  // AF_INET6
     if (::inet_ntop(AF_INET6, data.data() + 16, buf, sizeof(buf)) != nullptr) {
       out.source_addr = buf;
     }
-    out.source_port = (static_cast<uint16_t>(data[48]) << 8) | data[49];
+    out.source_port = absl::big_endian::Load16(data.data() + 48);
   }
   return out;
 }

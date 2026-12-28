@@ -1,0 +1,14 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A DuckDB catalog keeps no tablespaces
+
+# serened's catalog keeps tablespaces (docs/reference/sql/statements/create-tablespace.md), and as they are server-wide, the name carries the test's database
+statement ok
+CREATE TABLESPACE ts_${__DATABASE__} LOCATION '${__TEST_DIR__}/ts';
+
+# as above
+statement ok
+DROP TABLESPACE ts_${__DATABASE__};

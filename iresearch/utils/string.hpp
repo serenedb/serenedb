@@ -22,8 +22,12 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
 #include <absl/hash/hash.h>
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -47,14 +51,8 @@ using bytes_view = basic_string_view<byte_type>;
 // NOLINTEND
 
 template<typename Char>
-inline constexpr Char kEmptyChar{};
-
-template<typename Char>
-constexpr basic_string_view<Char> kEmptyStringView{&kEmptyChar<Char>, 0};
-
-template<typename Char>
 constexpr bool IsNull(basic_string_view<Char> str) noexcept {
-  return str.data() == nullptr;
+  return !str.data();
 }
 
 template<typename ElemDst, typename ElemSrc>
@@ -71,6 +69,38 @@ inline size_t CommonPrefixLength(basic_string_view<Char> lhs,
                                  basic_string_view<Char> rhs) noexcept {
   return absl::FindLongestCommonPrefix(ViewCast<char>(lhs), ViewCast<char>(rhs))
     .size();
+}
+
+namespace detail {
+
+inline uint64_t ShortHead(const byte_type* bytes, size_t size) noexcept {
+  if (size >= sizeof(uint32_t)) {
+    const uint64_t first = absl::big_endian::Load32(bytes);
+    const uint64_t last =
+      absl::big_endian::Load32(bytes + size - sizeof(uint32_t));
+    return first << 32 | last << (64 - 8 * size);
+  }
+  if (size == 0) {
+    return 0;
+  }
+  const auto byte = [&](size_t at) {
+    return uint64_t{bytes[at]} << (56 - 8 * at);
+  };
+  return byte(0) | byte(size / 2) | byte(size - 1);
+}
+
+}  // namespace detail
+
+IRS_FORCE_INLINE inline uint64_t HeadAt(bytes_view key, size_t skip) noexcept {
+  constexpr size_t kWord = sizeof(uint64_t);
+  const size_t offset = std::min(skip, key.size());
+  if (key.size() < kWord) {
+    return detail::ShortHead(key.data() + offset, key.size() - offset);
+  }
+  const size_t from = std::min(offset, key.size() - kWord);
+  const size_t skipped = offset - from;
+  return absl::big_endian::Load64(key.data() + from)
+         << 4 * skipped << 4 * skipped;
 }
 
 }  // namespace irs

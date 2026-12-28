@@ -1,0 +1,88 @@
+statement ok
+DROP ROLE IF EXISTS edah_vedernikoff;
+
+
+statement ok
+DROP ROLE IF EXISTS edah_owner;
+
+
+statement ok
+CREATE ROLE edah_vedernikoff LOGIN PASSWORD 'edah_pw';
+
+
+statement ok
+CREATE ROLE edah_owner;
+
+
+statement ok
+CREATE SCHEMA edah_hidden;
+
+
+statement ok
+CREATE SCHEMA edah_shown;
+
+
+statement ok
+GRANT USAGE ON SCHEMA edah_shown TO edah_vedernikoff;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE edah_owner IN SCHEMA edah_hidden GRANT SELECT ON TABLES TO edah_owner;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE edah_owner IN SCHEMA edah_shown GRANT SELECT ON TABLES TO edah_owner;
+
+
+query
+SELECT count(*) AS n FROM pg_default_acl WHERE defaclrole = 'edah_owner'::regrole;
+----
+n
+2
+
+
+query
+SELECT count(*) AS n FROM pg_shdepend WHERE refobjid = 'edah_owner'::regrole AND classid = 'pg_default_acl'::regclass;
+----
+n
+2
+
+
+connection c_ved user=edah_vedernikoff password=edah_pw
+query
+SELECT n.nspname, unnest(d.defaclacl::text[]) AS acl FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace WHERE d.defaclrole = 'edah_owner'::regrole;
+----
+nspname	acl
+edah_shown	edah_owner=r/edah_owner
+
+
+connection c_ved user=edah_vedernikoff password=edah_pw
+query
+SELECT count(*) AS n FROM pg_shdepend WHERE refobjid = 'edah_owner'::regrole AND classid = 'pg_default_acl'::regclass;
+----
+n
+1
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE edah_owner IN SCHEMA edah_hidden REVOKE SELECT ON TABLES FROM edah_owner;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE edah_owner IN SCHEMA edah_shown REVOKE SELECT ON TABLES FROM edah_owner;
+
+
+statement ok
+DROP SCHEMA edah_hidden;
+
+
+statement ok
+DROP SCHEMA edah_shown;
+
+
+statement ok
+DROP ROLE edah_vedernikoff;
+
+
+statement ok
+DROP ROLE edah_owner;

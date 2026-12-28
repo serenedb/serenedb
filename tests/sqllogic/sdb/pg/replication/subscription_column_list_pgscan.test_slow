@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rcol_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rcol_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -21,13 +30,13 @@ CREATE TABLE rcol_t (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER);
 
 
 statement error
-CREATE SUBSCRIPTION rcol_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rcol_pub_ab, rcol_pub_all WITH (slot_name = 'rcol_bad');
+CREATE SUBSCRIPTION rcol_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rcol_pub_ab, rcol_pub_all WITH (slot_name = 'rcol_bad');
 ----
 db error: ERROR: cannot use different column lists for table "public.rcol_t" in different publications
 
 
 statement ok
-CREATE SUBSCRIPTION rcol_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rcol_pub_ab, rcol_pub_ab2 WITH (slot_name = 'rcol_sub');
+CREATE SUBSCRIPTION rcol_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rcol_pub_ab, rcol_pub_ab2 WITH (slot_name = 'rcol_sub');
 
 
 query ok retry 240 backoff 250ms
@@ -60,3 +69,12 @@ CALL postgres_execute('rcol_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rcol
 
 statement ok
 DETACH rcol_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

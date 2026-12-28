@@ -1,0 +1,570 @@
+statement ok
+CREATE TABLE vsf_t(i int);
+
+
+statement ok
+INSERT INTO vsf_t SELECT * FROM generate_series(1, 3);
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, (CASE WHEN nextval('vsf_s') > 0 THEN 1 ELSE 2 END) > 5 AS x FROM vsf_t ORDER BY i;
+----
+i	x
+1	f
+2	f
+3	f
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT count(CASE WHEN nextval('vsf_s') > 0 THEN 1 ELSE 2 END) AS n FROM vsf_t;
+----
+n
+3
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, count(CASE WHEN nextval('vsf_s') > 0 THEN 1 ELSE 2 END) OVER () AS n FROM vsf_t ORDER BY i;
+----
+i	n
+1	3
+2	3
+3	3
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, COALESCE(CASE WHEN nextval('vsf_s') > 0 THEN NULL::int END, 5) AS c FROM vsf_t ORDER BY i;
+----
+i	c
+1	5
+2	5
+3	5
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, (CASE WHEN nextval('vsf_s') > 0 THEN 1 ELSE 2 END) BETWEEN 5 AND 6 AS b FROM vsf_t ORDER BY i;
+----
+i	b
+1	f
+2	f
+3	f
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, i BETWEEN nextval('vsf_s') AND 0 AS b FROM vsf_t ORDER BY i;
+----
+i	b
+1	f
+2	f
+3	f
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, (SELECT 1) BETWEEN nextval('vsf_s') AND 0 AS b FROM vsf_t ORDER BY i;
+----
+i	b
+1	f
+2	f
+3	f
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, (SELECT 1) BETWEEN 5 AND nextval('vsf_s') AS b FROM vsf_t ORDER BY i;
+----
+i	b
+1	f
+2	f
+3	f
+
+
+statement error currval.*not yet defined in this session
+SELECT currval('vsf_s');
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, nextval('vsf_s') > 0 AND i > 5 AS a FROM vsf_t ORDER BY i;
+----
+i	a
+1	f
+2	f
+3	f
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, nextval('vsf_s') < 0 OR i < 5 AS o FROM vsf_t ORDER BY i;
+----
+i	o
+1	t
+2	t
+3	t
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, i > 5 AND nextval('vsf_s') > 0 AS a FROM vsf_t ORDER BY i;
+----
+i	a
+1	f
+2	f
+3	f
+
+
+statement error currval.*not yet defined in this session
+SELECT currval('vsf_s');
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT count(*) AS n FROM (SELECT nextval('vsf_s') AS v FROM vsf_t) sub;
+----
+n
+3
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT nextval('vsf_s') AS v FROM vsf_t) sub;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=3) Projections: v
+    IRESEARCH_SCAN (est=3) Table: vsf_t; Output: row-count only
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT max(i) AS m FROM (SELECT i, nextval('vsf_s') AS v FROM vsf_t) sub;
+----
+m
+3
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT x FROM (SELECT CASE WHEN nextval('vsf_s') > 0 THEN 1 ELSE 2 END AS x FROM vsf_t) sub WHERE x > 5;
+----
+x
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i, v FROM (SELECT i, nextval('vsf_s') AS v FROM vsf_t LIMIT 10) sub WHERE i > 100;
+----
+i	v
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT i, v FROM (SELECT i, nextval('vsf_s') AS v FROM vsf_t LIMIT 10) sub WHERE i > 100;
+----
+QUERY PLAN
+FILTER (est=3) Expression: false
+  PROJECTION (est=0) Projections: i, v
+    IRESEARCH_SCAN (est=3) Table: vsf_t; Projections: i
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT i FROM (SELECT i FROM vsf_t LIMIT 10) sub WHERE nextval('vsf_s') > 0 AND i > 100;
+----
+i
+
+
+statement error currval.*not yet defined in this session
+SELECT currval('vsf_s');
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT count(*) AS n FROM vsf_t JOIN (SELECT i + 100 AS j, nextval('vsf_s') AS v FROM vsf_t) s ON vsf_t.i = s.j;
+----
+n
+0
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM vsf_t JOIN (SELECT i + 100 AS j, nextval('vsf_s') AS v FROM vsf_t) s ON vsf_t.i = s.j;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=3) Join Type: INNER; Conditions: j = i
+    PROJECTION (est=3) Projections: j, v
+      IRESEARCH_SCAN (est=3) Table: vsf_t; Projections: i
+    IRESEARCH_SCAN (est=3) Table: vsf_t; Projections: i
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT count(*) AS n FROM vsf_t LEFT JOIN (SELECT i + 100 AS j, nextval('vsf_s') AS v FROM vsf_t) s ON vsf_t.i = s.j;
+----
+n
+3
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE SEQUENCE vsf_s;
+
+
+query
+SELECT count(*) AS n FROM vsf_t WHERE i IN (SELECT j FROM (SELECT i + 100 AS j, nextval('vsf_s') AS v FROM vsf_t) s);
+----
+n
+0
+
+
+query
+SELECT currval('vsf_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP SEQUENCE vsf_s;
+
+
+statement ok
+CREATE TYPE vsf_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE SEQUENCE vsf_where;
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 3) t(i) WHERE (DATE '2024-01-01' + nextval('vsf_where')::int) = TIMESTAMP '2024-01-01 12:00:00';
+----
+n
+0
+
+
+query
+SELECT nextval('vsf_where') - 1 AS calls;
+----
+calls
+3
+
+
+statement ok
+SELECT setval('vsf_where', 1, false);
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 3) t(i) WHERE (CASE WHEN nextval('vsf_where') > 0 THEN 'happy'::vsf_mood END)::text = 'zzz';
+----
+n
+0
+
+
+query
+SELECT nextval('vsf_where') - 1 AS calls;
+----
+calls
+3
+
+
+statement ok
+SELECT setval('vsf_where', 1, false);
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 3) t(i) WHERE (CASE WHEN nextval('vsf_where') > 0 THEN 'happy'::vsf_mood END)::text IN ('zzz', 'yyy');
+----
+n
+0
+
+
+query
+SELECT nextval('vsf_where') - 1 AS calls;
+----
+calls
+3
+
+
+statement ok
+SELECT setval('vsf_where', 1, false);
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM generate_series(1, 3) t(i) WHERE (DATE '2024-01-01' + nextval('vsf_where')::int) = TIMESTAMP '2024-01-01 12:00:00';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=1) Expression: constant_or_null(false, ('2024-01-01'::DATE + CAST(nextval('vsf_where') AS INTEGER)))
+    GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+query
+SELECT i FROM (SELECT i FROM vsf_t LIMIT 10) sub WHERE nextval('vsf_where') > 0 AND i + 0 > 100;
+----
+i
+
+
+onlyif postgres
+query
+SELECT nextval('vsf_where') - 1 AS calls;
+----
+calls
+3
+
+
+skipif postgres
+query
+SELECT nextval('vsf_where') - 1 AS calls;
+----
+calls
+0
+
+
+statement ok
+DROP SEQUENCE vsf_where;
+
+
+statement ok
+DROP TYPE vsf_mood;
+
+
+statement ok
+DROP TABLE vsf_t;

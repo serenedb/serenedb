@@ -3,7 +3,6 @@ import os
 import pathlib
 import random
 import shlex
-import tempfile
 import sys
 import threading
 import time
@@ -15,8 +14,6 @@ for _p in (HERE, os.path.join(os.path.dirname(HERE), "harness")):
         sys.path.insert(0, _p)
 
 import psycopg
-
-import shutil
 
 import capture
 import chaos as chaos_mod
@@ -72,11 +69,8 @@ def preflight(dsn):
             cur.execute("SELECT version()")
             info["server_version"] = cur.fetchone()[0][:120]
             info["fault_injection"] = os.environ.get("SDB_FAULT_INJECTION", "1") != "0"
-            try:
-                cur.execute("SELECT count(*) FROM sdb_catalog_sets()")
-                info["catalog_sets_rows"] = cur.fetchone()[0]
-            except Exception as exc:
-                info["catalog_sets_rows"] = f"unavailable: {exc}"[:120]
+            cur.execute("SELECT count(*) FROM pg_class")
+            info["relations"] = cur.fetchone()[0]
     info["psycopg"] = psycopg.__version__
     info["libpq"] = psycopg.pq.version()
     return info
@@ -163,7 +157,7 @@ def main(argv=None):
     print(f"[stress] iceberg_fixtures={len(fixtures)}")
     print(f"[stress] port={server.port} fault_injection={info['fault_injection']} "
           f"psycopg={info['psycopg']} libpq={info['libpq']} "
-          f"catalog_sets_rows={info['catalog_sets_rows']}")
+          f"relations={info['relations']}")
 
     jrnl = journal_mod.Journal(outdir / "ops.jsonl")
     findings = []
@@ -182,8 +176,6 @@ def main(argv=None):
         except Exception as exc:
             print(f"[stress] warning: could not reset fault points: {exc}")
 
-    attach_root = tempfile.mkdtemp(prefix="sdbstress-att-",
-                                   dir=profile.datadir_root)
     rest_fixture = None
     workload = None
     if profile.scenario in config.SCENARIOS_NEEDING_ICEBERG_REST:
@@ -204,7 +196,7 @@ def main(argv=None):
         print(f"[stress] workload backend={backend} table={workload.table} "
               f"index={workload.index} dim={profile.dim} seed_docs={profile.seed_docs}")
     env = {"iceberg_fixtures": fixtures, "host": "127.0.0.1",
-           "port": server.port, "attach_root": attach_root, "workload": workload}
+           "port": server.port, "workload": workload}
     workers = [
         Worker(i, dsn, profile, run_tag, seed, jrnl, broker, stop_event,
                pause_event, findings, findings_lock, planned_downtime, env)
@@ -517,7 +509,6 @@ def main(argv=None):
                   f"(containers {rest_fixture.minio}, {rest_fixture.rest})")
         else:
             rest_fixture.stop()
-    shutil.rmtree(attach_root, ignore_errors=True)
 
     if final_findings or verdict != ALIVE:
         print(f"[stress] FAIL verdict={verdict} findings={len(final_findings)}")
@@ -561,7 +552,7 @@ def run_oracle(workers, pause_event, dsn, run_tag, datadir, oid_registry, label,
                 conn.autocommit = True
                 snap = snapshot_mod.take(conn, run_tag, datadir=datadir,
                                          scan_artifacts=scan_artifacts)
-                found = oracle.run_all(models, snap, conn, oid_registry)
+                found = oracle.run_all(models, snap, oid_registry)
             if while_drained is not None:
                 while_drained()
             return found

@@ -2,22 +2,17 @@ from sqllogic_gen import Test
 
 CAUSES = {
     "aggregate_type": "Aggregates over integers and numeric return other types than PostgreSQL's",
-    "catalog_content": "SereneDB lacks catalog content PostgreSQL has: builtin object descriptions, every SQL "
-                       "feature, the column types of system views",
+    "client_serial": "pg_stat_ssl.client_serial is a text, because the serial number of a certificate can have more "
+                     "digits than a numeric",
     "deparse": "Deparsed definitions differ: defaults lose their casts, checks print IN and BETWEEN, views "
-               "print count_star()",
-    "duckdb_types": "SereneDB has types PostgreSQL lacks: geometry, union, variant",
-    "fk_operators": "pg_constraint leaves foreign key operators NULL and pg_depend lacks a default's dependency "
-                    "on its type",
+               "print qualified names",
+    "sdb_types": "SereneDB has types PostgreSQL lacks: geometry, union, variant",
     "group_by": "GROUP BY a table alias that is also an output column name is rejected",
     "index_am": "SereneDB indexes use access methods of their own",
     "index_desc": "CREATE INDEX drops DESC",
     "numeric": "A bare numeric is DECIMAL(38,10)",
-    "owner": "The bootstrap superuser has oid 16384, not 10, and public belongs to postgres, not "
-             "pg_database_owner",
-    "pgonly": "Identity columns, referential actions, PL/pgSQL and DDL ORMs emit are not supported, and a jsonb column "
-              "is json",
-    "quoted_keywords": "quote_ident, regclass and regtype quote words only DuckDB reserves",
+    "pgonly": "Identity columns, referential actions, PL/pgSQL and DDL ORMs emit are not supported, a jsonb column "
+              "is json, and a column of a domain over a built-in type has the base type",
     "ri_triggers": "SereneDB checks foreign keys without internal triggers",
     "serial_sequence": "serial creates a bigint sequence where PostgreSQL creates an integer one",
     "server_credentials": "pg_foreign_server shows options that carry credentials, so only a superuser reads it",
@@ -198,7 +193,10 @@ t.statement("GRANT SELECT ON customers TO conf_reader")
 t.statement("GRANT SELECT, INSERT ON orders TO conf_reader")
 t.statement("GRANT SELECT ON app.order_totals TO conf_reader")
 
-UNMATCHED = "('sdb_progress', 'sdb_metrics', 'sdb_settings', 'pg_stat_progress_create_table_as')"
+UNMATCHED = ("('sdb_progress', 'sdb_metrics', 'sdb_flags', 'sdb_contributors', "
+             "'sdb_licenses', 'sdb_columns', 'sdb_constraints', 'sdb_databases', "
+             "'sdb_indexes', 'sdb_logs', 'sdb_schemas', 'sdb_tables', 'sdb_types', "
+             "'sdb_views', 'pg_stat_progress_create_table_as')")
 
 
 def shape(namespace, differing=""):
@@ -214,10 +212,9 @@ ORDER BY c.relname::text COLLATE "C", a.attnum'''
 
 
 check(shape("pg_catalog", """
-  AND (c.relname::text, a.attname::text) @NOT IN (('pg_replication_origin_status', 'local_lsn'),
-    ('pg_replication_origin_status', 'remote_lsn'), ('pg_stat_io', 'extend_bytes'), ('pg_stat_io', 'read_bytes'),
-    ('pg_stat_io', 'write_bytes'), ('pg_stat_ssl', 'client_serial'), ('pg_stat_subscription', 'latest_end_lsn'),
-    ('pg_stat_subscription', 'received_lsn'), ('pg_stat_wal', 'wal_bytes'))"""), "catalog_content")
+  AND (c.relname::text, a.attname::text) @NOT IN (('pg_stat_io', 'extend_bytes'), ('pg_stat_io', 'read_bytes'),
+    ('pg_stat_io', 'write_bytes'), ('pg_stat_ssl', 'client_serial'), ('pg_stat_wal', 'wal_bytes'))"""),
+      "numeric", "client_serial")
 check(shape("information_schema"))
 
 SYSTEM_RELATIONS = f"""WHERE c.relnamespace IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
@@ -248,12 +245,12 @@ JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
 {SYSTEM_ORDER}, a.attnum''')
 check(f"""SELECT oid, spcname, pg_catalog.pg_get_userbyid(spcowner) AS spcowner, {acl("spcacl")}, spcoptions
 FROM pg_catalog.pg_tablespace
+WHERE spcname IN ('pg_default', 'pg_global')
 ORDER BY oid""")
 check(f'''SELECT oid::regnamespace::text AS oid, nspname, pg_catalog.pg_get_userbyid(nspowner) AS nspowner, {acl("nspacl")}
 FROM pg_catalog.pg_namespace
-WHERE (oid IN {oids(MAIN)} OR nspname IN ('pg_catalog', 'public', 'information_schema'))
-  AND oid::regnamespace::text @NOT IN ('public')
-ORDER BY oid::regnamespace::text COLLATE "C"''', "owner")
+WHERE oid IN {oids(MAIN)} OR nspname IN ('pg_catalog', 'public', 'information_schema')
+ORDER BY oid::regnamespace::text COLLATE "C"''')
 
 
 def pg_class(scope):
@@ -422,8 +419,7 @@ ORDER BY oid''', "text_search")
 check(f'''SELECT {TYPE_COLUMNS}
 FROM pg_catalog.pg_type
 WHERE oid >= 10000 AND oid < 16384
-  AND typname::text @NOT IN ('columns', '_columns')
-ORDER BY typnamespace::regnamespace::text COLLATE "C", typname::text COLLATE "C"''', "quoted_keywords")
+ORDER BY typnamespace::regnamespace::text COLLATE "C", typname::text COLLATE "C"''')
 check(f'''SELECT indexrelid::regclass::text AS indexrelid, indrelid::regclass::text AS indrelid, indnatts, indnkeyatts,
   indisunique, indnullsnotdistinct, indisprimary, indisexclusion, indimmediate, indisclustered, indisvalid,
   indcheckxmin, indisready, indislive, indisreplident, array_to_string(indkey::int2[], ' ') AS indkey,
@@ -435,10 +431,8 @@ WHERE indrelid IN {relations(MAIN)}
 ORDER BY indexrelid::regclass::text COLLATE "C"''', "index_desc")
 check(pg_constraint(MAIN, """
   AND (conname, conrelid::regclass::text, contypid::regtype::text) @NOT IN (
-    ('child_tab_unique_id_fkey', 'app.child_tab', '-'), ('order_items_order_id_fkey', 'order_items', '-'),
-    ('orders_amount_check', 'orders', '-'), ('orders_customer_id_fkey', 'orders', '-'),
-    ('orders_status_check', 'orders', '-'), ('unique_tab_qty_check', 'app.unique_tab', '-'))"""),
-      "deparse", "fk_operators")
+    ('orders_amount_check', 'orders', '-'), ('orders_status_check', 'orders', '-'),
+    ('unique_tab_qty_check', 'app.unique_tab', '-'))"""), "deparse")
 check(f"""SELECT adrelid::regclass::text AS adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid) AS adbin,
   pg_catalog.pg_get_expr(adbin, adrelid, true) AS adbin_pretty
 FROM pg_catalog.pg_attrdef
@@ -449,14 +443,13 @@ ORDER BY adrelid::regclass::text COLLATE "C", adnum""", "deparse")
 check(pg_description(MAIN))
 check(pg_depend(MAIN, """
 WHERE (q.classid, q.objid, (q.objsubid)::text, q.refclassid, q.refobjid, (q.refobjsubid)::text, (q.deptype)::text) @NOT IN (
-    ('pg_attrdef', 'customers default 5', '0', 'pg_type', 'app.mood', '0', 'n'),
     ('pg_trigger', 'internal trigger on app.child_tab', '0', 'pg_constraint', 'child_tab_unique_id_fkey on app.child_tab', '0', 'i'),
     ('pg_trigger', 'internal trigger on app.unique_tab', '0', 'pg_constraint', 'child_tab_unique_id_fkey on app.child_tab', '0', 'i'),
     ('pg_trigger', 'internal trigger on customers', '0', 'pg_constraint', 'orders_customer_id_fkey on orders', '0', 'i'),
     ('pg_trigger', 'internal trigger on order_items', '0', 'pg_constraint', 'order_items_order_id_fkey on order_items', '0', 'i'),
     ('pg_trigger', 'internal trigger on orders', '0', 'pg_constraint', 'order_items_order_id_fkey on order_items', '0', 'i'),
     ('pg_trigger', 'internal trigger on orders', '0', 'pg_constraint', 'orders_customer_id_fkey on orders', '0', 'i'))"""),
-      "ri_triggers", "fk_operators")
+      "ri_triggers")
 check(pg_shdepend(MAIN))
 check(pg_sequence(MAIN, """
   AND seqrelid::regclass::text @NOT IN ('customers_id_seq')"""), "serial_sequence")
@@ -496,9 +489,8 @@ WHERE inhrelid IN {relations(MAIN)} OR inhparent IN {relations(MAIN)}""")
 check(f'''SELECT {db("catalog_name")}, schema_name, schema_owner, {db("default_character_set_catalog")},
   default_character_set_schema, default_character_set_name, sql_path
 FROM information_schema.schemata
-WHERE (schema_name IN {quoted(MAIN)} OR schema_name IN ('pg_catalog', 'information_schema'))
-  AND schema_name @NOT IN ('public')
-ORDER BY schema_name::text COLLATE "C"''', "owner")
+WHERE schema_name IN {quoted(MAIN)} OR schema_name IN ('pg_catalog', 'information_schema')
+ORDER BY schema_name::text COLLATE "C"''')
 check(f'''SELECT {db("table_catalog")}, table_schema, table_name, table_type, self_referencing_column_name,
   reference_generation, {db("user_defined_type_catalog")}, user_defined_type_schema, user_defined_type_name,
   is_insertable_into, is_typed, commit_action
@@ -648,7 +640,7 @@ check("""SELECT 'postgres'::regrole::oid AS postgres_oid,
   pg_catalog.obj_description('pg_catalog'::regnamespace, 'pg_namespace') AS pg_catalog_description,
   pg_catalog.obj_description('public'::regnamespace, 'pg_namespace') AS public_description,
   pg_catalog.obj_description(23, 'pg_type') AS int4_description,
-  pg_catalog.obj_description('int4in'::regproc, 'pg_proc') AS int4in_description""", "owner", "toast", "catalog_content")
+  pg_catalog.obj_description('int4in'::regproc, 'pg_proc') AS int4in_description""", "toast")
 check(f'''SELECT c.oid::regclass::text AS index_name,
   (SELECT a.amname::text FROM pg_catalog.pg_am a WHERE a.oid = c.relam) AS amname
 FROM pg_catalog.pg_class c
@@ -659,7 +651,7 @@ check("""SELECT 'pg_class'::regclass::oid AS pg_class, 'pg_catalog.pg_class'::re
   'pg_proc'::regclass::oid AS pg_proc, 'pg_attribute'::regclass::oid AS pg_attribute,
   'pg_constraint'::regclass::oid AS pg_constraint, 'pg_description'::regclass::oid AS pg_description,
   to_regclass('pg_class')::oid AS to_regclass, to_regclass('no_such_relation')::text AS to_regclass_missing""")
-check("SELECT 'information_schema.columns'::regclass::text AS columns_view", "quoted_keywords")
+check("SELECT 'information_schema.columns'::regclass::text AS columns_view")
 check("""SELECT 'pg_catalog.array_in'::regproc::oid AS array_in_qualified,
   'pg_catalog.array_in'::regproc::text AS array_in_text, 'array_in'::regproc::oid AS array_in,
   'array_recv'::regproc::oid AS array_recv, 'int4in'::regproc::oid AS int4in,
@@ -678,7 +670,7 @@ check("""SELECT 'int4'::regtype::oid AS int4, 'integer'::regtype::text AS intege
   1007::regtype::text AS type_1007, to_regtype('int4')::oid AS to_regtype,
   to_regtype('timestamp with time zone')::text AS to_regtype_tz,
   to_regtype('no_such_type')::text AS to_regtype_missing""")
-check("""SELECT 'pg_catalog'::regnamespace::oid AS pg_catalog, 'public'::regnamespace::oid AS public,
+check("""SELECT 'pg_catalog'::regnamespace::oid AS pg_catalog, 'public'::regnamespace::text AS public,
   'information_schema'::regnamespace::text AS information_schema, 11::regnamespace::text AS namespace_11""")
 check("SELECT 'english'::regconfig::text AS english", "text_search")
 check("""SELECT v.typid, v.typmod, pg_catalog.format_type(v.typid::oid, v.typmod) AS formatted
@@ -908,21 +900,22 @@ DBEAVER_CONSTRAINTS = ("SELECT c.oid,c.*,t.relname as tabrelname,rt.relnamespace
 DBEAVER_CONSTRAINT_COLUMNS = ", ".join(f"c{n}" for n in range(1, 34))
 check(f'''SELECT coalesce((SELECT x.conname::text FROM pg_catalog.pg_constraint x WHERE x.oid = q.c1), q.c1::text) AS oid,
   coalesce((SELECT x.conname::text FROM pg_catalog.pg_constraint x WHERE x.oid = q.c2), q.c2::text) AS oid,
-  q.c3 AS conname, q.c4 AS connamespace, q.c5 AS contype, q.c6 AS condeferrable, q.c7 AS condeferred,
+  q.c3 AS conname, q.c4::regnamespace::text AS connamespace, q.c5 AS contype, q.c6 AS condeferrable, q.c7 AS condeferred,
   q.c8 AS conenforced, q.c9 AS convalidated, q.c10::regclass::text AS conrelid, q.c11 AS contypid,
   q.c12::regclass::text AS conindid, q.c13 AS conparentid, q.c14::regclass::text AS confrelid,
   translate((q.c15)::text, ' ', '_') AS confupdtype, translate((q.c16)::text, ' ', '_') AS confdeltype,
   translate((q.c17)::text, ' ', '_') AS confmatchtype, q.c18 AS conislocal, q.c19 AS coninhcount,
   q.c20 AS connoinherit, q.c21 AS conperiod, q.c22 AS conkey, q.c23 AS confkey, q.c27 AS confdelsetcols,
-  q.c28 AS conexclop, (q.c29) IS NOT NULL AS conbin, q.c30 AS tabrelname, q.c31 AS refnamespace, q.c32 AS description FROM (
+  q.c28 AS conexclop, (q.c29) IS NOT NULL AS conbin, q.c30 AS tabrelname, q.c31::regnamespace::text AS refnamespace,
+  q.c32 AS description FROM (
 {DBEAVER_CONSTRAINTS}
 ) q({DBEAVER_CONSTRAINT_COLUMNS})
 ORDER BY q.c3::text COLLATE "C"''')
 check(f'''SELECT q.c3 AS conname, q.c24 AS conpfeqop, q.c25 AS conppeqop, q.c26 AS conffeqop, q.c33 AS consrc_copy FROM (
 {DBEAVER_CONSTRAINTS}
 ) q({DBEAVER_CONSTRAINT_COLUMNS})
-WHERE q.c3 @NOT IN ('order_items_order_id_fkey', 'orders_amount_check', 'orders_customer_id_fkey', 'orders_status_check')
-ORDER BY q.c3::text COLLATE "C"''', "deparse", "fk_operators")
+WHERE q.c3 @NOT IN ('orders_amount_check', 'orders_status_check')
+ORDER BY q.c3::text COLLATE "C"''', "deparse")
 check('''SELECT q.c1::regnamespace::text AS oid, q.c2::regnamespace::text AS oid, q.c3 AS nspname,
   pg_catalog.pg_get_userbyid(q.c4) AS nspowner,
   (SELECT string_agg(x::text, ',' ORDER BY x::text COLLATE "C") FROM unnest(q.c5) x) AS nspacl,
@@ -930,8 +923,7 @@ check('''SELECT q.c1::regnamespace::text AS oid, q.c2::regnamespace::text AS oid
 SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n left outer join pg_catalog.pg_description d on d.objoid=n.oid and d.objsubid=0 and d.classoid='pg_namespace'::regclass WHERE n.nspname NOT LIKE 'pg_temp%' AND n.nspname NOT LIKE 'pg_toast_temp%' ORDER BY nspname
 ) q(c1, c2, c3, c4, c5, c6)
 WHERE q.c3 IS DISTINCT FROM 'pg_toast'
-  AND q.c3 @NOT IN ('public')
-ORDER BY q.c3::text COLLATE "C"''', "owner")
+ORDER BY q.c3::text COLLATE "C"''')
 check('''SELECT q.c1::regclass::text AS oid, q.c2::regclass::text AS oid, q.c3 AS relname,
   q.c4::regnamespace::text AS relnamespace, q.c5::regtype::text AS reltype, q.c6 AS reloftype,
   pg_catalog.pg_get_userbyid(q.c7) AS relowner, q.c8 AS relam, q.c10 AS reltablespace, q.c16 AS relhasindex,
@@ -1047,7 +1039,7 @@ check('''SELECT q.nspname, q.oid::regtype::text AS oid, q.typname, q.typtype, q.
 SELECT ns.nspname, t.oid, t.typname, t.typtype, t.typnotnull, t.elemtypoid FROM ( SELECT typ.oid, typ.typnamespace, typ.typname, typ.typtype, typ.typrelid, typ.typnotnull, typ.relkind, elemtyp.oid AS elemtypoid, elemtyp.typname AS elemtypname, elemcls.relkind AS elemrelkind, CASE WHEN elemproc.proname='array_recv' THEN 'a' ELSE elemtyp.typtype END AS elemtyptype FROM ( SELECT typ.oid, typnamespace, typname, typrelid, typnotnull, relkind, typelem AS elemoid, CASE WHEN proc.proname='array_recv' THEN 'a' ELSE typ.typtype END AS typtype, CASE WHEN proc.proname='array_recv' THEN typ.typelem WHEN typ.typtype='r' THEN rngsubtype WHEN typ.typtype='m' THEN (SELECT rngtypid FROM pg_range WHERE rngmultitypid = typ.oid) WHEN typ.typtype='d' THEN typ.typbasetype END AS elemtypoid FROM pg_type AS typ LEFT JOIN pg_class AS cls ON (cls.oid = typ.typrelid) LEFT JOIN pg_proc AS proc ON proc.oid = typ.typreceive LEFT JOIN pg_range ON (pg_range.rngtypid = typ.oid) ) AS typ LEFT JOIN pg_type AS elemtyp ON elemtyp.oid = elemtypoid LEFT JOIN pg_class AS elemcls ON (elemcls.oid = elemtyp.typrelid) LEFT JOIN pg_proc AS elemproc ON elemproc.oid = elemtyp.typreceive ) AS t JOIN pg_namespace AS ns ON (ns.oid = typnamespace) WHERE typtype IN ('b', 'r', 'm', 'e', 'd') OR (typtype = 'c' AND relkind='c') OR (typtype = 'p' AND typname IN ('record', 'void', 'unknown')) OR (typtype = 'a' AND ( elemtyptype IN ('b', 'r', 'm', 'e', 'd') OR (elemtyptype = 'p' AND elemtypname IN ('record', 'void')) OR (elemtyptype = 'c' AND elemrelkind='c') )) ORDER BY CASE WHEN typtype IN ('b', 'e', 'p') THEN 0 WHEN typtype = 'r' THEN 1 WHEN typtype = 'm' THEN 2 WHEN typtype = 'c' THEN 3 WHEN typtype = 'd' AND elemtyptype <> 'a' THEN 4 WHEN typtype = 'a' THEN 5 WHEN typtype = 'd' AND elemtyptype = 'a' THEN 6 END
 ) q
 WHERE q.typname @NOT IN ('_geometry', '_union', '_variant', 'geometry', 'union', 'variant')
-ORDER BY q.typname::text COLLATE "C"''', "duckdb_types")
+ORDER BY q.typname::text COLLATE "C"''', "sdb_types")
 check(f'''SELECT q.schemaname, q.tablename, q.indexname, q.tablespace,
   replace(q.indexdef, ' USING inverted ', ' USING btree ') AS indexdef FROM (
 SELECT schemaname, tablename, indexname, tablespace, indexdef FROM pg_indexes WHERE schemaname IN ('public', 'app')
@@ -1138,7 +1130,7 @@ SELECT nsp.oid, nsp.nspname as name, pg_catalog.has_schema_privilege(nsp.oid, 'C
 ) q
 ORDER BY q."name"::text COLLATE "C"''')
 check('''SELECT q.oid::regclass::text AS oid, q."name", q.triggercount, q.has_enable_triggers, q.is_partitioned, q."schema",
-  q.schema_id, q.is_partition, q.description, q.rlspolicy, q.forcerlspolicy FROM (
+  q.schema_id::regnamespace::text AS schema_id, q.is_partition, q.description, q.rlspolicy, q.forcerlspolicy FROM (
 SELECT rel.oid, rel.relname AS name, (SELECT count(*) FROM pg_catalog.pg_trigger WHERE tgrelid=rel.oid AND tgisinternal = FALSE) AS triggercount, (SELECT count(*) FROM pg_catalog.pg_trigger WHERE tgrelid=rel.oid AND tgisinternal = FALSE AND tgenabled = 'O') AS has_enable_triggers, (CASE WHEN rel.relkind = 'p' THEN true ELSE false END) AS is_partitioned, nsp.nspname AS schema, nsp.oid AS schema_id, rel.relispartition AS is_partition, pg_catalog.obj_description(rel.oid, 'pg_class') AS description, rel.relrowsecurity AS rlspolicy, rel.relforcerowsecurity AS forcerlspolicy FROM pg_catalog.pg_class rel LEFT JOIN pg_catalog.pg_namespace nsp ON rel.relnamespace = nsp.oid WHERE rel.relkind IN ('r','t','f','p') AND rel.relnamespace = 'public'::regnamespace::oid::oid AND NOT rel.relispartition ORDER BY rel.relname
 ) q
 ORDER BY q."name"::text COLLATE "C"''')
@@ -1224,9 +1216,8 @@ SELECT e.oid, n.nspname = ANY(current_schemas(true)), n.nspname, e.typname FROM 
 check('''SELECT q.oid::regtype::text AS oid, q.typarray::regtype::text AS typarray FROM (
 select b.oid, b.typarray from pg_catalog.pg_type a left join pg_catalog.pg_type b on b.oid = a.typelem where a.typcategory = 'A' group by b.oid, b.typarray order by b.oid
 ) q
-WHERE q.oid::regtype::text @NOT IN ('geometry', 'information_schema."columns"', 'information_schema.columns', '"union"',
-    'union', 'variant')
-ORDER BY q.oid::regtype::text COLLATE "C"''', "duckdb_types", "quoted_keywords")
+WHERE q.oid::regtype::text @NOT IN ('geometry', '"union"', 'variant')
+ORDER BY q.oid::regtype::text COLLATE "C"''', "sdb_types")
 ADDRESS_FIELDS = ("SELECT t.typname AS name, t.oid AS oid, t.typarray AS array_oid, t.oid::regtype::text AS regtype, "
                   "coalesce(a.fnames, '{}') AS field_names, coalesce(a.ftypes, '{}') AS field_types FROM pg_type t LEFT "
                   "JOIN ( SELECT attrelid, array_agg(attname) AS fnames, array_agg(atttypid) AS ftypes FROM ( SELECT "
@@ -1293,8 +1284,8 @@ check('''SELECT q.oid::regtype::text AS oid, q.typname, q.typelem::regtype::text
   (q.typinput)::text AS typinput, q.rngsubtype, q.typtype, q.typbasetype FROM (
 SELECT t.oid, t.typname, t.typelem, t.typdelim, t.typinput, r.rngsubtype, t.typtype, t.typbasetype FROM pg_type as t LEFT JOIN pg_range as r ON oid = rngtypid WHERE t.typname IN ('int2', 'int4', 'int8', 'oid', 'float4', 'float8', 'numeric', 'bool', 'timestamp', 'timestamptz') OR t.typtype IN ('r', 'e', 'd') OR t.typinput = 'array_in(cstring,oid,integer)'::regprocedure OR t.typelem != 0
 ) q
-WHERE q.typname @NOT IN ('_columns', '_geometry', '_union', '_variant')
-ORDER BY q.typname::text COLLATE "C"''', "duckdb_types", "quoted_keywords")
+WHERE q.typname @NOT IN ('_geometry', '_union', '_variant')
+ORDER BY q.typname::text COLLATE "C"''', "sdb_types")
 check("""SELECT q.attname, q.nspname, q.relname FROM (
 SELECT attr.attname, nsp.nspname, seq.relname FROM pg_class seq, pg_attribute attr, pg_depend dep, pg_constraint cons, pg_namespace nsp WHERE seq.oid = dep.objid AND seq.relkind = 'S' AND attr.attrelid = dep.refobjid AND attr.attnum = dep.refobjsubid AND attr.attrelid = cons.conrelid AND attr.attnum = cons.conkey[1] AND seq.relnamespace = nsp.oid AND cons.contype = 'p' AND dep.classid = 'pg_class'::regclass AND dep.refobjid = '"orders"'::regclass
 ) q""")
@@ -1746,8 +1737,7 @@ FROM pg_catalog.pg_namespace n
 WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 ORDER BY 1
 ) q
-WHERE q."Name" @NOT IN ('public')
-ORDER BY q."Name"::text COLLATE "C"''', "owner")
+ORDER BY q."Name"::text COLLATE "C"''')
 check(r'''SELECT q."Schema", q."Name", q."Type",
   trim(regexp_replace(q."Access privileges", '[[:space:]]+', ' ', 'g')) AS "Access privileges", q."Column privileges",
   q."Policies" FROM (
@@ -1850,13 +1840,12 @@ check("SELECT count(*) AS n FROM pg_catalog.pg_description WHERE objoid = 1259 A
 check("""SELECT count(*) AS dangling FROM pg_catalog.pg_type t LEFT JOIN pg_catalog.pg_proc p ON p.oid = t.typinput
 WHERE t.typinput <> 0 AND p.oid IS NULL""")
 check("SELECT collname FROM pg_catalog.pg_collation WHERE oid IN (100, 950, 951) ORDER BY oid")
-check("SELECT count(*) > 700 AS populated FROM information_schema.sql_features", "catalog_content")
+check("SELECT count(*) > 700 AS populated FROM information_schema.sql_features")
 
 t.statement("CREATE SCHEMA pgonly")
-pgonly("CREATE DOMAIN pgonly.positive_int AS int4 CHECK (VALUE > 0)", 'syntax error at or near "DOMAIN"')
+t.statement("CREATE DOMAIN pgonly.positive_int AS int4 CHECK (VALUE > 0)")
 t.statement("CREATE TABLE pgonly.json_tab (id int4 PRIMARY KEY, doc jsonb)")
-pgonly("CREATE TABLE pgonly.domain_tab (id int4 PRIMARY KEY, qty pgonly.positive_int)",
-       "Type with name positive_int does not exist!")
+t.statement("CREATE TABLE pgonly.domain_tab (id int4 PRIMARY KEY, qty pgonly.positive_int)")
 t.statement("CREATE TABLE pgonly.parent (id int4 PRIMARY KEY)")
 pgonly("CREATE TABLE pgonly.cascade_child (id int4 PRIMARY KEY, parent_id int4 REFERENCES pgonly.parent (id) ON DELETE CASCADE)",
        "FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT")
@@ -1869,16 +1858,15 @@ pgonly("CREATE FUNCTION pgonly.touch() RETURNS trigger LANGUAGE plpgsql AS $$ BE
        'language "plpgsql" is not supported')
 pgonly("CREATE TRIGGER parent_touch BEFORE UPDATE ON pgonly.parent FOR EACH ROW EXECUTE FUNCTION pgonly.touch()",
        'syntax error at or near "EXECUTE"')
-pgonly("ALTER TABLE pgonly.parent ENABLE ROW LEVEL SECURITY",
-       "Pragma Function with name serenedb_alter_table_row_security does not exist!")
+pgonly("ALTER TABLE pgonly.parent ENABLE ROW LEVEL SECURITY", "row-level security is not supported")
 pgonly("CREATE POLICY parent_reader ON pgonly.parent FOR SELECT TO conf_reader USING (id > 0)",
-       "Pragma Function with name serenedb_create_policy does not exist!")
-pgonly("COMMENT ON SCHEMA pgonly IS 'Objects SereneDB cannot create yet'", "Adding comments to schemas is not implemented")
+       "row-level security is not supported")
+t.statement("COMMENT ON SCHEMA pgonly IS 'Objects SereneDB cannot create yet'")
 pgonly("COMMENT ON CONSTRAINT identity_tab_qty_check ON pgonly.identity_tab IS 'Allowed quantities'",
-       'syntax error at or near "CONSTRAINT"')
-pgonly("COMMENT ON FUNCTION pgonly.touch() IS 'Trigger function'", 'syntax error at or near "\\("')
+       'relation "pgonly.identity_tab" does not exist')
+pgonly("COMMENT ON FUNCTION pgonly.touch() IS 'Trigger function'", r"function pgonly\.touch\(\) does not exist")
 pgonly("CREATE FOREIGN DATA WRAPPER conf_fdw", 'syntax error at or near "FOREIGN"')
-pgonly("CREATE SERVER conf_srv FOREIGN DATA WRAPPER conf_fdw", "LOAD is not supported by SereneDB")
+pgonly("CREATE SERVER conf_srv FOREIGN DATA WRAPPER conf_fdw", 'foreign-data wrapper "conf_fdw" does not exist')
 
 for dump in (pg_class, pg_attribute, pg_attribute_types, pg_type, pg_constraint, pg_sequence, pg_description, pg_depend,
              pg_shdepend, pg_trigger, pg_proc, columns, column_types):

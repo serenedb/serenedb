@@ -15,7 +15,7 @@ control substitution on
 # sharing one ClickHouse do not collide.
 
 statement ok
-ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chcmp (TYPE clickhouse);
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default compression=lz4' AS chcmp (TYPE clickhouse);
 
 
 statement ok

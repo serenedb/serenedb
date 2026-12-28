@@ -26,6 +26,7 @@
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
@@ -56,8 +57,8 @@ IRS_FORCE_INLINE uint64_t FillHashesScalar(const char* data, size_t count,
 }
 
 #if defined(__x86_64__)
-__attribute__((target("avx512f,avx512dq"))) uint64_t
-FillHashesAvx512(const char* data, size_t count, uint32_t* out) {
+IRS_TARGET_AVX512 uint64_t FillHashesAvx512(const char* data, size_t count,
+                                            uint32_t* out) {
   return FillHashesScalar(data, count, out);
 }
 #endif
@@ -111,7 +112,7 @@ using FillHashesFn = uint64_t (*)(const char*, size_t, uint32_t*);
 
 FillHashesFn ResolveFillHashes() {
 #if defined(__x86_64__)
-  if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512dq")) {
+  if (HasAvx512()) {
     return FillHashesAvx512;
   }
 #endif
@@ -122,12 +123,8 @@ const FillHashesFn kFillHashes = ResolveFillHashes();
 
 }  // namespace
 
-Tokenizer::ptr SparseNGramTokenizer::Make(Options opts) {
-  return std::make_unique<SparseNGramTokenizer>(std::move(opts));
-}
-
 SparseNGramTokenizer::SparseNGramTokenizer(Options options)
-  : _options(options) {
+  : TypedTokenizer{kTraits}, _options(options) {
   _options.max_ngram_length = std::max<size_t>(_options.max_ngram_length, 3);
   _options.min_ngram_length =
     std::clamp<size_t>(_options.min_ngram_length, 3, _options.max_ngram_length);
@@ -136,11 +133,14 @@ SparseNGramTokenizer::SparseNGramTokenizer(Options options)
     _window != 2 || _options.min_cutoff_length > _options.min_ngram_length;
 }
 
-void SparseNGramTokenizer::EnsureScratch() {
-  if (!_hashes.empty()) [[likely]] {
+void SparseNGramTokenizer::EnsureScratch(size_t value_size) {
+  const size_t longest =
+    std::min(_options.max_ngram_length, std::max(value_size, kBatch));
+  const size_t depth = longest + kHeadSlack + 2;
+  if (depth <= _stack.size()) [[likely]] {
     return;
   }
-  _stack.resize(_options.max_ngram_length + kHeadSlack + 2);
+  _stack.resize(depth);
   _pending.resize(2 * (kBatch + _stack.size()));
   _hashes.resize(kBatch);
 }
@@ -302,7 +302,7 @@ bool SparseNGramTokenizer::FillBytes(duckdb::string_t raw, TokenSink& sink) {
              .units = size};
   if constexpr (Detect) {
     if (size > kBatch) {
-      if (!classify::IsAsciiValue(raw.GetData(), size)) {
+      if (!utf8_utils::IsAscii(raw.GetData(), size)) {
         return false;
       }
     } else if (size >= window) {
@@ -353,7 +353,7 @@ bool SparseNGramTokenizer::FillSymbols(duckdb::string_t raw, TokenSink& sink) {
 
 template<TokenLayout Layout, bool KnownAscii, bool Generic>
 bool SparseNGramTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
-  EnsureScratch();
+  EnsureScratch(raw.GetSize());
   if constexpr (KnownAscii) {
     return FillBytes<Layout, false, Generic>(raw, sink);
   } else if (FillBytes<Layout, true, Generic>(raw, sink)) {

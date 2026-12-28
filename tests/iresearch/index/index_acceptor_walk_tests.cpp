@@ -18,20 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <re2/re2.h>
 #include <simdutf.h>
 
 #include <algorithm>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/formats/empty_term_reader.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
 #include <iresearch/search/detail/term_acceptor.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/utils/conjunction_acceptor.hpp>
-#include <iresearch/utils/containers/small_vector.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
+#include <iterator>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -40,14 +43,20 @@
 #include <vector>
 
 #include "index/index_tests.hpp"
+#include "utils/edit_distance.hpp"
 
 using namespace std::literals;
 
+using WholeConjunction = irs::FuzzyConjunctionOf<
+  irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>;
+using PrefixConjunction = irs::FuzzyConjunctionOf<
+  irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>>;
+
 class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
  protected:
-  static const irs::TermReader* StringsOf(const irs::SubReader& segment,
+  static const irs::TermReader* StringsOf(const irs::SegmentView& segment,
                                           irs::field_id id) {
-    return segment.field(id, irs::StringLayout::kStrings);
+    return segment.Field(id, irs::StringLayout::kStrings);
   }
 
   template<typename Acceptor>
@@ -112,10 +121,10 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   }
 
   template<typename Acceptor>
-  void AssertWalk(const irs::IndexReader& reader, const Acceptor& acceptor,
-                  bool expect_payload) {
+  void AssertWalk(std::span<const irs::SegmentView> reader,
+                  const Acceptor& acceptor, bool expect_payload) {
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -131,13 +140,13 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   }
 
   template<typename Acceptor>
-  void AssertSourceMatchesWalk(const irs::IndexReader& reader,
+  void AssertSourceMatchesWalk(std::span<const irs::SegmentView> reader,
                                const Acceptor& acceptor,
                                const irs::TermAcceptorSource& source) {
     const auto predicate = source.Predicate();
     ASSERT_NE(nullptr, predicate);
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -207,73 +216,48 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
 
   void AssertRe2Perl(size_t part, size_t parts);
 
-  static size_t RestrictedDamerau(std::span<const uint32_t> lhs,
-                                  std::span<const uint32_t> rhs) {
-    const size_t width = rhs.size() + 1;
-    std::vector<size_t> d((lhs.size() + 1) * width);
-    const auto at = [&](size_t i, size_t j) -> size_t& {
-      return d[i * width + j];
-    };
-    for (size_t i = 0; i <= lhs.size(); ++i) {
-      at(i, 0) = i;
-    }
-    for (size_t j = 0; j <= rhs.size(); ++j) {
-      at(0, j) = j;
-    }
-    for (size_t i = 1; i <= lhs.size(); ++i) {
-      for (size_t j = 1; j <= rhs.size(); ++j) {
-        at(i, j) = std::min({at(i - 1, j) + 1, at(i, j - 1) + 1,
-                             at(i - 1, j - 1) + (lhs[i - 1] != rhs[j - 1])});
-        if (i > 1 && j > 1 && lhs[i - 1] == rhs[j - 2] &&
-            lhs[i - 2] == rhs[j - 1]) {
-          at(i, j) = std::min(at(i, j), at(i - 2, j - 2) + 1);
-        }
-      }
-    }
-    return at(lhs.size(), rhs.size());
-  }
-
-  void AssertEditDistanceOracle(const irs::IndexReader& reader,
+  void AssertEditDistanceOracle(std::span<const irs::SegmentView> reader,
                                 const irs::ParametricDescription& description,
                                 std::string_view target) {
     AssertEditDistanceOracle(reader, description, false, {}, target);
   }
 
-  void AssertEditDistanceOracle(const irs::IndexReader& reader,
+  void AssertEditDistanceOracle(std::span<const irs::SegmentView> reader,
                                 const irs::ParametricDescription& description,
                                 bool transpositions, std::string_view prefix,
                                 std::string_view target) {
-    const auto fuzzy = std::make_shared<const irs::LevenshteinAcceptor>(
+    const auto fuzzy = std::make_shared<
+      const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
       description, irs::ViewCast<irs::byte_type>(prefix),
       irs::ViewCast<irs::byte_type>(target));
     AssertEditDistanceWalk(reader, *fuzzy, description, transpositions, prefix,
                            target);
-    const auto dfa = irs::FuzzyConjunction::Make(fuzzy);
+    const auto dfa = WholeConjunction::Make(fuzzy);
     ASSERT_NE(nullptr, dfa);
     AssertEditDistanceWalk(reader, *dfa, description, transpositions, prefix,
                            target);
     for (const size_t max_mem : {size_t{16384}, size_t{0}}) {
       SCOPED_TRACE(testing::Message("Budget: ") << max_mem);
-      const irs::FuzzyConjunction budgeted{{}, fuzzy, max_mem};
+      const WholeConjunction budgeted{{}, fuzzy, max_mem};
       AssertEditDistanceWalk(reader, budgeted, description, transpositions,
                              prefix, target);
     }
   }
 
   template<typename Acceptor>
-  void AssertEditDistanceWalk(const irs::IndexReader& reader,
+  void AssertEditDistanceWalk(std::span<const irs::SegmentView> reader,
                               const Acceptor& acceptor,
                               const irs::ParametricDescription& description,
                               bool transpositions, std::string_view prefix,
                               std::string_view target) {
     const auto target_bytes = irs::ViewCast<irs::byte_type>(target);
     const auto prefix_bytes = irs::ViewCast<irs::byte_type>(prefix);
-    irs::containers::SmallVector<uint32_t, 16> target_chars;
+    std::u32string target_chars;
     irs::utf8_utils::ToUTF32<false>(target_bytes,
                                     std::back_inserter(target_chars));
 
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -291,19 +275,14 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
             continue;
           }
 
-          irs::containers::SmallVector<uint32_t, 16> expected_chars;
+          std::u32string expected_chars;
           if (!irs::utf8_utils::ToUTF32<true>(
                 expected_term.substr(prefix_bytes.size()),
                 std::back_inserter(expected_chars))) {
             continue;
           }
-          const auto edit_distance =
-            transpositions
-              ? RestrictedDamerau(
-                  {expected_chars.data(), expected_chars.size()},
-                  {target_chars.data(), target_chars.size()})
-              : irs::EditDistance(expected_chars.data(), expected_chars.size(),
-                                  target_chars.data(), target_chars.size());
+          const auto edit_distance = tests::ReferenceFuzzyDistance(
+            expected_chars, target_chars, transpositions);
           if (edit_distance > description.max_distance()) {
             continue;
           }
@@ -330,6 +309,139 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   static bool IsUtf8(irs::bytes_view term) {
     return simdutf::validate_utf8(reinterpret_cast<const char*>(term.data()),
                                   term.size());
+  }
+
+  static size_t PrefixDistance(irs::bytes_view term, std::u32string_view target,
+                               bool transpositions) {
+    auto valid = term.size();
+    while (!IsUtf8(term.substr(0, valid))) {
+      --valid;
+    }
+    std::u32string chars;
+    irs::utf8_utils::ToUTF32<false>(term.substr(0, valid),
+                                    std::back_inserter(chars));
+    return tests::ReferenceFuzzyDistance(chars, target, transpositions, true);
+  }
+
+  void AssertPrefixDistanceOracle(std::span<const irs::SegmentView> reader,
+                                  const irs::ParametricDescription& description,
+                                  bool transpositions, std::string_view prefix,
+                                  std::string_view target, bool check_source) {
+    const auto fuzzy = std::make_shared<
+      const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+      description, irs::ViewCast<irs::byte_type>(prefix),
+      irs::ViewCast<irs::byte_type>(target));
+    const auto acceptor = std::make_shared<
+      const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>>(
+      fuzzy);
+    const auto dfa = PrefixConjunction::Make(acceptor);
+    ASSERT_NE(nullptr, dfa);
+    const PrefixConjunction small{{}, acceptor, 16384};
+    const PrefixConjunction none{{}, acceptor, 0};
+    const auto prefix_bytes = irs::ViewCast<irs::byte_type>(prefix);
+    std::u32string target_chars;
+    irs::utf8_utils::ToUTF32<false>(irs::ViewCast<irs::byte_type>(target),
+                                    std::back_inserter(target_chars));
+
+    for (auto& segment : reader) {
+      for (auto field_id : segment.FieldIds()) {
+        const auto* field = StringsOf(segment, field_id);
+        if (!field) {
+          continue;
+        }
+        SCOPED_TRACE(testing::Message("Field: ") << field_id);
+
+        std::vector<std::pair<irs::bstring, irs::byte_type>> expected;
+        for (auto terms = field->iterator(); terms->next();) {
+          const auto term = terms->value();
+          if (!term.starts_with(prefix_bytes)) {
+            continue;
+          }
+          const auto distance = PrefixDistance(term.substr(prefix_bytes.size()),
+                                               target_chars, transpositions);
+          if (distance <= description.max_distance()) {
+            expected.emplace_back(term, static_cast<irs::byte_type>(distance));
+          }
+        }
+        const auto check = [&](const auto& a) {
+          for (const auto& [term, distance] : expected) {
+            irs::byte_type payload{};
+            EXPECT_TRUE(a.Matches(term, payload));
+            EXPECT_EQ(distance, payload);
+          }
+          auto walk = field->iterator(a);
+          ASSERT_NE(nullptr, walk);
+          AssertSameWalk(expected, *walk, true);
+        };
+        check(*acceptor);
+        check(*dfa);
+        check(small);
+        check(none);
+      }
+    }
+    if (check_source) {
+      const auto source = irs::MakeFuzzySource(fuzzy, true);
+      ASSERT_NE(nullptr, source);
+      AssertSourceMatchesWalk(reader, *acceptor, *source);
+    }
+  }
+
+  template<irs::TextUnit kUnit, typename Oracle>
+  void AssertFuzzyOracle(std::span<const irs::SegmentView> reader,
+                         const irs::ParametricDescription& description,
+                         std::string_view target, bool starts_with,
+                         Oracle&& oracle) {
+    using Fuzzy = irs::BasicLevenshteinAcceptor<kUnit>;
+    using Prefix = irs::BasicLevenshteinPrefixAcceptor<kUnit>;
+    const auto fuzzy = std::make_shared<const Fuzzy>(
+      description, irs::kEmptyStringView<irs::byte_type>,
+      irs::ViewCast<irs::byte_type>(target));
+    for (auto& segment : reader) {
+      for (auto field_id : segment.FieldIds()) {
+        const auto* field = StringsOf(segment, field_id);
+        if (!field) {
+          continue;
+        }
+        std::vector<std::pair<irs::bstring, irs::byte_type>> expected;
+        for (auto terms = field->iterator(); terms->next();) {
+          const auto distance = oracle(terms->value());
+          if (distance <= description.max_distance()) {
+            expected.emplace_back(terms->value(),
+                                  static_cast<irs::byte_type>(distance));
+          }
+        }
+        const auto check = [&](const auto& a) {
+          for (const auto& [term, distance] : expected) {
+            irs::byte_type payload{};
+            EXPECT_TRUE(a.Matches(term, payload));
+            EXPECT_EQ(distance, payload);
+          }
+          auto walk = field->iterator(a);
+          ASSERT_NE(nullptr, walk);
+          AssertSameWalk(expected, *walk, true);
+        };
+        if (starts_with) {
+          const auto acceptor = std::make_shared<const Prefix>(fuzzy);
+          check(*acceptor);
+          const auto dfa = irs::FuzzyConjunctionOf<Prefix>::Make(acceptor);
+          ASSERT_NE(nullptr, dfa);
+          check(*dfa);
+          const irs::FuzzyConjunctionOf<Prefix> small{{}, acceptor, 16384};
+          check(small);
+          const irs::FuzzyConjunctionOf<Prefix> none{{}, acceptor, 0};
+          check(none);
+        } else {
+          check(*fuzzy);
+          const auto dfa = irs::FuzzyConjunctionOf<Fuzzy>::Make(fuzzy);
+          ASSERT_NE(nullptr, dfa);
+          check(*dfa);
+          const irs::FuzzyConjunctionOf<Fuzzy> small{{}, fuzzy, 16384};
+          check(small);
+          const irs::FuzzyConjunctionOf<Fuzzy> none{{}, fuzzy, 0};
+          check(none);
+        }
+      }
+    }
   }
 
   static std::string LikeRegex(std::string_view pattern) {
@@ -359,10 +471,11 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   }
 
   template<typename Acceptor, typename Covers, typename Oracle>
-  void AssertOracle(const irs::IndexReader& reader, const Acceptor& acceptor,
-                    Covers&& covers, Oracle&& oracle) {
+  void AssertOracle(std::span<const irs::SegmentView> reader,
+                    const Acceptor& acceptor, Covers&& covers,
+                    Oracle&& oracle) {
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -411,11 +524,12 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_walk_matches_scan) {
       SCOPED_TRACE(testing::Message("Target: '")
                    << target << testing::Message("', Edit distance: ")
                    << size_t(description.max_distance()));
-      const auto fuzzy = std::make_shared<const irs::LevenshteinAcceptor>(
+      const auto fuzzy = std::make_shared<
+        const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
         description, irs::kEmptyStringView<irs::byte_type>,
         irs::ViewCast<irs::byte_type>(target));
       AssertWalk(reader, *fuzzy, true);
-      const auto dfa = irs::FuzzyConjunction::Make(fuzzy);
+      const auto dfa = WholeConjunction::Make(fuzzy);
       ASSERT_NE(nullptr, dfa);
       AssertWalk(reader, *dfa, true);
     }
@@ -430,19 +544,20 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
 
   auto reader = open_reader();
 
-  irs::containers::SmallVector<uint32_t, 16> target_chars;
+  std::u32string target_chars;
   irs::utf8_utils::ToUTF32<false>(irs::ViewCast<irs::byte_type>(kTarget),
                                   std::back_inserter(target_chars));
 
-  const auto fuzzy = std::make_shared<const irs::LevenshteinAcceptor>(
+  const auto fuzzy = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
     description, irs::kEmptyStringView<irs::byte_type>,
     irs::ViewCast<irs::byte_type>(kTarget));
-  const auto dfa = irs::FuzzyConjunction::Make(fuzzy);
+  const auto dfa = WholeConjunction::Make(fuzzy);
   ASSERT_NE(nullptr, dfa);
 
   size_t checked = 0;
   for (auto& segment : reader) {
-    for (auto field_id : segment.field_ids()) {
+    for (auto field_id : segment.FieldIds()) {
       const auto* field = StringsOf(segment, field_id);
       if (!field) {
         continue;
@@ -453,14 +568,13 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
       ASSERT_NE(nullptr, payload);
       while (walk->next()) {
         const auto term = walk->value();
-        irs::containers::SmallVector<uint32_t, 16> chars;
+        std::u32string chars;
         ASSERT_TRUE(
           irs::utf8_utils::ToUTF32<true>(term, std::back_inserter(chars)));
         SCOPED_TRACE(testing::Message("Term: '")
                      << irs::ViewCast<char>(term) << "'");
         ASSERT_EQ(1, payload->value.size());
-        ASSERT_EQ(irs::EditDistance(chars.data(), chars.size(),
-                                    target_chars.data(), target_chars.size()),
+        ASSERT_EQ(tests::ReferenceFuzzyDistance(chars, target_chars, false),
                   payload->value[0]);
         ++checked;
       }
@@ -552,7 +666,7 @@ TEST_P(AcceptorWalkIndexTestCase, regexp_walk_past_the_row_budget) {
       ASSERT_TRUE(bounded.ok());
       AssertWalk(reader, bounded, false);
       for (auto& segment : reader) {
-        for (auto field_id : segment.field_ids()) {
+        for (auto field_id : segment.FieldIds()) {
           const auto* field = StringsOf(segment, field_id);
           if (!field) {
             continue;
@@ -570,6 +684,39 @@ TEST_P(AcceptorWalkIndexTestCase, regexp_walk_past_the_row_budget) {
       }
     }
   }
+}
+
+TEST_P(AcceptorWalkIndexTestCase, fuzzy_conjunction_past_a_pattern_row_budget) {
+  AddEuroparl();
+
+  auto reader = open_reader();
+
+  const auto pattern = [](std::string_view text, size_t budget) {
+    auto acceptor = std::make_shared<const irs::RegexpAcceptor>(
+      irs::ViewCast<irs::byte_type>(text), irs::RegexpSyntax::Perl,
+      irs::RegexpAcceptor::kDefaultMaxMem, budget);
+    EXPECT_TRUE(acceptor->ok());
+    return acceptor;
+  };
+  const std::shared_ptr<const irs::RegexpAcceptor> patterns[]{
+    pattern(".*r.*", 1),
+    pattern("b.*", irs::RegexpAcceptor::kDefaultMaxDfaMem),
+  };
+  const auto description = irs::MakeParametricDescription(2, true);
+  const auto fuzzy = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    description, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>("burden"sv));
+  const WholeConjunction conjunction{patterns, fuzzy};
+  ASSERT_TRUE(irs::FuzzyConjunction::Unknown(conjunction.Start()));
+  AssertWalk(reader, conjunction, true);
+  AssertOracle(
+    reader, conjunction, [](irs::bytes_view) { return true; },
+    [&](std::string_view term) {
+      const auto bytes = irs::ViewCast<irs::byte_type>(term);
+      return patterns[0]->Matches(bytes) && patterns[1]->Matches(bytes) &&
+             fuzzy->Matches(bytes);
+    });
 }
 
 TEST_P(AcceptorWalkIndexTestCase, walk_selects_multibyte_terms) {
@@ -652,6 +799,69 @@ TEST_P(AcceptorWalkIndexTestCase, walk_crosses_block_boundaries) {
   }
 }
 
+TEST_P(AcceptorWalkIndexTestCase, union_walk_over_sequential_terms) {
+  constexpr size_t kCount = 20000;
+  std::vector<std::string> storage;
+  storage.reserve(kCount);
+  for (size_t i = 0; i != kCount; ++i) {
+    storage.emplace_back(absl::StrCat("blk", i));
+  }
+  std::vector<std::string_view> terms{storage.begin(), storage.end()};
+
+  AddTerms(terms);
+
+  auto reader = open_reader();
+
+  using Kind = irs::RegexpAcceptor::PartKind;
+  using Part = irs::RegexpAcceptor::Part;
+  const auto part = [](Kind kind, std::string_view pattern) {
+    return Part{kind, irs::ViewCast<irs::byte_type>(pattern)};
+  };
+  const std::vector<std::vector<Part>> unions{
+    {part(Kind::Perl, "blk12.*"), part(Kind::Perl, ".*99")},
+    {part(Kind::Prefix, "blk12"), part(Kind::Wildcard, "%99")},
+    {part(Kind::Prefix, "blk1"), part(Kind::Wildcard, "%999")},
+    {part(Kind::Prefix, "blk199"), part(Kind::Wildcard, "%99")},
+    {part(Kind::Perl, "blk199.*"), part(Kind::Perl, ".*99")},
+    {part(Kind::Term, "blk1234"), part(Kind::Term, "blk1"),
+     part(Kind::Prefix, "blk12"), part(Kind::Wildcard, "%77")},
+    {part(Kind::Term, "blk1"), part(Kind::Wildcard, "%4")},
+    {part(Kind::Prefix, "blk3"), part(Kind::Prefix, "blk19"),
+     part(Kind::Term, "blk15555"), part(Kind::Perl, ".*(00|11)")},
+    {part(Kind::Perl, "blk1(?s).*"), part(Kind::PosixEre, ".*5")},
+    {part(Kind::Prefix, "blk"), part(Kind::Wildcard, "%0")},
+    {part(Kind::Prefix, "a"), part(Kind::Prefix, "zzz"),
+     part(Kind::Wildcard, "%3")},
+    {part(Kind::Perl, "blk12[0-9]+"), part(Kind::Perl, ".*99")},
+    {part(Kind::Wildcard, "blk1_9%"), part(Kind::Wildcard, "%5")},
+    {part(Kind::Perl, "blk1234|blk3.*"), part(Kind::Wildcard, "%77")},
+  };
+  for (const auto& parts : unions) {
+    const auto key = irs::UnionKey(parts);
+    SCOPED_TRACE(testing::Message("Union: '")
+                 << irs::DescribeUnion(key) << "'");
+    const irs::RegexpAcceptor acceptor{std::span{parts}};
+    ASSERT_TRUE(acceptor.ok());
+    ASSERT_FALSE(acceptor.RequiredSuffixes().empty());
+    ASSERT_FALSE(acceptor.ExemptKeys().empty());
+    AssertWalk(reader, acceptor, false);
+  }
+  constexpr std::string_view kAlternations[]{
+    "blk12.*|.*99",
+    "blk1234|.*99",
+    "blk1[0-9]+|.*77",
+    "blk3.*|.*(00|11)|blk19.*",
+  };
+  for (const auto pattern : kAlternations) {
+    SCOPED_TRACE(testing::Message("Regexp: '") << pattern << "'");
+    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern)};
+    ASSERT_TRUE(acceptor.ok());
+    ASSERT_FALSE(acceptor.RequiredSuffixes().empty());
+    ASSERT_FALSE(acceptor.ExemptKeys().empty());
+    AssertWalk(reader, acceptor, false);
+  }
+}
+
 TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
   AddEuroparl();
 
@@ -661,7 +871,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
   constexpr std::string_view kResidual = "%n";
 
   for (auto& segment : reader) {
-    for (auto field_id : segment.field_ids()) {
+    for (auto field_id : segment.FieldIds()) {
       const auto* field = StringsOf(segment, field_id);
       if (!field) {
         continue;
@@ -723,7 +933,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
             irs::bytes_view{bounds.upper});
 
   for (auto& segment : reader) {
-    for (auto field_id : segment.field_ids()) {
+    for (auto field_id : segment.FieldIds()) {
       const auto* field = StringsOf(segment, field_id);
       if (!field) {
         continue;
@@ -797,7 +1007,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_transpositions_and_prefix) {
                      << prefix << "', target: '" << target
                      << "', distance: " << size_t{distance}
                      << ", transpositions: " << transpositions);
-        const irs::LevenshteinAcceptor acceptor{
+        const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character> acceptor{
           description, irs::ViewCast<irs::byte_type>(prefix),
           irs::ViewCast<irs::byte_type>(target)};
         AssertWalk(reader, acceptor, true);
@@ -876,27 +1086,30 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_source_walks_the_parametric_language) {
   auto reader = open_reader();
 
   const auto narrow = irs::MakeParametricDescription(1, false);
-  const auto small = std::make_shared<const irs::LevenshteinAcceptor>(
+  const auto small = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
     narrow, irs::kEmptyStringView<irs::byte_type>,
     irs::ViewCast<irs::byte_type>("burden"sv));
-  EXPECT_NE(nullptr, irs::FuzzyConjunction::Make(small));
-  EXPECT_EQ(nullptr, irs::FuzzyConjunction::Make(small, 4096));
-  const auto prefixed = std::make_shared<const irs::LevenshteinAcceptor>(
+  EXPECT_NE(nullptr, WholeConjunction::Make(small));
+  EXPECT_EQ(nullptr, WholeConjunction::Make(small, 4096));
+  const auto prefixed = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
     narrow, irs::ViewCast<irs::byte_type>("bu"sv),
     irs::ViewCast<irs::byte_type>("rden"sv));
 
   const auto wide = irs::MakeParametricDescription(4, false);
-  const auto large = std::make_shared<const irs::LevenshteinAcceptor>(
+  const auto large = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
     wide, irs::kEmptyStringView<irs::byte_type>,
     irs::ViewCast<irs::byte_type>("parliamentarians"sv));
-  EXPECT_EQ(nullptr, irs::FuzzyConjunction::Make(large));
+  EXPECT_EQ(nullptr, WholeConjunction::Make(large));
 
   for (const auto& fuzzy : {small, prefixed, large}) {
-    const auto source = irs::MakeFuzzySource(fuzzy);
+    const auto source = irs::MakeFuzzySource(fuzzy, false);
     ASSERT_NE(nullptr, source);
     size_t total = 0;
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -921,6 +1134,290 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_source_walks_the_parametric_language) {
     }
     EXPECT_NE(0, total);
   }
+}
+
+TEST_P(AcceptorWalkIndexTestCase,
+       fuzzy_prefix_source_walks_the_prefix_language) {
+  AddEuroparl();
+
+  auto reader = open_reader();
+
+  const auto prefix_of =
+    [](std::shared_ptr<
+       const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>
+         fuzzy) {
+      return std::make_shared<
+        const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>>(
+        std::move(fuzzy));
+    };
+  const auto narrow = irs::MakeParametricDescription(1, false);
+  const auto small = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    narrow, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>("burden"sv));
+  EXPECT_NE(nullptr, PrefixConjunction::Make(prefix_of(small)));
+  EXPECT_EQ(nullptr, PrefixConjunction::Make(prefix_of(small), 4096));
+  const auto prefixed = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    narrow, irs::ViewCast<irs::byte_type>("bu"sv),
+    irs::ViewCast<irs::byte_type>("rden"sv));
+
+  const auto wide = irs::MakeParametricDescription(4, false);
+  const auto large = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    wide, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>("parliamentarians"sv));
+  EXPECT_EQ(nullptr, PrefixConjunction::Make(prefix_of(large)));
+
+  for (const auto& fuzzy : {small, prefixed, large}) {
+    const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>
+      acceptor{fuzzy};
+    const auto source = irs::MakeFuzzySource(fuzzy, true);
+    ASSERT_NE(nullptr, source);
+    size_t total = 0;
+    for (auto& segment : reader) {
+      for (auto field_id : segment.FieldIds()) {
+        const auto* field = StringsOf(segment, field_id);
+        if (!field) {
+          continue;
+        }
+        std::vector<std::pair<irs::bstring, irs::byte_type>> walked;
+        auto walk = field->iterator(acceptor);
+        const auto* walk_payload = irs::get<irs::PayAttr>(*walk);
+        ASSERT_NE(nullptr, walk_payload);
+        while (walk->next()) {
+          walked.emplace_back(walk->value(), walk_payload->value[0]);
+        }
+        std::vector<std::pair<irs::bstring, irs::byte_type>> sourced;
+        auto it = source->Iterator(*field);
+        const auto* payload = irs::get<irs::PayAttr>(*it);
+        ASSERT_NE(nullptr, payload);
+        while (it->next()) {
+          sourced.emplace_back(it->value(), payload->value[0]);
+        }
+        EXPECT_EQ(walked, sourced);
+        total += walked.size();
+      }
+    }
+    EXPECT_NE(0, total);
+  }
+}
+
+TEST_P(AcceptorWalkIndexTestCase, levenshtein_prefix_walk_is_the_prefix_set) {
+  struct Case {
+    std::string_view prefix;
+    std::string_view target;
+  };
+  constexpr Case kCases[]{
+    {"", "atlsa"},     {"", "burden"}, {"", "del"},    {"", "parlm"},
+    {"", "survenius"}, {"", ""},       {"bu", "rdne"}, {"a", ""},
+  };
+
+  AddEuroparl();
+
+  auto reader = open_reader();
+
+  for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
+    for (const bool transpositions : {false, true}) {
+      const auto description =
+        irs::MakeParametricDescription(distance, transpositions);
+      for (const auto& [prefix, target] : kCases) {
+        SCOPED_TRACE(testing::Message("Prefix: '")
+                     << prefix << "', target: '" << target
+                     << "', distance: " << size_t{distance}
+                     << ", transpositions: " << transpositions);
+        AssertPrefixDistanceOracle(reader, description, transpositions, prefix,
+                                   target, false);
+      }
+    }
+  }
+}
+
+TEST_P(AcceptorWalkIndexTestCase, levenshtein_prefix_multibyte_terms) {
+  constexpr std::string_view kChars[]{
+    "a",
+    "\xC3\xA9",
+    "\xD0\xB2",
+    "\xD0\xB1",
+    "\xE4\xB8\xAD",
+    "\xE4\xBA\xAC",
+    "\xF0\x9F\x98\x80",
+    "\xF0\x9F\x99\x82",
+  };
+  std::vector<std::string> terms;
+  for (const auto a : kChars) {
+    terms.emplace_back(a);
+    for (const auto b : kChars) {
+      terms.emplace_back(std::string{a}.append(b));
+      terms.emplace_back(std::string{a}.append(b).append("\xC3"));
+      for (const auto c : kChars) {
+        terms.emplace_back(std::string{a}.append(b).append(c));
+        terms.emplace_back(std::string{a}.append(b).append(c).append("\xFF"));
+      }
+    }
+  }
+  const std::vector<std::string_view> views{terms.begin(), terms.end()};
+  AddTerms(views);
+
+  auto reader = open_reader();
+
+  struct Case {
+    std::string_view prefix;
+    std::string_view target;
+  };
+  constexpr Case kCases[]{
+    {"", "\xD0\xB2"},
+    {"", "\xD0\xB2\xD0\xB1"},
+    {"", "\xE4\xB8\xAD\xE4\xBA\xAC"},
+    {"",
+     "\xF0\x9F\x98\x80"
+     "a"},
+    {"", "a\xC3\xA9\xF0\x9F\x99\x82"},
+    {"\xD0\xB2", "\xE4\xB8\xAD"},
+    {"a", "\xD0\xB1\xF0\x9F\x98\x80"},
+  };
+  for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
+    for (const bool transpositions : {false, true}) {
+      const auto description =
+        irs::MakeParametricDescription(distance, transpositions);
+      for (const auto& [prefix, target] : kCases) {
+        SCOPED_TRACE(testing::Message("Prefix: '")
+                     << prefix << "', target: '" << target
+                     << "', distance: " << size_t{distance}
+                     << ", transpositions: " << transpositions);
+        AssertPrefixDistanceOracle(reader, description, transpositions, prefix,
+                                   target, true);
+      }
+    }
+  }
+}
+
+TEST_P(AcceptorWalkIndexTestCase, levenshtein_bytes) {
+  constexpr std::string_view kBytes{"a\xC3\xA9\xE4\xFF"};
+  std::vector<std::string> terms;
+  for (const auto a : kBytes) {
+    terms.emplace_back(1, a);
+    for (const auto b : kBytes) {
+      terms.emplace_back(std::string{a}.append(1, b));
+      for (const auto c : kBytes) {
+        terms.emplace_back(std::string{a}.append(1, b).append(1, c));
+      }
+    }
+  }
+  const std::vector<std::string_view> views{terms.begin(), terms.end()};
+  AddTerms(views);
+
+  auto reader = open_reader();
+
+  constexpr std::string_view kTargets[]{
+    "\xFF"
+    "a",
+    "\xC3\xA9",
+    "a\xE4\xC3",
+    "\xA9",
+    "aaa",
+  };
+  for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
+    for (const bool transpositions : {false, true}) {
+      const auto description =
+        irs::MakeParametricDescription(distance, transpositions);
+      for (const bool starts_with : {false, true}) {
+        for (const auto target : kTargets) {
+          SCOPED_TRACE(testing::Message("Target: '")
+                       << target << "', distance: " << size_t{distance}
+                       << ", transpositions: " << transpositions
+                       << ", starts with: " << starts_with);
+          const auto target_view = irs::ViewCast<irs::byte_type>(target);
+          const std::u32string target_bytes{target_view.begin(),
+                                            target_view.end()};
+          AssertFuzzyOracle<irs::TextUnit::Byte>(
+            reader, description, target, starts_with,
+            [&](irs::bytes_view term) {
+              const std::u32string term_bytes{term.begin(), term.end()};
+              return tests::ReferenceFuzzyDistance(term_bytes, target_bytes,
+                                                   transpositions, starts_with);
+            });
+        }
+      }
+    }
+  }
+}
+
+TEST_P(AcceptorWalkIndexTestCase, levenshtein_invalid_utf8_targets) {
+  constexpr std::string_view kChars[]{
+    "a", "\xC3\xA9", "\xD0\xB2", "\xE4\xB8\xAD", "\xF0\x9F\x98\x80",
+  };
+  std::vector<std::string> terms;
+  for (const auto a : kChars) {
+    terms.emplace_back(a);
+    for (const auto b : kChars) {
+      terms.emplace_back(std::string{a}.append(b));
+      for (const auto c : kChars) {
+        terms.emplace_back(std::string{a}.append(b).append(c));
+      }
+    }
+  }
+  const std::vector<std::string_view> views{terms.begin(), terms.end()};
+  AddTerms(views);
+
+  auto reader = open_reader();
+
+  constexpr char32_t kNone = std::numeric_limits<uint32_t>::max();
+  struct Case {
+    std::string_view target;
+    std::u32string symbols;
+  };
+  const Case cases[]{
+    {"\xFF"
+     "a",
+     {kNone, 'a'}},
+    {"\xC3"
+     "a",
+     {kNone, 'a'}},
+    {"a\xE4\xB8", {'a', kNone, kNone}},
+    {"\xE4\xB8\xAD\xA9", {0x4E2D, kNone}},
+    {"\xE0\x80\x80"
+     "a",
+     {kNone, kNone, kNone, 'a'}},
+    {"\xC0\xA9\xC3\xA9", {kNone, kNone, 0xE9}},
+    {"\xC3", {kNone}},
+  };
+  for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
+    for (const bool transpositions : {false, true}) {
+      const auto description =
+        irs::MakeParametricDescription(distance, transpositions);
+      for (const bool starts_with : {false, true}) {
+        for (const auto& [target, symbols] : cases) {
+          SCOPED_TRACE(testing::Message("Target: '")
+                       << target << "', distance: " << size_t{distance}
+                       << ", transpositions: " << transpositions
+                       << ", starts with: " << starts_with);
+          AssertFuzzyOracle<irs::TextUnit::Character>(
+            reader, description, target, starts_with,
+            [&](irs::bytes_view term) {
+              std::u32string chars;
+              EXPECT_TRUE(irs::utf8_utils::ToUTF32<true>(
+                term, std::back_inserter(chars)));
+              return tests::ReferenceFuzzyDistance(chars, symbols,
+                                                   transpositions, starts_with);
+            });
+        }
+      }
+    }
+  }
+}
+
+TEST(empty_term_reader_test, prefix_walk_is_empty) {
+  const irs::EmptyTermReader reader{0};
+  const auto description = irs::MakeParametricDescription(1, false);
+  const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character> acceptor{
+    std::make_shared<
+      const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+      description, irs::kEmptyStringView<irs::byte_type>,
+      irs::ViewCast<irs::byte_type>("abc"sv))};
+  const auto walk = reader.iterator(acceptor);
+  ASSERT_NE(nullptr, walk);
+  ASSERT_FALSE(walk->next());
 }
 
 constexpr std::string_view kRe2Terms[]{
@@ -1203,6 +1700,11 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_is_the_union_of_its_parts) {
      part(Kind::Wildcard, "%ment")},
     {part(Kind::Term, "parliamentary"), part(Kind::Prefix, "international"),
      part(Kind::Term, "parliament"), part(Kind::Wildcard, "%ness")},
+    {part(Kind::Perl, "a.*"), part(Kind::Wildcard, "%den")},
+    {part(Kind::PosixEre, "atl.*"), part(Kind::Perl, ".*(ion|ing)")},
+    {part(Kind::Perl, "a(?s).*"), part(Kind::Term, "zz"),
+     part(Kind::Wildcard, "%ment")},
+    {part(Kind::PerlBytes, "atl.*"), part(Kind::WildcardBytes, "%den")},
   };
   for (const auto& parts : unions) {
     const auto key = irs::UnionKey(parts);
@@ -1356,27 +1858,28 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_walk_is_the_intersection) {
       AssertSourceMatchesWalk(reader, conjunction, *source);
       continue;
     }
-    auto fuzzy = std::make_shared<const irs::LevenshteinAcceptor>(
+    auto fuzzy = std::make_shared<
+      const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
       description, irs::ViewCast<irs::byte_type>(prefix),
       irs::ViewCast<irs::byte_type>(target));
     for (const size_t max_mem :
          {irs::RegexpAcceptor::kDefaultMaxDfaMem, size_t{16384}, size_t{0}}) {
       SCOPED_TRACE(testing::Message("Budget: ") << max_mem);
-      const irs::FuzzyConjunction conjunction{patterns, fuzzy, max_mem};
+      const WholeConjunction conjunction{patterns, fuzzy, max_mem};
       AssertWalk(reader, conjunction, false);
       AssertOracle(reader, conjunction, covers, [&](std::string_view term) {
         const auto bytes = irs::ViewCast<irs::byte_type>(term);
         return matches(bytes) && fuzzy->Matches(bytes);
       });
     }
-    const irs::FuzzyConjunction conjunction{patterns, fuzzy};
+    const WholeConjunction conjunction{patterns, fuzzy};
     const auto source = irs::MakeJointSource(patterns, fuzzy);
     ASSERT_NE(nullptr, source);
     AssertSourceMatchesWalk(reader, conjunction, *source);
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(acceptor_walk_index_test, AcceptorWalkIndexTestCase,
-                         ::testing::Combine(::testing::Values(
-                           &tests::Directory<&tests::MemoryDirectory>)),
-                         AcceptorWalkIndexTestCase::to_string);
+INSTANTIATE_TEST_SUITE_P(
+  acceptor_walk_index_test, AcceptorWalkIndexTestCase,
+  ::testing::Combine(::testing::Values(tests::kMemoryDirParam)),
+  AcceptorWalkIndexTestCase::to_string);

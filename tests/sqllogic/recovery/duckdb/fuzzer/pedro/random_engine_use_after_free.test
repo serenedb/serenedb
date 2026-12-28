@@ -1,0 +1,25 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Random engine heap use after free
+
+statement ok
+CREATE TABLE t1 (c0 INT CHECK (current_schema()='main'));
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# serened's current schema is public, as PostgreSQL's is, so the row fails the CHECK
+statement error
+INSERT INTO t1 VALUES(0);
+----
+db error: ERROR: new row for relation "t1" violates check constraint "t1_check"
+DETAIL: Failing row contains (0).

@@ -1,0 +1,55 @@
+# current_schemas takes any boolean and answers each row.
+
+query
+SELECT b, current_schemas(b) AS schemas FROM (VALUES (1, true), (2, false), (3, NULL::boolean), (4, true)) v(id, b) ORDER BY id;
+----
+b	schemas
+t	{pg_catalog,public}
+f	{public}
+NULL	NULL
+t	{pg_catalog,public}
+
+
+query
+SELECT id, current_schemas(id % 2 = 0) AS schemas FROM generate_series(1, 3) g(id) ORDER BY id;
+----
+id	schemas
+1	{public}
+2	{pg_catalog,public}
+3	{public}
+
+
+query
+SELECT current_schemas(NULL::boolean) AS a, current_schemas(false) AS b, current_schemas(true) AS c;
+----
+a	b	c
+NULL	{public}	{pg_catalog,public}
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 5000) g(id) WHERE cardinality(current_schemas(id % 2 = 0)) = 2;
+----
+n
+2500
+
+
+statement ok
+PREPARE current_schemas_param(boolean) AS SELECT current_schemas($1) AS schemas;
+
+
+query
+EXECUTE current_schemas_param(false);
+----
+schemas
+{public}
+
+
+query
+EXECUTE current_schemas_param(NULL);
+----
+schemas
+NULL
+
+
+statement ok
+DEALLOCATE current_schemas_param;

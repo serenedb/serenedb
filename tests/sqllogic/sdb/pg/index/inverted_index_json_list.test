@@ -49,20 +49,12 @@ pk
 4
 
 query
-EXPLAIN SELECT pk FROM jl_idx WHERE js @@ ts_like('alpha');
+EXPLAIN (FORMAT compact) SELECT pk FROM jl_idx WHERE js @@ ts_like('alpha');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─╮
-│ Index: jl_idx    │
-│ Lookup: search   │
-│ Index Filter:    │
-│ ╭─ Term ───────╮ │
-│ │ Field: js    │ │
-│ │ Value: alpha │ │
-│ ╰──────────────╯ │
-│ Projections: pk  │
-│ ~1 row           │
-╰──────────────────╯
+IRESEARCH_SCAN (est=1) Index: jl_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Term {Field: js; Value: alpha}
 
 query
 SELECT pk FROM jl_idx WHERE ja @@ ts_like('alpha') ORDER BY pk;
@@ -122,23 +114,15 @@ pk
 5
 
 query
-EXPLAIN SELECT pk FROM jl_idx WHERE NOT (js @@ ts_like('alpha'));
+EXPLAIN (FORMAT compact) SELECT pk FROM jl_idx WHERE NOT (js @@ ts_like('alpha'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────╮
-│ Index: jl_idx                                                         │
-│ Lookup: search                                                        │
-│ Index Filter:                                                         │
-│ ╭─ Not ───────────╮                                                   │
-│ ╰────────┬────────╯                                                   │
-│          ├────────────────────┬────────────────────────╮              │
-│ ╭─ Terms ┴────────╮  ╭─ Terms ┴────────╮  ╭─ Terms ────┴────────────╮ │
-│ │ Field: js       │  │ Field: js(null) │  │ Field: js(null element) │ │
-│ │ Values: 'alpha' │  ╰─────────────────╯  ╰─────────────────────────╯ │
-│ ╰─────────────────╯                                                   │
-│ Projections: pk                                                       │
-│ ~1 row                                                                │
-╰───────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: jl_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Not
+      Terms {Field: js; Values: 'alpha'}
+      Terms {Field: js(null)}
+      Terms {Field: js(null element)}
 
 query
 SELECT pk FROM jl_idx WHERE (doc->'t')::JSON[] @@ ts_like('gamma') ORDER BY pk;
@@ -168,22 +152,13 @@ pk
 6
 
 query
-EXPLAIN SELECT pk FROM jl_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM jl_idx
 WHERE ((doc->'t')::JSON[])::DOUBLE[] @@ ts_between(2, 3, true, true);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────╮
-│ Index: jl_idx                               │
-│ Lookup: search                              │
-│ Index Filter:                               │
-│ ╭─ Granular Range ────────────────────────╮ │
-│ │ Field:                                  │ │
-│ │ CAST((doc -> 't') AS "json"[])(numeric) │ │
-│ │ Range: >=2, <=3                         │ │
-│ ╰─────────────────────────────────────────╯ │
-│ Projections: pk                             │
-│ ~1 row                                      │
-╰─────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: jl_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Granular Range {Field: "CAST((doc -> 't') AS \\"json\\"[])(numeric)"; Range: >=2, <=3}
 
 query
 SELECT pk FROM jl_idx
@@ -195,25 +170,17 @@ pk
 5
 
 query
-EXPLAIN SELECT pk FROM jl_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM jl_idx
 WHERE NOT (((doc->'t')::JSON[])::DOUBLE[] @@ ts_between(2, 3, true, true));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: jl_idx                                                                                                                                                                          │
-│ Lookup: search                                                                                                                                                                         │
-│ Index Filter:                                                                                                                                                                          │
-│ ╭─ Not ────────────────────────────────╮                                                                                                                                               │
-│ ╰───────────────────┬──────────────────╯                                                                                                                                               │
-│                     ├───────────────────────────────────────────┬────────────────────────────────────────────────┬──────────────────────────────────────────────╮                      │
-│ ╭─ Terms ───────────┴──────────────────╮  ╭─ Terms ─────────────┴─────────────────────╮  ╭─ Terms ───────────────┴──────────────────────╮  ╭─ Granular Range ───┴────────────────────╮ │
-│ │ Field:                               │  │ Field:                                    │  │ Field:                                       │  │ Field:                                  │ │
-│ │ CAST((doc -> 't') AS "json"[])(null) │  │ CAST((doc -> 't') AS "json"[])(json null) │  │ CAST((doc -> 't') AS "json"[])(null element) │  │ CAST((doc -> 't') AS "json"[])(numeric) │ │
-│ ╰──────────────────────────────────────╯  ╰───────────────────────────────────────────╯  ╰──────────────────────────────────────────────╯  │ Range: >=2, <=3                         │ │
-│                                                                                                                                            ╰─────────────────────────────────────────╯ │
-│ Projections: pk                                                                                                                                                                        │
-│ ~1 row                                                                                                                                                                                 │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: jl_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Not
+      Terms {Field: "CAST((doc -> 't') AS \\"json\\"[])(null)"}
+      Terms {Field: "CAST((doc -> 't') AS \\"json\\"[])(json null)"}
+      Terms {Field: "CAST((doc -> 't') AS \\"json\\"[])(null element)"}
+      Granular Range {Field: "CAST((doc -> 't') AS \\"json\\"[])(numeric)"; Range: >=2, <=3}
 
 query
 SELECT pk FROM jl_idx
@@ -328,23 +295,14 @@ pk
 1
 
 query
-EXPLAIN SELECT pk FROM jn_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM jn_idx
 WHERE list_transform((doc->'items')::JSON[], lambda x: x->'name')
       @@ ts_like('pear');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────╮
-│ Index: jn_idx                                                                     │
-│ Lookup: search                                                                    │
-│ Index Filter:                                                                     │
-│ ╭─ Term ────────────────────────────────────────────────────────────────────────╮ │
-│ │ Field:                                                                        │ │
-│ │ list_transform(CAST((doc -> 'items') AS "json"[]), (lambda x: (x -> 'name'))) │ │
-│ │ Value: pear                                                                   │ │
-│ ╰───────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: pk                                                                   │
-│ ~1 row                                                                            │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: jn_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Term {Field: "list_transform(CAST((doc -> 'items') AS \\"json\\"[]), (lambda x: (x -> 'name')))"; Value: pear}
 
 query
 SELECT pk FROM jn_idx

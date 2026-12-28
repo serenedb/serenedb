@@ -1,0 +1,88 @@
+statement error invalid value for parameter "TimeZone"
+SET TIME ZONE 200
+
+
+statement error invalid value for parameter "TimeZone"
+SET TIME ZONE 'nan'
+
+
+statement error invalid value for parameter "TimeZone"
+SELECT set_config('TimeZone', '-200', false)
+
+
+statement error (invalid value for parameter "TimeZone"|UTC timezone offset is out of range)
+SET TIME ZONE INTERVAL '200' HOUR
+
+
+skipif serenedb
+statement ok
+SET TIME ZONE 25
+
+
+onlyif serenedb
+statement error invalid value for parameter "TimeZone"
+SET TIME ZONE 25
+
+
+skipif serenedb
+statement ok
+SET TIME ZONE 24
+
+
+onlyif serenedb
+statement error invalid value for parameter "TimeZone"
+SET TIME ZONE 24
+
+
+skipif serenedb
+statement ok
+SET TIME ZONE -24
+
+
+onlyif serenedb
+statement error invalid value for parameter "TimeZone"
+SET TIME ZONE -24
+
+
+statement ok
+SET TIME ZONE -3.5
+
+
+query
+SELECT '2026-10-10 09:55:01+00'::timestamptz::text AS west;
+----
+west
+2026-10-10 06:25:01-03:30
+
+
+statement ok
+SET TIME ZONE +5
+
+
+query
+SELECT '2026-10-10 09:55:01+00'::timestamptz::text AS east;
+----
+east
+2026-10-10 14:55:01+05
+
+
+statement ok
+SET TIME ZONE INTERVAL '-05:30' HOUR TO MINUTE
+
+
+query
+SELECT '2026-01-01 00:00:00+00'::timestamptz::text AS shifted;
+----
+shifted
+2025-12-31 18:30:00-05:30
+
+
+statement ok
+RESET TimeZone
+
+
+query
+SELECT 1 AS alive;
+----
+alive
+1

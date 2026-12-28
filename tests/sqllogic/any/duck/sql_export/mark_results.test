@@ -1,0 +1,317 @@
+show-column-names false
+
+# description: SQL export preserves scalar and grouped MARK results
+
+statement ok
+SET threads=1;
+
+statement ok
+CREATE TABLE mark_probe(id INTEGER,label VARCHAR,a INTEGER,c INTEGER);
+
+statement ok
+INSERT INTO mark_probe VALUES (0,'null',NULL,NULL),(1,'one',1,NULL),(2,'two',2,2);
+
+statement ok
+CREATE TABLE mark_build(b INTEGER,d INTEGER);
+
+statement ok
+INSERT INTO mark_build VALUES (1,NULL);
+
+query rowsort
+SELECT label,id,a IN (SELECT b FROM mark_build WHERE c+d>0) FROM mark_probe;
+----
+null	0	f
+one	1	f
+two	2	f
+
+statement ok
+DELETE FROM mark_build;
+
+query rowsort
+SELECT label,id,a IN (SELECT b FROM mark_build WHERE c+d>0) FROM mark_probe;
+----
+null	0	f
+one	1	f
+two	2	f
+
+statement ok
+DROP TABLE IF EXISTS l;
+
+statement ok
+DROP TABLE IF EXISTS r;
+
+statement ok
+CREATE TABLE l(g DOUBLE,k INTEGER,x INTEGER);
+
+statement ok
+CREATE TABLE r(g DOUBLE,k INTEGER,y INTEGER);
+
+statement ok
+INSERT INTO l SELECT g,k,v FROM (VALUES (1,1,10),(1,1,10),(1,1,20),(1,1,NULL),(1,2,10),(1,2,NULL),(1,3,NULL),(2,1,20),(NULL,1,10),(NULL,1,NULL),(1,NULL,20),(NULL,NULL,NULL)) t(g,k,v);
+
+statement ok
+INSERT INTO r SELECT g,k,v FROM (VALUES (1,1,10),(1,1,10),(1,1,NULL),(1,2,NULL),(2,1,10),(NULL,1,10),(1,NULL,NULL)) t(g,k,v);
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x=ANY(SELECT r.y FROM r WHERE r.g=o.g AND r.k=o.k) m FROM l o;
+----
+1	1	10	t
+1	1	10	t
+1	1	20	NULL
+1	1	NULL	NULL
+1	2	10	NULL
+1	2	NULL	NULL
+1	3	NULL	f
+1	NULL	20	f
+2	1	20	f
+NULL	1	10	f
+NULL	1	NULL	f
+NULL	NULL	NULL	f
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x=ANY(SELECT r.y FROM r WHERE r.g IS NOT DISTINCT FROM o.g AND r.k IS NOT DISTINCT FROM o.k) m FROM l o;
+----
+1	1	10	t
+1	1	10	t
+1	1	20	NULL
+1	1	NULL	NULL
+1	2	10	NULL
+1	2	NULL	NULL
+1	3	NULL	f
+1	NULL	20	NULL
+2	1	20	f
+NULL	1	10	t
+NULL	1	NULL	NULL
+NULL	NULL	NULL	f
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x<>ANY(SELECT r.y FROM r WHERE r.g=o.g AND r.k=o.k) m FROM l o;
+----
+1	1	10	NULL
+1	1	10	NULL
+1	1	20	t
+1	1	NULL	NULL
+1	2	10	NULL
+1	2	NULL	NULL
+1	3	NULL	f
+1	NULL	20	f
+2	1	20	t
+NULL	1	10	f
+NULL	1	NULL	f
+NULL	NULL	NULL	f
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x<>ANY(SELECT r.y FROM r WHERE r.g IS NOT DISTINCT FROM o.g AND r.k IS NOT DISTINCT FROM o.k) m FROM l o;
+----
+1	1	10	NULL
+1	1	10	NULL
+1	1	20	t
+1	1	NULL	NULL
+1	2	10	NULL
+1	2	NULL	NULL
+1	3	NULL	f
+1	NULL	20	NULL
+2	1	20	t
+NULL	1	10	f
+NULL	1	NULL	NULL
+NULL	NULL	NULL	f
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x=ALL(SELECT r.y FROM r WHERE r.g=o.g AND r.k=o.k) m FROM l o;
+----
+1	1	10	NULL
+1	1	10	NULL
+1	1	20	f
+1	1	NULL	NULL
+1	2	10	NULL
+1	2	NULL	NULL
+1	3	NULL	t
+1	NULL	20	t
+2	1	20	f
+NULL	1	10	t
+NULL	1	NULL	t
+NULL	NULL	NULL	t
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x=ALL(SELECT r.y FROM r WHERE r.g IS NOT DISTINCT FROM o.g AND r.k IS NOT DISTINCT FROM o.k) m FROM l o;
+----
+1	1	10	NULL
+1	1	10	NULL
+1	1	20	f
+1	1	NULL	NULL
+1	2	10	NULL
+1	2	NULL	NULL
+1	3	NULL	t
+1	NULL	20	NULL
+2	1	20	f
+NULL	1	10	t
+NULL	1	NULL	NULL
+NULL	NULL	NULL	t
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x<>ALL(SELECT r.y FROM r WHERE r.g=o.g AND r.k=o.k) m FROM l o;
+----
+1	1	10	f
+1	1	10	f
+1	1	20	NULL
+1	1	NULL	NULL
+1	2	10	NULL
+1	2	NULL	NULL
+1	3	NULL	t
+1	NULL	20	t
+2	1	20	t
+NULL	1	10	t
+NULL	1	NULL	t
+NULL	NULL	NULL	t
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x<>ALL(SELECT r.y FROM r WHERE r.g IS NOT DISTINCT FROM o.g AND r.k IS NOT DISTINCT FROM o.k) m FROM l o;
+----
+1	1	10	f
+1	1	10	f
+1	1	20	NULL
+1	1	NULL	NULL
+1	2	10	NULL
+1	2	NULL	NULL
+1	3	NULL	t
+1	NULL	20	NULL
+2	1	20	t
+NULL	1	10	f
+NULL	1	NULL	NULL
+NULL	NULL	NULL	t
+
+statement ok
+DROP TABLE IF EXISTS l;
+
+statement ok
+DROP TABLE IF EXISTS r;
+
+statement ok
+CREATE TABLE l(g DOUBLE,k INTEGER,x DECIMAL(9,2));
+
+statement ok
+CREATE TABLE r(g DOUBLE,k INTEGER,y DECIMAL(9,2));
+
+statement ok
+INSERT INTO l SELECT g,k,v FROM (VALUES (1,1,10),(1,1,10),(1,1,20),(1,1,NULL),(1,2,10),(1,2,NULL),(1,3,NULL),(2,1,20),(NULL,1,10),(NULL,1,NULL),(1,NULL,20),(NULL,NULL,NULL)) t(g,k,v);
+
+statement ok
+INSERT INTO r SELECT g,k,v FROM (VALUES (1,1,10),(1,1,10),(1,1,NULL),(1,2,NULL),(2,1,10),(NULL,1,10),(1,NULL,NULL)) t(g,k,v);
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x=ANY(SELECT r.y FROM r WHERE r.g=o.g AND r.k=o.k) m FROM l o;
+----
+1	1	10.00	t
+1	1	10.00	t
+1	1	20.00	NULL
+1	1	NULL	NULL
+1	2	10.00	NULL
+1	2	NULL	NULL
+1	3	NULL	f
+1	NULL	20.00	f
+2	1	20.00	f
+NULL	1	10.00	f
+NULL	1	NULL	f
+NULL	NULL	NULL	f
+
+statement ok
+DROP TABLE IF EXISTS l;
+
+statement ok
+DROP TABLE IF EXISTS r;
+
+statement ok
+CREATE TABLE l(g DOUBLE,k INTEGER,x INTEGER[]);
+
+statement ok
+CREATE TABLE r(g DOUBLE,k INTEGER,y INTEGER[]);
+
+statement ok
+INSERT INTO l SELECT g,k,CASE WHEN v IS NULL THEN NULL ELSE [v,NULL] END FROM (VALUES (1,1,10),(1,1,10),(1,1,20),(1,1,NULL),(1,2,10),(1,2,NULL),(1,3,NULL),(2,1,20),(NULL,1,10),(NULL,1,NULL),(1,NULL,20),(NULL,NULL,NULL)) t(g,k,v);
+
+statement ok
+INSERT INTO r SELECT g,k,CASE WHEN v IS NULL THEN NULL ELSE [v,NULL] END FROM (VALUES (1,1,10),(1,1,10),(1,1,NULL),(1,2,NULL),(2,1,10),(NULL,1,10),(1,NULL,NULL)) t(g,k,v);
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x=ANY(SELECT r.y FROM r WHERE r.g=o.g AND r.k=o.k) m FROM l o;
+----
+1	1	NULL	NULL
+1	1	{10,NULL}	t
+1	1	{10,NULL}	t
+1	1	{20,NULL}	NULL
+1	2	NULL	NULL
+1	2	{10,NULL}	NULL
+1	3	NULL	f
+1	NULL	{20,NULL}	f
+2	1	{20,NULL}	f
+NULL	1	NULL	f
+NULL	1	{10,NULL}	f
+NULL	NULL	NULL	f
+
+statement ok
+DROP TABLE IF EXISTS l;
+
+statement ok
+DROP TABLE IF EXISTS r;
+
+statement ok
+CREATE TABLE l(g DOUBLE,k INTEGER,x STRUCT(v INTEGER));
+
+statement ok
+CREATE TABLE r(g DOUBLE,k INTEGER,y STRUCT(v INTEGER));
+
+statement ok
+INSERT INTO l SELECT g,k,CASE WHEN v IS NULL THEN NULL ELSE {'v':v} END FROM (VALUES (1,1,10),(1,1,10),(1,1,20),(1,1,NULL),(1,2,10),(1,2,NULL),(1,3,NULL),(2,1,20),(NULL,1,10),(NULL,1,NULL),(1,NULL,20),(NULL,NULL,NULL)) t(g,k,v);
+
+statement ok
+INSERT INTO r SELECT g,k,CASE WHEN v IS NULL THEN NULL ELSE {'v':v} END FROM (VALUES (1,1,10),(1,1,10),(1,1,NULL),(1,2,NULL),(2,1,10),(NULL,1,10),(1,NULL,NULL)) t(g,k,v);
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x=ANY(SELECT r.y FROM r WHERE r.g=o.g AND r.k=o.k) m FROM l o;
+----
+1	1	(10)	t
+1	1	(10)	t
+1	1	(20)	NULL
+1	1	NULL	NULL
+1	2	(10)	NULL
+1	2	NULL	NULL
+1	3	NULL	f
+1	NULL	(20)	f
+2	1	(20)	f
+NULL	1	(10)	f
+NULL	1	NULL	f
+NULL	NULL	NULL	f
+
+statement ok
+DROP TABLE IF EXISTS l;
+
+statement ok
+DROP TABLE IF EXISTS r;
+
+statement ok
+CREATE TABLE l(g DOUBLE,k INTEGER,x VARCHAR COLLATE nocase);
+
+statement ok
+CREATE TABLE r(g DOUBLE,k INTEGER,y VARCHAR COLLATE nocase);
+
+statement ok
+INSERT INTO l SELECT g,k,CASE v WHEN 10 THEN 'a' WHEN 20 THEN 'B' ELSE NULL END FROM (VALUES (1,1,10),(1,1,10),(1,1,20),(1,1,NULL),(1,2,10),(1,2,NULL),(1,3,NULL),(2,1,20),(NULL,1,10),(NULL,1,NULL),(1,NULL,20),(NULL,NULL,NULL)) t(g,k,v);
+
+statement ok
+INSERT INTO r SELECT g,k,CASE v WHEN 10 THEN 'a' WHEN 20 THEN 'B' ELSE NULL END FROM (VALUES (1,1,10),(1,1,10),(1,1,NULL),(1,2,NULL),(2,1,10),(NULL,1,10),(1,NULL,NULL)) t(g,k,v);
+
+query rowsort
+SELECT o.g,o.k,o.x,o.x=ANY(SELECT r.y FROM r WHERE r.g=o.g AND r.k=o.k) m FROM l o;
+----
+1	1	B	NULL
+1	1	NULL	NULL
+1	1	a	t
+1	1	a	t
+1	2	NULL	NULL
+1	2	a	NULL
+1	3	NULL	f
+1	NULL	B	f
+2	1	B	f
+NULL	1	NULL	f
+NULL	1	a	f
+NULL	NULL	NULL	f

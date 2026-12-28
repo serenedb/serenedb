@@ -1,0 +1,28 @@
+show-column-names false
+
+# description: Test BETWEEN ASYMMETRIC in the PEG parser
+
+query
+SELECT 5 BETWEEN ASYMMETRIC 1 AND 10;
+----
+t
+
+query
+SELECT 5 NOT BETWEEN ASYMMETRIC 1 AND 10;
+----
+f
+
+query
+SELECT 5 BETWEEN 1 AND 10;
+----
+t
+
+query
+SELECT 5 BETWEEN ASYMMETRIC 10 AND 1;
+----
+f
+
+query
+SELECT 5 NOT BETWEEN ASYMMETRIC 10 AND 1;
+----
+t

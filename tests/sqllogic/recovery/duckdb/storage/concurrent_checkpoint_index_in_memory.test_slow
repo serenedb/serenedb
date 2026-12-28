@@ -1,0 +1,103 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Inserts and deletes into an indexed table while an in-memory checkpoint writes it
+
+# only the explicit checkpoints below checkpoint (some test configurations checkpoint at every commit otherwise)
+statement ok
+CREATE TABLE test (i INTEGER PRIMARY KEY, s VARCHAR);
+
+statement ok
+INSERT INTO test SELECT i, 'str' || i FROM range(50000) t(i);
+
+statement ok
+CHECKPOINT
+
+# a reader that needs the state from before the insert below, so that this is a concurrent checkpoint
+connection reader
+statement ok
+BEGIN TRANSACTION
+
+connection reader
+query
+SELECT COUNT(*) FROM test
+----
+50000
+
+statement ok
+INSERT INTO test VALUES (-1, 'pre')
+
+# the checkpoint parks after it collected the tables, before it writes them
+statement ok
+SET sdb_faults = 'pause_cover_after_collect';
+
+connection checkpointer
+statement async ok
+CHECKPOINT
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_cover_after_collect:parked';
+
+connection reader
+statement ok
+ROLLBACK
+
+# during the pause: new keys, a duplicate key, and deletes
+statement ok
+INSERT INTO test SELECT i, 'inserted' FROM range(100000, 101000) t(i)
+
+statement error
+INSERT INTO test VALUES (5, 'duplicate')
+
+statement ok
+DELETE FROM test WHERE i >= 10000 AND i < 11000
+
+statement ok
+SET sdb_faults = 'pause_cover_after_collect:release';
+
+wait
+
+# the index sees the rows added and removed during the checkpoint (index entries added during a checkpoint live in a
+# delta index until the checkpoint merges them, which is not observable from SQL: lookups consult the delta as well)
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'inserted') FROM test
+----
+50001	1000
+
+query
+SELECT s FROM test WHERE i = 100500
+----
+inserted
+
+query
+SELECT COUNT(*) FROM test WHERE i = 10500
+----
+0
+
+statement error
+INSERT INTO test VALUES (100500, 'duplicate')
+
+statement ok
+INSERT INTO test VALUES (10500, 'reinserted')
+
+# and so does the index after the next checkpoint merged the changes into it
+statement ok
+CHECKPOINT
+
+query
+SELECT s FROM test WHERE i = 100500
+----
+inserted
+
+query
+SELECT s FROM test WHERE i = 10500
+----
+reinserted
+
+statement error
+INSERT INTO test VALUES (100999, 'duplicate')
+
+query
+SELECT COUNT(*) FROM test
+----
+50002

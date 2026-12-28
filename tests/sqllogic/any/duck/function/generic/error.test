@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Error test
+
+statement error test
+SELECT error('test')
+
+statement error Found unexpected value: baz
+SELECT
+  CASE
+    WHEN value = 'foo' THEN 'Value is foo.'
+    ELSE ERROR(CONCAT('Found unexpected value: ', value))
+  END AS new_value
+FROM (
+  SELECT 'foo' AS value UNION ALL
+  SELECT 'baz' AS value);
+
+query
+SELECT *
+FROM (SELECT 4 AS x)
+WHERE IF(x % 2 = 0, true, ERROR(FORMAT('x must be even number but is {}', x)));
+----
+4
+
+onlyif duckdb
+statement error x must be even but is 3
+SELECT *
+FROM (SELECT 3 AS x)
+WHERE IF(x % 2 = 0, true, ERROR(FORMAT('x must be even but is {}', x)));
+
+# DUCKDB_ERROR: x must be even but is 3
+skipif duckdb
+statement error
+SELECT *
+FROM (SELECT 3 AS x)
+WHERE IF(x % 2 = 0, true, ERROR(FORMAT('x must be even but is {}', x)));
+
+statement error hello world
+SELECT 42=error('hello world')
+
+statement error hello world
+SELECT error('hello world') IS NULL

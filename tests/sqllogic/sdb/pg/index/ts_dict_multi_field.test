@@ -90,43 +90,15 @@ red	{apple,banana,cherry,date}
 # Plan check: with multiple fields the unnest->scan collapse is disabled, so an
 # UNNEST over an UNGROUPED_AGGREGATE remains above the term-dict scan.
 query
-EXPLAIN SELECT unnest(ts_dict_agg(title)), unnest(ts_dict_agg(body)) FROM mf_idx
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(title)), unnest(ts_dict_agg(body)) FROM mf_idx
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────╮
-│ Projections: UNNEST(ts_dict_agg(title)),   │
-│              UNNEST(ts_dict_agg(body))     │
-│ ~1 row                                     │
-╰──────────────────────┬─────────────────────╯
-╭─ UNNEST ─────────────┴─────────────────────╮
-╰──────────────────────┬─────────────────────╯
-╭─ UNGROUPED_AGGREGATE ┴─────────────────────╮
-│ Aggregates:                                │
-│ list(#0) FILTER (WHERE #1) Filter: #1,     │
-│ list(#2) FILTER (WHERE #3) Filter: #3      │
-│ ~1 row                                     │
-╰──────────────────────┬─────────────────────╯
-╭─ PROJECTION ─────────┴─────────────────────╮
-│ Projections:                               │
-│ sdb_inverted_index_term$title,             │
-│ sdb_inverted_index_term$title IS NOT NULL, │
-│ sdb_inverted_index_term$body,              │
-│ sdb_inverted_index_term$body IS NOT NULL   │
-│ ~3 rows                                    │
-╰──────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ──────┴─────────────────────╮
-│ Groups: #0, #1                             │
-│ ~3 rows                                    │
-╰──────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ─────┴─────────────────────╮
-│ Index: mf_idx                              │
-│ Lookup: search                             │
-│ TsDict: title, body                        │
-│ Projections:                               │
-│ sdb_inverted_index_term$title,             │
-│ sdb_inverted_index_term$body               │
-│ ~6 rows                                    │
-╰────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: UNNEST(ts_dict_agg(title)), UNNEST(ts_dict_agg(body))
+  UNNEST
+    UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+      PROJECTION (est=3) Projections: sdb_inverted_index_term$title, (sdb_inverted_index_term$title IS NOT NULL), sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
+        HASH_GROUP_BY (est=3) Groups: #0, #1
+          IRESEARCH_SCAN (est=6) Index: mf_idx; Lookup: search; TsDict: title, body; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term$body
 
 
 # Multi-field WHERE is row-level: @@ conjuncts filter the shared document
@@ -139,49 +111,19 @@ t	b
 {red}	{apple,banana,cherry}
 
 query
-EXPLAIN SELECT list_sort(ts_dict_agg(title)) AS t, list_sort(ts_dict_agg(body)) AS b FROM mf_idx
+EXPLAIN (FORMAT compact) SELECT list_sort(ts_dict_agg(title)) AS t, list_sort(ts_dict_agg(body)) AS b FROM mf_idx
 WHERE title @@ ts_starts_with('r') AND body @@ ts_starts_with('a')
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────╮
-│ Projections: t, b                                 │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ UNGROUPED_AGGREGATE ───┴─────────────────────────╮
-│ Aggregates:                                       │
-│ list(#0) FILTER (WHERE #1) Filter: #1,            │
-│ list(#2) FILTER (WHERE #3) Filter: #3             │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections:                                      │
-│ sdb_inverted_index_term$title,                    │
-│ sdb_inverted_index_term$title IS NOT NULL,        │
-│ sdb_inverted_index_term$body,                     │
-│ sdb_inverted_index_term$body IS NOT NULL          │
-│ ~3 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ HASH_GROUP_BY ─────────┴─────────────────────────╮
-│ Groups: #0, #1                                    │
-│ ~3 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Index: mf_idx                                     │
-│ Lookup: search                                    │
-│ Index Filter:                                     │
-│ ╭─ And ────────────────╮                          │
-│ ╰───────────┬──────────╯                          │
-│             ├────────────────────────╮            │
-│ ╭─ Starts With ────────╮  ╭─ Starts With ───────╮ │
-│ │ Field: title(string) │  │ Field: body(string) │ │
-│ │ Prefix: r            │  │ Prefix: a           │ │
-│ ╰──────────────────────╯  ╰─────────────────────╯ │
-│ TsDict: title, body                               │
-│ Projections:                                      │
-│ sdb_inverted_index_term$title,                    │
-│ sdb_inverted_index_term$body                      │
-│ ~6 rows                                           │
-╰───────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: t, b
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+    PROJECTION (est=3) Projections: sdb_inverted_index_term$title, (sdb_inverted_index_term$title IS NOT NULL), sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
+      HASH_GROUP_BY (est=3) Groups: #0, #1
+        IRESEARCH_SCAN (est=6) Index: mf_idx; Lookup: search; TsDict: title, body; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term$body
+          Index Filter:
+            And
+              Starts With {Field: title(string); Prefix: r}
+              Starts With {Field: body(string); Prefix: a}
 
 # A one-field @@ WHERE still restricts the shared documents; the other field
 # enumerates the surviving documents' terms.
@@ -202,7 +144,7 @@ list_sort	list_sort
 {red}	{apple,banana,cherry}
 
 
-# Scalar residues cannot post-filter multi-field rows (the other fields' term
+# Scalar term conditions cannot post-filter multi-field rows (the other fields' term
 # columns are NULL on them), so they are rejected too.
 statement error
 SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_idx
@@ -210,6 +152,67 @@ WHERE length(title) = 3
 ----
 db error: ERROR: multi-field ts_dict_agg() WHERE accepts indexed document predicates and keyword term acceptors only
 HINT: scalar term conditions are not supported here; filter in an outer query over unnest(ts_dict_agg(...))
+
+
+query
+SELECT list_sort(ts_dict_agg(title)), list_sort(ts_dict_agg(body)) FROM mf_idx
+WHERE length(tag) = 3
+----
+list_sort	list_sort
+{red}	{apple,banana,cherry}
+
+
+statement error
+SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_idx
+WHERE (tag @@ 'hot') = false
+----
+db error: ERROR: multi-field ts_dict_agg() WHERE accepts indexed document predicates and keyword term acceptors only
+HINT: `@@` and its shorthands are evaluated by the index only, and it can't evaluate this condition.
+
+
+statement ok
+CREATE INDEX mf_kw ON mf_docs USING inverted(title, body mf)
+
+
+query
+SELECT list_sort(ts_dict_agg(title)), list_sort(ts_dict_agg(body)) FROM mf_kw
+WHERE length(title) = 3
+----
+list_sort	list_sort
+{red}	{apple,banana,cherry}
+
+
+statement ok
+CREATE VIEW mf_view AS SELECT * FROM mf_docs
+
+
+statement ok
+CREATE INDEX mf_view_idx ON mf_view USING inverted(title mf, body mf, tag mf)
+
+
+statement error
+SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_view_idx
+WHERE length(tag) = 3
+----
+db error: ERROR: multi-field ts_dict_agg() WHERE accepts indexed document predicates and keyword term acceptors only
+HINT: A condition the index can't evaluate must read one stored column: keep column "tag" in the index with `INCLUDE`.
+
+
+statement ok
+CREATE INDEX mf_view_stored ON mf_view USING inverted(title mf, body mf, tag mf)
+    INCLUDE (tag)
+
+
+query
+SELECT list_sort(ts_dict_agg(title)), list_sort(ts_dict_agg(body)) FROM mf_view_stored
+WHERE length(tag) = 3
+----
+list_sort	list_sort
+{red}	{apple,banana,cherry}
+
+
+statement ok
+DROP VIEW mf_view
 
 
 statement ok

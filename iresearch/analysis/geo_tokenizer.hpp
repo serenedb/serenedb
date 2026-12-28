@@ -41,6 +41,7 @@ namespace irs {
 struct GeoFilterOptionsBase;
 
 }
+
 namespace irs::analysis {
 
 class GeoTokenizer : private util::Noncopyable {
@@ -57,8 +58,6 @@ class GeoTokenizer : private util::Noncopyable {
   template<TokenLayout Layout, bool Wkb>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
-  void SetWkbInput(bool wkb) noexcept { _wkb_input = wkb; }
-
   virtual ~GeoTokenizer() = default;
 
   virtual bool reset(simdjson::ondemand::value json) = 0;
@@ -72,7 +71,7 @@ class GeoTokenizer : private util::Noncopyable {
 #endif
 
  protected:
-  explicit GeoTokenizer(const S2RegionTermIndexer::Options& options);
+  GeoTokenizer(const S2RegionTermIndexer::Options& options, bool wkb);
 
   size_t ScratchMemoryUsage() const noexcept {
     return _json_cap + _covering.capacity() * sizeof(S2CellId);
@@ -101,13 +100,13 @@ class GeoTokenizer : private util::Noncopyable {
   template<TokenLayout Layout>
   void EmitTerms(TokenSink& sink);
 
+  bool _wkb_input = false;
   S2RegionCoverer _coverer;
   std::vector<S2CellId> _covering;
   S2CellId _point_id = S2CellId::None();
   simdjson::ondemand::parser _json_parser;
   std::unique_ptr<char[]> _json_buf;
   size_t _json_cap = 0;
-  bool _wkb_input = false;
 };
 
 class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
@@ -119,21 +118,20 @@ class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
     std::vector<std::string> latitude;
     std::vector<std::string> longitude;
   };
-  static analysis::Tokenizer::ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{};
+  static analysis::Tokenizer::ptr Make(const Options& opts,
+                                       const MakeContext& ctx);
+
+  static duckdb::LogicalTypeId ResolveTermType(
+    const Options& options, const duckdb::LogicalType& input);
 
   static constexpr std::string_view type_name() noexcept {
     return "encode_geopoint";
   }
 
-  explicit GeoPointTokenizer(const Options& options);
+  explicit GeoPointTokenizer(const Options& options, bool wkb = false);
 
   using GeoTokenizer::PrepareBatch;
-
-  TokenTraits Traits() const noexcept final {
-    return {.output = duckdb::LogicalTypeId::BLOB};
-  }
-
-  void Unbind() noexcept final { SetWkbInput(false); }
 
   size_t MemoryUsage() const noexcept final { return ScratchMemoryUsage(); }
 
@@ -180,24 +178,23 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
     Type type{Type::Shape};
     Coding coding{Coding::Source};
   };
-  static analysis::Tokenizer::ptr Make(Options opts);
+  static analysis::Tokenizer::ptr Make(const Options& opts,
+                                       const MakeContext& ctx);
+
+  static duckdb::LogicalTypeId ResolveTermType(
+    const Options& options, const duckdb::LogicalType& input);
+
+  static TokenTraits ResolveTraits(const Options& opts) noexcept {
+    return {.store = opts.coding != Coding::Source};
+  }
 
   static constexpr std::string_view type_name() noexcept {
     return "encode_geojson";
   }
 
-  explicit GeoJsonTokenizer(const Options& options);
+  explicit GeoJsonTokenizer(const Options& options, bool wkb = false);
 
   using GeoTokenizer::PrepareBatch;
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .output = duckdb::LogicalTypeId::BLOB,
-      .store = _coding != Coding::Source,
-    };
-  }
-
-  void Unbind() noexcept final { SetWkbInput(false); }
 
   size_t MemoryUsage() const noexcept final {
     return ScratchMemoryUsage() + _cache.capacity() * sizeof(S2LatLng) +
@@ -224,13 +221,16 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
 
   void Store(TokenSink& sink) final;
 
+  irs::geo::coding::Options _s2_coding{irs::geo::coding::Options::Invalid};
+  Type _type;
+  Coding _coding;
   irs::geo::ShapeContainer _shape;
   S2Point _centroid;
   std::vector<S2LatLng> _cache;
   Encoder _encoder;
-  irs::geo::coding::Options _s2_coding{irs::geo::coding::Options::Invalid};
-  Type _type;
-  Coding _coding;
 };
+
+extern template class TypedTokenizer<GeoPointTokenizer>;
+extern template class TypedTokenizer<GeoJsonTokenizer>;
 
 }  // namespace irs::analysis

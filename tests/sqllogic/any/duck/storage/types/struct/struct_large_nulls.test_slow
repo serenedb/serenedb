@@ -1,0 +1,73 @@
+show-column-names false
+
+# description: Test that we reclaim space when dropping tables with struct columns
+
+statement ok
+CREATE TABLE structs AS SELECT -i-1 id, {'i': -i-1, 'j': i::VARCHAR} c FROM range(10000000) tbl(i);
+
+statement ok
+INSERT INTO structs SELECT i id, {'i': i, 'j': i::VARCHAR} c FROM range(1000) tbl(i);
+
+query
+SELECT COUNT(*), COUNT(c['i']), COUNT(c['j']) FROM structs
+----
+10001000	10001000	10001000
+
+query
+SELECT COUNT(*) FROM structs WHERE c['i'] >= 0
+----
+1000
+
+statement count 250
+UPDATE structs SET id=NULL, c={'i': NULL, 'j': c['i']::VARCHAR} WHERE c['i'] >= 0 AND c['i'] % 4 = 0
+
+statement count 250
+UPDATE structs SET c={'i': c['i'], 'j': NULL} WHERE c['i'] >= 0 AND c['i'] % 4 = 1
+
+statement count 250
+UPDATE structs SET id=NULL, c={'i': NULL, 'j': NULL} WHERE c['i'] >= 0 AND c['i'] % 4 = 2
+
+statement count 250
+UPDATE structs SET id=NULL, c=NULL WHERE c['i'] >= 0 AND c['i'] % 4 = 3
+
+# query the null values
+query
+SELECT COUNT(*) FROM structs WHERE c IS NULL
+----
+250
+
+query
+SELECT COUNT(*) FROM structs WHERE c['i'] IS NULL
+----
+750
+
+query
+SELECT COUNT(*) FROM structs WHERE c['j'] IS NULL
+----
+750
+
+query
+SELECT COUNT(c['j']) FROM structs WHERE (c['i'] >= 0 OR c['i'] IS NULL)
+----
+250
+
+query rowsort sum_result
+SELECT SUM(id) FROM structs WHERE id >= 0
+----
+
+query rowsort sum_result
+SELECT SUM(c['i']) FROM structs WHERE c['i'] >= 0
+----
+
+query rowsort sum_result_nofilter
+SELECT SUM(id) FROM structs
+----
+
+query rowsort sum_result_nofilter
+SELECT SUM(c['i']) FROM structs
+----
+
+query
+SELECT COUNT(c['j']), MIN(c['j']), MAX(c['j']) FROM structs WHERE (c['i'] >= 0 OR c['i'] IS NULL)
+----
+250	0	996

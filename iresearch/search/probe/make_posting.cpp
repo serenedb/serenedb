@@ -18,9 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/plain_scored.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -35,10 +36,10 @@
 namespace irs::probe {
 
 Node::ptr MakePostingDocs(const detail::PostingClause& posting,
-                          const SubReader&) {
+                          const SegmentView&) {
   return ResolvePostingDocs<Node::ptr>(
     posting, [&]<typename Leaf>(auto&&... args) -> Node::ptr {
-      return memory::make_managed<Impl<Leaf>>(
+      return std::make_unique<Impl<Leaf>>(
         std::forward<decltype(args)>(args)...);
     });
 }
@@ -46,25 +47,25 @@ Node::ptr MakePostingDocs(const detail::PostingClause& posting,
 namespace {
 
 Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
-                                  const SubReader& segment,
+                                  const SegmentView& segment,
                                   const detail::ScoreRecipe& recipe) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count == 1);
   SDB_ASSERT(posting.state.reader != nullptr);
-  const auto doc = doc_limits::min() + meta.doc_delta;
+  const auto doc = meta.first;
   const auto value =
     posting.stats.stats != nullptr
       ? detail::SingleDocScore(segment, *posting.state.reader, doc, meta.freq,
                                recipe.Args(posting.stats, posting.boost))
       : score_t{0};
-  using Node = ConstantScored<SinglePostingDocs>;
-  return memory::make_managed<Impl<Node>>(value, meta);
+  using Node = ConstantScored<InlinePostingDocs>;
+  return std::make_unique<Impl<Node>>(value, meta);
 }
 
 }  // namespace
 
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
-                            const SubReader& segment,
+                            const SegmentView& segment,
                             const detail::ScoreRecipe& recipe) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
@@ -79,24 +80,22 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
           segment, own, recipe.Args(posting.stats, posting.boost))) {
       return ResolvePostingDocs<Node::ptr>(
         posting, [&]<typename Leaf>(auto&&... args) -> Node::ptr {
-          return memory::make_managed<Impl<ConstantScored<Leaf>>>(
+          return std::make_unique<Impl<ConstantScored<Leaf>>>(
             *value, std::forward<decltype(args)>(args)...);
         });
     }
   }
-  return detail::ResolveInput(
-    *detail::DocOf(own), [&]<typename Input> -> Node::ptr {
-      if (!scores) {
-        using Leaf = detail::PlainProbeScored<Input>;
-        return memory::make_managed<Impl<Leaf>>(meta, *detail::DocOf(own),
-                                                detail::LayoutOf(own),
-                                                detail::BoundsOf(own));
-      }
-      using Leaf = detail::PostingProbeScored<Input>;
-      return memory::make_managed<Impl<Leaf>>(
-        meta, *detail::DocOf(own), segment, own,
-        recipe.Args(posting.stats, posting.boost));
-    });
+  return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
+    if (!scores) {
+      using Leaf = detail::PlainProbeScored<Input>;
+      return std::make_unique<Impl<Leaf>>(
+        meta, detail::DocOf(own), detail::LayoutOf(own), detail::BoundsOf(own));
+    }
+    using Leaf = detail::PostingProbeScored<Input>;
+    return std::make_unique<Impl<Leaf>>(
+      meta, detail::DocOf(own), segment, own,
+      recipe.Args(posting.stats, posting.boost));
+  });
 }
 
 }  // namespace irs::probe

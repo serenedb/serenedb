@@ -1,0 +1,62 @@
+show-column-names false
+
+# description: Verify indexes still correctly refer to the old state when data is deleted
+
+statement ok
+CREATE TABLE tbl (id INT PRIMARY KEY, payload VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES (1, 'first payload');
+
+connection old
+statement ok
+BEGIN;
+
+connection old
+statement ok
+INSERT INTO tbl VALUES (5, 'con2 payload');
+
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+DELETE FROM tbl;
+
+connection con1
+statement ok
+COMMIT;
+
+# old should still see first_payload
+connection old
+query
+SELECT id, payload FROM tbl WHERE id = 1 ORDER BY ALL;
+----
+1	first payload
+
+connection old
+query
+SELECT id, payload FROM tbl WHERE id = 5 ORDER BY ALL;
+----
+5	con2 payload
+
+# new should see nothing (everything is deleted)
+connection con1
+query
+SELECT id, payload, rowid FROM tbl WHERE id = 1 ORDER BY ALL;
+----
+
+connection old
+statement ok
+COMMIT
+
+# after commit the first payload is gone, but the new payload is not
+query
+SELECT id, payload FROM tbl WHERE id = 1 ORDER BY ALL;
+----
+
+query
+SELECT id, payload FROM tbl WHERE id = 5 ORDER BY ALL;
+----
+5	con2 payload

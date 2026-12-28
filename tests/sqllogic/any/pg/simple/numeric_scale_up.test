@@ -1,0 +1,75 @@
+statement ok
+CREATE TABLE numeric_scale_up (id INTEGER, a NUMERIC(4,2), b NUMERIC(9,4), c NUMERIC(18,6));
+
+statement ok
+INSERT INTO numeric_scale_up VALUES
+  (1, 1.23, 1234.5678, 12345678901.234567),
+  (2, -1.23, -1234.5678, -12345678901.234567),
+  (3, 0, 0, 0),
+  (4, NULL, NULL, NULL),
+  (5, 9.99, 9999.9999, 99999999999.999999),
+  (6, -9.99, -9999.9999, -99999999999.999999);
+
+query
+SELECT id, a::NUMERIC(9,8) AS a9, a::NUMERIC(18,17) AS a18, a::NUMERIC(38,37) AS a38
+FROM numeric_scale_up ORDER BY id;
+----
+id	a9	a18	a38
+1	1.23000000	1.23000000000000000	1.2300000000000000000000000000000000000
+2	-1.23000000	-1.23000000000000000	-1.2300000000000000000000000000000000000
+3	0.00000000	0.00000000000000000	0.0000000000000000000000000000000000000
+4	NULL	NULL	NULL
+5	9.99000000	9.99000000000000000	9.9900000000000000000000000000000000000
+6	-9.99000000	-9.99000000000000000	-9.9900000000000000000000000000000000000
+
+query
+SELECT id, b::NUMERIC(18,14) AS b18, b::NUMERIC(38,34) AS b38, c::NUMERIC(38,27) AS c38
+FROM numeric_scale_up ORDER BY id;
+----
+id	b18	b38	c38
+1	1234.56780000000000	1234.5678000000000000000000000000000000	12345678901.234567000000000000000000000
+2	-1234.56780000000000	-1234.5678000000000000000000000000000000	-12345678901.234567000000000000000000000
+3	0.00000000000000	0.0000000000000000000000000000000000	0.000000000000000000000000000
+4	NULL	NULL	NULL
+5	9999.99990000000000	9999.9999000000000000000000000000000000	99999999999.999999000000000000000000000
+6	-9999.99990000000000	-9999.9999000000000000000000000000000000	-99999999999.999999000000000000000000000
+
+statement ok
+INSERT INTO numeric_scale_up VALUES
+  (7, 10.00, 10000.0000, 100000000000.000000),
+  (8, -10.00, -10000.0000, -100000000000.000000);
+
+statement error (numeric field overflow|Casting value "10\.00" to type DECIMAL\(9,8\) failed: value is out of range!)
+SELECT a::NUMERIC(9,8) FROM numeric_scale_up WHERE id = 7;
+
+
+statement error (numeric field overflow|Casting value "-10\.00" to type DECIMAL\(9,8\) failed: value is out of range!)
+SELECT a::NUMERIC(9,8) FROM numeric_scale_up WHERE id = 8;
+
+
+statement error (numeric field overflow|Casting value "10\.00" to type DECIMAL\(18,17\) failed: value is out of range!)
+SELECT a::NUMERIC(18,17) FROM numeric_scale_up WHERE id = 7;
+
+
+statement error (numeric field overflow|Casting value "-10\.00" to type DECIMAL\(38,37\) failed: value is out of range!)
+SELECT a::NUMERIC(38,37) FROM numeric_scale_up WHERE id = 8;
+
+
+statement error (numeric field overflow|Casting value "10000\.0000" to type DECIMAL\(18,14\) failed: value is out of range!)
+SELECT b::NUMERIC(18,14) FROM numeric_scale_up WHERE id = 7;
+
+
+statement error (numeric field overflow|Casting value "-10000\.0000" to type DECIMAL\(38,34\) failed: value is out of range!)
+SELECT b::NUMERIC(38,34) FROM numeric_scale_up WHERE id = 8;
+
+
+statement error (numeric field overflow|Casting value "100000000000\.000000" to type DECIMAL\(38,27\) failed: value is out of range!)
+SELECT c::NUMERIC(38,27) FROM numeric_scale_up WHERE id = 7;
+
+
+statement error (numeric field overflow|Casting value "-100000000000\.000000" to type DECIMAL\(38,27\) failed: value is out of range!)
+SELECT c::NUMERIC(38,27) FROM numeric_scale_up WHERE id = 8;
+
+
+statement error (numeric field overflow|Casting value "-?10\.00" to type DECIMAL\(9,8\) failed: value is out of range!)
+SELECT a::NUMERIC(9,8) FROM numeric_scale_up ORDER BY id;

@@ -1,0 +1,12 @@
+statement error
+CREATE TEXT SEARCH DICTIONARY ior_ngrams AS generate_ngrams(min_gram := 4294967297, max_gram := 4294967298);
+----
+db error: ERROR: generate_ngrams(): option "min_gram" takes INTEGER, not BIGINT
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ior_ngrams AS generate_ngrams(min_gram := 1, max_gram := 2);
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ior_ngrams;

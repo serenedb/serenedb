@@ -1,0 +1,5 @@
+# description: Test unknown window function
+
+# serened words this error as DuckDB does
+statement error (OVER specified, but substr is not a window function nor an aggregate function|substr is not an aggregate function)
+SELECT substr('hello', 3, 2) OVER ();

@@ -1,0 +1,83 @@
+statement ok
+DROP TABLE IF EXISTS public.spsu_t;
+
+
+statement ok
+DROP SCHEMA IF EXISTS spsu_s CASCADE;
+
+
+statement ok
+DROP ROLE IF EXISTS spsu_r;
+
+
+statement ok
+CREATE ROLE spsu_r;
+
+
+statement ok
+CREATE SCHEMA spsu_s;
+
+
+statement ok
+CREATE TABLE spsu_s.spsu_t (a integer);
+
+
+statement ok
+INSERT INTO spsu_s.spsu_t VALUES (1);
+
+
+statement ok
+CREATE TABLE public.spsu_t (a integer);
+
+
+statement ok
+INSERT INTO public.spsu_t VALUES (2);
+
+
+statement ok
+GRANT SELECT ON spsu_s.spsu_t, public.spsu_t TO spsu_r;
+
+
+statement ok
+GRANT CREATE ON SCHEMA spsu_s TO spsu_r;
+
+
+statement ok
+SET search_path = spsu_s, public;
+
+
+statement ok
+SET ROLE spsu_r;
+
+
+query
+SELECT a FROM spsu_t;
+----
+a
+2
+
+
+statement error
+SELECT a FROM spsu_s.spsu_t;
+----
+db error: ERROR: permission denied for schema spsu_s
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP TABLE public.spsu_t;
+
+
+statement ok
+DROP SCHEMA spsu_s CASCADE;
+
+
+statement ok
+DROP ROLE spsu_r;

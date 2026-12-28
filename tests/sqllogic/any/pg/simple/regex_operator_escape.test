@@ -1,0 +1,24 @@
+statement error (syntax error at or near "'i'"|ESCAPE clause is not supported with regular expression match operators)
+SELECT 'ABC' ~ 'b' ESCAPE 'i';
+
+statement error (syntax error at or near "'i'"|ESCAPE clause is not supported with regular expression match operators)
+SELECT 'ABC' !~ 'b' ESCAPE 'i';
+
+statement error (syntax error at or near "'i'"|ESCAPE clause is not supported with regular expression match operators)
+SELECT 'ABC' ~* 'b' ESCAPE 'i';
+
+statement error (syntax error at or near "'i'"|ESCAPE clause is not supported with regular expression match operators)
+SELECT 'ABC' !~* 'b' ESCAPE 'i';
+
+query
+SELECT 'ABC' ~ 'b' AS m, 'ABC' !~ 'b' AS nm, 'ABC' ~* 'b' AS im, 'ABC' !~* 'b' AS nim;
+----
+m	nm	im	nim
+f	t	t	f
+
+query
+SELECT 'a%c' LIKE 'a#%c' ESCAPE '#' AS l, 'A%C' ILIKE 'a#%c' ESCAPE '#' AS il,
+       'a%c' SIMILAR TO 'a#%c' ESCAPE '#' AS s, 'abc' NOT SIMILAR TO 'a#%c' ESCAPE '#' AS ns;
+----
+l	il	s	ns
+t	t	t	t

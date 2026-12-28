@@ -1,0 +1,96 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test updates mix with a big table and NULL values
+
+# load the DB from disk
+statement ok
+CREATE TABLE test AS SELECT -i a, -i b FROM range(100000) tbl(i)
+
+statement ok
+INSERT INTO test SELECT i+1 a, i+1 b FROM range(1000) tbl(i)
+
+query
+SELECT COUNT(*), SUM(a), SUM(b), MIN(a), MAX(a), MIN(b), MAX(b) FROM test WHERE a>0
+----
+1000	500500	500500	1	1000	1	1000
+
+query
+SELECT COUNT(*) FROM test WHERE a>0
+----
+1000
+
+query
+SELECT COUNT(*) FROM test WHERE a>0 AND a<>b
+----
+0
+
+statement count 500
+UPDATE test SET b=NULL WHERE a>0 AND a%2=0
+
+query nosort select_after_update
+SELECT * FROM test WHERE a>0 ORDER BY 1,2
+----
+
+query
+SELECT COUNT(*) FROM test WHERE a>0
+----
+1000
+
+query
+SELECT COUNT(*) FROM test WHERE a>0 AND b IS NULL
+----
+500
+
+query nosort select_after_update
+SELECT * FROM test WHERE a>0 ORDER BY 1,2
+----
+
+query
+SELECT COUNT(*), SUM(a), SUM(b), MIN(a), MAX(a), MIN(b), MAX(b), COUNT(b) FROM test WHERE a>0
+----
+1000	500500	250000	1	1000	1	999	500
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM test WHERE a>0 AND a%2=0
+----
+500
+
+query
+SELECT COUNT(*) FROM test WHERE a IS NULL OR b IS NULL
+----
+500
+
+query nosort select_after_update
+SELECT * FROM test WHERE a>0 ORDER BY 1,2
+----
+
+query
+SELECT COUNT(*), SUM(a), SUM(b), MIN(a), MAX(a), MIN(b), MAX(b), COUNT(b) FROM test WHERE a>0
+----
+1000	500500	250000	1	1000	1	999	500
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), SUM(a), SUM(b), MIN(a), MAX(a), MIN(b), MAX(b), COUNT(b) FROM test WHERE a>0
+----
+1000	500500	250000	1	1000	1	999	500

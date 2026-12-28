@@ -1,0 +1,66 @@
+show-column-names false
+
+# description: SQL export preserves aggregate and TopN optimizer rewrites
+
+statement ok
+CREATE TEMP TABLE reuse_owner AS FROM (VALUES (1,10),(2,20),(3,30),(4,40)) t(k,dim_id);
+
+statement ok
+CREATE TEMP TABLE reuse_dim AS FROM (VALUES (10,'x'),(20,'b'),(30,'x'),(40,'d')) t(id,label);
+
+statement ok
+CREATE TEMP TABLE reuse_fact AS FROM (VALUES (1,10),(1,20),(2,5),(3,40),(3,50),(4,NULL)) t(k,v);
+
+statement ok
+SET disabled_optimizers='grouping_sets';
+
+statement ok
+SET disabled_optimizers='';
+
+statement ok
+SET disabled_optimizers='grouping_sets';
+
+statement ok
+SET disabled_optimizers='';
+
+statement ok
+SET disabled_optimizers='partial_aggregate_pushdown';
+
+statement ok
+SET disabled_optimizers='';
+
+statement ok
+SET disabled_optimizers='top_n_window_elimination';
+
+statement ok
+SET disabled_optimizers='';
+
+statement ok
+SET disabled_optimizers='aggregate_reuse';
+
+statement ok
+SET disabled_optimizers='';
+
+statement ok
+SET disabled_optimizers='join_filter_pushdown';
+
+statement ok
+SET disabled_optimizers='';
+
+statement ok
+SET disabled_optimizers='unused_columns';
+
+statement ok
+SET disabled_optimizers='';
+
+# Runtime-filter aggregates are execution metadata; cover their SQL calls directly.
+
+query
+SELECT min(k), max(k) FROM reuse_owner WHERE dim_id>10;
+----
+2	4
+
+query
+SELECT min(k), max(k) FROM reuse_owner WHERE false;
+----
+NULL	NULL

@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Filters wrapped in an optimizer barrier are still used for row group pruning
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db;
+
+# 3 row groups: [0, 2047], [2048, 4095] and [4096, 6143]
+statement ok
+CREATE TABLE t AS SELECT range::INTEGER AS i FROM range(6144);
+
+statement ok
+CHECKPOINT;
+
+# a barrier only prevents the expression from being evaluated on rows that other operators filter out - pruning does
+# not evaluate it at all, so the zonemap of the column is used as it is without the barrier
+query
+SELECT count(*) FROM t WHERE __internal_barrier(i = 42);
+----
+1
+
+# the same holds for the expressions that pruning derives statistics for - a comparison against a monotone function,
+# a BETWEEN, and a conjunction
+query
+SELECT count(*) FROM t WHERE __internal_barrier(i > 5000 AND i < 5010);
+----
+9
+
+# a filter that no row group can satisfy is resolved before the scan is even reached
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM t WHERE __internal_barrier(i = 1000000);
+----
+analyzed_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM t WHERE __internal_barrier(i = 1000000);
+----
+0
+
+# a filter that every row group can satisfy prunes none of them
+query
+SELECT count(*) FROM t WHERE __internal_barrier(i % 2048 = 42);
+----
+3
+
+# a throwing expression is the reason the barrier exists in the first place - it still prunes: no row group holds an
+# i > 5000 for which 100 // (i + 1) is 1, and the division is never evaluated to find that out
+query
+SELECT count(*) FROM t WHERE __internal_barrier((100 // (i + 1)) = 1 AND i > 5000);
+----
+0

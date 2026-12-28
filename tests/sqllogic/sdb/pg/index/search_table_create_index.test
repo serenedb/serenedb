@@ -117,19 +117,12 @@ id	tag
 3	red
 
 query
-EXPLAIN SELECT id FROM t WHERE tag = 'red';
+EXPLAIN (FORMAT compact) SELECT id FROM t WHERE tag = 'red';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: t               │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: tag(string) │ │
-│ │ Value: red         │ │
-│ ╰────────────────────╯ │
-│ Projections: id        │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: t; Projections: id
+  Index Filter:
+    Term {Field: tag(string); Value: red}
 
 # A direct index scan pushes the predicate down through the index's own term
 # field.

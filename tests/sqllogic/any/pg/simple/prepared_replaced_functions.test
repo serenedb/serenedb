@@ -1,0 +1,99 @@
+statement ok
+CREATE FUNCTION prf_add(x int) RETURNS int LANGUAGE sql AS 'SELECT $1 + 1';
+
+
+statement ok
+CREATE FUNCTION prf_outer(x int) RETURNS int LANGUAGE sql AS 'SELECT prf_add($1) * 10';
+
+
+statement ok
+CREATE FUNCTION prf_rows() RETURNS TABLE (v int) LANGUAGE sql AS 'SELECT 1';
+
+
+statement ok
+PREPARE prf_direct(int) AS SELECT prf_add($1) AS v;
+
+
+statement ok
+PREPARE prf_nested(int) AS SELECT prf_outer($1) AS v;
+
+
+statement ok
+PREPARE prf_from AS SELECT v FROM prf_rows() ORDER BY v;
+
+
+query
+EXECUTE prf_direct(1);
+----
+v
+2
+
+
+query
+EXECUTE prf_nested(1);
+----
+v
+20
+
+
+query
+EXECUTE prf_from;
+----
+v
+1
+
+
+statement ok
+CREATE OR REPLACE FUNCTION prf_add(x int) RETURNS int LANGUAGE sql AS 'SELECT $1 + 2';
+
+
+statement ok
+CREATE OR REPLACE FUNCTION prf_rows() RETURNS TABLE (v int) LANGUAGE sql AS 'SELECT 1 UNION ALL SELECT 2';
+
+
+query
+EXECUTE prf_direct(1);
+----
+v
+3
+
+
+query
+EXECUTE prf_nested(1);
+----
+v
+30
+
+
+query
+EXECUTE prf_from;
+----
+v
+1
+2
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE OR REPLACE FUNCTION prf_add(x int) RETURNS int LANGUAGE sql AS 'SELECT $1 + 3';
+
+
+query
+EXECUTE prf_direct(1);
+----
+v
+4
+
+
+statement ok
+ROLLBACK;
+
+
+query
+EXECUTE prf_direct(1);
+----
+v
+3

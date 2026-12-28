@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Test appending to a checkpointed table from itself with tinyint columns
+
+# load the DB from disk
+statement ok
+CREATE TABLE vals(i TINYINT)
+
+statement ok
+INSERT INTO vals SELECT (CASE WHEN i % 2 = 0 THEN NULL ELSE i % 100 END)::TINYINT i FROM range(200000) tbl(i)
+
+query
+SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM vals
+----
+1	99	100000	200000
+
+statement ok
+CHECKPOINT
+
+query
+SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM vals
+----
+1	99	100000	200000
+
+statement count 200000
+INSERT INTO vals SELECT * FROM vals;
+
+query
+SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM vals
+----
+1	99	200000	400000

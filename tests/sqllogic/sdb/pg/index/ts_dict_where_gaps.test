@@ -1,0 +1,50 @@
+# A term is listed only when a matched row holds it, even when its rows are
+# dense around the matched rows: no row with 't' matches here, whether the
+# segment is one unit or several.
+statement ok
+CREATE TABLE wu_gap(id INT PRIMARY KEY, s VARCHAR, w INT)
+  WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX wu_gap_idx ON wu_gap USING inverted(s, w)
+
+
+statement ok
+CREATE TABLE wu_gap_units(id INT PRIMARY KEY, s VARCHAR, w INT)
+  WITH (compaction_interval = 0, row_group_size = 2048)
+
+
+statement ok
+CREATE INDEX wu_gap_units_idx ON wu_gap_units USING inverted(s, w)
+
+
+statement ok
+INSERT INTO wu_gap
+SELECT i,
+  CASE WHEN (i * 7919) % 13 < 6 AND i NOT BETWEEN 61 AND 65 THEN 't' ELSE 'u' END,
+  CASE WHEN i IN (62, 65) THEN 1 ELSE 0 END
+FROM generate_series(1, 4000) g(i)
+
+
+statement ok
+INSERT INTO wu_gap_units SELECT * FROM wu_gap
+
+
+statement ok
+VACUUM (FLUSH_TABLE) wu_gap
+
+
+statement ok
+VACUUM (FLUSH_TABLE) wu_gap_units
+
+
+query
+SELECT
+  (SELECT list_sort(ts_dict_agg(s)) FROM wu_gap_idx WHERE w = 1) AS whole,
+  (SELECT list_sort(ts_dict_agg(s)) FROM wu_gap_units_idx WHERE w = 1)
+    AS units,
+  (SELECT list_sort(list(DISTINCT s)) FROM wu_gap WHERE w = 1) AS rows
+----
+whole	units	rows
+{u}	{u}	{u}

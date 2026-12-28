@@ -38,26 +38,14 @@ INSERT INTO hnsw_r VALUES
 # The scan serves the radius itself -- a plain filter above a full scan would
 # make every assertion below pass without the graph being involved at all.
 query
-EXPLAIN SELECT pk FROM hnsw_r_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_r_idx
   WHERE emb <-> [11, 0, 0]::FLOAT[3] < 12 ORDER BY pk;
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────╮
-│ Order By: pk ASC   │
-│ ~6 rows            │
-╰──────────┬─────────╯
-╭─ IRESEARCH_SCAN ───╮
-│ Index: hnsw_r_idx  │
-│ Lookup: search     │
-│ Index Filter:      │
-│ ╭─ Vector Range ─╮ │
-│ │ Field: emb     │ │
-│ │ Metric: l2     │ │
-│ │ Radius: < 12   │ │
-│ ╰────────────────╯ │
-│ Projections: pk    │
-│ ~6 rows            │
-╰────────────────────╯
+ORDER_BY (est=6) Order By: pk ASC
+  IRESEARCH_SCAN (est=6) Index: hnsw_r_idx; Lookup: search; Projections: pk
+    Index Filter:
+      Vector Range {Field: emb; Metric: l2; Radius: < 12}
 
 
 # Distances from [11,0,0] are 1, 3, 3, 11, 31, 89.
@@ -292,7 +280,7 @@ count
 
 
 # A segment whose emb column is entirely NULL builds no graph, so the writer
-# emits no ANN footer entry and the segment has no index to prepare against.
+# emits no ANN metadata entry and the segment has no index to prepare against.
 # The radius filter used to assert-and-dereference that null, which is a no-op
 # assert plus a segfault in release.
 statement ok

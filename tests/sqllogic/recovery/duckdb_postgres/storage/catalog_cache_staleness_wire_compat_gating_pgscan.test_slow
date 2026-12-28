@@ -1,0 +1,146 @@
+control substitution on
+
+# description: max_staleness limits for how long the columns of a remote table are believed, with both ways of introspection
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+# Another application name makes it another client: what it changes is not noticed by the others.
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS external (TYPE POSTGRES, APPLICATION_NAME 'external')
+
+foreach introspect false true
+
+statement ok
+DROP TABLE IF EXISTS external.public.staleness_tbl
+
+statement ok
+CREATE TABLE external.public.staleness_tbl AS SELECT 1 AS x
+
+# ---------------------------------------------------------------------------
+# Without a limit the columns are read once
+# ---------------------------------------------------------------------------
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS forever (TYPE POSTGRES, USE_INFORMATION_SCHEMA_INTROSPECTION ${introspect})
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS never (TYPE POSTGRES, APPLICATION_NAME 'never', USE_INFORMATION_SCHEMA_INTROSPECTION ${introspect}, MAX_STALENESS '0 seconds')
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+x
+1
+
+query
+SELECT * FROM never.public.staleness_tbl
+----
+x
+1
+
+statement ok
+ALTER TABLE external.public.staleness_tbl ADD COLUMN y INTEGER
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+x
+1
+
+query
+SELECT * FROM never.public.staleness_tbl
+----
+x	y
+1	NULL
+
+# A column that nobody knows is asked for once more before the error, and then it is known.
+query
+SELECT y FROM forever.public.staleness_tbl
+----
+y
+NULL
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+x	y
+1	NULL
+
+statement error Referenced column "z" not found
+SELECT z FROM forever.public.staleness_tbl
+
+# ---------------------------------------------------------------------------
+# A column that is gone fails once, then the columns are read again
+# ---------------------------------------------------------------------------
+statement ok
+ALTER TABLE external.public.staleness_tbl DROP COLUMN x
+
+statement error column "x" does not exist
+SELECT * FROM forever.public.staleness_tbl
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+y
+NULL
+
+# ---------------------------------------------------------------------------
+# Clearing the cache reads them again
+# ---------------------------------------------------------------------------
+statement ok
+ALTER TABLE external.public.staleness_tbl ADD COLUMN w INTEGER
+
+statement ok
+CALL sdb_clear_server_cache('forever')
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+y	w
+NULL	NULL
+
+endloop
+
+# ---------------------------------------------------------------------------
+# Two sessions with the same login know the same
+# ---------------------------------------------------------------------------
+connection con1
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc1 (TYPE POSTGRES)
+
+connection con2
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc1b (TYPE POSTGRES)
+
+connection con1
+query
+SELECT * FROM wc1.public.staleness_tbl
+----
+y	w
+NULL	NULL
+
+connection con2
+statement ok
+ALTER TABLE wc1b.public.staleness_tbl DROP COLUMN w
+
+connection con1
+query
+SELECT * FROM wc1.public.staleness_tbl
+----
+y
+NULL
+
+statement error
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wrong (TYPE POSTGRES, MAX_STALENESS 'often')
+----
+db error: ERROR: invalid value for option "max_staleness": "often"
+
+
+statement ok
+DROP TABLE external.public.staleness_tbl

@@ -10,7 +10,7 @@ SET TimeZone = 'UTC';
 
 
 query
-SELECT loaded AS icu_loaded FROM duckdb_extensions() WHERE extension_name = 'icu';
+SELECT count(*) > 0 AS icu_loaded FROM sdb_functions() WHERE function_name = 'icu_sort_key';
 ----
 icu_loaded
 t
@@ -60,7 +60,7 @@ ts
 
 
 query
-SELECT (count(*) > 0) AS has_de FROM pragma_collations() WHERE collname = 'de';
+SELECT (count(*) > 0) AS has_de FROM pg_collation WHERE collname = 'de';
 ----
 has_de
 t

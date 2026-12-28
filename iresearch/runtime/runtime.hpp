@@ -1,0 +1,106 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/logging/log_manager.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/profiler/metrics_manager.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
+#include <iresearch/storage/standard_buffer_manager.hpp>
+#include <iresearch/utils/assert.hpp>
+
+namespace irs {
+
+class Runtime {
+ public:
+  static Runtime& Get() noexcept {
+    SDB_ASSERT(gInstance);
+    return *gInstance;
+  }
+  static Runtime* Find() noexcept { return gStarted; }
+
+  explicit Runtime(void (*configure)(duckdb::RuntimeConfig&) = nullptr);
+  ~Runtime();
+
+  Runtime(const Runtime&) = delete;
+  Runtime& operator=(const Runtime&) = delete;
+
+  duckdb::RuntimeConfig& Config() noexcept { return _config; }
+  const duckdb::GlobalObjectCache::Handle& Objects() const noexcept {
+    return _objects;
+  }
+  duckdb::FileSystem& Files() noexcept { return _files; }
+  duckdb::FileSystem& InternalFiles() noexcept { return _internal_files; }
+  duckdb::FileSystem& LocalFiles() noexcept { return _local_files; }
+  duckdb::BufferManager& Buffers() noexcept { return _buffers; }
+  duckdb::LogManager& Logs() noexcept { return _logs; }
+  duckdb::MetricsManager& Metrics() noexcept { return _metrics; }
+  duckdb::ExternalFileCache& FileCache() noexcept { return _file_cache; }
+  duckdb::SharedObjectCache& SharedObjects() noexcept {
+    return _shared_objects;
+  }
+  duckdb::TaskScheduler& Scheduler() noexcept { return _scheduler; }
+
+  void StopScheduler();
+
+ private:
+  struct Registration {
+    explicit Registration(Runtime& runtime) noexcept {
+      SDB_ASSERT(!gInstance);
+      gInstance = &runtime;
+    }
+    ~Registration() { gInstance = nullptr; }
+  };
+
+  struct PoolLimits {
+    explicit PoolLimits(duckdb::RuntimeConfig& config) {
+      duckdb::BufferPool::Get().Open(config);
+    }
+    ~PoolLimits() { duckdb::BufferPool::Get().Close(); }
+  };
+
+  inline static Runtime* gInstance = nullptr;
+  inline static Runtime* gStarted = nullptr;
+
+  Registration _registration{*this};
+  duckdb::RuntimeConfig _config;
+  duckdb::GlobalObjectCache::Scope _object_cache;
+  duckdb::GlobalObjectCache::Handle _objects{_object_cache};
+  duckdb::MemoryFileSystem& _memory_files;
+  duckdb::RuntimeFileSystem _files{true};
+  duckdb::RuntimeFileSystem _internal_files{false};
+  duckdb::RuntimeLocalFileSystem _local_files;
+  PoolLimits _pool_limits{_config};
+  duckdb::StandardBufferManager _buffers;
+  duckdb::LogManager _logs;
+  duckdb::MetricsManager _metrics;
+  duckdb::ExternalFileCache _file_cache;
+  duckdb::SharedObjectCache _shared_objects;
+  duckdb::TaskScheduler _scheduler;
+};
+
+}  // namespace irs

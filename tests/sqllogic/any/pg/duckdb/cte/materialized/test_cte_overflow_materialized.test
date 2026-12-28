@@ -1,0 +1,16 @@
+# description: Ensure no stack overflow for CTE names that match existing tables
+
+statement ok
+create table a (id integer)
+
+statement ok
+insert into a values (1729)
+
+statement ok
+create view va as (with v as MATERIALIZED (select * from a) select * from v)
+
+query
+with a as MATERIALIZED (select * from va) select * from a
+----
+id
+1729

@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: Tests to enforce codecov in csv type detection sniffing
+
+statement error
+from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8.csv', auto_detect = false, columns={'c01': 'VARCHAR'} )
+----
+<slt:ignore>Invalid unicode (byte sequence mismatch) detected<slt:ignore>
+
+
+query
+select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/empty.csv')
+----
+
+query rowsort
+select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/small_file.csv', sample_size=1)
+----
+1	2
+5	3
+
+query
+select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/date_format_percentage.csv')
+----
+336%584%3205

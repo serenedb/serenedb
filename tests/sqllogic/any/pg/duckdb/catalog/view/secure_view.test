@@ -1,0 +1,28 @@
+# description: Test CREATE SECURE VIEW
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1, 10), (2, 20), (3, 30);
+
+# joins, aggregates, correlated subqueries and lateral joins over secure views
+statement ok
+CREATE TABLE other(i INTEGER, k INTEGER);
+
+statement ok
+INSERT INTO other VALUES (1, 100), (3, 300);
+
+# SECURE is not a reserved keyword
+statement ok
+CREATE TABLE secure(secure INTEGER);
+
+statement ok
+SELECT secure FROM secure;
+
+# SECURE is only accepted for views
+statement error
+CREATE SECURE TABLE t2(i INTEGER)
+
+statement error
+CREATE SECURE SCHEMA s2

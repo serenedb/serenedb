@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test BC timestamps
+
+query
+SELECT '1969-01-01 01:03:20.45432'::TIMESTAMP::VARCHAR
+----
+1969-01-01 01:03:20.45432
+
+query
+SELECT '-1000-01-01 01:03:20.45432'::TIMESTAMP::VARCHAR
+----
+1001-01-01 (BC) 01:03:20.45432
+
+query
+SELECT '1000-01-01 (BC) 01:03:20.45432'::TIMESTAMP::VARCHAR
+----
+1000-01-01 (BC) 01:03:20.45432

@@ -28,14 +28,6 @@ fi
 
 TARGETS=("$@")
 
-# Integration tests run DuckDB's `unittest` binary against the vendored
-# extensions' test suites. It's gated on SDB_BUILD_DUCKDB_UNITTESTS=On in
-# third_party/CMakeLists.txt, and only requested when the caller plumbed
-# the flag through (extension test path).
-if [[ "${SDB_BUILD_DUCKDB_UNITTESTS:-Off}" == "On" ]]; then
-	TARGETS+=(unittest)
-fi
-
 LOG_SUFFIX="${TARGETS[*]}"
 LOG_SUFFIX="${LOG_SUFFIX// /_}"
 
@@ -64,8 +56,8 @@ CMAKE_FLAGS=(
 	"-DCMAKE_BUILD_TYPE=$BUILDMODE"
 	"-DSDB_DEBUG_INFO=$SDB_DEBUG_INFO"
 	"-DSDB_SPLIT_DWARF=Off"
-	"-DCMAKE_C_COMPILER=/usr/local/bin/clang"
-	"-DCMAKE_CXX_COMPILER=/usr/local/bin/clang++"
+	"-DCMAKE_C_COMPILER=/usr/bin/clang"
+	"-DCMAKE_CXX_COMPILER=/usr/bin/clang++"
 	"-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld"
 	"-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld"
 	"-DSDB_UPDATE_SUBMODULES=Off"
@@ -96,13 +88,14 @@ print_banner "CMAKE CONFIGURATION" "${TARGETS[*]}"
 echo "nproc=$(nproc) cmake ${CMAKE_FLAGS[*]} .." | tee /serenedb/out/logs/cmake_${LOG_SUFFIX}.log
 cmake "${CMAKE_FLAGS[@]}" .. 2>&1 | tee -a /serenedb/out/logs/cmake_${LOG_SUFFIX}.log || exit 1
 
-export CC=/usr/local/bin/clang
-export CXX=/usr/local/bin/clang++
+export CC=/usr/bin/clang
+export CXX=/usr/bin/clang++
 
 print_banner "BUILDING TARGETS" "${TARGETS[*]}"
-ccache -z >/dev/null
+export CCACHE_STATSLOG=/serenedb/out/logs/ccache_${LOG_SUFFIX}.stats
+rm -f "$CCACHE_STATSLOG"
 ninja "${TARGETS[@]}" 2>&1 | tee -a /serenedb/out/logs/make_${LOG_SUFFIX}.log || exit 1
-ccache -s | tee -a /serenedb/out/logs/ccache_${LOG_SUFFIX}.log
+ccache --show-log-stats -v | tee -a /serenedb/out/logs/ccache_${LOG_SUFFIX}.log
 
 print_banner "SYSTEM DEPENDENCY CHECK" "${TARGETS[*]}"
 if [[ "$SANITIZERS" == "None" || -z "$SANITIZERS" ]]; then

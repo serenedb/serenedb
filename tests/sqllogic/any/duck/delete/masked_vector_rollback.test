@@ -1,0 +1,45 @@
+show-column-names false
+
+# description: Rolling back a delete over a masked vector restores the rows
+
+statement ok
+CREATE TABLE r AS SELECT i FROM range(4096) t(i)
+
+statement ok
+CHECKPOINT
+
+statement ok
+DELETE FROM r WHERE i % 2 = 0
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*) FROM r
+----
+2048
+
+statement ok
+BEGIN
+
+statement count 1024
+DELETE FROM r WHERE i % 4 = 1
+
+query
+SELECT COUNT(*) FROM r
+----
+1024
+
+statement ok
+ROLLBACK
+
+# rollback restores the newly-deleted rows; the previously masked deletes remain
+query
+SELECT COUNT(*) FROM r
+----
+2048
+
+query
+SELECT COUNT(*) FILTER (WHERE i % 2 = 0) FROM r
+----
+0

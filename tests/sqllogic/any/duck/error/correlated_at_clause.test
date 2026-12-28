@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Reference a column from an outer subquery within an at clause
+
+statement ok
+CREATE TABLE t (i VARCHAR)
+
+# See https://github.com/duckdb/duckdb/issues/16826
+statement error
+FROM t, t AT (VERSION => i)
+----
+<REGEX>:.*AT clause cannot contain column names.*

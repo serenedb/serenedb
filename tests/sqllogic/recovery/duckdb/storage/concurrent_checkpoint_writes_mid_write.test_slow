@@ -1,0 +1,234 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Inserts and deletes run while the checkpoint writes their table, and land in the rewritten table
+
+statement ok
+CREATE TABLE test (i INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO test SELECT i, 'str' || i FROM range(50000) t(i);
+
+statement ok
+CHECKPOINT
+
+# loaded from disk, the row group has no version info until something deletes from it
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# a committed update makes the checkpoint rewrite the row group into a new one, and leaves its version info untouched:
+# the delete below reaches the new row group only through the version info the two row groups share
+statement ok
+UPDATE test SET s = 'pre' WHERE i = 0
+
+# ---------------------------------------------------------------------------------------------------------------------
+# autocommit statements during the pause: none of them wait for the checkpoint. The delete hits a row group that had
+# no version info when the checkpoint started rewriting it
+# ---------------------------------------------------------------------------------------------------------------------
+# a reader that needs the state from before the insert below, so that this is a concurrent checkpoint (a full
+# checkpoint holds the vacuum lock and blocks every writer)
+connection reader
+statement ok
+BEGIN TRANSACTION
+
+connection reader
+query
+SELECT COUNT(*) FROM test
+----
+50000
+
+# a commit after the reader started: the checkpoint has to be a concurrent one
+statement ok
+INSERT INTO test VALUES (-1, 'pre')
+
+# the checkpoint parks after it collected the tables, before it writes them
+statement ok
+SET sdb_faults = 'pause_cover_after_collect';
+
+connection checkpointer
+statement async ok
+CHECKPOINT
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_cover_after_collect:parked';
+
+connection reader
+statement ok
+ROLLBACK
+
+statement ok
+INSERT INTO test SELECT i, 'inserted' FROM range(100000, 101000) t(i)
+
+statement ok
+DELETE FROM test WHERE i >= 10000 AND i < 11000
+
+statement ok
+INSERT INTO test SELECT i, 'inserted' FROM range(110000, 111000) t(i)
+
+statement ok
+SET sdb_faults = 'pause_cover_after_collect:release';
+
+wait
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'inserted'), COUNT(*) FILTER (WHERE i >= 10000 AND i < 11000), COUNT(*) FILTER (WHERE i = -1) FROM test
+----
+51001	2000	0	1
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1450474499	t
+
+# the table statistics cover the rows appended during the checkpoint (a stale maximum would prune this filter)
+query
+SELECT COUNT(*) FROM test WHERE i >= 110000
+----
+1000
+
+# WAL replay of the concurrent commits
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'inserted'), COUNT(*) FILTER (WHERE i >= 10000 AND i < 11000), COUNT(*) FILTER (WHERE i = -1) FROM test
+----
+51001	2000	0	1
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1450474499	t
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+51001	1450474499	t
+
+# loaded from disk, the row group of the rows appended in the first block has no version info; the update makes the
+# checkpoint rewrite it
+statement ok
+UPDATE test SET s = 'pre2' WHERE i = 100100
+
+connection committer
+statement ok
+BEGIN TRANSACTION
+
+connection committer
+statement ok
+INSERT INTO test SELECT i, 'committed' FROM range(200000, 201000) t(i)
+
+connection rolled_back
+statement ok
+BEGIN TRANSACTION
+
+connection rolled_back
+statement ok
+INSERT INTO test SELECT i, 'rolled back' FROM range(300000, 301000) t(i)
+
+# committed after the open transactions started: the checkpoint has to be a concurrent one
+statement ok
+INSERT INTO test VALUES (-2, 'pre2')
+
+statement ok
+SET sdb_faults = 'pause_cover_after_collect';
+
+connection checkpointer_after_restart
+statement async ok
+CHECKPOINT
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_cover_after_collect:parked';
+
+connection committer
+statement ok
+DELETE FROM test WHERE i >= 110000 AND i < 111000
+
+connection committer
+statement ok
+COMMIT
+
+connection rolled_back
+statement ok
+DELETE FROM test WHERE i >= 100100 AND i < 100600
+
+connection rolled_back
+statement ok
+ROLLBACK
+
+statement ok
+SET sdb_faults = 'pause_cover_after_collect:release';
+
+wait
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'committed'), COUNT(*) FILTER (WHERE s = 'rolled back'), COUNT(*) FILTER (WHERE i >= 110000 AND i < 111000), COUNT(*) FILTER (WHERE i >= 100100 AND i < 100600) FROM test
+----
+51002	1000	0	0	500
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1540474497	t
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'committed'), COUNT(*) FILTER (WHERE s = 'rolled back'), COUNT(*) FILTER (WHERE i >= 110000 AND i < 111000), COUNT(*) FILTER (WHERE i >= 100100 AND i < 100600) FROM test
+----
+51002	1000	0	0	500
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1540474497	t
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1540474497	t

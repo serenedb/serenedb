@@ -1,0 +1,18 @@
+query
+SELECT ROW(1, 'x y') AS r, '[1,5)'::int4range AS g FROM range(2);
+----
+r	g
+(1,"x y")	[1,5)
+(1,"x y")	[1,5)
+
+
+query
+SELECT ROW(i, '2020-01-01 10:00'::timestamp) AS r,
+       ARRAY['2020-01-01 10:00'::timestamp] AS a,
+       CASE WHEN i = 0 THEN NULL ELSE '[1,5)'::int4range END AS g
+FROM range(2) t(i)
+ORDER BY i;
+----
+r	a	g
+(0,"2020-01-01 10:00:00")	{"2020-01-01 10:00:00"}	NULL
+(1,"2020-01-01 10:00:00")	{"2020-01-01 10:00:00"}	[1,5)

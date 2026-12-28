@@ -17,96 +17,36 @@ statement ok
 SET TimeZone = 'Europe/Berlin';
 
 query
-EXPLAIN SELECT date_trunc('day', tstz AT TIME ZONE 'America/Havana') AS k, count(*) AS c FROM g25 GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('day', tstz AT TIME ZONE 'America/Havana') AS k, count(*) AS c FROM g25 GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                   │
-│ __internal_date_trunc_unbucket(#0, 86400000000, 0), #1                         │
-│ ~1,500 rows                                                                    │
-╰────────────────────────────────────────┬───────────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ────────────────┴───────────────────────────────────────╮
-│ Groups: #0                                                                     │
-│ Aggregates: count_star()                                                       │
-│ ~1,500 rows                                                                    │
-╰────────────────────────────────────────┬───────────────────────────────────────╯
-╭─ PROJECTION ───────────────────────────┴───────────────────────────────────────╮
-│ Projections:                                                                   │
-│ __internal_date_trunc_bucket(timezone('America/Havana', tstz), 86400000000, 0) │
-│ ~3,000 rows                                                                    │
-╰────────────────────────────────────────┬───────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────────────┴───────────────────────────────────────╮
-│ Table: g25                                                                     │
-│ Projections: tstz                                                              │
-│ ~3,000 rows                                                                    │
-╰────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1500) Projections: __internal_date_trunc_unbucket(#0, 86400000000, 0), #1
+  PERFECT_HASH_GROUP_BY (est=1500) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=3000) Projections: __internal_date_trunc_bucket(timezone('America/Havana', tstz), 86400000000, 0)
+      IRESEARCH_SCAN (est=3000) Table: g25; Projections: tstz
 
 query
-EXPLAIN SELECT (tstz AT TIME ZONE 'UTC')::DATE AS k, count(*) AS c FROM g25 GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT (tstz AT TIME ZONE 'UTC')::DATE AS k, count(*) AS c FROM g25 GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PERFECT_HASH_GROUP_BY ──╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~1,500 rows              │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: k           │
-│ ~3,000 rows              │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: g25               │
-│ Projections: tstz        │
-│ ~3,000 rows              │
-╰──────────────────────────╯
+PERFECT_HASH_GROUP_BY (est=1500) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=3000) Projections: k
+    IRESEARCH_SCAN (est=3000) Table: g25; Projections: tstz
 
 query
-EXPLAIN SELECT strftime(tstz AT TIME ZONE 'Asia/Kolkata', '%Y-%m-%d %H') AS k, count(*) AS c FROM g25 GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT strftime(tstz AT TIME ZONE 'Asia/Kolkata', '%Y-%m-%d %H') AS k, count(*) AS c FROM g25 GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                │
-│ strftime(__internal_date_trunc_unbucket(#0, 3600000000, 0), '%Y-%m-%d %H'), │
-│ #1                                                                          │
-│ ~1,500 rows                                                                 │
-╰──────────────────────────────────────┬──────────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──────────────┴──────────────────────────────────────╮
-│ Groups: #0                                                                  │
-│ Aggregates: count_star()                                                    │
-│ ~1,500 rows                                                                 │
-╰──────────────────────────────────────┬──────────────────────────────────────╯
-╭─ PROJECTION ─────────────────────────┴──────────────────────────────────────╮
-│ Projections:                                                                │
-│ __internal_date_trunc_bucket(timezone('Asia/Kolkata', tstz), 3600000000, 0) │
-│ ~3,000 rows                                                                 │
-╰──────────────────────────────────────┬──────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────────┴──────────────────────────────────────╮
-│ Table: g25                                                                  │
-│ Projections: tstz                                                           │
-│ ~3,000 rows                                                                 │
-╰─────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1500) Projections: strftime(__internal_date_trunc_unbucket(#0, 3600000000, 0), '%Y-%m-%d %H'), #1
+  PERFECT_HASH_GROUP_BY (est=1500) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=3000) Projections: __internal_date_trunc_bucket(timezone('Asia/Kolkata', tstz), 3600000000, 0)
+      IRESEARCH_SCAN (est=3000) Table: g25; Projections: tstz
 
 query
-EXPLAIN SELECT date_trunc('hour', ts AT TIME ZONE 'Europe/Berlin') AS k, count(*) AS c FROM g25 GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts AT TIME ZONE 'Europe/Berlin') AS k, count(*) AS c FROM g25 GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────╮
-│ Projections:                                                            │
-│ __internal_icu_date_trunc_unbucket('hour', #0), #1                      │
-│ ~1,500 rows                                                             │
-╰────────────────────────────────────┬────────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ────────────┴────────────────────────────────────╮
-│ Groups: #0                                                              │
-│ Aggregates: count_star()                                                │
-│ ~1,500 rows                                                             │
-╰────────────────────────────────────┬────────────────────────────────────╯
-╭─ PROJECTION ───────────────────────┴────────────────────────────────────╮
-│ Projections:                                                            │
-│ __internal_icu_date_trunc_bucket('hour', timezone('Europe/Berlin', ts)) │
-│ ~3,000 rows                                                             │
-╰────────────────────────────────────┬────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────────┴────────────────────────────────────╮
-│ Table: g25                                                              │
-│ Projections: ts                                                         │
-│ ~3,000 rows                                                             │
-╰─────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1500) Projections: __internal_icu_date_trunc_unbucket('hour', #0), #1
+  PERFECT_HASH_GROUP_BY (est=1500) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=3000) Projections: __internal_icu_date_trunc_bucket('hour', timezone('Europe/Berlin', ts))
+      IRESEARCH_SCAN (est=3000) Table: g25; Projections: ts

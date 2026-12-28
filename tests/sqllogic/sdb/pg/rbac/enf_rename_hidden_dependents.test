@@ -1,0 +1,79 @@
+statement ok
+DROP TABLE IF EXISTS erhd_tb;
+
+
+statement ok
+DROP FUNCTION IF EXISTS erhd_f(integer);
+
+
+statement ok
+DROP ROLE IF EXISTS erhd_a;
+
+
+statement ok
+DROP ROLE IF EXISTS erhd_b;
+
+
+statement ok
+CREATE ROLE erhd_a LOGIN PASSWORD 'erhd_pw';
+
+
+statement ok
+CREATE ROLE erhd_b LOGIN PASSWORD 'erhd_pw';
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO erhd_a, erhd_b;
+
+
+connection c_a user=erhd_a password=erhd_pw
+statement ok
+CREATE FUNCTION erhd_f(x integer) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT x > 0';
+
+
+connection c_b user=erhd_b password=erhd_pw
+statement ok
+CREATE TABLE erhd_tb (c integer CHECK (erhd_f(c)));
+
+
+# The check follows the function that its owner renames without seeing the table.
+connection c_a user=erhd_a password=erhd_pw
+statement ok
+ALTER FUNCTION erhd_f(integer) RENAME TO erhd_g;
+
+
+connection c_b user=erhd_b password=erhd_pw
+statement error
+INSERT INTO erhd_tb VALUES (-1);
+----
+db error: ERROR: new row for relation "erhd_tb" violates check constraint "erhd_tb_c_check"
+DETAIL: Failing row contains (-1).
+
+
+connection c_a user=erhd_a password=erhd_pw
+statement error
+DROP FUNCTION erhd_g(integer);
+----
+db error: ERROR: cannot drop function erhd_g(integer) because other objects depend on it
+DETAIL: 1 other object depends on function erhd_g(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE erhd_tb;
+
+
+statement ok
+DROP FUNCTION erhd_g(integer);
+
+
+statement ok
+REVOKE CREATE ON SCHEMA public FROM erhd_a, erhd_b;
+
+
+statement ok
+DROP ROLE erhd_a;
+
+
+statement ok
+DROP ROLE erhd_b;

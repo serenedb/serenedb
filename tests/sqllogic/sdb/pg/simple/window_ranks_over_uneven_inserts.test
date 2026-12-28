@@ -1,0 +1,46 @@
+control substitution on
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+CREATE TABLE pieces (i INTEGER, a INTEGER, b INTEGER, c INTEGER, d INTEGER, e INTEGER, f INTEGER, g INTEGER) WITH (compaction_interval = 0);
+
+
+loop piece 0 8
+
+
+statement ok
+INSERT INTO pieces SELECT i, i + 1, i + 2, i + 3, i + 4, i + 5, i + 6, i + 7 FROM range(${piece} * 1800, (${piece} + 1) * 1800) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) pieces;
+
+
+endloop
+
+
+loop run 0 40
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE least(i, a, b, c, d, e, f, g) <> number OR greatest(i, a, b, c, d, e, f, g) <> number) AS wrong
+FROM (
+  SELECT
+    row_number() OVER (ORDER BY i) AS number, rank() OVER (ORDER BY i) AS i, rank() OVER (ORDER BY a) AS a, rank() OVER (ORDER BY b) AS b,
+    rank() OVER (ORDER BY c) AS c, rank() OVER (ORDER BY d) AS d, rank() OVER (ORDER BY e) AS e, rank() OVER (ORDER BY f) AS f, rank() OVER (ORDER BY g) AS g
+  FROM pieces
+) ranked;
+----
+rows	wrong
+14400	0
+
+
+endloop
+
+
+statement ok
+DROP TABLE pieces;

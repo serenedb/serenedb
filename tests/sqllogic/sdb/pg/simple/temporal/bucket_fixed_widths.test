@@ -1,0 +1,125 @@
+statement ok
+SET TimeZone = 'Etc/UTC';
+
+statement ok
+CREATE TABLE bucket_rows AS
+SELECT TIMESTAMP '1970-01-01 00:00:00' + (g - 20000) * INTERVAL '37 minutes 11.123457 seconds' AS ts,
+	(CASE g % 8
+		WHEN 0 THEN 1
+		WHEN 1 THEN 1000
+		WHEN 2 THEN 1000000
+		WHEN 3 THEN 60000000
+		WHEN 4 THEN 3600000000
+		WHEN 5 THEN 86400000000
+		WHEN 6 THEN 604800000000
+		ELSE 900000000 END)::BIGINT AS w
+FROM generate_series(0, 40000) AS s(g)
+UNION ALL SELECT TIMESTAMP '-290307-12-31 23:59:59', 60000000
+UNION ALL SELECT TIMESTAMP '294246-01-01 00:00:00', 604800000000;
+
+query
+SELECT count(*) AS mismatches FROM bucket_rows
+WHERE __internal_date_trunc_bucket(ts, w, 0) IS DISTINCT FROM CASE w
+	WHEN 1 THEN __internal_date_trunc_bucket(ts, 1, 0)
+	WHEN 1000 THEN __internal_date_trunc_bucket(ts, 1000, 0)
+	WHEN 1000000 THEN __internal_date_trunc_bucket(ts, 1000000, 0)
+	WHEN 60000000 THEN __internal_date_trunc_bucket(ts, 60000000, 0)
+	WHEN 3600000000 THEN __internal_date_trunc_bucket(ts, 3600000000, 0)
+	WHEN 86400000000 THEN __internal_date_trunc_bucket(ts, 86400000000, 0)
+	WHEN 604800000000 THEN __internal_date_trunc_bucket(ts, 604800000000, 0)
+	ELSE __internal_date_trunc_bucket(ts, 900000000, 0) END;
+----
+mismatches
+0
+
+query
+SELECT count(*) AS mismatches FROM bucket_rows
+WHERE __internal_date_trunc_bucket(ts, w, -259200000000) IS DISTINCT FROM CASE w
+	WHEN 1 THEN __internal_date_trunc_bucket(ts, 1, -259200000000)
+	WHEN 1000 THEN __internal_date_trunc_bucket(ts, 1000, -259200000000)
+	WHEN 1000000 THEN __internal_date_trunc_bucket(ts, 1000000, -259200000000)
+	WHEN 60000000 THEN __internal_date_trunc_bucket(ts, 60000000, -259200000000)
+	WHEN 3600000000 THEN __internal_date_trunc_bucket(ts, 3600000000, -259200000000)
+	WHEN 86400000000 THEN __internal_date_trunc_bucket(ts, 86400000000, -259200000000)
+	WHEN 604800000000 THEN __internal_date_trunc_bucket(ts, 604800000000, -259200000000)
+	ELSE __internal_date_trunc_bucket(ts, 900000000, -259200000000) END;
+----
+mismatches
+0
+
+query
+SELECT count(*) AS mismatches FROM bucket_rows
+WHERE __internal_date_trunc_bucket(ts::TIMESTAMPTZ, w, 123) IS DISTINCT FROM CASE w
+	WHEN 1 THEN __internal_date_trunc_bucket(ts::TIMESTAMPTZ, 1, 123)
+	WHEN 1000 THEN __internal_date_trunc_bucket(ts::TIMESTAMPTZ, 1000, 123)
+	WHEN 1000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMPTZ, 1000000, 123)
+	WHEN 60000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMPTZ, 60000000, 123)
+	WHEN 3600000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMPTZ, 3600000000, 123)
+	WHEN 86400000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMPTZ, 86400000000, 123)
+	WHEN 604800000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMPTZ, 604800000000, 123)
+	ELSE __internal_date_trunc_bucket(ts::TIMESTAMPTZ, 900000000, 123) END;
+----
+mismatches
+0
+
+query
+SELECT count(*) AS mismatches FROM bucket_rows
+WHERE ts BETWEEN TIMESTAMP '1700-01-01' AND TIMESTAMP '2200-01-01'
+	AND __internal_date_trunc_bucket(ts::TIMESTAMP_NS, w, 0) IS DISTINCT FROM CASE w
+	WHEN 1 THEN __internal_date_trunc_bucket(ts::TIMESTAMP_NS, 1, 0)
+	WHEN 1000 THEN __internal_date_trunc_bucket(ts::TIMESTAMP_NS, 1000, 0)
+	WHEN 1000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMP_NS, 1000000, 0)
+	WHEN 60000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMP_NS, 60000000, 0)
+	WHEN 3600000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMP_NS, 3600000000, 0)
+	WHEN 86400000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMP_NS, 86400000000, 0)
+	WHEN 604800000000 THEN __internal_date_trunc_bucket(ts::TIMESTAMP_NS, 604800000000, 0)
+	ELSE __internal_date_trunc_bucket(ts::TIMESTAMP_NS, 900000000, 0) END;
+----
+mismatches
+0
+
+query
+SELECT count(*) AS mismatches FROM bucket_rows
+WHERE __internal_date_trunc_bucket(ts::TIME, w, 0) IS DISTINCT FROM CASE w
+	WHEN 1 THEN __internal_date_trunc_bucket(ts::TIME, 1, 0)
+	WHEN 1000 THEN __internal_date_trunc_bucket(ts::TIME, 1000, 0)
+	WHEN 1000000 THEN __internal_date_trunc_bucket(ts::TIME, 1000000, 0)
+	WHEN 60000000 THEN __internal_date_trunc_bucket(ts::TIME, 60000000, 0)
+	WHEN 3600000000 THEN __internal_date_trunc_bucket(ts::TIME, 3600000000, 0)
+	WHEN 86400000000 THEN __internal_date_trunc_bucket(ts::TIME, 86400000000, 0)
+	WHEN 604800000000 THEN __internal_date_trunc_bucket(ts::TIME, 604800000000, 0)
+	ELSE __internal_date_trunc_bucket(ts::TIME, 900000000, 0) END;
+----
+mismatches
+0
+
+query
+SELECT __internal_date_trunc_bucket(TIMESTAMP '1969-12-31 23:59:59.999999', 1, 0) AS us,
+	__internal_date_trunc_bucket(TIMESTAMP '1969-12-31 23:59:59.999999', 1000, 0) AS ms,
+	__internal_date_trunc_bucket(TIMESTAMP '1969-12-31 23:59:59.999999', 1000000, 0) AS s,
+	__internal_date_trunc_bucket(TIMESTAMP '1969-12-31 23:59:59.999999', 60000000, 0) AS min,
+	__internal_date_trunc_bucket(TIMESTAMP '1969-12-31 23:59:59.999999', 3600000000, 0) AS h,
+	__internal_date_trunc_bucket(TIMESTAMP '1969-12-31 23:59:59.999999', 86400000000, 0) AS d,
+	__internal_date_trunc_bucket(TIMESTAMP '1969-12-31 23:59:59.999999', 604800000000, 0) AS w;
+----
+us	ms	s	min	h	d	w
+-1	-1	-1	-1	-1	-1	-1
+
+query
+SELECT __internal_date_trunc_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 1, 0) AS us,
+	__internal_date_trunc_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 1000, 0) AS ms,
+	__internal_date_trunc_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 1000000, 0) AS s,
+	__internal_date_trunc_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 60000000, 0) AS min,
+	__internal_date_trunc_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 3600000000, 0) AS h,
+	__internal_date_trunc_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 86400000000, 0) AS d,
+	__internal_date_trunc_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 604800000000, -259200000000) AS w;
+----
+us	ms	s	min	h	d	w
+1741506083456789	1741506083456	1741506083	29025101	483751	20156	2879
+
+query
+SELECT __internal_date_trunc_bucket(TIME '07:41:23.456789', 3600000000, 0) AS h,
+	__internal_date_trunc_bucket(TIME '07:41:23.456789', 60000000, 0) AS min;
+----
+h	min
+7	461

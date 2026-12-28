@@ -21,8 +21,10 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+
 #include <array>
-#include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/object_pool.hpp>
 #include <shared_mutex>
 #include <thread>
@@ -30,6 +32,7 @@
 #include "gtest/gtest.h"
 
 using namespace std::chrono_literals;
+
 namespace irs {
 
 // A fixed size pool of objects.
@@ -132,7 +135,7 @@ class BoundedObjectPool {
   bool visit(const Visitor& visitor) const {
     stack list;
 
-    Finally release_all = [this, &list]() noexcept {
+    absl::Cleanup release_all = [this, &list] {
       while (auto* head = list.pop()) {
         _free_list.push(*head);
       }
@@ -245,7 +248,7 @@ class UnboundedObjectPoolVolatile : public UnboundedObjectPoolBase<T> {
       SDB_ASSERT(p);     // Ensured by std::unique_ptr<...>
       SDB_ASSERT(_gen);  // Ensured by emplace(...)
 
-      Finally release_gen = [this]() noexcept { _gen = nullptr; };
+      absl::Cleanup release_gen = [this] { _gen = nullptr; };
 
       // do not remove scope!!!
       // variable 'lock' below must be destroyed before 'gen_'
@@ -1870,7 +1873,8 @@ TEST(concurrent_linked_list_test, concurrent_push) {
   }
 
   ASSERT_TRUE(results.front() == kThreads &&
-              irs::irstd::AllEqual(results.begin(), results.end()));
+              absl::c_adjacent_find(results, std::not_equal_to{}) ==
+                results.end());
 }
 
 TEST(concurrent_linked_list_test, concurrent_pop_push) {

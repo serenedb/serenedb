@@ -1,0 +1,171 @@
+show-column-names false
+
+control substitution on
+
+# description: Integration test reading the actual README.md file (reproduces GitHub issue #13)
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# Test: read_markdown on README.md
+# =============================================================================
+
+# Basic read should return content
+query
+SELECT count(*) > 0 FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# Should have expected columns (content and metadata only).
+# Asserted one column at a time: sqllogictest halts a file at the first
+# failure, so separate assertions name which column regressed instead of
+# reporting a single opaque row mismatch.
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+1
+
+query
+SELECT content IS NOT NULL FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+query
+SELECT metadata IS NOT NULL FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# Content should contain expected text
+query
+SELECT content LIKE '%DuckDB Markdown Extension%' FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# =============================================================================
+# Test: read_markdown_sections on README.md
+# =============================================================================
+
+# Should return multiple sections
+query
+SELECT count(*) > 1 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# First section (by level and start_line) should be the main heading
+query
+SELECT title, level FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md') ORDER BY start_line LIMIT 1;
+----
+DuckDB Markdown Extension	1
+
+# Should have section hierarchy
+query
+SELECT count(DISTINCT level) > 1 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# Sections should have content
+query
+SELECT bool_and(content IS NOT NULL) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# Sections should have proper structure
+query
+SELECT bool_and(section_id IS NOT NULL AND title IS NOT NULL) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# =============================================================================
+# Test: read_markdown_blocks on README.md
+# =============================================================================
+
+# Should return multiple blocks
+query
+SELECT count(*) > 5 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# Should have various block types
+query
+SELECT count(DISTINCT element_type) >= 3 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# First block should be a heading
+query
+SELECT element_type, content FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md') ORDER BY element_order LIMIT 1;
+----
+heading	DuckDB Markdown Extension
+
+# Should include headings, paragraphs, and lists at minimum
+query
+SELECT
+    bool_and(element_type IN ('heading', 'paragraph', 'plain', 'list', 'code', 'blockquote', 'table', 'hr', 'html', 'metadata', 'list_item'))
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md') WHERE kind = 'block';
+----
+t
+
+# Block order is dense from 0 (#59) -- the recovery contract's origin, shared
+# with webbed and panduck's native readers.
+query
+SELECT min(element_order) FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+0
+
+# THIS READER emits only these two kinds -- a property of read_markdown_blocks,
+# NOT a statement of which kinds are valid. The vocabulary also has `value`,
+# for document metadata, which this reader has no path to emit; a consumer
+# asserting `kind IN ('block','inline')` as a CONFORMANCE rule rejects every
+# conforming metadata element, which is how the same two-kind constraint became
+# a defect in the canonical spec and its conformance macro.
+query
+SELECT bool_and(kind IN ('block', 'inline')) FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# =============================================================================
+# Test: Code blocks in README should have language attributes
+# =============================================================================
+
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md') WHERE element_type = 'code' AND attributes['language'] IS NOT NULL;
+----
+t
+
+# =============================================================================
+# Test: Links are extractable from README
+# =============================================================================
+
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md') WHERE content LIKE '%http%';
+----
+t
+
+# =============================================================================
+# Test: All three readers return consistent data about the same file
+# =============================================================================
+
+# The full content from read_markdown should contain text from sections
+query
+SELECT
+    (SELECT content FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md'))
+    LIKE '%' || (SELECT title FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md') ORDER BY start_line LIMIT 1) || '%';
+----
+t
+
+# Block count should be reasonable (not empty, not corrupted)
+# The upper bound was 1000 until lists became structural. A list item is now
+# list_item + paragraph + its inlines rather than one string in a JSON array,
+# so README went from under 1000 elements to ~1268. A sanity range, not a pin.
+query
+SELECT count(*) BETWEEN 10 AND 5000 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t
+
+# Section count should be reasonable
+query
+SELECT count(*) BETWEEN 3 AND 100 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/README.md');
+----
+t

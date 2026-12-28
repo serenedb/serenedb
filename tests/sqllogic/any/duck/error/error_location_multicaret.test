@@ -1,0 +1,73 @@
+show-column-names false
+
+# description: Error carets should span the full source range of the offending token
+
+# column reference: caret spans the whole column name (foo_bar_col -> 11 carets)
+onlyif duckdb
+statement error
+SELECT foo_bar_col FROM (SELECT 1 AS a)
+----
+<slt:ignore>^^^^^^^^^^^<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>^^^^^^^^^^^<slt:ignore>
+skipif duckdb
+statement error
+SELECT foo_bar_col FROM (SELECT 1 AS a)
+
+
+# qualified table reference: caret spans the whole qualified name (xyz.abc -> 7 carets)
+onlyif duckdb
+statement error
+SELECT xyz.abc FROM range(3) t(a)
+----
+<slt:ignore>^^^^^^^<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>^^^^^^^<slt:ignore>
+skipif duckdb
+statement error
+SELECT xyz.abc FROM range(3) t(a)
+
+
+# syntax error: caret spans the offending token (LAUNCH -> 6 carets)
+onlyif duckdb
+statement error
+SELECT 1 WHERE zzz LAUNCH
+----
+<slt:ignore>^^^^^^<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>^^^^^^<slt:ignore>
+skipif duckdb
+statement error
+SELECT 1 WHERE zzz LAUNCH
+
+
+# cast error: caret spans the cast suffix (::utinyint -> 10 carets)
+onlyif duckdb
+statement error
+SELECT 12345::utinyint
+----
+<slt:ignore>^^^^^^^^^^<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>^^^^^^^^^^<slt:ignore>
+skipif duckdb
+statement error
+SELECT 12345::utinyint
+
+
+# single-character identifier still produces a single caret
+onlyif duckdb
+statement error
+SELECT q FROM (SELECT 1 AS a)
+----
+<slt:ignore>LINE 1: SELECT q FROM (SELECT 1 AS a)
+               ^<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>LINE 1: SELECT q FROM (SELECT 1 AS a)\n               ^<slt:ignore>
+skipif duckdb
+statement error
+SELECT q FROM (SELECT 1 AS a)

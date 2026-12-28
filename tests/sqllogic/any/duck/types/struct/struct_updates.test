@@ -1,0 +1,98 @@
+show-column-names false
+
+# description: Test updates on struct tables
+
+statement ok
+CREATE TABLE a(b ROW(i INTEGER, j INTEGER));
+
+statement ok
+INSERT INTO a VALUES ({'i': 1, 'j': 2});
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+(1,2)
+
+# standard update
+statement ok
+UPDATE a SET b={'i': 3, 'j': 4}
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+(3,4)
+
+# NULL update
+statement ok
+UPDATE a SET b=NULL
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+NULL
+
+statement ok
+UPDATE a SET b={'i': NULL, 'j': 4}
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+(,4)
+
+statement ok
+UPDATE a SET b={'i': 3, 'j': NULL}
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+(3,)
+
+# rollbacks
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+UPDATE a SET b={'i': 3, 'j': 4}
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+(3,4)
+
+statement ok
+ROLLBACK;
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+(3,)
+
+# updates with a filter
+statement ok
+INSERT INTO a VALUES ({'i': 2, 'j': 3});
+
+query rowsort
+SELECT * FROM a
+----
+(2,3)
+(3,)
+
+statement ok
+INSERT INTO a VALUES ({'i': 3, 'j': 4});
+
+query rowsort
+SELECT * FROM a
+----
+(2,3)
+(3,)
+(3,4)
+
+statement count 2
+UPDATE a SET b={'i': NULL, 'j': NULL} WHERE (b).j>=3
+
+query rowsort
+SELECT * FROM a
+----
+(,)
+(,)
+(3,)

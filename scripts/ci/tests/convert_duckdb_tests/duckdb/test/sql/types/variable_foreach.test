@@ -1,0 +1,15 @@
+# name: test/sql/types/variable_foreach.test
+# description: A foreach over a SQL variable needs custom handling
+# group: [types]
+
+statement ok
+SET VARIABLE files = ['a', 'b']
+
+foreach file <variable:files>
+
+query I
+SELECT '${file}' IS NOT NULL
+----
+true
+
+endloop

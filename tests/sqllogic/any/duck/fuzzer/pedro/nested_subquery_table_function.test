@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: Issue #4676: Subquery as Table UDF argument assertion error
+
+query
+SELECT 1 FROM range((SELECT 1) - 0);
+----
+1
+
+query
+SELECT (SELECT 1 FROM range((SELECT 1) - 0));
+----
+1
+
+query rowsort
+FROM range((SELECT 3) - 1)
+----
+0
+1

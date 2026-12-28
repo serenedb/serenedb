@@ -1,0 +1,90 @@
+show-column-names false
+
+control substitution on
+
+# description: Test mixed lines
+
+query rowsort
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/mixed_new_line.csv', strict_mode=false)
+----
+1	2	3
+4	5	6
+7	8	9
+
+foreach newline '\r' '\n' '\r\n'
+
+query rowsort
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/mixed_new_line.csv', new_line = ${newline}, strict_mode = false)
+----
+1	2	3
+4	5	6
+7	8	9
+
+endloop
+
+statement error
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/mixed_new_line.csv', columns = {'a':'integer', 'b':'integer', 'c':'integer'}, new_line = '\r\n', header = false, strict_mode=true, delim = ',')
+----
+<slt:ignore>Error when sniffing file "<slt:ignore>/csv/mixed_new_line.csv".<slt:ignore>
+
+
+statement error
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/mixed_new_line.csv', columns = {'a':'integer', 'b':'integer', 'c':'integer'}, new_line = '\r\n', header = false, strict_mode=true, delim = ',', auto_detect= false)
+----
+<slt:ignore>The CSV Parser state machine reached an invalid state.<slt:ignore>
+
+
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/mixed_new_line_2.csv', new_line ='\r\n', strict_mode = False, columns = {'a':'varchar', 'b':'varchar'},  delim = ',', ignore_errors = true, header = false)
+----
+3
+
+statement error Expected Number of Columns: 2 Found: 1
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/mixed_new_line_2.csv', new_line ='\r\n', strict_mode = False, columns = {'a':'varchar', 'b':'varchar'}, auto_detect = false, delim = ',')
+
+statement error
+SELECT column0 like '%one%' and column0 like '%two%' as success FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/one_r_two.csv',new_line ='\r\n', strict_mode = TRUE, HEADER = FALSE)
+----
+<slt:ignore>Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.<slt:ignore>
+
+
+statement error
+SELECT column0 like '%one%' and column0 like '%two%' as success FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/one_r_two.csv',new_line ='\n', strict_mode = TRUE, HEADER = FALSE)
+----
+<slt:ignore>Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.<slt:ignore>
+
+
+query rowsort
+SELECT column0 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/one_r_two.csv',new_line ='\r', strict_mode = TRUE, HEADER = FALSE)
+----
+one
+two
+
+statement error
+SELECT column0 like '%one%' and column0 like '%two%' as success FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/one_n_two.csv',new_line ='\r', strict_mode = TRUE, HEADER = FALSE)
+----
+<slt:ignore>Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.<slt:ignore>
+
+
+statement error
+SELECT column0 like '%one%' and column0 like '%two%' as success FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/one_n_two.csv',new_line ='\r\n', strict_mode = TRUE, HEADER = FALSE)
+----
+<slt:ignore>Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.<slt:ignore>
+
+
+query rowsort
+SELECT column0 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/one_n_two.csv',new_line ='\n', strict_mode = TRUE, HEADER = FALSE)
+----
+one
+two
+
+statement error
+SELECT column0 like '%one%' and column0 like '%two%' as success FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/one_r_n_two.csv',new_line ='\r', strict_mode = TRUE, HEADER = FALSE)
+----
+<slt:ignore>Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.<slt:ignore>
+
+
+statement error
+SELECT column0 like '%one%' and column0 like '%two%' as success FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/one_r_n_two.csv',new_line ='\n', strict_mode = TRUE, HEADER = FALSE)
+----
+<slt:ignore>Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.<slt:ignore>

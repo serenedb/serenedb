@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Test casting of scalar NULLs
+
+query
+SELECT NULL::BIGINT::VARCHAR::INT[]::ROW(i INTEGER, k INTEGER)::DECIMAL(4,0)
+----
+NULL

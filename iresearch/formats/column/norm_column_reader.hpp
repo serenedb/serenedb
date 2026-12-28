@@ -23,22 +23,41 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstdint>
-#include <memory>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <span>
 #include <vector>
 
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/file_utils_ext.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
-class IndexInput;
-
 inline constexpr uint32_t kNormWindowShift = 16;
+inline constexpr doc_id_t kNormWindowDocs = doc_id_t{1} << kNormWindowShift;
+static_assert(kNormWindowDocs <= doc_limits::kHeadroom);
+
+struct NormBytesAxis : Axis<uint32_t{1}, uint32_t{2}, uint32_t{4}> {
+  static constexpr uint32_t Of(uint32_t bits) noexcept { return bits / 8; }
+};
+
+template<uint32_t Bytes>
+IRS_FORCE_INLINE inline uint32_t LoadNormSlot(const byte_type* base,
+                                              uint32_t doc) noexcept {
+  const auto* const at = base + size_t{doc} * Bytes;
+  if constexpr (Bytes == sizeof(uint8_t)) {
+    return *at;
+  } else if constexpr (Bytes == sizeof(uint16_t)) {
+    return absl::little_endian::Load16(at);
+  } else {
+    return absl::little_endian::Load32(at);
+  }
+}
 
 struct NormRegion {
   const byte_type* base = nullptr;
@@ -61,17 +80,13 @@ struct NormRegion {
   size_t page = 0;
   uintptr_t first_page = 0;
 
-  IRS_FORCE_INLINE uint32_t Slot(doc_id_t doc) const noexcept {
-    switch (bits) {
-      case 0:
-        return value;
-      case 8:
-        return base[doc];
-      case 16:
-        return absl::little_endian::Load16(base + size_t{doc} * 2);
-      default:
-        return absl::little_endian::Load32(base + size_t{doc} * 4);
+  IRS_FORCE_INLINE uint32_t Slot(uint32_t doc) const noexcept {
+    if (bits == 0) {
+      return value;
     }
+    return Resolve<NormBytesAxis>(bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+      return LoadNormSlot<Bytes>(base, doc);
+    });
   }
 
   IRS_FORCE_INLINE uint32_t Exception(doc_id_t doc, uint32_t code) const {
@@ -96,9 +111,41 @@ struct NormRegion {
   [[noreturn]] void Corrupt(doc_id_t doc) const;
 };
 
+template<typename DocAt>
+IRS_NO_INLINE void PatchNormEscapes(const NormRegion& region, DocAt doc_at,
+                                    uint32_t* IRS_RESTRICT values, size_t n) {
+  size_t i = 0;
+  const auto limit = static_cast<int32_t>(region.first_code - 1);
+  for (; i + 8 <= n; i += 8) {
+    ForEachSetBit(simd::MoveMask(simd::Load<simd::I32x8>(values + i) > limit),
+                  [&](uint32_t bit) IRS_FORCE_INLINE {
+                    values[i + bit] =
+                      region.Exception(doc_at(i + bit), values[i + bit]);
+                  });
+  }
+  for (; i != n; ++i) {
+    if (values[i] >= region.first_code) {
+      values[i] = region.Exception(doc_at(i), values[i]);
+    }
+  }
+}
+
+template<typename DocAt>
+IRS_FORCE_INLINE void PatchNormSlots(const NormRegion& region, DocAt doc_at,
+                                     uint32_t* IRS_RESTRICT values, size_t n) {
+  bool escaped = false;
+  for (size_t i = 0; i != n; ++i) {
+    escaped |= values[i] >= region.first_code;
+  }
+  if (escaped) [[unlikely]] {
+    PatchNormEscapes(region, doc_at, values, n);
+  }
+}
+
 class NormColumnReader final {
  public:
-  NormColumnReader(field_id id, const NormColumnMeta& meta, IndexInput& in);
+  NormColumnReader(field_id id, const NormColumnMeta& meta,
+                   const duckdb::InputFile* file);
 
   field_id Id() const noexcept { return _id; }
   uint64_t RowCount() const noexcept { return _row_count; }
@@ -107,6 +154,7 @@ class NormColumnReader final {
   size_t RegionCount() const noexcept { return _regions.size(); }
   size_t WindowCount() const noexcept { return _windows.size(); }
   size_t PageCount() const noexcept { return _pages; }
+  bool Paged() const noexcept { return _paged; }
 
   const NormRegion& Region(size_t i) const noexcept {
     SDB_ASSERT(i < _regions.size());
@@ -125,25 +173,33 @@ class NormColumnReader final {
     return _windows[i];
   }
 
-  const file_utils::ResidencyMap& Residency() const noexcept {
+  const duckdb::PageResidencyMap& Residency() const noexcept {
     return _residency;
+  }
+
+  void Prefetch(const byte_type* from, size_t size) const noexcept {
+    SDB_ASSERT(_paged);
+    _file->Prefetch(static_cast<uint64_t>(from - _file->Data()), size);
   }
 
   void Decode(doc_id_t first, size_t n, uint32_t* values) const;
 
  private:
-  const byte_type* Map(IndexInput& in, uint64_t offset, uint64_t size);
+  const byte_type* Map(const duckdb::InputFile& file, uint64_t offset,
+                       uint64_t size);
 
+  const duckdb::InputFile* _file;
   field_id _id;
   std::vector<NormRegion> _regions;
   std::vector<NormStats> _stats;
   std::vector<std::span<const byte_type>> _windows;
-  file_utils::ResidencyMap _residency;
-  std::vector<std::unique_ptr<byte_type[]>> _owned;
+  duckdb::PageResidencyMap _residency;
+  std::vector<duckdb::FilePin> _pins;
   uint64_t _row_count = 0;
   uint64_t _sum = 0;
   uint64_t _non_zero = 0;
   size_t _pages = 0;
+  bool _paged = false;
 };
 
 }  // namespace irs

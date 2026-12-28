@@ -1,0 +1,36 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_delete_table;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_delete_table (a int) with ('format-version' = 2);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_delete_table select range a from range(1000);
+
+# _row_id is a v3 row lineage column, a v2 table doesn't have it
+statement error
+delete from my_datalake.default_${__DATABASE__}.test_delete_table where _row_id in (0, 2, 4, 6);
+----
+<REGEX>:.*Referenced column "_row_id" not found.*

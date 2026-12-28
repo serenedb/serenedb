@@ -1,0 +1,12 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (SELECT 1 AS a, 2 AS a, 3 AS "b:c") s) TO '${__TEST_DIR__}/chcn.txt' (FORMAT text, HEADER);
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/chcn.txt', header = false, delim = E'\t', all_varchar = true);
+----
+column0	column1	column2
+a	a	b:c
+1	2	3

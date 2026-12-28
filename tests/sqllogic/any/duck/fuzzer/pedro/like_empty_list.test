@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Issue #4978 (#6):  Like empty list assertion error
+
+statement error No function matches
+SELECT '1' LIKE [];
+
+statement error No function matches
+SELECT [] LIKE 1;
+
+statement error No function matches
+SELECT [] LIKE [];
+
+statement error No function matches
+SELECT 1 FROM (SELECT 2) t1(c0) NATURAL RIGHT JOIN (SELECT 2) t0(c0) WHERE (0, t1.c0) NOT LIKE '0';

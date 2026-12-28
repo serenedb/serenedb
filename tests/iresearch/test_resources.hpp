@@ -20,20 +20,70 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <cstdint>
+#include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
+#include <string_view>
 
 namespace tests {
 
-inline duckdb::DuckDB& Database() {
-  static duckdb::DuckDB gDb{nullptr};
-  return gDb;
+inline duckdb::SharedObjectCache& Cache() {
+  return irs::Runtime::Get().SharedObjects();
 }
 
-inline duckdb::SharedObjectCache& Cache() {
-  return Database().instance->GetSharedObjectCache();
+inline irs::analysis::MakeContext MakeCtx(
+  duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
+  return {.input = input, .cache = Cache()};
 }
+
+void EvictFor(uint64_t bytes,
+              const duckdb::GlobalObjectCache::Handle& requester = {});
+
+void EvictEverything();
+
+class [[nodiscard]] MemoryLimit {
+ public:
+  explicit MemoryLimit(uint64_t spare) {
+    EvictEverything();
+    _pool.SetLimit(_pool.GetUsedMemory() + spare, "");
+  }
+  ~MemoryLimit() { _pool.SetLimit(_before, ""); }
+
+  MemoryLimit(const MemoryLimit&) = delete;
+  MemoryLimit& operator=(const MemoryLimit&) = delete;
+
+ private:
+  duckdb::BufferPool& _pool = duckdb::BufferPool::Get();
+  const uint64_t _before = _pool.GetMaxMemory();
+};
 
 duckdb::ClientContext& EngineContext();
+
+void CloseEngineContext();
+
+void BeginStatement(duckdb::ClientContext& context);
+
+class [[nodiscard]] ScopedSetting {
+ public:
+  explicit ScopedSetting(std::string_view name)
+    : _option{*duckdb::RuntimeConfig::GetOptionByName(name)} {}
+  ScopedSetting(std::string_view name, const duckdb::Value& value)
+    : ScopedSetting{name} {
+    irs::Runtime::Get().Config().SetOption(_option, value);
+  }
+  ~ScopedSetting() { irs::Runtime::Get().Config().ResetOption(_option); }
+
+  ScopedSetting(const ScopedSetting&) = delete;
+  ScopedSetting& operator=(const ScopedSetting&) = delete;
+
+ private:
+  const duckdb::ConfigurationOption& _option;
+};
 
 }  // namespace tests

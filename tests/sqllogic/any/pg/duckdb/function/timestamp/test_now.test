@@ -1,0 +1,24 @@
+# description: NOW function
+
+# the NOW function should return the start time of the transaction
+# hence during a transaction it should not change
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE TABLE t1(t TIMESTAMP)
+
+statement ok
+INSERT INTO t1 VALUES (NOW());
+
+statement ok
+INSERT INTO t1 SELECT NOW();
+
+query
+SELECT COUNT(DISTINCT t) FROM t1
+----
+count
+1
+
+statement ok
+ROLLBACK

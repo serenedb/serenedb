@@ -1,0 +1,79 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Top N row group pruning with tied minimums and with bounds of deleted or updated rows
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db
+
+statement ok
+CREATE TABLE ties(a INTEGER)
+
+statement ok
+INSERT INTO ties SELECT CASE WHEN range = 0 THEN 1 END FROM range(2048)
+
+statement ok
+INSERT INTO ties SELECT CASE WHEN range = 0 THEN 1 WHEN range = 1 THEN 3 END FROM range(2048)
+
+statement ok
+INSERT INTO ties SELECT CASE WHEN range = 0 THEN 2 END FROM range(2048)
+
+query
+SELECT a FROM ties ORDER BY a LIMIT 3
+----
+1
+1
+2
+
+statement ok
+CREATE TABLE deleted(id INTEGER, a INTEGER)
+
+statement ok
+INSERT INTO deleted SELECT range, CASE WHEN range = 0 THEN 1 WHEN range = 1 THEN 1000 END FROM range(2048)
+
+statement ok
+INSERT INTO deleted SELECT 2048 + range, CASE WHEN range = 0 THEN 5 WHEN range = 1 THEN 6 END FROM range(2048)
+
+statement ok
+DELETE FROM deleted WHERE id = 0
+
+query
+SELECT a FROM deleted ORDER BY a LIMIT 1
+----
+5
+
+statement ok
+CREATE TABLE updated(id INTEGER, a INTEGER, s STRUCT(a INTEGER), n STRUCT(b STRUCT(c INTEGER)))
+
+statement ok
+INSERT INTO updated SELECT range, v, {'a': v}, {'b': {'c': v}} FROM (SELECT range, CASE WHEN range = 0 THEN 1 WHEN range = 1 THEN 1000 END AS v FROM range(2048))
+
+statement ok
+INSERT INTO updated SELECT 2048 + range, v, {'a': v}, {'b': {'c': v}} FROM (SELECT range, CASE WHEN range = 0 THEN 5 WHEN range = 1 THEN 6 END AS v FROM range(2048))
+
+statement ok
+BEGIN
+
+statement ok
+UPDATE updated SET a = 2000, s = {'a': 2000}, n = {'b': {'c': 2000}} WHERE id = 0
+
+query
+SELECT a FROM updated ORDER BY a LIMIT 1
+----
+5
+
+query
+SELECT s.a FROM updated ORDER BY s.a LIMIT 1
+----
+5
+
+query
+SELECT n.b.c FROM updated ORDER BY n.b.c LIMIT 1
+----
+5
+
+statement ok
+COMMIT

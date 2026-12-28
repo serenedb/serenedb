@@ -1,0 +1,56 @@
+show-column-names false
+
+# description: Test scalar queries
+
+query
+SELECT 42
+----
+42
+
+query
+SELECT 42 + 1
+----
+43
+
+query
+SELECT 2 * (42 + 1), 35 - 2
+----
+86	33
+
+query
+SELECT 'hello'
+----
+hello
+
+query
+SELECT cast('3' AS INTEGER)
+----
+3
+
+query
+SELECT cast(3 AS VARCHAR)
+----
+3
+
+query
+SELECT CASE WHEN 43 > 33 THEN 43 ELSE 33 END;
+----
+43
+
+query
+SELECT 1 AS a, a * 2
+----
+1	2
+
+# query without selection list
+statement error SELECT clause without selection list
+SELECT
+
+statement error SELECT clause without selection list
+SELECT FROM (SELECT 42) v1
+
+# Scalar query from SQLLogicTests
+query
+SELECT + CASE WHEN NOT + 84 NOT BETWEEN - 78 + 98 * 51 AND - ( ( - 28 ) ) * COUNT ( * ) + + - 65 THEN NULL ELSE 16 // + 34 + + - 98 END // + 70 - ( - - CASE - COALESCE ( + 73, + - 66 * - 89 * - 72 ) WHEN COUNT ( * ) // + 4 * CAST ( - - 18 AS INTEGER ) + + + COUNT ( * ) - - 88 THEN NULL WHEN 92 THEN NULL ELSE COUNT ( * ) END ) AS col0
+----
+-2

@@ -1,0 +1,337 @@
+control substitution on
+
+# DOCS_TEST: folding
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE Products (ID INTEGER, "Unit Price" NUMERIC(10, 2));
+
+statement ok
+INSERT INTO PRODUCTS VALUES (1, 9.99);
+
+query
+SELECT id, "Unit Price"
+FROM products;
+----
+id	Unit Price
+1	9.99
+
+# DOCS_TEST: quoted
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 AS "SELECT",
+    2 AS "two words",
+    3 AS "say ""hi""";
+----
+SELECT	two words	say "hi"
+1	2	3
+
+statement error
+SELECT 1 AS "";
+----
+db error: ERROR: zero-length delimited identifier
+
+
+control substitution off
+
+# DOCS_TEST: unquoted
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 AS café,
+    2 AS _total,
+    3 AS price$usd;
+----
+café	_total	price$usd
+1	2	3
+
+control substitution on
+
+statement error
+SELECT 1 AS 1st;
+----
+db error: ERROR: syntax error at or near "1"
+
+
+# DOCS_TEST: quoted_case
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE Customers (id INTEGER);
+
+statement ok
+CREATE TABLE "Customers" (id INTEGER);
+
+query
+SELECT table_name
+FROM information_schema.tables
+WHERE lower(table_name) = 'customers'
+ORDER BY table_name;
+----
+table_name
+Customers
+customers
+
+# DOCS_TEST: ascii_folding
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE ÜBERSICHT (Größe INTEGER);
+
+query
+SELECT table_name, column_name
+FROM information_schema.columns
+WHERE table_schema = 'public'
+  AND column_name = 'größe';
+----
+table_name	column_name
+Übersicht	größe
+
+# DOCS_TEST: query_columns
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE "Logins" ("UserId" INTEGER, "Host" TEXT);
+
+statement ok
+INSERT INTO logins (userid, host) VALUES (1, 'db1');
+
+query
+SELECT userid, logins.HOST, "USERID" AS id
+FROM Logins;
+----
+UserId	Host	id
+1	db1	1
+
+# DOCS_TEST: several_spellings
+
+# DOCS_TEST_BODY
+
+query
+SELECT Total, "Total"
+FROM (SELECT 1 AS total, 2 AS "Total");
+----
+total	Total
+1	2
+
+statement error
+SELECT total
+FROM (SELECT 1 AS "Total", 2 AS "TOTAL");
+----
+db error: ERROR: column reference "total" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+# DOCS_TEST: subquery_column
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE people (userid INTEGER, name TEXT);
+
+statement ok
+INSERT INTO people VALUES (1, 'anna'), (2, 'bert');
+
+statement error
+SELECT name
+FROM people
+WHERE userid IN (SELECT userid FROM (SELECT 2 AS "UserId") found);
+----
+db error: ERROR: column reference "userid" is ambiguous
+DETAIL: It could refer to "UserId", which is nearer, or to "userid", which is written the same way.
+HINT: Write "UserId" with quotes, or "userid" with the name of its table or function.
+
+
+query
+SELECT name
+FROM people
+WHERE userid IN (SELECT found.userid FROM (SELECT 2 AS "UserId") found);
+----
+name
+bert
+
+# DOCS_TEST: keywords_case
+
+# DOCS_TEST_BODY
+
+query
+select COS(Pi()) as CosineOfPi;
+----
+cosineofpi
+-1
+
+query
+SELECT cos(pi()) AS cosineofpi;
+----
+cosineofpi
+-1
+
+# DOCS_TEST: reserved
+
+# DOCS_TEST_BODY
+
+query
+SELECT catcode, string_agg(word, ', ' ORDER BY word) AS keywords
+FROM pg_get_keywords()
+WHERE catcode IN ('R', 'T')
+GROUP BY catcode
+ORDER BY catcode;
+----
+catcode	keywords
+R	all, analyse, analyze, and, any, array, as, asc, asymmetric, both, case, cast, check, collate, column, constraint, create, default, deferrable, desc, describe, distinct, do, else, end, except, false, fetch, for, foreign, from, group, having, in, initially, intersect, into, lambda, lateral, leading, limit, match_recognize, not, null, offset, on, only, or, order, pivot, pivot_longer, pivot_wider, placing, primary, qualify, references, returning, select, show, some, summarize, symmetric, table, then, to, trailing, true, union, unique, unpivot, using, variadic, when, where, window, with
+T	anti, asof, authorization, binary, by, collation, concurrently, cross, freeze, full, glob, ilike, inner, is, isnull, join, left, like, natural, notnull, outer, overlaps, positional, right, semi, similar, tablesample, unpack, verbose
+
+# DOCS_TEST: categories
+
+# DOCS_TEST_BODY
+
+query
+SELECT catcode, catdesc, count(*) AS keywords
+FROM pg_get_keywords()
+GROUP BY catcode, catdesc
+ORDER BY catcode;
+----
+catcode	catdesc	keywords
+C	unreserved (cannot be function or type name)	49
+R	reserved	76
+T	reserved (can be function or type name)	29
+U	unreserved	345
+
+# DOCS_TEST: reserved_names
+
+# DOCS_TEST_BODY
+
+statement error
+CREATE TABLE order (id INTEGER);
+----
+db error: ERROR: syntax error at or near "order"
+
+
+statement ok
+CREATE TABLE "order" (id INTEGER, "group" TEXT);
+
+statement ok
+INSERT INTO "order" VALUES (1, 'a');
+
+query
+SELECT id AS select, "group" AS from
+FROM "order";
+----
+select	from
+1	a
+
+# DOCS_TEST: bare_labels
+
+# DOCS_TEST_BODY
+
+query
+SELECT 1 name, 2 position;
+----
+name	position
+1	2
+
+statement error
+SELECT 1 join;
+----
+db error: ERROR: syntax error at or near "join"
+
+
+statement error
+SELECT 1 day;
+----
+db error: ERROR: syntax error at or near "day"
+
+
+# DOCS_TEST: long_names
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE monthly_revenue_by_region_and_product_category_including_returns_and_refunds (id INTEGER);
+
+query
+SELECT table_name, length(table_name) AS characters
+FROM information_schema.tables
+WHERE table_name LIKE 'monthly_revenue%';
+----
+table_name	characters
+monthly_revenue_by_region_and_product_category_including_returns_and_refunds	76
+
+query
+SHOW max_identifier_length;
+----
+max_identifier_length
+63
+
+# DOCS_TEST: duplicates
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM (SELECT 1 AS id) AS a
+JOIN (SELECT 2 AS id) AS b ON true;
+----
+id	id
+1	2
+
+statement ok
+CREATE TABLE pairs AS
+SELECT *
+FROM (SELECT 1 AS id) AS a
+JOIN (SELECT 2 AS id) AS b ON true;
+
+query
+SELECT *
+FROM pairs;
+----
+id	id_1
+1	2
+
+# DOCS_TEST: map_keys
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    (MAP {'a': 1})['a'] AS lower_key,
+    (MAP {'a': 1})['A'] AS upper_key;
+----
+lower_key	upper_key
+1	NULL
+
+# DOCS_TEST: struct_keys
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    ({'a': 1}).A AS struct_field,
+    union_extract(union_value(a := 2), 'a') AS union_tag;
+----
+struct_field	union_tag
+1	2
+
+# DOCS_TEST: key_conflict
+
+# DOCS_TEST_BODY
+
+query
+SELECT ({'a': 1, 'A': 2})."A" AS upper_field;
+----
+upper_field
+2
+
+statement error
+SELECT {'a': 1, 'a': 2};
+----
+db error: ERROR: Duplicate named argument "a" in function call to "struct_pack"

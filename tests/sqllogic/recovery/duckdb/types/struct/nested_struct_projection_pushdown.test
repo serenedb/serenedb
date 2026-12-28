@@ -1,0 +1,455 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test nested struct projection pushdown
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Always shred
+foreach type struct variant
+
+# 2 layers of nesting
+
+onlyif type=struct
+statement ok
+CREATE OR REPLACE TABLE test_structs(
+	id INT,
+	s STRUCT(
+		name STRUCT(
+			v VARCHAR,
+			id INT
+		),
+		nested_struct STRUCT(
+			a integer,
+			b bool
+		)
+	)
+);
+
+onlyif type=variant
+statement ok
+CREATE OR REPLACE TABLE test_structs(
+	id INT,
+	s VARIANT
+);
+
+statement ok
+INSERT INTO test_structs
+VALUES (1, {'name': {'v': 'Row 1', 'id': 1}, 'nested_struct': {'a': 42, 'b': true}}),
+       (2, NULL),
+       (3, {'name': {'v': 'Row 3', 'id': 3}, 'nested_struct': {'a': 84, 'b': NULL}}),
+       (4, {'name': NULL, 'nested_struct': {'a': NULL, 'b': false}});
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY test_structs TO '${__TEST_DIR__}/test_structs.parquet'
+
+foreach source test_structs read_parquet('${__TEST_DIR__}/test_structs.parquet')
+
+# serened sends a struct as PostgreSQL sends a row, and a VARIANT as JSON
+onlyif type=struct
+query rowsort
+SELECT s.nested_struct FROM ${source}
+----
+(,f)
+(42,t)
+(84,)
+NULL
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT s.nested_struct FROM ${source}
+----
+NULL
+{"a":42,"b":true}
+{"a":84,"b":null}
+{"a":null,"b":false}
+
+# Add a cast to shuffle the fields
+# the rows are in the order rowsort gives serened's rows
+query rowsort
+SELECT s.nested_struct::STRUCT(b BOOL, a INTEGER) FROM ${source}
+----
+(,84)
+(f,)
+(t,42)
+NULL
+
+# Add a cast to change the types of the shuffled fields
+# as above
+query rowsort
+select s.nested_struct::STRUCT(b INTEGER, a BIGINT) from ${source}
+----
+(,84)
+(0,)
+(1,42)
+NULL
+
+query rowsort
+SELECT s.nested_struct.a FROM ${source}
+----
+42
+84
+NULL
+NULL
+
+# Add a cast
+query rowsort
+SELECT s.nested_struct.a::BIGINT FROM ${source}
+----
+42
+84
+NULL
+NULL
+
+# serened sends a VARIANT to the client as JSON, so its strings come quoted
+onlyif type=struct
+query rowsort
+SELECT s.nested_struct.a, s.name.v FROM ${source}
+----
+42	Row 1
+84	Row 3
+NULL	NULL
+NULL	NULL
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT s.nested_struct.a, s.name.v FROM ${source}
+----
+42	"Row 1"
+84	"Row 3"
+NULL	NULL
+NULL	NULL
+
+# serened sends a struct as PostgreSQL sends a row, and a VARIANT as JSON
+onlyif type=struct
+query rowsort
+SELECT s.nested_struct.a, s.nested_struct.b, s.nested_struct.a, s.nested_struct, id FROM ${source}
+----
+42	t	42	(42,t)	1
+84	NULL	84	(84,)	3
+NULL	NULL	NULL	NULL	2
+NULL	f	NULL	(,f)	4
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT s.nested_struct.a, s.nested_struct.b, s.nested_struct.a, s.nested_struct, id FROM ${source}
+----
+42	true	42	{"a":42,"b":true}	1
+84	NULL	84	{"a":84,"b":null}	3
+NULL	NULL	NULL	NULL	2
+NULL	false	NULL	{"a":null,"b":false}	4
+
+# Add a cast on the fields
+# serened sends a VARIANT to the client as JSON, so its booleans are false and true, which a struct's booleans match here too
+query rowsort
+SELECT s.nested_struct.a::BIGINT, s.nested_struct.b, s.nested_struct.a::TINYINT, id FROM ${source}
+----
+42	true	42	1
+84	NULL	84	3
+NULL	NULL	NULL	2
+NULL	false	NULL	4
+
+# serened sends a struct as PostgreSQL sends a row, and a VARIANT as JSON
+onlyif type=struct
+query rowsort
+SELECT s.nested_struct.a, s.nested_struct FROM ${source}
+----
+42	(42,t)
+84	(84,)
+NULL	(,f)
+NULL	NULL
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT s.nested_struct.a, s.nested_struct FROM ${source}
+----
+42	{"a":42,"b":true}
+84	{"a":84,"b":null}
+NULL	NULL
+NULL	{"a":null,"b":false}
+
+# as above
+onlyif type=struct
+query rowsort
+SELECT s.nested_struct, s.nested_struct.a FROM ${source}
+----
+(,f)	NULL
+(42,t)	42
+(84,)	84
+NULL	NULL
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT s.nested_struct, s.nested_struct.a FROM ${source}
+----
+NULL	NULL
+{"a":42,"b":true}	42
+{"a":84,"b":null}	84
+{"a":null,"b":false}	NULL
+
+# Add a cast
+# as above
+onlyif type=struct
+query rowsort
+SELECT s.nested_struct, s.nested_struct.a::VARCHAR FROM ${source}
+----
+(,f)	NULL
+(42,t)	42
+(84,)	84
+NULL	NULL
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT s.nested_struct, s.nested_struct.a::VARCHAR FROM ${source}
+----
+NULL	NULL
+{"a":42,"b":true}	42
+{"a":84,"b":null}	84
+{"a":null,"b":false}	NULL
+
+# serened sends a VARIANT to the client as JSON, so its booleans are false and true, which a struct's booleans match here too
+query rowsort
+SELECT s.name.id, s.nested_struct.b,  FROM ${source}
+----
+1	true
+3	NULL
+NULL	NULL
+NULL	false
+
+# serened sends a VARIANT to the client as JSON, so its strings come quoted
+onlyif type=struct
+query
+SELECT s.name.v FROM ${source} WHERE s.nested_struct.b
+----
+Row 1
+
+# as above
+onlyif type=variant
+query
+SELECT s.name.v FROM ${source} WHERE s.nested_struct.b
+----
+"Row 1"
+
+# source
+endloop
+
+# 3 layers of nesting
+
+onlyif type=struct
+statement ok
+CREATE OR REPLACE TABLE test_structs_nested(id INT, base STRUCT(s STRUCT(name STRUCT(v VARCHAR, id INT), nested_struct STRUCT(a integer, b bool))));
+
+onlyif type=variant
+statement ok
+CREATE OR REPLACE TABLE test_structs_nested(id INT, base VARIANT);
+
+statement ok
+INSERT INTO test_structs_nested
+VALUES (1, {'s': {'name': {'v': 'Row 1', 'id': 1}, 'nested_struct': {'a': 42, 'b': true}}}),
+       (2, NULL),
+       (3, {'s': {'name': {'v': 'Row 3', 'id': 3}, 'nested_struct': {'a': 84, 'b': NULL}}}),
+       (4, {'s': {'name': NULL, 'nested_struct': {'a': NULL, 'b': false}}});
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY test_structs_nested TO '${__TEST_DIR__}/test_structs.parquet'
+
+foreach source test_structs_nested read_parquet('${__TEST_DIR__}/test_structs.parquet')
+
+# serened sends a struct as PostgreSQL sends a row, and a VARIANT as JSON
+onlyif type=struct
+query rowsort
+SELECT base.s.nested_struct FROM ${source}
+----
+(,f)
+(42,t)
+(84,)
+NULL
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT base.s.nested_struct FROM ${source}
+----
+NULL
+{"a":42,"b":true}
+{"a":84,"b":null}
+{"a":null,"b":false}
+
+query rowsort
+SELECT base.s.nested_struct.a FROM ${source}
+----
+42
+84
+NULL
+NULL
+
+# serened sends a VARIANT to the client as JSON, so its strings come quoted
+onlyif type=struct
+query rowsort
+SELECT base.s.nested_struct.a, base.s.name.v FROM ${source}
+----
+42	Row 1
+84	Row 3
+NULL	NULL
+NULL	NULL
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT base.s.nested_struct.a, base.s.name.v FROM ${source}
+----
+42	"Row 1"
+84	"Row 3"
+NULL	NULL
+NULL	NULL
+
+# serened sends a struct as PostgreSQL sends a row, and a VARIANT as JSON
+onlyif type=struct
+query rowsort
+SELECT base.s.nested_struct.a, base.s.nested_struct.b, base.s.nested_struct FROM ${source}
+----
+42	t	(42,t)
+84	NULL	(84,)
+NULL	NULL	NULL
+NULL	f	(,f)
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT base.s.nested_struct.a, base.s.nested_struct.b, base.s.nested_struct FROM ${source}
+----
+42	true	{"a":42,"b":true}
+84	NULL	{"a":84,"b":null}
+NULL	NULL	NULL
+NULL	false	{"a":null,"b":false}
+
+# as above
+onlyif type=struct
+query rowsort
+SELECT base.s.nested_struct.a, base.s.nested_struct FROM ${source}
+----
+42	(42,t)
+84	(84,)
+NULL	(,f)
+NULL	NULL
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT base.s.nested_struct.a, base.s.nested_struct FROM ${source}
+----
+42	{"a":42,"b":true}
+84	{"a":84,"b":null}
+NULL	NULL
+NULL	{"a":null,"b":false}
+
+# the rows are in the order rowsort gives serened's rows
+onlyif type=struct
+query rowsort
+SELECT base.s.nested_struct.a, base.s FROM ${source}
+----
+42	("(""Row 1"",1)","(42,t)")
+84	("(""Row 3"",3)","(84,)")
+NULL	(,"(,f)")
+NULL	NULL
+
+# serened sends a VARIANT to the client as JSON
+onlyif type=variant
+query rowsort
+SELECT base.s.nested_struct.a, variant_normalize(base.s) FROM ${source}
+----
+42	{"name":{"id":1,"v":"Row 1"},"nested_struct":{"a":42,"b":true}}
+84	{"name":{"id":3,"v":"Row 3"},"nested_struct":{"a":84,"b":null}}
+NULL	NULL
+NULL	{"name":null,"nested_struct":{"a":null,"b":false}}
+
+# serened sends a struct as PostgreSQL sends a row, and a VARIANT as JSON
+onlyif type=struct
+query rowsort
+SELECT base.s.nested_struct, base.s.nested_struct.a FROM ${source}
+----
+(,f)	NULL
+(42,t)	42
+(84,)	84
+NULL	NULL
+
+# as above
+onlyif type=variant
+query rowsort
+SELECT base.s.nested_struct, base.s.nested_struct.a FROM ${source}
+----
+NULL	NULL
+{"a":42,"b":true}	42
+{"a":84,"b":null}	84
+{"a":null,"b":false}	NULL
+
+# serened sends a VARIANT to the client as JSON, so its booleans are false and true, which a struct's booleans match here too
+query rowsort
+SELECT base.s.name.id, base.s.nested_struct.b,  FROM ${source}
+----
+1	true
+3	NULL
+NULL	NULL
+NULL	false
+
+# serened sends a VARIANT to the client as JSON, so its strings come quoted
+onlyif type=struct
+query
+SELECT base.s.name.v FROM ${source} WHERE base.s.nested_struct.b
+----
+Row 1
+
+# as above
+onlyif type=variant
+query
+SELECT base.s.name.v FROM ${source} WHERE base.s.nested_struct.b
+----
+"Row 1"
+
+# source
+endloop
+
+# type
+endloop

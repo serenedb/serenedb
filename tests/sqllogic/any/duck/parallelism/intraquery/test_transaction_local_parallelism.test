@@ -1,0 +1,128 @@
+control substitution on
+
+# description: Parallel scans of tables whose rows are (mostly) transaction-local
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads=8
+
+foreach parallelism_pragma disable_verify_parallelism verify_parallelism
+
+statement ok
+PRAGMA ${parallelism_pragma}
+
+statement ok
+CREATE TABLE committed AS SELECT range AS i FROM range(1000)
+
+statement ok
+BEGIN
+
+statement ok
+CREATE TABLE t AS SELECT range AS i FROM range(1000000)
+
+query
+SELECT count(*) AS count, sum(i) AS sum, max(i) AS max FROM t
+----
+count	sum	max
+1000000	499999500000	999999
+
+# insertion order is preserved when copying a transaction-local table
+statement ok
+CREATE TABLE t2 AS SELECT rowid AS source_rowid, i FROM t
+
+query rowsort
+SELECT i FROM t2 ORDER BY i LIMIT 3 OFFSET 777777
+----
+i
+777777
+777778
+777779
+
+onlyif duckdb
+query
+SELECT count(*) FROM (SELECT i, rowid - min(rowid) OVER () AS pos FROM t2) WHERE i <> pos
+----
+count_star()
+0
+
+skipif duckdb
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE (rowid & 4294967295) <> pos) AS misplaced
+FROM (
+    SELECT rowid, row_number() OVER (PARTITION BY rowid >> 32 ORDER BY rowid) - 1 AS pos
+    FROM t2
+)
+----
+n	misplaced
+1000000	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE t2.i IS DISTINCT FROM t.i) AS mismatched
+FROM t2 JOIN t ON t2.source_rowid = t.rowid
+----
+n	mismatched
+1000000	0
+
+# the scan of t runs while the insert appends to t
+statement ok
+INSERT INTO t SELECT * FROM t
+
+query
+SELECT count(*) AS count, sum(i) AS sum FROM t
+----
+count	sum
+2000000	999999000000
+
+statement ok
+UPDATE t SET i = i + 1 WHERE i % 3 = 0
+
+query
+SELECT count(*) AS count, sum(i) AS sum FROM t
+----
+count	sum
+2000000	999999666668
+
+# mostly transaction-local rows on top of a small committed table
+statement ok
+INSERT INTO committed SELECT range FROM range(1000, 1000000)
+
+query
+SELECT count(*) AS count, sum(i) AS sum FROM committed
+----
+count	sum
+1000000	499999500000
+
+query
+SELECT count(*) AS count FROM range(1000000) r(i) WHERE i IN (SELECT i FROM t2)
+----
+count
+1000000
+
+statement ok
+COMMIT
+
+query
+SELECT count(*) AS count, sum(i) AS sum FROM t
+----
+count	sum
+2000000	999999666668
+
+query
+SELECT count(*) AS count, sum(i) AS sum FROM committed
+----
+count	sum
+1000000	499999500000
+
+statement ok
+DROP TABLE t
+
+statement ok
+DROP TABLE t2
+
+statement ok
+DROP TABLE committed
+
+endloop

@@ -151,7 +151,7 @@ SELECT fnd_english('Running');
 
 # --- Dropping one kind never resolves to the other ---
 
-statement error Cannot drop internal catalog entry
+statement error cannot drop function upper.* because it is required by the database system
 DROP MACRO upper;
 
 statement ok
@@ -162,6 +162,19 @@ SELECT upper('ab') AS builtin_survives;
 ----
 builtin_survives
 AB
+
+
+query
+SELECT ts_lexize('FND_ENGLISH', 'ab cd') AS folded, ts_lexize('public.Fnd_English', 'ab cd') AS qualified;
+----
+folded	qualified
+{ab,cd}	{ab,cd}
+
+
+statement error
+SELECT ts_lexize('"FND_ENGLISH"', 'ab cd');
+----
+db error: ERROR: text search dictionary ""FND_ENGLISH"" does not exist
 
 
 statement ok

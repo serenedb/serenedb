@@ -1,0 +1,91 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Test will fail on windows because byte_position is slightly different due to \r\n instead of \n
+# Test invalid arguments
+statement error STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
+SELECT * FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    columns = {'col0': 'INTEGER', 'col1': 'INTEGER', 'col2': 'VARCHAR'},
+    ignore_errors=false,
+    store_rejects=true
+)
+
+statement error REJECTS_TABLE option cannot be empty
+SELECT * FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    columns = {'col0': 'INTEGER', 'col1': 'INTEGER', 'col2': 'VARCHAR'},
+    ignore_errors=true,
+    rejects_table='')
+
+statement error UNION_BY_NAME is set to true
+SELECT * FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    columns = {'col0': 'INTEGER', 'col1': 'INTEGER', 'col2': 'VARCHAR'},
+    ignore_errors=true,
+    rejects_table='csv_rejects_table',
+    union_by_name=true)
+
+# without a rejects table, rejects_limit is PostgreSQL's REJECT_LIMIT: at most this many skipped rows
+statement ok
+SELECT * FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    columns = {'col0': 'INTEGER', 'col1': 'INTEGER', 'col2': 'VARCHAR'},
+    ignore_errors=true,
+    rejects_limit=10)
+
+statement error REJECTS_LIMIT: cannot be negative
+SELECT * FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    columns = {'col0': 'INTEGER', 'col1': 'INTEGER', 'col2': 'VARCHAR'},
+    ignore_errors=true,
+    rejects_table='csv_rejects_table',
+    rejects_limit=-1)
+
+# Test invalid arguments
+statement error option is only supported when IGNORE_ERRORS is not manually set to false
+SELECT * FROM read_csv_auto(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    ignore_errors=false,
+    rejects_table='csv_rejects_table'
+)
+
+statement error REJECTS_TABLE option cannot be empty
+SELECT * FROM read_csv_auto(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    ignore_errors=true,
+    rejects_table='')
+
+statement error UNION_BY_NAME is set to true
+SELECT * FROM read_csv_auto(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    ignore_errors=true,
+    rejects_table='csv_rejects_table',
+    union_by_name=true)
+
+statement ok
+SELECT * FROM read_csv_auto(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    ignore_errors=true,
+    rejects_limit=10)
+
+statement error REJECTS_LIMIT: cannot be negative
+SELECT * FROM read_csv_auto(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
+    ignore_errors=true,
+    rejects_table='csv_rejects_table',
+    rejects_limit=-1)
+
+query
+SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*) FROM read_csv_auto(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
+    sample_size=3000,
+    rejects_table='csv_rejects_table',
+    ignore_errors=true, header = 0);
+----
+VARCHAR	VARCHAR	11048
+
+statement ok
+DROP TABLE csv_rejects_table;

@@ -1,0 +1,41 @@
+# description: Test joins with few matches which should result in cache usage
+
+statement ok
+CREATE TABLE smalltable AS SELECT 1::INTEGER a;
+
+# values 1...1024 10x
+statement ok
+CREATE TABLE bigtable AS SELECT a::INTEGER a FROM generate_series(0, 10000, 1) tbl(a), generate_series(0, 9, 1) tbl2(b);
+
+query
+SELECT COUNT(*) FROM bigtable JOIN smalltable USING (a)
+----
+count
+10
+
+query
+SELECT COUNT(*) FROM bigtable JOIN smalltable USING (a) JOIN smalltable t3 USING (a)
+----
+count
+10
+
+query
+SELECT COUNT(*) FROM bigtable JOIN smalltable USING (a) JOIN smalltable t3 USING (a) JOIN smalltable t4 USING (a);
+----
+count
+10
+
+query rowsort
+SELECT * FROM bigtable JOIN smalltable USING (a)
+----
+a
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1

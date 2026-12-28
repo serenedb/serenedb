@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the pg_pages_per_task setting
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+USE s
+
+statement ok
+CREATE OR REPLACE TABLE pages_per_task(i INTEGER);
+
+statement ok
+INSERT INTO pages_per_task FROM range(1000000)
+
+query
+SELECT COUNT(*) FROM pages_per_task
+----
+1000000
+
+statement ok
+SET pg_pages_per_task=0
+
+query
+SELECT COUNT(*) FROM pages_per_task
+----
+1000000
+
+statement ok
+SET pg_pages_per_task=999999999999999
+
+query
+SELECT COUNT(*) FROM pages_per_task
+----
+1000000

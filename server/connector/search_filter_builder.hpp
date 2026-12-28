@@ -20,12 +20,12 @@
 
 #pragma once
 
+#include <absl/functional/any_invocable.h>
 #include <absl/status/status.h>
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>
@@ -34,28 +34,18 @@
 #include <optional>
 #include <span>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "connector/term_dict.h"
+#include "connector/column_id.hpp"
+#include "connector/term_dict.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "search/index_form.hpp"
 
 namespace sdb::connector {
-
-enum class WideRanges : uint8_t {
-  Build,
-  DeclineWide,
-  DeclineAll,
-};
 
 struct SearchColumnInfo;
 
 using FieldSetGetter =
   absl::AnyInvocable<std::optional<SearchColumnInfo>(std::string_view) const>;
 
-// `field_id` is the unified iresearch field id: both a plain indexed column's
-// id (`ColumnId`) and an indexed expression's id come from
-// `catalog::NextId()` / `NextNIds()` (single global tick allocator), so a
-// single uint64 fits both. Disambiguate via catalog lookup when the kind
-// matters; the writer/printer paths don't need to.
 struct SearchColumnInfo {
   irs::field_id field_id = irs::field_limits::invalid();
   // Set iff NULL rows can exist here: producers clear it when a table
@@ -65,15 +55,16 @@ struct SearchColumnInfo {
   // acceptor shapes and declines IS NULL claims.
   bool nullable = false;
   irs::DictLayout layout = irs::DictLayout::String;
+  bool column_stored = false;
   irs::field_id text = irs::field_limits::invalid();
   irs::field_id key_field = irs::field_limits::invalid();
   duckdb::LogicalType logical_type;
-  catalog::ColumnTokenizer tokenizer;
+  search::ColumnTokenizer tokenizer;
   std::optional<uint32_t> levenshtein_max_terms;
-  bool column_stored = false;
-  const duckdb::BaseStatistics* stats = nullptr;
   const FieldSetGetter* index_fields = nullptr;
 };
+
+bool TermsAreValues(const SearchColumnInfo& info);
 
 // Resolves a DuckDB bound column reference (by table_index + column_index,
 // the same information the filter combiner will pass through) to a
@@ -86,53 +77,6 @@ using ColumnGetter = absl::AnyInvocable<std::optional<SearchColumnInfo>(
 
 using ExpressionGetter = absl::AnyInvocable<std::optional<SearchColumnInfo>(
   const duckdb::Expression&) const>;
-
-struct ColumnRange {
-  const duckdb::BoundColumnRefExpression* column = nullptr;
-  double lo = 0;
-  double hi = 0;
-};
-
-std::optional<ColumnRange> ColumnRangeOf(const duckdb::Expression& expr);
-
-std::optional<bool> RangeFitsIndex(const SearchColumnInfo& info, double lo,
-                                   double hi);
-
-template<typename Member>
-struct ColumnInterval {
-  std::optional<SearchColumnInfo> info;
-  double lo = 0;
-  double hi = 0;
-  std::vector<Member> members;
-};
-
-template<typename Member>
-using ColumnIntervals = std::map<BindingKey, ColumnInterval<Member>>;
-
-template<typename Member>
-void AddColumnRange(ColumnIntervals<Member>& intervals,
-                    const ColumnRange& range, const ColumnGetter& getter,
-                    std::type_identity_t<Member> member) {
-  auto [it, inserted] =
-    intervals.try_emplace(MakeBindingKey(range.column->Binding()));
-  auto& interval = it->second;
-  if (inserted) {
-    interval.info = getter(*range.column);
-    interval.lo = range.lo;
-    interval.hi = range.hi;
-  } else {
-    interval.lo = std::max(interval.lo, range.lo);
-    interval.hi = std::min(interval.hi, range.hi);
-  }
-  interval.members.push_back(std::move(member));
-}
-
-template<typename Member>
-std::optional<bool> IntervalFitsIndex(const ColumnInterval<Member>& interval) {
-  return interval.info
-           ? RangeFitsIndex(*interval.info, interval.lo, interval.hi)
-           : std::nullopt;
-}
 
 // Builds iresearch filters into `root`'s `Must` bucket from an implicit-AND
 // list of DuckDB bound filter expressions (as found in a LogicalFilter). Each
@@ -214,9 +158,9 @@ inline void AddTerm(BoolTarget parent, irs::field_id field, irs::DictRef dict,
   parent.Add(irs::TermClause{
     .field = field,
     .dict = dict,
+    .boost = boost,
     .scorer = scorer,
     .term = irs::bstring{term},
-    .boost = boost,
   });
 }
 
@@ -248,6 +192,10 @@ struct NullMarker {
 };
 
 NullMarker NullMarkerOf(const SearchColumnInfo& info);
+
+duckdb::LogicalType FieldInput(const SearchColumnInfo& info);
+
+bool TermsAreBytes(const SearchColumnInfo& info);
 
 void AddNullMarkers(BoolTarget parent, const NullMarker& marker);
 
@@ -313,16 +261,14 @@ void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
 
 absl::Status MakeSearchFilter(
   irs::BooleanFilter& root,
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
-  const ExpressionGetter& expr_getter, FilterScorers* scorers,
-  WideRanges wide_ranges = WideRanges::Build);
+  const ExpressionGetter& expr_getter, FilterScorers* scorers);
 
 std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
-  const duckdb::unique_ptr<duckdb::Expression>& conjunct,
+  const std::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
-  const ExpressionGetter& expr_getter, FilterScorers* scorers,
-  WideRanges wide_ranges);
+  const ExpressionGetter& expr_getter, FilterScorers* scorers);
 
 // True when the expression tree contains an optimizer-claimed index-only
 // predicate (`@@` or the match sugar) that cannot run as a scalar.
@@ -332,7 +278,9 @@ bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr);
 // functions, excluding the index-only match sugar.
 bool IsStrictComparisonShape(const duckdb::Expression& expr);
 
-// The term a query for `value` on this column would look up.
+std::optional<duckdb::Value> ExactColumnValue(const duckdb::LogicalType& type,
+                                              const duckdb::Value& value);
+
 absl::Status SetupTermClause(irs::TermClause& clause,
                              const SearchColumnInfo& column_info,
                              const duckdb::Value& value);

@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A table function or table macro in a select list returns its rows as records, or as values when it has one column
+
+query
+SELECT k FROM (SELECT sdb_keywords() AS k) WHERE (k).keyword_name = 'select'
+----
+(select,reserved)
+
+query
+SELECT * FROM (SELECT (sdb_keywords()).keyword_name AS n, (sdb_keywords()).keyword_category AS c) WHERE n = 'select'
+----
+select	reserved
+
+query
+SELECT * FROM (SELECT (sdb_keywords()).*) WHERE keyword_name = 'select'
+----
+select	reserved
+
+statement ok
+CREATE MACRO pairs(n) AS TABLE SELECT i, i * 10 AS j FROM range(n) t(i)
+
+query rowsort
+SELECT (pairs(2)).i, (pairs(2)).j
+----
+0	0
+1	10
+
+query rowsort
+SELECT pairs(2)
+----
+(0,0)
+(1,10)
+
+statement ok
+CREATE MACRO ones(n) AS TABLE SELECT i FROM range(n) t(i)
+
+query rowsort
+SELECT ones(2) + 1
+----
+1
+2
+
+# the row of a table macro in FROM is a record also when it has one column
+
+query rowsort
+SELECT o FROM ones(2) AS o
+----
+(0)
+(1)

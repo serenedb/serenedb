@@ -1,8 +1,8 @@
 # Demo 7 -- Support tickets triaged as they arrive with `ai_system_one`
 
-Keeps a support queue triaged while tickets are written to it. [`ai_system_one`](../../docs/sql/functions/ai.md#ai_system_one) asks a Jev decision model closed questions and returns probabilities instead of free text: yes or no, one label from a list, or a level on an ordered scale.
+Keeps a support queue triaged while tickets are written to it. [`ai_system_one`](../../docs/reference/sql/functions/ai.md#ai_system_one) asks a Jev decision model closed questions and returns probabilities instead of free text: yes or no, one label from a list, or a level on an ordered scale.
 
-The `tickets` table has a `triage` column that is [generated](../../docs/sql/functions/ai.md#ai_system_one_on_write) by `ai_system_one`:
+The `tickets` table has a `triage` column that is [generated](../../docs/reference/sql/functions/ai.md#ai_system_one_on_write) by `ai_system_one`:
 - every `INSERT` asks three questions about each new ticket and stores the answers with the row;
 - an `UPDATE` asks again only when a ticket's text changes;
 - queries read the stored answers and send no requests.

@@ -29,10 +29,10 @@
 namespace irs::detail::builder {
 
 template<typename Family, typename Ctx>
-Result<Family> MakeNegation(std::span<const PostingClause> excludes,
-                            std::span<const QueryBuilder::ptr> exclude_filters,
-                            const SubReader& segment, uint64_t candidates,
-                            const Ctx& ctx) {
+Result<Family> NegationMaker<Family, Ctx>::Make(
+  std::span<const PostingClause> excludes,
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
   if constexpr (requires { Family::MakeLiveDocs(segment); }) {
     if (OnlyMask(excludes, exclude_filters)) {
       return Family::MakeLiveDocs(segment);
@@ -44,6 +44,24 @@ Result<Family> MakeNegation(std::span<const PostingClause> excludes,
   } else {
     return MakeWindowNegation<Family>(excludes, exclude_filters, segment, ctx);
   }
+}
+
+template<typename Family, typename Ctx>
+Result<Family> ScoredNegationMaker<Family, Ctx>::Make(
+  std::span<const PostingClause> excludes,
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Ctx& ctx, ScoreMergeType merge,
+  score_t absorbed) {
+  return BuildNegationWindow<Result<Family>>(
+    excludes, exclude_filters, segment,
+    [&]<typename Lead, typename Excludes>(auto&& lead,
+                                          auto&& excluded) -> Result<Family> {
+      return Family::template MakeWindow<Lead, utils::Empty, utils::Empty,
+                                         Excludes>(
+        ctx, merge, Scored{merge, absorbed}, std::forward<decltype(lead)>(lead),
+        std::forward_as_tuple(), std::forward_as_tuple(),
+        std::forward<decltype(excluded)>(excluded));
+    });
 }
 
 }  // namespace irs::detail::builder

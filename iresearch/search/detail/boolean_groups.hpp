@@ -80,15 +80,13 @@ inline void TallyMask(const uint64_t* touched, uint64_t* mask,
         std::fill_n(slots, kWindowBits, score_t{0});
       }
     } else {
-      while (rest != 0) {
-        const auto bit = static_cast<uint32_t>(std::countr_zero(rest));
+      ForEachSetBit(rest, [&](uint32_t bit) IRS_FORCE_INLINE {
         if (word_counts[bit] < min_match) {
           answer ^= uint64_t{1} << bit;
           slots[bit] = 0;
         }
         word_counts[bit] = 0;
-        rest = PopBit(rest);
-      }
+      });
     }
     mask[w] &= answer;
   }
@@ -104,10 +102,8 @@ inline IRS_FORCE_INLINE void ResetTouched(uint64_t touched,
     std::fill_n(scores, kWindowBits, constant);
     return;
   }
-  while (touched != 0) {
-    scores[static_cast<uint32_t>(std::countr_zero(touched))] = constant;
-    touched = PopBit(touched);
-  }
+  ForEachSetBit(touched,
+                [&](uint32_t bit) IRS_FORCE_INLINE { scores[bit] = constant; });
 }
 
 inline IRS_FORCE_INLINE void ResetRetracted(uint64_t retract, uint64_t answer,
@@ -122,10 +118,8 @@ inline IRS_FORCE_INLINE void ResetRetracted(uint64_t retract, uint64_t answer,
     }
     return;
   }
-  while (retract != 0) {
-    scores[static_cast<uint32_t>(std::countr_zero(retract))] = constant;
-    retract = PopBit(retract);
-  }
+  ForEachSetBit(retract,
+                [&](uint32_t bit) IRS_FORCE_INLINE { scores[bit] = constant; });
 }
 
 template<typename Leaves>
@@ -151,6 +145,13 @@ class OrGroup {
                 score_t* IRS_RESTRICT scores) {
     return _leaves.Visit(max, [&](auto& leaf) IRS_FORCE_INLINE {
       return leaf.Fill(min, max, words, scores);
+    });
+  }
+
+  doc_id_t AddMasked(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words,
+                     score_t* IRS_RESTRICT scores) {
+    return _leaves.Visit(max, [&](auto& leaf) IRS_FORCE_INLINE {
+      return leaf.AddMasked(min, max, words, scores);
     });
   }
 
@@ -182,27 +183,28 @@ class ThresholdGroup {
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words) {
     std::fill(_planes.begin(), _planes.end(), uint64_t{0});
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto count = WindowWords(min, max);
     auto* const planes = _planes.data();
     const auto top = size_t{_min_match} - 1;
     bool first = true;
+    Scratch scratch;
     const auto next = _leaves.Visit(max, [&](auto& leaf) IRS_FORCE_INLINE {
       if (first) {
         first = false;
         return leaf.FillOr(min, max, planes);
       }
-      Clear(_scratch.data(), count);
-      const auto doc = leaf.FillOr(min, max, _scratch.data());
-      FoldCarry(planes, _scratch.data(), count, top);
+      Clear(scratch.data(), count);
+      const auto doc = leaf.FillOr(min, max, scratch.data());
+      FoldCarry(planes, scratch.data(), count, top);
       return doc;
     });
     const auto* const answers = planes + top * kWindowWords;
     for (size_t w = 0; w != count; ++w) {
       words[w] |= answers[w];
     }
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words,
@@ -216,14 +218,15 @@ class ThresholdGroup {
     }
     std::fill(_planes.begin(), _planes.end(), uint64_t{0});
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto count = WindowWords(min, max);
     const auto top = size_t{_min_match} - 1;
+    Scratch scratch;
     const auto next = _leaves.Visit(max, [&](auto& leaf) IRS_FORCE_INLINE {
-      Clear(_scratch.data(), count);
-      const auto doc = leaf.Fill(min, max, _scratch.data(), scores);
-      FoldCarry(planes, _scratch.data(), count, top);
+      Clear(scratch.data(), count);
+      const auto doc = leaf.Fill(min, max, scratch.data(), scores);
+      FoldCarry(planes, scratch.data(), count, top);
       return doc;
     });
     const auto* const answers = planes + top * kWindowWords;
@@ -235,11 +238,10 @@ class ThresholdGroup {
       }
       words[w] |= answer;
     }
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
  private:
-  Scratch _scratch{};
   Leaves _leaves;
   containers::Fixed<uint64_t> _planes;
   score_t _constant;
@@ -275,17 +277,17 @@ class TallyGroup {
                        score_t* IRS_RESTRICT scores) {
     static_assert(!Lazy);
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto next = _leaves.Visit(max, [&](auto& leaf) IRS_FORCE_INLINE {
       return leaf.Count(min, max, _counts, words, scores);
     });
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words) {
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto count = WindowWords(min, max);
     const auto min_match = _min_match;
@@ -301,7 +303,7 @@ class TallyGroup {
       std::fill_n(counts, kWindowBits, uint32_t{0});
       words[w] |= word;
     }
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words,
@@ -315,7 +317,7 @@ class TallyGroup {
       }
     }
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto count = WindowWords(min, max);
     const auto next = _leaves.Visit(max, [&](auto& leaf) IRS_FORCE_INLINE {
@@ -342,20 +344,18 @@ class TallyGroup {
           }
         }
       } else {
-        while (touched != 0) {
-          const auto bit = static_cast<uint32_t>(std::countr_zero(touched));
+        ForEachSetBit(touched, [&](uint32_t bit) IRS_FORCE_INLINE {
           const bool keep = counts[bit] >= min_match;
           answer |= uint64_t{keep} << bit;
           counts[bit] = 0;
           if constexpr (!Lazy) {
             slots[bit] = keep ? slots[bit] : constant;
           }
-          touched = PopBit(touched);
-        }
+        });
       }
       words[w] |= answer;
     }
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
  private:

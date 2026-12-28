@@ -1,0 +1,85 @@
+statement ok
+DROP ROLE IF EXISTS etr_bob;
+
+
+statement ok
+CREATE ROLE etr_bob;
+
+
+statement ok
+SET ROLE etr_bob;
+
+
+statement ok
+CREATE TEMP MACRO current_setting(x) AS 'forged';
+
+
+statement ok
+CREATE TEMP MACRO etr_only(x) AS x + 1;
+
+
+statement ok
+CREATE TEMP MACRO etr_rows() AS TABLE SELECT 7 AS n;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT current_setting('search_path') = 'forged' AS forged, pg_temp.current_setting('search_path') AS qualified;
+----
+forged	qualified
+f	forged
+
+
+query
+SELECT etr_only(1) AS n, pg_temp.etr_only(1) AS qualified;
+----
+n	qualified
+2	2
+
+
+query
+SELECT n FROM etr_rows();
+----
+n
+7
+
+
+query
+SELECT n FROM pg_temp.etr_rows();
+----
+n
+7
+
+
+statement ok
+CREATE MACRO etr_only(x) AS x + 100;
+
+
+query
+SELECT etr_only(1) AS n, pg_temp.etr_only(1) AS qualified;
+----
+n	qualified
+101	2
+
+
+statement ok
+DROP MACRO public.etr_only;
+
+
+statement ok
+DROP MACRO pg_temp.current_setting;
+
+
+statement ok
+DROP MACRO pg_temp.etr_only;
+
+
+statement ok
+DROP MACRO TABLE pg_temp.etr_rows;
+
+
+statement ok
+DROP ROLE etr_bob;

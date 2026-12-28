@@ -1,0 +1,244 @@
+# DOCS_TEST: comparisons
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    10 > 5 AS greater,
+    'abc' = 'xyz' AS equal,
+    NULL::INTEGER > 5 AS unknown;
+----
+greater	equal	unknown
+t	f	NULL
+
+# DOCS_TEST: tasks
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE tasks (
+    title VARCHAR,
+    done BOOLEAN
+);
+
+statement ok
+INSERT INTO tasks VALUES
+    ('Write the page', true),
+    ('Review the page', false),
+    ('Publish the page', NULL);
+
+# DOCS_TEST: where
+
+# DOCS_TEST_BODY
+
+query
+SELECT title
+FROM tasks
+WHERE done;
+----
+title
+Write the page
+
+# DOCS_TEST: where_not
+
+# DOCS_TEST_BODY
+
+query
+SELECT title
+FROM tasks
+WHERE NOT done;
+----
+title
+Review the page
+
+# DOCS_TEST: where_is_not_true
+
+# DOCS_TEST_BODY
+
+query
+SELECT title
+FROM tasks
+WHERE done IS NOT TRUE
+ORDER BY title;
+----
+title
+Publish the page
+Review the page
+
+# DOCS_TEST_END
+
+query
+SELECT
+    done,
+    count(*) AS tasks
+FROM tasks
+GROUP BY done
+HAVING done;
+----
+done	tasks
+t	1
+
+query
+SELECT count(*) AS tasks
+FROM tasks
+GROUP BY done
+HAVING NULL;
+----
+tasks
+
+# DOCS_TEST: strings
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'yes'::BOOLEAN AS yes,
+    'Off'::BOOLEAN AS off,
+    ' TRUE '::BOOLEAN AS padded,
+    '0'::BOOLEAN AS zero,
+    'tr'::BOOLEAN AS prefix;
+----
+yes	off	padded	zero	prefix
+t	f	t	f	t
+
+# DOCS_TEST: string_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 'o'::BOOLEAN;
+----
+db error: ERROR: Could not convert string 'o' to BOOL
+
+
+# DOCS_TEST: output
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    true AS value,
+    true::TEXT AS as_text,
+    false::TEXT AS false_text;
+----
+value	as_text	false_text
+t	true	false
+
+# DOCS_TEST: numbers
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    0::BOOLEAN AS zero,
+    1::BOOLEAN AS one,
+    (-7)::BOOLEAN AS negative,
+    0.5::BOOLEAN AS fraction,
+    true::INTEGER AS true_int,
+    false::INTEGER AS false_int;
+----
+zero	one	negative	fraction	true_int	false_int
+f	t	t	t	1	0
+
+# DOCS_TEST: and
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    x,
+    x AND true AS "x AND true",
+    x AND false AS "x AND false",
+    x AND NULL AS "x AND NULL"
+FROM (VALUES (true), (false), (NULL)) AS t(x)
+ORDER BY x DESC NULLS LAST;
+----
+x	x AND true	x AND false	x AND NULL
+t	t	f	NULL
+f	f	f	f
+NULL	NULL	f	NULL
+
+# DOCS_TEST: or
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    x,
+    x OR true AS "x OR true",
+    x OR false AS "x OR false",
+    x OR NULL AS "x OR NULL"
+FROM (VALUES (true), (false), (NULL)) AS t(x)
+ORDER BY x DESC NULLS LAST;
+----
+x	x OR true	x OR false	x OR NULL
+t	t	t	t
+f	t	f	NULL
+NULL	t	NULL	NULL
+
+# DOCS_TEST: not
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    x,
+    NOT x AS "NOT x"
+FROM (VALUES (true), (false), (NULL)) AS t(x)
+ORDER BY x DESC NULLS LAST;
+----
+x	NOT x
+t	f
+f	t
+NULL	NULL
+
+# DOCS_TEST: is
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    x,
+    x IS TRUE AS "IS TRUE",
+    x IS FALSE AS "IS FALSE",
+    x IS UNKNOWN AS "IS UNKNOWN",
+    x IS NOT TRUE AS "IS NOT TRUE",
+    x IS NOT FALSE AS "IS NOT FALSE",
+    x IS NOT UNKNOWN AS "IS NOT UNKNOWN"
+FROM (VALUES (true), (false), (NULL)) AS t(x)
+ORDER BY x DESC NULLS LAST;
+----
+x	IS TRUE	IS FALSE	IS UNKNOWN	IS NOT TRUE	IS NOT FALSE	IS NOT UNKNOWN
+t	t	f	f	f	t	t
+f	f	t	f	t	f	t
+NULL	f	f	t	t	t	f
+
+# DOCS_TEST: order
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    title,
+    done
+FROM tasks
+ORDER BY done NULLS LAST, title;
+----
+title	done
+Review the page	f
+Write the page	t
+Publish the page	NULL
+
+# DOCS_TEST: aggregates
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    bool_and(done) AS all_done,
+    bool_or(done) AS any_done,
+    count_if(done) AS done_count
+FROM tasks;
+----
+all_done	any_done	done_count
+f	t	1

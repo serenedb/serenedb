@@ -1,0 +1,24 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE ssii_t (a integer);
+
+
+statement ok
+INSERT INTO ssii_t VALUES (1);
+
+
+statement ok
+CREATE INDEX ssii_i ON ssii_t (a);
+
+
+query
+SELECT a FROM ssii_i;
+----
+a
+1
+
+
+statement ok
+DROP TABLE ssii_t;

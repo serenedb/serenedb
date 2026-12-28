@@ -1,0 +1,10 @@
+show-column-names false
+
+statement ok
+create table tbl (col VARIANT)
+
+statement ok
+insert into tbl SELECT NULL from range(154840)
+
+statement ok
+insert into tbl SELECT True from range(5000)

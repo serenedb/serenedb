@@ -1,0 +1,81 @@
+statement ok
+DROP ROLE IF EXISTS edr_gone;
+
+
+statement ok
+CREATE ROLE edr_gone LOGIN PASSWORD 'edr_pw';
+
+
+statement ok
+CREATE SCHEMA edr_open;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA edr_open TO PUBLIC;
+
+
+statement ok
+CREATE TABLE edr_open.edr_mine (a INTEGER);
+
+
+statement ok
+GRANT SELECT ON edr_open.edr_mine TO PUBLIC;
+
+
+connection c_edr user=edr_gone password=edr_pw
+query
+SELECT count(*) AS n FROM edr_open.edr_mine;
+----
+n
+0
+
+
+statement ok
+DROP ROLE edr_gone;
+
+
+connection c_edr user=edr_gone password=edr_pw
+statement error
+CREATE TABLE edr_open.edr_orphan (a INTEGER);
+----
+db error: ERROR: role <slt:ignore> was concurrently dropped
+
+
+connection c_edr user=edr_gone password=edr_pw
+statement error
+CREATE VIEW edr_open.edr_orphan_view AS SELECT 1 AS a;
+----
+db error: ERROR: role <slt:ignore> was concurrently dropped
+
+
+connection c_edr user=edr_gone password=edr_pw
+statement error
+ALTER DEFAULT PRIVILEGES IN SCHEMA edr_open GRANT SELECT ON TABLES TO PUBLIC;
+----
+db error: ERROR: role <slt:ignore> was concurrently dropped
+
+
+query
+SELECT count(*) AS n FROM pg_default_acl;
+----
+n
+0
+
+
+connection c_edr user=edr_gone password=edr_pw
+query
+SELECT count(*) AS n FROM edr_open.edr_mine;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'edr_open' AND table_name = 'edr_orphan';
+----
+n
+0
+
+
+statement ok
+DROP SCHEMA edr_open CASCADE;

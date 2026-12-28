@@ -1,0 +1,46 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Insert into a bucket-partitioned TIMESTAMP table and verify round-trip
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_bucket_timestamp;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_bucket_timestamp (id int, val timestamp)
+PARTITIONED BY (bucket(4, val));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_bucket_timestamp
+select range, ('2020-01-01 00:00:00'::TIMESTAMP + INTERVAL (range) HOUR) from range(20);
+
+statement ok
+create table local_bucket_timestamp as
+select range as id, ('2020-01-01 00:00:00'::TIMESTAMP + INTERVAL (range) HOUR) as val from range(20);
+
+query nosort expected_result
+select * from local_bucket_timestamp order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_bucket_timestamp order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_bucket_timestamp;
+----
+20

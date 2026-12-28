@@ -1,0 +1,52 @@
+# description: Test truncate
+
+statement ok
+CREATE TABLE a(i INTEGER);
+
+statement ok
+INSERT INTO a VALUES (42);
+
+query
+TRUNCATE TABLE a
+----
+
+# delete everything
+statement ok
+TRUNCATE a
+
+query
+SELECT COUNT(*) FROM a;
+----
+count
+0
+
+statement ok
+INSERT INTO a VALUES (42);
+
+query
+SELECT COUNT(*) FROM a;
+----
+count
+1
+
+# now test rollback of deletion
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+TRUNCATE a
+
+query
+SELECT COUNT(*) FROM a;
+----
+count
+0
+
+statement ok
+ROLLBACK
+
+query
+SELECT COUNT(*) FROM a;
+----
+count
+1

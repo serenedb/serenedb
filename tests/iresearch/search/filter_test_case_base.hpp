@@ -34,7 +34,6 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/tfidf.hpp>
 #include <iresearch/types.hpp>
-#include <iresearch/utils/memory.hpp>
 #include <iresearch/utils/singleton.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <optional>
@@ -46,7 +45,7 @@
 
 namespace tests {
 
-inline void VisitTerm(const irs::SubReader& segment,
+inline void VisitTerm(const irs::SegmentView& segment,
                       const irs::TermReader& field, irs::bytes_view term,
                       irs::FilterVisitor& visitor) {
   irs::ByTermIterator itr{field, term};
@@ -58,7 +57,7 @@ inline void VisitTerm(const irs::SubReader& segment,
 }
 
 template<typename Range>
-void VisitTermSet(const irs::SubReader& segment, const irs::TermReader& field,
+void VisitTermSet(const irs::SegmentView& segment, const irs::TermReader& field,
                   const Range& terms, irs::FilterVisitor& visitor) {
   irs::SeekTermsIterator<decltype(std::begin(terms))> itr{
     field, std::begin(terms), std::end(terms)};
@@ -82,7 +81,7 @@ struct DocBlockAttr : public irs::Attribute {
 
 class ScoredWrapper : public irs::lead::Node {
  public:
-  ScoredWrapper(irs::lead::Node::ptr it, const irs::SubReader& segment,
+  ScoredWrapper(irs::lead::Node::ptr it, const irs::SegmentView& segment,
                 const irs::detail::ScoredCtx& ctx,
                 irs::detail::StatsRecord record)
     : _it(std::move(it)),
@@ -125,10 +124,10 @@ class ScoredWrapper : public irs::lead::Node {
   };
 
   irs::lead::Node::ptr _it;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
   std::vector<irs::doc_id_t> _docs;
   Provider _provider;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   irs::detail::ScoredCtx _ctx;
   irs::detail::StatsRecord _record;
 };
@@ -138,7 +137,7 @@ class QueryWrapper : public irs::QueryBuilder {
   // A wrapper answers for what it wraps, so a caller reading the estimate
   // reads the query's. It is never the empty query -- that one is not
   // wrapped -- so the kind it reports is its own.
-  QueryWrapper(const irs::SubReader& segment, irs::QueryBuilder::ptr query)
+  QueryWrapper(const irs::SegmentView& segment, irs::QueryBuilder::ptr query)
     : irs::QueryBuilder{segment, query->EstimateMax(), query->Kind()},
       _query(std::move(query)) {
     SDB_ASSERT(!irs::QueryBuilder::IsEmpty(*_query));
@@ -176,8 +175,8 @@ class QueryWrapper : public irs::QueryBuilder {
     if (!it || !_query->Scores() || !ctx.fetcher) {
       return it;
     }
-    return irs::memory::make_managed<ScoredWrapper>(std::move(it), Segment(),
-                                                    ctx, _query->Stats(ctx));
+    return std::make_unique<ScoredWrapper>(std::move(it), Segment(), ctx,
+                                           _query->Stats(ctx));
   }
 
   irs::probe::Node::ptr PlanProbe(const irs::detail::ScoredCtx& ctx,
@@ -199,18 +198,16 @@ class FilterWrapper : public irs::Filter {
   explicit FilterWrapper(const irs::Filter& filter) : _filter(filter) {}
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SubReader& segment, const irs::PrepareContext& ctx) const final {
+    const irs::SegmentView& segment,
+    const irs::PrepareContext& ctx) const final {
     auto query = _filter.PrepareSegment(segment, ctx);
     if (!query) {
       return nullptr;
     }
-    // One object stands for every empty query, so there is nothing here to
-    // wrap: a wrapper around it would be a second one.
     if (irs::QueryBuilder::IsEmpty(*query)) {
       return query;
     }
-    return irs::memory::make_tracked<QueryWrapper>(ctx.memory, segment,
-                                                   std::move(query));
+    return std::make_unique<QueryWrapper>(segment, std::move(query));
   }
 
   // Only ever reached through `Filter::MakeCollector`, which has already
@@ -299,7 +296,7 @@ struct CustomSort : public irs::ScorerBase<CustomSort, void> {
   };
 
   void collect(irs::byte_type* filter_attrs, const irs::FieldCollector* field,
-               const irs::TermCollector* term) const final {
+               const irs::TermCollector* term, irs::StatsArena&) const final {
     if (collectors_collect) {
       collectors_collect(filter_attrs, field, term);
     }
@@ -367,7 +364,7 @@ struct FrequencySort : public irs::ScorerBase<FrequencySort, StatsT> {
   };
 
   void collect(irs::byte_type* stats_buf, const irs::FieldCollector* /*field*/,
-               const irs::TermCollector* term) const final {
+               const irs::TermCollector* term, irs::StatsArena&) const final {
     if (term) {
       stats_cast(stats_buf)->count =
         static_cast<irs::doc_id_t>(term->docs_with_term);
@@ -432,16 +429,16 @@ struct FrequencyScore : public irs::ScorerBase<FrequencyScore, StatsT> {
 // can be empty, so the shape it is missing lives here.
 class LeadEmpty : public irs::lead::Node {
  public:
-  irs::doc_id_t Next() final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Next() final { return irs::doc_limits::kEOF; }
 
-  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::kEOF; }
 };
 
 class ScoredEmpty : public irs::lead::Node {
  public:
-  irs::doc_id_t Next() final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Next() final { return irs::doc_limits::kEOF; }
 
-  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::kEOF; }
 
   void FetchScoreArgs(uint32_t) final {}
 
@@ -469,7 +466,7 @@ class LeadCursor {
 
  private:
   irs::lead::Node::ptr _node;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 class PreparedFilter {
@@ -481,12 +478,18 @@ class PreparedFilter {
     NoCollector,
   };
 
-  PreparedFilter(const irs::Filter& filter, const irs::IndexReader& index,
+  PreparedFilter(const irs::Filter& filter,
+                 std::span<const irs::SegmentView> index,
                  const irs::Scorer* scorer = nullptr,
-                 irs::IResourceManager& memory = irs::IResourceManager::gNoop,
                  const irs::AttributeProvider* ctx = nullptr,
                  CollectMode mode = CollectMode::Single,
-                 irs::IResourceManager* exec_memory = nullptr);
+                 bool needs_terms = false);
+
+  PreparedFilter(const irs::Filter& filter, const irs::SegmentView& segment,
+                 const irs::Scorer* scorer = nullptr,
+                 const irs::AttributeProvider* ctx = nullptr,
+                 CollectMode mode = CollectMode::Single)
+    : PreparedFilter{filter, std::span{&segment, 1}, scorer, ctx, mode} {}
 
   size_t size() const noexcept { return _queries.size(); }
 
@@ -495,6 +498,10 @@ class PreparedFilter {
   }
 
   const irs::Scorer* Scorer() const noexcept { return _scorer; }
+
+  const irs::PrepareCollector* Collector() const noexcept {
+    return _collector ? _collector->Get() : nullptr;
+  }
 
   irs::detail::StatsRecord Stats() const noexcept {
     return _queries.empty() || !_queries.front() ? irs::detail::StatsRecord{}
@@ -509,8 +516,7 @@ class PreparedFilter {
   std::unique_ptr<LeadCursor> Execute(size_t i) const {
     const auto& query = _queries[i];
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
-      return std::make_unique<LeadCursor>(
-        irs::memory::make_managed<LeadEmpty>());
+      return std::make_unique<LeadCursor>(std::make_unique<LeadEmpty>());
     }
     auto node = query->PlanLead({});
     if (!node) {
@@ -523,8 +529,7 @@ class PreparedFilter {
     size_t i, irs::ColumnArgsFetcher& fetcher) const {
     const auto& query = _queries[i];
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
-      return std::make_unique<LeadCursor>(
-        irs::memory::make_managed<ScoredEmpty>());
+      return std::make_unique<LeadCursor>(std::make_unique<ScoredEmpty>());
     }
     auto node = query->PlanLead({
       .scorer = _scorer,
@@ -573,31 +578,31 @@ class FilterTestCaseBase : public IndexTestBase {
   // Validate matched documents and query cost
   static void CheckQuery(const irs::Filter& filter, const Docs& expected,
                          const Costs& expected_costs,
-                         const irs::IndexReader& index,
+                         std::span<const irs::SegmentView> index,
                          std::string_view source_location = {});
 
   // Validate matched documents
   static void CheckQuery(const irs::Filter& filter, const Docs& expected,
-                         const irs::IndexReader& index,
+                         std::span<const irs::SegmentView> index,
                          std::string_view source_location = {});
 
   // Validate documents and its scores
   static void CheckQuery(const irs::Filter& filter,
                          std::span<const irs::Scorer::ptr> order,
                          const ScoredDocs& expected,
-                         const irs::IndexReader& index,
+                         std::span<const irs::SegmentView> index,
                          std::string_view source_location = {});
 
   // Validate documents and its scores with test cases
   static void CheckQuery(const irs::Filter& filter,
                          std::span<const irs::Scorer::ptr> order,
                          const std::vector<Tests>& tests,
-                         const irs::IndexReader& index,
+                         std::span<const irs::SegmentView> index,
                          std::string_view source_location = {});
 
   static void MakeResult(const irs::Filter& filter,
                          std::span<const irs::Scorer::ptr> order,
-                         const irs::IndexReader& rdr,
+                         std::span<const irs::SegmentView> rdr,
                          std::vector<irs::doc_id_t>& result,
                          bool score_must_be_present = true,
                          bool reverse = false);
@@ -606,19 +611,19 @@ class FilterTestCaseBase : public IndexTestBase {
   static void CheckQuery(const irs::Filter& filter,
                          std::span<const irs::Scorer::ptr> order,
                          const std::vector<irs::doc_id_t>& expected,
-                         const irs::IndexReader& index,
+                         std::span<const irs::SegmentView> index,
                          bool score_must_be_present = true,
                          bool reverse = false);
 
  private:
   static void GetQueryResult(const PreparedFilter& prepared,
-                             const irs::IndexReader& index, Docs& result,
-                             Costs& result_costs,
+                             std::span<const irs::SegmentView> index,
+                             Docs& result, Costs& result_costs,
                              std::string_view source_location);
 
   static void GetQueryResult(const PreparedFilter& prepared,
-                             const irs::IndexReader& index, ScoredDocs& result,
-                             Costs& result_costs,
+                             std::span<const irs::SegmentView> index,
+                             ScoredDocs& result, Costs& result_costs,
                              std::string_view source_location);
 };
 
@@ -630,10 +635,6 @@ struct EmptyTermReader : irs::Singleton<EmptyTermReader>, irs::TermReader {
   const irs::FieldMeta& meta() const final {
     static irs::FieldMeta gEmpty;
     return gEmpty;
-  }
-
-  irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
-    return nullptr;
   }
 
   // total number of terms
@@ -648,7 +649,7 @@ struct EmptyTermReader : irs::Singleton<EmptyTermReader>, irs::TermReader {
 
 class EmptyFilterVisitor : public irs::FilterVisitor {
  public:
-  void Prepare(const irs::SubReader& /*segment*/,
+  void Prepare(const irs::SegmentView& /*segment*/,
                const irs::TermReader& /*field*/,
                irs::TermIterator& terms) noexcept final {
     _it = &terms;

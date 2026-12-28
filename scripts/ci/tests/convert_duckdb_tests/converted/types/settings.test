@@ -1,0 +1,10 @@
+# description: A server-wide setting needs a server of its own
+
+statement ok
+SET default_null_order='nulls_first'
+
+query
+SELECT * FROM (VALUES (1), (NULL)) t(i) ORDER BY i
+----
+NULL
+1

@@ -1,0 +1,23 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Issue #7711 - Detaching the current database prevents from using another one
+
+statement ok
+CREATE DATABASE test;
+
+statement ok
+use test;
+
+# DUCKDB_ERROR: Cannot detach database "test" because it is the default database
+statement error
+DROP DATABASE test;
+
+statement ok
+use ${__DATABASE__}
+
+# DROP DATABASE removes a database CREATE DATABASE made, as the docs of DETACH say
+statement ok
+DROP DATABASE test

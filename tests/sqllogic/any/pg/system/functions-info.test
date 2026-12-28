@@ -78,6 +78,25 @@ SELECT current_query();
 current_query
 SELECT current_query();
 
+query
+/* leading */ SELECT current_query();
+----
+current_query
+/* leading */ SELECT current_query();
+
+query
+SELECT current_query() /* trailing */;
+----
+current_query
+SELECT current_query() /* trailing */;
+
+query
+-- tag
+SELECT replace(current_query(), chr(10), '|');
+----
+replace
+-- tag|SELECT replace(current_query(), chr(10), '|');
+
 
 skipif serenedb
 query
@@ -162,6 +181,28 @@ t
 
 
 query
+SELECT pg_postmaster_start_time() < now() AS started_before, pg_conf_load_time() < now() AS loaded_before;
+----
+started_before	loaded_before
+t	t
+
+
+statement ok
+CREATE TABLE fi_server_times AS SELECT pg_postmaster_start_time() AS started, pg_conf_load_time() AS loaded;
+
+
+query
+SELECT started = pg_postmaster_start_time() AS same_start, loaded = pg_conf_load_time() AS same_load FROM fi_server_times;
+----
+same_start	same_load
+t	t
+
+
+statement ok
+DROP TABLE fi_server_times;
+
+
+query
 SELECT pg_safe_snapshot_blocking_pids(0);
 ----
 pg_safe_snapshot_blocking_pids
@@ -176,36 +217,15 @@ pg_trigger_depth
 0
 
 
-onlyif serenedb
 query
-SELECT inet_client_addr() IS NULL;
+SELECT inet_client_addr() IS NOT NULL AS client_addr,
+       inet_client_port() > 0 AS client_port,
+       inet_server_addr() IS NOT NULL AS server_addr,
+       inet_server_port() > 0 AS server_port,
+       pg_typeof(inet_client_addr()) AS addr_type;
 ----
-?column?
-t
-
-
-onlyif serenedb
-query
-SELECT inet_client_port() IS NULL;
-----
-?column?
-t
-
-
-onlyif serenedb
-query
-SELECT inet_server_addr() IS NULL;
-----
-?column?
-t
-
-
-onlyif serenedb
-query
-SELECT inet_server_port() IS NULL;
-----
-?column?
-t
+client_addr	client_port	server_addr	server_port	addr_type
+t	t	t	t	inet
 
 
 # 9.27.2 Access Privilege Inquiry Functions
@@ -310,13 +330,13 @@ t
 statement error
 SELECT has_sequence_privilege('seq_name', 'USAGE');
 ----
-db error: ERROR: relation "seq_name" does not exist
+db error: ERROR: relation "seq_name" does not exist<slt:ignore>
 
 
 statement error
 SELECT has_sequence_privilege(current_user, 'seq_name', 'USAGE');
 ----
-db error: ERROR: relation "seq_name" does not exist
+db error: ERROR: relation "seq_name" does not exist<slt:ignore>
 
 
 statement error
@@ -461,76 +481,149 @@ pg_type_is_visible
 NULL
 
 
-onlyif serenedb
 query
 SELECT pg_operator_is_visible(0);
 ----
 pg_operator_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_opclass_is_visible(0);
 ----
 pg_opclass_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_opfamily_is_visible(0);
 ----
 pg_opfamily_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_collation_is_visible(0);
 ----
 pg_collation_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_conversion_is_visible(0);
 ----
 pg_conversion_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_ts_config_is_visible(0);
 ----
 pg_ts_config_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_ts_dict_is_visible(0);
 ----
 pg_ts_dict_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_ts_parser_is_visible(0);
 ----
 pg_ts_parser_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_ts_template_is_visible(0);
 ----
 pg_ts_template_is_visible
+NULL
+
+
+query
+SELECT pg_collation_is_visible(NULL) AS collation, pg_ts_dict_is_visible(NULL) AS dict,
+       pg_opclass_is_visible(NULL) AS opclass, pg_is_other_temp_schema(NULL) AS other_temp;
+----
+collation	dict	opclass	other_temp
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT pg_collation_is_visible(oid) AS visible FROM pg_collation WHERE collname = 'C';
+----
+visible
 t
+
+
+query
+SELECT bool_and(pg_opclass_is_visible(oid)) AS visible FROM pg_opclass;
+----
+visible
+t
+
+
+onlyif serenedb
+statement ok
+CREATE SCHEMA vis_hidden
+
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY vis_hidden.vis_dict AS keyword()
+
+
+onlyif serenedb
+query
+SELECT pg_ts_dict_is_visible('vis_hidden.vis_dict'::regdictionary) AS visible;
+----
+visible
+f
+
+
+onlyif serenedb
+statement ok
+SET search_path = public, vis_hidden
+
+
+onlyif serenedb
+query
+SELECT pg_ts_dict_is_visible('vis_hidden.vis_dict'::regdictionary) AS visible;
+----
+visible
+t
+
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.vis_dict AS keyword()
+
+
+onlyif serenedb
+query
+SELECT pg_ts_dict_is_visible('vis_hidden.vis_dict'::regdictionary) AS hidden,
+       pg_ts_dict_is_visible('public.vis_dict'::regdictionary) AS shadowing;
+----
+hidden	shadowing
+f	t
+
+
+onlyif serenedb
+statement ok
+RESET search_path
+
+
+onlyif serenedb
+statement ok
+DROP TEXT SEARCH DICTIONARY public.vis_dict
+
+
+onlyif serenedb
+statement ok
+DROP SCHEMA vis_hidden CASCADE
 
 
 # 9.27.4 System Catalog Information Functions
@@ -643,6 +736,47 @@ sql_error_code
 
 
 query
+SELECT * FROM pg_input_error_info('1000000000000 years', 'interval');
+----
+message	detail	hint	sql_error_code
+interval field value out of range: "1000000000000 years"	NULL	NULL	22015
+
+
+query
+SELECT * FROM pg_input_error_info('2147483647 months 1 month', 'interval');
+----
+message	detail	hint	sql_error_code
+interval field value out of range: "2147483647 months 1 month"	NULL	NULL	22015
+
+
+query
+SELECT * FROM pg_input_error_info('-2147483648 days ago', 'interval');
+----
+message	detail	hint	sql_error_code
+interval field value out of range: "-2147483648 days ago"	NULL	NULL	22015
+
+
+query
+SELECT * FROM pg_input_error_info('9223372036854775810 msecs', 'interval');
+----
+message	detail	hint	sql_error_code
+interval field value out of range: "9223372036854775810 msecs"	NULL	NULL	22015
+
+
+query
+SELECT pg_input_is_valid('1000000000000 years', 'interval') AS valid;
+----
+valid
+f
+
+
+statement error
+SELECT '1000000000000 years'::interval;
+----
+db error: ERROR: interval field value out of range: "1000000000000 years"
+
+
+query
 SELECT pg_column_compression(1);
 ----
 pg_column_compression
@@ -656,11 +790,11 @@ pg_column_size
 4
 
 
-onlyif serenedb
-query error
-SELECT pg_current_xact_id();
+query
+SELECT pg_current_xact_id() = pg_current_xact_id() AS same, pg_typeof(pg_current_xact_id()) AS type;
 ----
-db error: ERROR: Function is not supported in SereneDB
+same	type
+t	xid8
 
 
 # TODO(Pasha): add type convertion to xid8

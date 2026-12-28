@@ -1,0 +1,145 @@
+show-column-names false
+
+# description: Test index with transaction local commits
+
+# first test simple index usage
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER PRIMARY KEY)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2), (3)
+
+# inserting a duplicate value fails
+connection con1
+statement error
+INSERT INTO integers VALUES (1)
+
+# inserting a non-duplicate value works
+connection con1
+statement ok
+INSERT INTO integers VALUES (4)
+
+# updating a primary key to an existing value fails
+connection con1
+statement error
+UPDATE integers SET i=1 WHERE i=4
+
+# but updating to a non-existing value works
+connection con1
+statement ok
+UPDATE integers SET i=5 WHERE i=4
+
+# if we first delete a value, we can insert that value again
+connection con1
+statement ok
+DELETE FROM integers WHERE i=1
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1)
+
+connection con1
+statement ok
+DELETE FROM integers WHERE i >= 4
+
+connection con1
+query
+SELECT COUNT(*) FROM integers
+----
+3
+
+connection con2
+query
+SELECT COUNT(*) FROM integers
+----
+3
+
+# now test with multiple transactions
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# both transactions can insert the same value
+connection con1
+statement ok
+INSERT INTO integers VALUES (4)
+
+connection con2
+statement ok
+INSERT INTO integers VALUES (4)
+
+connection con1
+query
+SELECT COUNT(*) FROM integers
+----
+4
+
+connection con2
+query
+SELECT COUNT(*) FROM integers
+----
+4
+
+# also using the index is fine
+connection con1
+query
+SELECT COUNT(*) FROM integers WHERE i=1
+----
+1
+
+connection con2
+query
+SELECT COUNT(*) FROM integers WHERE i=1
+----
+1
+
+connection con1
+query
+SELECT COUNT(*) FROM integers WHERE i=4
+----
+1
+
+connection con2
+query
+SELECT COUNT(*) FROM integers WHERE i=4
+----
+1
+
+# conflict happens on commit
+# we can commit con
+connection con1
+statement ok
+COMMIT
+
+# but then con2 fails to commit
+connection con2
+statement error
+COMMIT
+
+# Issue #2241: Delete and reinsert fails on unique/indexed column
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE TABLE issue2241 (id text primary key);
+
+statement ok
+INSERT INTO issue2241 VALUES ('Alice');
+
+statement ok
+INSERT INTO issue2241 VALUES ('Bob');
+
+statement ok
+DELETE FROM issue2241 WHERE id = 'Bob';
+
+statement ok
+INSERT INTO issue2241 VALUES ('Bob');
+
+statement ok
+COMMIT;

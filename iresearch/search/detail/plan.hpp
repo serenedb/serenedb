@@ -35,14 +35,13 @@
 #include "iresearch/search/lead/node.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/node.hpp"
+#include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 
 namespace irs {
 
 class TermQuery;
 class MultiTermQuery;
-class FixedPhraseQuery;
-class VariadicPhraseQuery;
 class AllQuery;
 class NGramSimilarityQuery;
 class WildcardNGramQuery;
@@ -153,8 +152,9 @@ inline constexpr uint64_t kPhraseCandidateShare = 16;
 
 inline uint64_t ChildCandidates(const QueryBuilder& child) noexcept {
   const uint64_t docs = child.EstimateMax();
+  const uint64_t segment_docs = child.Segment().Docs();
   if (child.Kind() != QueryKind::Phrase ||
-      docs * kPhraseCandidateShare >= child.Segment().docs_count()) {
+      docs * kPhraseCandidateShare >= segment_docs) {
     return docs;
   }
   return std::max<uint64_t>(
@@ -183,6 +183,10 @@ inline constexpr uint32_t kBitplaneMaxMatch = 2;
 
 inline constexpr uint64_t kDensityThresholdInverse = 32;
 
+inline constexpr uint64_t kScoreFirstInverse = 256;
+
+inline constexpr uint64_t kBatchThresholdInverse = 4096;
+
 template<typename Result>
 using ApproxNode = std::conditional_t<std::is_same_v<Result, ProbeNode::ptr>,
                                       probe::Erased, lead::Erased>;
@@ -194,6 +198,18 @@ auto PlanApprox(const QueryBuilder& approx, uint64_t interrogations) {
   } else {
     return approx.PlanLead({});
   }
+}
+
+template<typename Family, typename Ctx>
+typename Family::Result PlanConstant(const QueryBuilder& matches, score_t value,
+                                     const Ctx& ctx) {
+  using Result = typename Family::Result;
+  auto node = PlanApprox<Result>(matches, Family::Interrogations(ctx));
+  if (!node) {
+    return {};
+  }
+  return Family::template Constant<ApproxNode<Result>>(ctx, value,
+                                                       std::move(node));
 }
 
 }  // namespace detail

@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+foreach TYPE GEOMETRY POLYGON_2D
+
+query
+SELECT st_ninteriorrings(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')::${TYPE});
+----
+0
+
+query
+SELECT st_ninteriorrings(ST_GeomFromText('POLYGON EMPTY')::${TYPE});
+----
+0
+
+query
+SELECT st_ninteriorrings(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.25 0.25, 0.25 0.75, 0.75 0.75, 0.75 0.25, 0.25 0.25))')::${TYPE});
+----
+1
+
+endloop

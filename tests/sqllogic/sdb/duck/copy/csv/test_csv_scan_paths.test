@@ -1,0 +1,92 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Counting, sniffing and decoding paths of the CSV scan that only some inputs take
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# the tab is written E'\t': serened's COPY reads '\t' as two characters and takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
+statement ok
+COPY (FROM (VALUES ('1,234|5'), ('22,345|6'), ('3|7'))) TO '${__TEST_DIR__}/thousands.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+
+# with a thousands separator, the columns it does not apply to still decode, and escaped strings keep their text
+# as above
+statement ok
+COPY (FROM (VALUES ('1,234|2024-01-02|"a""b"|1.5'), ('5|2024-03-04|c|2,000.25'), ('x|2024-05-06|d|1'))) TO '${__TEST_DIR__}/thousands_typed.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+
+query rowsort
+SELECT * FROM read_csv('${__TEST_DIR__}/thousands_typed.csv', auto_detect = false, header = false, delim = '|', thousands = ',', columns = {'n': 'INTEGER', 'd': 'DATE', 's': 'VARCHAR', 'f': 'DOUBLE'}, ignore_errors = true);
+----
+1234	2024-01-02	a"b	1.5
+5	2024-03-04	c	2000.25
+
+# as above
+statement ok
+COPY (SELECT CASE WHEN x >= 1000 THEN (x // 1000)::VARCHAR || ',' || lpad((x % 1000)::VARCHAR, 3, '0') ELSE x::VARCHAR END || '|' || i FROM (SELECT i, i * 1000 + 7 AS x FROM range(3000) r(i)) ORDER BY i) TO '${__TEST_DIR__}/thousands_long.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+
+query
+SELECT typeof(any_value(column0)), sum(column0), count(*) FROM read_csv('${__TEST_DIR__}/thousands_long.csv', delim = '|', thousands = ',', header = false);
+----
+BIGINT	4498521000	3000
+
+# as above
+statement ok
+COPY (FROM (VALUES ('123456789012345678901234567890,1'), (' 42 ,2'), ('x,3'), ('-7,4'))) TO '${__TEST_DIR__}/bignum.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+
+statement error Could not convert string 'x' to BIGNUM
+SELECT * FROM read_csv('${__TEST_DIR__}/bignum.csv', auto_detect = false, header = false, columns = {'a': 'BIGNUM', 'b': 'INTEGER'});
+
+# serened can't send a BIGNUM to a client yet (https://github.com/serenedb/serenedb/issues/2960)
+query error
+SELECT a + 1, b FROM read_csv('${__TEST_DIR__}/bignum.csv', auto_detect = false, header = false, columns = {'a': 'BIGNUM', 'b': 'INTEGER'}, ignore_errors = true) ORDER BY b;
+----
+db error: ERROR: Type 'BIGNUM' is not supported
+
+
+statement ok
+CREATE TABLE copied (a BIGNUM, b INTEGER);
+
+statement ok
+COPY copied FROM '${__TEST_DIR__}/bignum.csv' (HEADER false, STORE_REJECTS true);
+
+# serened's COPY gives the reader PostgreSQL's allow_quoted_nulls=false, and the scan lists it among the user's arguments (https://github.com/serenedb/serenedb/issues/3779)
+query
+SELECT user_arguments FROM reject_scans;
+----
+allow_quoted_nulls=false, header=false, store_rejects=true
+
+statement ok
+COPY (SELECT encode('1,a' || chr(10) || '2,b' || chr(10) || '3,"abc')) TO '${__TEST_DIR__}/unterminated_tail.csv' (FORMAT blob);
+
+# serened keeps the whole value after an unterminated quote at the end of the file, as DuckDB's own test expects
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/unterminated_tail.csv', auto_detect = false, header = false, strict_mode = false, columns = {'i': 'INTEGER', 's': 'VARCHAR'}) ORDER BY i;
+----
+1	a
+2	b
+3	abc
+
+statement ok
+COPY (SELECT encode('1,"ab"' || chr(10) || '2,"ab"""' || chr(10) || '3,"ab""')) TO '${__TEST_DIR__}/unterminated_doubled.csv' (FORMAT blob);
+
+# as above
+query
+SELECT i, s FROM read_csv('${__TEST_DIR__}/unterminated_doubled.csv', auto_detect = false, header = false, strict_mode = false, columns = {'i': 'INTEGER', 's': 'VARCHAR'}) ORDER BY i;
+----
+1	ab
+2	ab"
+3	ab"
+
+statement ok
+COPY (SELECT encode('1,"ab\\"' || chr(10) || '2,"ab\"')) TO '${__TEST_DIR__}/unterminated_escaped.csv' (FORMAT blob);
+
+# as above
+query
+SELECT i, s FROM read_csv('${__TEST_DIR__}/unterminated_escaped.csv', auto_detect = false, header = false, strict_mode = false, escape = '\', columns = {'i': 'INTEGER', 's': 'VARCHAR'}) ORDER BY i;
+----
+1	ab\\
+2	ab"

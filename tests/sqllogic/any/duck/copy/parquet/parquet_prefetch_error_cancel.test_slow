@@ -1,0 +1,22 @@
+show-column-names false
+
+control substitution on
+
+# description: A runtime error mid-scan must not use-after-free in-flight async prefetch reads
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT i FROM range(0, 2000000) t(i)) TO '${__TEST_DIR__}/uaf.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 10000)
+
+statement ok
+SET threads=32
+
+loop iter 0 50
+
+statement error
+SELECT min(CAST(CASE WHEN i = 1000000 THEN 999 ELSE 1 END AS TINYINT)) FROM '${__TEST_DIR__}/uaf.parquet'
+
+endloop

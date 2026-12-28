@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: PREPARE of SUMMARIZE/DESCRIBE
+
+statement ok
+CREATE TABLE accounts AS SELECT 1 id, 'Mark' AS name
+
+# prepare summarize
+query rowsort summarize
+SUMMARIZE SELECT * FROM accounts WHERE id = 1;
+----
+
+statement ok
+PREPARE query AS SUMMARIZE SELECT * FROM accounts WHERE id = $1;
+
+query rowsort summarize
+EXECUTE query(1);
+----
+
+statement ok
+DEALLOCATE query
+
+statement ok
+PREPARE query AS (SUMMARIZE SELECT * FROM accounts WHERE id = $1);
+
+query rowsort summarize
+EXECUTE query(1);
+----
+
+# prepare describe
+query rowsort describe
+DESCRIBE SELECT * FROM accounts WHERE id = 1;
+----
+
+statement ok
+DEALLOCATE query
+
+statement ok
+PREPARE query AS DESCRIBE SELECT * FROM accounts WHERE id = $1;
+
+query rowsort describe
+EXECUTE query(1);
+----
+
+statement ok
+DEALLOCATE query
+
+statement ok
+PREPARE query AS (DESCRIBE SELECT * FROM accounts WHERE id = $1);
+
+query rowsort describe
+EXECUTE query(1);
+----

@@ -20,40 +20,20 @@
 
 #include "iresearch/index/inverter/columnar_flush.hpp"
 
-#include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
-#include <bit>
-#include <duckdb/common/bswap.hpp>
 #include <functional>
+#include <type_traits>
+#include <utility>
 #include <variant>
 
+#include "iresearch/analysis/text/term_view.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
-
-constexpr size_t kRadixThreshold = 2048;
-constexpr uint32_t kRekeyMinShared = 4;
-constexpr uint32_t kRekeyMaxSkip = 64;
-
-uint64_t PrefixKey(const duckdb::string_t& term) noexcept {
-  uint64_t key;
-  std::memcpy(&key, term.GetData(), sizeof key);
-  return duckdb::BSwapIfLE(key);
-}
-
-uint64_t PrefixKeyAt(const duckdb::string_t& term, uint32_t skip) noexcept {
-  const uint32_t size = term.GetSize();
-  if (size <= skip) {
-    return 0;
-  }
-  uint64_t key = 0;
-  std::memcpy(&key, term.GetData() + skip,
-              std::min<uint32_t>(sizeof key, size - skip));
-  return duckdb::BSwapIfLE(key);
-}
 
 [[noreturn]] void ThrowDesyncedLog(field_id field, std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -88,21 +68,144 @@ class LogColumnReader {
   field_id _field;
 };
 
-IRS_FORCE_INLINE void Put(uint32_t** blocks, uint64_t i,
-                          uint32_t value) noexcept {
+template<typename T>
+IRS_FORCE_INLINE void Put(T* const* blocks, uint64_t i,
+                          std::type_identity_t<T> value) noexcept {
   blocks[i >> ScatterScratch::kBlockShift][i & ScatterScratch::kBlockMask] =
     value;
 }
 
+template<typename T>
+IRS_FORCE_INLINE T Get(T* const* blocks, uint64_t i) noexcept {
+  return blocks[i >> ScatterScratch::kBlockShift]
+               [i & ScatterScratch::kBlockMask];
+}
+
+constexpr uint64_t Joined(uint32_t high, uint32_t low) noexcept {
+  return uint64_t{high} << 32 | low;
+}
+constexpr uint32_t HighOf(uint64_t joined) noexcept {
+  return static_cast<uint32_t>(joined >> 32);
+}
+constexpr uint32_t LowOf(uint64_t joined) noexcept {
+  return static_cast<uint32_t>(joined);
+}
+
+template<typename Keys>
+struct ByDoc : ordering::OneWordKeys {
+  static constexpr bool kOrdersTiedWords = true;
+
+  [[no_unique_address]] Keys keys;
+
+  explicit ByDoc(Keys keys) : keys{keys} {}
+
+  template<typename T>
+  uint32_t Word(const T& item, size_t) const {
+    return HighOf(keys.Word(item, 0));
+  }
+
+  template<typename T>
+  bool Tied(const T& lhs, const T& rhs) const {
+    return Word(lhs, 0) == Word(rhs, 0);
+  }
+
+  auto LessFrom(size_t) const { return keys.LessFrom(0); }
+};
+
+template<typename T, typename Keys, typename Read, typename Write>
+void SortOccurrences(ScatterScratch::SortBuffer<T>& buffer, uint64_t begin,
+                     uint64_t end, Keys keys, Read read, Write write) {
+  const size_t n = end - begin;
+  T* const items = buffer.Start(n);
+  for (size_t i = 0; i != n; ++i) {
+    items[i] = read(begin + i);
+  }
+  const auto sorted = buffer.Sort(n, keys);
+  for (size_t i = 0; i != n; ++i) {
+    write(begin + i, sorted[i]);
+  }
+}
+
 }  // namespace
 
-void ScatteredField::Reset(const FieldInverter& field) {
+template<TokenLayout kLayout>
+void ScatteredField::RemapLogDocs(const DocOrder& order) {
+  auto* const* docs = _s->docs.data();
+  auto* const* positions = _s->pos.data();
+  for (size_t t = 0, n = TermCount(); t != n; ++t) {
+    const auto begin = TermBegin(t);
+    const auto end = TermEnd(t);
+    bool sorted = true;
+    doc_id_t prev = 0;
+    for (auto i = begin; i != end; ++i) {
+      const auto doc = order.NewDoc(Get(docs, i));
+      Put(docs, i, doc);
+      sorted = sorted && prev <= doc;
+      prev = doc;
+    }
+    if (sorted) {
+      continue;
+    }
+    if constexpr (kLayout == TokenLayout::Terms) {
+      SortOccurrences(
+        _s->sorted_docs, begin, end, ordering::OneWord{std::identity{}},
+        [&](uint64_t i) { return static_cast<uint32_t>(Get(docs, i)); },
+        [&](uint64_t i, uint32_t doc) { Put(docs, i, doc); });
+    } else if constexpr (kLayout == TokenLayout::TermsPos) {
+      SortOccurrences(
+        _s->sorted_positions, begin, end,
+        ByDoc{ordering::OneWord{std::identity{}}},
+        [&](uint64_t i) { return Joined(Get(docs, i), Get(positions, i)); },
+        [&](uint64_t i, uint64_t doc_pos) {
+          Put(docs, i, HighOf(doc_pos));
+          Put(positions, i, LowOf(doc_pos));
+        });
+    } else {
+      auto* const* offs_start = _s->offs_start.data();
+      auto* const* offs_end = _s->offs_end.data();
+      SortOccurrences(
+        _s->sorted_occurrences, begin, end,
+        ByDoc{ordering::TwoWords{
+          [](const ScatterScratch::Occurrence& occurrence, size_t depth) {
+            return depth == 0 ? occurrence.doc_pos : occurrence.offsets;
+          }}},
+        [&](uint64_t i) {
+          return ScatterScratch::Occurrence{
+            .doc_pos = Joined(Get(docs, i), Get(positions, i)),
+            .offsets = Joined(Get(offs_start, i), Get(offs_end, i)),
+          };
+        },
+        [&](uint64_t i, const ScatterScratch::Occurrence& occurrence) {
+          Put(docs, i, HighOf(occurrence.doc_pos));
+          Put(positions, i, LowOf(occurrence.doc_pos));
+          Put(offs_start, i, HighOf(occurrence.offsets));
+          Put(offs_end, i, LowOf(occurrence.offsets));
+        });
+    }
+  }
+}
+
+uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept {
+  const auto occurrences = field.Log().Size();
+  switch (field.Layout()) {
+    case TokenLayout::Terms:
+      return ScatterScratch::SortBuffer<uint32_t>::BytesFor(occurrences);
+    case TokenLayout::TermsPos:
+      return ScatterScratch::SortBuffer<uint64_t>::BytesFor(occurrences);
+    case TokenLayout::TermsPosOffs:
+      return ScatterScratch::SortBuffer<ScatterScratch::Occurrence>::BytesFor(
+        occurrences);
+  }
+  SDB_UNREACHABLE();
+}
+
+void ScatteredField::Reset(const FieldInverter& field, const DocOrder& order) {
   _field = &field;
   if (field.Log().Size() > std::numeric_limits<uint32_t>::max()) [[unlikely]] {
     ThrowDesyncedLog(field.Meta().id, "occurrence count overflows u32");
   }
 
-  _s->ranked.clear();
+  _ranked = {};
   _s->docs.clear();
   _s->pos.clear();
   _s->offs_start.clear();
@@ -114,10 +217,10 @@ void ScatteredField::Reset(const FieldInverter& field) {
   const auto nocc = PrefixSums();
   SDB_ASSERT(nocc == field.Log().Size());
   field.VisitLog([&](const auto& log) {
-    if (log.Refs().Size() != 0) {
-      Scatter<true>(log, nocc);
-    } else {
-      Scatter<false>(log, nocc);
+    Resolve(log.Refs().Size() != 0,
+            [&]<bool Refs> { Scatter<Refs>(log, nocc); });
+    if (!order.Empty()) {
+      RemapLogDocs<std::decay_t<decltype(log)>::kLayout>(order);
     }
   });
 }
@@ -144,127 +247,35 @@ void ScatteredField::BuildHistogram(const PostingLogBase& log, size_t vocab) {
 }
 
 void ScatteredField::RankLiveTerms(std::span<const duckdb::string_t> entries) {
-  auto& ranked = _s->ranked;
   auto& cursors = _s->cursors;
-  uint64_t min_key = std::numeric_limits<uint64_t>::max();
-  uint64_t max_key = 0;
+  auto* const terms = _s->terms.Start(entries.size());
   ResetSizes();
-  const auto note_live = [&](uint32_t i) {
-    NoteSize(entries[i].GetSize());
-    const auto key = PrefixKey(entries[i]);
-    min_key = std::min(min_key, key);
-    max_key = std::max(max_key, key);
-    ranked.push_back({key, i});
-  };
-  ranked.reserve(entries.size());
-  for (uint32_t i = 0; i < entries.size(); ++i) {
+  size_t n = 0;
+  for (size_t i = 0; i < entries.size(); ++i) {
     if (cursors[i] != 0) {
-      note_live(i);
+      NoteSize(entries[i].GetSize());
+      terms[n++].row = i;
     }
   }
-  if (ranked.size() < 2) {
+  if (KeyWidth() == 0 || KeyWidth() > sizeof(uint64_t)) {
+    _ranked = SortTexts(entries.data(), _s->terms, n);
     return;
   }
-  RekeyPastSharedPrefix(entries, min_key, max_key);
-  const auto by_term = [&](const ScatterScratch::RankedTerm& lhs,
-                           const ScatterScratch::RankedTerm& rhs) {
-    const auto& lt = entries[lhs.id];
-    const auto& rt = entries[rhs.id];
-    return lt != rt ? lt < rt : lhs.id < rhs.id;
-  };
-  const auto less = [&](const ScatterScratch::RankedTerm& lhs,
-                        const ScatterScratch::RankedTerm& rhs) {
-    return lhs.key != rhs.key ? lhs.key < rhs.key : by_term(lhs, rhs);
-  };
-  if (absl::c_is_sorted(ranked, less)) {
-    return;
+  for (size_t i = 0; i < n; ++i) {
+    terms[i].word = absl::big_endian::Load64(entries[terms[i].row].GetData());
   }
-  if (ranked.size() < kRadixThreshold) {
-    absl::c_sort(ranked, less);
-    return;
-  }
-  RadixSortByKey();
-  for (size_t lo = 0, n = ranked.size(); lo < n;) {
-    size_t hi = lo + 1;
-    while (hi < n && ranked[hi].key == ranked[lo].key) {
-      ++hi;
-    }
-    if (hi - lo > 1 &&
-        !std::is_sorted(ranked.begin() + lo, ranked.begin() + hi, by_term)) {
-      std::sort(ranked.begin() + lo, ranked.begin() + hi, by_term);
-    }
-    lo = hi;
-  }
-}
-
-void ScatteredField::RadixSortByKey() {
-  auto& src = _s->ranked;
-  auto& dst = _s->ranked_alt;
-  const size_t n = src.size();
-  dst.resize(n);
-  constexpr size_t kBuckets = 65536;
-  constexpr unsigned kPasses = sizeof(uint64_t) / 2;
-  auto& counts = _s->radix_counts;
-  counts.assign(kPasses * kBuckets, 0);
-  for (const auto& term : src) {
-    for (unsigned pass = 0; pass < kPasses; ++pass) {
-      ++counts[pass * kBuckets +
-               static_cast<uint16_t>(term.key >> (16 * pass))];
-    }
-  }
-  const auto probe = src[0].key;
-  for (unsigned pass = 0; pass < kPasses; ++pass) {
-    const unsigned shift = 16 * pass;
-    auto* const c = counts.data() + pass * kBuckets;
-    if (c[static_cast<uint16_t>(probe >> shift)] == n) {
-      continue;
-    }
-    uint32_t sum = 0;
-    for (size_t b = 0; b < kBuckets; ++b) {
-      const auto k = c[b];
-      c[b] = sum;
-      sum += k;
-    }
-    for (const auto& term : src) {
-      dst[c[static_cast<uint16_t>(term.key >> shift)]++] = term;
-    }
-    std::swap(src, dst);
-  }
-}
-
-void ScatteredField::RekeyPastSharedPrefix(
-  std::span<const duckdb::string_t> entries, uint64_t min_key,
-  uint64_t max_key) {
-  auto& ranked = _s->ranked;
-  uint32_t skip = 0;
-  while (skip < kRekeyMaxSkip && max_key != 0) {
-    const uint64_t diff = min_key ^ max_key;
-    const auto shared =
-      diff ? static_cast<uint32_t>(std::countl_zero(diff)) / 8 : 8;
-    if (shared < kRekeyMinShared) {
-      break;
-    }
-    skip += shared;
-    min_key = std::numeric_limits<uint64_t>::max();
-    max_key = 0;
-    for (auto& term : ranked) {
-      const auto key = PrefixKeyAt(entries[term.id], skip);
-      term.key = key;
-      min_key = std::min(min_key, key);
-      max_key = std::max(max_key, key);
-    }
-  }
+  _ranked = _s->terms.Sort(n, ordering::kByWord);
 }
 
 uint64_t ScatteredField::PrefixSums() {
   auto& cursors = _s->cursors;
   auto& bounds = _s->bounds;
   bounds.clear();
-  bounds.reserve(_s->ranked.size() + 1);
+  bounds.reserve(_ranked.size() + 1);
   uint64_t sum = 0;
-  for (const auto& term : _s->ranked) {
-    const auto n = cursors[term.id];
-    cursors[term.id] = static_cast<uint32_t>(sum);
+  for (const auto& term : _ranked) {
+    const auto n = cursors[term.row];
+    cursors[term.row] = static_cast<uint32_t>(sum);
     bounds.push_back(static_cast<uint32_t>(sum));
     sum += n;
   }
@@ -272,16 +283,18 @@ uint64_t ScatteredField::PrefixSums() {
   return sum;
 }
 
-uint32_t** ScatteredField::AssignBlocks(ManagedVector<uint32_t*>& col,
-                                        size_t nblocks, size_t& next) {
+template<typename T>
+T** ScatteredField::AssignBlocks(std::vector<T*>& col, size_t nblocks,
+                                 size_t& next) {
+  static_assert(sizeof(T) == sizeof(uint32_t));
   auto& pool = _s->blocks;
   col.resize(nblocks);
   for (auto& block : col) {
     if (next == pool.size()) {
-      pool.push_back(_mem->allocator.Allocate(ScatterScratch::kBlockValues *
-                                              sizeof(uint32_t)));
+      pool.push_back(
+        _allocator->Allocate(ScatterScratch::kBlockValues * sizeof(uint32_t)));
     }
-    block = reinterpret_cast<uint32_t*>(pool[next++].get());
+    block = reinterpret_cast<T*>(pool[next++].get());
   }
   return col.data();
 }
@@ -289,7 +302,7 @@ uint32_t** ScatteredField::AssignBlocks(ManagedVector<uint32_t*>& col,
 template<typename Log>
 IRS_FORCE_INLINE bool ScatteredField::ScatterEntry(
   const Log& log, const LogEntry& entry, uint32_t ntokens, doc_id_t doc,
-  uint32_t** docs, [[maybe_unused]] uint32_t** positions,
+  doc_id_t** docs, [[maybe_unused]] uint32_t** positions,
   [[maybe_unused]] uint32_t** offs_start,
   [[maybe_unused]] uint32_t** offs_end) {
   constexpr bool kPos = Log::kLayout != TokenLayout::Terms;
@@ -352,7 +365,7 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
   const size_t nblocks =
     (nocc + ScatterScratch::kBlockMask) >> ScatterScratch::kBlockShift;
   size_t next = 0;
-  uint32_t** docs = AssignBlocks(_s->docs, nblocks, next);
+  doc_id_t** docs = AssignBlocks(_s->docs, nblocks, next);
   uint32_t** positions = nullptr;
   uint32_t** offs_start = nullptr;
   uint32_t** offs_end = nullptr;
@@ -463,8 +476,8 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
       ThrowDesyncedLog(_field->Meta().id, "pos column disagrees with ids");
     }
   }
-  for (size_t r = 0, n = _s->ranked.size(); r < n; ++r) {
-    SDB_ASSERT(_s->cursors[_s->ranked[r].id] == _s->bounds[r + 1]);
+  for (size_t r = 0, n = _ranked.size(); r < n; ++r) {
+    SDB_ASSERT(_s->cursors[_ranked[r].row] == _s->bounds[r + 1]);
   }
 }
 

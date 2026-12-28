@@ -1,0 +1,26 @@
+[
+  {
+    "name": "ch_experimental_filter_pushdown",
+    "description": "Whether or not to use filter pushdown",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  },
+  {
+    "name": "ch_order_pushdown",
+    "description": "Push ORDER BY and LIMIT clauses to ClickHouse (default: true)",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  },
+  {
+    "name": "ch_statement_timeout_millis",
+    "description": "Maximum milliseconds a ClickHouse scan/execute query may run (0 = unlimited)",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  }
+]

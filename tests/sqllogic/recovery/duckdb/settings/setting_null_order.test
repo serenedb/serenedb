@@ -1,0 +1,38 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test NULL order setting
+
+statement ok
+SET default_null_order='nulls_last'
+
+query
+SELECT * FROM range(3) UNION ALL SELECT NULL ORDER BY 1
+----
+0
+1
+2
+NULL
+
+statement ok
+SET default_null_order='nulls_first'
+
+query
+SELECT * FROM range(3) UNION ALL SELECT NULL ORDER BY 1
+----
+NULL
+0
+1
+2
+
+statement error
+SET default_null_order='unknown_null_order'
+----
+<REGEX>:.*Unrecognized parameter for option.*
+
+
+# a qualified name is not reduced to its last part
+statement error
+SET default_null_order = this_doesnt_exist.nulls_last
+----
+<slt:ignore>Unrecognized parameter for option NULL_ORDER "this_doesnt_exist.nulls_last"<slt:ignore>

@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2025 SereneDB GmbH, Berlin, Germany
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -18,21 +18,55 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/acl.h"
+#include "catalog/names.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/acl.hpp"
+
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
 
-constexpr auto kWrapper = Shape<kPgForeignDataWrapperSql, const SystemObject>(
-  Col<"oid">(&SystemObject::oid), Col<"fdwname">(&SystemObject::name),
-  Col<"fdwowner">([](const auto&) { return kRootUser; }),
-  Col<"fdwacl">(
-    [](const auto&) -> const auto& { return kForeignDataWrapperAcl; }));
+constexpr Kind kWrappers[] = {Kind::Wrapper};
+
+constexpr SystemIndex kWrapperIndexes[] = {
+  {kPgForeignDataWrapperSql["oid"], SystemLookup::Object},
+  {kPgForeignDataWrapperSql["fdwname"], SystemLookup::Object},
+};
+
+class PgForeignDataWrapper final
+  : public SystemTableScan<kPgForeignDataWrapperSql> {
+ public:
+  using SystemTableScan::SystemTableScan;
+
+  static constexpr duckdb::idx_t kRows = std::size(kForeignDataWrappers);
+
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kWrappers,
+    .indexes = kWrapperIndexes,
+    .builtin = true,
+  }};
+
+  static constexpr auto kWrapper = Shape<kSql, const Object>(
+    Col<"oid">(kOid), Col<"fdwname">(kName), Col<"fdwowner">(kOwner),
+    Col<"fdwacl">([](const auto& wrapper, SystemScan& scan) -> SystemAcl {
+      const auto& stored = scan.Context().View().Stored();
+      const auto name = catalog::WrapperGrantsName(wrapper.header.oid);
+      const auto& grants = stored.Find(stored.Find(
+        catalog::NameView{0, catalog::NameSet::WrapperGrants, name}));
+      return grants ? GrantsOf(*grants) : std::nullopt;
+    }));
+
+  void Row(const Object& object, const catalog::WrapperDefinition&) {
+    Emit<kWrapper>(object);
+  }
+};
 
 }  // namespace
 
-SystemTable gPgForeignDataWrapper =
-  SystemTableOf<StaticTable<kWrapper, kForeignDataWrappers>>();
+constinit const SystemTable gPgForeignDataWrapper =
+  SystemTableOf<PgForeignDataWrapper>();
 
 }  // namespace sdb::pg

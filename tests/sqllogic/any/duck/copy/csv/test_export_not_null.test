@@ -1,0 +1,65 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Export function that is not null
+
+statement ok
+begin transaction;
+
+statement ok
+create table tbl(a VARCHAR NOT NULL)
+
+statement ok
+insert into tbl values ('');
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/broken_empty_string';
+
+statement ok
+abort;
+
+statement ok
+begin transaction;
+
+# Very that the table can be imported
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/broken_empty_string';
+
+# Force not null can't be used explicitly
+onlyif duckdb
+statement error "force_not_null" is not supported for writing - only for reading
+EXPORT DATABASE '${__TEST_DIR__}/broken_empty_string_2' (FORCE_NOT_NULL ['A']);
+
+# DUCKDB_ERROR: "force_not_null" is not supported for writing - only for reading
+skipif duckdb
+statement error
+EXPORT DATABASE '${__TEST_DIR__}/broken_empty_string_2' (FORCE_NOT_NULL ['A']);
+
+statement ok
+abort;
+
+# Try Table with multiple null constraints
+
+statement ok
+begin transaction;
+
+statement ok
+create table tbl_2(a VARCHAR NOT NULL, b VARCHAR NOT NULL, c VARCHAR NOT NULL, d VARCHAR)
+
+statement ok
+insert into tbl_2 values ('','','','');
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/multiple';
+
+statement ok
+abort;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/multiple';
+
+query
+select * from tbl_2
+----
+(empty)	(empty)	(empty)	(empty)

@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Verify that nested aliases work correctly
+
+statement ok
+CREATE TYPE my_int AS INT
+
+statement ok
+CREATE TYPE my_int_list AS my_int[]
+
+query
+SELECT [42]::my_int_list
+----
+{42}

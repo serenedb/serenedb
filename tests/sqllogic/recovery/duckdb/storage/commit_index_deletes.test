@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test commit of index with deletes
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER PRIMARY KEY, b INTEGER, c VARCHAR);
+
+statement ok
+INSERT INTO test VALUES (11, 22, 'hello'), (13, 22, 'world'), (12, 21, 'test'), (10, NULL, NULL);
+
+statement ok
+INSERT INTO test VALUES (14, 10, 'con')
+
+query
+SELECT * FROM test ORDER BY a, b, c
+----
+10	NULL	NULL
+11	22	hello
+12	21	test
+13	22	world
+14	10	con
+
+# delete the value again
+statement ok
+DELETE FROM test WHERE a=14
+
+query
+SELECT * FROM test ORDER BY a, b, c
+----
+10	NULL	NULL
+11	22	hello
+12	21	test
+13	22	world
+
+# now add the value back in, slightly differently
+statement ok
+INSERT INTO test VALUES (14, 11, 'bla')
+
+query
+SELECT * FROM test ORDER BY a, b, c
+----
+10	NULL	NULL
+11	22	hello
+12	21	test
+13	22	world
+14	11	bla
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a, b, c
+----
+10	NULL	NULL
+11	22	hello
+12	21	test
+13	22	world
+14	11	bla

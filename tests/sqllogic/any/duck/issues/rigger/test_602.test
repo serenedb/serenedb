@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Issue 602
+
+# GROUP BY does not take COLLATE into account
+statement ok
+CREATE TABLE t0(c0 VARCHAR COLLATE NOCASE);
+
+statement ok
+INSERT INTO t0(c0) VALUES ('a'), ('A');
+
+query
+SELECT t0.c0 FROM t0 GROUP BY t0.c0;
+----
+a

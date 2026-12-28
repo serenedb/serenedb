@@ -1,0 +1,237 @@
+show-column-names false
+
+control substitution on
+
+# description: Test the list_unique function
+
+# test null or empty
+
+query
+SELECT list_unique(NULL)
+----
+NULL
+
+query
+SELECT list_unique([NULL])
+----
+0
+
+query
+SELECT list_unique([])
+----
+0
+
+query
+SELECT list_unique([]) WHERE 1 = 0
+----
+
+# test incorrect syntax
+
+statement error
+SELECT list_unique()
+
+statement error
+SELECT list_unique(*)
+
+statement error
+SELECT list_unique([1, 2], 2)
+
+# test incorrect parameter type
+statement error
+SELECT list_unique(NULL::tinyint)
+
+# other tests
+
+query
+SELECT list_unique([1, 1, 2, 2, 2, 3])
+----
+3
+
+query
+SELECT list_unique([1, 1, NULL, 2, 2, 2, 3, NULL, NULL])
+----
+3
+
+query
+SELECT list_unique([1, 1, -5, 10, 10, 2])
+----
+4
+
+statement ok
+CREATE TABLE integers (l integer[])
+
+statement ok
+INSERT INTO integers VALUES ([1, 1, 2, 2, 2, 3]), ([1, NULL, 1, NULL])
+
+statement ok
+INSERT INTO integers VALUES ([NULL]), (NULL), ([])
+
+query rowsort
+SELECT list_unique(l) FROM integers
+----
+0
+0
+1
+3
+NULL
+
+# aliases
+
+query
+SELECT array_unique([1, 2, 2, NULL])
+----
+2
+
+# test all types
+
+# BOOLEAN
+query
+SELECT list_unique([True, True, False, NULL])
+----
+2
+
+query
+SELECT list_unique([NULL::BOOLEAN])
+----
+0
+
+# VARCHAR
+query
+SELECT list_unique(['aa', 'aa', 'cd', NULL, '42'])
+----
+3
+
+query
+SELECT list_unique([NULL::VARCHAR])
+----
+0
+
+# INTEGER types
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint
+
+query
+SELECT list_unique([1::${type}, NULL, 1::${type}])
+----
+1
+
+query
+SELECT list_unique([NULL::${type}])
+----
+0
+
+endloop
+
+# FLOAT, DOUBLE and DECIMAL types
+
+foreach type float double decimal(4,1) decimal(9,4) decimal(18,6) decimal(38,10)
+
+statement ok
+SELECT list_unique([1::${type}])
+
+query
+SELECT list_unique([NULL::${type}])
+----
+0
+
+endloop
+
+# NaN values compare equal for distinctness
+foreach type float double
+
+query
+SELECT list_unique([1::${type}, 'nan'::${type}, 'nan'::${type}]);
+----
+2
+
+endloop
+
+# TEMPORAL types
+
+# date
+query
+SELECT list_unique(['2021-08-20'::DATE])
+----
+1
+
+# time
+query
+SELECT list_unique(['14:59:37'::TIME])
+----
+1
+
+# timestamp
+query
+SELECT list_unique(['2021-08-20'::TIMESTAMP])
+----
+1
+
+# timestamp s
+query
+SELECT list_unique(['2021-08-20'::TIMESTAMP_S])
+----
+1
+
+# timestamp ms
+query
+SELECT list_unique(['2021-08-20 00:00:00.123'::TIMESTAMP_MS])
+----
+1
+
+# timestamp ns
+query
+SELECT list_unique(['2021-08-20 00:00:00.123456'::TIMESTAMP_NS])
+----
+1
+
+# time with time zone
+query
+SELECT list_unique(['14:59:37'::TIMETZ])
+----
+1
+
+# timestamp with time zone
+query
+SELECT list_unique(['2021-08-20'::TIMESTAMPTZ])
+----
+1
+
+# interval
+query
+SELECT list_unique([INTERVAL 1 YEAR])
+----
+1
+
+foreach type date time timestamp timestamp_s timestamp_ms timestamp_ns timetz timestamptz
+
+query
+SELECT list_unique([NULL::${type}])
+----
+0
+
+endloop
+
+# enums
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')
+
+statement ok
+CREATE TABLE enums (e mood[])
+
+statement ok
+INSERT INTO enums VALUES (['happy', 'ok'])
+
+query
+SELECT list_unique(e) FROM enums
+----
+2
+
+# bug in #3481
+query
+SELECT list_unique(['a', 'b、c', 'a'])
+----
+2
+
+query
+select list_unique([1,2,3]::INT[3]);
+----
+3

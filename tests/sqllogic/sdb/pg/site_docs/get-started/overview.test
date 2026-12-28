@@ -1,0 +1,34 @@
+# DOCS_TEST: search_and_count
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY english AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency);
+
+statement ok
+CREATE TABLE tickets (id INTEGER PRIMARY KEY, product VARCHAR, body TEXT);
+
+statement ok
+CREATE INDEX tickets_idx ON tickets USING inverted (body english);
+
+statement ok
+INSERT INTO tickets VALUES
+    (1, 'billing', 'Refund for a double charge'),
+    (2, 'billing', 'Invoice shows the wrong address'),
+    (3, 'shipping', 'Parcel arrived damaged'),
+    (4, 'shipping', 'Tracking number does not work'),
+    (5, 'app', 'The refund button does nothing'),
+    (6, 'billing', 'Refund still pending after a week');
+
+# DOCS_TEST_BODY
+
+query
+SELECT product, count(*) AS tickets
+FROM tickets
+WHERE body @@ 'refund'
+GROUP BY product
+ORDER BY tickets DESC, product;
+----
+product	tickets
+billing	2
+app	1

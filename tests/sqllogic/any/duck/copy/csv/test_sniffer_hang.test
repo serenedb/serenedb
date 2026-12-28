@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+# description: Test csv files with hanging behavior
+
+statement error Error when sniffing file
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/bad_csv_file_2047.csv', sample_size = -1)

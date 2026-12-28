@@ -1,0 +1,13 @@
+statement ok
+CREATE MACRO public.upper(x) AS 'user-upper';
+
+
+query
+SELECT upper('a') AS here;
+----
+here
+A
+
+
+statement ok
+DROP MACRO public.upper;

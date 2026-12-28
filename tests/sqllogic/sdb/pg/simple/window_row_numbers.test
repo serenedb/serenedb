@@ -1,0 +1,477 @@
+control substitution on
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+CREATE TABLE numbered (i INTEGER, v INTEGER, name VARCHAR) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO numbered SELECT i, i % 1000, CASE WHEN i % 5 = 0 THEN 'alpha' ELSE 'beta' END FROM range(10000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) numbered;
+
+
+statement ok
+INSERT INTO numbered SELECT i, i % 1000, CASE WHEN i % 5 = 0 THEN 'alpha' ELSE 'beta' END FROM range(10000, 400000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) numbered;
+
+
+statement ok
+INSERT INTO numbered SELECT i, i % 1000, CASE WHEN i % 5 = 0 THEN 'alpha' ELSE 'beta' END FROM range(400000, 450000) t(i);
+
+
+statement ok
+DELETE FROM numbered WHERE i % 7 = 3 OR i BETWEEN 200000 AND 205000;
+
+
+statement ok
+CREATE VIEW by_window AS SELECT count(*) OVER (ROWS UNBOUNDED PRECEDING) AS id, i, v FROM numbered;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, min(id) AS low, max(id) AS high
+FROM (SELECT row_number() OVER () AS id FROM numbered);
+----
+rows	ids	low	high
+381428	381428	1	381428
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.i <> w.i) AS mismatches
+FROM (SELECT row_number() OVER () AS id, i FROM numbered) n JOIN by_window w USING (id);
+----
+rows	mismatches
+381428	0
+
+
+statement ok
+CREATE TABLE created AS SELECT row_number() OVER () AS id, i FROM numbered;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, min(id) AS low, max(id) AS high, count(DISTINCT i) AS originals FROM created;
+----
+rows	ids	low	high	originals
+381428	381428	1	381428	381428
+
+
+statement ok
+INSERT INTO created SELECT (SELECT max(id) FROM created) + row_number() OVER (), i FROM numbered;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, min(id) AS low, max(id) AS high, count(DISTINCT i) AS originals FROM created;
+----
+rows	ids	low	high	originals
+762856	762856	1	762856	381428
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.id <> w.id) AS mismatches FROM (
+  SELECT * FROM (SELECT row_number() OVER () AS id, i FROM numbered) ORDER BY i DESC LIMIT 1000
+) n JOIN by_window w USING (i);
+----
+rows	mismatches
+1000	0
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high FROM (
+  SELECT row_number() OVER () AS id, i FROM numbered
+  UNION ALL
+  SELECT 381428 + row_number() OVER () AS id, i FROM numbered
+);
+----
+rows	ids	high
+762856	762856	762856
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO numbered SELECT i, i % 1000, 'gamma' FROM range(450000, 600000) t(i);
+
+
+statement ok
+DELETE FROM numbered WHERE i % 11 = 5;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT n.id) AS ids, max(n.id) AS high, count(w.before) AS after_first,
+  count(*) FILTER (WHERE n.i <> w.i) AS mismatches
+FROM (SELECT row_number() OVER () AS id, i FROM numbered) n
+JOIN (SELECT row_number() OVER () AS id, lag(i) OVER () AS before, i FROM numbered) w USING (id);
+----
+rows	ids	high	after_first	mismatches
+483116	483116	483116	483115	0
+
+
+statement ok
+ROLLBACK;
+
+
+foreach rows 2047 2048 2049 130000
+
+
+statement ok
+CREATE TABLE edge AS SELECT i FROM range(${rows}) t(i);
+
+
+statement ok
+DELETE FROM edge WHERE i < 5;
+
+
+query
+SELECT count(*) = ${rows} - 5 AND min(id) = 1 AND max(id) = ${rows} - 5 AND count(DISTINCT id) = ${rows} - 5 AS right_numbers
+FROM (SELECT row_number() OVER () AS id FROM edge);
+----
+right_numbers
+t
+
+
+statement ok
+DELETE FROM edge WHERE i < 2048;
+
+
+query
+SELECT count(*) = greatest(${rows} - 2048, 0) AND count(*) = coalesce(max(id), 0) AND count(*) = count(DISTINCT id) AS right_numbers
+FROM (SELECT row_number() OVER () AS id FROM edge);
+----
+right_numbers
+t
+
+
+statement ok
+DROP TABLE edge;
+
+
+endloop
+
+
+statement ok
+CREATE INDEX numbered_name ON numbered USING inverted (name);
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+FROM (SELECT row_number() OVER () AS id FROM numbered WHERE v < 10);
+----
+rows	ids	high
+3815	3815	3815
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+FROM (SELECT row_number() OVER () AS id FROM numbered WHERE name @@ 'alpha');
+----
+rows	ids	high
+76285	76285	76285
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+FROM (
+  SELECT row_number() OVER () AS id
+  FROM (SELECT * FROM numbered WHERE name @@ 'alpha' ORDER BY BM25(numbered.tableoid) DESC LIMIT 100)
+);
+----
+rows	ids	high
+100	100	100
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+FROM (SELECT row_number() OVER () AS id FROM (SELECT * FROM numbered LIMIT 1000));
+----
+rows	ids	high
+1000	1000	1000
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+FROM (SELECT row_number() OVER () AS id FROM numbered USING SAMPLE 400 ROWS (system, 7));
+----
+rows	ids	high
+400	400	400
+
+
+query
+SELECT count(*) < 381428 AS sampled, count(DISTINCT id) = count(*) AS distinct_ids, max(id) = count(*) AS dense
+FROM (SELECT row_number() OVER () AS id FROM numbered USING SAMPLE 50% (system, 7));
+----
+sampled	distinct_ids	dense
+t	t	t
+
+
+query
+SELECT
+  (SELECT (count(*), min(id), max(id), sum(id)) FROM (SELECT row_number() OVER () AS id, i FROM numbered) WHERE i >= 390000)
+  = (SELECT (count(*), min(id), max(id), sum(id)) FROM by_window WHERE i >= 390000) AS same;
+----
+same
+t
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.id <> w.id) AS mismatches
+FROM (SELECT row_number(ORDER BY i DESC) OVER () AS id, i FROM numbered) n
+JOIN (SELECT row_number() OVER (ORDER BY i DESC) AS id, i FROM numbered) w USING (i);
+----
+rows	mismatches
+381428	0
+
+
+query
+SELECT list(id) = range(1, count(*) + 1) AS in_order FROM (SELECT row_number() OVER () AS id FROM numbered);
+----
+in_order
+t
+
+
+query
+SELECT sum(id) AS first_ten FROM (SELECT row_number() OVER () AS id FROM numbered LIMIT 10);
+----
+first_ten
+55
+
+
+query
+SELECT count(*) AS other_steps
+FROM (SELECT id - lag(id) OVER () AS step FROM (SELECT row_number() OVER () AS id FROM numbered)) WHERE step <> 1;
+----
+other_steps
+0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE d.id <> w.id) AS mismatches
+FROM (SELECT DISTINCT ON (v) v, id FROM (SELECT row_number() OVER () AS id, v FROM numbered)) d
+JOIN (SELECT v, min(id) AS id FROM by_window GROUP BY v) w USING (v);
+----
+rows	mismatches
+1000	0
+
+
+statement ok
+CREATE SEQUENCE numbered_seq;
+
+
+statement ok
+CREATE TABLE beside_sequence AS SELECT row_number() OVER () AS id, nextval('numbered_seq') AS s FROM numbered;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE id <> s) AS mismatches FROM beside_sequence;
+----
+rows	mismatches
+381428	0
+
+
+statement ok
+CREATE TABLE beside_serial (s SERIAL, id BIGINT);
+
+
+statement ok
+INSERT INTO beside_serial (id) SELECT row_number() OVER () FROM numbered;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE id <> s) AS mismatches FROM beside_serial;
+----
+rows	mismatches
+381428	0
+
+
+statement ok
+CREATE TABLE first_of_each (v INTEGER PRIMARY KEY, id BIGINT);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE one_segment AS SELECT i % 5 AS v FROM range(5000) t(i);
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+INSERT INTO first_of_each SELECT v, row_number() OVER () FROM one_segment ON CONFLICT (v) DO NOTHING;
+
+
+query
+SELECT v, id FROM first_of_each ORDER BY v;
+----
+v	id
+0	1
+1	2
+2	3
+3	4
+4	5
+
+
+statement ok
+CREATE TABLE expected AS SELECT id, i, v FROM by_window;
+
+
+statement ok
+COPY (SELECT row_number() OVER () AS id, i FROM numbered) TO '${__TEST_DIR__}/window_row_numbers.csv' (FORMAT csv, HEADER false);
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE id <> line) AS misplaced
+FROM (SELECT column0 AS id, row_number() OVER () AS line FROM read_csv('${__TEST_DIR__}/window_row_numbers.csv', header = false));
+----
+rows	misplaced
+381428	0
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(id), max(name) FROM (SELECT row_number() OVER () AS id, name FROM numbered);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0), max(#1)
+  IRESEARCH_SCAN (est=381428) Table: numbered; Projections: row_number, name
+
+
+query
+EXPLAIN (FORMAT compact) SELECT v, max(id) FROM (SELECT row_number() OVER () AS id, v FROM numbered) WHERE id > 5 GROUP BY v;
+----
+QUERY PLAN
+PROJECTION (est=1000) Projections: CAST(#0 AS INTEGER), max(id)
+  PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: max(#1)
+    PROJECTION (est=76285) Projections: v, id
+      PROJECTION (est=76285) Projections: id, CAST(v AS SMALLINT)
+        FILTER (est=76285) Expression: (id > 5)
+          IRESEARCH_SCAN (est=381428) Table: numbered; Projections: v, row_number
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT id % 10 FROM (SELECT row_number() OVER () AS id FROM numbered);
+----
+QUERY PLAN
+HASH_GROUP_BY (est=381428) Groups: #0
+  PROJECTION (est=381428) Projections: (id % 10)
+    IRESEARCH_SCAN (est=381428) Table: numbered; Projections: row_number
+
+
+query
+EXPLAIN (FORMAT compact) SELECT row_number() OVER () AS id, i FROM numbered ORDER BY i;
+----
+QUERY PLAN
+ORDER_BY (est=381428) Order By: i ASC
+  IRESEARCH_SCAN (est=381428) Table: numbered; Projections: row_number, i
+
+
+query
+EXPLAIN (FORMAT compact) SELECT row_number() OVER () AS id, i FROM numbered ORDER BY i LIMIT 5;
+----
+QUERY PLAN
+TOP_N (est=5) Top: 5; Order By: i ASC
+  IRESEARCH_SCAN (est=381428) Table: numbered; Projections: row_number, i
+
+
+query
+EXPLAIN (FORMAT compact) CREATE TABLE numbered_copy AS SELECT row_number() OVER () AS id, i FROM numbered;
+----
+QUERY PLAN
+CREATE_TABLE_AS
+  IRESEARCH_SCAN (est=381428) Table: numbered; Projections: row_number, i
+
+
+query
+EXPLAIN (FORMAT compact) INSERT INTO created SELECT (SELECT max(id) FROM created) + row_number() OVER (), i FROM numbered;
+----
+QUERY PLAN
+INSERT
+  PROJECTION (est=381428) Projections: (SUBQUERY + #1), i
+    CROSS_PRODUCT
+      IRESEARCH_SCAN (est=381428) Table: numbered; Projections: i, row_number
+      COLUMN_DATA_SCAN (est=1)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT row_number() OVER () AS id FROM numbered) JOIN expected USING (id);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=381428) Join Type: INNER; Conditions: id = id
+    IRESEARCH_SCAN (est=381428) Table: numbered; Projections: row_number
+    IRESEARCH_SCAN (est=381428) Table: expected; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT row_number() OVER () AS id, i FROM numbered;
+----
+QUERY PLAN
+PROJECTION (est=381428) Projections: id, i
+  STREAMING_WINDOW (est=381428) Projections: row_number() OVER ()
+    IRESEARCH_SCAN (est=381428) Table: numbered; Projections: i
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT row_number() OVER () AS id, i FROM numbered) WHERE i > 5;
+----
+QUERY PLAN
+PROJECTION (est=76285) Projections: id, i
+  FILTER (est=76285) Expression: (i > 5)
+    STREAMING_WINDOW (est=381428) Projections: row_number() OVER ()
+      IRESEARCH_SCAN (est=381428) Table: numbered; Projections: i
+
+
+query
+EXPLAIN (FORMAT compact) SELECT list(id) FROM (SELECT row_number() OVER () AS id FROM numbered);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  PROJECTION (est=381428) Projections: id
+    STREAMING_WINDOW (est=381428) Projections: row_number() OVER ()
+      IRESEARCH_SCAN (est=381428) Table: numbered; Output: row-count only
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(id) FROM (SELECT row_number() OVER () AS id FROM numbered WHERE name @@ 'alpha');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  PROJECTION (est=76285) Projections: id
+    STREAMING_WINDOW (est=76285) Projections: row_number() OVER ()
+      IRESEARCH_SCAN (est=76285) Table: numbered; Output: row-count only
+        Index Filter:
+          Term {Field: name(string); Value: alpha}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(id) FROM (SELECT row_number() OVER () AS id FROM numbered USING SAMPLE 400 ROWS (system, 7));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  PROJECTION (est=400) Projections: id
+    STREAMING_WINDOW (est=400) Projections: row_number() OVER ()
+      STREAMING_LIMIT (est=0) Limit: 400
+        IRESEARCH_SCAN (est=0) Table: numbered; Output: row-count only; Sample Method: System: 400 rows
+
+
+query
+EXPLAIN (FORMAT compact) INSERT INTO created SELECT row_number() OVER (), i FROM numbered RETURNING id;
+----
+QUERY PLAN
+PROJECTION (est=381428) Projections: id
+  INSERT
+    PROJECTION (est=381428) Projections: #1, i
+      STREAMING_WINDOW (est=381428) Projections: row_number() OVER ()
+        IRESEARCH_SCAN (est=381428) Table: numbered; Projections: i

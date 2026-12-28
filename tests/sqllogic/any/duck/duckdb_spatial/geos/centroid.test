@@ -1,0 +1,21 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Unit tests taken from: https://github.com/libgeos/geos/blob/main/tests/unit/geom/Geometry/getCentroidTest.cpp
+query
+SELECT ST_Centroid(ST_GeomFromText('LINESTRING(100 100, 200 200)'))
+----
+01010000000000000000C062400000000000C06240
+
+query
+SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 100 0, 100 100, 0 100, 0 0))'))
+----
+010100000000000000000049400000000000004940
+
+query
+SELECT ST_Centroid(ST_GeomFromText('POLYGON EMPTY'))
+----
+0101000000000000000000F87F000000000000F87F

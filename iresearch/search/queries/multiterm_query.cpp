@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <ranges>
 #include <span>
 #include <utility>
@@ -33,10 +34,11 @@
 
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -57,10 +59,16 @@ void PrefetchPostings(const TermReader& reader,
 
 }  // namespace
 
-QueryBuilder::ptr MultiTermQuery::Finish(
-  memory::managed_ptr<MultiTermQuery> query, const PrepareContext& ctx) {
+QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
+                                         const PrepareContext& ctx) {
   auto& terms = query->_state.Terms();
-  absl::c_sort(terms, [](const auto& l, const auto& r) {
+  const auto* const scorer = ctx.Record().scorer;
+  if (IsConstantScore(scorer)) {
+    for (auto& entry : terms) {
+      entry.boost = kNoBoost;
+    }
+  }
+  query->_state.Sort([](const auto& l, const auto& r) {
     if (l.cookie.docs_count != r.cookie.docs_count) {
       return l.cookie.docs_count > r.cookie.docs_count;
     }
@@ -78,21 +86,23 @@ QueryBuilder::ptr MultiTermQuery::Finish(
   query->_estimate_matches = query->_estimate_max;
   query->_postings = sum;
   query->_leaves = static_cast<uint32_t>(terms.size());
-  if (terms.size() > 1 && ctx.Record().scorer == nullptr &&
-      query->_state.Reader() != nullptr) {
+  if (terms.size() > 1 && !scorer && query->_state.Reader() != nullptr) {
     PrefetchPostings(*query->_state.Reader(), terms);
   }
 
   if (terms.size() == 1) {
     const auto& entry = terms.front();
     if (!ctx.KeepsTerms() &&
-        entry.cookie.docs_count == query->_segment.docs_count()) {
-      return memory::make_tracked<AllQuery>(ctx.memory, query->_segment,
-                                            entry.boost * query->_boost);
+        entry.cookie.docs_count == query->_segment.Docs()) {
+      return std::make_unique<AllQuery>(query->_segment,
+                                        entry.boost * query->_boost);
     }
-    return MakeTermQuery(ctx.memory, query->_segment, query->_state.Reader(),
-                         entry.cookie, entry.boost * query->_boost,
-                         detail::StatsRecord{entry.stats, ctx.Record().scorer});
+    const auto* positions = query->_state.PositionsAt(0);
+    return MakeTermQuery(query->_segment, query->_state.Reader(), entry.cookie,
+                         entry.boost * query->_boost,
+                         detail::StatsRecord{entry.stats, scorer},
+                         query->_state.HasRangePostings(),
+                         positions ? *positions : PostingPositions{});
   }
   query->SetStats(ctx.Record());
   return query;

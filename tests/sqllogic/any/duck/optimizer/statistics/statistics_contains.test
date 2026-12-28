@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Row-group pruning for contains using string length statistics
+
+statement ok
+CREATE TABLE contains_pruning AS
+SELECT CASE WHEN i < 122880 THEN 'short' ELSE repeat('x', 50) END AS s
+FROM range(245760) tbl(i);
+
+# The first row group's maximum string length is shorter than the constant needle
+query
+SELECT count(*) FROM contains_pruning WHERE contains(s, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx');
+----
+122880

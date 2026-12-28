@@ -25,9 +25,12 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/make.hpp"
+#include "iresearch/search/detail/make_query.hpp"
+#include "iresearch/search/detail/phrase_match.hpp"
+#include "iresearch/search/detail/phrase_open_gap_matcher.hpp"
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/phrase_slots.hpp"
 #include "iresearch/search/detail/plan.hpp"
@@ -37,16 +40,19 @@
 
 namespace irs::detail {
 
-template<PhraseMatch M, bool Bounds, typename Input, bool HasFreq = false,
-         bool Offs = false, bool HasBoost = false, typename Query, typename F>
+template<PhraseMatch M, typename Input, bool HasFreq = false, bool Offs = false,
+         bool HasBoost = false, typename Query, typename F>
 auto ResolveSlotMatcherOf(const Query& query, F&& f) {
-  using Leaf = detail::PostingPos<Input, Bounds, Offs>;
+  using Leaf = detail::PostingPos<Input, Offs>;
   using Slot =
     std::pair<detail::PhraseVariadicPositions<Leaf, HasBoost>*, TermInterval>;
   if constexpr (M == PhraseMatch::Slop) {
     return f.template
     operator()<PhraseSlopMatcher<Slot, Offs, HasFreq, 0, HasBoost>, Leaf>(
       query.slop);
+  } else if constexpr (M == PhraseMatch::OpenGap) {
+    return f.template
+    operator()<PhraseOpenGapMatcher<Slot, Offs, HasFreq, 0, HasBoost>, Leaf>();
   } else {
     static constexpr bool kIntervals = M == PhraseMatch::Intervals;
     return f.template operator()<
@@ -54,16 +60,19 @@ auto ResolveSlotMatcherOf(const Query& query, F&& f) {
   }
 }
 
-template<PhraseMatch M, size_t N, bool HasFreq = false, bool Offs = false,
-         typename Query, typename F>
+template<PhraseMatch M, size_t N, typename Input, bool HasFreq = false,
+         bool Offs = false, typename Query, typename F>
 auto ResolveMatcherOf(const Query& query, F&& f) {
   if constexpr (M == PhraseMatch::Slop) {
-    return f.template operator()<FixedPhraseSlopMatcher<Offs, HasFreq, N>>(
-      query.slop);
+    return f.template
+    operator()<FixedPhraseSlopMatcher<Input, Offs, HasFreq, N>>(query.slop);
+  } else if constexpr (M == PhraseMatch::OpenGap) {
+    return f.template
+    operator()<FixedPhraseOpenGapMatcher<Input, Offs, HasFreq, N>>();
   } else {
     static constexpr bool kIntervals = M == PhraseMatch::Intervals;
-    return f
-      .template operator()<FixedPhraseMatcher<Offs, HasFreq, kIntervals, N>>();
+    return f.template
+    operator()<FixedPhraseMatcher<Input, Offs, HasFreq, kIntervals, N>>();
   }
 }
 
@@ -72,26 +81,27 @@ template<PhraseMatch M, bool HasFreq = false, bool Offs = false,
 auto BuildPhrase(const FixedPhraseQuery& query, F&& f) {
   const auto& state = query.state;
   const auto& h = state.handles;
-  const std::span<const PostingMeta> metas{state.metas.data(),
-                                           state.metas.size()};
   const std::span<const TermInterval> intervals{query.positions};
-  return ResolveBounds(h.bounds, [&]<bool Bounds> {
-    return ResolveInput(*h.doc, [&]<typename Input> {
-      using Leaf = PostingPos<Input, Bounds, Offs>;
-      const auto build = [&]<size_t N> {
-        return ResolveMatcherOf<M, N, HasFreq, Offs>(
-          query, [&]<typename Matcher>(auto&&... args) {
-            return f.template operator()<PhraseSlots<Matcher, Leaf, N>>(
-              metas, intervals, *h.doc, h.Layout(), *h.pos, h.pay,
-              std::forward<decltype(args)>(args)...);
-          });
-      };
-      if constexpr (Offs) {
-        return build.template operator()<0>();
-      } else {
-        return ResolveArity<kSlotArity, kSlotFloor>(metas.size(), build);
+  const PhraseTerms terms{{state.metas.data(), state.metas.size()},
+                          {state.positions.data(), state.positions.size()},
+                          intervals};
+  return Resolve(h.doc, [&]<typename Input> {
+    using Leaf = PostingPos<Input, Offs>;
+    const auto build = [&]<size_t N> {
+      return ResolveMatcherOf<M, N, Input, HasFreq, Offs>(
+        query, [&]<typename Matcher>(auto&&... args) {
+          return f.template operator()<PhraseSlots<Matcher, Leaf, N>>(
+            terms, intervals, h.doc, h.Layout(), h.bounds, *h.pos, h.pay,
+            std::forward<decltype(args)>(args)...);
+        });
+    };
+    if constexpr (!Offs) {
+      if (terms.repeats.empty()) {
+        return Resolve<ArityAxis<kSlotArity, kSlotFloor>>(terms.metas.size(),
+                                                          build);
       }
-    });
+    }
+    return build.template operator()<0>();
   });
 }
 
@@ -102,29 +112,29 @@ auto BuildPhrase(const VariadicPhraseQuery& query, F&& f) {
   const auto& h = state.handles;
   const std::span<const PostingMeta> metas{state.metas.data(),
                                            state.metas.size()};
+  const std::span<const PostingPositions> positions{state.positions.data(),
+                                                    state.positions.size()};
   const std::span offsets{state.offsets.data(), state.offsets.size()};
   const std::span<const TermInterval> intervals{query.positions};
   SDB_ASSERT(!state.Fixed());
-  return ResolveBounds(h.bounds, [&]<bool Bounds> {
-    return ResolveInput(*h.doc, [&]<typename Input> {
-      const auto build = [&]<bool HasBoost> {
-        return ResolveSlotMatcherOf<M, Bounds, Input, HasFreq, Offs, HasBoost>(
-          query, [&]<typename Matcher, typename Leaf>(auto&&... args) {
-            const std::span boosts =
-              HasBoost ? std::span{state.boosts.data(), state.boosts.size()}
-                       : std::span<const score_t>{};
-            return f.template operator()<
-              PhraseSlots<Matcher, Leaf, 0, PhraseVariadicPos<Leaf, HasBoost>>>(
-              metas, offsets, boosts, intervals, *h.doc, h.Layout(), *h.pos,
-              h.pay, std::forward<decltype(args)>(args)...);
-          });
-      };
-      if constexpr (Boosts) {
-        return ResolveBool(!state.boosts.empty(), build);
-      } else {
-        return build.template operator()<false>();
-      }
-    });
+  return Resolve(h.doc, [&]<typename Input> {
+    const auto build = [&]<bool HasBoost> {
+      return ResolveSlotMatcherOf<M, Input, HasFreq, Offs, HasBoost>(
+        query, [&]<typename Matcher, typename Leaf>(auto&&... args) {
+          const std::span boosts =
+            HasBoost ? std::span{state.boosts.data(), state.boosts.size()}
+                     : std::span<const score_t>{};
+          return f.template operator()<
+            PhraseSlots<Matcher, Leaf, 0, PhraseVariadicPos<Leaf, HasBoost>>>(
+            metas, positions, offsets, boosts, intervals, h.doc, h.Layout(),
+            h.bounds, *h.pos, h.pay, std::forward<decltype(args)>(args)...);
+        });
+    };
+    if constexpr (Boosts) {
+      return Resolve(!state.boosts.empty(), build);
+    } else {
+      return build.template operator()<false>();
+    }
   });
 }
 
@@ -134,25 +144,33 @@ Result Build(PhraseKind<M>, const Query& query, uint64_t, F&& f) {
   return BuildPhrase<M, Scored>(query, std::forward<F>(f));
 }
 
-template<PhraseMatch M>
-std::optional<score_t> ConstantOf(PhraseKind<M>, const FixedPhraseQuery& query,
+template<PhraseMatch M, typename Query>
+std::optional<score_t> ConstantOf(PhraseKind<M>, const Query& query,
                                   const ScoreArgs& args) {
   return ConstantOf(query.Segment(), *query.state.reader, args,
-                    M == PhraseMatch::Slop);
-}
-
-template<PhraseMatch M>
-std::optional<score_t> ConstantOf(PhraseKind<M>,
-                                  const VariadicPhraseQuery& query,
-                                  const ScoreArgs& args) {
-  return ConstantOf(query.Segment(), *query.state.reader, args,
-                    M == PhraseMatch::Slop || !query.state.boosts.empty());
+                    IsScaled(M) || !query.state.boosts.empty());
 }
 
 template<PhraseMatch M, typename Query>
 const TermReader& FieldOf(PhraseKind<M>, const Query& query) {
   SDB_ASSERT(query.state.reader);
   return *query.state.reader;
+}
+
+template<typename Family, typename Ctx>
+typename Family::Result MakeQuery(const FixedPhraseQuery& query,
+                                  const Ctx& ctx) {
+  return Resolve<PhraseMatchAxis>(query, [&]<PhraseMatch M> {
+    return MakeKind<Family, PhraseKind<M>>(query, ctx);
+  });
+}
+
+template<typename Family, typename Ctx>
+typename Family::Result MakeQuery(const VariadicPhraseQuery& query,
+                                  const Ctx& ctx) {
+  return Resolve<PhraseMatchAxis>(query, [&]<PhraseMatch M> {
+    return MakeKind<Family, PhraseKind<M>>(query, ctx);
+  });
 }
 
 }  // namespace irs::detail

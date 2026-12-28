@@ -1,0 +1,30 @@
+show-column-names false
+
+statement ok
+CREATE SEQUENCE seq START 1;
+
+statement ok
+CREATE TABLE bug (
+	id INTEGER PRIMARY KEY DEFAULT NEXTVAL('seq'),
+	name VARCHAR
+);
+
+statement ok
+CREATE UNIQUE INDEX idx ON bug (name);
+
+query
+INSERT OR IGNORE INTO bug VALUES
+	(DEFAULT, 'toto') RETURNING(id);
+----
+1
+
+query
+INSERT OR IGNORE INTO bug VALUES
+	(DEFAULT, 'toto') RETURNING(id);
+----
+
+query
+INSERT OR IGNORE INTO bug VALUES
+	(DEFAULT, 'toto'), (DEFAULT, 'yoyo') RETURNING(id);
+----
+4

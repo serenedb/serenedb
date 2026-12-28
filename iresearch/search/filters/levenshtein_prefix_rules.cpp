@@ -30,6 +30,9 @@
 #include "iresearch/search/filters/filter_optimizer.hpp"
 #include "iresearch/search/filters/levenshtein_filter.hpp"
 #include "iresearch/search/filters/prefix_filter.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/string_distance/units.hpp"
 
 namespace irs::optimizer {
 namespace {
@@ -91,7 +94,11 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
     for (const auto& entry : prefixes) {
       if (entry.field != filter.field_id() ||
           (scores && entry.scorer != child->GetScorer()) ||
-          !bytes_view{target}.starts_with(entry.term)) {
+          !bytes_view{target}.starts_with(entry.term) ||
+          (entry.term.size() > opts.prefix.size() &&
+           string_distance::Splits(opts.unit,
+                                   ViewCast<char>(bytes_view{target}),
+                                   entry.term.size()))) {
         continue;
       }
       changed = true;

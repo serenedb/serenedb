@@ -1,0 +1,246 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Prefix test
+
+statement ok
+SET default_null_order='nulls_first';
+
+# "Early out prefix"
+query
+SELECT prefix('abcd', 'a')
+----
+t
+
+query
+SELECT prefix('abcd', 'ab')
+----
+t
+
+query
+SELECT prefix('abcd', 'abc')
+----
+t
+
+query
+SELECT prefix('abcd', 'abcd')
+----
+t
+
+query
+SELECT prefix('abcd', 'b')
+----
+f
+
+# "Inlined string"
+query
+SELECT prefix('abcdefgh', 'a')
+----
+t
+
+query
+SELECT prefix('abcdefgh', 'ab')
+----
+t
+
+query
+SELECT prefix('abcdefgh', 'abc')
+----
+t
+
+query
+SELECT prefix('abcdefgh', 'abcd')
+----
+t
+
+query
+SELECT prefix('abcdefgh', 'abcde')
+----
+t
+
+query
+SELECT prefix('abcdefgh', 'b')
+----
+f
+
+# Longer (non-inlined) strings
+query
+SELECT prefix('abcdefghijklmnopqrstuvwxyz', 'a')
+----
+t
+
+query
+SELECT prefix('abcdefghijklmnopqrstuvwxyz', 'ab')
+----
+t
+
+query
+SELECT prefix('abcdefghijklmnopqrstuvwxyz', 'abc')
+----
+t
+
+query
+SELECT prefix('abcdefghijklmnopqrstuvwxyz', 'abcd')
+----
+t
+
+query
+SELECT prefix('abcdefghijklmnopqrstuvwxyz', 'abcde')
+----
+t
+
+query
+SELECT prefix('abcdefghijklmnopqrstuvwxyz', 'b')
+----
+f
+
+query
+SELECT prefix('abcdefghijklmnopqrstuvwxyz', 'abcdefghijklmnopqrstuvwx')
+----
+t
+
+query
+SELECT prefix('abcdefghijklmnopqrstuvwxyz', 'abcfefghijklmnopqrstuvwx')
+----
+f
+
+# "Empty string and prefix"
+query
+SELECT prefix('', 'aaa')
+----
+f
+
+query
+SELECT prefix('aaa', '')
+----
+t
+
+# "Issue #572 alloc exception on empty table"
+statement ok
+CREATE TABLE t0(c0 VARCHAR)
+
+query
+SELECT * FROM t0 WHERE PREFIX(t0.c0, '')
+----
+
+# "Prefix test with UTF8"
+query
+SELECT prefix('átomo', 'á')
+----
+t
+
+query
+SELECT prefix('átomo', 'á')
+----
+t
+
+query
+SELECT prefix('átomo', 'a')
+----
+f
+
+query
+SELECT prefix('olá mundo', 'olá')
+----
+t
+
+query
+SELECT prefix('olá mundo', 'olá')
+----
+t
+
+query
+SELECT prefix('olá mundo', 'ola')
+----
+f
+
+query
+SELECT prefix('ñeft', 'ñ')
+----
+t
+
+query
+SELECT prefix('ñeft', 'ñ')
+----
+t
+
+query
+SELECT prefix('ñeft', 'ñeft')
+----
+t
+
+query
+SELECT prefix('ñeft', 'neft')
+----
+f
+
+query
+SELECT prefix('two ñ three ₡ four 🦆 end', 'two ñ')
+----
+t
+
+query
+SELECT prefix('two ñ three ₡ four 🦆 end', 'two ñ')
+----
+t
+
+query
+SELECT prefix('two ñ three ₡ four 🦆 end', 'two n')
+----
+f
+
+query
+SELECT prefix('two ñ three ₡ four 🦆 end', 'two ñ three')
+----
+t
+
+query
+SELECT prefix('two ñ three ₡ four 🦆 end', 'two ñ three ₡')
+----
+t
+
+query
+SELECT prefix('two ñ three ₡ four 🦆 end', 'two ñ three ₡ four 🦆')
+----
+t
+
+query
+SELECT prefix('two ñ three ₡ four 🦆 end', 'two ñ three ₡ four 🦆 end')
+----
+t
+
+query
+SELECT prefix('two ñ three ₡ four 🦆 end', 'two ñ three ₡ four 🦆 end')
+----
+t
+
+# test empty prefix removal
+statement ok
+INSERT INTO t0 VALUES ('a'), ('b'), ('d')
+
+query
+SELECT COUNT(*) FROM t0 WHERE prefix(t0.c0, '');
+----
+3
+
+query
+SELECT c0, prefix(t0.c0, '') FROM t0 WHERE c0 <> 'b' ORDER BY t0.c0;
+----
+a	t
+d	t
+
+# now with a NULL value
+statement ok
+INSERT INTO t0 VALUES (NULL)
+
+query
+SELECT COUNT(*) FROM t0 WHERE prefix(t0.c0, '');
+----
+3
+
+query
+SELECT c0, prefix(t0.c0, '') FROM t0 WHERE c0 IS NULL OR c0 <> 'b' ORDER BY t0.c0;
+----
+NULL	NULL
+a	t
+d	t

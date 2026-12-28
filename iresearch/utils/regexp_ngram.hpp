@@ -44,6 +44,8 @@ struct GramQuery {
   };
 
   Kind kind{Kind::All};
+  bool begin{false};
+  bool end{false};
   bstring literal;
   std::vector<GramQuery> children;
 

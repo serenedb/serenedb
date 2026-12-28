@@ -1,0 +1,46 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Integer null update checkpoint
+
+statement ok
+create table test (id bigint primary key, c1 text);
+
+statement ok
+insert into test (id, c1) values (1, 'foo');
+
+statement ok
+insert into test (id, c1) values (2, 'bar');
+
+statement ok
+begin transaction;
+
+statement ok
+delete from test where id = 1;
+
+statement ok
+update test set c1='baz' where id=2;
+
+statement ok
+commit;
+
+query
+SELECT * FROM test ORDER BY id
+----
+2	baz
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY id
+----
+2	baz

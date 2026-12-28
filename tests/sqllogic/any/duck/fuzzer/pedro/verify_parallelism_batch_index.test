@@ -1,0 +1,7 @@
+show-column-names false
+
+statement ok
+CREATE TABLE t0 AS VALUES (1), (2), (3);
+
+statement ok
+SELECT 1 FROM range(1) t2, t0;

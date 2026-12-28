@@ -1,0 +1,59 @@
+control substitution on
+
+statement ok
+SET extra_float_digits = 0;
+
+skipif pg-wire-extended
+query
+SELECT 1::float8 / 3 AS d, 1::float4 / 3 AS r, 1e20::float8 AS big, 1234567::float4 AS rf,
+       'NaN'::float8 AS n, '-Infinity'::float8 AS ni, ARRAY[1::float8 / 3, 'Infinity'::float8] AS a;
+----
+d	r	big	rf	n	ni	a
+0.333333333333333	0.333333	1e+20	1.23457e+06	NaN	-Infinity	{0.333333333333333,Infinity}
+
+statement ok
+COPY (SELECT 1::float8 / 3 AS d, -2.5::float4 AS r, NULL::float8 AS z) TO '${__TEST_DIR__}/extra_float_digits.txt';
+
+query
+SELECT rtrim(content, chr(10)) AS line FROM read_text('${__TEST_DIR__}/extra_float_digits.txt');
+----
+line
+0.333333333333333\t-2.5\t\\N
+
+statement ok
+COPY (SELECT 1::float8 / 3 AS d, -2.5::float4 AS r) TO '${__TEST_DIR__}/extra_float_digits_dash.txt' (DELIMITER '-');
+
+query
+SELECT rtrim(content, chr(10)) AS line FROM read_text('${__TEST_DIR__}/extra_float_digits_dash.txt');
+----
+line
+0.333333333333333-\\-2.5
+
+statement ok
+COPY (SELECT 1e20::float8 AS d) TO '${__TEST_DIR__}/extra_float_digits.csv' (FORMAT csv, DELIMITER '+');
+
+query
+SELECT rtrim(content, chr(10)) AS line FROM read_text('${__TEST_DIR__}/extra_float_digits.csv');
+----
+line
+"1e+20"
+
+statement ok
+SET extra_float_digits = -3;
+
+skipif pg-wire-extended
+query
+SELECT 1::float8 / 3 AS d, 1::float4 / 3 AS r;
+----
+d	r
+0.333333333333	0.333
+
+statement ok
+RESET extra_float_digits;
+
+skipif pg-wire-extended
+query
+SELECT 1::float8 / 3 AS d;
+----
+d
+0.3333333333333333

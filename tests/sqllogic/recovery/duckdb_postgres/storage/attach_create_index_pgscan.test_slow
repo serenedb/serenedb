@@ -1,0 +1,90 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test CREATE INDEX
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s.public.test(i INTEGER);
+
+statement ok
+INSERT INTO s.public.test VALUES (1), (2), (3);
+
+statement ok
+DROP INDEX IF EXISTS s.public.i_index
+
+statement ok
+CREATE INDEX i_index ON s.public.test(i);
+
+query
+SELECT * FROM s.public.test WHERE i=2
+----
+2
+
+statement error does not exist
+DROP INDEX i_index;
+
+statement ok
+DROP INDEX s.public.i_index;
+
+statement error relation "s\.public\.i_index" does not exist
+DROP INDEX s.public.i_index;
+
+statement ok
+DROP INDEX IF EXISTS s.public.i_index;
+
+statement ok
+DROP TABLE s.public.test;
+
+# multi-dimensional index
+statement ok
+CREATE TABLE s.public.test(i INTEGER, j INTEGER);
+
+statement ok
+INSERT INTO s.public.test VALUES (1, 10), (2, 20), (3, 30);
+
+statement ok
+CREATE INDEX i_index ON s.public.test(i, j);
+
+query
+SELECT * FROM s.public.test WHERE i=2 AND j=20
+----
+2	20
+
+statement ok
+DROP INDEX s.public.i_index
+
+statement ok
+DROP TABLE s.public.test
+
+# index with a function
+statement ok
+CREATE TABLE s.public.test(s VARCHAR);
+
+statement ok
+INSERT INTO s.public.test VALUES ('HELLO'), ('hello')
+
+statement error is duplicated
+CREATE UNIQUE INDEX i_index ON s.public.test(LOWER(s))
+
+statement ok
+CREATE INDEX i_index ON s.public.test(LOWER(s))
+
+query rowsort
+SELECT * FROM s.public.test WHERE LOWER(s)='hello'
+----
+HELLO
+hello

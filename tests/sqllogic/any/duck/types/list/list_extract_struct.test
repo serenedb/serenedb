@@ -1,0 +1,78 @@
+show-column-names false
+
+# description: Test list extract on list of structs
+
+# list extract for structs
+statement ok
+CREATE TABLE a AS SELECT
+	[
+		{'a': 3, 'b': NULL},
+		NULL,
+		{'a': NULL, 'b': 'hello'}
+	] l;
+
+query
+SELECT * FROM a
+----
+{"(3,)",NULL,"(,hello)"}
+
+query
+SELECT l[1] FROM a
+----
+(3,)
+
+query
+SELECT l[2] FROM a
+----
+NULL
+
+query
+SELECT l[3] FROM a
+----
+(,hello)
+
+# nested structs
+statement ok
+CREATE TABLE nested AS SELECT
+	[
+		{'a': 3, 'b': {'x': 3, 'y': [1, 2, 3]}},
+		NULL,
+		{'a': NULL, 'b': {'x': NULL, 'y': [4, 5]}},
+		{'a': 27, 'b': NULL},
+		{'a': NULL, 'b': {'x': 7, 'y': NULL}}
+	] l;
+
+query
+SELECT * FROM nested
+----
+{"(3,\\"(3,\\"\\"{1,2,3}\\"\\")\\")",NULL,"(,\\"(,\\"\\"{4,5}\\"\\")\\")","(27,)","(,\\"(7,)\\")"}
+
+query
+SELECT l[1] FROM nested
+----
+(3,"(3,""{1,2,3}"")")
+
+query
+SELECT l[2] FROM nested
+----
+NULL
+
+query
+SELECT l[3] FROM nested
+----
+(,"(,""{4,5}"")")
+
+query
+SELECT l[4] FROM nested
+----
+(27,)
+
+query
+SELECT l[5] FROM nested
+----
+(,"(7,)")
+
+query
+SELECT l[5]['b'] FROM nested
+----
+(7,)

@@ -1,0 +1,59 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: With commit.manifest-merge.enabled=false, behaves as FastAppend (data unchanged)
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.no_merge_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.no_merge_tbl (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'commit.manifest-merge.enabled' = 'false',
+	'commit.manifest.min-count-to-merge' = '2'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.no_merge_tbl values (1, 'a'), (2, 'b');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.no_merge_tbl values (3, 'c'), (4, 'd');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.no_merge_tbl values (5, 'e'), (6, 'f');
+
+# Data is correct regardless of merge being disabled.
+query
+select id, data from my_datalake.default_${__DATABASE__}.no_merge_tbl order by id;
+----
+1	a
+2	b
+3	c
+4	d
+5	e
+6	f
+
+# With merge disabled, FastAppend keeps one manifest per commit: three commits -> three manifests.
+query
+select count(*) >= 3 from (
+	select distinct manifest_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.no_merge_tbl')
+);
+----
+t
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.no_merge_tbl;

@@ -1,0 +1,96 @@
+# A row written while another transaction holds an uncommitted dictionary and
+# the index built on it is tokenized for that index, whether the build commits
+# or rolls back.
+
+statement ok
+CREATE TABLE iud_docs (id INTEGER PRIMARY KEY, body VARCHAR);
+
+statement ok
+INSERT INTO iud_docs VALUES (1, 'Alpha one');
+
+
+connection builder
+statement ok
+BEGIN
+
+
+connection builder
+statement ok
+CREATE TEXT SEARCH DICTIONARY iud_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+connection builder
+statement ok
+CREATE INDEX iud_idx ON iud_docs USING inverted (id, body iud_words);
+
+
+connection writer
+statement ok
+INSERT INTO iud_docs VALUES (2, 'Alpha two');
+
+
+connection builder
+statement ok
+COMMIT
+
+
+statement ok
+VACUUM iud_docs;
+
+query
+SELECT id FROM iud_idx WHERE body @@ 'alpha' ORDER BY id;
+----
+id
+1
+2
+
+
+connection builder
+statement ok
+BEGIN
+
+
+connection builder
+statement ok
+CREATE TEXT SEARCH DICTIONARY iud_gone AS split_text(case := 'upper') WITH (frequency);
+
+
+connection builder
+statement ok
+CREATE INDEX iud_gone_idx ON iud_docs USING inverted (id, body iud_gone);
+
+
+connection writer
+statement ok
+INSERT INTO iud_docs VALUES (3, 'Alpha three');
+
+
+connection builder
+statement ok
+ROLLBACK
+
+
+statement ok
+VACUUM iud_docs;
+
+query
+SELECT id FROM iud_idx WHERE body @@ 'alpha' ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM iud_docs ORDER BY id;
+----
+id
+1
+2
+3
+
+statement ok
+DROP TABLE iud_docs;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY iud_words;

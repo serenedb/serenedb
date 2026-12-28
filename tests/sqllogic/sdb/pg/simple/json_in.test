@@ -1,0 +1,21 @@
+query
+SELECT jsonin('{"a": 1}') AS o, jsonin('[1,{"b":null}]') AS a, jsonin('null') AS n;
+----
+o	a	n
+{"a": 1}	[1,{"b":null}]	null
+
+
+statement error invalid input syntax for type json
+SELECT jsonin('nope');
+
+
+statement error invalid input syntax for type json
+SELECT jsonin('nul');
+
+
+statement error invalid input syntax for type json
+SELECT jsonin('[1,nope]');
+
+
+statement error invalid input syntax for type json
+SELECT jsonin('1 2');

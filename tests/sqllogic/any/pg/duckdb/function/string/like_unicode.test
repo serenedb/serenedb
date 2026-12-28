@@ -1,0 +1,55 @@
+# description: Test _ and like unicode characters
+
+statement ok
+CREATE TABLE t0 (c0 VARCHAR);
+
+statement ok
+INSERT INTO t0 VALUES ('票'),('t'),('%'),('丑'),('多'), ('🦆');
+
+query
+SELECT count(*) FROM t0 WHERE t0.c0 LIKE '_';
+----
+count
+6
+
+query
+SELECT count(*) FROM t0 WHERE t0.c0 ILIKE '_';
+----
+count
+6
+
+query
+SELECT '🦆a🦆' LIKE '_a_'
+----
+?column?
+t
+
+query
+SELECT '🦆a🦆' ILIKE '_A_'
+----
+?column?
+t
+
+query
+SELECT 'BaB' ILIKE '_A_'
+----
+?column?
+t
+
+query
+SELECT '🦆🦆' ILIKE '_'
+----
+?column?
+f
+
+query
+SELECT '🦆🦆' ILIKE '__'
+----
+?column?
+t
+
+query
+SELECT '🦆🦆' ILIKE '___'
+----
+?column?
+f

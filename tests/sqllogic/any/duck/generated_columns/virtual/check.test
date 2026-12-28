@@ -1,0 +1,84 @@
+show-column-names false
+
+# description: Test generated columns with the CHECK constraint
+
+#Check constraint involving a generated column is not supported
+
+# Using a CHECK constraint that doesnt involve the generated column itself is fine
+statement ok
+CREATE TABLE unit (
+	price INTEGER,
+	amount_sold AS (price) CHECK (price > 5),
+);
+
+# When it references a generated column, it fails
+onlyif duckdb
+statement error
+CREATE TABLE tbl (
+	price INTEGER,
+	amount_sold AS (price) CHECK (amount_sold > 5)
+);
+----
+Binder Error: Constraints on generated columns are not supported yet
+
+
+# SereneDB checks generated columns, as PostgreSQL does
+skipif duckdb
+statement ok
+CREATE TABLE tbl (
+	price INTEGER,
+	amount_sold AS (price + 1) CHECK (amount_sold > 5)
+);
+
+skipif duckdb
+statement ok
+INSERT INTO tbl VALUES (5);
+
+skipif duckdb
+statement error new row for relation "tbl" violates check constraint "tbl_amount_sold_check"
+INSERT INTO tbl VALUES (4);
+
+skipif duckdb
+statement ok
+DROP TABLE tbl;
+
+# Also when used in this way
+onlyif duckdb
+statement error
+CREATE TABLE tbl (
+	price INTEGER,
+	amount_sold AS (price),
+	CHECK (amount_sold > price)
+);
+----
+Binder Error: Constraints on generated columns are not supported yet
+
+
+# as above
+skipif duckdb
+statement ok
+CREATE TABLE tbl (
+	price INTEGER,
+	amount_sold AS (price),
+	CHECK (amount_sold > price)
+);
+
+skipif duckdb
+statement error new row for relation "tbl" violates check constraint "tbl_check"
+INSERT INTO tbl VALUES (5);
+
+statement ok
+CREATE TABLE chk (
+	g1 AS (x),
+	g2 AS (x),
+	x INTEGER,
+	CHECK (x > 5)
+);
+
+statement ok
+INSERT INTO chk VALUES (6);
+
+statement error
+INSERT INTO chk VALUES (3);
+----
+<REGEX>:.*(constraint failed|new row for relation "chk" violates check constraint "chk_x_check").*

@@ -1,0 +1,54 @@
+# description: Test NULL versions
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (NULL, 3)
+
+connection con1
+query
+SELECT * FROM integers
+----
+i	j
+NULL	3
+
+# begin a transaction in con2
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# update the row in con1
+connection con1
+statement ok
+UPDATE integers SET i=1,j=1
+
+# con1 should see the value "1"
+connection con1
+query
+SELECT * FROM integers
+----
+i	j
+1	1
+
+# con2 should see the value "NULL"
+connection con2
+query
+SELECT * FROM integers
+----
+i	j
+1	1
+
+# after a rollback con2 should see the value "1" as well
+connection con2
+statement ok
+ROLLBACK
+
+connection con1
+query
+SELECT * FROM integers
+----
+i	j
+1	1

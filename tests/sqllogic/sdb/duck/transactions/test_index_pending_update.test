@@ -1,0 +1,59 @@
+show-column-names false
+
+# description: Test index with pending updates
+
+# we cannot create an index with pending updates
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2), (3)
+
+# update a value
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+UPDATE integers SET i=4 WHERE i=1
+
+# failed to create an index: pending updates
+# serened builds the index without waiting for the other transaction's update, as documented
+connection con1
+statement ok
+CREATE INDEX i_index ON integers(i)
+
+# now we commit
+# an UPDATE of an indexed column from before the index existed fails at COMMIT, as documented
+connection con2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "integers"
+
+
+# no more pending updates: creating the index works now
+# the index already exists
+connection con1
+statement error
+CREATE INDEX i_index ON integers(i)
+----
+db error: ERROR: relation "i_index" already exists
+
+
+# con2's UPDATE was rolled back
+connection con1
+query
+SELECT COUNT(*) FROM integers WHERE i=4
+----
+0
+
+# as above
+connection con2
+query
+SELECT COUNT(*) FROM integers WHERE i=4
+----
+0

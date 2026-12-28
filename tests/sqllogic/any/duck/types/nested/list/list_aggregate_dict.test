@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: Test lists with aggregations on a table with dictionary compression
+
+statement ok
+CREATE TABLE Hosts (ips varchar[]);
+
+statement ok
+INSERT INTO Hosts SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/ips.csv.gz';
+
+query
+SELECT min(list_string_agg(ips)) FROM Hosts
+----
+248.128.0.0
+
+query
+SELECT min(ips[1]) FROM Hosts
+----
+248.128.0.0
+
+query
+SELECT min([x[2:4] for x in ips if x[1]::int > 1]) FROM Hosts
+----
+{48.}

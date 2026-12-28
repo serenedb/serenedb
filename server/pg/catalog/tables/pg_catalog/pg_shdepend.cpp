@@ -18,20 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
+#include "catalog/session.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/comments.hpp"
 
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <ranges>
-
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/acl.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
@@ -40,114 +34,110 @@ constexpr SystemIndex kIndexes[] = {
   {kPgShdependSql["refobjid"], SystemLookup::Object},
 };
 
-bool Names(std::span<const duckdb::AclItem> acl, duckdb::idx_t role) {
-  return absl::c_any_of(acl, [&](const duckdb::AclItem& item) {
-    return item.grantee == role || item.grantor == role;
-  });
-}
-
 struct SharedDependency {
-  duckdb::idx_t dbid;
-  duckdb::idx_t classid;
-  duckdb::idx_t objid;
-  int32_t objsubid;
-  duckdb::idx_t refobjid;
-  char deptype;
+  Oid dbid = 0;
+  duckdb::idx_t classid = 0;
+  Oid objid = 0;
+  int32_t objsubid = 0;
+  Oid refobjid = 0;
+  char deptype = 'a';
 };
 
 class PgShdepend final : public SystemTableScan<kPgShdependSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{CatalogSetSource{
-    SystemCatalog::Cluster, duckdb::CatalogType::ROLE_ENTRY, kIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kRoles,
+    .indexes = kIndexes,
+    .builtin = true,
+  }};
 
   static constexpr auto kDependency = Shape<kSql, const SharedDependency>(
     Col<"dbid">(&SharedDependency::dbid),
     Col<"classid">(&SharedDependency::classid),
     Col<"objid">(&SharedDependency::objid),
     Col<"objsubid">(&SharedDependency::objsubid),
-    Col<"refclassid">([](const auto&) { return kPgAuthidTable; }),
+    Col<"refclassid">(kAlways<kPgAuthidTable>),
     Col<"refobjid">(&SharedDependency::refobjid),
     Col<"deptype">(&SharedDependency::deptype));
 
-  void Row(catalog::RoleCatalogEntry& role) {
-    if (role.oid == kRootUser) {
+  void Row(const Object& role, const catalog::RoleDefinition&) {
+    const auto oid = role.header.oid;
+    if (oid == catalog::kBootstrapRole) {
       return;
     }
-    auto& context = Context();
-    for (const auto& db :
-         catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
-      auto& database = db->GetCatalog().Cast<catalog::SereneDBCatalog>();
-      const auto transaction = database.GetCatalogTransaction(context);
-      database.Set(duckdb::CatalogType::SCHEMA_ENTRY)
-        .Scan(transaction, [&](duckdb::CatalogEntry& schema) {
-          Entry(db->oid, role.oid, schema);
-          schema.Cast<catalog::Schema>().ScanTree(
-            transaction, [&](duckdb::CatalogEntry& member) {
-              Entry(db->oid, role.oid, member);
-            });
-        });
-      for (auto* set : {&database.Servers(), &database.Subscriptions()}) {
-        set->Scan(transaction, [&](duckdb::CatalogEntry& entry) {
-          Entry(db->oid, role.oid, entry);
-        });
-      }
+    const auto dependents = [&](const catalog::CatalogVersion& version) {
+      version.ForEachReference(oid, [&](const catalog::ReferenceKey& key) {
+        const auto& object = *version.Find(key.object);
+        if (key.part == 0) {
+          Depend(object, oid);
+        } else if (!Owns(object, oid)) {
+          DependPart(object, key.part, oid);
+        }
+      });
+    };
+    const auto& view = View();
+    dependents(view.Stored());
+    if (&view.Session() != &view.Stored()) {
+      dependents(view.Session());
     }
-    auto& cluster = catalog::ClusterOf(context);
-    cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)
-      .Scan(
-        cluster.GetCatalogTransaction(context),
-        [&](duckdb::CatalogEntry& entry) {
-          Entry(kInvalidOid, role.oid, entry);
-          VisitDefaultAcls(
-            Context(), entry,
-            [&](duckdb::idx_t oid, const duckdb::DefaultAcl& row) {
-              if (row.role == role.oid) {
-                Depend(entry.oid, kPgDefaultAclTable, oid, 0, role.oid, 'o');
-              } else if (Names(row.acl, role.oid)) {
-                Depend(entry.oid, kPgDefaultAclTable, oid, 0, role.oid, 'a');
-              }
-            });
-        });
   }
 
  private:
-  void Entry(duckdb::idx_t database, duckdb::idx_t role,
-             const duckdb::CatalogEntry& entry) {
-    const auto classid = CatalogClassOid(entry.type);
-    if (classid == kInvalidOid ||
-        entry.type == duckdb::CatalogType::INDEX_ENTRY ||
-        entry.type == duckdb::CatalogType::ROLE_ENTRY) {
-      return;
+  static bool Owns(const Object& object, Oid role) {
+    const auto* privileges = object.If<catalog::DefaultPrivilegesDefinition>();
+    return object.header.owner == role ||
+           (privileges && privileges->role == role);
+  }
+
+  void Depend(const Object& object, Oid role) {
+    const auto& header = object.header;
+    SharedDependency row{
+      .classid = ClassOf(header.kind),
+      .objid = header.oid,
+      .refobjid = role,
+      .deptype = Owns(object, role) ? 'o' : 'a',
+    };
+    if (const auto* grants = object.If<catalog::WrapperGrantsDefinition>()) {
+      row.objid = grants->wrapper;
     }
-    if (entry.permissions.owner == role) {
-      Depend(database, classid, entry.oid, 0, role, 'o');
-      return;
-    }
-    if (Names(entry.permissions.acl, role)) {
-      Depend(database, classid, entry.oid, 0, role, 'a');
-    }
-    if (entry.type != duckdb::CatalogType::TABLE_ENTRY) {
-      return;
-    }
-    for (const auto& column :
-         entry.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
-      if (Names(column.Acl(), role)) {
-        Depend(database, classid, entry.oid, Attnum(column), role, 'a');
-      }
+    const auto* membership = object.If<catalog::MembershipDefinition>();
+    if (!membership || membership->grantor == role) {
+      Put(object, row);
     }
   }
 
-  void Depend(duckdb::idx_t database, duckdb::idx_t classid,
-              duckdb::idx_t objid, int32_t objsubid, duckdb::idx_t role,
-              char deptype) {
-    Emit<kDependency>({database, classid, objid, objsubid, role, deptype});
+  void DependPart(const Object& object, Oid part, Oid role) {
+    if (const auto attnum = AttnumOf(object, part)) {
+      Put(object, {.classid = ClassOf(object.header.kind),
+                   .objid = object.header.oid,
+                   .objsubid = attnum,
+                   .refobjid = role});
+    }
+  }
+
+  void Put(const Object& object, SharedDependency row) {
+    if (row.classid == 0 || !Sees(object)) {
+      return;
+    }
+    if (!catalog::IsPlace(object.header.kind)) {
+      const auto& view = View();
+      row.dbid = view.PlaceOf(object);
+      if (const auto& place = view.Find(row.dbid); place && !Sees(*place)) {
+        return;
+      }
+      if (row.dbid == 0 && catalog::IsSession(object.header.oid)) {
+        row.dbid = Context().Session().Place();
+      }
+    }
+    Emit<kDependency>(row);
   }
 };
 
 }  // namespace
 
-SystemTable gPgShdepend = SystemTableOf<PgShdepend>();
+constinit const SystemTable gPgShdepend = SystemTableOf<PgShdepend>();
 
 }  // namespace sdb::pg

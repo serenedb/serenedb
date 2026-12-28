@@ -1,0 +1,80 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: rewrite when fewer than min_input_files but total bytes meet the target
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_enough_bytes;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_enough_bytes (id INTEGER, payload VARCHAR);
+
+# Three modest files: each under the rewrite target, but combined size exceeds it.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_enough_bytes
+select i, repeat('x', 5000)
+from range(20) t(i);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_enough_bytes
+select i, repeat('y', 5000)
+from range(20, 40) t(i);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_enough_bytes
+select i, repeat('z', 5000)
+from range(40, 60) t(i);
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_enough_bytes')
+where content = 'DATA' and status <> 'DELETED';
+----
+3
+
+# Spark's default min is 75% of target (1500 here). Catalogs write slightly
+# different parquet sizes for the same rows (Nessie ~1.7KiB, fixture ~1.5KiB),
+# so files can land in the "leave-alone" category. Pin min_file_size_bytes above
+# actual file size so this test hits enough_bytes, not catalog writer variation.
+# Also pin max_file_size_bytes: Spark's default max is 180% of target (3600),
+# which would reject min 10000.
+# Three files is below min_input_files=5, but combined size meets the 2KiB target.
+query
+call iceberg_rewrite_data_files(
+	'my_datalake.default_${__DATABASE__}.rewrite_enough_bytes',
+	target_file_size_bytes => 2000,
+	min_file_size_bytes => 10000,
+	max_file_size_bytes => 1000000000,
+	min_input_files => 5
+);
+----
+3	<REGEX>:[1-9][0-9]*	<REGEX>:[1-9][0-9]*
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_enough_bytes;
+----
+60
+
+query
+select bool_and(manifest_sequence_number = (
+	select max(manifest_sequence_number)
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_enough_bytes')
+))
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_enough_bytes')
+where content = 'DATA' and status <> 'DELETED';
+----
+t
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_enough_bytes;

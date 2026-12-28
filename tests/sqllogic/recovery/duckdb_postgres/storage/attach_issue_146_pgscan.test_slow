@@ -1,0 +1,30 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test quoting in ATTACH with keyword identifiers
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS postgres_db (TYPE POSTGRES)
+
+statement ok
+DROP TABLE IF EXISTS postgres_db.public.test_table_1;
+
+statement ok
+DROP TABLE IF EXISTS postgres_db.public.test_table_2;
+
+statement ok
+create table postgres_db.public.test_table_1 (id int);
+
+statement ok
+create table postgres_db.public.test_table_2 as select * from values ( (1) ) as V(id) where id not in (select id from postgres_db.public.test_table_1);

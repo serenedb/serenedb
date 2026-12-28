@@ -1,0 +1,36 @@
+# description: AFTER UPDATE transition tables see every row of an UPDATE that updates in place the rows keeping their indexed values
+
+statement ok
+CREATE TABLE p (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, v INTEGER);
+
+statement ok
+CREATE TABLE c (pu INTEGER REFERENCES p (u));
+
+statement ok
+CREATE TABLE audit (id INTEGER, old_u INTEGER, new_u INTEGER, old_v INTEGER, new_v INTEGER);
+
+statement ok
+UPDATE p SET u = CASE WHEN id % 2 = 0 AND id > 2 THEN -u ELSE u END, v = v + 1;
+
+# UPDATE ... FROM matching each row twice: one image per row in the transition tables
+statement ok
+DELETE FROM audit;
+
+statement ok
+CREATE TABLE src (id INTEGER, u INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO src VALUES (1, 10, 100), (1, 10, 101), (2, 20, 200), (2, 20, 201), (3, 31, 300), (3, 31, 301);
+
+statement ok
+UPDATE p SET u = src.u, v = src.v FROM src WHERE p.id = src.id;
+
+query
+SELECT id, old_u, new_u, old_v, new_v IN (100 * id, 100 * id + 1) FROM audit ORDER BY id;
+----
+id	old_u	new_u	old_v	?column?
+
+query
+SELECT id, u, v IN (100 * id, 100 * id + 1) FROM p WHERE id <= 3 ORDER BY id;
+----
+id	u	?column?

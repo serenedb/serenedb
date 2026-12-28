@@ -1,0 +1,106 @@
+hash-threshold 100
+
+statement ok
+SET compaction_interval = 0
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sds_words AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position)
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sds_grams AS
+    generate_ngrams(2, 2, preserve_original := false)
+    WITH (frequency, position)
+
+
+statement ok
+CREATE TABLE sds (id INTEGER PRIMARY KEY, body VARCHAR, word VARCHAR)
+
+
+statement ok
+CREATE INDEX sds_idx ON sds USING inverted(id, body sds_words, word sds_grams)
+
+
+statement ok
+INSERT INTO sds VALUES (1, 'quick brown fox', 'hello')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sds
+
+
+statement ok
+INSERT INTO sds VALUES (2, 'lazy brown dog', 'help')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sds
+
+
+statement ok
+INSERT INTO sds VALUES (3, 'quick red fox', 'world')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sds
+
+
+query I
+SELECT id FROM sds_idx WHERE body @@ ts_phrase('brown fox') ORDER BY id
+----
+id
+1
+
+
+query I
+SELECT id FROM sds_idx WHERE body @@ ts_phrase('red fox') ORDER BY id
+----
+id
+3
+
+
+query I
+SELECT id FROM sds_idx WHERE body @@ ts_like('qui%') ORDER BY id
+----
+id
+1
+3
+
+
+query I
+SELECT id FROM sds_idx WHERE body @@ (ts_phrase('quick') && ts_phrase('fox')) ORDER BY id
+----
+id
+1
+3
+
+
+query I
+SELECT id FROM sds_idx WHERE word @@ ts_ngram('hello') ORDER BY id
+----
+id
+1
+
+
+query TI
+SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
+FROM sds_idx WHERE id < 3 ORDER BY term
+----
+term	docs
+brown	2
+dog	1
+fox	1
+lazy	1
+quick	1
+
+
+query I
+SELECT id FROM sds_idx WHERE body @@ ts_phrase('brown')
+ORDER BY BM25(sds_idx.tableoid) DESC, id LIMIT 2
+----
+id
+1
+2

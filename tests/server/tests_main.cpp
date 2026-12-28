@@ -20,36 +20,47 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/utils/cpu_features.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <cstdlib>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/utils/command.hpp>
+#include <memory>
 
-#include "engine_context.h"
-#include "query/config.h"
+#include "app/embedded.hpp"
+#include "catalog/test_source.hpp"
+#include "engine_context.hpp"
+#include "gtest_command.hpp"
+#include "test_functions.hpp"
 
 namespace sdb::test {
 namespace {
 
 constinit duckdb::Connection* gEngineConnection = nullptr;
 
+int RunTests(int argc, char** argv) {
+  auto args = CommandArgv(argc, argv, "test");
+  int count = static_cast<int>(args.size()) - 1;
+  ::testing::InitGoogleTest(&count, args.data());
+  if (!SelectTests([](std::string_view file) {
+        return file.find("tests/server/") != std::string_view::npos;
+      })) {
+    return EXIT_FAILURE;
+  }
+  catalog::test::AddTestSource();
+  AddTestFunctions();
+  app::StartEmbedded(true);
+  auto connection = std::make_unique<duckdb::Connection>();
+  gEngineConnection = connection.get();
+  const int rc = RUN_ALL_TESTS();
+  gEngineConnection = nullptr;
+  connection.reset();
+  app::StopEmbedded();
+  return rc;
+}
+
+SDB_COMMAND kTest{"test", &RunTests};
+
 }  // namespace
 
 duckdb::ClientContext& EngineContext() { return *gEngineConnection->context; }
 
 }  // namespace sdb::test
-
-int main(int argc, char** argv) {
-  irs::CheckCpuFeatures(argv[0]);
-  ::testing::InitGoogleTest(&argc, argv);
-  irs::InitOptimizeRules();
-  irs::DuckDBEngine::Instance().Initialize(
-    &sdb::connector::RegisterConfigVariables);
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
-  sdb::test::gEngineConnection = connection.get();
-  const int rc = RUN_ALL_TESTS();
-  sdb::test::gEngineConnection = nullptr;
-  connection.reset();
-  irs::DuckDBEngine::Instance().CloseDatabases();
-  irs::DuckDBEngine::Instance().Shutdown();
-  return rc;
-}

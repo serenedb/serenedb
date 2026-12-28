@@ -1,0 +1,142 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test SHOW SCHEMAS and USE
+
+# serened lists every schema of its databases, postgres and the file's own one, whose name changes from run to run, and its default schema is public
+# what is built in exists once and is listed in the current database
+query
+SHOW SCHEMAS
+----
+postgres	public	f
+<slt:ignore>	information_schema	f
+<slt:ignore>	pg_catalog	f
+<slt:ignore>	public	t
+<slt:ignore>	sdb_docs	f
+
+# add extra db
+statement ok
+CREATE DATABASE new_database;
+
+# as above
+query rowsort
+SHOW SCHEMAS
+----
+new_database	public	f
+postgres	public	f
+<slt:ignore>	information_schema	f
+<slt:ignore>	pg_catalog	f
+<slt:ignore>	public	t
+<slt:ignore>	sdb_docs	f
+
+# check correctness after USE
+statement ok
+USE new_database;
+
+# as above
+query rowsort
+SHOW SCHEMAS
+----
+new_database	information_schema	f
+new_database	pg_catalog	f
+new_database	public	t
+new_database	sdb_docs	f
+postgres	public	f
+<slt:ignore>	public	f
+
+# check multiple dbs with multiple schemas
+statement ok
+CREATE SCHEMA new_s1;
+
+statement ok
+CREATE SCHEMA new_s2;
+
+statement ok
+CREATE SCHEMA ${__DATABASE__}.mem_s1;
+
+# as above
+query rowsort
+SHOW SCHEMAS
+----
+new_database	information_schema	f
+new_database	new_s1	f
+new_database	new_s2	f
+new_database	pg_catalog	f
+new_database	public	t
+new_database	sdb_docs	f
+postgres	public	f
+<slt:ignore>	mem_s1	f
+<slt:ignore>	public	f
+
+# USE non-default schema
+statement ok
+USE new_database.new_s2;
+
+# as above
+query rowsort
+SHOW SCHEMAS
+----
+new_database	information_schema	f
+new_database	new_s1	f
+new_database	new_s2	t
+new_database	pg_catalog	f
+new_database	public	f
+new_database	sdb_docs	f
+postgres	public	f
+<slt:ignore>	mem_s1	f
+<slt:ignore>	public	f
+
+# drop active schema - the search_path keeps naming it, so no schema is current (as in PostgreSQL)
+statement ok
+DROP SCHEMA new_database.new_s2;
+
+# as above
+query rowsort
+SHOW SCHEMAS
+----
+new_database	information_schema	f
+new_database	new_s1	f
+new_database	pg_catalog	f
+new_database	public	f
+new_database	sdb_docs	f
+postgres	public	f
+<slt:ignore>	mem_s1	f
+<slt:ignore>	public	f
+
+# detach default db
+# DuckDB's default database memory is the file's own database here, and serened's DETACH refuses a database CREATE DATABASE made, as its docs say
+statement error
+DETACH ${__DATABASE__};
+----
+db error: ERROR: "<slt:ignore>" is not attached to this session
+HINT: It is a database of the instance, use DROP DATABASE.
+
+
+# as above, so the file's own database stays
+query rowsort
+SHOW SCHEMAS
+----
+new_database	information_schema	f
+new_database	new_s1	f
+new_database	pg_catalog	f
+new_database	public	f
+new_database	sdb_docs	f
+postgres	public	f
+<slt:ignore>	mem_s1	f
+<slt:ignore>	public	f
+
+# DESCRIBE is alias for SHOW
+# as above
+query rowsort
+DESCRIBE SCHEMAS
+----
+new_database	information_schema	f
+new_database	new_s1	f
+new_database	pg_catalog	f
+new_database	public	f
+new_database	sdb_docs	f
+postgres	public	f
+<slt:ignore>	mem_s1	f
+<slt:ignore>	public	f

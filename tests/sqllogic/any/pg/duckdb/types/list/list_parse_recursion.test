@@ -1,0 +1,7 @@
+# description: Test string -> list conversion of very deeply nested lists
+
+# serened words this error as DuckDB does
+statement error
+SELECT REPEAT ( '[{"a":' , 100000 )::INT[]
+----
+<REGEX>:.*(malformed array literal|can't be cast to the destination type INTEGER\[\]).*

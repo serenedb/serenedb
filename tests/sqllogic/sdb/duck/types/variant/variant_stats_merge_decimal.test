@@ -1,0 +1,31 @@
+query
+SELECT v::VARCHAR AS s FROM
+    (SELECT i::DECIMAL(4,1)::VARIANT v FROM range(2) r(i)
+     UNION ALL SELECT i::DECIMAL(9,3)::VARIANT FROM range(2) r(i)) t
+ORDER BY s;
+----
+s
+0.0
+0.000
+1.0
+1.000
+
+query
+SELECT (CASE WHEN i = 0 THEN i::DECIMAL(4,1)::VARIANT ELSE i::DECIMAL(4,2)::VARIANT END)::VARCHAR AS s
+FROM range(2) r(i) ORDER BY i;
+----
+s
+0.0
+1.00
+
+query
+SELECT v::VARCHAR AS s FROM
+    (SELECT i::DECIMAL(4,1)::VARIANT v FROM range(2) r(i)
+     UNION ALL SELECT i::DECIMAL(9,1)::VARIANT FROM range(2) r(i)) t
+ORDER BY s;
+----
+s
+0.0
+0.0
+1.0
+1.0

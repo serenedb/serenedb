@@ -1,0 +1,80 @@
+show-column-names false
+
+# description: Chained IN predicates bind from left to right
+
+query
+SELECT 1 IN (1, 2) IN (TRUE, FALSE);
+----
+t
+
+query
+SELECT 3 IN (1, 2) IN (FALSE);
+----
+t
+
+query
+SELECT 1 IN (1, 2) NOT IN (FALSE);
+----
+t
+
+query
+SELECT 1 IN (1, 2) BETWEEN FALSE AND TRUE;
+----
+t
+
+query
+SELECT 1 IN (1, 2) NOT BETWEEN FALSE AND TRUE;
+----
+f
+
+query
+SELECT 1 IN (1) IN (TRUE) BETWEEN FALSE AND TRUE;
+----
+t
+
+query
+SELECT 1 IN [1, 2] IN (TRUE);
+----
+t
+
+query
+SELECT 1 IN (SELECT 1) IN (TRUE);
+----
+t
+
+query
+SELECT NOT 1 IN (1) IN (TRUE);
+----
+f
+
+query
+SELECT 1 IN (1) IN (FALSE) = FALSE;
+----
+t
+
+query
+SELECT FALSE OR 0 IN (1) IN (FALSE) AND TRUE;
+----
+t
+
+statement error
+SELECT 1 IN (1) LIKE 'true';
+
+statement error
+SELECT 1 BETWEEN 0 AND 2 IN (TRUE);
+
+query
+SELECT (1 BETWEEN 0 AND 2) IN (TRUE);
+----
+t
+
+statement error
+SELECT '1' LIKE '1' IN (TRUE);
+
+query
+SELECT 'a' LIKE 'a' ESCAPE '' = TRUE;
+----
+t
+
+statement error
+SELECT 1 IN (1) LIKE 'true' ESCAPE '' IN (TRUE);

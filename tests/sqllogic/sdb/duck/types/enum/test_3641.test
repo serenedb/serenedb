@@ -1,0 +1,49 @@
+show-column-names false
+
+# description: Test Enum -> Enum missing conversion
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TYPE mood_2 AS ENUM ('very sad', 'very ok', 'very happy');
+
+statement ok
+CREATE TABLE m (
+    m mood,
+    m_2 mood_2
+);
+
+statement ok
+insert into m values ('sad', 'very sad')
+
+query
+select * from m where m = ''::VARCHAR
+----
+
+# serened converts the text to the enum type, and a text that isn't one of its values compares as NULL, as its docs on enums say
+query
+SELECT m='' FROM m
+----
+NULL
+
+statement ok
+PREPARE v1 AS SELECT m=? FROM m;
+
+# as above
+query
+EXECUTE v1('')
+----
+NULL
+
+# implicit cast
+query
+SELECT * FROM m WHERE m=m_2
+----
+
+# explicit cast
+# serened names an enum type by its name, as PostgreSQL does
+statement error
+SELECT * FROM m WHERE m::mood_2=m_2
+----
+db error: ERROR: Type mood with value sad can't be cast to the destination type mood_2 when casting from source column m

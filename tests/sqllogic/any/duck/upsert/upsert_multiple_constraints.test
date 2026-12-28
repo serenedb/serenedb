@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test upsert with a mix of primary / unique constraints
+
+statement ok
+CREATE TABLE IF NOT EXISTS tbl (id INTEGER PRIMARY KEY, uniq INTEGER, UNIQUE(uniq));
+
+statement count 1
+INSERT OR IGNORE INTO tbl VALUES (1, 1), (2, 1);
+
+query
+SELECT uniq FROM tbl
+----
+1

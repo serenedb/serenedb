@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Issue 586
+
+# NOACCENT.NOCASE comparison with a special character results in a segmentation fault
+query
+SELECT ''='Ʇ';
+----
+f
+
+query
+SELECT '' COLLATE NOACCENT.NOCASE='Ʇ';
+----
+f

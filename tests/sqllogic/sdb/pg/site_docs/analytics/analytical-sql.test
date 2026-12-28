@@ -1,0 +1,289 @@
+# DOCS_TEST: sales
+
+# DOCS_TEST_BODY
+
+statement ok
+SET threads = 1;
+
+statement ok
+SELECT setseed(0.42);
+
+statement ok
+CREATE TABLE sales AS
+SELECT
+    i AS id,
+    DATE '2024-01-01' + CAST(floor(random() * 366) AS INTEGER) AS day,
+    ['north', 'south', 'east', 'west'][1 + CAST(floor(random() * 4) AS INTEGER)] AS region,
+    ['laptop', 'phone', 'tablet'][1 + CAST(floor(random() * 3) AS INTEGER)] AS product,
+    1 + CAST(floor(random() * 20000) AS INTEGER) AS customer_id,
+    CAST(5 + random() * 495 AS DECIMAL(10, 2)) AS amount
+FROM generate_series(1, 100000) AS t(i);
+
+statement ok
+RESET threads;
+
+query
+SELECT *
+FROM sales
+ORDER BY id
+LIMIT 5;
+----
+id	day	region	product	customer_id	amount
+1	2024-09-30	south	laptop	15872	286.57
+2	2024-09-03	south	laptop	86	373.61
+3	2024-08-09	south	phone	8775	303.26
+4	2024-11-21	west	phone	4798	88.45
+5	2024-08-06	north	laptop	16824	45.85
+
+# DOCS_TEST: filter
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    region,
+    count(*) AS orders,
+    count(*) FILTER (WHERE amount >= 400) AS large_orders,
+    sum(amount) FILTER (WHERE product = 'phone') AS phone_revenue
+FROM sales
+GROUP BY region
+ORDER BY region;
+----
+region	orders	large_orders	phone_revenue
+east	24949	5165	2133031.21
+north	24977	5088	2139937.15
+south	25069	5174	2133957.93
+west	25005	4955	2122584.60
+
+# DOCS_TEST: rollup
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    region,
+    product,
+    sum(amount) AS revenue,
+    grouping(region, product) AS level
+FROM sales
+WHERE region IN ('north', 'south')
+GROUP BY ROLLUP (region, product)
+ORDER BY region NULLS LAST, product NULLS LAST;
+----
+region	product	revenue	level
+north	laptop	2101543.71	0
+north	phone	2139937.15	0
+north	tablet	2101307.21	0
+north	NULL	6342788.07	1
+south	laptop	2076122.11	0
+south	phone	2133957.93	0
+south	tablet	2154799.58	0
+south	NULL	6364879.62	1
+NULL	NULL	12707667.69	3
+
+# DOCS_TEST: grouping_sets
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    region,
+    product,
+    count(*) AS orders
+FROM sales
+GROUP BY GROUPING SETS ((region), (product), ())
+ORDER BY region NULLS LAST, product NULLS LAST;
+----
+region	product	orders
+east	NULL	24949
+north	NULL	24977
+south	NULL	25069
+west	NULL	25005
+NULL	laptop	33028
+NULL	phone	33551
+NULL	tablet	33421
+NULL	NULL	100000
+
+# DOCS_TEST: running_total
+
+# DOCS_TEST_BODY
+
+query
+WITH monthly AS (
+    SELECT
+        CAST(date_trunc('month', day) AS DATE) AS month,
+        sum(amount) AS revenue
+    FROM sales
+    WHERE region = 'north' AND day < DATE '2024-07-01'
+    GROUP BY ALL
+)
+SELECT
+    month,
+    revenue,
+    sum(revenue) OVER (ORDER BY month) AS running_total,
+    round(avg(revenue) OVER (ORDER BY month ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2) AS moving_avg
+FROM monthly
+ORDER BY month;
+----
+month	revenue	running_total	moving_avg
+2024-01-01	520119.30	520119.30	520119.3
+2024-02-01	518004.68	1038123.98	519061.99
+2024-03-01	537835.91	1575959.89	525319.96
+2024-04-01	526740.73	2102700.62	527527.11
+2024-05-01	532719.55	2635420.17	532432.06
+2024-06-01	499502.86	3134923.03	519654.38
+
+# DOCS_TEST: rank
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    product,
+    region,
+    sum(amount) AS revenue,
+    rank() OVER (PARTITION BY product ORDER BY sum(amount) DESC) AS rank_in_product
+FROM sales
+GROUP BY product, region
+ORDER BY product, rank_in_product;
+----
+product	region	revenue	rank_in_product
+laptop	north	2101543.71	1
+laptop	east	2082250.35	2
+laptop	south	2076122.11	3
+laptop	west	2068485.15	4
+phone	north	2139937.15	1
+phone	south	2133957.93	2
+phone	east	2133031.21	3
+phone	west	2122584.60	4
+tablet	south	2154799.58	1
+tablet	east	2106089.73	2
+tablet	north	2101307.21	3
+tablet	west	2091356.81	4
+
+# DOCS_TEST: qualify
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    region,
+    customer_id,
+    sum(amount) AS revenue
+FROM sales
+GROUP BY region, customer_id
+QUALIFY row_number() OVER (PARTITION BY region ORDER BY sum(amount) DESC, customer_id) <= 2
+ORDER BY region, revenue DESC;
+----
+region	customer_id	revenue
+east	14685	2591.69
+east	1712	2279.88
+north	4716	2644.91
+north	10709	2599.90
+south	9512	2305.48
+south	928	2210.46
+west	16715	2541.15
+west	12565	2319.26
+
+# DOCS_TEST: pivot
+
+# DOCS_TEST_BODY
+
+query
+PIVOT (SELECT region, product, amount FROM sales)
+ON product
+USING sum(amount)
+GROUP BY region
+ORDER BY region;
+----
+region	laptop	phone	tablet
+east	2082250.35	2133031.21	2106089.73
+north	2101543.71	2139937.15	2101307.21
+south	2076122.11	2133957.93	2154799.58
+west	2068485.15	2122584.60	2091356.81
+
+# DOCS_TEST: unpivot
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE revenue_by_product AS
+PIVOT (SELECT region, product, amount FROM sales)
+ON product
+USING sum(amount)
+GROUP BY region;
+
+query
+UNPIVOT revenue_by_product
+ON laptop, phone, tablet
+INTO NAME product VALUE revenue
+ORDER BY region, product
+LIMIT 6;
+----
+region	product	revenue
+east	laptop	2082250.35
+east	phone	2133031.21
+east	tablet	2106089.73
+north	laptop	2101543.71
+north	phone	2139937.15
+north	tablet	2101307.21
+
+# DOCS_TEST: approx_count
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    count(DISTINCT customer_id) AS exact_customers,
+    approx_count_distinct(customer_id) AS approx_customers
+FROM sales;
+----
+exact_customers	approx_customers
+19860	19966
+
+# DOCS_TEST: quantile_kinds
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    quantile_disc(x, 0.5) AS disc,
+    quantile_cont(x, 0.5) AS cont
+FROM (VALUES (1), (2), (3), (10)) AS t(x);
+----
+disc	cont
+2	2.5
+
+# DOCS_TEST: quantiles
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    quantile_cont(amount, [0.5, 0.9, 0.99]) AS exact,
+    approx_quantile(amount, [0.5, 0.9, 0.99]) AS approx
+FROM sales;
+----
+exact	approx
+{253.51,450.70,495.02}	{253.52,450.70,495.00}
+
+# DOCS_TEST: percentile
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    percentile_cont(0.9) WITHIN GROUP (ORDER BY amount) AS p90_cont,
+    percentile_disc(0.9) WITHIN GROUP (ORDER BY amount) AS p90_disc
+FROM sales;
+----
+p90_cont	p90_disc
+450.70	450.70
+
+# DOCS_TEST_END
+
+statement ok
+DROP TABLE revenue_by_product;
+
+statement ok
+DROP TABLE sales;

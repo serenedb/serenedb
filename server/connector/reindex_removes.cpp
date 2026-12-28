@@ -18,38 +18,37 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/reindex_removes.h"
+#include "connector/reindex_removes.hpp"
 
 #include <absl/algorithm/container.h>
 #include <roaring/roaring64.h>
 
 #include <algorithm>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/unordered_map.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
+#include <iresearch/common/sorting/ordered_words.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/ordering/radix_sort.hpp>
+#include <iresearch/utils/ordering/sort_keys.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
-#include <roaring/roaring.hh>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "connector/term_dict.h"
+#include "connector/term_dict.hpp"
 
 namespace sdb::connector {
 namespace {
 
 using DeleteMask = IcebergObserve::DeleteMask;
-using EqRow = std::pair<uint64_t, int64_t>;
 using DeadRows = roaring::api::roaring64_bitmap_t;
-using DeletionVector = duckdb::unordered_map<int32_t, roaring::Roaring>;
 
 constexpr int64_t kMinRow = std::numeric_limits<int64_t>::min();
 constexpr int64_t kMaxRow = std::numeric_limits<int64_t>::max();
@@ -67,41 +66,19 @@ bool ContainsIn(const DeadRows* rows, int64_t row) {
                    rows, static_cast<uint64_t>(row));
 }
 
-bool AnyIn(const DeletionVector* dv, int64_t first, int64_t last) {
-  return dv && absl::c_any_of(*dv, [&](const auto& bucket) {
-           const auto base = static_cast<int64_t>(bucket.first) << 32;
-           const auto from = std::max(first, base);
-           const auto to = std::min(
-             last, base + int64_t{std::numeric_limits<uint32_t>::max()});
-           return from <= to &&
-                  roaring::api::roaring_bitmap_intersect_with_range(
-                    &bucket.second.roaring, from - base, to - base + 1);
-         });
+auto RowAtOrAfter(std::span<const FileRow> rows, int64_t row) {
+  return absl::c_lower_bound(
+    rows, row, [](const FileRow& eq, int64_t value) { return eq.row < value; });
 }
 
-bool ContainsIn(const DeletionVector* dv, int64_t row) {
-  if (!dv) {
-    return false;
-  }
-  const auto bucket = dv->find(static_cast<int32_t>(row >> 32));
-  return bucket != dv->end() &&
-         bucket->second.contains(static_cast<uint32_t>(row));
-}
-
-auto RowAtOrAfter(std::span<const EqRow> rows, int64_t row) {
-  return absl::c_lower_bound(rows, row, [](const EqRow& eq, int64_t value) {
-    return eq.second < value;
-  });
-}
-
-bool AnyIn(std::span<const EqRow> rows, int64_t first, int64_t last) {
+bool AnyIn(std::span<const FileRow> rows, int64_t first, int64_t last) {
   const auto it = RowAtOrAfter(rows, first);
-  return it != rows.end() && it->second <= last;
+  return it != rows.end() && it->row <= last;
 }
 
-bool ContainsIn(std::span<const EqRow> rows, int64_t row) {
+bool ContainsIn(std::span<const FileRow> rows, int64_t row) {
   const auto it = RowAtOrAfter(rows, row);
-  return it != rows.end() && it->second == row;
+  return it != rows.end() && it->row == row;
 }
 
 auto MaskAtOrAfter(std::span<const DeleteMask> masks, uint64_t file) {
@@ -113,33 +90,29 @@ auto MaskAtOrAfter(std::span<const DeleteMask> masks, uint64_t file) {
 
 struct FileDeletes {
   bool whole = false;
-  const DeleteMask* mask = nullptr;
-  std::span<const EqRow> eq_rows;
+  const DeadRows* rows = nullptr;
+  std::span<const FileRow> eq_rows;
 
   bool Empty() const {
     SDB_ASSERT(!whole);
-    return !mask && eq_rows.empty();
+    return !rows && eq_rows.empty();
   }
 
   bool Any(int64_t first, int64_t last) const {
     SDB_ASSERT(!whole);
-    return (mask && (AnyIn(mask->rows.get(), first, last) ||
-                     AnyIn(mask->dv.get(), first, last))) ||
-           AnyIn(eq_rows, first, last);
+    return AnyIn(rows, first, last) || AnyIn(eq_rows, first, last);
   }
 
   bool Contains(int64_t row) const {
     SDB_ASSERT(!whole);
-    return (mask && (ContainsIn(mask->rows.get(), row) ||
-                     ContainsIn(mask->dv.get(), row))) ||
-           ContainsIn(eq_rows, row);
+    return ContainsIn(rows, row) || ContainsIn(eq_rows, row);
   }
 };
 
 struct Deletes {
   std::span<const uint64_t> files;
   std::span<const DeleteMask> masks;
-  std::span<const EqRow> eq_rows;
+  std::span<const FileRow> eq_rows;
 
   bool Empty() const {
     return files.empty() && masks.empty() && eq_rows.empty();
@@ -148,21 +121,22 @@ struct Deletes {
   bool AnyFile(uint64_t first, uint64_t last) const {
     const auto file = absl::c_lower_bound(files, first);
     const auto mask = MaskAtOrAfter(masks, first);
-    const auto eq = absl::c_lower_bound(eq_rows, EqRow{first, kMinRow});
+    const auto eq = absl::c_lower_bound(eq_rows, FileRow{first, kMinRow});
     return (file != files.end() && *file <= last) ||
            (mask != masks.end() && mask->file_id <= last) ||
-           (eq != eq_rows.end() && eq->first <= last);
+           (eq != eq_rows.end() && eq->file <= last);
   }
 
   FileDeletes Of(uint64_t file) const {
     const auto mask = MaskAtOrAfter(masks, file);
-    const auto eq_first = absl::c_lower_bound(eq_rows, EqRow{file, kMinRow});
+    const auto eq_first = absl::c_lower_bound(eq_rows, FileRow{file, kMinRow});
     const auto eq_last =
-      std::upper_bound(eq_first, eq_rows.end(), EqRow{file, kMaxRow});
-    return {
-      .whole = absl::c_binary_search(files, file),
-      .mask = mask != masks.end() && mask->file_id == file ? &*mask : nullptr,
-      .eq_rows = {eq_first, eq_last}};
+      std::upper_bound(eq_first, eq_rows.end(), FileRow{file, kMaxRow});
+    return {.whole = absl::c_binary_search(files, file),
+            .rows = mask != masks.end() && mask->file_id == file
+                      ? mask->rows.get()
+                      : nullptr,
+            .eq_rows = {eq_first, eq_last}};
   }
 };
 
@@ -171,10 +145,6 @@ std::pair<T, T> Bounds(const duckdb::BaseStatistics& stats) {
   SDB_ASSERT(duckdb::NumericStats::HasMinMax(stats));
   return {duckdb::NumericStats::GetMin<T>(stats),
           duckdb::NumericStats::GetMax<T>(stats)};
-}
-
-irs::doc_id_t DocAt(uint64_t row) {
-  return static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
 }
 
 template<typename T>
@@ -216,24 +186,21 @@ class SegmentRemoves {
                  irs::DocRemovalBuilder& removal)
     : _deletes{deletes}, _index{index}, _removal{removal} {}
 
-  void Resolve(const irs::SubReader& segment) {
-    const auto* columns = segment.GetColReader();
-    SDB_ENSURE(columns, "REINDEX: segment ", segment.Meta().name,
-               " has no columnstore");
-    const auto* key = columns->Column(term_dict::kPKFieldId);
+  void Resolve(const irs::SegmentView& segment) {
+    const auto* key = segment.Column(term_dict::kPKFieldId);
     SDB_ENSURE(key && key->StructFieldCount() == 2, "REINDEX: segment ",
-               segment.Meta().name, " has no row keys");
+               segment.Base().Id(), " has no row keys");
     const auto& files = key->StructField(0);
     if (const auto [min, max] = Bounds<uint64_t>(files.MergedStatistics());
         !_deletes.AnyFile(min, max)) {
       return;
     }
-    irs::ReadContext ctx{*columns};
+    irs::ReadContext ctx{segment.Base().Reader()};
     KeyHalf<uint64_t> file_half{files, ctx};
     KeyHalf<int64_t> row_half{key->StructField(1), ctx};
     _rows = &key->StructField(1);
-    SDB_ASSERT(_rows->DataRgCount() == files.DataRgCount());
-    for (size_t block = 0; block != files.DataRgCount(); ++block) {
+    SDB_ASSERT(_rows->DataBlocks().size() == files.DataBlocks().size());
+    for (size_t block = 0; block != files.DataBlocks().size(); ++block) {
       const auto first = files.DataBlockFirstRow(block);
       const auto& meta = files.DataBlocks()[block];
       const auto [min, max] = Bounds<uint64_t>(meta.statistics);
@@ -248,7 +215,7 @@ class SegmentRemoves {
       }
     }
     Flush();
-    if (const auto* deleted = segment.docs_mask(); _docs && deleted) {
+    if (const auto* deleted = segment.Deleted(); _docs && deleted) {
       _docs->Subtract(*deleted);
     }
   }
@@ -272,7 +239,7 @@ class SegmentRemoves {
       if (!_docs) {
         _docs = &_removal.Group(_index);
       }
-      _docs->AddRange(DocAt(_range_begin), DocAt(_range_end));
+      _docs->AddRange(_range_begin, _range_end);
     }
     _range_begin = _range_end = 0;
   }
@@ -337,9 +304,8 @@ class SegmentRemoves {
 }  // namespace
 
 irs::DocRemovalBuilder ResolveRemoves(
-  const irs::DirectoryReader& snapshot, std::vector<uint64_t> deleted_files,
-  std::vector<IcebergObserve::DeleteMask> masks,
-  std::vector<std::pair<uint64_t, int64_t>> eq_rows) {
+  const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
+  std::vector<IcebergObserve::DeleteMask> masks, std::vector<FileRow> eq_rows) {
   // Delete kind 1 -- deleted files: every row of the file.
   absl::c_sort(deleted_files);
   // Delete kind 2 -- changed bitmasks (iceberg): the dead rows of kept files.
@@ -347,15 +313,21 @@ irs::DocRemovalBuilder ResolveRemoves(
     return lhs.file_id < rhs.file_id;
   });
   // Delete kind 3 -- equality deletes (iceberg): the rows they matched.
-  absl::c_sort(eq_rows);
+  irs::ordering::RadixSortInPlace(
+    std::span{eq_rows},
+    irs::ordering::TwoWords{[](const FileRow& row, size_t depth) {
+      return depth == 0 ? row.file : irs::OrderedWord<0>(row.row);
+    }});
   const Deletes deletes{
     .files = deleted_files, .masks = masks, .eq_rows = eq_rows};
   irs::DocRemovalBuilder removal;
   if (deletes.Empty()) {
     return removal;
   }
-  for (uint32_t index = 0; index != snapshot.size(); ++index) {
-    SegmentRemoves{deletes, index, removal}.Resolve(snapshot[index]);
+  snapshot.Open();
+  const auto segments = snapshot.Segments();
+  for (uint32_t index = 0; index != segments.size(); ++index) {
+    SegmentRemoves{deletes, index, removal}.Resolve(segments[index]);
   }
   return removal;
 }

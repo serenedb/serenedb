@@ -38,28 +38,14 @@ a	b
 
 skipif postgres
 query
-EXPLAIN UPDATE single_pk SET a = 200, b = 200 WHERE a = 2;
+EXPLAIN (FORMAT compact) UPDATE single_pk SET a = 200, b = 200 WHERE a = 2;
 ----
 QUERY PLAN
-╭─ UPDATE ───────────────╮
-│ Table: single_pk       │
-│ Row Ids: ASSUME_UNIQUE │
-╰────────────┬───────────╯
-╭─ PROJECTION ───────────╮
-│ Projections: 200, 200, │
-│              rowid     │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: single_pk       │
-│ Index Filter:          │
-│ ╭─ Term ────────────╮  │
-│ │ Field: a(numeric) │  │
-│ │ Value: 2          │  │
-│ ╰───────────────────╯  │
-│ Projections: rowid     │
-│ ~1 row                 │
-╰────────────────────────╯
+UPDATE Table: single_pk; Row Ids: ASSUME_UNIQUE
+  PROJECTION (est=1) Projections: 200, 200, rowid
+    IRESEARCH_SCAN (est=1) Table: single_pk; Projections: rowid
+      Index Filter:
+        Term {Field: a(numeric); Value: 2}
 
 
 statement error

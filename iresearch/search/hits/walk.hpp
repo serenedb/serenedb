@@ -26,6 +26,7 @@
 
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/hits/root.hpp"
+#include "iresearch/search/lead/concept.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -40,6 +41,7 @@ class Walk : public Root {
   explicit Walk(ColumnArgsFetcher& fetcher, Args&&... args)
     : _fetcher{fetcher}, _node{std::forward<Args>(args)...} {
     _score = _node.PrepareScore();
+    lead::DeferScoreArgs(_node);
   }
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out,
@@ -87,23 +89,13 @@ class Walk : public Root {
     if (batch == 0) {
       return;
     }
+    lead::GatherScoreArgs(_node);
     if (batch == kBatch) {
-      ScoreFull(_batch, _batch_scores);
+      FetchAndScoreBlock(_fetcher, _score, _batch, _batch_scores);
     } else {
-      Score(_batch, _batch_scores, batch);
+      FetchAndScore(_fetcher, _score, _batch, _batch_scores, batch);
     }
     _batched = batch;
-  }
-
-  void ScoreFull(const doc_id_t* docs, score_t* scores) {
-    _fetcher.FetchScoreBlock(
-      std::span<const doc_id_t, kScoreBlock>{docs, kScoreBlock});
-    _score.ScoreBlock(scores);
-  }
-
-  void Score(const doc_id_t* docs, score_t* scores, uint32_t len) {
-    _fetcher.Fetch(std::span<const doc_id_t>{docs, len});
-    _score.Score(scores, static_cast<scores_size_t>(len));
   }
 
   ColumnArgsFetcher& _fetcher;
@@ -113,7 +105,7 @@ class Walk : public Root {
   ABSL_CACHELINE_ALIGNED score_t _batch_scores[kBatch];
   uint32_t _batched = 0;
   uint32_t _held = 0;
-  doc_id_t _pos = doc_limits::invalid();
+  doc_id_t _pos = doc_limits::kInvalid;
   bool _spent = false;
 };
 
@@ -126,13 +118,7 @@ class ConstantWalk : public Root {
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out,
                score_t* IRS_RESTRICT scores) final {
-    uint32_t n = 0;
-
-    auto doc = _node.Seek(min);
-    while (doc < max) {
-      out[n++] = doc;
-      doc = _node.Next();
-    }
+    const auto n = lead::GatherAll(_node, min, max, out);
     std::fill_n(scores, n, _score);
     return n;
   }

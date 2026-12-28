@@ -1,0 +1,149 @@
+show-column-names false
+
+# description: Test bitwise operations of bit string type
+
+statement ok
+CREATE TABLE bits (b bit);
+
+statement ok
+INSERT INTO bits VALUES('101111011010'), ('110001100100'), ('101001000110')
+
+# **** bitwise & ****
+query
+SELECT '10101'::BIT & '10001'::BIT
+----
+10001
+
+query
+SELECT '1000001101011111'::BIT & '1100101101000011'::BIT
+----
+1000001101000011
+
+query
+SELECT '01011'::BIT & '11000'::BIT
+----
+01000
+
+query rowsort
+SELECT b & '011100011011'::BIT FROM bits
+----
+001000000010
+001100011010
+010000000000
+
+statement error Cannot AND bit strings of different sizes
+SELECT '010110'::BIT & '11000'::BIT
+
+# # **** bitwise | ****
+query
+SELECT '10001111'::BIT | '00011011'::BIT
+----
+10011111
+
+query
+SELECT '1011'::BIT | '0001'::BIT
+----
+1011
+
+query
+SELECT '10000010011101011111'::BIT | '11001011010011100011'::BIT
+----
+11001011011111111111
+
+query rowsort
+SELECT b | '011100011011'::BIT FROM bits
+----
+111101011111
+111101111111
+111111011011
+
+statement error Cannot OR bit strings of different sizes
+SELECT '0110'::BIT | '11000'::BIT
+
+# # **** bitwise xor ****
+query
+SELECT xor('101'::BIT, '001'::BIT)
+----
+100
+
+query
+SELECT xor('10000010011101011111'::BIT, '11001011010111000011'::BIT)
+----
+01001001001010011100
+
+query rowsort
+SELECT xor(b, '011100011011'::BIT) FROM bits
+----
+101101111111
+110011000001
+110101011101
+
+statement error Cannot XOR bit strings of different sizes
+SELECT xor('011010110'::BIT, '11000'::BIT)
+
+# # **** bitwise not ****
+query
+SELECT ~('101'::BIT)
+----
+010
+
+query
+SELECT ~('1001010101111111000111'::BIT)
+----
+0110101010000000111000
+
+query rowsort
+SELECT ~(b) FROM bits
+----
+001110011011
+010000100101
+010110111001
+
+# # **** left bitshifting ****
+query
+SELECT '1001010101111111000111'::BIT << 4
+----
+0101011111110001110000
+
+query
+SELECT '010101'::BIT << 50
+----
+000000
+
+query
+SELECT '101'::BIT << 0
+----
+101
+
+statement error Cannot left-shift by negative number -2
+SELECT '010101'::BIT << -2
+
+query rowsort
+SELECT b << 3 FROM bits
+----
+001000110000
+001100100000
+111011010000
+
+# # **** right bitshifting ****
+query
+SELECT '1001010101111111000111'::BIT >> 10
+----
+0000000000100101010111
+
+query
+SELECT '010101'::BIT >> 50
+----
+000000
+
+query
+SELECT '101'::BIT >> 0
+----
+101
+
+query rowsort
+SELECT b >> 5 FROM bits
+----
+000001010010
+000001011110
+000001100011

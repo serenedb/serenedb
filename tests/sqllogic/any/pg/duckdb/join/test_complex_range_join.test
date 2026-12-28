@@ -1,0 +1,37 @@
+# description: Test inequality join
+
+# Coverage for multiple slicing predicates
+query
+WITH lhs(i, j, k) AS (VALUES
+	(100, 10, 1),
+	(200, 20, 2)
+),
+rhs(p, q, r) AS (VALUES
+	(100, 10, 1),
+	(200, 20, 2)
+)
+SELECT lhs.*, rhs.*
+FROM lhs, rhs
+WHERE i <= p AND j <> q AND k IS DISTINCT FROM r
+----
+i	j	k	p	q	r
+100	10	1	200	20	2
+
+# Coverage for multiple range predicates
+query
+WITH lhs(i, j, k) AS (VALUES
+	(100, 10, 1),
+	(200, 20, 2)
+),
+rhs(p, q, r) AS (VALUES
+	(100, 10, 1),
+	(200, 20, 2)
+)
+SELECT lhs.*, rhs.*
+FROM lhs, rhs
+WHERE i <= p AND k >= r AND j <= q
+ORDER BY i
+----
+i	j	k	p	q	r
+100	10	1	100	10	1
+200	20	2	200	20	2

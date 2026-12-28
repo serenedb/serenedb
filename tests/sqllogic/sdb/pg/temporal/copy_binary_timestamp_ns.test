@@ -1,0 +1,58 @@
+control substitution on
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+statement ok
+CREATE TABLE cbtn (id INT, ns TIMESTAMP_NS);
+
+
+statement ok
+INSERT INTO cbtn VALUES
+    (1, '1969-12-31 23:59:59.9999994'),
+    (2, '1900-06-30 12:00:00.123456789'),
+    (3, '1969-12-31 23:59:59.999999'),
+    (4, '1970-06-30 12:00:00.123456789'),
+    (5, '1970-01-01 00:00:00.000000999'),
+    (6, 'infinity'),
+    (7, '-infinity'),
+    (8, NULL);
+
+
+statement count 8
+COPY cbtn TO '${__TEST_DIR__}/copy_binary_timestamp_ns.bin' (FORMAT binary);
+
+
+statement count 8
+COPY (SELECT id, ns::TIMESTAMPTZ_NS FROM cbtn) TO '${__TEST_DIR__}/copy_binary_timestamptz_ns.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbtn_us (id INT, ts TIMESTAMP);
+
+
+statement ok
+CREATE TABLE cbtn_tz (id INT, ts TIMESTAMPTZ);
+
+
+statement count 8
+COPY cbtn_us FROM '${__TEST_DIR__}/copy_binary_timestamp_ns.bin' (FORMAT binary);
+
+
+statement count 8
+COPY cbtn_tz FROM '${__TEST_DIR__}/copy_binary_timestamptz_ns.bin' (FORMAT binary);
+
+
+query
+SELECT u.id, u.ts::TEXT AS ts, z.ts::TEXT AS tz FROM cbtn_us u JOIN cbtn_tz z USING (id) ORDER BY id;
+----
+id	ts	tz
+1	1969-12-31 23:59:59.999999	1969-12-31 23:59:59.999999+00
+2	1900-06-30 12:00:00.123456	1900-06-30 12:00:00.123456+00
+3	1969-12-31 23:59:59.999999	1969-12-31 23:59:59.999999+00
+4	1970-06-30 12:00:00.123456	1970-06-30 12:00:00.123456+00
+5	1970-01-01 00:00:00	1970-01-01 00:00:00+00
+6	infinity	infinity
+7	-infinity	-infinity
+8	NULL	NULL

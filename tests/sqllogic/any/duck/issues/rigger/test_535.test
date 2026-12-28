@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Issue 535
+
+# GROUP BY clause results in non-deterministic result
+statement ok
+CREATE TABLE t0(c0 DOUBLE);
+
+statement ok
+INSERT INTO t0(c0) VALUES (-515965088);
+
+statement ok
+INSERT INTO t0(c0) VALUES (1), (-5.15965088E8);
+
+statement ok
+CREATE INDEX i0 ON t0(c0);
+
+query
+SELECT t0.c0 FROM t0 GROUP BY t0.c0, REVERSE(t0.c0::VARCHAR) ORDER BY 1;
+----
+-515965088
+1

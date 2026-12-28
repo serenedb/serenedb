@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: approx_quantile stays within the range of values that are all zero or negative
+
+# serened keeps the quantile within the values, as DuckDB's test expects; DuckDB 2.0.1 returns 0
+query
+SELECT approx_quantile(x, 0.9) FROM (VALUES (-1), (-1), (-1)) t(x)
+----
+-1
+
+# as above; DuckDB 2.0.1 returns 0 and the smallest positive DOUBLE
+query
+SELECT approx_quantile(x, 0.9) BETWEEN -3 AND -1, approx_quantile(x::DOUBLE, 0.9) BETWEEN -3 AND -1 FROM (VALUES (-3), (-2), (-1)) t(x)
+----
+t	t
+
+query
+SELECT qs[1] <= qs[2] FROM (SELECT approx_quantile(x::DOUBLE, [0.9, 1.0]) AS qs FROM (VALUES (-3), (-2), (-1)) t(x))
+----
+t
+
+# as above; DuckDB 2.0.1 returns 1970-01-01
+query
+SELECT approx_quantile(d, 0.9) BETWEEN DATE '1950-01-01' AND DATE '1950-01-03' FROM (VALUES (DATE '1950-01-01'), (DATE '1950-01-02'), (DATE '1950-01-03')) t(d)
+----
+t
+
+# as above; DuckDB 2.0.1 returns the smallest positive DOUBLE
+query
+SELECT approx_quantile(x, 0.9) FROM (VALUES (0.0::DOUBLE), (0.0), (0.0)) t(x)
+----
+0

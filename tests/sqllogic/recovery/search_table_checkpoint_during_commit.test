@@ -4,12 +4,6 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 RESET sdb_faults;
 
 statement ok
-SET GLOBAL checkpoint_threshold = '1MB';
-
-statement ok
-SET GLOBAL debug_skip_checkpoint_on_commit = true;
-
-statement ok
 CREATE TABLE cwi (id BIGINT, body TEXT)
   WITH (compaction_interval = 0);
 
@@ -81,7 +75,7 @@ statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection checkpointer
-statement async ok
+statement ok
 CHECKPOINT;
 
 connection default
@@ -103,7 +97,7 @@ statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection checkpointer
-statement async ok
+statement ok
 CHECKPOINT;
 
 connection default
@@ -141,7 +135,7 @@ statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection checkpointer
-statement async ok
+statement ok
 CHECKPOINT;
 
 connection default
@@ -167,7 +161,7 @@ statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection checkpointer
-statement async ok
+statement ok
 CHECKPOINT;
 
 connection default
@@ -189,7 +183,7 @@ statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection checkpointer
-statement async ok
+statement ok
 CHECKPOINT;
 
 connection default

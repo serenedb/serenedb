@@ -1,0 +1,20 @@
+control substitution on
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_float_to_double', allow_moved_paths=true) order by all;
+----
+col
+1.2300000190734863
+1.23456789
+2.718281828459045
+3.141592653589793
+4.559999942779541
+7.889999866485596
+
+query
+select col from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_float_to_double', allow_moved_paths=true) WHERE col < 3.00 ORDER BY ALL;
+----
+col
+1.2300000190734863
+1.23456789
+2.718281828459045

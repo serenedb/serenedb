@@ -25,12 +25,13 @@
 #include <absl/algorithm/container.h>
 
 #include <iterator>
+#include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
@@ -41,48 +42,36 @@
 namespace irs {
 namespace {
 
-class ByPrefixIterator : public WrappedTermIterator {
+class ByPrefixIterator : public SeekFirstTermIterator<ByPrefixIterator> {
  public:
   ByPrefixIterator(const TermReader& reader, bytes_view prefix)
-    : WrappedTermIterator{reader.IteratorUntil(UpperBoundOf(prefix))},
+    : SeekFirstTermIterator{reader.IteratorUntil(UpperBoundOf(prefix))},
       _prefix{prefix} {}
 
+  bool Start() { return SeekResult::End != _impl->seek_ge(_prefix); }
+
   bool next() final {
-    if (_started) {
-      if (!_impl->next()) {
-        return false;
-      }
-    } else {
-      _started = true;
-      if (SeekResult::End == _impl->seek_ge(_prefix)) {
-        return false;
-      }
-    }
-    return PrefixAcceptor{_prefix}(_impl->value());
+    return Step() && PrefixAcceptor{_prefix}(_impl->value());
   }
 
  private:
   bytes_view _prefix;
-  bool _started{false};
 };
 
-class ByPrefixesIterator : public WrappedTermIterator {
+class ByPrefixesIterator : public SeekFirstTermIterator<ByPrefixesIterator> {
  public:
   ByPrefixesIterator(const TermReader& reader,
                      std::span<const bstring> prefixes)
-    : WrappedTermIterator{reader.iterator()}, _prefixes{prefixes} {}
+    : SeekFirstTermIterator{reader.iterator()}, _prefixes{prefixes} {}
+
+  bool Start() {
+    return !_prefixes.empty() &&
+           SeekResult::End != _impl->seek_ge(_prefixes.front());
+  }
 
   bool next() final {
-    if (_started) {
-      if (!_impl->next()) {
-        return false;
-      }
-    } else {
-      _started = true;
-      if (_prefixes.empty() ||
-          SeekResult::End == _impl->seek_ge(_prefixes.front())) {
-        return false;
-      }
+    if (!Step()) {
+      return false;
     }
     while (true) {
       const auto term = _impl->value();
@@ -103,7 +92,6 @@ class ByPrefixesIterator : public WrappedTermIterator {
  private:
   std::span<const bstring> _prefixes;
   size_t _current{0};
-  bool _started{false};
 };
 
 struct PrefixesAcceptor {
@@ -134,25 +122,25 @@ void ByPrefixesFilterOptions::SetPrefixes(std::vector<bstring> prefixes) {
   _prefixes = std::move(prefixes);
 }
 
-QueryBuilder::ptr ByPrefix::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, segment.field(field_id(), dict()),
-                        options().term);
+  return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
+                        options());
 }
 
-QueryBuilder::ptr ByPrefix::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx,
                                            const TermReader* reader,
-                                           const bytes_view term) {
+                                           const ByPrefixOptions& options) {
   if (!reader) {
     return QueryBuilder::Empty();
   }
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, ScoreMergeType::Sum);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, ctx.boost, options.merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  ByPrefixIterator terms{*reader, term};
+  ByPrefixIterator terms{*reader, options.term};
   if (!terms.next()) {
     return QueryBuilder::Empty();
   }
@@ -163,13 +151,10 @@ QueryBuilder::ptr ByPrefix::PrepareSegment(const SubReader& segment,
 PrepareCollector::ptr ByPrefix::MakeCollectorImpl(const Scorer* scorer,
                                                   StatsArena& stats,
                                                   uint32_t threads) const {
-  if (!ScoresPerDoc(scorer)) {
-    return std::make_unique<AllCollector>(scorer, stats);
-  }
-  return std::make_unique<MultiTermCollector>(scorer, stats, threads);
+  return MakeMultiTermCollector(scorer, stats, threads);
 }
 
-void ByPrefix::visit(const SubReader& segment, const TermReader& reader,
+void ByPrefix::visit(const SegmentView& segment, const TermReader& reader,
                      const ByPrefixOptions& options, FilterVisitor& visitor) {
   ByPrefixIterator terms{reader, options.term};
   if (!terms.next()) {
@@ -185,20 +170,19 @@ TermPredicate::ptr ByPrefix::CompileTermPredicate() const {
 
 TermIterator::ptr ByPrefix::CompileTermIterator(
   const TermReader& reader) const {
-  return memory::make_managed<ByPrefixIterator>(reader, options().term);
+  return std::make_unique<ByPrefixIterator>(reader, options().term);
 }
 
-QueryBuilder::ptr ByPrefixes::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPrefixes::PrepareSegment(const SegmentView& segment,
                                              const PrepareContext& ctx) const {
-  const auto* reader = segment.field(field_id(), dict());
+  const auto* reader = segment.Field(field_id(), dict());
   if (!reader) {
     return QueryBuilder::Empty();
   }
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  auto query = memory::make_tracked<MultiTermQuery>(
-    sub_ctx.memory, segment, sub_ctx.memory, sub_ctx.boost,
-    ScoreMergeType::Sum);
+  auto query = std::make_unique<MultiTermQuery>(segment, sub_ctx.boost,
+                                                ScoreMergeType::Max);
   MultiTermVisitor mtv{sub_ctx, query->State(), *reader};
   ByPrefixesIterator terms{*reader, options().Prefixes()};
   if (!terms.next()) {
@@ -211,10 +195,7 @@ QueryBuilder::ptr ByPrefixes::PrepareSegment(const SubReader& segment,
 PrepareCollector::ptr ByPrefixes::MakeCollectorImpl(const Scorer* scorer,
                                                     StatsArena& stats,
                                                     uint32_t threads) const {
-  if (!ScoresPerDoc(scorer)) {
-    return std::make_unique<AllCollector>(scorer, stats);
-  }
-  return std::make_unique<MultiTermCollector>(scorer, stats, threads);
+  return MakeMultiTermCollector(scorer, stats, threads);
 }
 
 TermPredicate::ptr ByPrefixes::CompileTermPredicate() const {
@@ -223,7 +204,7 @@ TermPredicate::ptr ByPrefixes::CompileTermPredicate() const {
 
 TermIterator::ptr ByPrefixes::CompileTermIterator(
   const TermReader& reader) const {
-  return memory::make_managed<ByPrefixesIterator>(reader, options().Prefixes());
+  return std::make_unique<ByPrefixesIterator>(reader, options().Prefixes());
 }
 
 }  // namespace irs

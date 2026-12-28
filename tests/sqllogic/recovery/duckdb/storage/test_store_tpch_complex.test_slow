@@ -1,0 +1,125 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CALL dbgen(sf=0.01);
+
+query
+select count(*) from lineitem;
+----
+60175
+
+# restart and checkpoint a few times
+loop i 0 3
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+select count(*) from lineitem;
+----
+60175
+
+statement ok
+CHECKPOINT
+
+query
+select count(*) from lineitem;
+----
+60175
+
+endloop
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# now add a column
+statement ok
+alter table lineitem add column l_new integer;
+
+statement ok
+update lineitem set l_new=l_quantity * l_discount;
+
+query rowsort
+select l_new from lineitem limit 10;
+----
+0
+1
+1
+2
+2
+2
+3
+3
+3
+5
+
+statement ok
+CHECKPOINT
+
+query rowsort
+select l_new from lineitem limit 10;
+----
+0
+1
+1
+2
+2
+2
+3
+3
+3
+5
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query rowsort
+select l_new from lineitem limit 10;
+----
+0
+1
+1
+2
+2
+2
+3
+3
+3
+5

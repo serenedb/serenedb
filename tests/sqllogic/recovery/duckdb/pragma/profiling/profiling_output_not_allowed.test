@@ -1,0 +1,33 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Errors while writing the profiling output are reported as regular query errors
+
+statement ok
+SET enable_profiling='json'
+
+statement ok
+SET profiling_output='${__TEST_DIR__}/profiling_outside.json'
+
+statement ok
+SET allowed_directories=['${__TEST_DIR__}/profiling_allowed']
+
+# writing the profiling output of this statement can already fail
+statement maybe .*
+SET enable_external_access=false
+
+statement error Cannot access file
+SELECT 42
+
+statement ok
+SET profiling_output=''
+
+statement ok
+SET enable_profiling='no_output'
+
+query
+SELECT 44
+----
+44

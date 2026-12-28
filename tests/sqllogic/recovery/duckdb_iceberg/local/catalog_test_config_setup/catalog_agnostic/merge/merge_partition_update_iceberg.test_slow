@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test merge into with partitions
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.my_timeseries;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.my_timeseries (ts TIMESTAMP, x DOUBLE PRECISION);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.my_timeseries SET PARTITIONED BY (year(ts));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.my_timeseries VALUES ('2025-09-17'::TIMESTAMP, 42::DOUBLE PRECISION);
+
+statement ok
+MERGE INTO my_datalake.default_${__DATABASE__}.my_timeseries
+    USING (
+        SELECT
+            '2025-09-17'::TIMESTAMP as ts,
+            43::DOUBLE PRECISION as x
+    ) AS timeseries_updates
+    ON my_datalake.default_${__DATABASE__}.my_timeseries.ts = timeseries_updates.ts
+    WHEN MATCHED THEN UPDATE;
+
+query
+SELECT COUNT(*) FROM iceberg_column_stats('my_datalake.default_${__DATABASE__}.my_timeseries') where lower_bound.starts_with('2025')
+----
+2
+
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.my_timeseries
+SET x = 43::DOUBLE PRECISION
+WHERE ts = '2025-09-17'::TIMESTAMP;
+
+query
+SELECT COUNT(*) FROM iceberg_column_stats('my_datalake.default_${__DATABASE__}.my_timeseries') where lower_bound.starts_with('2025')
+----
+3

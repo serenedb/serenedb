@@ -1,0 +1,79 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test inserting NULL values into partition columns
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_null_partition;
+
+# Identity partition with NULLs
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_null_partition (id int, category varchar)
+PARTITIONED BY (category);
+
+# Insert mix of NULL and non-NULL partition values
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_partition
+select range, case
+    when range % 4 = 0 then NULL
+    when range % 4 = 1 then 'alpha'
+    when range % 4 = 2 then 'beta'
+    else 'gamma'
+end
+from range(40);
+
+statement ok
+create table local_null_part as
+select range as id, case
+    when range % 4 = 0 then NULL
+    when range % 4 = 1 then 'alpha'
+    when range % 4 = 2 then 'beta'
+    else 'gamma'
+end as category
+from range(40);
+
+query nosort expected_result
+select * from local_null_part order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_null_partition order by id;
+----
+
+# Count total
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_partition;
+----
+40
+
+# Count NULLs
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_partition where category is null;
+----
+10
+
+# Count non-NULLs
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_partition where category is not null;
+----
+30
+
+# Filter on specific non-NULL value
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_partition where category = 'alpha';
+----
+10

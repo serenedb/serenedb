@@ -1,0 +1,39 @@
+# DOCS_TEST: threads
+
+# DOCS_TEST_BODY
+
+statement ok
+SET GLOBAL threads = 4;
+
+# DOCS_TEST: allocator
+
+# DOCS_TEST_BODY
+
+statement ok
+SET GLOBAL allocator_background_threads = true;
+
+# DOCS_TEST: example_001
+
+# DOCS_TEST_BODY
+
+statement ok
+SET threads = 4;
+
+
+statement ok
+SET GLOBAL memory_limit = '4GB';
+
+
+statement ok
+SET preserve_insertion_order = false;
+
+# DOCS_TEST: example_002
+
+statement ok
+RESET threads;
+
+statement ok
+SET GLOBAL memory_limit = '60%';
+
+statement ok
+RESET GLOBAL memory_limit;

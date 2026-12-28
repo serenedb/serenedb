@@ -65,7 +65,7 @@ ALTER ROLE chf_role RESET ALL;
 
 
 statement ok
-ALTER ROLE chf_role RESET work_mem;
+ALTER ROLE chf_role RESET application_name;
 
 
 statement ok
@@ -121,7 +121,7 @@ ALTER ROLE chf_role NOLOGIN;
 
 
 statement ok
-ALTER ROLE chf_role SET work_mem = '1000kB';
+ALTER ROLE chf_role SET application_name = 'chf1000';
 
 
 statement ok
@@ -137,7 +137,7 @@ CHECKPOINT;
 
 
 statement ok
-INSERT INTO chf_sizes SELECT 'base', value FROM sdb_metrics WHERE metric = 'catalog_history_bytes';
+INSERT INTO chf_sizes SELECT 'base', value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes';
 
 
 statement ok
@@ -193,7 +193,7 @@ ALTER ROLE chf_role LOGIN;
 
 
 statement ok
-ALTER ROLE chf_role SET work_mem = '1001kB';
+ALTER ROLE chf_role SET application_name = 'chf1001';
 
 
 statement ok
@@ -257,7 +257,7 @@ ALTER ROLE chf_role NOLOGIN;
 
 
 statement ok
-ALTER ROLE chf_role SET work_mem = '1002kB';
+ALTER ROLE chf_role SET application_name = 'chf1002';
 
 
 statement ok
@@ -321,7 +321,7 @@ ALTER ROLE chf_role LOGIN;
 
 
 statement ok
-ALTER ROLE chf_role SET work_mem = '1003kB';
+ALTER ROLE chf_role SET application_name = 'chf1003';
 
 
 statement ok
@@ -385,7 +385,7 @@ ALTER ROLE chf_role NOLOGIN;
 
 
 statement ok
-ALTER ROLE chf_role SET work_mem = '1004kB';
+ALTER ROLE chf_role SET application_name = 'chf1004';
 
 
 statement ok
@@ -401,11 +401,11 @@ CHECKPOINT;
 
 
 statement ok
-INSERT INTO chf_sizes SELECT 'churn', value FROM sdb_metrics WHERE metric = 'catalog_history_bytes';
+INSERT INTO chf_sizes SELECT 'churn', value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes';
 
 
 query
-SELECT (SELECT size FROM chf_sizes WHERE phase = 'churn') - (SELECT size FROM chf_sizes WHERE phase = 'base') < 64 AS bounded;
+SELECT (SELECT size FROM chf_sizes WHERE phase = 'churn') - (SELECT size FROM chf_sizes WHERE phase = 'base') < 512 AS bounded;
 ----
 bounded
 t

@@ -1,0 +1,103 @@
+control substitution on
+
+# description: Test that parallel attached scans honor the configured isolation level
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+CREATE OR REPLACE TABLE s.public.large_parallel_isolation AS FROM range(1000000) t(i)
+
+statement ok
+CALL postgres_execute('s', 'ANALYZE large_parallel_isolation')
+
+statement ok
+DETACH s
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, READ_ONLY, ISOLATION_LEVEL 'READ COMMITTED', MAX_CONNECTIONS 4)
+
+statement ok
+SET threads=10
+
+statement ok
+SET pg_pages_per_task=1
+
+# Use memory storage so sdb_logs_parsed can see the transaction statements.
+statement ok
+CALL enable_logging('PostgresQueryLog', storage='memory')
+
+query
+SELECT COUNT(*) FROM s.public.large_parallel_isolation
+----
+count
+1000000
+
+# the transaction has the configured isolation level
+query
+SELECT COUNT(*)
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL READ COMMITTED READ ONLY%'
+----
+count
+1
+
+# At READ COMMITTED every statement sees a snapshot of its own. The parallel connections of one scan
+# have to see the same one, so the transaction exports it for them.
+query
+SELECT COUNT(*)
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query = 'SELECT pg_export_snapshot()'
+----
+count
+1
+
+query
+SELECT COUNT(*) > 1 AS parallel
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;%SET TRANSACTION SNAPSHOT%'
+----
+parallel
+t
+
+# at the level that is the default the snapshot is the one of the whole transaction
+statement ok
+ALTER SERVER s OPTIONS (SET isolation_level 'REPEATABLE READ')
+
+statement ok
+CALL truncate_sdb_logs()
+
+statement ok
+BEGIN
+
+query
+SELECT COUNT(*) FROM s.public.large_parallel_isolation
+----
+count
+1000000
+
+query
+SELECT COUNT(*) FROM s.public.large_parallel_isolation
+----
+count
+1000000
+
+statement ok
+COMMIT
+
+query
+SELECT COUNT(*)
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query = 'SELECT pg_export_snapshot()'
+----
+count
+1

@@ -1,0 +1,76 @@
+control substitution on
+
+# description: Test string casts
+
+# Empty hex fails
+
+statement error
+SELECT '0x'::INT
+
+statement error
+SELECT '0X'::INT
+
+# Hex with invalid characters fails
+
+statement error
+SELECT '0xHELLO'::INT
+
+# Overflow with very large numbers
+
+statement error
+SELECT '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'::INT
+
+# Lots of zeros is safe
+
+query
+SELECT '0x000000000000000000000000000000000000000000000000000000000000000000'::INT
+----
+int4
+0
+
+# Bounds exceeded for casting from hex strings to integers
+
+statement error
+SELECT '0x80'::TINYINT
+
+statement error
+SELECT '0x8000'::SMALLINT
+
+statement error
+SELECT '0x80000000'::INT
+
+statement error
+SELECT '0x8000000000000000'::BIGINT
+
+statement error
+SELECT '0x100'::UINT8
+
+statement error
+SELECT '0x10000'::UINT16
+
+statement error
+SELECT '0x100000000'::UINT32
+
+statement error
+SELECT '0x10000000000000000'::UINT64
+
+# Casting decimal strings to integral types should round to be consistent.
+foreach inttype TINYINT SMALLINT INTEGER BIGINT HUGEINT
+
+endloop
+
+# Casting hex strings to integral types should round to be consistent.
+foreach inttype TINYINT SMALLINT INTEGER BIGINT
+
+endloop
+
+# Varied case casting should be consistent
+foreach hex 0xfade 0Xfade 0xFADE 0XFADE 0xFaDe 0xFaDE 0XFaDe 0xfAdE
+
+query
+SELECT '${hex}'::INT;
+----
+int4
+64222
+
+endloop

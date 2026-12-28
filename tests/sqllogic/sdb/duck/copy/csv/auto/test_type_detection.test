@@ -1,0 +1,93 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test csv type detection
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# a CSV file with many strings
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/large_mixed_data.csv', SAMPLE_SIZE=-1);
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp.csv');
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time and date columns with leading/trailing chars
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_trailing.csv');
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in mm-dd-yyyy (12 hour)
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_mm-dd-yyyy.csv');
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in mm-dd-yy format (12 hour)
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_mm-dd-yy.csv');
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in dd-mm-yyyy format
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_dd-mm-yyyy.csv');
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in dd-mm-yy format
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_dd-mm-yy.csv');
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in yyyy.mm.dd format
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_yyyy.mm.dd.csv');
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in yy.mm.dd format
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_yy.mm.dd.csv');
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing integer bool value
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/int_bol.csv');
+
+statement ok
+DROP TABLE test;
+
+statement ok
+COPY (SELECT * FROM (VALUES ('20240102', '20240102 10:11:12'), ('19991231', '19991231 23:59:59')) t(i, s)) TO '${__TEST_DIR__}/basic_dates.csv' (HEADER);
+
+query
+SELECT typeof(i), typeof(s) FROM read_csv('${__TEST_DIR__}/basic_dates.csv') LIMIT 1;
+----
+BIGINT	VARCHAR
+
+query
+SELECT '20240102'::DATE = DATE '2024-01-02', '20240102 10:11:12'::TIMESTAMP = TIMESTAMP '2024-01-02 10:11:12';
+----
+t	t

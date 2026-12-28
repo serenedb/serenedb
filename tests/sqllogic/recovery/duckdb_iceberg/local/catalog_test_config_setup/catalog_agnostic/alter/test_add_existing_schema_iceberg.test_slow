@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+SET warnings_as_errors = True;
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.existing_schema_add;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.existing_schema_add(
+	a VARCHAR,
+	b BOOLEAN
+)
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.existing_schema_add VALUES ('test', true)
+
+query
+select * from my_datalake.default_${__DATABASE__}.existing_schema_add order by all
+----
+test	t
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.existing_schema_add ADD COLUMN c INTEGER;
+
+query
+select * from my_datalake.default_${__DATABASE__}.existing_schema_add order by all
+----
+test	t	NULL
+
+# Snapshot written at the 3-column schema id.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.existing_schema_add VALUES ('with_c', false, 42)
+
+query
+select * from my_datalake.default_${__DATABASE__}.existing_schema_add order by all
+----
+test	t	NULL
+with_c	f	42
+
+# DROP COLUMN reuses the earlier 2-column schema, leaving the current schema id below the snapshot's.
+# Reading must still work (iceberg projects by field id).
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.existing_schema_add DROP COLUMN c;
+
+query
+select * from my_datalake.default_${__DATABASE__}.existing_schema_add order by all
+----
+test	t
+with_c	f

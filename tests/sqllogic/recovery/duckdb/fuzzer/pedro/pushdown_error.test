@@ -1,0 +1,36 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: WAL cannot alter table
+
+# fuzzer
+
+statement ok
+CREATE TABLE t2(c1 INT);
+
+statement ok
+CREATE INDEX i0 ON t2(c1);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+DROP INDEX i0;
+
+statement ok
+ALTER TABLE t2 ALTER c1 SET DEFAULT 0;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM t2;
+----

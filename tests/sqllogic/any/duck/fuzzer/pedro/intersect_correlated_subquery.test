@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Intersect correlated subquery
+
+statement ok
+CREATE TABLE t0 (c1 TINYINT);
+
+query
+SELECT (SELECT 1 INTERSECT SELECT 1 HAVING true) FROM t0;
+----
+
+query
+SELECT (SELECT 1 INTERSECT SELECT 1 HAVING false) FROM t0;
+----
+
+query
+SELECT (SELECT 1 INTERSECT SELECT 1 HAVING t0.rowid) FROM t0;
+----

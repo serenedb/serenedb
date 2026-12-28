@@ -24,11 +24,10 @@
 #include "iresearch/search/detail/make.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/offsets/root.hpp"
+#include "iresearch/search/queries/prepared_state_visitor.hpp"
 
 namespace irs {
 
-class FixedPhraseQuery;
-class VariadicPhraseQuery;
 class NGramSimilarityQuery;
 struct TermReader;
 
@@ -37,18 +36,24 @@ namespace irs::offsets {
 
 using Handles = detail::PhraseHandles;
 
-bool Resolve(const TermReader* field, Handles& out);
+bool HandlesOf(const TermReader* field, Handles& out);
 
-Root::ptr MakePosting(const PostingMeta& meta, const Handles& handles);
+Root::ptr MakePosting(const PostingMeta& meta,
+                      const PostingPositions& positions,
+                      const Handles& handles);
 
 Root::ptr Make(const FixedPhraseQuery& query);
 Root::ptr Make(const VariadicPhraseQuery& query);
 Root::ptr Make(const NGramSimilarityQuery& query);
 
 template<detail::PhraseMatch M, typename Query>
-Root::ptr MakePhrase(const Query& query);
+struct PhraseMaker {
+  static Root::ptr Make(const Query& query);
+};
 
 template<detail::NGramMatch M>
-Root::ptr MakeNGram(const NGramSimilarityQuery& query);
+struct NGramMaker {
+  static Root::ptr Make(const NGramSimilarityQuery& query);
+};
 
 }  // namespace irs::offsets

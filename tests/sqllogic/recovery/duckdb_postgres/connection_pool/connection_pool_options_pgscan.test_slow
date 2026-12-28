@@ -1,0 +1,79 @@
+control substitution on
+
+# description: Test connection pool options
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+# a connection that nobody uses is closed after idle_timeout
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, IDLE_TIMEOUT '1 second');
+
+query
+FROM postgres_query('s', 'SELECT 42 AS i')
+----
+i
+42
+
+query ok retry 40 backoff 250ms
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+connections
+0
+
+query
+FROM postgres_query('s', 'SELECT 42 AS i')
+----
+i
+42
+
+statement ok
+DETACH s
+
+# one that is older than max_lifetime too
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, IDLE_TIMEOUT '1 hour', MAX_LIFETIME '1 second');
+
+query ok retry 40 backoff 250ms
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+connections
+0
+
+statement ok
+DETACH s
+
+# zero means that it is kept
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, IDLE_TIMEOUT '0 seconds');
+
+sleep 2s
+
+query
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+connections
+1
+
+statement ok
+DETACH s
+
+statement error
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, MAX_CONNECTIONS 'many');
+----
+db error: ERROR: invalid value for option "max_connections": "many"
+
+
+statement error
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, IDLE_TIMEOUT 'soon');
+----
+db error: ERROR: invalid value for option "idle_timeout": "soon"
+
+
+statement error
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, MAX_LIFETIME '-1 second');
+----
+db error: ERROR: invalid value for option "max_lifetime": "-1 second"

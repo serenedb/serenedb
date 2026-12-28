@@ -1,0 +1,79 @@
+control substitution on
+
+statement ok
+CREATE TABLE ctpk_huge (v HUGEINT);
+
+
+statement count 4
+COPY (SELECT unnest(['+5', '0x10', ' -1_000 ', '170141183460469231731687303715884105727'])) TO '${__TEST_DIR__}/ctpk_huge.txt' (FORMAT text);
+
+
+statement count 4
+COPY ctpk_huge FROM '${__TEST_DIR__}/ctpk_huge.txt' (FORMAT text);
+
+
+query
+SELECT string_agg(v::TEXT, ',' ORDER BY rowid) AS v FROM ctpk_huge;
+----
+v
+5,16,-1000,170141183460469231731687303715884105727
+
+
+statement count 1
+COPY (SELECT '1.5') TO '${__TEST_DIR__}/ctpk_huge_fraction.txt' (FORMAT text);
+
+
+statement error
+COPY ctpk_huge FROM '${__TEST_DIR__}/ctpk_huge_fraction.txt' (FORMAT text);
+----
+db error: ERROR: invalid input syntax for type hugeint: "1.5"
+
+
+statement ok
+CREATE TABLE ctpk_ts (v TIMESTAMP);
+
+
+statement count 1
+COPY (SELECT '2024-13-01 10:00:00') TO '${__TEST_DIR__}/ctpk_ts_month.txt' (FORMAT text);
+
+
+statement count 1
+COPY (SELECT '2023-02-29 10:00:00') TO '${__TEST_DIR__}/ctpk_ts_day.txt' (FORMAT text);
+
+
+statement error
+COPY ctpk_ts FROM '${__TEST_DIR__}/ctpk_ts_month.txt' (FORMAT text);
+----
+db error: ERROR: date/time field value out of range: "2024-13-01 10:00:00"
+HINT: Perhaps you need a different "DateStyle" setting.
+
+
+statement error
+COPY ctpk_ts FROM '${__TEST_DIR__}/ctpk_ts_day.txt' (FORMAT text);
+----
+db error: ERROR: date/time field value out of range: "2023-02-29 10:00:00"
+
+
+statement ok
+CREATE TABLE ctpk_units (t TIME_NS, ns TIMESTAMP_NS, ms TIMESTAMP_MS);
+
+
+statement count 1
+COPY (SELECT '10:11:12.123456789+02', '2024-02-29 23:59:59.987654321', '2024-02-29 23:59:59.987') TO '${__TEST_DIR__}/ctpk_units.txt' (FORMAT text);
+
+
+statement count 1
+COPY ctpk_units FROM '${__TEST_DIR__}/ctpk_units.txt' (FORMAT text);
+
+
+query
+SELECT t::TEXT AS t, ns::TEXT AS ns, ms::TEXT AS ms FROM ctpk_units;
+----
+t	ns	ms
+10:11:12.123456789	2024-02-29 23:59:59.987654321	2024-02-29 23:59:59.987
+
+
+statement error
+SELECT '(1e400,1)'::point;
+----
+db error: ERROR: "1e400" is out of range for type double precision

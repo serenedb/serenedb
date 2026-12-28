@@ -27,23 +27,41 @@
 
 #include "iresearch/analysis/sql_tokenizer.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
 
-Tokenizer::ptr FilterTokensTokenizer::Make(Options opts,
-                                           duckdb::SharedObjectCache& cache) {
-  return std::make_unique<FilterTokensTokenizer>(std::move(opts), cache);
+TokenizerOptions FilterTokensTokenizer::Bind(Options def,
+                                             const duckdb::LogicalType& input,
+                                             BindContext& ctx) {
+  const auto term_type = TextOrBytes(type_name(), input);
+  if (!def.predicate.empty()) {
+    auto bound =
+      BindSql(ctx, type_name(), def.predicate, duckdb::LogicalType{term_type},
+              [](auto expr) { return expr; });
+    if (bound.type != duckdb::LogicalType::BOOLEAN) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG(type_name(), ": the lambda must return BOOLEAN, ",
+                              "got ", bound.type.ToString()));
+    }
+    def.bound = std::move(bound.expression);
+  }
+  return {.config = std::move(def), .term_type = term_type};
 }
 
-FilterTokensTokenizer::FilterTokensTokenizer(Options opts,
-                                             duckdb::SharedObjectCache& cache)
-  : _min{opts.min_length},
-    _max{opts.max_length == 0 ? std::numeric_limits<size_t>::max()
-                              : opts.max_length},
-    _by_length{opts.min_length != 0 || opts.max_length != 0} {
-  if (!opts.predicate.empty()) {
+FilterTokensTokenizer::FilterTokensTokenizer(const Options& options,
+                                             const MakeContext& ctx)
+  : TypedTokenizer{kTraits},
+    _min{options.min_length},
+    _max{options.max_length == 0 ? std::numeric_limits<size_t>::max()
+                                 : options.max_length},
+    _by_length{options.min_length != 0 || options.max_length != 0} {
+  if (options.bound) {
     _predicate =
-      std::make_unique<SqlPredicate>(type_name(), opts.predicate, cache);
+      std::make_unique<SqlPredicate>(type_name(), options.bound, ctx.input);
   }
 }
 
@@ -111,8 +129,9 @@ bool FilterTokensTokenizer::ProcessTokens(TokenBatch& batch, BatchCtx& ctx) {
   SDB_ASSERT(ctx.valid);
   bool all_kept = true;
   if (_by_length) {
-    all_kept = ctx.traits.ascii ? DropByLength<true>(batch, ctx.valid)
-                                : DropByLength<false>(batch, ctx.valid);
+    all_kept = Resolve(ctx.traits.ascii, [&]<bool Ascii> IRS_FORCE_INLINE {
+      return DropByLength<Ascii>(batch, ctx.valid);
+    });
   }
   if (_predicate) {
     all_kept &= _predicate->Apply(batch.terms, batch.count, ctx.valid);

@@ -21,28 +21,33 @@
 #include "multi_delimited_tokenizer.hpp"
 
 #include "iresearch/analysis/text/delim/split.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
 
-Tokenizer::ptr MultiDelimitedTokenizer::Make(
-  MultiDelimitedTokenizer::Options opts) {
+Tokenizer::ptr MultiDelimitedTokenizer::Make(const Options& opts,
+                                             const MakeContext& /*ctx*/) {
   for (size_t i = 0; i < opts.delimiters.size(); ++i) {
     const bytes_view view{opts.delimiters[i]};
     if (view.empty()) {
-      THROW_SQL_ERROR(ERR_MSG("multi_delimited: empty delimiter"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("multi_delimited: empty delimiter"));
     }
     for (size_t j = 0; j < i; ++j) {
       const bytes_view known{opts.delimiters[j]};
       if (view.starts_with(known) || known.starts_with(view)) {
         THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("multi_delimited: delimiters must not be prefixes of one "
                   "another"));
       }
     }
   }
   return delim::Make<MultiDelimitedTokenizer>(
-    delim::FinderFor(std::move(opts.delimiters)));
+    opts.delimiters.empty()
+      ? delim::DelimitersFinder{delim::NoDelimFinder{}}
+      : delim::FinderFor<delim::DelimitersFinder>(opts.delimiters));
 }
 
 }  // namespace irs::analysis

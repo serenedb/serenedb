@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: Test FLOAT precision type mapping
+
+# FLOAT precision 1-24 maps to FLOAT and precision 25-53 maps to DOUBLE
+query
+SELECT typeof(CAST(NULL AS FLOAT));
+----
+FLOAT
+
+query
+SELECT typeof(CAST(NULL AS FLOAT(1)));
+----
+FLOAT
+
+query
+SELECT typeof(CAST(NULL AS FLOAT(24)));
+----
+FLOAT
+
+query
+SELECT typeof(CAST(NULL AS FLOAT(25)));
+----
+DOUBLE
+
+query
+SELECT typeof(CAST(NULL AS FLOAT(53)));
+----
+DOUBLE
+
+# The same mapping applies to column definitions
+statement ok
+CREATE TABLE float_precision(f1 FLOAT(1), f24 FLOAT(24), f25 FLOAT(25), f53 FLOAT(53));
+
+# Non-integral precision is rejected instead of being truncated
+statement error
+SELECT CAST(NULL AS FLOAT(1.5));
+----
+<REGEX>:.*does not accept type parameters.*

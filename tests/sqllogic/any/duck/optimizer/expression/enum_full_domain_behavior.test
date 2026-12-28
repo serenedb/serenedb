@@ -1,0 +1,51 @@
+show-column-names false
+
+# description: Baseline plan behavior of full-domain ENUM (NOT) IN predicates across nullable, side-effect, DML and stats-free contexts
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TYPE mood AS ENUM('sad', 'ok', 'happy');
+
+# column with provably no NULLs
+statement ok
+CREATE TABLE covered AS SELECT ['sad', 'ok', 'happy'][1 + (range % 3)]::mood AS m FROM range(6144);
+
+# column that can contain NULLs
+statement ok
+CREATE TABLE nullables(m mood);
+
+statement ok
+INSERT INTO nullables SELECT ['sad', 'ok', 'happy'][1 + (range % 3)]::mood FROM range(6144);
+
+statement ok
+INSERT INTO nullables VALUES (NULL);
+
+statement ok
+DELETE FROM covered WHERE m NOT IN ('sad', 'ok', 'happy');
+
+# 7. DML CTE stale statistics: the CTE inserts a NULL that the statement's statistics
+#    snapshot (taken before execution) does not see. Folding constant_or_null into a
+#    plain constant relies on that snapshot to prove m non-NULL, so it must stay
+#    disabled on side-effecting plans - otherwise the freshly inserted NULL row would
+#    slip through the IN filter
+statement ok
+CREATE TABLE guard_check(m mood);
+
+statement ok
+INSERT INTO guard_check VALUES ('sad'), ('ok'), ('happy');
+
+# the CTE-inserted NULL row is visible to the main query but must be filtered out
+query
+WITH ins AS (INSERT INTO guard_check VALUES (NULL) RETURNING *) SELECT count(*) FROM guard_check WHERE m IN ('sad', 'ok', 'happy');
+----
+3
+
+# pin the premise: the count above is only meaningful if the CTE really ran and its NULL row
+# is visible here - without this check a planner bug that dropped the side-effecting CTE
+# would also yield 3
+query
+SELECT count(*) FROM guard_check WHERE m IS NULL;
+----
+1

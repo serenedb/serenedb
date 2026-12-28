@@ -36,7 +36,8 @@ class MultiDelimitedTokenizer : private util::Noncopyable {
     return "split_by_delimiters";
   }
 
-  static Tokenizer::ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{.offsets = true, .stable = true};
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 };
 
 }  // namespace analysis

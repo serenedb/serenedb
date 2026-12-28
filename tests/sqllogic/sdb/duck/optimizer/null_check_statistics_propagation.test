@@ -1,0 +1,79 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Statistics must not fold IS (NOT) NULL over a child that is volatile or a throwing VARIANT cast
+
+statement ok
+CREATE TABLE t AS SELECT 300::INTEGER i, 'hello'::VARCHAR s, {'a': 'x', 'b': 42} st;
+
+# Casting a variable-size value to VARIANT throws if the encoded row is too large, so the cast must stay in the plan
+# The query from the issue needs more than 4 GB of memory, so only the plans are checked here
+foreach expr s::VARIANT st::VARIANT st::VARIANT::VARCHAR
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT ${expr} IS NOT NULL FROM t;
+----
+physical_plan	<REGEX>:.*IS NOT NULL.*
+
+query
+EXPLAIN SELECT ${expr} IS NULL FROM t;
+----
+physical_plan	<REGEX>:.*IS NULL.*
+
+endloop
+
+# TRY_CAST does not suppress the row size error either
+query
+EXPLAIN SELECT TRY_CAST(st AS VARIANT) IS NOT NULL FROM t;
+----
+physical_plan	<REGEX>:.*IS NOT NULL.*
+
+query
+SELECT st::VARIANT IS NOT NULL, st::VARIANT IS NULL FROM t;
+----
+t	f
+
+# Fixed-size values cannot exceed the VARIANT row size limit
+query
+EXPLAIN SELECT i::VARIANT IS NOT NULL FROM t;
+----
+physical_plan	<REGEX>:.*Projections: true.*
+
+query
+SELECT i::VARIANT IS NOT NULL FROM t;
+----
+t
+
+# Other children are still folded
+query
+EXPLAIN SELECT s IS NOT NULL FROM t;
+----
+physical_plan	<REGEX>:.*Projections: true.*
+
+query
+EXPLAIN SELECT s IS NULL FROM t;
+----
+physical_plan	<REGEX>:.*Projections: false.*
+
+# Do not change the number of volatile function evaluations
+statement ok
+CREATE SEQUENCE seq;
+
+# TRY catches the error of the child, so below it a child that can throw stays in the plan
+statement ok
+CREATE TABLE big AS SELECT 9223372036854775807::BIGINT b, [9223372036854775807] l;
+
+query
+SELECT TRY((b + 1) IS NULL), TRY((b + 1) IS NOT NULL), TRY([l[1] + 1] IS NULL) FROM big;
+----
+NULL	NULL	NULL
+
+query
+EXPLAIN SELECT TRY(b IS NULL) FROM big;
+----
+physical_plan	<REGEX>:.*Projections: TRY\(false\).*

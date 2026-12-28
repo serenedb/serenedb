@@ -1,0 +1,109 @@
+# description: Test LIKE statement with custom ESCAPE
+
+# scalar like with escape
+query
+SELECT '%++' LIKE '*%++' ESCAPE '*';
+----
+?column?
+t
+
+# Not Like
+query
+SELECT '%++' NOT LIKE '*%++' ESCAPE '*';
+----
+?column?
+f
+
+# unterminated escapes
+statement error
+SELECT '%' LIKE '%' ESCAPE '%';
+
+statement error
+SELECT '%' LIKE '*' ESCAPE '*';
+
+# Default tests
+query
+SELECT '\' LIKE '\\' ESCAPE '\';
+----
+?column?
+t
+
+query
+SELECT '\\' LIKE '\\' ESCAPE '\';
+----
+?column?
+f
+
+query
+SELECT '%' LIKE '*%' ESCAPE '*';
+----
+?column?
+t
+
+query
+SELECT '_ ' LIKE '*_ ' ESCAPE '*';
+----
+?column?
+t
+
+query
+SELECT ' a ' LIKE '*_ ' ESCAPE '*';
+----
+?column?
+f
+
+query
+SELECT '%_' LIKE '%_' ESCAPE '';
+----
+?column?
+t
+
+query
+SELECT '*%' NOT LIKE '*%' ESCAPE '*';
+----
+?column?
+t
+
+# It should fail when more than one escape character is specified
+statement error
+SELECT '%_' LIKE '%_' ESCAPE '\\';
+
+statement error
+SELECT '%_' LIKE '%_' ESCAPE '**';
+
+statement ok
+CREATE TABLE escaped(id INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO escaped VALUES (1, 'admin_1'), (2, 'adminx1'), (3, 'admin\1'), (4, 'a%b'), (5, 'a%');
+
+query
+SELECT id FROM escaped WHERE s LIKE 'admin\_%' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM escaped WHERE s LIKE 'a\%' ORDER BY id;
+----
+id
+5
+
+query
+SELECT id FROM escaped WHERE s LIKE 'a\%%' ORDER BY id;
+----
+id
+4
+5
+
+query
+SELECT id FROM escaped WHERE s ILIKE 'ADMIN\_%' ORDER BY id;
+----
+id
+1
+
+query
+SELECT 'admin_1' ILIKE 'admin\_%', 'adminx1' ILIKE 'admin\_%';
+----
+?column?	?column?
+t	f

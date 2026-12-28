@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Test ILIKE statement with ESCAPE
+
+# non-scalar ilike
+statement ok
+CREATE TABLE tbl(str VARCHAR, pat VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES ('a%c', 'a$%C');
+
+# An embedded NUL is a valid escape character and must not be confused with
+# the empty escape string, which disables escaping.
+query
+SELECT '%' ILIKE (chr(0) || '%') ESCAPE chr(0),
+       '%' NOT ILIKE (chr(0) || '%') ESCAPE chr(0),
+       '%' ILIKE (chr(0) || '%') ESCAPE '',
+       (chr(0) || '%') ILIKE (chr(0) || '%') ESCAPE ''
+----
+t	f	f	t
+
+# Exercise the non-constant ternary path as well as case folding around a NUL escape.
+statement ok
+CREATE TABLE nul_escapes(str VARCHAR, pat VARCHAR, esc VARCHAR);
+
+statement ok
+INSERT INTO nul_escapes VALUES
+	('A%', 'a' || chr(0) || '%', chr(0)),
+	('A%', 'a' || chr(0) || '%', '');
+
+query
+SELECT str ILIKE pat ESCAPE esc FROM nul_escapes ORDER BY esc
+----
+f
+t

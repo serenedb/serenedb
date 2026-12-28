@@ -1,0 +1,320 @@
+statement ok
+CREATE TABLE unary_minus AS
+SELECT i,
+       CASE WHEN i = 0 OR i BETWEEN 2048 AND 4159 OR i % 7 = 3 THEN NULL ELSE (i % 255 - 127)::TINYINT END AS t,
+       CASE WHEN i = 0 OR i BETWEEN 2048 AND 4159 OR i % 7 = 3 THEN NULL ELSE ((i - 3000) * 10)::SMALLINT END AS s,
+       CASE WHEN i = 0 OR i BETWEEN 2048 AND 4159 OR i % 7 = 3 THEN NULL ELSE ((i - 3000) * 715827)::INTEGER END AS n,
+       CASE WHEN i = 0 OR i BETWEEN 2048 AND 4159 OR i % 7 = 3 THEN NULL
+            ELSE ((i - 3000)::BIGINT * 3074457345618258)::BIGINT END AS b,
+       CASE WHEN i = 0 OR i BETWEEN 2048 AND 4159 OR i % 7 = 3 THEN NULL
+            ELSE ((i - 3000)::HUGEINT * 56713727820156410577229101238628035)::HUGEINT END AS h,
+       CASE WHEN i = 0 OR i BETWEEN 2048 AND 4159 OR i % 7 = 3 THEN NULL ELSE ((i - 3000) / 100.0)::DECIMAL(4,2) END AS d,
+       CASE WHEN i = 0 OR i BETWEEN 2048 AND 4159 OR i % 7 = 3 THEN NULL
+            ELSE ((i - 3000) * 33333333333333333333333333.333)::DECIMAL(38,3) END AS w
+FROM generate_series(0, 5999) g(i);
+
+query
+SELECT count(-t) AS c, min(-t) AS lo, max(-t) AS hi, sum(-t) AS total FROM unary_minus;
+----
+c	lo	hi	total
+3331	-127	127	1488
+
+query
+SELECT count(-s) AS c, min(-s) AS lo, max(-s) AS hi, sum(-s) AS total FROM unary_minus;
+----
+c	lo	hi	total
+3331	-29990	29990	1864310
+
+query
+SELECT count(-n) AS c, min(-n) AS lo, max(-n) AS hi, sum(-n) AS total FROM unary_minus;
+----
+c	lo	hi	total
+3331	-2146765173	2146765173	133452343437
+
+query
+SELECT count(-b) AS c, min(-b) AS lo, max(-b) AS hi FROM unary_minus;
+----
+c	lo	hi
+3331	-9220297579509155742	9220297579509155742
+
+query
+SELECT count(-h) AS c, min(-h) AS lo, max(-h) AS hi FROM unary_minus;
+----
+c	lo	hi
+3331	-170084469732649075321110074614645476965	170084469732649075321110074614645476965
+
+query
+SELECT count(-d) AS c, min(-d) AS lo, max(-d) AS hi, sum(-d) AS total FROM unary_minus;
+----
+c	lo	hi	total
+3331	-29.99	29.99	1864.31
+
+query
+SELECT count(-w) AS c, min(-w) AS lo, max(-w) AS hi FROM unary_minus;
+----
+c	lo	hi
+3331	-99966666666666666666666666665.667	99966666666666666666666666665.667
+
+query
+SELECT i, -t AS t, -s AS s, -n AS n, -b AS b, -h AS h, -d AS d
+FROM unary_minus WHERE i IN (0, 1, 2047, 2048, 4159, 4160, 5999) ORDER BY i;
+----
+i	t	s	n	b	h	d
+0	NULL	NULL	NULL	NULL	NULL	NULL
+1	126	29990	2146765173	9220297579509155742	170084469732649075321110074614645476965	29.99
+2047	NULL	NULL	NULL	NULL	NULL	NULL
+2048	NULL	NULL	NULL	NULL	NULL	NULL
+4159	NULL	NULL	NULL	NULL	NULL	NULL
+4160	47	-11600	-830359320	-3566370520917179280	-65787924271381436269585757436808520600	-11.60
+5999	-7	-29990	-2146765173	-9220297579509155742	-170084469732649075321110074614645476965	-29.99
+
+statement ok
+CREATE TABLE unary_minus_min AS
+SELECT i,
+       (CASE WHEN i = 1000 THEN -128 ELSE i % 100 END)::TINYINT AS t,
+       (CASE WHEN i = 1000 THEN -32768 ELSE i % 100 END)::SMALLINT AS s,
+       (CASE WHEN i = 1000 THEN -2147483648 ELSE i % 100 END)::INTEGER AS n,
+       (CASE WHEN i = 1000 THEN -9223372036854775807 - 1 ELSE i % 100 END)::BIGINT AS b,
+       (CASE WHEN i = 1000 THEN -170141183460469231731687303715884105727 - 1 ELSE i % 100 END)::HUGEINT AS h,
+       (CASE WHEN i = 1000 THEN 1 ELSE 0 END)::UINTEGER AS u
+FROM generate_series(0, 4999) g(i);
+
+statement error
+SELECT sum(-t) FROM unary_minus_min;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT sum(-s) FROM unary_minus_min;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT sum(-n) FROM unary_minus_min;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-b) FROM unary_minus_min;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-h) FROM unary_minus_min;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u) FROM unary_minus_min;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+query
+SELECT sum(-t) AS t, sum(-s) AS s, sum(-n) AS n, max(-b) AS b, max(-h) AS h, max(-u) AS u
+FROM unary_minus_min WHERE i <> 1000;
+----
+t	s	n	b	h	u
+-247500	-247500	-247500	0	0	0
+
+query
+SELECT sum(CASE WHEN t = -128 THEN 0 ELSE -t END) AS t,
+       sum(CASE WHEN n = -2147483648 THEN 0 ELSE -n END) AS n,
+       max(CASE WHEN u = 0 THEN -u ELSE u END) AS u
+FROM unary_minus_min;
+----
+t	n	u
+-247500	-247500	1
+
+query
+SELECT max(-NULLIF(t, -128)) AS t, max(-NULLIF(n, -2147483648)) AS n,
+       max(-NULLIF(b, -9223372036854775807 - 1)) AS b, max(-NULLIF(u, 1)) AS u
+FROM unary_minus_min;
+----
+t	n	b	u
+0	0	0	0
+
+query
+SELECT sum(x) AS before FROM (SELECT -n AS x FROM unary_minus_min WHERE i < 1000) q;
+----
+before
+-49500
+
+query
+SELECT sum(x) AS after FROM (SELECT -n AS x FROM unary_minus_min WHERE i > 1000) q;
+----
+after
+-198000
+
+statement error
+SELECT sum(x) FROM (SELECT -n AS x FROM unary_minus_min WHERE i >= 1000) q;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+query
+SELECT count(TRY(-n)) AS c, sum(TRY(-n)) AS total FROM unary_minus_min;
+----
+c	total
+4999	-247500
+
+query
+SELECT i, TRY(-n) AS n FROM unary_minus_min WHERE i BETWEEN 999 AND 1001 ORDER BY i;
+----
+i	n
+999	-99
+1000	NULL
+1001	-1
+
+query
+SELECT i, TRY(-(-t)) AS t, TRY(-(-s)) AS s, TRY(-(-n)) AS n, TRY(-(-b)) AS b, TRY(-(-h)) AS h
+FROM unary_minus_min WHERE i BETWEEN 999 AND 1001 ORDER BY i;
+----
+i	t	s	n	b	h
+999	99	99	99	99	99
+1000	NULL	NULL	NULL	NULL	NULL
+1001	1	1	1	1	1
+
+query
+SELECT count(TRY(-(-t))) AS t, count(TRY(-(-s))) AS s, count(TRY(-(-n))) AS n, count(TRY(-(-b))) AS b,
+       count(TRY(-(-h))) AS h
+FROM unary_minus_min;
+----
+t	s	n	b	h
+4999	4999	4999	4999	4999
+
+query
+SELECT -(-128)::TINYINT AS t, -(-32768)::SMALLINT AS s, -(-2147483648)::INTEGER AS n,
+       -(-9223372036854775807 - 1)::BIGINT AS b;
+----
+t	s	n	b
+128	32768	2147483648	9223372036854775808
+
+statement error
+SELECT -x FROM (VALUES ((-128)::TINYINT)) v(x);
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT -x FROM (VALUES (5::UINTEGER)) v(x);
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+query
+SELECT -x AS x FROM (VALUES (0::UINTEGER)) v(x);
+----
+x
+0
+
+statement ok
+SET integer_overflow = 'wrap';
+
+query
+SELECT sum(-t) AS t, min(-n) AS n, min(-b) AS b, min(-h) AS h, max(-u) AS u FROM unary_minus_min;
+----
+t	n	b	h	u
+-247628	-2147483648	-9223372036854775808	-170141183460469231731687303715884105728	4294967295
+
+query
+SELECT i, -t AS t, -s AS s, -n AS n, -b AS b, -h AS h, -u AS u
+FROM unary_minus_min WHERE i IN (999, 1000, 1001) ORDER BY i;
+----
+i	t	s	n	b	h	u
+999	-99	-99	-99	-99	-99	0
+1000	-128	-32768	-2147483648	-9223372036854775808	-170141183460469231731687303715884105728	4294967295
+1001	-1	-1	-1	-1	-1	0
+
+statement ok
+RESET integer_overflow;
+
+statement ok
+CREATE TABLE unary_minus_unsigned AS
+SELECT i::UTINYINT AS u8, i::USMALLINT AS u16, i::UINTEGER AS u32, i::UBIGINT AS u64, i::UHUGEINT AS u128,
+       (i - 2)::TINYINT AS i8
+FROM generate_series(0, 4) g(i);
+
+query
+SELECT -(0::UTINYINT) AS u8, -(0::USMALLINT) AS u16, -(0::UINTEGER) AS u32, -(0::UBIGINT) AS u64, -(0::UHUGEINT) AS u128;
+----
+u8	u16	u32	u64	u128
+0	0	0	0	0
+
+query
+SELECT sum(-u8) AS u8, sum(-u16) AS u16, sum(-u32) AS u32, sum(-u64) AS u64, sum(-u128) AS u128
+FROM unary_minus_unsigned WHERE u8 = 0;
+----
+u8	u16	u32	u64	u128
+0	0	0	0	0
+
+statement error
+SELECT -(5::UTINYINT);
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u8) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u16) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u32) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u64) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u128) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement ok
+SET integer_overflow = 'wrap';
+
+query
+SELECT -(5::UTINYINT) AS u8, -(5::USMALLINT) AS u16, -(5::UINTEGER) AS u32, -(5::UBIGINT) AS u64, -(5::UHUGEINT) AS u128;
+----
+u8	u16	u32	u64	u128
+251	65531	4294967291	18446744073709551611	340282366920938463463374607431768211451
+
+query
+SELECT u8, -u8 AS n8, -u16 AS n16, -u32 AS n32, -u64 AS n64, -u128 AS n128, -i8 AS ni8
+FROM unary_minus_unsigned ORDER BY u8;
+----
+u8	n8	n16	n32	n64	n128	ni8
+0	0	0	0	0	0	2
+1	255	65535	4294967295	18446744073709551615	340282366920938463463374607431768211455	1
+2	254	65534	4294967294	18446744073709551614	340282366920938463463374607431768211454	0
+3	253	65533	4294967293	18446744073709551613	340282366920938463463374607431768211453	-1
+4	252	65532	4294967292	18446744073709551612	340282366920938463463374607431768211452	-2
+
+query
+SELECT -((-128)::TINYINT) AS t, -((-32768)::SMALLINT) AS s, -((-2147483648)::INTEGER) AS i,
+       -((-9223372036854775807 - 1)::BIGINT) AS b, -((-170141183460469231731687303715884105727 - 1)::HUGEINT) AS h;
+----
+t	s	i	b	h
+-128	-32768	-2147483648	-9223372036854775808	-170141183460469231731687303715884105728
+
+statement ok
+RESET integer_overflow;

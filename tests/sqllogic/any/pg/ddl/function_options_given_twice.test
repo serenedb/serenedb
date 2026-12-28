@@ -1,0 +1,185 @@
+# RETURNS comes once, right after the parameters
+
+statement error
+CREATE FUNCTION fot_returns(x int) RETURNS int RETURNS text LANGUAGE sql AS 'SELECT x';
+----
+db error: ERROR: syntax error at or near "text"
+
+
+statement error
+CREATE FUNCTION fot_returns(x int) RETURNS TABLE (a int) RETURNS int LANGUAGE sql AS 'SELECT x';
+----
+db error: ERROR: syntax error at or near "int"
+
+
+statement error
+CREATE FUNCTION fot_returns(x int) RETURNS int RETURNS TABLE (a int) LANGUAGE sql AS 'SELECT x';
+----
+db error: ERROR: syntax error at or near "TABLE"
+
+
+statement error
+CREATE FUNCTION fot_returns(x int) RETURNS SETOF int RETURNS SETOF int LANGUAGE sql AS 'SELECT x';
+----
+db error: ERROR: syntax error at or near "SETOF"
+
+
+statement error
+CREATE FUNCTION fot_returns(x int) RETURNS int LANGUAGE sql AS 'SELECT x' RETURNS int;
+----
+db error: ERROR: syntax error at or near "int"
+
+
+statement error
+CREATE FUNCTION fot_returns(x int) LANGUAGE sql RETURNS int AS 'SELECT x';
+----
+db error: ERROR: syntax error at or near "int"
+
+
+# an option comes once as well, also when a different value follows
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS int LANGUAGE sql LANGUAGE sql AS 'SELECT x';
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS int LANGUAGE sql IMMUTABLE STABLE AS 'SELECT x';
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS int LANGUAGE sql STRICT CALLED ON NULL INPUT AS 'SELECT x';
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS int RETURNS NULL ON NULL INPUT STRICT LANGUAGE sql AS 'SELECT x';
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS int LANGUAGE sql SECURITY DEFINER EXTERNAL SECURITY INVOKER AS 'SELECT x';
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS int LANGUAGE sql COST 1 COST 2 AS 'SELECT x';
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS SETOF int LANGUAGE sql ROWS 1 ROWS 2 AS 'SELECT x';
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS int LANGUAGE sql PARALLEL SAFE PARALLEL UNSAFE AS 'SELECT x';
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS int LANGUAGE sql LEAKPROOF NOT LEAKPROOF AS 'SELECT x';
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+CREATE FUNCTION fot_option(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT x' IMMUTABLE;
+----
+db error: ERROR: conflicting or redundant options
+
+
+query
+SELECT count(*) FROM pg_proc WHERE proname IN ('fot_returns', 'fot_option');
+----
+count
+0
+
+
+# the last SET of a parameter is the one kept
+
+statement ok
+CREATE FUNCTION fot_path(x int) RETURNS int LANGUAGE sql SET search_path = fot_a SET search_path = fot_b AS 'SELECT x';
+
+
+query
+SELECT proconfig FROM pg_proc WHERE proname = 'fot_path';
+----
+proconfig
+{search_path=fot_b}
+
+
+# RETURNS NULL ON NULL INPUT is an option, with or without a RETURNS clause before it
+
+statement ok
+CREATE FUNCTION fot_strict(x int) RETURNS int RETURNS NULL ON NULL INPUT LANGUAGE sql AS 'SELECT 1';
+
+
+statement ok
+CREATE FUNCTION fot_strict_out(x int, OUT y int) RETURNS NULL ON NULL INPUT LANGUAGE sql AS 'SELECT 1';
+
+
+query
+SELECT proname, proisstrict FROM pg_proc WHERE proname LIKE 'fot\_strict%' ORDER BY proname;
+----
+proname	proisstrict
+fot_strict	t
+fot_strict_out	t
+
+
+query
+SELECT fot_strict(1) AS a, fot_strict(NULL) AS b, fot_strict_out(1) AS c, fot_strict_out(NULL) AS d;
+----
+a	b	c	d
+1	NULL	1	NULL
+
+
+# ALTER FUNCTION takes each option once and no result type
+
+statement error
+ALTER FUNCTION fot_strict(int) STABLE IMMUTABLE;
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+ALTER FUNCTION fot_strict(int) RETURNS NULL ON NULL INPUT CALLED ON NULL INPUT;
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+ALTER FUNCTION fot_strict(int) RETURNS int;
+----
+db error: ERROR: syntax error at or near "int"
+
+
+statement ok
+ALTER FUNCTION fot_strict(int) CALLED ON NULL INPUT;
+
+
+query
+SELECT proisstrict, fot_strict(NULL) AS v FROM pg_proc WHERE proname = 'fot_strict';
+----
+proisstrict	v
+f	1
+
+
+statement ok
+ALTER FUNCTION fot_strict(int) RETURNS NULL ON NULL INPUT;
+
+
+query
+SELECT proisstrict, fot_strict(NULL) AS v FROM pg_proc WHERE proname = 'fot_strict';
+----
+proisstrict	v
+t	NULL

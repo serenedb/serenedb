@@ -65,9 +65,9 @@ inline void MergeBoost(score_t& boost, score_t other,
 struct TermClause {
   field_id field = field_limits::invalid();
   DictRef dict;
+  score_t boost = kNoBoost;
   const Scorer* scorer = nullptr;
   bstring term;
-  score_t boost = kNoBoost;
 
   bool operator==(const TermClause& rhs) const noexcept = default;
 };
@@ -180,8 +180,16 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
+
+  void ExplainStats(const PrepareCollector* collector,
+                    explain::StatsIndex& out) const final;
+
+  void ExplainTerms(const SegmentView& segment,
+                    explain::TermNames& out) const final;
+
+  bool Prefetch(const SegmentView& segment) const final;
 
  protected:
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
@@ -199,5 +207,9 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
 };
 
 bool ContainsNegation(Filter& filter);
+
+void PreparePositiveLeaves(const Filter& filter, const SegmentView& segment,
+                           const PrepareContext& ctx,
+                           absl::FunctionRef<void(QueryBuilder::ptr)> sink);
 
 }  // namespace irs

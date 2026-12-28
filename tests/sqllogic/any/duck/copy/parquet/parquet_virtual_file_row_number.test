@@ -1,0 +1,23 @@
+show-column-names false
+
+control substitution on
+
+# description: Test file_row_number virtual column
+
+# File row number without the file_row_number option
+query
+select file_row_number from '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet'
+----
+0
+
+query
+select file_row_number from '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet' where file_row_number=0
+----
+0
+
+query
+select i, j, parse_path(filename)[-2:], file_row_number from '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob*/t?.parquet' order by i;
+----
+1	\\x61	{glob,t1.parquet}	0
+2	\\x62	{glob,t2.parquet}	0
+3	\\x63	{glob2,t1.parquet}	0

@@ -1,0 +1,50 @@
+# ALTER DOMAIN does not check the rows already stored, so SET NOT NULL, ADD CONSTRAINT without NOT VALID,
+# ADD CONSTRAINT ... NOT NULL and VALIDATE CONSTRAINT are refused and leave the domain unchanged.
+
+statement ok
+CREATE DOMAIN d_uns AS int4;
+
+statement ok
+CREATE TABLE t_uns (v d_uns);
+
+statement ok
+INSERT INTO t_uns VALUES (-1), (NULL);
+
+statement error db error: ERROR: ALTER DOMAIN \.\.\. SET NOT NULL is not supported
+ALTER DOMAIN d_uns SET NOT NULL;
+
+statement error db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT without NOT VALID is not supported
+ALTER DOMAIN d_uns ADD CONSTRAINT d_uns_pos CHECK (VALUE > 0);
+
+statement error db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT \.\.\. NOT NULL is not supported
+ALTER DOMAIN d_uns ADD CONSTRAINT d_uns_nn NOT NULL;
+
+statement error db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT \.\.\. NOT NULL is not supported
+ALTER DOMAIN d_uns ADD CONSTRAINT d_uns_nn NOT NULL NOT VALID;
+
+statement ok
+ALTER DOMAIN d_uns ADD CONSTRAINT d_uns_lt CHECK (VALUE < 100) NOT VALID;
+
+statement error db error: ERROR: ALTER DOMAIN \.\.\. VALIDATE CONSTRAINT is not supported
+ALTER DOMAIN d_uns VALIDATE CONSTRAINT d_uns_lt;
+
+query
+SELECT conname, convalidated FROM pg_constraint WHERE contypid = 'd_uns'::regtype ORDER BY conname;
+----
+conname	convalidated
+d_uns_lt	f
+
+query
+SELECT typnotnull FROM pg_type WHERE typname = 'd_uns';
+----
+typnotnull
+f
+
+statement ok
+CREATE DOMAIN d_uns_free AS int4;
+
+statement error db error: ERROR: ALTER DOMAIN \.\.\. SET NOT NULL is not supported
+ALTER DOMAIN d_uns_free SET NOT NULL;
+
+statement error db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT without NOT VALID is not supported
+ALTER DOMAIN d_uns_free ADD CHECK (VALUE > 0);

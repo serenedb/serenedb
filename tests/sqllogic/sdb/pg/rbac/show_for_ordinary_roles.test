@@ -1,0 +1,100 @@
+# SHOW lists for every role what the role may see. The listings behind it are for
+# superusers.
+
+control substitution on
+
+statement ok
+CREATE ROLE sfor_r;
+
+
+statement ok
+CREATE SCHEMA sfor_s;
+
+
+statement ok
+CREATE SCHEMA sfor_hidden;
+
+
+statement ok
+CREATE TABLE sfor_s.sfor_seen (a INT);
+
+
+statement ok
+CREATE TABLE sfor_s.sfor_unseen (a INT);
+
+
+statement ok
+CREATE VIEW sfor_s.sfor_view AS SELECT 1 AS a;
+
+
+statement ok
+GRANT USAGE ON SCHEMA sfor_s TO sfor_r;
+
+
+statement ok
+GRANT SELECT ON sfor_s.sfor_seen, sfor_s.sfor_view TO sfor_r;
+
+
+statement ok
+SET search_path TO sfor_s;
+
+
+query
+SHOW TABLES;
+----
+name
+sfor_seen
+sfor_unseen
+sfor_view
+
+
+statement ok
+SET ROLE sfor_r;
+
+
+query
+SHOW TABLES;
+----
+name
+sfor_seen
+sfor_view
+
+
+query
+SELECT schema_name FROM (SHOW SCHEMAS) WHERE schema_name LIKE 'sfor%';
+----
+schema_name
+sfor_s
+
+
+query
+SELECT count(*) AS databases FROM (SHOW DATABASES) WHERE database_name = '${__DATABASE__}';
+----
+databases
+1
+
+
+statement error
+SELECT table_name FROM sdb_tables();
+----
+db error: ERROR: permission denied for function sdb_tables
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP SCHEMA sfor_s CASCADE;
+
+
+statement ok
+DROP SCHEMA sfor_hidden;
+
+
+statement ok
+DROP ROLE sfor_r;

@@ -1,0 +1,6 @@
+# description: Subqueries can only return a single column
+
+# subqueries can only return a single column
+# serened words this error as DuckDB does
+statement error (subquery must return only one column|Subquery returns 2 columns - expected 1)
+SELECT (SELECT 42, 84)

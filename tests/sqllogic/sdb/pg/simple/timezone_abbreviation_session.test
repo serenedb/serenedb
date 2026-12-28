@@ -1,0 +1,9 @@
+statement ok
+SET TimeZone = 'Asia/Kolkata'
+
+
+query
+SELECT '2024-07-01 10:30 IST'::timestamptz AT TIME ZONE 'UTC' AS ist, '2024-07-01 10:30'::timestamptz AT TIME ZONE 'UTC' AS session
+----
+ist	session
+2024-07-01 08:30:00	2024-07-01 05:00:00

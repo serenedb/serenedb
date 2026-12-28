@@ -1,0 +1,114 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Input nested deeper than the stack fails with the stack error while it is parsed
+
+query
+FROM query('SELECT ' || repeat('- ', 2000) || '1')
+----
+1
+
+query
+FROM query('SELECT count(*) FROM range(10) t(i) WHERE ' || repeat('i = 11 OR ', 2000) || 'i < 3')
+----
+3
+
+query
+FROM query('SELECT count(*) FROM range(10) t(i) WHERE ' || repeat('i < 11 AND ', 2000) || 'i < 3')
+----
+3
+
+query
+FROM query('SELECT (NULL::' || repeat('STRUCT(a ', 100) || 'INTEGER' || repeat(')', 100) || ') IS NULL')
+----
+t
+
+statement ok
+SET sdb_faults = 'small_stack';
+
+statement error
+FROM query('SELECT ' || repeat('abs(', 10000) || '1' || repeat(')', 10000))
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT ' || repeat('(', 10000) || '1' || repeat(')', 10000))
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT ' || repeat('(1+', 10000) || '1' || repeat(')', 10000))
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT ' || repeat('NOT ', 10000) || 'true')
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT 1' || repeat('::INTEGER', 10000))
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT ' || repeat(repeat('NOT ', 90) || 'abs(', 100) || 'true' || repeat(')', 100))
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT 1 FROM range(1) t0' || repeat(' JOIN range(1) ON true', 10000))
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT 1 FROM range(1)' || repeat(', range(1)', 10000))
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT ' || repeat('NOT ', 10000) || 'true, $1, $a')
+----
+<REGEX>:.*Mixing named and positional parameters.*
+
+
+statement error
+FROM query('SELECT NULL::' || repeat('STRUCT(a ', 10000) || 'INTEGER' || repeat(')', 10000))
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT NULL::' || repeat('MAP(INTEGER, ', 10000) || 'INTEGER' || repeat(')', 10000))
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('CREATE TABLE deep_type(c ' || repeat('STRUCT(a ', 10000) || 'INTEGER' || repeat(')', 10000) || ')')
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT (NULL::INT' || repeat('[]', 10000) || ') IS NULL')
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('SELECT (' || repeat('[', 10000) || '1' || repeat(']', 10000) || ') IS NOT NULL')
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement ok
+SET sdb_faults = '-small_stack';

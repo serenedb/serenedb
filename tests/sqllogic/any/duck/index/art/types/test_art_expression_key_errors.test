@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: An error in an index key expression fails the write that evaluates it
+
+statement ok
+CREATE TABLE fractions(a INTEGER, b INTEGER)
+
+statement ok
+CREATE INDEX fractions_ratio ON fractions((a // b))
+
+statement error Division by zero
+INSERT INTO fractions VALUES (6, 0)
+
+statement ok
+INSERT INTO fractions VALUES (6, 7)
+
+query
+SELECT a, b FROM fractions
+----
+6	7

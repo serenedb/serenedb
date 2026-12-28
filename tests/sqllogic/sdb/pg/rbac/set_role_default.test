@@ -1,0 +1,51 @@
+statement ok
+DROP ROLE IF EXISTS srd_role;
+
+
+statement ok
+CREATE ROLE srd_role;
+
+
+statement ok
+SET ROLE srd_role;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL ROLE DEFAULT;
+
+
+query
+SELECT current_user = session_user AS reset_in_transaction;
+----
+reset_in_transaction
+t
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_user AS u;
+----
+u
+srd_role
+
+
+statement ok
+SET ROLE DEFAULT;
+
+
+query
+SELECT current_user = session_user AS reset;
+----
+reset
+t
+
+
+statement ok
+DROP ROLE srd_role;

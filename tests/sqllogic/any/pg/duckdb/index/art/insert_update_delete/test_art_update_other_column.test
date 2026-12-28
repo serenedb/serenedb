@@ -1,0 +1,166 @@
+# description: Test an ART index on a table with updates to other columns
+
+connection con1
+statement ok
+CREATE TABLE integers(i BIGINT, j INTEGER, k VARCHAR)
+
+connection con1
+statement ok
+CREATE INDEX i_index ON integers(j)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (10, 1, 'hello'), (11, 2, 'world')
+
+# condition on "j"
+connection con1
+query
+SELECT * FROM integers WHERE j=1
+----
+i	j	k
+10	1	hello
+
+# now update the column
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+UPDATE integers SET i=100, k='update' WHERE j=1
+
+# con sees the old state, con2 sees the new state
+connection con1
+query
+SELECT * FROM integers WHERE j=1
+----
+i	j	k
+10	1	hello
+
+connection con2
+query
+SELECT * FROM integers WHERE j=1
+----
+i	j	k
+100	1	update
+
+# after a commit, both see the new state
+connection con2
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT * FROM integers WHERE j=1
+----
+i	j	k
+100	1	update
+
+connection con2
+query
+SELECT * FROM integers WHERE j=1
+----
+i	j	k
+100	1	update
+
+# now do the same but with two outstanding updates
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+UPDATE integers SET i=20, k='t1' WHERE j=1
+
+connection con2
+statement ok
+UPDATE integers SET i=21, k='t2' WHERE j=2
+
+# con1 sees the updated state for the first tuple, but the old state for the new tuple
+connection con1
+query
+SELECT * FROM integers WHERE j=1
+----
+i	j	k
+20	1	t1
+
+connection con1
+query
+SELECT * FROM integers WHERE j=2
+----
+i	j	k
+11	2	world
+
+connection con1
+query
+SELECT * FROM integers ORDER BY j
+----
+i	j	k
+20	1	t1
+11	2	world
+
+# con2 sees the updated state for the second tuple, but the old state for the new tuple
+connection con2
+query
+SELECT * FROM integers WHERE j=1
+----
+i	j	k
+100	1	update
+
+connection con2
+query
+SELECT * FROM integers WHERE j=2
+----
+i	j	k
+21	2	t2
+
+connection con2
+query
+SELECT * FROM integers ORDER BY j
+----
+i	j	k
+100	1	update
+21	2	t2
+
+# after commit, both see the updated state
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT * FROM integers WHERE j=1
+----
+i	j	k
+20	1	t1
+
+connection con1
+query
+SELECT * FROM integers WHERE j=2
+----
+i	j	k
+21	2	t2
+
+connection con1
+query
+SELECT * FROM integers ORDER BY j
+----
+i	j	k
+20	1	t1
+21	2	t2
+
+connection con2
+query
+SELECT * FROM integers ORDER BY j
+----
+i	j	k
+20	1	t1
+21	2	t2

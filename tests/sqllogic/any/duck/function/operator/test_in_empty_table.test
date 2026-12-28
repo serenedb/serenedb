@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Issue #11063 - IN operator throws a Conversion Error when checking INTEGER column for 5 or more VARCHAR elements
+
+statement ok
+CREATE OR REPLACE TABLE test (a INTEGER)
+
+query
+SELECT * FROM test WHERE a IN ('a', 'b', 'c', 'd', 'e')
+----
+
+statement ok
+INSERT INTO test VALUES (42)
+
+statement error Could not convert string
+SELECT * FROM test WHERE a IN ('a', 'b', 'c', 'd', 'e')

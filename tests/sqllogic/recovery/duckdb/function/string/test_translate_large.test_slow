@@ -1,0 +1,8 @@
+# description: Test TRANSLATE with a result larger than the maximum string size
+
+# this file runs on a server of its own: the query builds a string of 1.1 GB and takes about a minute
+# serened's TRANSLATE fails as DuckDB's does
+statement error
+select length(TRANSLATE(repeat('a', 1100000000), 'a', '😀'))
+----
+<REGEX>:.*Cannot create a string of size: '4400000000' in TRANSLATE, the maximum supported string size is: '4294967295'.*

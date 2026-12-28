@@ -1,0 +1,76 @@
+show-column-names false
+
+# description: Update with multiple assignment
+
+#        create table and insert some values
+# ---------------------------------------------------
+statement ok
+CREATE TABLE tbl (key INT, fruit VARCHAR, cost INT);
+
+statement ok
+INSERT INTO tbl VALUES (1, 'apple', 2), (2, 'orange', 3);
+
+#                    simple case
+# ---------------------------------------------------
+statement ok
+UPDATE tbl SET (key, fruit, cost) = (1, 'pear', 2);
+
+query rowsort
+SELECT * FROM tbl;
+----
+1	pear	2
+1	pear	2
+
+#                    ROW function
+# ---------------------------------------------------
+statement ok
+UPDATE tbl SET (key, fruit, cost) = (2, 'apple', 3);
+
+query rowsort
+SELECT * FROM tbl;
+----
+2	apple	3
+2	apple	3
+
+#                      1 value
+# ---------------------------------------------------
+statement ok
+UPDATE tbl SET (key, fruit, cost) = 3;
+
+query rowsort
+SELECT * FROM tbl;
+----
+3	3	3
+3	3	3
+
+#                   too few values
+# ---------------------------------------------------
+statement error expected 3 values, got 2
+UPDATE tbl SET (key, fruit, cost) = (1, 2);
+
+#                  too many values
+# ---------------------------------------------------
+statement error expected 3 values, got 4
+UPDATE tbl SET (key, fruit, cost) = (1, 2, 3, 4);
+
+#            functions should still work
+# ---------------------------------------------------
+statement ok
+UPDATE tbl SET (key, fruit, cost) = ADD(key, cost);
+
+query rowsort
+SELECT * FROM tbl;
+----
+6	6	6
+6	6	6
+
+#                   empty lists
+# ---------------------------------------------------
+statement error
+UPDATE tbl SET () = (key, fruit);
+----
+<slt:ignore>syntax error at or near ")"<slt:ignore>
+
+
+statement error Could not perform assignment, expected 2 values, got 0
+UPDATE tbl SET (key, fruit) = ();

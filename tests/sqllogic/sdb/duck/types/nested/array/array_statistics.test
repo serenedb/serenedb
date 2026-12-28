@@ -1,0 +1,11 @@
+show-column-names false
+control comparemode duckdb
+
+query
+SELECT s.child_stats.min, s.child_stats.max, s.value_count, s.null_count FROM (SELECT STATS(array_value(1,2)) s)
+----
+1	2	NULL	0
+
+# Trigger unknown statistics propagation
+statement ok
+PREPARE v1 AS SELECT array_cross_product($1::float[3], $2::float[3])

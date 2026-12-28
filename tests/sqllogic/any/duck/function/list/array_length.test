@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: Test array_length function
+
+query
+SELECT length([1,2,3])
+----
+3
+
+query
+SELECT length([])
+----
+0
+
+query
+SELECT len(NULL)
+----
+NULL
+
+query
+SELECT array_length(ARRAY[1, 2, 3], 1)
+----
+3
+
+statement ok
+CREATE TABLE lists AS SELECT * FROM (VALUES ([1, 2]), ([NULL]), (NULL), ([]), ([3, 4, 5, 6, 7])) tbl(l)
+
+query rowsort
+SELECT len(l) FROM lists
+----
+0
+1
+2
+5
+NULL
+
+query rowsort
+SELECT array_length(l, 1) FROM lists WHERE len(l) > 1
+----
+2
+5

@@ -1,0 +1,112 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro fails on a truncated block, a wrong sync marker, invalid UTF-8 and enum or union indexes out of range
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_truncated.avro')
+----
+Invalid Input Error: Avro file block exceeds memory buffer
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Avro file block exceeds memory buffer\n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_truncated.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_sync_marker.avro')
+----
+Invalid Input Error: Incorrect sync bytes
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Incorrect sync bytes\n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_sync_marker.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_utf8.avro')
+----
+Invalid Input Error: Avro file contains invalid unicode string
+
+
+# DUCKDB_ERROR: Invalid Input Error: Avro file contains invalid unicode string
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_utf8.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_enum.avro')
+----
+Invalid Input Error: Enum value out of range
+
+
+# DUCKDB_ERROR: Invalid Input Error: Enum value out of range
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_enum.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_enum_negative.avro')
+----
+Invalid Input Error: Enum value out of range
+
+
+# DUCKDB_ERROR: Invalid Input Error: Enum value out of range
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_enum_negative.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union.avro')
+----
+Invalid Input Error: Invalid union discriminant value: (3)
+
+
+# DUCKDB_ERROR: Invalid Input Error: Invalid union discriminant value: (3)
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union_nullable.avro')
+----
+Invalid Input Error: Invalid union discriminant value: (2)
+
+
+# DUCKDB_ERROR: Invalid Input Error: Invalid union discriminant value: (2)
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union_nullable.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union_negative.avro')
+----
+Invalid Input Error: Invalid union discriminant value: (-1)
+
+
+# DUCKDB_ERROR: Invalid Input Error: Invalid union discriminant value: (-1)
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union_negative.avro')

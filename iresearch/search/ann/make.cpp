@@ -18,7 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+
 #include "iresearch/search/ann/family.hpp"
+#include "iresearch/search/filters/query_profile.hpp"
 
 namespace irs::ann {
 namespace {
@@ -30,13 +33,15 @@ class Empty : public Root {
 
 }  // namespace
 
-Root::ptr MakeEmpty() { return memory::make_managed<Empty>(); }
+Root::ptr MakeEmpty() { return std::make_unique<Empty>(); }
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {
     return MakeEmpty();
   }
-  return query.PlanAnn(ctx);
+  return ProfileRoot(query, ctx, [&](const Context& profiled) {
+    return query.PlanAnn(profiled);
+  });
 }
 
 }  // namespace irs::ann

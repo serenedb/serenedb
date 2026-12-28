@@ -40,6 +40,7 @@ statement error db error: ERROR: expand_solr_synonyms\(\): required option "syno
 CREATE TEXT SEARCH DICTIONARY syn_solr_missing AS
     expand_solr_synonyms()
 
+
 # Malformed input is rejected at DDL time.
 statement error db error: ERROR: expand_solr_synonyms: failed to parse synonyms: More than one explicit mapping specified on the line 1
 CREATE TEXT SEARCH DICTIONARY syn_solr_malformed AS
@@ -127,6 +128,30 @@ id
 # Querying with the original ('foo') still matches row 1 via the bidirectional set.
 query
 SELECT id FROM docs_idx WHERE body @@ 'foo' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM docs_idx WHERE body @@ to_tsquery('BAZ~1^2') ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM docs_idx WHERE body @@ to_tsquery('BAZ^2~1') ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM docs_idx WHERE body @@ to_tsquery('foo~1^2') ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM docs_idx WHERE body @@ to_tsquery('foo^2~1') ORDER BY id;
 ----
 id
 1

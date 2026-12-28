@@ -1,0 +1,158 @@
+show-column-names false
+
+control substitution on
+
+# description: Test usage of the INF value
+
+foreach type FLOAT DOUBLE
+
+foreach key UNIQUE CHECK(1)
+
+# inf as a constant
+query
+SELECT 'INF'::${type}, '-INF'::${type}
+----
+Infinity	-Infinity
+
+# inf comparison
+query
+select 'inf'::${type} == 'inf'::${type}
+----
+t
+
+query
+select 'inf'::${type} <> 'inf'::${type}
+----
+f
+
+query
+select 'inf'::${type} <> 3.0::${type}
+----
+t
+
+# storing inf in a table
+statement ok
+CREATE TABLE floats(f ${type} ${key});
+
+statement ok
+INSERT INTO floats VALUES ('INF'), (1), ('-INF')
+
+query rowsort
+SELECT * FROM floats
+----
+-Infinity
+1
+Infinity
+
+# table filters on inf
+# =
+query
+SELECT f FROM floats WHERE f=1
+----
+1
+
+query
+SELECT f FROM floats WHERE f='inf'::${type}
+----
+Infinity
+
+query
+SELECT f FROM floats WHERE f='-inf'::${type}
+----
+-Infinity
+
+# <>
+query
+SELECT f FROM floats WHERE f<>1 ORDER BY 1
+----
+-Infinity
+Infinity
+
+query
+SELECT f FROM floats WHERE f<>'inf'::${type} ORDER BY 1
+----
+-Infinity
+1
+
+query
+SELECT f FROM floats WHERE f<>'-inf'::${type} ORDER BY 1
+----
+1
+Infinity
+
+# >
+query
+SELECT f FROM floats WHERE f>1 ORDER BY 1
+----
+Infinity
+
+query
+SELECT f FROM floats WHERE f>'-inf'::${type} ORDER BY 1
+----
+1
+Infinity
+
+query
+SELECT f FROM floats WHERE f>'inf'::${type}
+----
+
+# >=
+query
+SELECT f FROM floats WHERE f>=1 ORDER BY ALL
+----
+1
+Infinity
+
+query
+SELECT f FROM floats WHERE f>='-inf'::${type} ORDER BY ALL
+----
+-Infinity
+1
+Infinity
+
+query
+SELECT f FROM floats WHERE f>='inf'::${type} ORDER BY ALL
+----
+Infinity
+
+# <
+query
+SELECT f FROM floats WHERE f<1
+----
+-Infinity
+
+query
+SELECT f FROM floats WHERE f<'inf'::${type} ORDER BY ALL
+----
+-Infinity
+1
+
+query
+SELECT f FROM floats WHERE f<'-inf'::${type} ORDER BY ALL
+----
+
+# <=
+query
+SELECT f FROM floats WHERE f<=1 ORDER BY ALL
+----
+-Infinity
+1
+
+query
+SELECT f FROM floats WHERE f<='inf'::${type} ORDER BY ALL
+----
+-Infinity
+1
+Infinity
+
+query
+SELECT f FROM floats WHERE f<='-inf'::${type} ORDER BY ALL
+----
+-Infinity
+
+statement ok
+DROP TABLE floats
+
+endloop
+
+endloop

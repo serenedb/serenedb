@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE null_check_rows AS SELECT 9223372036854775807::BIGINT AS b;
+
+
+# the statistics decide b + 1 IS NULL, but TRY catches the overflow of b + 1
+query
+SELECT TRY((b + 1) IS NULL) AS is_null, TRY((b + 1) IS NOT NULL) AS is_not_null FROM null_check_rows;
+----
+is_null	is_not_null
+NULL	NULL
+
+
+query
+SELECT TRY(b IS NULL) AS is_null FROM null_check_rows;
+----
+is_null
+f
+
+
+statement ok
+CREATE SEQUENCE null_check_seq;
+
+
+# the statistics decide the NULL check, but nextval still runs once per row
+query
+SELECT (CASE WHEN nextval('null_check_seq') > 0 THEN 1 ELSE 2 END) IS NOT NULL AS x FROM null_check_rows;
+----
+x
+t
+
+
+query
+SELECT currval('null_check_seq') AS c;
+----
+c
+1

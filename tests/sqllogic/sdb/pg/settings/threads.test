@@ -167,11 +167,8 @@ db error: ERROR: <slt:ignore>
 
 
 connection default
-skipif pg-wire-extended
-statement error
+statement ok
 SET LOCAL threads = 1;
-----
-db error: ERROR: SET LOCAL can only be used in transaction blocks
 
 
 connection default
@@ -195,12 +192,28 @@ SELECT current_setting('threads')::BIGINT < 1000;
 t
 
 
+connection default
+query
+SELECT scope FROM sdb_settings() WHERE name = 'threads';
+----
+scope
+GLOBAL
+
+
 connection other
 query
 SHOW threads;
 ----
 threads
 2
+
+
+connection other
+query
+SELECT value, scope FROM sdb_settings() WHERE name = 'threads';
+----
+value	scope
+2	LOCAL
 
 
 connection other

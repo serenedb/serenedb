@@ -22,7 +22,7 @@
 
 #include <absl/container/inlined_vector.h>
 
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -31,7 +31,7 @@
 #include "iresearch/analysis/text/dict/string_table.hpp"
 #include "iresearch/analysis/text/term_view.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
@@ -48,12 +48,13 @@ bool IsStandalone(const ByPhraseOptions& phrase) noexcept;
 bool HasPatternParts(const ByPhraseOptions& phrase) noexcept;
 std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
                                             const TermReader& reader);
-std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
-                                            const IndexReader& index,
-                                            field_id field, DictRef dict);
+std::vector<PhraseWordStat> PhraseWordStats(
+  const ByPhraseOptions& phrase, std::span<const SegmentView> segments,
+  field_id field, DictRef dict);
 
 struct CompiledPhrase {
   static constexpr uint32_t kMaxBits = 64;
+  static constexpr uint32_t kMaxComparedSlots = 8;
 
   struct Slot {
     PosAttr::value_t offs_min = 0;
@@ -101,6 +102,8 @@ struct CompiledPhrase {
   std::vector<Slot> slots;
   std::vector<bstring> terms;
   Slop slop;
+  bool open = false;
+  bool compare_words = false;
   analysis::dict::StringMap<std::string_view, Accept> accept;
   std::vector<uint32_t> pattern_slots;
   std::optional<Anchor> anchor;
@@ -124,7 +127,7 @@ void ForEachPattern(const CompiledPhrase& phrase, const duckdb::string_t& term,
   if (phrase.pattern_slots.empty()) {
     return;
   }
-  const auto view = AsBytesView(term);
+  const auto view = term.AsBytesView();
   for (const auto slot : phrase.pattern_slots) {
     if (phrase.slots[slot].pattern->Accepts(view)) {
       visit(slot);
@@ -141,6 +144,21 @@ void ForEachSlot(const CompiledPhrase& phrase, const duckdb::string_t& term,
     }
   }
   ForEachPattern(phrase, term, visit);
+}
+
+template<typename Visitor>
+void ForEachAccepting(const CompiledPhrase& phrase,
+                      const duckdb::string_t& term, Visitor&& visit) {
+  if (!phrase.compare_words) {
+    ForEachSlot(phrase, term, visit);
+    return;
+  }
+  const auto n = static_cast<uint32_t>(phrase.slots.size());
+  for (uint32_t slot = 0; slot != n; ++slot) {
+    if (*phrase.slots[slot].word == term) {
+      visit(slot);
+    }
+  }
 }
 
 }  // namespace irs

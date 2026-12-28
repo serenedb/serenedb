@@ -1,0 +1,81 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_multi_insert_identity;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_multi_insert_identity (id int, bucket int)
+PARTITIONED BY (bucket);
+
+# First insert: buckets 0-2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_insert_identity
+select range, range % 3 from range(30);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_insert_identity;
+----
+30
+
+# Second insert: buckets 3-5
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_insert_identity
+select 100 + range, 3 + (range % 3) from range(30);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_insert_identity;
+----
+60
+
+# Third insert: overlapping buckets 0-2 (same partitions as first insert)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_insert_identity
+select 200 + range, range % 3 from range(30);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_insert_identity;
+----
+90
+
+# Verify data correctness across all inserts
+statement ok
+create table local_multi_insert as
+select range as id, range % 3 as bucket from range(30)
+union all
+select 100 + range, 3 + (range % 3) from range(30)
+union all
+select 200 + range, range % 3 from range(30);
+
+query nosort expected_result
+select * from local_multi_insert order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_multi_insert_identity order by id;
+----
+
+# Filter on partition column - should span multiple manifest list entries
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_insert_identity where bucket = 0;
+----
+20
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_insert_identity where bucket = 4;
+----
+10

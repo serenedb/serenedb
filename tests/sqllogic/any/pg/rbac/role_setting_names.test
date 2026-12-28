@@ -1,0 +1,78 @@
+# ALTER ROLE and ALTER DATABASE store a setting under its own name, however the statement spells it.
+
+control substitution on
+
+
+statement ok
+CREATE ROLE role_setting_names_${__DATABASE__};
+
+
+statement ok
+ALTER ROLE role_setting_names_${__DATABASE__} SET timezone = 'UTC';
+
+
+statement ok
+ALTER ROLE role_setting_names_${__DATABASE__} SET "datestyle" = 'ISO, MDY';
+
+
+statement ok
+ALTER ROLE role_setting_names_${__DATABASE__} SET Search_Path = 'public';
+
+
+statement ok
+ALTER ROLE role_setting_names_${__DATABASE__} SET my.Custom = 'x';
+
+
+query
+SELECT split_part(s, '=', 1) AS name FROM (
+  SELECT unnest(rolconfig) AS s FROM pg_roles WHERE rolname = 'role_setting_names_${__DATABASE__}'
+) c ORDER BY lower(s);
+----
+name
+DateStyle
+my.custom
+search_path
+TimeZone
+
+
+statement ok
+ALTER ROLE role_setting_names_${__DATABASE__} SET TIMEZONE = 'Europe/Berlin';
+
+
+statement ok
+ALTER ROLE role_setting_names_${__DATABASE__} RESET DATESTYLE;
+
+
+query
+SELECT s FROM (
+  SELECT unnest(rolconfig) AS s FROM pg_roles WHERE rolname = 'role_setting_names_${__DATABASE__}'
+) c WHERE lower(s) LIKE '%style%' OR lower(s) LIKE '%zone%';
+----
+s
+TimeZone=Europe/Berlin
+
+
+statement ok
+ALTER DATABASE ${__DATABASE__} SET timezone = 'UTC';
+
+
+query
+SELECT setconfig FROM pg_db_role_setting WHERE setrole = 0 AND setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database());
+----
+setconfig
+{TimeZone=UTC}
+
+
+statement ok
+ALTER DATABASE ${__DATABASE__} RESET TimeZone;
+
+
+query
+SELECT count(*) AS n FROM pg_db_role_setting WHERE setrole = 0 AND setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database());
+----
+n
+0
+
+
+statement ok
+DROP ROLE role_setting_names_${__DATABASE__};

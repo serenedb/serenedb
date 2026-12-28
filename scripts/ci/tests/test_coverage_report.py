@@ -99,22 +99,24 @@ def test_an_unreachable_marker_excludes_only_what_leads_to_it(monkeypatch, tmp_p
     assert lines == {6, 7, 8, 9, 10}
 
 
-def test_a_closing_brace_and_the_exit_of_an_endless_loop_are_not_coverage_targets(monkeypatch,
-                                                                                  tmp_path):
+def test_a_closing_brace_and_loops_that_never_end_or_repeat_are_not_coverage_targets(monkeypatch,
+                                                                                     tmp_path):
     (tmp_path / "b.cpp").write_text("int f(int x) {\n  while (true) {\n    if (x > 3) {\n"
-                                    "      return x;\n    }\n    ++x;\n  }\n}\n")
+                                    "      return x;\n    }\n    ++x;\n  }\n}\nvoid g() {\n"
+                                    "  SDB_FATAL(STARTUP, \"stop\");\n}\n")
     monkeypatch.setattr(diff, "ROOT", tmp_path)
     diff.source_lines.cache_clear()
     data = diff.parse_lcov("SF:b.cpp\nDA:2,1\nDA:3,1\nDA:4,1\nDA:5,0\nDA:6,1\nDA:7,1\nDA:8,0\n"
                            "BRDA:2,0,0,1\nBRDA:2,0,1,0\nBRDA:3,0,0,1\nBRDA:3,0,1,1\n"
+                           "BRDA:10,0,0,0\nBRDA:10,0,1,1\nBRDA:10,1,2,1\nBRDA:10,1,3,1\n"
                            "end_of_record\n")["b.cpp"]
     spans = {"mcdc": {}, "functions": [], "excluded": set(), "code": []}
     summary = {"lines": [0, 0], "functions": [0, 0], "branches": [0, 0], "mcdc": [0, 0]}
     details = []
-    diff.cover("b.cpp", set(range(1, 9)), data, spans, summary, details)
+    diff.cover("b.cpp", set(range(1, 12)), data, spans, summary, details)
     diff.source_lines.cache_clear()
     assert summary["lines"] == [4, 4]
-    assert summary["branches"] == [3, 3]
+    assert summary["branches"] == [6, 6]
     assert details == []
 
 
@@ -136,11 +138,11 @@ def test_a_using_declaration_is_not_a_coverage_target(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("path,test", [
     ("tests/server/connector/pg_progress_registry_test.cpp", True),
-    ("resources/tests/iresearch/europarl.subset.txt", True),
-    ("third_party/duckdb/test/common/test_async_file_writer.cpp", True),
+    ("resources/tests/iresearch/iresearch-load/wiki_small/queries.json", True),
+    ("third_party/fmt/test/format-test.cc", True),
     ("third_party/re2/re2/testing/backtrack.cc", True),
     ("server/connector/duckdb_client_state.cpp", False),
-    ("third_party/duckdb/src/function/window/window_distinct_aggregator.cpp", False),
+    ("iresearch/function/window/window_distinct_aggregator.cpp", False),
 ])
 def test_is_test(path, test):
     assert diff.is_test(path) is test

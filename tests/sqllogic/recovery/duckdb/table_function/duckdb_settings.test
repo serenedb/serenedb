@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test duckdb_settings function
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+SELECT * FROM sdb_settings();
+
+query
+SELECT name, value FROM sdb_settings() WHERE name='default_null_order';
+----
+default_null_order	NULLS_FIRST
+
+statement ok
+SET default_null_order='nulls_last'
+
+query
+SELECT name, value FROM sdb_settings() WHERE name='default_null_order';
+----
+default_null_order	NULLS_LAST
+
+query
+SELECT COUNT(DISTINCT variant_typeof(typed_value)) > 1 FROM sdb_settings();
+----
+t
+
+query
+SELECT
+    typeof(value),
+    typeof(typed_value),
+    variant_typeof(typed_value)
+FROM sdb_settings()
+WHERE name = 'standard_vector_size';
+----
+VARCHAR	VARIANT	UINT64
+
+query
+SELECT
+    typeof(value),
+    typeof(typed_value),
+    variant_typeof(typed_value)
+FROM sdb_settings()
+WHERE name = 'logging_level';
+----
+VARCHAR	VARIANT	VARCHAR

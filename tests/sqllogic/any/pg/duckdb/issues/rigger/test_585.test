@@ -1,0 +1,16 @@
+# description: Issue 585
+
+# Predicate checking for an empty string yields an incorrect result
+statement ok
+CREATE TABLE t0(c0 VARCHAR);
+
+statement ok
+INSERT INTO t0(c0) VALUES (''), (0)
+
+query
+SELECT * FROM t0 WHERE t0.c0 = ''; 
+----
+c0
+(empty)
+
+#  -- expected: {''}, actual: {}

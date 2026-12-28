@@ -1,0 +1,21 @@
+[
+  {
+    "name": "json_geometry_format",
+    "description": "How GEOMETRY values are written to JSON: 'wkt' for Well-Known Text, or 'geojson' for GeoJSON geometry objects. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON regardless of this setting.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "wkt",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "json_strict_paths",
+    "description": "Whether the JSON path functions (->, ->>, json_extract, json_value, ...) reject a malformed document even when the error is outside the part they read",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "context": "user"
+  }
+]

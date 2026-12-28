@@ -1,0 +1,93 @@
+show-column-names false
+
+# description: Test NULL IF statement
+
+query
+select true is true
+----
+t
+
+query
+select false is true
+----
+f
+
+query
+select null is true
+----
+f
+
+query
+select 42 is true
+----
+t
+
+query
+select 0 is true
+----
+f
+
+query
+select true is not true
+----
+f
+
+query
+select false is not true
+----
+t
+
+query
+select null is not true
+----
+t
+
+query
+select 42 is not true
+----
+f
+
+query
+select 0 is not true
+----
+t
+
+query
+select null is null
+----
+t
+
+query
+select 42 is null
+----
+f
+
+query
+select null is not null
+----
+f
+
+query
+select 42 is not null
+----
+t
+
+query
+select null is unknown
+----
+t
+
+query
+select 42 is unknown
+----
+f
+
+query
+select null is not unknown
+----
+f
+
+query
+select 42 is not unknown
+----
+t

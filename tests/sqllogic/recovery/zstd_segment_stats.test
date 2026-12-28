@@ -11,7 +11,7 @@
 # rewrites the appended rows into zstd segments and replaces the column
 # statistics with the merge of the segment statistics. Stream layout: an
 # inverted-index INCLUDE column, whose zonemaps are the per-segment statistics
-# serialized into the .col footer.
+# serialized into the column metadata of the segment's .seg file.
 
 # --- 1. serenedb table (duckdb block layout in the store) ------------------
 statement ok

@@ -1,0 +1,39 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Shutdown with running transaction
+
+# load the DB from disk
+# create a database and insert values
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22);
+
+# we start a transaction, but shutdown the DB before committing
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test VALUES (22, 23);
+
+# reload the database from disk
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+13	22

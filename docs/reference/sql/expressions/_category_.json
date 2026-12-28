@@ -1,0 +1,8 @@
+{
+  "label": "Expressions",
+  "position": 3,
+  "link": {
+    "type": "doc",
+    "id": "reference/sql/expressions/index"
+  }
+}

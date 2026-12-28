@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: Test storage of alprd, but simple
+
+# load the DB from disk
+# Create a table with random floats of limited precision compressed as Uncompressed
+statement ok
+create table random_float as select random()::FLOAT as data from range(1024) tbl(i);
+
+statement ok
+checkpoint
+
+# Now create a duplicate of this table, compressed with ALP instead
+statement ok
+create table random_alp_float as select * from random_float;
+
+statement ok
+checkpoint
+
+# Assert that the data was not corrupted by compressing to ALP
+query rowsort r1
+select * from random_float;
+----
+
+query rowsort r1
+select * from random_alp_float;
+----

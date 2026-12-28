@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test that extension options don't collide when loaded in specific order
+
+# parquet registers options in overlapping slot(s)
+query
+SELECT current_setting('binary_as_string')::BOOLEAN;
+----
+f

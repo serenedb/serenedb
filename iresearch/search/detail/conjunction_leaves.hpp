@@ -20,26 +20,79 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
+#include <bit>
+#include <cstdint>
+#include <span>
 #include <utility>
 
+#include "iresearch/search/detail/clause_rank.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
 
+inline constexpr size_t kMergeBlock = 8;
+
+inline IRS_FORCE_INLINE uint32_t CommonLanes(const doc_id_t* a,
+                                             const doc_id_t* b) noexcept {
+  const auto lanes = simd::Load<simd::I32x8>(a);
+  return [&]<size_t... K>(std::index_sequence<K...>) IRS_FORCE_INLINE {
+    return simd::MoveMask(std::bit_cast<simd::I8x32>(((lanes == b[K]) | ...)));
+  }(std::make_index_sequence<kMergeBlock>{});
+}
+
+inline IRS_FORCE_INLINE bool WithinBlock(std::span<const doc_id_t> docs,
+                                         doc_id_t doc) noexcept {
+  SDB_ASSERT(!docs.empty());
+  if (docs.size() < kMergeBlock) {
+    return docs.front() == doc;
+  }
+  return simd::MoveMask(simd::Load<simd::I32x8>(docs.data()) == doc) != 0;
+}
+
+inline doc_id_t FirstCommon(std::span<const doc_id_t> a,
+                            std::span<const doc_id_t> b) noexcept {
+  SDB_ASSERT(!b.empty());
+  const auto* const a_scalar = Opaque(a.data());
+  size_t i = 0;
+  size_t j = 0;
+  while (i + kMergeBlock <= a.size() && j + kMergeBlock <= b.size()) {
+    if (const auto common = CommonLanes(a.data() + i, b.data() + j);
+        common != 0) [[unlikely]] {
+      return a[i + std::countr_zero(common) / sizeof(doc_id_t)];
+    }
+    const auto a_last = a_scalar[i + kMergeBlock - 1];
+    const auto b_last = b[j + kMergeBlock - 1];
+    i += kMergeBlock * static_cast<size_t>(a_last < b_last);
+    j += kMergeBlock * static_cast<size_t>(b_last < a_last);
+  }
+  return j < b.size() ? b[j] : b.back() + 1;
+}
+
 template<typename Leaf, size_t N = 0>
 class ConjunctionLeaves {
+  static constexpr bool kMergeable = requires(Leaf& leaf) { leaf.Onward(); };
+
  public:
   template<typename Estimate, typename Make, typename Emit>
   ConjunctionLeaves(size_t size, Estimate&& estimate, Make&& make, Emit&& emit)
-    : ConjunctionLeaves{SortBy(Order{size,
-                                     [](uint32_t& j, size_t i) noexcept {
-                                       j = static_cast<uint32_t>(i);
-                                     }},
-                               estimate),
+    : ConjunctionLeaves{
+        size, [](size_t i) noexcept { return static_cast<uint32_t>(i); },
+        estimate, make, emit} {}
+
+  template<typename Index, typename Estimate, typename Make, typename Emit>
+  ConjunctionLeaves(size_t size, Index&& index, Estimate&& estimate,
+                    Make&& make, Emit&& emit)
+    : ConjunctionLeaves{Sorted(Order{size,
+                                     [&](ClauseRank& rank, size_t i) noexcept {
+                                       const uint32_t clause = index(i);
+                                       rank = {.cost = estimate(clause),
+                                               .clause = clause};
+                                     }}),
                         make, emit} {}
 
   ConjunctionLeaves(ConjunctionLeaves&&) = delete;
@@ -55,9 +108,15 @@ class ConjunctionLeaves {
 
   doc_id_t Next() { return Agree(Lead().Next()); }
 
+  template<typename Consult>
+  doc_id_t Next(doc_id_t end, Consult& consult) {
+    return Agree(Lead().Next(), end, consult);
+  }
+
+  template<bool Merging = true>
   IRS_FORCE_INLINE doc_id_t ProbeRest(doc_id_t target) {
     for (auto it = _leaves.begin() + 1, end = _leaves.end(); it != end; ++it) {
-      if (const auto probe = it->Probe(target); probe != target) {
+      if (const auto probe = ProbeLeaf<Merging>(*it, target); probe != target) {
         return probe;
       }
     }
@@ -74,38 +133,126 @@ class ConjunctionLeaves {
   Leaf& Lead() noexcept { return _leaves.front(); }
 
  private:
-  using Order = containers::Fixed<uint32_t, N>;
+  using Order = containers::Fixed<ClauseRank, N>;
 
-  template<typename Estimate>
-  static const Order& SortBy(Order&& order, Estimate& estimate) {
-    absl::c_sort(order, [&](uint32_t lhs, uint32_t rhs) {
-      return estimate(lhs) < estimate(rhs);
-    });
+  static const Order& Sorted(Order&& order) noexcept {
+    SortByCost(order);
     return order;
   }
 
   template<typename Make, typename Emit>
   ConjunctionLeaves(const Order& order, Make& make, Emit& emit)
     : _leaves{order.size(), std::piecewise_construct,
-              [&](size_t i) { return make(order[i]); }} {
+              [&](size_t i) { return make(order[i].clause); }} {
     SDB_ASSERT(!_leaves.empty());
     for (size_t i = 0; i != _leaves.size(); ++i) {
-      emit(order[i], _leaves[i]);
+      emit(order[i].clause, _leaves[i]);
+    }
+    if constexpr (kMergeable) {
+      if (_leaves.size() > 1) {
+        const uint64_t lead = Lead().Estimate();
+        const auto second = _leaves[1].Estimate();
+        _merges = second < 4 * lead;
+        _near = second < 2 * lead;
+      }
     }
   }
 
+  IRS_FORCE_INLINE bool Merges() const noexcept {
+    if constexpr (kMergeable) {
+      return _merges;
+    } else {
+      return false;
+    }
+  }
+
+  template<bool Merging = true>
+  IRS_FORCE_INLINE doc_id_t ProbeLeaf(Leaf& leaf, doc_id_t target) {
+    if constexpr (Merging && kMergeable) {
+      if (const auto upcoming = leaf.Upcoming();
+          _near && leaf.Value() < target && !upcoming.empty() &&
+          target <= upcoming.front()) {
+        return leaf.Next();
+      }
+    }
+    return leaf.Probe(target);
+  }
+
   doc_id_t Agree(doc_id_t doc) {
+    return Resolve(Merges(), [&]<bool Merging> IRS_FORCE_INLINE {
+      return AgreeOf<Merging>(doc);
+    });
+  }
+
+  template<bool Merging>
+  doc_id_t AgreeOf(doc_id_t doc) {
     while (!doc_limits::eof(doc)) {
-      const auto probe = ProbeRest(doc);
+      const auto probe = ProbeRest<Merging>(doc);
       if (probe == doc) {
         return doc;
       }
-      doc = Lead().Seek(probe);
+      doc = Pass<Merging>(probe);
+    }
+    return doc;
+  }
+
+  template<bool Merging>
+  IRS_FORCE_INLINE doc_id_t Pass(doc_id_t probe) {
+    if constexpr (Merging && kMergeable) {
+      if (_leaves[1].Value() == probe && !doc_limits::eof(probe)) {
+        const auto upcoming = Lead().Upcoming();
+        return !upcoming.empty() &&
+                   WithinBlock(_leaves[1].Onward(), upcoming.front())
+                 ? Lead().Next()
+                 : Merge();
+      }
+    }
+    return Lead().Seek(probe);
+  }
+
+  IRS_NO_INLINE doc_id_t Merge() {
+    return ProbeLeaf(Lead(),
+                     FirstCommon(Lead().Upcoming(), _leaves[1].Onward()));
+  }
+
+  template<typename Consult>
+  doc_id_t Agree(doc_id_t doc, doc_id_t end, Consult& consult) {
+    return Resolve(Merges(), [&]<bool Merging> IRS_FORCE_INLINE {
+      return AgreeOf<Merging>(doc, end, consult);
+    });
+  }
+
+  template<bool Merging, typename Consult>
+  doc_id_t AgreeOf(doc_id_t doc, doc_id_t end, Consult& consult) {
+    const auto size = _leaves.size();
+    while (doc < end) {
+      size_t i = 1;
+      for (; i != size; ++i) {
+        auto& leaf = _leaves[i];
+        const bool consulted = !leaf.Covers(doc);
+        if (consulted && !consult.Admits(doc, i)) {
+          doc = Lead().Next();
+          break;
+        }
+        const auto probe = ProbeLeaf<Merging>(leaf, doc);
+        if (consulted) {
+          consult.Probed(i, probe == doc);
+        }
+        if (probe != doc) {
+          doc = Pass<Merging>(probe);
+          break;
+        }
+      }
+      if (i == size) {
+        return doc;
+      }
     }
     return doc;
   }
 
   containers::Fixed<Leaf, N> _leaves;
+  [[no_unique_address]] utils::Need<kMergeable, bool> _merges{};
+  [[no_unique_address]] utils::Need<kMergeable, bool> _near{};
 };
 
 }  // namespace irs::detail

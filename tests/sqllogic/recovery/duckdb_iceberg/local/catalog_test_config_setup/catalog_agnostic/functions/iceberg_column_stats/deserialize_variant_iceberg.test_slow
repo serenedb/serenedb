@@ -1,0 +1,67 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: iceberg_column_stats deserializes the VARIANT lower/upper bound blobs into readable values
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_stats_tbl;
+
+# single data file with two shredded fields: age in [20, 60], name in ['Alice', 'Eric']
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_stats_tbl WITH ('format-version'=3) as from values
+({'age': 20, 'name': 'Alice'}::VARIANT),
+({'age': 30, 'name': 'Bob'}::VARIANT),
+({'age': 40, 'name': 'Chad'}::VARIANT),
+({'age': 50, 'name': 'Dylan'}::VARIANT),
+({'age': 60, 'name': 'Eric'}::VARIANT) t(variant_col);
+
+# the variant column is reported and its bounds deserialize without error
+query
+select column_name from iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_stats_tbl');
+----
+variant_col
+
+# lower bound carries the per-field minimums, upper bound the per-field maximums
+query
+select lower_bound, upper_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_stats_tbl');
+----
+{'$[\\'age\\']': 20, '$[\\'name\\']': Alice}	{'$[\\'age\\']': 60, '$[\\'name\\']': Eric}
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.variant_stats_tbl values ({'root': 'str_val'}::VARIANT), ({'root':50}::VARIANT);
+
+# after inserting unshredded type, lower_bounds and upper_bounds are NULL
+query rowsort
+select lower_bound, upper_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_stats_tbl');
+----
+NULL	NULL
+{'$[\\'age\\']': 20, '$[\\'name\\']': Alice}	{'$[\\'age\\']': 60, '$[\\'name\\']': Eric}
+
+# ------------------------------------------------------------------------------
+# a variant column that never shreds has no bounds: the function must report NULL
+# rather than crashing while trying to deserialize.
+# ------------------------------------------------------------------------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_nobounds_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_nobounds_tbl WITH ('format-version'='3') as
+select case when i % 2 = 0 then i::VARIANT else {'x': i}::VARIANT end as variant_col
+from range(10) t(i);
+
+query
+select column_name, lower_bound, upper_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_nobounds_tbl');
+----
+variant_col	NULL	NULL

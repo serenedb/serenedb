@@ -1,0 +1,18 @@
+# description: Test casting from and to BitString
+
+statement ok
+CREATE TABLE bits (b bit);
+
+#                   NULL <-> Bit
+# ---------------------------------------------------
+query
+SELECT NULL::BIT;
+----
+bit
+NULL
+
+query
+SELECT NULL::BIT::INT;
+----
+int4
+NULL

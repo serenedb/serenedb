@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: Test issue 23114 - json_object and json_group_object should error on NULL keys
+
+statement error JSON key cannot be NULL
+SELECT json_object(CAST(NULL AS VARCHAR), 'two');
+
+query
+SELECT json_object('key', NULL);
+----
+{"key":null}
+
+statement error json_group_object key cannot be NULL
+SELECT json_group_object(k, v) FROM (VALUES ('ok', 'one'), (NULL, 'two')) t(k, v);
+
+query
+SELECT json_group_object(k, v) FROM (VALUES ('ok', 'one'), ('two', NULL)) t(k, v);
+----
+{"ok":"one","two":null}

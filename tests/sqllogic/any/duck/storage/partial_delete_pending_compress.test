@@ -1,0 +1,46 @@
+show-column-names false
+
+# 10 full row groups so the array-vs-mask memory gap is observable
+statement ok
+CREATE TABLE p AS SELECT i FROM range(1228800) t(i)
+
+statement ok
+CHECKPOINT
+
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement count 614400
+DELETE FROM p WHERE i % 2 = 0
+
+connection con2
+statement ok
+CHECKPOINT
+
+# con1 started before the delete committed - the masked id is >= con1's start, so con1 still sees all rows
+connection con1
+query
+SELECT COUNT(*) FROM p
+----
+614400
+
+# a transaction that starts after the delete committed sees the deletes
+query
+SELECT COUNT(*), MIN(i) FROM p
+----
+614400	1
+
+connection con1
+statement ok
+COMMIT
+
+# the delete is now visible to all transactions - a further checkpoint keeps the masks and stays small
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*), MIN(i) FROM p
+----
+614400	1

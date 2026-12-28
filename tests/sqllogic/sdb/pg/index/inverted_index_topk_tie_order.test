@@ -48,23 +48,13 @@ FROM generate_series(200001, 300000) s(i)
 
 
 query
-EXPLAIN SELECT id FROM tto_idx WHERE body @@ 'fox'
+EXPLAIN (FORMAT compact) SELECT id FROM tto_idx WHERE body @@ 'fox'
         ORDER BY bm25(tto_idx.tableoid) DESC LIMIT 6;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: tto_idx              │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 6, optimized           │
-│ Projections: id             │
-│ ~60,000 rows                │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=60000) Index: tto_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 6, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 query

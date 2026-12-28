@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: a heading carries both a flattened title and its formatted inline children
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# Title-string consumers are untouched, formatting or not
+query
+SELECT s.title, s.section_id FROM (SELECT unnest(md_extract_sections(e'# The `fn()` call\n\nBody.\n')) AS s);
+----
+The fn() call	the-fn-call

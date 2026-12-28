@@ -1,0 +1,635 @@
+show-column-names false
+
+# description: Test JSON valid
+
+query
+select json_valid('{"bla": inf}')
+----
+t
+
+query
+select json_valid('{"bla": infinity}')
+----
+t
+
+# some SQLite JSON valid tests
+statement ok
+CREATE TABLE j1(x varchar);
+
+statement ok
+INSERT INTO j1(x)
+   VALUES('true'),('false'),('null'),('123'),('-234'),('34.5e+6'),
+         ('""'),('"\""'),('"\\"'),('"abcdefghijlmnopqrstuvwxyz"'),
+         ('[]'),('{}'),('[true,false,null,123,-234,34.5e+6,{},[]]'),
+         ('{"a":true,"b":{"c":false}}');
+
+query
+SELECT * FROM j1 WHERE NOT json_valid(x);
+----
+
+query
+SELECT json_valid('{"a":55,"b":72,}');
+----
+t
+
+query
+SELECT json_valid('{"a":55,"b":72}');
+----
+t
+
+query
+SELECT json_valid('["a",55,"b",72,]');
+----
+t
+
+query
+SELECT json_valid('["a",55,"b",72]');
+----
+t
+
+query
+SELECT json_valid('" \  "');
+----
+f
+
+query
+SELECT json_valid('" \! "');
+----
+f
+
+query
+SELECT json_valid('" \" "');
+----
+t
+
+query
+SELECT json_valid('" \# "');
+----
+f
+
+query
+SELECT json_valid('" \$ "');
+----
+f
+
+query
+SELECT json_valid('" \% "');
+----
+f
+
+query
+SELECT json_valid('" \& "');
+----
+f
+
+query
+SELECT json_valid('" \'' "');
+----
+f
+
+query
+SELECT json_valid('" \( "');
+----
+f
+
+query
+SELECT json_valid('" \) "');
+----
+f
+
+query
+SELECT json_valid('" \* "');
+----
+f
+
+query
+SELECT json_valid('" \+ "');
+----
+f
+
+query
+SELECT json_valid('" \, "');
+----
+f
+
+query
+SELECT json_valid('" \- "');
+----
+f
+
+query
+SELECT json_valid('" \. "');
+----
+f
+
+query
+SELECT json_valid('" \/ "');
+----
+t
+
+query
+SELECT json_valid('" \0 "');
+----
+f
+
+query
+SELECT json_valid('" \1 "');
+----
+f
+
+query
+SELECT json_valid('" \2 "');
+----
+f
+
+query
+SELECT json_valid('" \3 "');
+----
+f
+
+query
+SELECT json_valid('" \4 "');
+----
+f
+
+query
+SELECT json_valid('" \5 "');
+----
+f
+
+query
+SELECT json_valid('" \6 "');
+----
+f
+
+query
+SELECT json_valid('" \7 "');
+----
+f
+
+query
+SELECT json_valid('" \8 "');
+----
+f
+
+query
+SELECT json_valid('" \9 "');
+----
+f
+
+query
+SELECT json_valid('" \: "');
+----
+f
+
+query
+SELECT json_valid('" \; "');
+----
+f
+
+query
+SELECT json_valid('" \< "');
+----
+f
+
+query
+SELECT json_valid('" \= "');
+----
+f
+
+query
+SELECT json_valid('" \> "');
+----
+f
+
+query
+SELECT json_valid('" \? "');
+----
+f
+
+query
+SELECT json_valid('" \@ "');
+----
+f
+
+query
+SELECT json_valid('" \A "');
+----
+f
+
+query
+SELECT json_valid('" \B "');
+----
+f
+
+query
+SELECT json_valid('" \C "');
+----
+f
+
+query
+SELECT json_valid('" \D "');
+----
+f
+
+query
+SELECT json_valid('" \E "');
+----
+f
+
+query
+SELECT json_valid('" \F "');
+----
+f
+
+query
+SELECT json_valid('" \G "');
+----
+f
+
+query
+SELECT json_valid('" \H "');
+----
+f
+
+query
+SELECT json_valid('" \I "');
+----
+f
+
+query
+SELECT json_valid('" \J "');
+----
+f
+
+query
+SELECT json_valid('" \K "');
+----
+f
+
+query
+SELECT json_valid('" \L "');
+----
+f
+
+query
+SELECT json_valid('" \M "');
+----
+f
+
+query
+SELECT json_valid('" \N "');
+----
+f
+
+query
+SELECT json_valid('" \O "');
+----
+f
+
+query
+SELECT json_valid('" \P "');
+----
+f
+
+query
+SELECT json_valid('" \Q "');
+----
+f
+
+query
+SELECT json_valid('" \R "');
+----
+f
+
+query
+SELECT json_valid('" \S "');
+----
+f
+
+query
+SELECT json_valid('" \T "');
+----
+f
+
+query
+SELECT json_valid('" \U "');
+----
+f
+
+query
+SELECT json_valid('" \V "');
+----
+f
+
+query
+SELECT json_valid('" \W "');
+----
+f
+
+query
+SELECT json_valid('" \X "');
+----
+f
+
+query
+SELECT json_valid('" \Y "');
+----
+f
+
+query
+SELECT json_valid('" \Z "');
+----
+f
+
+query
+SELECT json_valid('" \[ "');
+----
+f
+
+query
+SELECT json_valid('" \\ "');
+----
+t
+
+query
+SELECT json_valid('" \] "');
+----
+f
+
+query
+SELECT json_valid('" \^ "');
+----
+f
+
+query
+SELECT json_valid('" \_ "');
+----
+f
+
+query
+SELECT json_valid('" \` "');
+----
+f
+
+query
+SELECT json_valid('" \a "');
+----
+f
+
+query
+SELECT json_valid('" \b "');
+----
+t
+
+query
+SELECT json_valid('" \c "');
+----
+f
+
+query
+SELECT json_valid('" \d "');
+----
+f
+
+query
+SELECT json_valid('" \e "');
+----
+f
+
+query
+SELECT json_valid('" \f "');
+----
+t
+
+query
+SELECT json_valid('" \g "');
+----
+f
+
+query
+SELECT json_valid('" \h "');
+----
+f
+
+query
+SELECT json_valid('" \i "');
+----
+f
+
+query
+SELECT json_valid('" \j "');
+----
+f
+
+query
+SELECT json_valid('" \k "');
+----
+f
+
+query
+SELECT json_valid('" \l "');
+----
+f
+
+query
+SELECT json_valid('" \m "');
+----
+f
+
+query
+SELECT json_valid('" \n "');
+----
+t
+
+query
+SELECT json_valid('" \o "');
+----
+f
+
+query
+SELECT json_valid('" \p "');
+----
+f
+
+query
+SELECT json_valid('" \q "');
+----
+f
+
+query
+SELECT json_valid('" \r "');
+----
+t
+
+query
+SELECT json_valid('" \s "');
+----
+f
+
+query
+SELECT json_valid('" \t "');
+----
+t
+
+query
+SELECT json_valid('" \u "');
+----
+f
+
+query
+SELECT json_valid('" \ua "');
+----
+f
+
+query
+SELECT json_valid('" \uab "');
+----
+f
+
+query
+SELECT json_valid('" \uabc "');
+----
+f
+
+query
+SELECT json_valid('" \uabcd "');
+----
+t
+
+query
+SELECT json_valid('" \uFEDC "');
+----
+t
+
+query
+SELECT json_valid('" \u1234 "');
+----
+t
+
+query
+SELECT json_valid('" \v "');
+----
+f
+
+query
+SELECT json_valid('" \w "');
+----
+f
+
+query
+SELECT json_valid('" \x "');
+----
+f
+
+query
+SELECT json_valid('" \y "');
+----
+f
+
+query
+SELECT json_valid('" \z "');
+----
+f
+
+query
+SELECT json_valid('" \{ "');
+----
+f
+
+query
+SELECT json_valid('" \| "');
+----
+f
+
+query
+SELECT json_valid('" \} "');
+----
+f
+
+query
+SELECT json_valid('" \~ "');
+----
+f
+
+query
+SELECT json_valid('{"x":01}')
+----
+f
+
+query
+SELECT json_valid('{"x":-01}')
+----
+f
+
+query
+SELECT json_valid('{"x":0}')
+----
+t
+
+query
+SELECT json_valid('{"x":-0}')
+----
+t
+
+query
+SELECT json_valid('{"x":0.1}')
+----
+t
+
+query
+SELECT json_valid('{"x":-0.1}')
+----
+t
+
+query
+SELECT json_valid('{"x":0.0000}')
+----
+t
+
+query
+SELECT json_valid('{"x":-0.0000}')
+----
+t
+
+query
+SELECT json_valid('{"x":01.5}')
+----
+f
+
+query
+SELECT json_valid('{"x":-01.5}')
+----
+f
+
+query
+SELECT json_valid('{"x":00}')
+----
+f
+
+query
+SELECT json_valid('{"x":-00}')
+----
+f
+
+# A document longer than 32 bytes is checked by a walk over its tokens, which finds an error wherever it lies,
+# while the leniency of the full parser still applies to what the walk refuses
+query
+SELECT json_valid('{"padding": "0123456789abcdef", "a": "é\n", "b": [1, -2.5e3]}'),
+       json_valid('{"padding": "0123456789abcdef", "a": "\x"}'),
+       json_valid('{"padding": "0123456789abcdef", "a": 1.5e}'),
+       json_valid('{"padding": "0123456789abcdef", "a": 00}'),
+       json_valid('{"padding": "0123456789abcdef", "a": 1} x'),
+       json_valid('{"padding": "0123456789abcdef", "a": [1, 2,]}'),
+       json_valid('{"padding": "0123456789abcdef", "a": NaN}'),
+       json_valid('{"padding": "0123456789abcdef", "a": tru}');
+----
+t	f	f	f	f	t	t	f
+
+query
+SELECT json_valid('{"padding": "0123456789abcdef", "a": "unclosed}'),
+       json_valid('[18446744073709551615, -1, 1.5]'),
+       json_valid('[18446744073709551616]'),
+       json_valid('{"padding": "0123456789abcdef", "a": 18446744073709551615}');
+----
+f	t	t	t

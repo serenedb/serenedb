@@ -21,6 +21,8 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <concepts>
 #include <cstdint>
 #include <tuple>
 #include <utility>
@@ -38,6 +40,17 @@
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::probe {
+
+template<typename Leaves, typename Held>
+IRS_FORCE_INLINE void GatherHeld(Leaves& leaves, Held& held, size_t from,
+                                 doc_id_t doc, uint32_t slot) {
+  for (size_t i = from, count = leaves.size(); i != count; ++i) {
+    if (leaves[i].Probe(doc) == doc) {
+      SetBit(held[i], slot);
+      leaves[i].FetchScoreArgs(slot);
+    }
+  }
+}
 
 template<Type Leaf, size_t N = 0>
 class AndLeaves {
@@ -101,7 +114,7 @@ class OrLeaves {
   OrLeaves& operator=(OrLeaves&&) = delete;
 
   doc_id_t Probe(doc_id_t target) {
-    auto next = doc_limits::eof();
+    auto next = doc_limits::kEOF;
     if constexpr (Scored) {
       _hit = false;
     }
@@ -120,10 +133,23 @@ class OrLeaves {
     return next;
   }
 
+  uint32_t Drop(doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
+                uint32_t n)
+    requires requires(Leaf& leaf) { leaf.Drop(docs, scores, n); }
+  {
+    for (auto& leaf : _leaves) {
+      if (n == 0) {
+        break;
+      }
+      n = leaf.Drop(docs, scores, n);
+    }
+    return n;
+  }
+
   doc_id_t AdvanceBlock(doc_id_t target)
     requires kBounded
   {
-    auto end = doc_limits::eof();
+    auto end = doc_limits::kEOF;
     for (auto& leaf : _leaves) {
       end = std::min(end, leaf.AdvanceBlock(target));
     }
@@ -149,13 +175,7 @@ class OrLeaves {
     }
     SetBit(_held[_first], slot);
     _leaves[_first].FetchScoreArgs(slot);
-    for (size_t i = _first + 1, count = _leaves.size(); i != count; ++i) {
-      if (_leaves[i].Probe(_doc) != _doc) {
-        continue;
-      }
-      SetBit(_held[i], slot);
-      _leaves[i].FetchScoreArgs(slot);
-    }
+    GatherHeld(_leaves, _held, _first + 1, _doc, slot);
   }
 
   ScoreFunction PrepareScore(ScoreMergeType inner, score_t absorbed)
@@ -169,7 +189,7 @@ class OrLeaves {
   [[no_unique_address]] utils::Need<Scored, containers::Fixed<ScoreMask, N>>
     _held;
   [[no_unique_address]] utils::Need<Scored, doc_id_t> _doc =
-    doc_limits::invalid();
+    doc_limits::kInvalid;
   [[no_unique_address]] utils::Need<Scored, uint32_t> _first = 0;
   [[no_unique_address]] utils::Need<Scored, bool> _hit = false;
 };
@@ -194,7 +214,7 @@ class ThresholdLeaves {
 
   doc_id_t Probe(doc_id_t target) {
     if constexpr (Scored) {
-      auto next = doc_limits::eof();
+      auto next = doc_limits::kEOF;
       uint32_t hits = 0;
       auto left = static_cast<uint32_t>(_probes.size());
       for (size_t i = 0, count = _probes.size(); i != count; ++i) {
@@ -238,14 +258,7 @@ class ThresholdLeaves {
       SetBit(_held[matched], slot);
       _probes[matched].FetchScoreArgs(slot);
     }
-    for (size_t i = _matched[_min_match - 1] + 1, count = _probes.size();
-         i != count; ++i) {
-      if (_probes[i].Probe(_doc) != _doc) {
-        continue;
-      }
-      SetBit(_held[i], slot);
-      _probes[i].FetchScoreArgs(slot);
-    }
+    GatherHeld(_probes, _held, _matched[_min_match - 1] + 1, _doc, slot);
   }
 
   ScoreFunction PrepareScore(ScoreMergeType inner, score_t absorbed)
@@ -261,7 +274,7 @@ class ThresholdLeaves {
   [[no_unique_address]] utils::Need<Scored, containers::Fixed<uint32_t, N>>
     _matched;
   [[no_unique_address]] utils::Need<Scored, doc_id_t> _doc =
-    doc_limits::invalid();
+    doc_limits::kInvalid;
   uint32_t _min_match;
 };
 
@@ -269,6 +282,10 @@ template<Type Leaf, size_t N = 0>
 class BoostLeaves {
  public:
   static constexpr bool kDecides = false;
+  static constexpr bool kDefers =
+    requires(Leaf& leaf, const doc_id_t* targets, uint32_t n) {
+      { leaf.Hits(targets, n) } -> std::same_as<ScoreMask>;
+    };
 
   template<typename Init>
   BoostLeaves(size_t size, Init&& init)
@@ -290,12 +307,31 @@ class BoostLeaves {
 
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t slot, doc_id_t doc) {
     SDB_ASSERT(slot < kScoreBlock);
-    for (size_t i = 0, count = _leaves.size(); i != count; ++i) {
-      if (_leaves[i].Probe(doc) != doc) {
-        continue;
+    if constexpr (kDefers) {
+      if (_deferred) {
+        SDB_ASSERT(slot == _pending_size);
+        _pending[slot] = doc;
+        _pending_size = slot + 1;
+        return;
       }
-      SetBit(_held[i], slot);
-      _leaves[i].FetchScoreArgs(slot);
+    }
+    GatherHeld(_leaves, _held, 0, doc, slot);
+  }
+
+  void DeferScoreArgs() noexcept
+    requires kDefers
+  {
+    _deferred = true;
+  }
+
+  void GatherScoreArgs()
+    requires kDefers
+  {
+    const auto n = std::exchange(_pending_size, 0);
+    SDB_ASSERT(n != 0);
+    std::fill(_pending.begin() + n, _pending.end(), doc_limits::kEOF);
+    for (size_t i = 0, count = _leaves.size(); i != count; ++i) {
+      _held[i] = _leaves[i].Hits(_pending.data(), n);
     }
   }
 
@@ -317,7 +353,11 @@ class BoostLeaves {
  private:
   containers::Fixed<Leaf, N> _leaves;
   containers::Fixed<ScoreMask, N> _held;
-  doc_id_t _doc = doc_limits::invalid();
+  [[no_unique_address]] utils::Need<kDefers, std::array<doc_id_t, kScoreBlock>>
+    _pending;
+  [[no_unique_address]] utils::Need<kDefers, uint32_t> _pending_size{};
+  doc_id_t _doc = doc_limits::kInvalid;
+  [[no_unique_address]] utils::Need<kDefers, bool> _deferred{};
 };
 
 class NoLeaves {

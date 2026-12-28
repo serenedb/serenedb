@@ -62,15 +62,16 @@ query
 SELECT (SELECT count(*) FROM pg_proc WHERE pronamespace IN (11, 13293) AND oid >= 262144) AS proc,
        (SELECT count(*) FROM pg_type WHERE typnamespace IN (11, 13293) AND oid >= 262144) AS type,
        (SELECT count(*) FROM pg_class WHERE relnamespace IN (11, 13293) AND oid >= 262144) AS class,
-       (SELECT count(*) FROM pg_namespace WHERE nspname IN ('pg_catalog', 'information_schema', 'public') AND oid >= 262144) AS namespace,
+       (SELECT count(*) FROM pg_namespace WHERE nspname IN ('pg_catalog', 'information_schema', 'sdb_docs') AND oid >= 262144) AS namespace,
        (SELECT count(*) FROM pg_collation WHERE oid >= 262144) AS collation,
        (SELECT count(*) FROM pg_am WHERE oid >= 262144) AS am,
        (SELECT count(*) FROM pg_opclass WHERE oid >= 262144) AS opclass,
        (SELECT count(*) FROM pg_language WHERE oid >= 262144) AS language,
        (SELECT count(*) FROM pg_authid WHERE (rolname = 'postgres' OR rolname LIKE 'pg\_%') AND oid >= 262144) AS authid,
-       (SELECT count(*) FROM pg_database WHERE datname = 'postgres' AND oid >= 262144) AS database;
+       (SELECT count(*) FROM pg_namespace WHERE nspname = 'public' AND oid < 262144) +
+       (SELECT count(*) FROM pg_database WHERE datname = 'postgres' AND oid < 262144) AS stored;
 ----
-proc	type	class	namespace	collation	am	opclass	language	authid	database
+proc	type	class	namespace	collation	am	opclass	language	authid	stored
 0	0	0	0	0	0	0	0	0	0
 
 
@@ -129,6 +130,38 @@ relations	row_type_elsewhere	array_type_elsewhere	first	last
 
 
 query
+SELECT r.ev_class::regclass::text AS view, r.oid AS rule
+FROM pg_rewrite r
+WHERE r.ev_class IN ('pg_roles'::regclass, 'information_schema.columns'::regclass,
+                     'pg_stat_progress_create_table_as'::regclass)
+ORDER BY r.oid;
+----
+view	rule
+pg_roles	12458
+information_schema.columns	12551
+pg_stat_progress_create_table_as	16790
+
+
+query
+SELECT count(*) AS rules, count(DISTINCT oid) AS distinct_rules, min(oid) AS first, max(oid) AS last
+FROM pg_rewrite WHERE oid >= 12000 AND oid < 16384;
+----
+rules	distinct_rules	first	last
+145	145	12458	12602
+
+
+query
+SELECT (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = 12458) AS sql_view,
+       (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = 12551) AS native_view,
+       (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = 16790) AS sdb_view,
+       pg_describe_object('pg_rewrite'::regclass, 12551, 0) AS native_rule,
+       pg_get_ruledef(12458) LIKE 'CREATE RULE "_RETURN" AS%ON SELECT TO pg_catalog.pg_roles DO INSTEAD%' AS ruledef;
+----
+sql_view	native_view	sdb_view	native_rule	ruledef
+pg_roles	information_schema.columns	pg_stat_progress_create_table_as	rule _RETURN on view information_schema.columns	t
+
+
+query
 SELECT t.typname, t.oid, t.typarray, b.typname AS base
 FROM pg_type t JOIN pg_type b ON b.oid = t.typbasetype
 WHERE t.typnamespace = 'information_schema'::regnamespace AND t.typtype = 'd'
@@ -143,15 +176,18 @@ yes_or_no	12253	12252	varchar
 
 
 query
-SELECT oid, collname FROM pg_collation WHERE collname IN ('default', 'C', 'POSIX', 'nocase', 'noaccent', 'nfc') ORDER BY oid;
+SELECT CASE WHEN oid < 32768 THEN oid::text ELSE 'our own' END AS oid, collname
+FROM pg_collation
+WHERE collname IN ('default', 'C', 'POSIX', 'nocase', 'noaccent', 'nfc')
+ORDER BY collname COLLATE "C";
 ----
 oid	collname
-100	default
 950	C
 951	POSIX
-32855	nfc
-32859	noaccent
-32860	nocase
+100	default
+our own	nfc
+our own	noaccent
+our own	nocase
 
 
 query
@@ -177,35 +213,35 @@ abs(integer)
 
 
 query
-SELECT count(*) FROM duckdb_functions() WHERE database_name = current_database() AND internal AND function_oid >= 262144;
+SELECT count(*) FROM sdb_functions() WHERE database_name = current_database() AND internal AND function_oid >= 262144;
 ----
 count
 0
 
 
 query
-SELECT count(*) > 1000 AS has_builtins FROM duckdb_functions() WHERE internal;
+SELECT count(*) > 1000 AS has_builtins FROM sdb_functions() WHERE internal;
 ----
 has_builtins
 t
 
 
 query
-SELECT count(*) FROM duckdb_schemas() WHERE database_name = current_database() AND internal AND oid >= 262144;
+SELECT count(*) FROM sdb_schemas() WHERE database_name = current_database() AND internal AND oid >= 262144;
 ----
 count
 0
 
 
 query
-SELECT count(*) FROM duckdb_views() WHERE database_name = current_database() AND internal AND view_oid >= 262144;
+SELECT count(*) FROM sdb_views() WHERE database_name = current_database() AND internal AND view_oid >= 262144;
 ----
 count
 0
 
 
 query
-SELECT count(*) FROM duckdb_databases() WHERE database_name = current_database() AND database_oid < 262144;
+SELECT count(*) FROM sdb_databases() WHERE database_name = current_database() AND database_oid < 262144;
 ----
 count
 0

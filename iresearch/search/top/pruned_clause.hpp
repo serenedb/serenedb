@@ -20,23 +20,26 @@
 
 #pragma once
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
 
-struct PrunedClause : memory::Managed {
-  using ptr = memory::managed_ptr<PrunedClause>;
+struct PrunedClause {
+  using ptr = std::unique_ptr<PrunedClause>;
+
+  virtual ~PrunedClause() = default;
 
   virtual doc_id_t Probe(doc_id_t target) = 0;
   virtual doc_id_t AdvanceBlock(doc_id_t target) = 0;
   virtual score_t MaxScore(doc_id_t last) = 0;
   virtual void FetchScoreArgs(uint32_t slot) = 0;
   virtual ScoreFunction PrepareScore() = 0;
+  virtual uint32_t TakeReads() = 0;
 };
 
 template<typename Leaf>
@@ -61,6 +64,14 @@ class PrunedClauseImpl : public PrunedClause {
       return _leaf.PrepareScore();
     } else {
       return _leaf.PrepareScore(ScoreMergeType::Sum, score_t{0});
+    }
+  }
+
+  uint32_t TakeReads() final {
+    if constexpr (requires { _leaf.TakeReads(); }) {
+      return _leaf.TakeReads();
+    } else {
+      return 0;
     }
   }
 
@@ -92,6 +103,8 @@ class ErasedClause {
   }
 
   ScoreFunction PrepareScore() { return _node->PrepareScore(); }
+
+  uint32_t TakeReads() { return _node->TakeReads(); }
 
  private:
   PrunedClause::ptr _node;

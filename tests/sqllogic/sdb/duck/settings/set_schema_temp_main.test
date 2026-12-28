@@ -1,0 +1,28 @@
+show-column-names false
+
+# serened's temporary schema is pg_temp, and it has no database named temp or system
+statement error
+CREATE SCHEMA temp.s1;
+----
+db error: ERROR: database "temp" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+statement error
+CREATE SCHEMA system.s1;
+----
+db error: ERROR: database "system" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+# serened sets the search path, which takes a name that no schema has, as PostgreSQL does
+statement ok
+set schema = 'temp';
+
+statement ok
+set schema = 'system';
+
+query
+SELECT current_schema() IS NULL;
+----
+t

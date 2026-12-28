@@ -1,0 +1,17 @@
+# description: "SHOW setting_name" works for settings provided by extensions
+
+statement ok
+SET TimeZone='Europe/Amsterdam';
+
+# "timezone" is a setting registered by the icu extension, SHOW resolves it just like current_setting()
+query
+SHOW timezone
+----
+TimeZone
+Europe/Amsterdam
+
+query
+SHOW TimeZone
+----
+TimeZone
+Europe/Amsterdam

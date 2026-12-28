@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: Test stand-alone enums
+
+query
+SELECT 'hello'::ENUM('world', 'hello');
+----
+hello
+
+statement ok
+CREATE TABLE test AS SELECT 'hello'::ENUM('world', 'hello') AS h;
+
+query
+SELECT * FROM test
+----
+hello
+
+statement error ENUM type requires at least one argument
+SELECT 'hello'::ENUM;
+
+statement error ENUM type requires at least one argument
+SELECT ENUM 'a';
+
+statement error
+SELECT 'hello'::ENUM(42);
+----
+<REGEX>:.*does not accept type parameters \(INTEGER\).*
+
+
+statement error
+SELECT 'hello'::ENUM('zzz', 42);
+----
+<REGEX>:.*does not accept type parameters \(VARCHAR, INTEGER\).*
+
+
+statement error syntax error at or near "42"
+SELECT 'hello'::ENUM(foobar 42);

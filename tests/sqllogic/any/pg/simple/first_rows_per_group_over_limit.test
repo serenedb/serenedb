@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE frg_t (i INTEGER, j INTEGER, k INTEGER, l INTEGER, s TEXT, d DOUBLE PRECISION);
+
+
+statement ok
+INSERT INTO frg_t SELECT i, i + 1, i + 2, -i, 'text ' || i, i * 0.5 FROM generate_series(0, 9) AS g(i);
+
+
+query
+SELECT s, d
+FROM (SELECT *, row_number() OVER (PARTITION BY l ORDER BY k) AS place FROM (SELECT * FROM frg_t ORDER BY j LIMIT 2) q) z
+WHERE place = 1
+ORDER BY s;
+----
+s	d
+text 0	0
+text 1	0.5
+
+
+query
+SELECT i, s
+FROM (SELECT *, row_number() OVER (PARTITION BY l ORDER BY k) AS place FROM (SELECT * FROM frg_t ORDER BY j DESC LIMIT 2) q) z
+WHERE place = 1
+ORDER BY i;
+----
+i	s
+8	text 8
+9	text 9
+
+
+query
+SELECT s, d
+FROM (SELECT *, row_number() OVER (PARTITION BY l % 2 ORDER BY k) AS place FROM (SELECT * FROM frg_t ORDER BY j LIMIT 8) q) z
+WHERE place <= 2
+ORDER BY s;
+----
+s	d
+text 0	0
+text 1	0.5
+text 2	1
+text 3	1.5

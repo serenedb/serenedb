@@ -25,8 +25,8 @@
 #include <vector>
 
 #include "benchmark/benchmark.h"
-#include "network/http/compression.h"
-#include "server/utils/message_buffer.h"
+#include "network/http/compression.hpp"
+#include "server/utils/message_buffer.hpp"
 
 namespace {
 
@@ -38,8 +38,8 @@ using sdb::network::http::kNoLevel;
 
 inline constexpr size_t kChunk = 64 << 10;
 
-constexpr std::string_view kCodings[] = {"gzip", "deflate", "zstd",  "br",
-                                         "lz4",  "zxc",     "snappy"};
+constexpr std::string_view kCodings[] = {"gzip", "deflate", "zstd",
+                                         "br",   "lz4",     "snappy"};
 
 std::string JsonDocs(size_t bytes) {
   std::string out;
@@ -61,7 +61,7 @@ std::string Encode(ContentCoding coding, std::string_view body) {
   writer.Commit(false);
   std::string out;
   for (const auto chunk : buffer.Written()) {
-    out.append(static_cast<const char*>(chunk.data()), chunk.size());
+    out.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
   }
   return out;
 }

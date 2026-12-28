@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test merge into with update/insert
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.stock;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.buy;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.stock (
+	item_id int,
+	balance int
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.stock values
+	(10, 2200),
+	(20, 1900)
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.buy (
+	item_id int,
+	volume int
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.buy values
+	(10, 1000),
+	(30, 300);
+
+query
+FROM my_datalake.default_${__DATABASE__}.stock ORDER BY item_id
+----
+10	2200
+20	1900
+
+# update and insert
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.stock AS s USING my_datalake.default_${__DATABASE__}.buy AS b ON s.item_id = b.item_id
+WHEN MATCHED THEN UPDATE SET balance = balance + b.volume
+WHEN NOT MATCHED THEN INSERT VALUES (b.item_id, b.volume)
+
+query
+FROM my_datalake.default_${__DATABASE__}.stock ORDER BY item_id
+----
+10	3200
+20	1900
+30	300

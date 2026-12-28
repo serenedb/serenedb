@@ -32,23 +32,13 @@ CREATE INDEX tk_idx ON tk USING inverted(id, body tk_d) INCLUDE (tag, n);
 # for and the score never reaches the output.
 
 query
-EXPLAIN SELECT id FROM tk_idx WHERE body @@ 'fox'
+EXPLAIN (FORMAT compact) SELECT id FROM tk_idx WHERE body @@ 'fox'
         ORDER BY bm25(tk_idx.tableoid) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: tk_idx               │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 2                      │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 2; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 query
@@ -64,46 +54,25 @@ id
 # an ordering key.
 
 query
-EXPLAIN SELECT id, bm25(tk_idx.tableoid) AS s FROM tk_idx WHERE body @@ 'fox'
+EXPLAIN (FORMAT compact) SELECT id, bm25(tk_idx.tableoid) AS s FROM tk_idx WHERE body @@ 'fox'
         ORDER BY s DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: tk_idx                          │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Term ──────────────╮                │
-│ │ Field: body(string) │                │
-│ │ Value: fox          │                │
-│ ╰─────────────────────╯                │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Top: 2                                 │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 2; Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 # An offset the scan takes is reported beside the limit it was folded into.
 
 query
-EXPLAIN SELECT id FROM tk_idx WHERE body @@ 'fox'
+EXPLAIN (FORMAT compact) SELECT id FROM tk_idx WHERE body @@ 'fox'
         ORDER BY bm25(tk_idx.tableoid) DESC LIMIT 2 OFFSET 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: tk_idx               │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 2, offset 1            │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 2, offset 1; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 query
@@ -119,23 +88,13 @@ id
 # as asked, so nothing above has to reorder.
 
 query
-EXPLAIN SELECT tag, id FROM tk_idx WHERE body @@ 'fox'
+EXPLAIN (FORMAT compact) SELECT tag, id FROM tk_idx WHERE body @@ 'fox'
         ORDER BY bm25(tk_idx.tableoid) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: tk_idx               │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 2                      │
-│ Projections: tag, id        │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 2; Projections: tag, id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 query
@@ -152,22 +111,11 @@ c	3
 # threshold as a dynamic filter, but it is TOP_N that applies the limit.
 
 query
-EXPLAIN SELECT id FROM tk_idx ORDER BY n DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM tk_idx ORDER BY n DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────╮
-│ Top: 2                           │
-│ Order By: #1 DESC                │
-│ ~2 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Index: tk_idx                    │
-│ Lookup: search                   │
-│ Projections: id, n               │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (n > ?) │
-│ ~5 rows                          │
-╰──────────────────────────────────╯
+TOP_N (est=2) Top: 2; Order By: #1 DESC
+  IRESEARCH_SCAN (est=5) Index: tk_idx; Lookup: search; Projections: id, n; Column Filter: optional: Dynamic Filter (n > ?)
 
 
 query
@@ -201,23 +149,13 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM tk_idx WHERE body @@ 'fox'
+EXPLAIN (FORMAT compact) SELECT id FROM tk_idx WHERE body @@ 'fox'
         ORDER BY bm25(tk_idx.tableoid) DESC LIMIT 5001 OFFSET 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: tk_idx               │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 5001, offset 1         │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 5001, offset 1; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 statement ok
 PREPARE tk_page AS SELECT id FROM tk_idx WHERE body @@ 'fox'

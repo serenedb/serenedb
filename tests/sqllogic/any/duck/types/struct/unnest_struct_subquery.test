@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: Test UNNEST of struct in subquery
+
+statement error
+SELECT (SELECT UNNEST(a).a) FROM (VALUES ({'a': 42, 'b': 88})) t(a);
+----
+<slt:ignore>UNNEST() on a struct column can only be applied as the root element of a SELECT expression<slt:ignore>
+
+
+query
+SELECT UNNEST(a) FROM (VALUES ({'a': 42, 'b': 88})) t(a);
+----
+42	88
+
+query
+SELECT (SELECT t.x FROM (SELECT UNNEST(a)) t(x)) FROM (VALUES ({'a': 42, 'b': 88})) t(a);
+----
+42

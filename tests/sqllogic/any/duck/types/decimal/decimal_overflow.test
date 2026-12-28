@@ -1,0 +1,82 @@
+show-column-names false
+
+# description: Test overflow in various decimal computations
+
+# decimals are automatically promoted past the bigint boundary
+query
+select (99000000000000000.0::DECIMAL(18,1)+99000000000000000.0::DECIMAL(18,1));
+----
+198000000000000000.0
+
+statement error
+select (99000000000000000.0::DECIMAL(18,1)+99000000000000000.0::DECIMAL(18,1))::VARCHAR::DECIMAL(18,1);
+----
+<REGEX>:.*Could not convert string.*
+
+
+query
+select (50000000000000000.0::DECIMAL(18,1)+50000000000000000.0::DECIMAL(18,1));
+----
+100000000000000000.0
+
+query
+select (-99000000000000000.0::DECIMAL(18,1)-99000000000000000.0::DECIMAL(18,1));
+----
+-198000000000000000.0
+
+query
+select (-50000000000000000.0::DECIMAL(18,1)-50000000000000000.0::DECIMAL(18,1));
+----
+-100000000000000000.0
+
+# decimals can overflow at the hugeint boundary, because we run out of bits
+statement error
+select (9900000000000000000000000000000000000.0::DECIMAL(38,1)+9900000000000000000000000000000000000.0::DECIMAL(38,1));
+----
+<REGEX>:.*Overflow in addition of DECIMAL.*
+
+
+statement error
+select (5000000000000000000000000000000000000.0::DECIMAL(38,1)+5000000000000000000000000000000000000.0::DECIMAL(38,1));
+----
+<REGEX>:.*Overflow in addition of DECIMAL.*
+
+
+statement error
+select '10000000000000000000000000000000000000.0'::DECIMAL(38,1);
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+select (-5000000000000000000000000000000000000.0::DECIMAL(38,1)-5000000000000000000000000000000000000.0::DECIMAL(38,1));
+----
+<REGEX>:.*Overflow in subtract of DECIMAL.*
+
+
+# decimals can overflow in multiplications
+# bigint
+statement error
+select 90000000000000000.0::DECIMAL(18,1) * 10::DECIMAL(2,0);
+----
+<REGEX>:.*Overflow in multiplication of DECIMAL.*
+
+
+statement error
+select 90000000000000000.0::DECIMAL(18,1) * 1000::DECIMAL(4,0);
+----
+<REGEX>:.*Overflow in multiplication of DECIMAL.*
+
+
+# hugeint
+statement error
+select 5000000000000000000000000000000000000.0::DECIMAL(38,1) * 2::DECIMAL(1,0);
+----
+<REGEX>:.*Overflow in multiplication of DECIMAL.*
+
+
+# but also like this... the type of this multiplication becomes DECIMAL(38,2), which does not fit 9900000000000000000000000000000000000
+statement error
+select 9900000000000000000000000000000000000.0::DECIMAL(38,1) * 1.0;
+----
+<REGEX>:.*Overflow in multiplication of DECIMAL.*

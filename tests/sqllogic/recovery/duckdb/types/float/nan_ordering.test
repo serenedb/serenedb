@@ -1,0 +1,94 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ordering of NaN and infinity values
+
+statement ok
+SET default_null_order='nulls_first';
+
+foreach type FLOAT DOUBLE
+
+# storing nan in a table
+statement ok
+CREATE TABLE floats(f ${type});
+
+statement ok
+INSERT INTO floats VALUES ('NAN'), (1), ('infinity'), ('-infinity'), (-1), (NULL)
+
+# standard ordering
+query
+SELECT f FROM floats ORDER BY f
+----
+NULL
+-Infinity
+-1
+1
+Infinity
+NaN
+
+query
+SELECT f FROM floats ORDER BY f DESC
+----
+NULL
+NaN
+Infinity
+1
+-1
+-Infinity
+
+# top-n
+query
+SELECT f FROM floats ORDER BY f DESC NULLS LAST LIMIT 2
+----
+NaN
+Infinity
+
+query
+SELECT f FROM floats ORDER BY f NULLS LAST LIMIT 2
+----
+-Infinity
+-1
+
+# top-n with many rows
+statement ok
+INSERT INTO floats SELECT '0'::${type} FROM range(10000)
+
+statement ok
+INSERT INTO floats VALUES ('nan'::${type})
+
+statement ok
+INSERT INTO floats VALUES ('-inf'::${type})
+
+query
+SELECT f FROM floats ORDER BY f DESC NULLS LAST LIMIT 4
+----
+NaN
+NaN
+Infinity
+1
+
+query
+SELECT f FROM floats ORDER BY f NULLS LAST LIMIT 4
+----
+-Infinity
+-Infinity
+-1
+0
+
+# count with filters
+query
+SELECT COUNT(*) FROM floats WHERE f > 0
+----
+4
+
+query
+SELECT COUNT(*) FROM floats WHERE f < 0
+----
+3
+
+statement ok
+DROP TABLE floats
+
+endloop

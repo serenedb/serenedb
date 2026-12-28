@@ -1,0 +1,121 @@
+show-column-names false
+
+control substitution on
+
+# description: Test usage of the NAN value
+
+foreach type FLOAT DOUBLE
+
+foreach key UNIQUE CHECK(1)
+
+# nan as a constant
+query
+SELECT 'NAN'::${type}
+----
+NaN
+
+# storing nan in a table
+statement ok
+CREATE TABLE floats(f ${type} ${key});
+
+statement ok
+INSERT INTO floats VALUES ('NAN'), (1)
+
+query rowsort
+SELECT * FROM floats
+----
+1
+NaN
+
+# nan comparison
+query
+select 'nan'::${type} == 'nan'::${type}
+----
+t
+
+query
+select 'nan'::${type} <> 'nan'::${type}
+----
+f
+
+query
+select 'nan'::${type} <> 3.0::${type}
+----
+t
+
+# table filters on nan
+# note: for postgres compatibility, nan is equal to itself
+# =
+query
+SELECT f FROM floats WHERE f=1
+----
+1
+
+query
+SELECT f FROM floats WHERE f='nan'::${type}
+----
+NaN
+
+# <>
+query
+SELECT f FROM floats WHERE f<>1
+----
+NaN
+
+query
+SELECT f FROM floats WHERE f<>'nan'::${type}
+----
+1
+
+# >
+# for postgres compatibility, nan is bigger than everything
+query
+SELECT f FROM floats WHERE f > 0 ORDER BY ALL;
+----
+1
+NaN
+
+query
+SELECT f FROM floats WHERE f>'nan'::${type}
+----
+
+# >=
+query
+SELECT f FROM floats WHERE f >= 1 ORDER BY ALL;
+----
+1
+NaN
+
+query
+SELECT f FROM floats WHERE f>='nan'::${type}
+----
+NaN
+
+# <
+query
+SELECT f FROM floats WHERE f<1
+----
+
+query
+SELECT f FROM floats WHERE f<'nan'::${type}
+----
+1
+
+# <=
+query
+SELECT f FROM floats WHERE f<=1
+----
+1
+
+query
+SELECT f FROM floats WHERE f <= 'nan'::${type} ORDER BY ALL;
+----
+1
+NaN
+
+statement ok
+DROP TABLE floats
+
+endloop
+
+endloop

@@ -1,0 +1,74 @@
+control substitution on
+
+# description: JSON SQL and type parsing preserve PEG out-of-memory errors
+
+statement ok
+SET VARIABLE oversized_statement = 'SELECT [' || repeat('1,', 400000) || '1]';
+
+statement ok
+SET VARIABLE oversized_type = (
+    SELECT '"STRUCT(' || string_agg('c' || i || ' INTEGER', ',') || ')"'
+    FROM range(40000) t(i)
+);
+
+statement ok
+SET memory_limit='16MB';
+
+statement ok
+SET VARIABLE parser_memory_before = (SELECT memory_usage_bytes FROM sdb_memory() WHERE tag = 'ALLOCATOR');
+
+# Allocation failure must abort the query, rather than become a successful JSON error value.
+foreach serializer json_serialize_sql json_serialize_plan
+
+statement error
+SELECT ${serializer}(getvariable('oversized_statement'));
+----
+db error: ERROR: While parsing SQL: failed to allocate data of size <slt:ignore>
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+query
+SELECT memory_usage_bytes <= getvariable('parser_memory_before') AS released FROM sdb_memory() WHERE tag = 'ALLOCATOR';
+----
+released
+t
+
+endloop
+
+# Type parsing must preserve OOM instead of reporting an invalid type name.
+statement error
+SELECT json_transform('{}', getvariable('oversized_type'));
+----
+db error: ERROR: While parsing SQL: failed to allocate data of size <slt:ignore>
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+query
+SELECT memory_usage_bytes <= getvariable('parser_memory_before') AS released FROM sdb_memory() WHERE tag = 'ALLOCATOR';
+----
+released
+t
+
+# Ordinary parse errors still use the existing JSON error-value contract.
+query
+SELECT json_serialize_sql('SELECT') ->> 'error' AS error, json_serialize_sql('SELECT') ->> 'error_type' AS error_type;
+----
+error	error_type
+true	parser
+
+query
+SELECT 42 AS answer;
+----
+answer
+42
+
+statement ok
+RESET memory_limit;

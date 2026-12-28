@@ -1,0 +1,11 @@
+# name: test/sql/storage_version/bump.test
+# description: DuckDB's storage versions have no equivalent in serened
+# group: [storage_version]
+
+statement ok
+ATTACH '__TEST_DIR__/v.db' AS db (STORAGE_VERSION 'v1.5.0')
+
+query I
+SELECT 1
+----
+1

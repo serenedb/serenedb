@@ -1,0 +1,11 @@
+show-column-names false
+control comparemode duckdb
+
+# description: ATTACH conflict handling options are mutually exclusive
+
+statement ok
+DROP DATABASE IF EXISTS conflicting_options;
+
+# CREATE DATABASE takes no OR REPLACE, so DuckDB's ATTACH runs here: serened checks the two options before the path
+statement error Cannot specify both OR REPLACE and IF NOT EXISTS
+ATTACH OR REPLACE IF NOT EXISTS ':memory:' AS conflicting_options;

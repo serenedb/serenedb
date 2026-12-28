@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test storing NULLs and strings
+
+# load the DB from disk
+foreach compression none uncompressed rle bitpacking dictionary fsst dict_fsst alp alprd
+
+# create a database and insert values
+statement ok
+CREATE TABLE test (a INTEGER, b STRING);
+
+statement ok
+INSERT INTO test VALUES (NULL, 'hello'), (13, 'abcdefgh'), (12, NULL)
+
+statement ok
+CHECKPOINT
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	hello
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	hello
+
+statement error
+CREATE TABLE test (a INTEGER, b STRING);
+
+statement ok
+CREATE TABLE IF NOT EXISTS test (a INTEGER, b STRING);
+
+statement ok
+DROP TABLE test
+
+endloop

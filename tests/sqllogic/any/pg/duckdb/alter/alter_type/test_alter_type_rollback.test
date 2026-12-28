@@ -1,0 +1,33 @@
+# description: Test ALTER TABLE ALTER TYPE with rollback
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
+
+statement ok
+UPDATE test SET i='hello'
+
+query rowsort
+SELECT * FROM test
+----
+i	j
+hello	1
+hello	2
+
+statement ok
+ROLLBACK
+
+query rowsort
+SELECT * FROM test
+----
+i	j
+1	1
+2	2

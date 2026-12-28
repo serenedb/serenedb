@@ -1,0 +1,117 @@
+show-column-names false
+
+# description: Test list_sum and list_avg with bigints
+
+statement ok
+CREATE TABLE bigints (i BIGINT[]);
+
+statement ok
+INSERT INTO bigints VALUES ([1, 2, 3]);
+
+# sum
+query
+SELECT list_sum(i) FROM bigints;
+----
+6
+
+# avg
+query
+SELECT list_avg(i) FROM bigints;
+----
+2
+
+statement ok
+DELETE FROM bigints;
+
+# sum no longer fits in int64
+statement ok
+INSERT INTO bigints VALUES ([1, 2, 3, 9223372036854775806]);
+
+# sum
+query
+SELECT list_sum(i) FROM bigints;
+----
+9223372036854775812
+
+# avg
+query
+SELECT list_avg(i) FROM bigints;
+----
+2.305843009213694e+18
+
+statement ok
+DELETE FROM bigints;
+
+statement ok
+INSERT INTO bigints VALUES ([-1, -2, -3]);
+
+# sum
+query
+SELECT list_sum(i) FROM bigints;
+----
+-6
+
+# avg
+query
+SELECT list_avg(i) FROM bigints;
+----
+-2
+
+statement ok
+DELETE FROM bigints;
+
+# sum no longer fits in int64 [negative]
+statement ok
+INSERT INTO bigints VALUES ([-1, -2, -3, -9223372036854775806]);
+
+# sum
+query
+SELECT list_sum(i) FROM bigints;
+----
+-9223372036854775812
+
+# avg
+query
+SELECT list_avg(i) FROM bigints;
+----
+-2.305843009213694e+18
+
+# now with decimals
+
+statement ok
+CREATE TABLE decimals (i DECIMAL(18,1)[]);
+
+statement ok
+INSERT INTO decimals VALUES ([1, 2, 3]);
+
+# sum
+query
+SELECT list_sum(i) FROM decimals;
+----
+6.0
+
+# avg
+query
+SELECT list_avg(i) FROM decimals;
+----
+2
+
+statement ok
+DELETE FROM decimals;
+
+# sum no longer fits in int64
+statement ok
+INSERT INTO decimals VALUES ([99999999999999999.9, 99999999999999999.9, 99999999999999999.9,
+    99999999999999999.9, 99999999999999999.9, 99999999999999999.9, 99999999999999999.9,
+    99999999999999999.9, 99999999999999999.9, 99999999999999999.9, 1.0, 2.0, 3.0]);
+
+# sum
+query
+SELECT list_sum(i) FROM decimals;
+----
+1000000000000000005.0
+
+query
+SELECT list_avg(i) FROM decimals;
+----
+7.692307692307693e+16

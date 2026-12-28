@@ -1,0 +1,13 @@
+# description: Issue 592
+
+# Expression with LIKE and comparison causes an assertion failure
+statement ok
+CREATE TABLE t0(c0 VARCHAR);
+
+statement ok
+INSERT INTO t0 VALUES (0);
+
+query
+SELECT * FROM t0 WHERE c0 LIKE '' AND c0 < true::VARCHAR;
+----
+c0

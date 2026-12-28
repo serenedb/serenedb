@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: skipping more rows than a file has runs out of the file: the sniffer finds no rows to detect a dialect from, a read with given columns returns none
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 2), (3, 4)) t(a, b)) TO '${__TEST_DIR__}/two_rows.csv' (HEADER);
+
+statement error It was not possible to automatically detect the CSV parsing types
+SELECT * FROM read_csv('${__TEST_DIR__}/two_rows.csv', skip = 10);
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/two_rows.csv', skip = 10, auto_detect = false, header = false, columns = {'a': 'INTEGER', 'b': 'INTEGER'});
+----
+0
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/two_rows.csv', skip = 2, auto_detect = false, header = false, columns = {'a': 'INTEGER', 'b': 'INTEGER'});
+----
+3	4

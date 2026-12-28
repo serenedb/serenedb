@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Correlated MARK comparisons with normalized collation operands
+
+query
+SELECT s, 'ABC' COLLATE nocase IN (SELECT s)
+FROM (VALUES ('aBc'), ('aBc'), ('xyz'), (NULL)) t(s)
+ORDER BY s NULLS LAST
+----
+aBc	t
+aBc	t
+xyz	f
+NULL	NULL
+
+query
+SELECT s, 'ABC' COLLATE nocase IN (SELECT s WHERE s IS NOT NULL)
+FROM (VALUES ('aBc'), ('aBc'), ('xyz'), (NULL)) t(s)
+ORDER BY s NULLS LAST
+----
+aBc	t
+aBc	t
+xyz	f
+NULL	f
+
+query
+SELECT s, 'ABC' COLLATE nocase NOT IN (SELECT s WHERE s IS NOT NULL)
+FROM (VALUES ('aBc'), ('aBc'), ('xyz'), (NULL)) t(s)
+ORDER BY s NULLS LAST
+----
+aBc	f
+aBc	f
+xyz	t
+NULL	t

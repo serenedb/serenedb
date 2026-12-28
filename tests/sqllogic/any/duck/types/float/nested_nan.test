@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Test nested nans
+
+query
+SELECT ['nan'::double]
+----
+{NaN}
+
+query
+SELECT UNNEST(['nan'::double])
+----
+NaN
+
+query
+SELECT {'a': 'nan'::double}
+----
+(NaN)
+
+query
+SELECT ({'a': 'nan'::double}).a
+----
+NaN

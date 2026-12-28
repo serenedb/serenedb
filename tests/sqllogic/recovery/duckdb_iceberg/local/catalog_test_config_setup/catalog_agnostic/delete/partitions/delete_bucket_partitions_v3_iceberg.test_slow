@@ -1,0 +1,171 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test delete from v3 iceberg tables partitioned by bucket transform (INT and VARCHAR)
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+# ---- BUCKET / INT ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_delete_bucket_int_v3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_delete_bucket_int_v3 (id INT, val VARCHAR)
+PARTITIONED BY (bucket(4, id)) WITH ('format-version'=3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_delete_bucket_int_v3 VALUES
+    (1, 'a'), (1, 'b'), (2, 'c'), (3, 'd'), (4, 'e');
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_int_v3 ORDER BY id, val;
+----
+1	a
+1	b
+2	c
+3	d
+4	e
+
+# Delete all rows sharing the same partition column value (same bucket)
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_int_v3 WHERE id = 1;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_int_v3 ORDER BY id, val;
+----
+2	c
+3	d
+4	e
+
+# Delete by non-partition column (crosses partition boundaries)
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_int_v3 WHERE val = 'd';
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_int_v3 ORDER BY id, val;
+----
+2	c
+4	e
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_delete_bucket_int_v3;
+
+# ---- BUCKET / VARCHAR ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3 (id INT, category VARCHAR, val VARCHAR)
+PARTITIONED BY (bucket(4, category)) WITH ('format-version'=3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3 VALUES
+    (1, 'apple', 'a'),
+    (2, 'apple', 'b'),
+    (3, 'banana', 'c'),
+    (4, 'cherry', 'd'),
+    (5, 'cherry', 'e');
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3 ORDER BY id;
+----
+1	apple	a
+2	apple	b
+3	banana	c
+4	cherry	d
+5	cherry	e
+
+# Delete all rows with the same bucket key — both 'apple' rows land in the same bucket
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3 WHERE category = 'apple';
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3 ORDER BY id;
+----
+3	banana	c
+4	cherry	d
+5	cherry	e
+
+# Delete by non-partition column
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3 WHERE val = 'd';
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3 ORDER BY id;
+----
+3	banana	c
+5	cherry	e
+
+# Delete across multiple buckets using a disjunction
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3 WHERE category IN ('banana', 'cherry');
+
+query
+SELECT COUNT(*) FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3;
+----
+0
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_delete_bucket_varchar_v3;
+
+# ---- BUCKET / BIGINT ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_delete_bucket_bigint_v3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_delete_bucket_bigint_v3 (id INT, val BIGINT, label VARCHAR)
+PARTITIONED BY (bucket(4, val)) WITH ('format-version'=3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_delete_bucket_bigint_v3 VALUES
+    (1, 100::BIGINT, 'a'),
+    (2, 100::BIGINT, 'b'),
+    (3, 200::BIGINT, 'c'),
+    (4, 300::BIGINT, 'd');
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_bigint_v3 ORDER BY id;
+----
+1	100	a
+2	100	b
+3	200	c
+4	300	d
+
+# Both rows with val=100 land in the same bucket
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_bigint_v3 WHERE val = 100;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_bigint_v3 ORDER BY id;
+----
+3	200	c
+4	300	d
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_bigint_v3 WHERE label = 'c';
+
+query
+SELECT COUNT(*) FROM my_datalake.default_${__DATABASE__}.test_delete_bucket_bigint_v3;
+----
+1
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_delete_bucket_bigint_v3;

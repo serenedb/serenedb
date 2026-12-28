@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+COPY (SELECT ('1,ann,x,7' || chr(13) || '3,a' || chr(10) || 'b,x,9' || chr(13) || '12,p,x,16' || chr(13))::BLOB)
+TO '${__TEST_DIR__}/newline_in_row.csv' (FORMAT BLOB);
+
+
+# ignore_errors skips rows with errors, but a newline outside quotes where new_line is '\r' fails the read
+statement error
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/newline_in_row.csv', columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR', 'd': 'INTEGER'}, header = false, auto_detect = false, delim = ',', quote = '"', new_line = '\r', ignore_errors = true);
+----
+db error: ERROR: The CSV Parser state machine reached an invalid state.<slt:ignore>
+
+
+statement error
+SELECT a, d FROM read_csv('${__TEST_DIR__}/newline_in_row.csv', columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR', 'd': 'INTEGER'}, header = false, auto_detect = false, delim = ',', quote = '"', new_line = '\r', ignore_errors = true) ORDER BY a;
+----
+db error: ERROR: The CSV Parser state machine reached an invalid state.<slt:ignore>
+
+
+# without strict mode the newline ends its row, and ignore_errors skips the rows it leaves short or unreadable
+query
+SELECT a, d FROM read_csv('${__TEST_DIR__}/newline_in_row.csv', columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR', 'd': 'INTEGER'}, header = false, auto_detect = false, delim = ',', quote = '"', new_line = '\r', strict_mode = false, ignore_errors = true) ORDER BY a;
+----
+a	d
+1	7
+12	16

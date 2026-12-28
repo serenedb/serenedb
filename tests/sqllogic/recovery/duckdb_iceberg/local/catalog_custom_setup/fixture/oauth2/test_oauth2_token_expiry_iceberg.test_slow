@@ -1,0 +1,59 @@
+control substitution on
+
+# description: Test that OAuth2 token expiry is tracked from the token response
+
+# The default server log is not queryable through sdb_logs_parsed().
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+set logging_level='debug';
+
+# Create S3 storage secret for SeaweedFS
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+# Attach using OAuth2 client credentials
+statement ok
+ATTACH '' AS expiry_lake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens',
+    URI '${ICEBERG_REST_URL}'
+);
+
+# Verify the initial token fetch happened
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'POST'
+  AND request.url LIKE '%oauth/tokens%';
+----
+count
+1
+
+# Query should work with valid token
+# The REST fixture starts empty. Seed the 10,000 SF1 supplier keys in a private namespace.
+statement ok
+CREATE SCHEMA expiry_lake.default_${__DATABASE__};
+
+statement ok
+CREATE TABLE expiry_lake.default_${__DATABASE__}.supplier AS
+SELECT range AS s_suppkey FROM range(1, 10001);
+
+# Query should work with valid token
+query
+SELECT count(*) FROM expiry_lake.default_${__DATABASE__}.supplier;
+----
+count
+10000
+
+statement ok
+DETACH expiry_lake;

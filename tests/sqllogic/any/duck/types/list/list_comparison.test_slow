@@ -1,0 +1,164 @@
+show-column-names false
+
+# description: Test LIST comparisons
+
+# Large constant integer lists
+query
+SELECT (select list(l) from range(1999) tbl(l)) < (select list(r) from range(2000) tbl(r))
+----
+t
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) < (select list(l) from range(1999) tbl(l))
+----
+f
+
+query
+SELECT NULL < (select list(l) from range(1999) tbl(l))
+----
+NULL
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) < NULL
+----
+NULL
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) <= (select list(r) from range(2000) tbl(r))
+----
+t
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) <= (select list(l) from range(1999) tbl(l))
+----
+t
+
+query
+SELECT NULL <= (select list(l) from range(1999) tbl(l))
+----
+NULL
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) <= NULL
+----
+NULL
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) = (select list(r) from range(2000) tbl(r))
+----
+f
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) = (select list(l) from range(1999) tbl(l))
+----
+t
+
+query
+SELECT NULL = (select list(l) from range(1999) tbl(l))
+----
+NULL
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) = NULL
+----
+NULL
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) >= (select list(r) from range(2000) tbl(r))
+----
+f
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) >= (select list(l) from range(1999) tbl(l))
+----
+t
+
+query
+SELECT NULL >= (select list(l) from range(1999) tbl(l))
+----
+NULL
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) >= NULL
+----
+NULL
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) > (select list(r) from range(2000) tbl(r))
+----
+f
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) > (select list(l) from range(1999) tbl(l))
+----
+f
+
+query
+SELECT NULL > (select list(l) from range(1999) tbl(l))
+----
+NULL
+
+query
+SELECT (select list(l) from range(1999) tbl(l)) > NULL
+----
+NULL
+
+statement ok
+CREATE VIEW list_long AS SELECT * FROM (VALUES
+	((select list(l) from range(1999) tbl(l)), (select list(l) from range(1999) tbl(l))),
+	((select list(l) from range(1999) tbl(l)), (select list(r) from range(2000) tbl(r))),
+	((select list(r) from range(2000) tbl(r)), (select list(l) from range(1999) tbl(l))),
+	(NULL, (select list(l) from range(1999) tbl(l))),
+	((select list(r) from range(2000) tbl(r)), NULL),
+	(NULL, NULL)
+	) tbl(l, r);
+
+query rowsort
+SELECT l < r FROM list_long
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <= r FROM list_long
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l = r FROM list_long
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l >= r FROM list_long
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l > r FROM list_long
+----
+NULL
+NULL
+NULL
+f
+f
+t

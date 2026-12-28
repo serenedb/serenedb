@@ -1,0 +1,88 @@
+# description: String distances and similarities compare characters, whatever the other rows of the column hold
+
+query
+SELECT jaro_similarity('é', 'ü') AS jaro, jaro_winkler_similarity('é', 'ü') AS winkler
+----
+jaro	winkler
+0	0
+
+query
+SELECT jaro_winkler_similarity('да', 'до') = jaro_winkler_similarity('ab', 'ac') AS cyrillic, jaro_winkler_similarity('José', 'Jose') = jaro_winkler_similarity('JosX', 'Jose') AS accent
+----
+cyrillic	accent
+t	t
+
+query
+SELECT s, jaro_similarity(s, 'é') AS jaro, jaro_winkler_similarity('é', s) AS winkler FROM (VALUES (1, 'ü'), (2, 'é'), (3, 'e')) t(i, s) ORDER BY i
+----
+s	jaro	winkler
+ü	0	0
+é	1	1
+e	0	0
+
+query
+SELECT levenshtein('é', 'e') AS levenshtein, editdist3('é', 'e') AS editdist3, damerau_levenshtein('é', 'e') AS damerau, damerau_levenshtein('éü', 'üé') AS swapped
+----
+levenshtein	editdist3	damerau	swapped
+1	1	1	1
+
+query
+SELECT jaccard('é', 'ü') AS jaccard, hamming('é', 'e') AS hamming, mismatches('日本', '日中') AS mismatches
+----
+jaccard	hamming	mismatches
+0	1	1
+
+statement ok
+CREATE TABLE words AS SELECT i, CASE i % 10
+    WHEN 0 THEN 'Zürich'
+    WHEN 1 THEN 'Zurich'
+    WHEN 2 THEN ''
+    WHEN 3 THEN NULL
+    WHEN 4 THEN 'Цюрих и окрестности ' || i
+    WHEN 5 THEN '苏黎世'
+    WHEN 6 THEN '😀 Zürich 😀'
+    WHEN 7 THEN repeat('Zürich ', (i % 60)::INTEGER)
+    WHEN 8 THEN repeat('Zurich ', (i % 60)::INTEGER) || 'é'
+    ELSE 'Bahnhofstrasse ' || i || ', 8001 Zurich' END AS s FROM range(4000) r(i)
+
+query
+SELECT s, levenshtein(s, 'Zürich') AS levenshtein, damerau_levenshtein(s, 'Zürich') AS damerau, round(jaro_similarity(s, 'Zürich'), 4) AS jaro, round(jaro_winkler_similarity(s, 'Zürich'), 4) AS winkler FROM words WHERE i < 7 ORDER BY i
+----
+s	levenshtein	damerau	jaro	winkler
+Zürich	0	0	1	1
+Zurich	1	1	0.8889	0.9
+(empty)	6	6	0	0
+NULL	NULL	NULL	NULL	NULL
+Цюрих и окрестности 4	21	21	0	0
+苏黎世	6	6	0	0
+😀 Zürich 😀	4	4	0.8667	0.8667
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein(s, 'Zürich') IS DISTINCT FROM levenshtein(s, c)) AS levenshtein, count(*) FILTER (WHERE damerau_levenshtein('Zürich', s) IS DISTINCT FROM damerau_levenshtein(c, s)) AS damerau, count(*) FILTER (WHERE jaro_similarity(s, 'Zürich') IS DISTINCT FROM jaro_similarity(s, c)) AS jaro, count(*) FILTER (WHERE jaro_winkler_similarity('Zürich', s) IS DISTINCT FROM jaro_winkler_similarity(c, s)) AS winkler FROM (SELECT s, CASE WHEN i >= 0 THEN 'Zürich' ELSE s END AS c FROM words)
+----
+rows	levenshtein	damerau	jaro	winkler
+4000	0	0	0	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein(a.s, b.s) IS DISTINCT FROM levenshtein(b.s, a.s)) AS levenshtein, count(*) FILTER (WHERE levenshtein(a.s, b.s) IS DISTINCT FROM levenshtein(repeat('é', 600) || a.s, repeat('é', 600) || b.s)) AS longer, count(*) FILTER (WHERE damerau_levenshtein(a.s, b.s) > levenshtein(a.s, b.s)) AS damerau, count(*) FILTER (WHERE jaro_similarity(a.s, b.s) IS DISTINCT FROM jaro_similarity(b.s, a.s)) AS jaro, count(*) FILTER (WHERE jaccard(nullif(a.s, ''), nullif(b.s, '')) IS DISTINCT FROM jaccard(nullif(b.s, ''), nullif(a.s, ''))) AS jaccard FROM words a JOIN words b ON b.i = (a.i * 7 + 3) % 4000
+----
+rows	levenshtein	longer	damerau	jaro	jaccard
+4000	0	0	0	0	0
+
+query
+SELECT count(*) AS rows, count(levenshtein(a.s, b.s)) AS levenshtein, count(damerau_levenshtein(b.s, a.s)) AS damerau, count(jaro_similarity(a.s, b.s)) AS jaro, count(jaccard(b.s, a.s)) AS jaccard, count(hamming(a.s, b.s)) AS hamming FROM words a LEFT JOIN words b ON b.i = a.i + 100000
+----
+rows	levenshtein	damerau	jaro	jaccard	hamming
+4000	0	0	0	0	0
+
+query
+SELECT i, jaro_winkler_similarity(s, 'Zürich', cutoff) = 0 AS cut FROM (SELECT i, s, CASE i WHEN 0 THEN 1.0 WHEN 1 THEN 0.95 WHEN 5 THEN 0.5 ELSE 0.9 END AS cutoff FROM words) WHERE i < 7 ORDER BY i
+----
+i	cut
+0	f
+1	t
+2	t
+3	NULL
+4	t
+5	t
+6	t

@@ -21,7 +21,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "cdi_src" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "cdi_src"
 
 
 connection s2
@@ -43,7 +43,7 @@ connection s2
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cdi_src" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "cdi_src"
 
 
 statement ok
@@ -77,7 +77,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "cdi_src" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "cdi_src"
 
 
 query
@@ -90,3 +90,347 @@ cdi_v3
 
 statement ok
 DROP TABLE cdi_src CASCADE
+
+
+statement ok
+CREATE TABLE cdi_c(a INTEGER, z INTEGER)
+
+
+statement ok
+INSERT INTO cdi_c VALUES (1, 2)
+
+
+# a rename never gets in the way of a view that is created meanwhile
+
+connection s2
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
+CREATE VIEW cdi_cv1 AS SELECT a FROM cdi_c
+
+
+connection s1
+statement ok
+ALTER TABLE cdi_c RENAME COLUMN a TO b
+
+
+connection s2
+statement ok
+COMMIT
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+ALTER TABLE cdi_c RENAME COLUMN b TO c
+
+
+connection s2
+statement ok
+CREATE VIEW cdi_cv2 AS SELECT b FROM cdi_c
+
+
+connection s1
+statement ok
+COMMIT
+
+
+# a column that is gone does, one that is new doesn't
+
+connection s2
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
+CREATE VIEW cdi_cv3 AS SELECT z FROM cdi_c
+
+
+connection s1
+statement ok
+ALTER TABLE cdi_c DROP COLUMN z
+
+
+connection s2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "cdi_c"
+
+
+connection s2
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
+CREATE VIEW cdi_cv4 AS SELECT c FROM cdi_c
+
+
+connection s1
+statement ok
+ALTER TABLE cdi_c ADD COLUMN y INTEGER
+
+
+connection s2
+statement ok
+COMMIT
+
+
+statement ok
+CREATE TABLE cdi_log(x INTEGER)
+
+
+connection s2
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
+CREATE TRIGGER cdi_trg AFTER INSERT ON cdi_c FOR EACH ROW INSERT INTO cdi_log VALUES (NEW.c)
+
+
+connection s1
+statement ok
+ALTER TABLE cdi_c RENAME COLUMN y TO w
+
+
+connection s2
+statement ok
+COMMIT
+
+
+statement ok
+CREATE TABLE cdi_r(a INTEGER)
+
+
+statement ok
+INSERT INTO cdi_r VALUES (3)
+
+
+connection s2
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
+CREATE VIEW cdi_rv1 AS SELECT a FROM cdi_r
+
+
+connection s1
+statement ok
+ALTER TABLE cdi_r RENAME TO cdi_r2
+
+
+connection s2
+statement ok
+COMMIT
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+ALTER TABLE cdi_r2 RENAME TO cdi_r3
+
+
+connection s2
+statement ok
+CREATE VIEW cdi_rv2 AS SELECT a FROM cdi_r2
+
+
+connection s1
+statement ok
+COMMIT
+
+
+query
+SELECT relname FROM pg_class WHERE relname LIKE 'cdi%' ORDER BY relname
+----
+relname
+cdi_c
+cdi_cv1
+cdi_cv2
+cdi_cv4
+cdi_log
+cdi_r3
+cdi_rv1
+cdi_rv2
+
+
+statement ok
+INSERT INTO cdi_c (c) VALUES (5)
+
+
+query
+SELECT x FROM cdi_log
+----
+x
+5
+
+
+query
+SELECT a FROM cdi_cv1 ORDER BY a
+----
+a
+1
+5
+
+
+query
+SELECT b FROM cdi_cv2 ORDER BY b
+----
+b
+1
+5
+
+
+query
+SELECT c FROM cdi_cv4 ORDER BY c
+----
+c
+1
+5
+
+
+query
+SELECT (SELECT a FROM cdi_rv1) AS rv1, (SELECT a FROM cdi_rv2) AS rv2
+----
+rv1	rv2
+3	3
+
+
+statement ok
+DROP TABLE cdi_c CASCADE
+
+
+statement ok
+DROP TABLE cdi_r3 CASCADE
+
+
+statement ok
+DROP TABLE cdi_log
+
+
+# what a third session has renamed and not committed hides nothing
+
+statement ok
+CREATE SCHEMA cdi_s
+
+
+statement ok
+CREATE TABLE cdi_s.t(x INTEGER)
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE VIEW cdi_sv AS SELECT x FROM cdi_s.t
+
+
+connection s2
+statement ok
+ALTER SCHEMA cdi_s RENAME TO cdi_s2
+
+
+connection s3
+statement ok
+BEGIN
+
+
+connection s3
+statement ok
+ALTER TABLE cdi_s2.t RENAME TO t2
+
+
+connection s1
+statement ok
+COMMIT
+
+
+connection s3
+statement ok
+ROLLBACK
+
+
+query
+SELECT count(*) AS n FROM cdi_sv
+----
+n
+0
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE TABLE cdi_pin(x INTEGER)
+
+
+connection s2
+statement ok
+CREATE VIEW cdi_s2.v AS SELECT x FROM cdi_s2.t
+
+
+connection s3
+statement ok
+BEGIN
+
+
+connection s3
+statement ok
+ALTER VIEW cdi_s2.v RENAME TO v2
+
+
+connection s1
+statement ok
+DROP VIEW cdi_sv
+
+
+connection s1
+statement ok
+DROP TABLE cdi_s2.t
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "t"
+
+
+connection s3
+statement ok
+ROLLBACK
+
+
+query
+SELECT count(*) AS n FROM cdi_s2.v
+----
+n
+0
+
+
+statement ok
+DROP SCHEMA cdi_s2 CASCADE

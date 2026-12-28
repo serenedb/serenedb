@@ -1,0 +1,36 @@
+statement ok
+DROP SEQUENCE IF EXISTS dswk_seq;
+
+
+statement ok
+DROP TABLE IF EXISTS dswk_t;
+
+
+statement ok
+CREATE SEQUENCE dswk_seq;
+
+
+statement ok
+CREATE TABLE dswk_t (a integer);
+
+
+statement error
+DROP TABLE dswk_seq;
+----
+db error: ERROR: "dswk_seq" is not a table
+HINT: Use DROP SEQUENCE to remove a sequence.
+
+
+statement error
+DROP SEQUENCE dswk_t;
+----
+db error: ERROR: "dswk_t" is not a sequence
+HINT: Use DROP TABLE to remove a table.
+
+
+statement ok
+DROP SEQUENCE dswk_seq;
+
+
+statement ok
+DROP TABLE dswk_t;

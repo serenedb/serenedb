@@ -1,0 +1,16 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test TIMESTAMP WITH TIME ZONE common operations
+
+# No casting to DATE or TIME
+
+foreach datatype DATE TIME
+
+# serened casts a TIMESTAMPTZ to DATE and TIME in the session time zone, as PostgreSQL does (docs/reference/sql/expressions/casting.md)
+statement ok
+SELECT '2021-04-29 10:50:09-05'::TIMESTAMPTZ::${datatype}
+
+endloop

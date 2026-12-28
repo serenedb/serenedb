@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Issue 628
+
+# DROP column results in an assertion failure unique.index < base.columns.size()
+statement ok
+CREATE TABLE t0(c0 INT, c1 INT UNIQUE);
+
+onlyif duckdb
+statement error Cannot drop column
+ALTER TABLE t0 DROP c1;
+
+# SereneDB drops the key with its column, as PostgreSQL does
+skipif duckdb
+statement ok
+ALTER TABLE t0 DROP c1;

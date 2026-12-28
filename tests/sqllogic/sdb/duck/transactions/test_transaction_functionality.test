@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: Test basic transaction functionality
+
+# cannot commit or rollback in auto commit mode
+# serened warns that no transaction is in progress and goes on, as PostgreSQL does
+statement ok
+COMMIT
+
+# as above
+statement ok
+ROLLBACK
+
+# we can start a transaction
+statement ok
+START TRANSACTION
+
+# but we cannot start a transaction within a transaction!
+# serened warns that a transaction is already in progress and goes on, as PostgreSQL does
+statement ok
+START TRANSACTION
+
+# now we can rollback
+statement ok
+ROLLBACK

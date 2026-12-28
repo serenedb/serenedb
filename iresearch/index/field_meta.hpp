@@ -30,8 +30,6 @@
 #include <utility>
 
 #include "iresearch/index/index_features.hpp"
-#include "iresearch/store/data_input.hpp"
-#include "iresearch/store/directory_attributes.hpp"
 #include "iresearch/utils/attributes.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -242,8 +240,8 @@ struct FieldMeta : FieldProperties {
     return index_features == rhs.index_features && id == rhs.id;
   }
 
-  field_id id{field_limits::invalid()};
   DictRef dict;
+  field_id id{field_limits::invalid()};
 };
 
 static_assert(std::is_move_constructible_v<FieldMeta>);

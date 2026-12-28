@@ -1,0 +1,49 @@
+control substitution on
+
+statement ok
+SET arrow_lossless_conversion = true;
+
+
+statement ok
+COPY (SELECT '{"a":1}'::JSON AS j) TO '${__TEST_DIR__}/arrow_json_regular.arrows' (FORMAT ARROWS);
+
+
+query
+SELECT typeof(j) AS t, j FROM read_arrow('${__TEST_DIR__}/arrow_json_regular.arrows');
+----
+t	j
+JSON	{"a":1}
+
+
+statement ok
+SET arrow_large_buffer_size = true;
+
+
+statement ok
+COPY (SELECT '{"a":1}'::JSON AS j) TO '${__TEST_DIR__}/arrow_json_large.arrows' (FORMAT ARROWS);
+
+
+query
+SELECT typeof(j) AS t, j FROM read_arrow('${__TEST_DIR__}/arrow_json_large.arrows');
+----
+t	j
+JSON	{"a":1}
+
+
+statement ok
+RESET arrow_large_buffer_size;
+
+
+statement ok
+RESET arrow_lossless_conversion;
+
+
+statement ok
+COPY (SELECT '{"a":1}'::JSON AS j) TO '${__TEST_DIR__}/arrow_json_plain.arrows' (FORMAT ARROWS);
+
+
+query
+SELECT typeof(j) AS t, j FROM read_arrow('${__TEST_DIR__}/arrow_json_plain.arrows');
+----
+t	j
+VARCHAR	{"a":1}

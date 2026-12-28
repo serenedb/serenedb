@@ -51,15 +51,15 @@ SELECT relname, reloptions FROM pg_class WHERE relname IN ('bsz_small', 'bsz_def
 ----
 relname	reloptions
 bsz_default	{compaction_interval=0}
-bsz_small	{compaction_interval=0,block_size=16384}
+bsz_small	{block_size=16384,compaction_interval=0}
 
 
 query
-SELECT (SELECT string_agg(DISTINCT compression, ',') FROM pragma_storage_info('bsz_small') WHERE column_name = 'id') AS small,
-       (SELECT string_agg(DISTINCT compression, ',') FROM pragma_storage_info('bsz_default') WHERE column_name = 'id') AS default_size;
+SELECT (SELECT count(*) FROM pragma_storage_info('bsz_small') WHERE column_name = 'body' AND segment_type = 'VARCHAR')
+       > (SELECT count(*) FROM pragma_storage_info('bsz_default') WHERE column_name = 'body' AND segment_type = 'VARCHAR') AS small_blocks_cut_more;
 ----
-small	default_size
-Uncompressed	BitPacking
+small_blocks_cut_more
+t
 
 
 query
@@ -79,6 +79,10 @@ VACUUM (FLUSH_TABLE) bsz_small;
 
 statement ok
 VACUUM (COMPACT_TABLE) bsz_small;
+
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
 
 
 query

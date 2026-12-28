@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Test collations with IN
+
+# uncorrelated
+query
+select 'ABC' collate nocase in (select 'aBc');
+----
+t
+
+# correlated
+query
+select upper in (select lower) from (values ('ABC' COLLATE nocase, 'aBc' COLLATE nocase)) t(upper, lower);
+----
+t
+
+query
+select 'ABC' collate nocase in (select s) from (values ('aBc')) t(s);
+----
+t
+
+query
+select 'ABC' in (select s collate nocase) from (values ('aBc')) t(s);
+----
+t
+
+query
+select 'AB' collate nocase in (select 'AB');
+----
+t
+
+query
+select 'Ab' collate nocase in (select 'Ab');
+----
+t

@@ -4,7 +4,7 @@
 # It now also carries one row per overload of every built-in, and pg_aggregate
 # carries one row per aggregate overload keyed on the same oid.
 #
-# Counts are asserted against duckdb_functions() rather than pinned, so adding
+# Counts are asserted against sdb_functions() rather than pinned, so adding
 # or removing a built-in does not churn this file.
 
 statement ok
@@ -14,32 +14,40 @@ statement ok
 CREATE MACRO ppb_macro(a) AS a + 1
 
 
-# Every engine function reaches pg_proc.
-# pg_proc is per-database like PostgreSQL's, while duckdb_functions() spans
-# every attached database, so the comparison is scoped to the two catalogs
-# pg_proc draws from.
+# Every engine function reaches pg_proc, except those of sdb_docs: PostgreSQL's
+# catalogs don't list that schema, since clients show every schema of a name they
+# don't know.
+# pg_proc is per-database like PostgreSQL's, while sdb_functions() spans
+# every attached database, so the comparison is scoped to the current one.
 
 query
-SELECT count(*) AS missing FROM duckdb_functions() f
-WHERE f.database_name IN ('system', current_database())
+SELECT DISTINCT f.schema_name AS missing FROM sdb_functions() f
+WHERE f.database_name = current_database()
   AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.proname = f.function_name)
 ----
 missing
-0
+sdb_docs
 
+# As in PostgreSQL, a function that takes any number of further arguments has
+# one more row without them.
 query
-SELECT
-  (SELECT count(*) FROM pg_proc)
-    - (SELECT count(*) FROM duckdb_functions()
-         WHERE database_name IN ('system', current_database()))
-    = (SELECT count(*) FROM pg_proc p
-         WHERE NOT EXISTS (SELECT 1 FROM duckdb_functions() f
-                           WHERE f.database_name IN ('system', current_database())
-                             AND f.function_name = p.proname))
-    AS counts_match
+SELECT proname AS one_more
+FROM (SELECT proname, count(*) AS rows FROM pg_proc GROUP BY proname) p
+JOIN (SELECT function_name, count(*) AS rows FROM sdb_functions()
+      WHERE database_name = current_database() GROUP BY function_name) f
+  ON f.function_name = p.proname
+WHERE p.rows <> f.rows ORDER BY one_more
 ----
-counts_match
-t
+one_more
+datemultirange
+format
+int4multirange
+int8multirange
+json_build_array
+json_build_object
+nummultirange
+tsmultirange
+tstzmultirange
 
 
 # oid is the primary key: one per overload, never reused.
@@ -68,7 +76,7 @@ t	t	t	t
 
 query
 SELECT
-  (SELECT bool_and(proretset) FROM pg_proc WHERE proname = 'duckdb_tables') AS table_fn,
+  (SELECT bool_and(proretset) FROM pg_proc WHERE proname = 'sdb_tables') AS table_fn,
   (SELECT bool_or(proretset) FROM pg_proc WHERE proname = 'upper') AS scalar_fn
 ----
 table_fn	scalar_fn
@@ -125,7 +133,7 @@ upper	i
 
 query
 SELECT
-  (SELECT format_type(proargtypes[1], NULL) FROM pg_proc WHERE proname = 'upper' AND prorettype = 'text'::regtype)
+  (SELECT format_type(proargtypes[0], NULL) FROM pg_proc WHERE proname = 'upper' AND prorettype = 'text'::regtype)
     AS upper_arg1,
   (SELECT count(*) FROM pg_proc WHERE pronargs > 0
      AND NOT EXISTS (SELECT 1 FROM unnest(proargtypes) t WHERE t <> 705))

@@ -1,0 +1,81 @@
+control substitution on
+
+statement ok
+CREATE ROLE tbr_writer LOGIN PASSWORD 'tbr_pw';
+
+
+statement ok
+CREATE TABLE tbr_audit (a INTEGER);
+
+
+statement ok
+GRANT INSERT ON tbr_audit TO tbr_writer;
+
+
+statement ok
+CREATE TABLE tbr_rows (a INTEGER);
+
+
+statement ok
+GRANT INSERT ON tbr_rows TO tbr_writer;
+
+
+statement ok
+CREATE TRIGGER tbr_row_trigger AFTER INSERT ON tbr_rows FOR EACH ROW INSERT INTO tbr_audit VALUES (NEW.a);
+
+
+statement ok
+FORCE CHECKPOINT;
+
+
+statement ok
+CREATE TABLE tbr_statements (a INTEGER);
+
+
+statement ok
+GRANT INSERT ON tbr_statements TO tbr_writer;
+
+
+statement ok
+CREATE TRIGGER tbr_statement_trigger AFTER INSERT ON tbr_statements FOR EACH STATEMENT
+INSERT INTO tbr_audit VALUES (-1);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash user=tbr_writer password=tbr_pw
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TEMP TABLE tbr_audit (a INTEGER);
+
+
+connection after_crash user=tbr_writer password=tbr_pw
+statement ok
+INSERT INTO public.tbr_rows VALUES (42);
+
+
+connection after_crash user=tbr_writer password=tbr_pw
+statement ok
+INSERT INTO public.tbr_statements VALUES (7);
+
+
+connection after_crash user=tbr_writer password=tbr_pw
+query
+SELECT count(*) AS n FROM pg_temp.tbr_audit;
+----
+n
+0
+
+
+connection admin_after_crash
+query
+SELECT a FROM tbr_audit ORDER BY a;
+----
+a
+-1
+42

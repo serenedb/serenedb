@@ -174,6 +174,10 @@ for name in ("wdm_kw3", "wdm_kw2", "wdm_kw4", "wdm_kw3_pos"):
                     f"SELECT id FROM wdm WHERE {truth} OR id = 7")
         t.same_rows(f"SELECT id FROM {name}_idx WHERE NOT ({pred})",
                     f"SELECT id FROM wdm WHERE NOT ({truth})")
+    t.section(f"Whole values, {DICTS[name]}, under OR, probed for a few ids.")
+    for pred, truth in predicates("msg", whole)[::3]:
+        t.same_rows(f"SELECT id FROM {name}_idx WHERE ({pred} OR id < 0) AND id IN (3, 70, 444, 1201)",
+                    f"SELECT id FROM wdm WHERE ({truth} OR id < 0) AND id IN (3, 70, 444, 1201)")
     t.section(f"Whole values, {DICTS[name]}, two patterns.")
     preds = predicates("msg", whole)
     for (p1, t1), (p2, t2) in zip(preds[::4], preds[1::4]):
@@ -184,9 +188,9 @@ for name in ("wdm_words", "wdm_words_pos"):
     t.part()
     t.section(f"Words, {DICTS[name]}: a row matches when one of its words does.")
     run(f"{name}_idx", "wdm_w", "msg", any_word, sql_like=False)
-    t.section(f"Words, {DICTS[name]}: the SQL forms other than LIKE match the whole value.")
+    t.section(f"Words, {DICTS[name]}: the SQL forms match the whole value.")
     for pred, truth in predicates("msg", whole):
-        if "@@" in pred or "LIKE '" in pred.replace("ILIKE '", ""):
+        if "@@" in pred:
             continue
         t.same_rows(f"SELECT id FROM {name}_idx WHERE {pred}",
                     f"SELECT id FROM wdm_w WHERE {truth}")

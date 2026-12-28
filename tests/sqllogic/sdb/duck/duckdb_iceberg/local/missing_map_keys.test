@@ -1,0 +1,94 @@
+control substitution on
+
+# The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
+
+# Unmappable key in a map.
+
+# Require the schema error so a missing fixture cannot satisfy this check.
+statement error
+SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/map', allow_moved_paths = true, version='1')
+----
+<slt:ignore>Field "key" (field id 3) is missing from the file schema and has no default expression<slt:ignore>
+
+
+statement error
+SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/map', allow_moved_paths = true, version='1')
+----
+<slt:ignore>Field "key" (field id 3) is missing from the file schema and has no default expression<slt:ignore>
+
+
+statement error
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/map', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
+----
+<slt:ignore>Field "key" (field id 3) is missing from the file schema and has no default expression<slt:ignore>
+
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/map', allow_moved_paths = true, version='1')
+----
+id
+1
+
+# Unmappable key in a struct.
+
+statement error
+SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/struct', allow_moved_paths = true, version='1')
+----
+<slt:ignore>Field "key" (field id 4) is missing from the file schema and has no default expression<slt:ignore>
+
+
+statement error
+SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/struct', allow_moved_paths = true, version='1')
+----
+<slt:ignore>Field "key" (field id 4) is missing from the file schema and has no default expression<slt:ignore>
+
+
+statement error
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/struct', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
+----
+<slt:ignore>Field "key" (field id 4) is missing from the file schema and has no default expression<slt:ignore>
+
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/struct', allow_moved_paths = true, version='1')
+----
+id
+1
+
+# Unmappable key in a list.
+
+statement error
+SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/list', allow_moved_paths = true, version='1')
+----
+<slt:ignore>Field "key" (field id 4) is missing from the file schema and has no default expression<slt:ignore>
+
+
+statement error
+SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/list', allow_moved_paths = true, version='1')
+----
+<slt:ignore>Field "key" (field id 4) is missing from the file schema and has no default expression<slt:ignore>
+
+
+statement error
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/list', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
+----
+<slt:ignore>Field "key" (field id 4) is missing from the file schema and has no default expression<slt:ignore>
+
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/list', allow_moved_paths = true, version='1')
+----
+id
+1
+
+query
+SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/missing_value', allow_moved_paths = true, version='1')
+----
+payload
+{"(key,)"}
+
+query
+SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/missing_map', allow_moved_paths = true, version='1')
+----
+payload
+NULL

@@ -1,0 +1,83 @@
+show-column-names false
+
+control substitution on
+
+# description: Files whose size is a multiple of the page size, with the last record ending at the end of the file, read whole: one page is read, 2 MiB is mapped
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT ('{"a": "' || repeat('x', 4087) || '"}')::BLOB) TO '${__TEST_DIR__}/page_record.json' (FORMAT BLOB);
+
+query
+SELECT length(a) FROM read_json('${__TEST_DIR__}/page_record.json')
+----
+4087
+
+query
+SELECT length(json) FROM read_json_objects('${__TEST_DIR__}/page_record.json')
+----
+4096
+
+statement ok
+COPY (SELECT (repeat('{"a": 12345678}' || chr(10), 4095) || '{"a": 123456789}')::BLOB) TO '${__TEST_DIR__}/page_lines.json' (FORMAT BLOB);
+
+query
+SELECT count(*), sum(a) FROM read_json('${__TEST_DIR__}/page_lines.json')
+----
+4096	50679008199
+
+statement ok
+COPY (SELECT ('[' || repeat('{"a": 1234567890123},', 1950) || '{"a": 1}]')::BLOB) TO '${__TEST_DIR__}/page_array.json' (FORMAT BLOB);
+
+query
+SELECT count(*), sum(a) FROM read_json('${__TEST_DIR__}/page_array.json')
+----
+1951	2407407385739851
+
+statement ok
+COPY (SELECT ('a' || chr(10) || repeat('x', 4094))::BLOB) TO '${__TEST_DIR__}/page_value.csv' (FORMAT BLOB);
+
+query
+SELECT length(a) FROM read_csv('${__TEST_DIR__}/page_value.csv', header = true)
+----
+4094
+
+statement ok
+COPY (SELECT ('{"a": "' || repeat('x', 2097143) || '"}')::BLOB) TO '${__TEST_DIR__}/mapped_record.json' (FORMAT BLOB);
+
+query
+SELECT length(a) FROM read_json('${__TEST_DIR__}/mapped_record.json')
+----
+2097143
+
+query
+SELECT length(json) FROM read_json_objects('${__TEST_DIR__}/mapped_record.json')
+----
+2097152
+
+statement ok
+COPY (SELECT (repeat('{"a": 12345678}' || chr(10), 131071) || '{"a": 123456789}')::BLOB) TO '${__TEST_DIR__}/mapped_lines.json' (FORMAT BLOB);
+
+query
+SELECT count(*), sum(a) FROM read_json('${__TEST_DIR__}/mapped_lines.json')
+----
+131072	1618283817927
+
+statement ok
+COPY (SELECT ('[' || repeat('{"a": 12345678901234},', 95324) || '{"a": 100000000000000}]')::BLOB) TO '${__TEST_DIR__}/mapped_array.json' (FORMAT BLOB);
+
+query
+SELECT count(*), sum(a) FROM read_json('${__TEST_DIR__}/mapped_array.json')
+----
+95325	1176939495581229816
+
+statement ok
+COPY (SELECT ('a' || chr(10) || repeat('xxxxxxx' || chr(10), 262143) || 'xxxxxx')::BLOB) TO '${__TEST_DIR__}/mapped_value.csv' (FORMAT BLOB);
+
+query
+SELECT count(*), sum(length(a)) FROM read_csv('${__TEST_DIR__}/mapped_value.csv', header = true)
+----
+262144	1835007

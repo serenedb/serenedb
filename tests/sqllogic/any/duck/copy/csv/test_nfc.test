@@ -1,0 +1,16 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV with UTF8 NFC Normalization
+
+statement ok
+CREATE TABLE nfcstrings (s STRING);
+
+statement count 2
+COPY nfcstrings FROM '${TEST_RESOURCES}/duckdb/data/csv/test/nfc.csv' (HEADER 0);
+
+query
+SELECT COUNT(*) FROM nfcstrings WHERE s COLLATE NFC = 'ü'
+----
+2

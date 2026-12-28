@@ -27,8 +27,8 @@
 #include <string_view>
 #include <vector>
 
-#include "duckdb/common/case_insensitive_map.hpp"
-#include "duckdb/common/insertion_order_preserving_map.hpp"
+#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/insertion_order_preserving_map.hpp"
 
 namespace {
 

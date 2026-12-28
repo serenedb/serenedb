@@ -23,16 +23,20 @@
 #include <absl/container/flat_hash_map.h>
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
-#include <iresearch/utils/bytes_output.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_tests.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
+#include "utils/write_helpers.hpp"
 
 namespace {
 
@@ -46,20 +50,15 @@ tests::Terms MakeByTerm(irs::field_id id, std::string_view value) {
   return {id, {std::string{value}}};
 }
 
-class Tokenizer : public irs::analysis::TypedTokenizer<Tokenizer> {
+class Tokenizer
+  : public tests::MockTokenizer<
+      Tokenizer, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "NormTestAnalyzer";
   }
 
   Tokenizer(size_t count, size_t stack) : _count{count}, _stack{stack} {}
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
-  }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
@@ -98,8 +97,8 @@ class NormField final : public tests::Ifield {
     return irs::kPosOffs | irs::IndexFeatures::Norm;
   }
 
-  bool Write(irs::DataOutput& out) const final {
-    irs::WriteStr(out, _value);
+  bool Write(duckdb::WriteStream& out) const final {
+    tests::WriteStr(out, _value);
     return true;
   }
 
@@ -124,34 +123,31 @@ class NormTestCase : public tests::IndexTestBase {
 
   template<typename T>
   void AssertNormColumn(
-    const irs::SubReader& segment, irs::field_id id,
+    const irs::SegmentView& segment, irs::field_id id,
     const std::vector<std::pair<irs::doc_id_t, uint32_t>>& expected_values);
 };
 
 template<typename T>
 void NormTestCase::AssertNormColumn(
-  const irs::SubReader& segment, irs::field_id id,
+  const irs::SegmentView& segment, irs::field_id id,
   const std::vector<std::pair<irs::doc_id_t, uint32_t>>& expected_docs) {
   static_assert(std::is_same_v<T, uint8_t> || std::is_same_v<T, uint16_t> ||
                 std::is_same_v<T, uint32_t>);
 
-  auto* field = segment.field(id);
+  auto* field = segment.Field(id);
   ASSERT_NE(nullptr, field);
   auto& meta = field->meta();
   ASSERT_EQ(id, meta.id);
   ASSERT_TRUE(irs::field_limits::valid(meta.norm));
 
-  const auto* cs = segment.GetColReader();
-  ASSERT_NE(nullptr, cs);
-  const auto* column = cs->NormColumn(meta.norm);
-  ASSERT_NE(nullptr, column);
-  ASSERT_EQ(meta.norm, column->Id());
+  const auto norms = segment.Norms(meta.norm);
+  ASSERT_NE(nullptr, norms);
 
   // Norm column storage is positional: writer row N holds the norm value
-  // of doc_id (N + doc_limits::min()), padded with zeros for docs that
+  // of doc_id (N), padded with zeros for docs that
   // didn't have the field. Index by the doc_id from each expected pair,
   // not by the pair's position in the vector.
-  const auto reader = irs::MakePersistedNormReader(*column);
+  const auto& reader = norms;
   for (const auto& [doc, value] : expected_docs) {
     ASSERT_TRUE(irs::doc_limits::valid(doc));
     ASSERT_EQ(value, reader->Get(doc)) << "doc=" << doc;
@@ -193,17 +189,15 @@ TEST_P(NormTestCase, CheckNorms) {
   auto* doc2 = gen.next();  // name == 'C'
   auto* doc3 = gen.next();  // name == 'D'
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   // Create actual index
   auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(Insert(*writer, doc0->indexed.begin(), doc0->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc1->indexed.begin(), doc1->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc2->indexed.begin(), doc2->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc3->indexed.begin(), doc3->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  ASSERT_TRUE(Insert(writer, doc0->indexed.begin(), doc0->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc1->indexed.begin(), doc1->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc2->indexed.begin(), doc2->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc3->indexed.begin(), doc3->indexed.end()));
+  dir().Commit(writer);
 
   // Create expected index
   auto& expected_index = index();
@@ -218,12 +212,11 @@ TEST_P(NormTestCase, CheckNorms) {
                                doc3->stored.begin(), doc3->stored.end());
   AssertIndex();
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  ASSERT_EQ(1, segment.size());
-  ASSERT_EQ(4, segment.docs_count());
-  ASSERT_EQ(4, segment.live_docs_count());
+  ASSERT_EQ(4, segment.Docs());
+  ASSERT_EQ(4, segment.LiveDocs());
 
   {
     constexpr std::string_view kName = "duplicated";
@@ -231,7 +224,7 @@ TEST_P(NormTestCase, CheckNorms) {
     ASSERT_NE(seed_mapping.end(), it);
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                               {{1, seed}, {2, seed * 2}, {3, seed * 3}});
+                               {{0, seed}, {1, seed * 2}, {2, seed * 3}});
   }
 
   {
@@ -241,7 +234,7 @@ TEST_P(NormTestCase, CheckNorms) {
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(
       segment, FieldIdFor(kName),
-      {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+      {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
   }
 
   {
@@ -251,7 +244,7 @@ TEST_P(NormTestCase, CheckNorms) {
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(
       segment, FieldIdFor(kName),
-      {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+      {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
   }
 
   {
@@ -260,7 +253,7 @@ TEST_P(NormTestCase, CheckNorms) {
     ASSERT_NE(seed_mapping.end(), it);
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                               {{1, seed}, {4, seed * 4}});
+                               {{0, seed}, {3, seed * 4}});
   }
 }
 
@@ -280,18 +273,16 @@ TEST_P(NormTestCase, StackedTokensCountOnce) {
   tests::Document doc3;
   add(doc3, 2048, 3);
 
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
+  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
   for (const auto* doc : {&doc0, &doc1, &doc2, &doc3}) {
-    ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
+    ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   AssertNormColumn<uint32_t>(reader[0], FieldIdFor(kName),
-                             {{1, 2}, {2, 3}, {3, 4}, {4, 683}});
+                             {{0, 2}, {1, 3}, {2, 4}, {3, 683}});
 }
 
 TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
@@ -320,10 +311,11 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
         return static_cast<uint32_t>(2 + i % 5);
     }
   };
-  const auto assert_escaped = [&](const irs::SubReader& segment) {
-    const auto* field = segment.field(FieldIdFor(kName));
+  const auto assert_escaped = [&](const irs::SegmentView& segment) {
+    const auto* field = segment.Field(FieldIdFor(kName));
     ASSERT_NE(nullptr, field);
-    const auto* column = segment.GetColReader()->NormColumn(field->meta().norm);
+    const auto* column =
+      segment.Base().Reader().Norms().Column(field->meta().norm);
     ASSERT_NE(nullptr, column);
     bool exceptions = false;
     for (size_t r = 0; r < column->RegionCount(); ++r) {
@@ -333,9 +325,7 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
     EXPECT_TRUE(exceptions);
   };
 
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
+  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
   std::vector<std::vector<std::pair<irs::doc_id_t, uint32_t>>> expected(2);
   for (size_t segment = 0; segment < 2; ++segment) {
     for (size_t i = 0; i < kDocs; ++i) {
@@ -344,15 +334,13 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
                                              count_of(segment, i)));
       doc.insert(std::make_shared<NormField>(
         std::string{kKey}, absl::StrCat("k", segment, "_", i), 1));
-      ASSERT_TRUE(Insert(*writer, doc.indexed.begin(), doc.indexed.end()));
-      expected[segment].emplace_back(
-        static_cast<irs::doc_id_t>(i + irs::doc_limits::min()),
-        count_of(segment, i));
+      ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
+      expected[segment].emplace_back(i, count_of(segment, i));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(2, reader.size());
   for (size_t segment = 0; segment < 2; ++segment) {
     AssertNormColumn<uint32_t>(reader[segment], FieldIdFor(kName),
@@ -362,12 +350,12 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
 
   const auto remove_long = MakeByTerm(FieldIdFor(kKey), "k0_100");
   const auto remove_short = MakeByTerm(FieldIdFor(kKey), "k1_7");
-  tests::Remove(*writer, remove_long);
-  tests::Remove(*writer, remove_short);
-  writer->RefreshCommit();
+  tests::Remove(dir(), remove_long);
+  tests::Remove(dir(), remove_short);
+  dir().Commit(writer);
   const irs::index_utils::CompactionCount compact_all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-  writer->RefreshCommit();
+  dir().Merge(irs::index_utils::MakePolicy(compact_all));
+  dir().Commit(writer);
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> merged;
   for (size_t segment = 0; segment < 2; ++segment) {
@@ -375,14 +363,12 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
       if ((segment == 0 && i == 100) || (segment == 1 && i == 7)) {
         continue;
       }
-      merged.emplace_back(
-        static_cast<irs::doc_id_t>(merged.size() + irs::doc_limits::min()),
-        count_of(segment, i));
+      merged.emplace_back(merged.size(), count_of(segment, i));
     }
   }
-  reader = open_reader(irs::tests::DefaultReaderOptions());
+  reader = open_reader();
   ASSERT_EQ(1, reader.size());
-  ASSERT_EQ(2 * kDocs - 2, reader[0].docs_count());
+  ASSERT_EQ(2 * kDocs - 2, reader[0].Docs());
   AssertNormColumn<uint32_t>(reader[0], FieldIdFor(kName), merged);
   assert_escaped(reader[0]);
 }
@@ -427,16 +413,14 @@ TEST_P(NormTestCase, CheckNormsBatched) {
   auto* doc2 = docs[2];
   auto* doc3 = docs[3];
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   // Create actual index
   auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
   for (const auto* d : docs) {
-    ASSERT_TRUE(Insert(*writer, d->indexed.begin(), d->indexed.end()));
+    ASSERT_TRUE(Insert(writer, d->indexed.begin(), d->indexed.end()));
   }
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  dir().Commit(writer);
 
   // Create expected index
   auto& expected_index = index();
@@ -451,12 +435,11 @@ TEST_P(NormTestCase, CheckNormsBatched) {
                                doc3->stored.begin(), doc3->stored.end());
   AssertIndex();
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  ASSERT_EQ(1, segment.size());
-  ASSERT_EQ(4, segment.docs_count());
-  ASSERT_EQ(4, segment.live_docs_count());
+  ASSERT_EQ(4, segment.Docs());
+  ASSERT_EQ(4, segment.LiveDocs());
 
   {
     constexpr std::string_view kName = "duplicated";
@@ -464,7 +447,7 @@ TEST_P(NormTestCase, CheckNormsBatched) {
     ASSERT_NE(seed_mapping.end(), it);
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                               {{1, seed}, {2, seed * 2}, {3, seed * 3}});
+                               {{0, seed}, {1, seed * 2}, {2, seed * 3}});
   }
 
   {
@@ -474,7 +457,7 @@ TEST_P(NormTestCase, CheckNormsBatched) {
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(
       segment, FieldIdFor(kName),
-      {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+      {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
   }
 
   {
@@ -484,7 +467,7 @@ TEST_P(NormTestCase, CheckNormsBatched) {
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(
       segment, FieldIdFor(kName),
-      {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+      {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
   }
 
   {
@@ -493,7 +476,7 @@ TEST_P(NormTestCase, CheckNormsBatched) {
     ASSERT_NE(seed_mapping.end(), it);
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                               {{1, seed}, {4, seed * 4}});
+                               {{0, seed}, {3, seed * 4}});
   }
 }
 
@@ -534,22 +517,19 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
   auto* doc5 = gen.next();  // name == 'F'
   auto* doc6 = gen.next();  // name == 'G'
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   // Create actual index
   auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(Insert(*writer, doc0->indexed.begin(), doc0->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc1->indexed.begin(), doc1->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc2->indexed.begin(), doc2->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc3->indexed.begin(), doc3->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-  ASSERT_TRUE(Insert(*writer, doc4->indexed.begin(), doc4->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc5->indexed.begin(), doc5->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc6->indexed.begin(), doc6->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  ASSERT_TRUE(Insert(writer, doc0->indexed.begin(), doc0->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc1->indexed.begin(), doc1->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc2->indexed.begin(), doc2->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc3->indexed.begin(), doc3->indexed.end()));
+  dir().Commit(writer);
+  ASSERT_TRUE(Insert(writer, doc4->indexed.begin(), doc4->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc5->indexed.begin(), doc5->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc6->indexed.begin(), doc6->indexed.end()));
+  dir().Commit(writer);
 
   // Create expected index
   auto& expected_index = index();
@@ -572,14 +552,13 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
 
   AssertIndex();
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(2, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(4, segment.docs_count());
-    ASSERT_EQ(4, segment.live_docs_count());
+    ASSERT_EQ(4, segment.Docs());
+    ASSERT_EQ(4, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -587,7 +566,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {2, seed * 2}, {3, seed * 3}});
+                                 {{0, seed}, {1, seed * 2}, {2, seed * 3}});
     }
 
     {
@@ -597,7 +576,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
     }
 
     {
@@ -607,7 +586,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
     }
 
     {
@@ -616,22 +595,21 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {4, seed * 4}});
+                                 {{0, seed}, {3, seed * 4}});
     }
   }
 
   {
     auto& segment = reader[1];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(3, segment.docs_count());
-    ASSERT_EQ(3, segment.live_docs_count());
+    ASSERT_EQ(3, segment.Docs());
+    ASSERT_EQ(3, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
       const auto it = seed_mapping.find(kName);
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
-      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{1, seed * 5}});
+      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{0, seed * 5}});
     }
 
     {
@@ -640,7 +618,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed * 5}, {2, seed * 6}, {3, seed * 7}});
+                                 {{0, seed * 5}, {1, seed * 6}, {2, seed * 7}});
     }
 
     {
@@ -649,21 +627,20 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed * 5}, {2, seed * 6}, {3, seed * 7}});
+                                 {{0, seed * 5}, {1, seed * 6}, {2, seed * 7}});
     }
 
     {
       constexpr std::string_view kName = "prefix";
-      ASSERT_EQ(nullptr, segment.field(FieldIdFor(kName)));
+      ASSERT_EQ(nullptr, segment.Field(FieldIdFor(kName)));
     }
   }
 
   // Compact segments
   {
     const irs::index_utils::CompactionCount compact_all;
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(irs::index_utils::MakePolicy(compact_all));
+    dir().Commit(writer);
 
     // Simulate compaction
     index().clear();
@@ -686,14 +663,13 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
 
   AssertIndex();
 
-  reader = open_reader(irs::tests::DefaultReaderOptions());
+  reader = open_reader();
   ASSERT_EQ(1, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(7, segment.docs_count());
-    ASSERT_EQ(7, segment.live_docs_count());
+    ASSERT_EQ(7, segment.Docs());
+    ASSERT_EQ(7, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -702,7 +678,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint16_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {5, seed * 5}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {4, seed * 5}});
     }
 
     {
@@ -711,13 +687,13 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 4},
-                                 {5, seed * 5},
-                                 {6, seed * 6},
-                                 {7, seed * 7}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 4},
+                                 {4, seed * 5},
+                                 {5, seed * 6},
+                                 {6, seed * 7}});
     }
 
     {
@@ -726,13 +702,13 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 4},
-                                 {5, seed * 5},
-                                 {6, seed * 6},
-                                 {7, seed * 7}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 4},
+                                 {4, seed * 5},
+                                 {5, seed * 6},
+                                 {6, seed * 7}});
     }
 
     {
@@ -741,7 +717,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {4, seed * 4}});
+                                 {{0, seed}, {3, seed * 4}});
     }
   }
 }
@@ -783,22 +759,19 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
   auto* doc5 = gen.next();  // name == 'F'
   auto* doc6 = gen.next();  // name == 'G'
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   // Create actual index
   auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(Insert(*writer, doc0->indexed.begin(), doc0->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc1->indexed.begin(), doc1->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc2->indexed.begin(), doc2->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc3->indexed.begin(), doc3->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-  ASSERT_TRUE(Insert(*writer, doc4->indexed.begin(), doc4->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc5->indexed.begin(), doc5->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc6->indexed.begin(), doc6->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  ASSERT_TRUE(Insert(writer, doc0->indexed.begin(), doc0->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc1->indexed.begin(), doc1->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc2->indexed.begin(), doc2->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc3->indexed.begin(), doc3->indexed.end()));
+  dir().Commit(writer);
+  ASSERT_TRUE(Insert(writer, doc4->indexed.begin(), doc4->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc5->indexed.begin(), doc5->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc6->indexed.begin(), doc6->indexed.end()));
+  dir().Commit(writer);
 
   // Create expected index
   auto& expected_index = index();
@@ -821,14 +794,13 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
 
   AssertIndex();
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(2, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(4, segment.docs_count());
-    ASSERT_EQ(4, segment.live_docs_count());
+    ASSERT_EQ(4, segment.Docs());
+    ASSERT_EQ(4, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -836,7 +808,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {2, seed * 2}, {3, seed * 3}});
+                                 {{0, seed}, {1, seed * 2}, {2, seed * 3}});
     }
 
     {
@@ -846,7 +818,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
     }
 
     {
@@ -856,7 +828,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
     }
 
     {
@@ -865,22 +837,21 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {4, seed * 4}});
+                                 {{0, seed}, {3, seed * 4}});
     }
   }
 
   {
     auto& segment = reader[1];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(3, segment.docs_count());
-    ASSERT_EQ(3, segment.live_docs_count());
+    ASSERT_EQ(3, segment.Docs());
+    ASSERT_EQ(3, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
       const auto it = seed_mapping.find(kName);
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
-      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{1, seed * 5}});
+      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{0, seed * 5}});
     }
 
     {
@@ -889,7 +860,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed * 5}, {2, seed * 6}, {3, seed * 7}});
+                                 {{0, seed * 5}, {1, seed * 6}, {2, seed * 7}});
     }
 
     {
@@ -898,29 +869,27 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed * 5}, {2, seed * 6}, {3, seed * 7}});
+                                 {{0, seed * 5}, {1, seed * 6}, {2, seed * 7}});
     }
 
     {
       constexpr std::string_view kName = "prefix";
-      ASSERT_EQ(nullptr, segment.field(FieldIdFor(kName)));
+      ASSERT_EQ(nullptr, segment.Field(FieldIdFor(kName)));
     }
   }
 
   // Remove document
   {
     auto query_doc3 = MakeByTerm(kNameId, "D");
-    tests::Remove(*writer, query_doc3);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    tests::Remove(dir(), query_doc3);
+    dir().Commit(writer);
   }
 
   // Compact segments
   {
     const irs::index_utils::CompactionCount compact_all;
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(irs::index_utils::MakePolicy(compact_all));
+    dir().Commit(writer);
 
     // Simulate compaction
     index().clear();
@@ -942,14 +911,13 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
   // FIXME(gnusi)
   // AssertIndex();
 
-  reader = open_reader(irs::tests::DefaultReaderOptions());
+  reader = open_reader();
   ASSERT_EQ(1, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(6, segment.docs_count());
-    ASSERT_EQ(6, segment.live_docs_count());
+    ASSERT_EQ(6, segment.Docs());
+    ASSERT_EQ(6, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -958,7 +926,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint16_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 5}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 5}});
     }
 
     {
@@ -967,12 +935,12 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 5},
-                                 {5, seed * 6},
-                                 {6, seed * 7}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 5},
+                                 {4, seed * 6},
+                                 {5, seed * 7}});
     }
 
     {
@@ -981,12 +949,12 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 5},
-                                 {5, seed * 6},
-                                 {6, seed * 7}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 5},
+                                 {4, seed * 6},
+                                 {5, seed * 7}});
     }
 
     {
@@ -994,30 +962,27 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const auto it = seed_mapping.find(kName);
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
-      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{1, seed}});
+      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{0, seed}});
     }
   }
 
-  ASSERT_TRUE(Insert(*writer, doc0->indexed.begin(), doc0->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  ASSERT_TRUE(Insert(writer, doc0->indexed.begin(), doc0->indexed.end()));
+  dir().Commit(writer);
 
   // Compact segments
   {
     const irs::index_utils::CompactionCount compact_all;
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(irs::index_utils::MakePolicy(compact_all));
+    dir().Commit(writer);
   }
 
-  reader = open_reader(irs::tests::DefaultReaderOptions());
+  reader = open_reader();
   ASSERT_EQ(1, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(7, segment.docs_count());
-    ASSERT_EQ(7, segment.live_docs_count());
+    ASSERT_EQ(7, segment.Docs());
+    ASSERT_EQ(7, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -1026,7 +991,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint16_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 5}, {7, seed}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 5}, {6, seed}});
     }
 
     {
@@ -1035,13 +1000,13 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 5},
-                                 {5, seed * 6},
-                                 {6, seed * 7},
-                                 {7, seed}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 5},
+                                 {4, seed * 6},
+                                 {5, seed * 7},
+                                 {6, seed}});
     }
 
     {
@@ -1050,13 +1015,13 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 5},
-                                 {5, seed * 6},
-                                 {6, seed * 7},
-                                 {7, seed}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 5},
+                                 {4, seed * 6},
+                                 {5, seed * 7},
+                                 {6, seed}});
     }
 
     {
@@ -1065,12 +1030,12 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint16_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {7, seed}});
+                                 {{0, seed}, {6, seed}});
     }
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(NormTest, NormTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

@@ -1,0 +1,96 @@
+show-column-names false
+
+control substitution on
+
+# description: read_blob/read_text over many files: one row per file, each with its own content, in the order of the list
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 8;
+
+loop i 100 164
+
+statement ok
+COPY (SELECT 'content-${i}' || repeat('x', ${i} % 5)) TO '${__TEST_DIR__}/rb_par_f${i}.txt' (FORMAT csv, HEADER false);
+
+endloop
+
+query
+SELECT count(*), count(DISTINCT filename) FROM read_text('${__TEST_DIR__}/rb_par_f*.txt');
+----
+64	64
+
+query
+SELECT count(*), count(DISTINCT filename) FROM read_blob('${__TEST_DIR__}/rb_par_f*.txt');
+----
+64	64
+
+query
+SELECT count(*) FROM read_text('${__TEST_DIR__}/rb_par_f*.txt')
+WHERE trim(content, chr(10)) != 'content-' || regexp_extract(filename, 'rb_par_f([0-9]+)[.]txt$', 1)
+                                || repeat('x', regexp_extract(filename, 'rb_par_f([0-9]+)[.]txt$', 1)::INT % 5);
+----
+0
+
+query
+SELECT count(*) FROM read_blob('${__TEST_DIR__}/rb_par_f*.txt')
+WHERE trim(decode(content), chr(10)) != 'content-' || regexp_extract(filename, 'rb_par_f([0-9]+)[.]txt$', 1)
+                                        || repeat('x', regexp_extract(filename, 'rb_par_f([0-9]+)[.]txt$', 1)::INT % 5);
+----
+0
+
+query
+SELECT count(*) FROM read_text('${__TEST_DIR__}/rb_par_f*.txt') POSITIONAL JOIN glob('${__TEST_DIR__}/rb_par_f*.txt')
+WHERE filename != file;
+----
+0
+
+query
+SELECT count(*) FROM read_blob('${__TEST_DIR__}/rb_par_f*.txt') POSITIONAL JOIN glob('${__TEST_DIR__}/rb_par_f*.txt')
+WHERE filename != file;
+----
+0
+
+foreach threads 8 1
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT parse_filename(filename), trim(content, chr(10))
+FROM read_text(['${__TEST_DIR__}/rb_par_f148.txt', '${__TEST_DIR__}/rb_par_f101.txt', '${__TEST_DIR__}/rb_par_f163.txt', '${__TEST_DIR__}/rb_par_f100.txt', '${__TEST_DIR__}/rb_par_f120.txt']);
+----
+rb_par_f148.txt	content-148xxx
+rb_par_f101.txt	content-101x
+rb_par_f163.txt	content-163xxx
+rb_par_f100.txt	content-100
+rb_par_f120.txt	content-120
+
+query
+SELECT parse_filename(filename), trim(decode(content), chr(10))
+FROM read_blob(['${__TEST_DIR__}/rb_par_f148.txt', '${__TEST_DIR__}/rb_par_f101.txt', '${__TEST_DIR__}/rb_par_f163.txt', '${__TEST_DIR__}/rb_par_f100.txt', '${__TEST_DIR__}/rb_par_f120.txt']);
+----
+rb_par_f148.txt	content-148xxx
+rb_par_f101.txt	content-101x
+rb_par_f163.txt	content-163xxx
+rb_par_f100.txt	content-100
+rb_par_f120.txt	content-120
+
+query
+SELECT parse_filename(filename) FROM read_text('${__TEST_DIR__}/rb_par_f*.txt')
+WHERE content LIKE '%xxx%' LIMIT 3;
+----
+rb_par_f103.txt
+rb_par_f104.txt
+rb_par_f108.txt
+
+query
+SELECT parse_filename(filename), trim(content, chr(10)) FROM read_text('${__TEST_DIR__}/rb_par_f*.txt') LIMIT 2 OFFSET 3;
+----
+rb_par_f103.txt	content-103xxx
+rb_par_f104.txt	content-104xxxx
+
+endloop

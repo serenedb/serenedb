@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: A CSV read through a decoder gives every row when its reads end on the last byte of the newest buffer, which the scan then releases
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT i AS a, repeat('x', 20) AS b FROM range(100000) t(i)) TO '${__TEST_DIR__}/decoded_buffers.csv' (HEADER false);
+
+query
+SELECT count(b), sum(a) FROM read_csv('${__TEST_DIR__}/decoded_buffers.csv', encoding = 'latin-1', buffer_size = 98304, parallel = false, auto_detect = false, header = false, columns = {'a': 'BIGINT', 'b': 'VARCHAR'})
+----
+100000	4999950000

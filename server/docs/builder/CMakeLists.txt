@@ -1,3 +1,6 @@
+add_library(serene_docs_builder OBJECT docs_loader.cpp docs_bootstrap.cpp)
+target_link_libraries(serene_docs_builder PRIVATE sereneserver)
+
 if(NOT SDB_EMBEDDED_DOCS)
     add_library(serene_docs_corpus OBJECT docs_data_stub.cpp)
     target_include_directories(
@@ -10,17 +13,12 @@ endif()
 set(SDB_DOCS_DIR ${CMAKE_SOURCE_DIR}/docs)
 set(SDB_DOCS_TESTS_DIR ${CMAKE_SOURCE_DIR}/tests/sqllogic)
 set(SDB_DOCS_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/docs_data.cpp)
+set(SDB_DOCS_REDIRECTS ${CMAKE_CURRENT_BINARY_DIR}/docs_redirects.cpp)
 set(SDB_DOCS_CORPUS
     ${CMAKE_CURRENT_BINARY_DIR}/docs_corpus.bin
     CACHE INTERNAL
     ""
 )
-set(SDB_DOCS_INDEX_WORK
-    ${CMAKE_CURRENT_BINARY_DIR}/docs_index
-    CACHE INTERNAL
-    ""
-)
-
 file(
     GLOB_RECURSE SDB_DOCS_SOURCES
     CONFIGURE_DEPENDS
@@ -38,11 +36,12 @@ file(
 )
 
 add_custom_command(
-    OUTPUT ${SDB_DOCS_GENERATED} ${SDB_DOCS_CORPUS}
+    OUTPUT ${SDB_DOCS_GENERATED} ${SDB_DOCS_CORPUS} ${SDB_DOCS_REDIRECTS}
     COMMAND
         ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/generate_docs.py
         ${SDB_DOCS_DIR} ${SDB_DOCS_GENERATED}.tmp --tests-dir
-        ${SDB_DOCS_TESTS_DIR} --corpus ${SDB_DOCS_CORPUS}.tmp
+        ${SDB_DOCS_TESTS_DIR} --corpus ${SDB_DOCS_CORPUS}.tmp --redirects
+        ${SDB_DOCS_REDIRECTS}.tmp
     COMMAND
         ${CMAKE_COMMAND} -E copy_if_different ${SDB_DOCS_GENERATED}.tmp
         ${SDB_DOCS_GENERATED}
@@ -50,8 +49,11 @@ add_custom_command(
         ${CMAKE_COMMAND} -E copy_if_different ${SDB_DOCS_CORPUS}.tmp
         ${SDB_DOCS_CORPUS}
     COMMAND
+        ${CMAKE_COMMAND} -E copy_if_different ${SDB_DOCS_REDIRECTS}.tmp
+        ${SDB_DOCS_REDIRECTS}
+    COMMAND
         ${CMAKE_COMMAND} -E remove ${SDB_DOCS_GENERATED}.tmp
-        ${SDB_DOCS_CORPUS}.tmp
+        ${SDB_DOCS_CORPUS}.tmp ${SDB_DOCS_REDIRECTS}.tmp
     DEPENDS
         ${SDB_DOCS_SOURCES}
         ${SDB_DOCS_SNIPPET_SOURCES}
@@ -68,27 +70,23 @@ target_include_directories(
     PRIVATE ${CMAKE_SOURCE_DIR}/server
 )
 
-add_library(serene_docs_builder OBJECT docs_loader.cpp)
-target_link_libraries(serene_docs_builder PRIVATE sereneserver)
-
-add_library(serene_docs_bootstrap OBJECT docs_bootstrap.cpp)
-target_link_libraries(serene_docs_bootstrap PRIVATE sereneserver)
-
 add_library(
     serene_docs_index
     OBJECT
     ${CMAKE_SOURCE_DIR}/server/docs/docs_index_image.cpp
+    ${SDB_DOCS_REDIRECTS}
 )
 target_include_directories(serene_docs_index PRIVATE ${CMAKE_SOURCE_DIR}/server)
 
-function(sdb_embed_docs_index TARGET)
+function(sdb_embed_docs_index TARGET BUILDER)
     add_custom_command(
         TARGET ${TARGET}
         POST_BUILD
         COMMAND
             ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/scripts/embed_docs_index.py
-            ${SDB_DOCS_INDEX_WORK}/index $<TARGET_FILE:${TARGET}>
+            $<TARGET_FILE:${TARGET}> --corpus ${SDB_DOCS_CORPUS} --builder
+            $<TARGET_FILE:${BUILDER}>
         VERBATIM
     )
     if(APPLE)
@@ -107,16 +105,10 @@ endfunction()
 
 function(sdb_build_docs_index TARGET)
     add_dependencies(${TARGET} serene_docs_corpus_file)
-    add_custom_command(
+    set_property(
         TARGET ${TARGET}
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E rm -rf ${SDB_DOCS_INDEX_WORK}
-        COMMAND
-            $<TARGET_FILE:${TARGET}> ${SDB_DOCS_INDEX_WORK}/datadir
-            --build_docs_index=${SDB_DOCS_INDEX_WORK}/index
-            --docs_corpus=${SDB_DOCS_CORPUS}
-        COMMAND ${CMAKE_COMMAND} -E rm -rf ${SDB_DOCS_INDEX_WORK}/datadir
-        VERBATIM
+        APPEND
+        PROPERTY LINK_DEPENDS ${SDB_DOCS_CORPUS}
     )
-    sdb_embed_docs_index(${TARGET})
+    sdb_embed_docs_index(${TARGET} ${TARGET})
 endfunction()

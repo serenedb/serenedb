@@ -1,0 +1,41 @@
+control substitution on
+
+statement ok
+DROP SERVER IF EXISTS efws_srv;
+
+
+statement ok
+DROP ROLE IF EXISTS efws_carol;
+
+
+statement ok
+CREATE ROLE efws_carol LOGIN PASSWORD 'efws_pw';
+
+
+statement ok
+CREATE SERVER efws_srv FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+query
+SELECT s.srvowner::regrole::text AS owner, w.fdwname
+FROM pg_foreign_server s JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw
+WHERE s.srvname = 'efws_srv';
+----
+owner	fdwname
+postgres	postgres_fdw
+
+
+connection c_carol user=efws_carol password=efws_pw
+statement error
+ALTER SERVER efws_srv OWNER TO efws_carol;
+----
+db error: ERROR: server "efws_srv" does not exist<slt:ignore>
+
+
+statement ok
+DROP SERVER efws_srv;
+
+
+statement ok
+DROP ROLE efws_carol;

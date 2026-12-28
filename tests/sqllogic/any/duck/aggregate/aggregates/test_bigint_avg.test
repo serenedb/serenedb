@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test AVG on integers with no exact float64 representation
+
+statement ok
+CREATE TABLE bigints(n HUGEINT);
+
+statement ok
+INSERT INTO bigints (n) VALUES ('9007199254740992'::HUGEINT), (1::HUGEINT), (0::HUGEINT);
+
+# this would give the wrong result with 'double' precision
+query
+SELECT AVG(n)::DOUBLE - '3002399751580331'::DOUBLE FROM bigints;
+----
+-0.5

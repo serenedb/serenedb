@@ -1,0 +1,2 @@
+PragmaStatement <- 'PRAGMA' PragmaName PragmaParameters?
+PragmaParameters <- Parens(List(Expression))

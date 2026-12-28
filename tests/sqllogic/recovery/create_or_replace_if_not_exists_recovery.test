@@ -2,12 +2,11 @@ control substitution on
 
 # CREATE OR REPLACE and CREATE ... IF NOT EXISTS across a crash.
 #
-# A replace is the next version of the entry and a skipped IF NOT EXISTS is no
-# version at all, so after a restart the catalog has to hold exactly what was
-# committed: the replacing definition when the replace committed, the replaced
-# one when it rolled back, failed to commit, or was still open at the crash,
-# and the untouched original when IF NOT EXISTS skipped. Every kind is asserted
-# once in memory and again after the restart.
+# After a restart the catalog has to hold exactly what was committed: the
+# replacing definition when the replace committed, the replaced one when it
+# rolled back, failed to commit, or was still open at the crash, and the
+# untouched original when IF NOT EXISTS skipped. Every kind is asserted once in
+# memory and again after the restart.
 #
 # The restarts cover both ways the catalog comes back: WAL replay (sections 1
 # to 3, and the tail in section 5) and a checkpoint (sections 4 and 6). The two
@@ -102,7 +101,7 @@ db error: ERROR: cannot change name of view column "n" to "z"
 statement error
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT 'x' AS n FROM coinr_base;
 ----
-db error: ERROR: cannot change data type of view column "n" from INTEGER to VARCHAR
+db error: ERROR: cannot change data type of view column "n" from integer to text
 
 
 # IF NOT EXISTS skips an existing view without touching its definition.
@@ -160,8 +159,8 @@ m
 301
 
 
-# Two writers replacing one view: the second is refused while the first holds
-# its version, and only the first reaches the log.
+# Two writers replacing one view: the first to commit wins, and only its version
+# reaches the log.
 statement ok
 CREATE VIEW coinr_v_ww AS SELECT 1 AS k;
 
@@ -177,23 +176,25 @@ CREATE OR REPLACE VIEW coinr_v_ww AS SELECT 2 AS k;
 
 
 connection w2
-statement error
-CREATE OR REPLACE VIEW coinr_v_ww AS SELECT 3 AS k;
-----
-db error: ERROR: could not serialize access due to concurrent update of "coinr_v_ww"
+statement ok
+BEGIN;
 
 
 connection w2
-query
-SELECT k FROM coinr_v_ww;
-----
-k
-1
+statement ok
+CREATE OR REPLACE VIEW coinr_v_ww AS SELECT 3 AS k;
 
 
 connection w1
 statement ok
 COMMIT;
+
+
+connection w2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coinr_v_ww"
 
 
 query
@@ -207,7 +208,7 @@ k
 # 1. WAL replay. Tables.
 # ----------------------------------------------------------------------
 
-# OR REPLACE TABLE is a new table: new columns, new rows, no old comment.
+# OR REPLACE TABLE gives a table new columns and new rows, and no old comment.
 statement ok
 CREATE TABLE coinr_t (a INT);
 
@@ -239,10 +240,10 @@ second	20
 statement error
 CREATE OR REPLACE VIEW coinr_t AS SELECT 1 AS b;
 ----
-db error: ERROR: Existing object "coinr_t" is of type Table, trying to replace with type View
+db error: ERROR: "coinr_t" is not a view
 
 
-# Nor can a table a view still reads be replaced.
+# Nor can a table be replaced without a column that a view reads.
 statement ok
 CREATE TABLE coinr_t_dep (a INT);
 
@@ -258,9 +259,8 @@ CREATE VIEW coinr_t_dep_v AS SELECT a FROM coinr_t_dep;
 statement error
 CREATE OR REPLACE TABLE coinr_t_dep (z INT);
 ----
-db error: ERROR: cannot drop table coinr_t_dep because other objects depend on it
-DETAIL: view coinr_t_dep_v depends on table coinr_t_dep
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: cannot replace table coinr_t_dep because other objects depend on it
+DETAIL: view coinr_t_dep_v depends on column a of table coinr_t_dep
 
 
 statement ok
@@ -353,8 +353,8 @@ statement ok
 ROLLBACK;
 
 
-# Two writers creating one name IF NOT EXISTS: the second is refused while the
-# first is open, and the first one's definition and rows are what commit.
+# Two writers creating one name IF NOT EXISTS: the first to commit wins, with its
+# definition and rows.
 connection w1
 statement ok
 BEGIN;
@@ -371,10 +371,18 @@ INSERT INTO coinr_t_race VALUES (1);
 
 
 connection w2
-statement error
+statement ok
+BEGIN;
+
+
+connection w2
+statement ok
 CREATE TABLE IF NOT EXISTS coinr_t_race (b TEXT);
-----
-db error: ERROR: could not serialize access due to concurrent update of "coinr_t_race"
+
+
+connection w2
+statement ok
+INSERT INTO coinr_t_race VALUES ('w2');
 
 
 connection w1
@@ -382,7 +390,14 @@ statement ok
 COMMIT;
 
 
-# A write into the table another transaction is replacing cannot commit.
+connection w2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coinr_t_race"
+
+
+# A write into the table another transaction is replacing goes with the old rows.
 statement ok
 CREATE TABLE coinr_t_ww (a INT);
 
@@ -407,10 +422,8 @@ INSERT INTO coinr_t_ww VALUES ('w1');
 
 
 connection w2
-statement error
+statement ok
 INSERT INTO coinr_t_ww VALUES (2);
-----
-db error: ERROR: Attempting to write to table coinr_t_ww but another transaction is dropping it
 
 
 connection w1
@@ -535,8 +548,8 @@ k
 503
 
 
-# A second writer's replace is refused while the first is open; its IF NOT
-# EXISTS still finds the committed macro and skips.
+# While a writer's replace is open, IF NOT EXISTS of another one finds the
+# committed macro and skips. Of two replaces the first to commit wins.
 statement ok
 CREATE MACRO coinr_m_ww(x) AS x + 1;
 
@@ -552,13 +565,6 @@ CREATE OR REPLACE MACRO coinr_m_ww(x) AS x + 2;
 
 
 connection w2
-statement error
-CREATE OR REPLACE MACRO coinr_m_ww(x) AS x + 3;
-----
-db error: ERROR: could not serialize access due to concurrent update of "coinr_m_ww"
-
-
-connection w2
 statement ok
 CREATE MACRO IF NOT EXISTS coinr_m_ww(x) AS x + 4;
 
@@ -571,9 +577,26 @@ m
 1
 
 
+connection w2
+statement ok
+BEGIN;
+
+
+connection w2
+statement ok
+CREATE OR REPLACE MACRO coinr_m_ww(x) AS x + 3;
+
+
 connection w1
 statement ok
 COMMIT;
+
+
+connection w2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coinr_m_ww"
 
 
 query
@@ -685,9 +708,8 @@ INSERT INTO coinr_s_user (v) VALUES ('first');
 statement error
 CREATE OR REPLACE SEQUENCE coinr_s_used START 100;
 ----
-db error: ERROR: cannot drop sequence coinr_s_used because other objects depend on it
+db error: ERROR: cannot replace sequence coinr_s_used because other objects depend on it
 DETAIL: default value for column id of table coinr_s_user depends on sequence coinr_s_used
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # ----------------------------------------------------------------------
@@ -751,9 +773,8 @@ INSERT INTO coinr_ty_user VALUES ('on');
 statement error
 CREATE OR REPLACE TYPE coinr_ty_used AS ENUM ('other');
 ----
-db error: ERROR: cannot drop type coinr_ty_used because other objects depend on it
+db error: ERROR: cannot replace type coinr_ty_used because other objects depend on it
 DETAIL: column s of table coinr_ty_user depends on type coinr_ty_used
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # ----------------------------------------------------------------------
@@ -845,7 +866,7 @@ INSERT INTO coinr_trt4 VALUES (9);
 
 query
 SELECT trigger_name, table_name, event_manipulation, for_each
-  FROM duckdb_triggers() WHERE trigger_name LIKE 'coinr_trg%' ORDER BY trigger_name;
+  FROM sdb_triggers() WHERE trigger_name LIKE 'coinr_trg%' ORDER BY trigger_name;
 ----
 trigger_name	table_name	event_manipulation	for_each
 coinr_trg	coinr_trt	DELETE	ROW
@@ -1086,7 +1107,7 @@ CREATE PERSISTENT SECRET IF NOT EXISTS coinr_sec (TYPE s3, KEY_ID 'coinr_k3', SE
 
 query
 SELECT name, persistent, secret_string LIKE '%key_id=coinr_k2;%region=coinr_r2;%' AS second_def
-  FROM duckdb_secrets() WHERE name LIKE 'coinr%';
+  FROM sdb_secrets() WHERE name LIKE 'coinr%';
 ----
 name	persistent	second_def
 coinr_sec	t	t
@@ -1256,9 +1277,9 @@ ROLLBACK;
 
 query
 SELECT (SELECT count(*) FROM pg_class WHERE relname LIKE 'coinr_gone%') AS rels,
-       (SELECT count(*) FROM duckdb_functions() WHERE function_name LIKE 'coinr_gone%') AS funcs,
+       (SELECT count(*) FROM sdb_functions() WHERE function_name LIKE 'coinr_gone%') AS funcs,
        (SELECT count(*) FROM pg_type WHERE typname LIKE 'coinr_gone%') AS types,
-       (SELECT count(*) FROM duckdb_triggers() WHERE trigger_name LIKE 'coinr_gone%') AS trgs,
+       (SELECT count(*) FROM sdb_triggers() WHERE trigger_name LIKE 'coinr_gone%') AS trgs,
        (SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'coinr_gone%') AS schemas;
 ----
 rels	funcs	types	trgs	schemas
@@ -1390,13 +1411,13 @@ CREATE VIEW IF NOT EXISTS coinr_ns_s AS SELECT 1 AS k;
 statement error
 CREATE OR REPLACE VIEW coinr_ns_s AS SELECT 1 AS k;
 ----
-db error: ERROR: Existing object "coinr_ns_s" is of type Sequence, trying to replace with type View
+db error: ERROR: "coinr_ns_s" is not a view
 
 
 statement error
 CREATE OR REPLACE TABLE coinr_ns_s (k INT);
 ----
-db error: ERROR: Existing object "coinr_ns_s" is of type Sequence, trying to replace with type Table
+db error: ERROR: "coinr_ns_s" is not a table
 
 
 query
@@ -1494,7 +1515,7 @@ INSERT INTO coinr_ixr VALUES (1, 1), (1, 2);
 
 
 query
-SELECT index_name, is_unique, sql FROM duckdb_indexes() WHERE index_name LIKE 'coinr_ixr%';
+SELECT index_name, is_unique, sql FROM sdb_indexes() WHERE index_name LIKE 'coinr_ixr%';
 ----
 index_name	is_unique	sql
 coinr_ixr_uq	f	CREATE INDEX coinr_ixr_uq ON public.coinr_ixr USING inverted (b);
@@ -1519,7 +1540,7 @@ INSERT INTO coinr_ser (v) VALUES ('new1');
 
 
 query
-SELECT id, v, (SELECT count(*) FROM duckdb_sequences() WHERE sequence_name LIKE 'coinr_ser%') AS seqs
+SELECT id, v, (SELECT count(*) FROM sdb_sequences() WHERE sequence_name LIKE 'coinr_ser%') AS seqs
   FROM coinr_ser;
 ----
 id	v	seqs
@@ -1552,7 +1573,7 @@ CREATE OR REPLACE TRIGGER coinr_tg AFTER INSERT ON coinr_tg_a FOR EACH STATEMENT
 
 
 query
-SELECT table_name, event_manipulation, for_each FROM duckdb_triggers()
+SELECT table_name, event_manipulation, for_each FROM sdb_triggers()
   WHERE trigger_name = 'coinr_tg' ORDER BY table_name;
 ----
 table_name	event_manipulation	for_each
@@ -1977,12 +1998,12 @@ kept across replace	t	t
 connection after_replay
 query
 SELECT (SELECT count(*) FROM pg_class WHERE relname = 'coinr_v') AS v,
-       (SELECT count(*) FROM duckdb_tables() WHERE table_name = 'coinr_t') AS t,
-       (SELECT count(*) FROM duckdb_functions() WHERE function_name = 'coinr_m') AS m,
-       (SELECT count(*) FROM duckdb_sequences() WHERE sequence_name = 'coinr_s') AS s,
+       (SELECT count(*) FROM sdb_tables() WHERE table_name = 'coinr_t') AS t,
+       (SELECT count(*) FROM sdb_functions() WHERE function_name = 'coinr_m') AS m,
+       (SELECT count(*) FROM sdb_sequences() WHERE sequence_name = 'coinr_s') AS s,
        (SELECT count(*) FROM pg_type WHERE typname = 'coinr_ty') AS ty,
-       (SELECT count(*) FROM duckdb_triggers() WHERE trigger_name = 'coinr_trg') AS trg,
-       (SELECT count(*) FROM duckdb_tables() WHERE table_name = 'coinr_st') AS st;
+       (SELECT count(*) FROM sdb_triggers() WHERE trigger_name = 'coinr_trg') AS trg,
+       (SELECT count(*) FROM sdb_tables() WHERE table_name = 'coinr_st') AS st;
 ----
 v	t	m	s	ty	trg	st
 1	1	1	1	1	1	1
@@ -2002,7 +2023,7 @@ v_rb	v_ine	v_twice	v_open	v_ww
 
 connection after_replay
 query
-SELECT column_name FROM duckdb_columns()
+SELECT column_name FROM sdb_columns()
   WHERE table_name = 'coinr_v_ine' ORDER BY column_index;
 ----
 column_name
@@ -2219,7 +2240,7 @@ on
 connection after_replay
 query
 SELECT trigger_name, table_name, event_manipulation, for_each
-  FROM duckdb_triggers() WHERE trigger_name LIKE 'coinr_trg%' ORDER BY trigger_name;
+  FROM sdb_triggers() WHERE trigger_name LIKE 'coinr_trg%' ORDER BY trigger_name;
 ----
 trigger_name	table_name	event_manipulation	for_each
 coinr_trg	coinr_trt	DELETE	ROW
@@ -2358,7 +2379,7 @@ searchable	plain
 connection after_replay
 query
 SELECT name, persistent, secret_string LIKE '%key_id=coinr_k2;%region=coinr_r2;%' AS second_def
-  FROM duckdb_secrets() WHERE name LIKE 'coinr%';
+  FROM sdb_secrets() WHERE name LIKE 'coinr%';
 ----
 name	persistent	second_def
 coinr_sec	t	t
@@ -2414,7 +2435,7 @@ id	body
 
 connection after_replay
 query
-SELECT trigger_name, event_manipulation FROM duckdb_triggers()
+SELECT trigger_name, event_manipulation FROM sdb_triggers()
   WHERE table_name = 'coinr_fr_trt' ORDER BY trigger_name;
 ----
 trigger_name	event_manipulation
@@ -2436,9 +2457,9 @@ DELETE FROM coinr_fr_trt WHERE a = 7;
 connection after_replay
 query
 SELECT (SELECT count(*) FROM pg_class WHERE relname LIKE 'coinr_gone%') AS rels,
-       (SELECT count(*) FROM duckdb_functions() WHERE function_name LIKE 'coinr_gone%') AS funcs,
+       (SELECT count(*) FROM sdb_functions() WHERE function_name LIKE 'coinr_gone%') AS funcs,
        (SELECT count(*) FROM pg_type WHERE typname LIKE 'coinr_gone%') AS types,
-       (SELECT count(*) FROM duckdb_triggers() WHERE trigger_name LIKE 'coinr_gone%') AS trgs,
+       (SELECT count(*) FROM sdb_triggers() WHERE trigger_name LIKE 'coinr_gone%') AS trgs,
        (SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'coinr_gone%') AS schemas;
 ----
 rels	funcs	types	trgs	schemas
@@ -2506,7 +2527,8 @@ connection after_replay
 statement error
 INSERT INTO coinr_pk (id) VALUES (-1);
 ----
-db error: ERROR: CHECK constraint failed on table "coinr_pk" with expression CHECK((id > 0))
+db error: ERROR: new row for relation "coinr_pk" violates check constraint "coinr_pk_id_check"
+DETAIL: Failing row contains (-1, dflt).
 
 
 connection after_replay
@@ -2526,7 +2548,7 @@ id	v
 # Only the new table's index came back: the old unique one no longer refuses.
 connection after_replay
 query
-SELECT index_name, is_unique, sql FROM duckdb_indexes() WHERE index_name LIKE 'coinr_ixr%';
+SELECT index_name, is_unique, sql FROM sdb_indexes() WHERE index_name LIKE 'coinr_ixr%';
 ----
 index_name	is_unique	sql
 coinr_ixr_uq	f	CREATE INDEX coinr_ixr_uq ON public.coinr_ixr USING inverted (b);
@@ -2552,7 +2574,7 @@ INSERT INTO coinr_ser (v) VALUES ('new2');
 
 connection after_replay
 query
-SELECT id, v, (SELECT count(*) FROM duckdb_sequences() WHERE sequence_name LIKE 'coinr_ser%') AS seqs
+SELECT id, v, (SELECT count(*) FROM sdb_sequences() WHERE sequence_name LIKE 'coinr_ser%') AS seqs
   FROM coinr_ser ORDER BY id;
 ----
 id	v	seqs
@@ -2562,7 +2584,7 @@ id	v	seqs
 
 connection after_replay
 query
-SELECT table_name, event_manipulation, for_each FROM duckdb_triggers()
+SELECT table_name, event_manipulation, for_each FROM sdb_triggers()
   WHERE trigger_name = 'coinr_tg' ORDER BY table_name;
 ----
 table_name	event_manipulation	for_each
@@ -2656,19 +2678,19 @@ DELETE FROM coinr_fr_audit;
 
 connection after_replay
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'catalog_append_fails';
 
 
 connection after_replay
 statement error
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT n * 7 AS n FROM coinr_base;
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 connection after_replay
 statement ok
-SET debug_force_commit_failure = false;
+SET sdb_faults = '-catalog_append_fails';
 
 
 connection after_replay
@@ -3001,7 +3023,7 @@ VACUUM (FLUSH_TABLE) coinr_ac_st;
 connection after_after_commit
 query
 SELECT (SELECT count(*) FROM coinr_ac_st) AS docs,
-       (SELECT count(*) FROM duckdb_columns() WHERE table_name = 'coinr_ac_st') AS cols;
+       (SELECT count(*) FROM sdb_columns() WHERE table_name = 'coinr_ac_st') AS cols;
 ----
 docs	cols
 0	3
@@ -3490,7 +3512,7 @@ INSERT INTO coinr_ser (v) VALUES ('new3');
 connection after_checkpoint
 query
 SELECT max(id) AS id,
-       (SELECT count(*) FROM duckdb_sequences() WHERE sequence_name LIKE 'coinr_ser%') AS seqs
+       (SELECT count(*) FROM sdb_sequences() WHERE sequence_name LIKE 'coinr_ser%') AS seqs
   FROM coinr_ser;
 ----
 id	seqs
@@ -3510,7 +3532,7 @@ id	body	extra
 connection after_checkpoint
 query
 SELECT trigger_name, table_name, event_manipulation
-  FROM duckdb_triggers() WHERE trigger_name LIKE 'coinr_%' ORDER BY trigger_name, table_name;
+  FROM sdb_triggers() WHERE trigger_name LIKE 'coinr_%' ORDER BY trigger_name, table_name;
 ----
 trigger_name	table_name	event_manipulation
 coinr_c_trg	coinr_c_trt	DELETE
@@ -3755,7 +3777,7 @@ CREATE TABLE coinr_c_s_seen AS SELECT currval('coinr_c_s') AS n;
 
 connection after_tail
 query
-SELECT count(*) AS c FROM duckdb_functions() WHERE function_name = 'coinr_c_m_gone';
+SELECT count(*) AS c FROM sdb_functions() WHERE function_name = 'coinr_c_m_gone';
 ----
 c
 0
@@ -3887,7 +3909,7 @@ n	tag
 connection after_tail_checkpoint
 query
 SELECT name, persistent, secret_string LIKE '%key_id=coinr_k2;%region=coinr_r2;%' AS second_def
-  FROM duckdb_secrets() WHERE name LIKE 'coinr%';
+  FROM sdb_secrets() WHERE name LIKE 'coinr%';
 ----
 name	persistent	second_def
 coinr_sec	t	t

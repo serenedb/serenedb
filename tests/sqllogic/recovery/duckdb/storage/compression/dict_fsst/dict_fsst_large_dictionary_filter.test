@@ -1,0 +1,54 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Filters evaluated on the values of DICT_FSST dictionaries larger than a vector
+
+statement ok
+CREATE TABLE big AS
+SELECT CASE WHEN i % 7 = 0 THEN '' WHEN i % 11 = 0 THEN NULL ELSE 'v' || (i % 5000)::VARCHAR END AS s
+FROM range(100000) t(i)
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM big WHERE s <> ''
+----
+77922
+
+query
+SELECT count(*) FROM big WHERE strlen(s) > 2
+----
+77764
+
+query
+SELECT count(*) FROM big WHERE s < 'v2'
+----
+31618
+
+query
+SELECT count(*) FROM big WHERE s IS NULL
+----
+7792
+
+query
+SELECT count(*) FROM big WHERE s <> '' AND s < 'v2'
+----
+17332
+
+# the filter a join pushes into the scan of its probe side
+query
+SELECT count(*) FROM big JOIN (SELECT 'v' || (i * 7)::VARCHAR AS s FROM range(400) t(i)) k USING (s)
+----
+6181

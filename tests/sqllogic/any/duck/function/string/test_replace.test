@@ -1,0 +1,135 @@
+show-column-names false
+
+# description: REPLACE test
+
+# test replace on NULLs
+query
+select REPLACE('This is the main test string', NULL, 'ALT')
+----
+NULL
+
+query
+select REPLACE(NULL, 'main', 'ALT')
+----
+NULL
+
+query
+select REPLACE('This is the main test string', 'main', NULL)
+----
+NULL
+
+# test replace on scalars
+query
+select REPLACE('This is the main test string', 'main', 'ALT')
+----
+This is the ALT test string
+
+query
+select REPLACE('This is the main test string', 'main', 'larger-main')
+----
+This is the larger-main test string
+
+query
+select REPLACE('aaaaaaa', 'a', '0123456789')
+----
+0123456789012345678901234567890123456789012345678901234567890123456789
+
+# test replace on tables
+statement ok
+CREATE TABLE strings(a STRING, b STRING)
+
+statement ok
+INSERT INTO strings VALUES ('Hello', 'World'), ('HuLlD', NULL), ('MotörHead','RÄcks'), ('', NULL)
+
+query rowsort
+select REPLACE(a, 'l', '-') FROM strings
+----
+(empty)
+He--o
+HuL-D
+MotörHead
+
+query rowsort
+select REPLACE(b, 'Ä', '--') FROM strings
+----
+NULL
+NULL
+R--cks
+World
+
+query rowsort
+select REPLACE(a, 'H', '') FROM strings WHERE b IS NOT NULL
+----
+Motöread
+ello
+
+# test incorrect usage of replace
+statement error
+select REPLACE(1)
+----
+<REGEX>:.*No function matches.*
+
+
+statement error
+select REPLACE(1, 2)
+----
+<REGEX>:.*No function matches.*
+
+
+statement error
+select REPLACE(1, 2, 3, 4)
+----
+<REGEX>:.*No function matches.*
+
+
+# rows without a match return their input, per-row and constant needles
+statement ok
+CREATE TABLE replace_rows(s VARCHAR, n VARCHAR, r VARCHAR)
+
+statement ok
+INSERT INTO replace_rows VALUES ('a long string that has no match', 'zz', '-'),
+	('a long string with one zz inside', 'zz', '-'), ('a long string with an empty needle', '', '-'),
+	('short', 'a needle longer than its haystack', '-'), ('multi-byte äöü characters äöü', 'äöü', 'ae'),
+	('overlapping aaaa', 'aa', 'b'), (NULL, 'zz', '-'), ('a long string with a NULL needle', NULL, '-')
+
+query rowsort
+SELECT replace(s, n, r) FROM replace_rows
+----
+NULL
+NULL
+a long string that has no match
+a long string with an empty needle
+a long string with one - inside
+multi-byte ae characters ae
+overlapping bb
+short
+
+query rowsort
+SELECT replace(s, 'zz', '+') FROM replace_rows
+----
+NULL
+a long string that has no match
+a long string with a NULL needle
+a long string with an empty needle
+a long string with one + inside
+multi-byte äöü characters äöü
+overlapping aaaa
+short
+
+statement ok
+CREATE TABLE replaced AS SELECT replace(s, 'zz', '+') AS s FROM replace_rows ORDER BY s
+
+statement ok
+DROP TABLE replace_rows
+
+query
+SELECT s FROM replaced ORDER BY s
+----
+a long string that has no match
+a long string with a NULL needle
+a long string with an empty needle
+a long string with one + inside
+multi-byte äöü characters äöü
+overlapping aaaa
+short
+NULL

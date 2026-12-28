@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: Exercise strptime duplicate offsets, special values and nanosecond conversion edges
+
+query
+SELECT try_strptime('infinity trailing', '%Y-%m-%d') IS NULL;
+----
+t
+
+query
+SELECT try_strptime('2024 2023', '%G %G') IS NULL;
+----
+t
+
+query
+SELECT try_strptime('2024 01 02', '%G %V %V') IS NULL;
+----
+t
+
+query
+SELECT try_strptime('2024 01 1 2', '%G %V %u %u') IS NULL;
+----
+t
+
+query
+SELECT try_strptime('2024 01 002', '%G %V %j') IS NULL;
+----
+t
+
+query
+SELECT try_strptime('   ', '%Z') IS NULL;
+----
+t
+
+query
+SELECT strptime('infinity', ['%Y-%m-%d %H:%M:%S.%n', '%Y'])::VARCHAR;
+----
+infinity
+
+query
+SELECT strptime('-infinity', ['%Y-%m-%d %H:%M:%S.%n', '%Y'])::VARCHAR;
+----
+-infinity
+
+query
+SELECT strptime('epoch', ['%Y-%m-%d %H:%M:%S.%n', '%Y'])::VARCHAR;
+----
+1970-01-01 00:00:00
+
+query
+SELECT try_strptime('9999-12-31 23:59:59.123456789', '%Y-%m-%d %H:%M:%S.%n') IS NULL;
+----
+t

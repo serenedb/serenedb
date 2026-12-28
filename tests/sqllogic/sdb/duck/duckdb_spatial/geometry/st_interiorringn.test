@@ -1,0 +1,49 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+foreach TYPE GEOMETRY POLYGON_2D
+
+query
+select st_astext(st_interiorringn(
+    st_geomfromtext('POLYGON((0 0,10 0,10 10,0 10,0 0),
+                             (2 2,4 2,4 4,2 4,2 2),
+                             (6 6,8 6,8 8,6 8,6 6))')::${TYPE},
+    2
+));
+----
+st_astext
+LINESTRING (6 6, 8 6, 8 8, 6 8, 6 6)
+
+query
+select st_interiorringn(
+    st_geomfromtext('POLYGON((0 0,10 0,10 10,0 10,0 0),
+                             (2 2,4 2,4 4,2 4,2 2),
+                             (6 6,8 6,8 8,6 8,6 6))')::${TYPE},
+    3
+);
+----
+st_interiorringn
+NULL
+
+query
+select st_interiorringn(
+    st_geomfromtext('POLYGON EMPTY')::${TYPE},
+    3
+);
+----
+st_interiorringn
+NULL
+
+query
+select st_interiorringn(
+    st_geomfromtext('POLYGON EMPTY')::${TYPE},
+    0
+);
+----
+st_interiorringn
+NULL
+
+endloop

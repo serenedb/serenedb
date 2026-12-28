@@ -1,0 +1,7 @@
+control substitution on
+
+statement error
+SELECT *
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/auto/early_out_error.csv', buffer_size = 8, maximum_line_size = 8, auto_detect = false, columns = {'a': 'integer','b': 'integer','c': 'integer'}, header = true)
+----
+<slt:ignore>ER<slt:ignore>

@@ -1,0 +1,173 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test create table
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists create_unknown_type;
+
+statement error Column 'b' of type "NULL" requires Iceberg format-version 3, the table uses 2
+create table create_unknown_type (
+	a int,
+	b "NULL"
+);
+
+# Can't set DEFAULT to a non-null value
+statement error Non-null DEFAULT values are not accepted for columns of type unknown
+create table create_unknown_type (
+	a int,
+	b "NULL" DEFAULT 42
+) WITH (
+	'format-version'='3'
+);
+
+statement ok
+create table create_unknown_type (
+	a int,
+	b "NULL" DEFAULT NULL
+) WITH (
+	'format-version'='3'
+);
+
+statement ok
+insert into create_unknown_type select
+	range a,
+	NULL b
+from range(10);
+
+query
+select * from create_unknown_type order by all;
+----
+0	NULL
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+7	NULL
+8	NULL
+9	NULL
+
+# Can't add column of type UNKNOWN with non-null DEFAULT
+statement error Non-null DEFAULT values are not accepted for columns of type unknown
+ALTER TABLE create_unknown_type ADD COLUMN c "NULL" DEFAULT 42
+
+# With a NULL default it passes
+statement ok
+ALTER TABLE create_unknown_type ADD COLUMN c "NULL" DEFAULT NULL
+
+# Can't alter the DEFAULT of UNKNOWN column to non-null value
+statement error Non-null DEFAULT values are not accepted for columns of type unknown
+ALTER TABLE create_unknown_type ALTER COLUMN b SET DEFAULT 42
+
+query
+select * from create_unknown_type order by all;
+----
+0	NULL	NULL
+1	NULL	NULL
+2	NULL	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	NULL	NULL
+6	NULL	NULL
+7	NULL	NULL
+8	NULL	NULL
+9	NULL	NULL
+
+statement ok
+ALTER TABLE create_unknown_type ALTER COLUMN b SET DEFAULT NULL
+
+statement ok
+INSERT INTO create_unknown_type DEFAULT VALUES;
+
+query
+select * from create_unknown_type order by all;
+----
+0	NULL	NULL
+1	NULL	NULL
+2	NULL	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	NULL	NULL
+6	NULL	NULL
+7	NULL	NULL
+8	NULL	NULL
+9	NULL	NULL
+NULL	NULL	NULL
+
+query
+select typeof(c) from create_unknown_type limit 1;
+----
+"NULL"
+
+statement ok
+ALTER TABLE create_unknown_type ALTER COLUMN c TYPE DATE
+
+# UNKNOWN can be upgraded to anything
+query
+select typeof(c) from create_unknown_type limit 1;
+----
+DATE
+
+query
+select * from create_unknown_type order by all;
+----
+0	NULL	NULL
+1	NULL	NULL
+2	NULL	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	NULL	NULL
+6	NULL	NULL
+7	NULL	NULL
+8	NULL	NULL
+9	NULL	NULL
+NULL	NULL	NULL
+
+# Now we can safely change the DEFAULT value
+statement ok
+ALTER TABLE create_unknown_type ALTER COLUMN c SET DEFAULT '1990/5/12'::DATE
+
+statement ok
+INSERT INTO create_unknown_type DEFAULT VALUES;
+
+query
+select * from create_unknown_type order by all;
+----
+0	NULL	NULL
+1	NULL	NULL
+2	NULL	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	NULL	NULL
+6	NULL	NULL
+7	NULL	NULL
+8	NULL	NULL
+9	NULL	NULL
+NULL	NULL	1990-05-12
+NULL	NULL	NULL
+
+statement error Column 'c' of type 'DATE' can't be altered to type '"NULL"'
+ALTER TABLE create_unknown_type ALTER COLUMN c TYPE "NULL"

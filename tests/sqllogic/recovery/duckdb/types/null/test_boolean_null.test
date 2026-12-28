@@ -1,0 +1,98 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Booleans and NULLs
+
+statement ok
+SET default_null_order='nulls_first';
+
+# AND
+query
+SELECT 0 AND 0, 0 AND 1, 1 AND 0, 1 AND 1, NULL AND 0, NULL AND 1, 0 AND NULL, 1 AND NULL, NULL AND NULL
+----
+f	f	f	t	f	NULL	f	NULL	NULL
+
+# OR
+query
+SELECT 0 OR 0, 0 OR 1, 1 OR 0, 1 OR 1, NULL OR 0, NULL OR 1, 0 OR NULL, 1 OR NULL, NULL OR NULL
+----
+f	t	t	t	NULL	t	NULL	t	NULL
+
+# NOT
+query
+SELECT NOT(0), NOT(1), NOT(NULL)
+----
+t	f	NULL
+
+# IS NULL
+query
+SELECT NULL IS NULL, NULL IS NOT NULL, 42 IS NULL, 42 IS NOT NULL
+----
+t	f	f	t
+
+# IS DISTINCT FROM / IS NOT DISTINCT FROM
+query
+SELECT
+    NULL IS DISTINCT FROM NULL,
+    NULL IS NOT DISTINCT FROM NULL,
+    NULL IS DISTINCT FROM 42,
+    NULL IS NOT DISTINCT FROM 42,
+    42 IS DISTINCT FROM NULL,
+    42 IS NOT DISTINCT FROM NULL,
+    42 IS DISTINCT FROM 42,
+    42 IS NOT DISTINCT FROM 42,
+    42 IS DISTINCT FROM 43,
+    42 IS NOT DISTINCT FROM 43
+----
+f	t	t	f	t	f	f	t	t	f
+
+query
+SELECT
+    x,
+    x IS NULL,
+    x IS NOT NULL,
+    x IS DISTINCT FROM NULL,
+    x IS NOT DISTINCT FROM NULL,
+    NULL IS DISTINCT FROM x,
+    NULL IS NOT DISTINCT FROM x,
+    x IS DISTINCT FROM 1,
+    x IS NOT DISTINCT FROM 1
+FROM (VALUES (NULL), (1), (2)) t(x)
+ORDER BY x
+----
+NULL	t	f	f	t	f	t	t	f
+1	f	t	t	f	t	f	f	t
+2	f	t	t	f	t	f	t	f
+
+query
+SELECT
+    x,
+    (x + 1) IS DISTINCT FROM NULL,
+    (x + 1) IS NOT DISTINCT FROM NULL,
+    NULL IS DISTINCT FROM (x + 1),
+    NULL IS NOT DISTINCT FROM (x + 1)
+FROM (VALUES (NULL), (1), (2)) t(x)
+ORDER BY x
+----
+NULL	f	t	f	t
+1	t	f	t	f
+2	t	f	t	f
+
+# Comparisons
+query
+SELECT NULL = NULL, NULL <> NULL, 42 = NULL, 42 <> NULL
+----
+NULL	NULL	NULL	NULL
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (NULL, 21), (13, 22), (12, NULL), (16, NULL)
+
+query
+SELECT b, COUNT(a), SUM(a), MIN(a), MAX(a) FROM test GROUP BY b ORDER BY b
+----
+NULL	2	28	12	16
+21	0	NULL	NULL	NULL
+22	2	24	11	13

@@ -1,0 +1,8 @@
+{
+"storage": {
+	"values": {
+		"sdb_v1": 1
+	},
+	"sdb_readable_from": "sdb_v1"
+}
+}

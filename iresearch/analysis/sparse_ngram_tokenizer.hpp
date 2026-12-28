@@ -41,11 +41,10 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
     size_t min_ngram_length{3};
     size_t min_cutoff_length{0};
   };
-  static ptr Make(Options opts);
+
+  static constexpr TokenTraits kTraits{};
 
   explicit SparseNGramTokenizer(Options options);
-
-  TokenTraits Traits() const noexcept final { return {}; }
 
   std::tuple<bool, bool> PrepareBatch(BlockTraits traits) const noexcept {
     return {traits.ascii, _generic};
@@ -79,7 +78,7 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
     size_t pending_size{0};
   };
 
-  void EnsureScratch();
+  void EnsureScratch(size_t value_size);
   template<bool Symbols, bool Generic>
   bool Next(Cursor& ctx);
   template<bool Symbols, bool Generic>
@@ -117,14 +116,16 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
     *out++ = {static_cast<uint32_t>(begin), static_cast<uint32_t>(end)};
   }
 
+  bool _generic{false};
   Options _options;
   size_t _window{2};
-  bool _generic{false};
   std::vector<HashAndPos> _stack;
   std::vector<EmitKSlot> _pending;
   std::vector<uint32_t> _hashes;
   std::vector<uint32_t> _bounds;
   std::vector<uint32_t> _units;
 };
+
+extern template class TypedTokenizer<SparseNGramTokenizer>;
 
 }  // namespace irs::analysis

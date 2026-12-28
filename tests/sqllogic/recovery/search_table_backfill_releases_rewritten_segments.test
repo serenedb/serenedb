@@ -78,18 +78,28 @@ CHECKPOINT;
 
 
 statement ok
-SET VARIABLE brs_dir = '${SDB_DATADIR}/engine_v1/store/' || (SELECT oid FROM pg_class WHERE relname = 'brs_t') || '/*.col';
+SET VARIABLE brs_dir = '${SDB_DATADIR}/segments/*.idx';
 
 
 statement ok
 CREATE TEMP TABLE brs_old AS SELECT file FROM glob(getvariable('brs_dir'));
 
 
+statement ok
+CREATE TEMP TABLE brs_columns AS
+  SELECT filename AS file, md5(content) AS digest
+  FROM read_blob('${SDB_DATADIR}/segments/*.col');
+
+
+statement ok
+CREATE TEMP TABLE brs_segs AS SELECT file FROM glob('${SDB_DATADIR}/segments/*.seg');
+
+
 query
-SELECT count(*) AS segments FROM brs_old;
+SELECT count(*) AS segments, (SELECT count(*) FROM brs_columns) AS columns, (SELECT count(*) FROM brs_segs) AS seg_files FROM brs_old;
 ----
-segments
-6
+segments	columns	seg_files
+6	6	6
 
 
 statement ok
@@ -134,6 +144,36 @@ SELECT count(*) AS left_over FROM glob(getvariable('brs_dir')) g WHERE g.file IN
 ----
 left_over
 0
+
+
+query
+SELECT count(c.file) AS kept,
+       count(*) FILTER (WHERE c.file IS NULL) AS written,
+       count(*) FILTER (WHERE md5(g.content) <> c.digest) AS changed
+FROM read_blob('${SDB_DATADIR}/segments/*.col') g
+LEFT JOIN brs_columns c ON g.filename = c.file;
+----
+kept	written	changed
+6	0	0
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) FILTER (WHERE g.file IN (SELECT file FROM brs_segs)) AS left_over, count(*) AS seg_files
+FROM glob('${SDB_DATADIR}/segments/*.seg') g;
+----
+left_over	seg_files
+0	6
+
+
+statement ok
+CREATE TEMP TABLE brs_index AS
+  SELECT filename AS file, md5(content) AS digest
+  FROM read_blob('${SDB_DATADIR}/segments/*')
+  WHERE regexp_matches(filename, '\.(idx|doc|pos|pay|nrm)$');
+
+
+statement ok
+SET VARIABLE brs_dir = '${SDB_DATADIR}/segments/*.col';
 
 
 statement ok
@@ -182,3 +222,58 @@ SELECT count(*) AS n FROM brs_idx WHERE body = 'row 4321';
 ----
 n
 1
+
+
+query
+SELECT count(c.file) = (SELECT count(*) FROM brs_index) AS all_kept,
+       count(*) FILTER (WHERE c.file IS NULL) AS written,
+       count(*) FILTER (WHERE md5(g.content) <> c.digest) AS changed
+FROM read_blob('${SDB_DATADIR}/segments/*') g
+LEFT JOIN brs_index c ON g.filename = c.file
+WHERE regexp_matches(g.filename, '\.(idx|doc|pos|pay|nrm)$');
+----
+all_kept	written	changed
+t	0	0
+
+
+statement ok
+COPY (
+  SELECT filename AS file, md5(content) AS digest
+  FROM read_blob('${SDB_DATADIR}/segments/*')
+) TO '${__TEST_DIR__}/brs_files.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, min(tag) AS lo, max(tag) AS hi FROM brs_t;
+----
+n	lo	hi
+6000	7	7
+
+
+connection after_crash
+query
+SELECT count(*) AS n FROM brs_idx WHERE body = 'row 4321';
+----
+n
+1
+
+
+connection after_crash
+query
+SELECT count(*) FILTER (WHERE g.filename IS NULL) AS removed,
+       count(*) FILTER (WHERE c.file IS NULL) AS written,
+       count(*) FILTER (WHERE md5(g.content) <> c.digest) AS changed
+FROM read_blob('${SDB_DATADIR}/segments/*') g
+FULL JOIN read_csv('${__TEST_DIR__}/brs_files.csv') c ON g.filename = c.file;
+----
+removed	written	changed
+0	0	0

@@ -1,0 +1,14 @@
+query
+WITH evs AS (
+  SELECT * FROM (VALUES
+    ('1','123','7'),
+    ('1','456','7')
+  ) AS t("id", "type", "value" )
+)
+SELECT "id"
+, COUNT(DISTINCT "value") FILTER (WHERE "type" = '456') AS type_456_count
+FROM evs
+GROUP BY "id"
+----
+id	type_456_count
+1	1

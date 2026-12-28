@@ -1,0 +1,26 @@
+# Rounding to more digits than the type has gives 0, and NULL for NULL.
+statement ok
+CREATE TABLE rbw (id INTEGER, small NUMERIC(18,3), large NUMERIC(38,3));
+
+
+statement ok
+INSERT INTO rbw VALUES (1, 123.456, 123.456), (2, NULL, NULL), (3, -9.5, -9.5), (4, 999999999999999.999, 99999999999999999999999999999999999.999);
+
+
+query
+SELECT id, round(small, -20) AS small, trunc(small, -20) AS small_trunc, round(large, -36) AS large, trunc(large, -36) AS large_trunc
+FROM rbw
+ORDER BY id;
+----
+id	small	small_trunc	large	large_trunc
+1	0	0	0	0
+2	NULL	NULL	NULL	NULL
+3	0	0	0	0
+4	0	0	0	0
+
+
+query
+SELECT count(*), count(round(small, -20)) AS small, count(trunc(large, -36)) AS large FROM rbw;
+----
+count	small	large
+4	3	3

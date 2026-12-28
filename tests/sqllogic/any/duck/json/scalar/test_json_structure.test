@@ -1,0 +1,114 @@
+show-column-names false
+
+# description: Test json_structure() function
+
+# singletons
+query
+select json_structure('4.2')
+----
+"DOUBLE"
+
+query
+select json_structure('null')
+----
+"NULL"
+
+query
+select json_structure('true')
+----
+"BOOLEAN"
+
+query
+select json_structure('"duck"')
+----
+"VARCHAR"
+
+# simple values
+query
+select json_structure('{"a": 4.2}')
+----
+{"a":"DOUBLE"}
+
+query
+select json_structure('{"a": "42"}')
+----
+{"a":"VARCHAR"}
+
+query
+select json_structure('{"a": "looooooooooooooooong"}')
+----
+{"a":"VARCHAR"}
+
+query
+select json_structure('{"a": null}')
+----
+{"a":"NULL"}
+
+query
+select json_structure('{"a": true}')
+----
+{"a":"BOOLEAN"}
+
+query
+select json_structure('{"a": []}')
+----
+{"a":["NULL"]}
+
+# we want strong typing for JSON arrays. If we find inconsistent types, we just set the type to JSON
+query
+select json_structure('[null,null]')
+----
+["NULL"]
+
+query
+select json_structure('[true,null,false]')
+----
+["BOOLEAN"]
+
+query
+select json_structure('[true,null,false,1]')
+----
+["JSON"]
+
+query
+select json_structure('[true,null,false,1,-1]')
+----
+["JSON"]
+
+query
+select json_structure('[true,null,false,1,-1,0.42]')
+----
+["JSON"]
+
+query
+select json_structure('[true,null,false,1,-1,0.42,"42"]')
+----
+["JSON"]
+
+# inconsistent types
+query
+select json_structure('[1, [1]]')
+----
+["JSON"]
+
+query
+select json_structure('[1, {"a": 1}]')
+----
+["JSON"]
+
+query
+select json_structure('[[1], {"a": 1}]')
+----
+["JSON"]
+
+# from a table
+statement ok
+create table test (j json);
+
+statement ok
+insert into test values
+    ('{"family": "anatidae", "species": ["duck", "goose", "swan", null], "coolness": 1000}'),
+    ('{"family": "canidae", "species": ["labrador", null, "bulldog", "shepherd"], "hair": true, "coolness": 999}'),
+    (NULL),
+    ('{"family": null, "species": null, "hair": null, "coolness": null}'),
+    ('{"family": "felidae", "species": ["tiger", "lion", null, "british shorthair"], "hair": true, "coolness": 999}')

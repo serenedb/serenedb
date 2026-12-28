@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+concurrentloop i 1 10
+
+statement ok
+SET threads=${i}
+
+endloop

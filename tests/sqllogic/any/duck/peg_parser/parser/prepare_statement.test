@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Test prepare statement in peg parser
+
+statement ok
+CALL check_peg_parser($TEST_PEG_PARSER$prepare p4 as select $name, $other_name$TEST_PEG_PARSER$);

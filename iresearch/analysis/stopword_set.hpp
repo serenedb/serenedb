@@ -20,9 +20,7 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,17 +31,11 @@ namespace irs::analysis {
 
 struct StopwordSet final : duckdb::ObjectCacheEntry,
                            dict::StringSet<std::string> {
-  static constexpr std::string_view ObjectType() { return "stopword_set"; }
-
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-
-  static duckdb::shared_ptr<const StopwordSet> GetOrBuild(
-    duckdb::SharedObjectCache& cache, duckdb::unique_ptr<StopwordSet> set) {
-    char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-    set->Hash(hex);
-    const auto key =
-      absl::StrCat(ObjectType(), ":", std::string_view{hex, sizeof(hex)});
-    return cache.GetOrBuild<StopwordSet>(key, [&] { return std::move(set); });
+  static std::shared_ptr<const StopwordSet> GetOrBuild(
+    duckdb::SharedObjectCache& cache, std::unique_ptr<StopwordSet> set) {
+    const auto hash = ToHex(set->Hash());
+    return cache.GetOrBuild<StopwordSet>(std::string_view{hash},
+                                         [&] { return std::move(set); });
   }
 
   explicit StopwordSet(std::vector<std::string> mask) {
@@ -52,9 +44,7 @@ struct StopwordSet final : duckdb::ObjectCacheEntry,
     }
   }
 
-  duckdb::optional_idx GetEstimatedCacheMemory() const final {
-    return MemoryBytes();
-  }
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return MemoryBytes(); }
 };
 
 }  // namespace irs::analysis

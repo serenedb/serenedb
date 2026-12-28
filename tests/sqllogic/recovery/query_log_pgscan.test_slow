@@ -22,7 +22,7 @@ n
 
 query
 SELECT count(*) > 1 AS logged, bool_and(duration_ms >= 0) AS timed
-FROM duckdb_logs_parsed('PostgresQueryLog')
+FROM sdb_logs_parsed('PostgresQueryLog')
 WHERE connection_id = current_connection_id() AND query LIKE '%pqlog_marker%';
 ----
 logged	timed
@@ -32,12 +32,12 @@ t	t
 statement error
 CALL postgres_execute('pqlog_${__DATABASE__}', 'DROP TABLE pqlog_no_such_table');
 ----
-db error: ERROR: Failed to execute query <slt:ignore>
+db error: ERROR: table "pqlog_no_such_table" does not exist
 
 
 query
 SELECT count(*) AS n
-FROM duckdb_logs_parsed('PostgresQueryLog')
+FROM sdb_logs_parsed('PostgresQueryLog')
 WHERE connection_id = current_connection_id() AND query LIKE '%pqlog_no_such_table%';
 ----
 n

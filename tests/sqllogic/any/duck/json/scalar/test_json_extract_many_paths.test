@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Many paths, paths inside other paths, duplicate keys and lenient input give the same values as one path at a time
+
+query
+SELECT json_extract('{"a": {"b": [10, 20, {"c": "x"}]}, "d": "y", "g": null}', ['$.a.b[1]', '$.a.b[2].c', '$.d', '$.missing', '$.g', '$.a.b[7]']);
+----
+{20,"\\"x\\"","\\"y\\"",NULL,"null",NULL}
+
+query
+SELECT json_extract('{"a": {"b": [10, 20]}, "d": 1}', ['$.a', '$.a.b', '$.a.b[0]', '$.d', '$.a', '$.a.z']);
+----
+{"{\\"b\\":[10,20]}","[10,20]",10,1,"{\\"b\\":[10,20]}",NULL}
+
+query
+SELECT json_extract('{"a": 1, "a": 2, "b": {"x": 3}, "b": {"x": 4}}', ['$.a', '$.b.x', '$.a', '$.b', '$.c']);
+----
+{1,3,1,"{\\"x\\":3}",NULL}
+
+query
+SELECT json_extract('[{"a": 1}, {"a": 2}, 3]', ['$[0].a', '$[1].a', '$[2]', '$[5]', '$[1]']);
+----
+{1,2,3,NULL,"{\\"a\\":2}"}
+
+query
+SELECT json_extract('{"a": {"b": NaN, "c": 1}}', ['$.a', '$.a.c', '$.a.b'])[2], isnan(json_extract('{"a": {"b": NaN, "c": 1}}', ['$.a', '$.a.c', '$.a.b'])[3]::DOUBLE);
+----
+1	t
+
+query
+SELECT json_extract('{"a": [1, 2,], "b": 3}', ['$.a', '$.b', '$.c', '$.a[1]', '$.b']);
+----
+{"[1,2]",3,NULL,2,3}
+
+statement error Malformed JSON
+SELECT json_extract('{"a": 1, "b": ', ['$.a', '$.b', '$.c', '$.d', '$.e']);

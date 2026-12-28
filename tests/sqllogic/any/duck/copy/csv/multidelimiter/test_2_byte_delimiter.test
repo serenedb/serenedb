@@ -1,0 +1,124 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSVs delimiter with two bytes
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/aa_delim_small.csv', delim = 'aa', header = False,  buffer_size = 8)
+----
+1	2
+1	a2
+1ab	2
+
+loop buffer_size 9 13
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/ab_delim.csv', delim = 'ab', header = False, buffer_size = ${buffer_size})
+----
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1a	2
+1a	2
+1a	b2
+1a	b2
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/aa_delim.csv', delim = 'aa', header = False,  buffer_size = ${buffer_size})
+----
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	a2
+1	a2
+1	ab2
+1ab	2
+
+endloop
+
+loop buffer_size 13 17
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/aa_delim_quoted.csv', delim = 'aa', header = False,  buffer_size = ${buffer_size})
+----
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	a2
+1	aa2
+1a	2
+1a	a2
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/aa_delim_quoted_2.csv', delim = 'aa', header = False,  buffer_size = ${buffer_size})
+----
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	2
+1	a2
+1	aa2
+1a	2
+1a	a2
+
+endloop
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/many_bytes.csv', delim = '\|', header = False)
+----
+thisisaverysuberverylargestring	thisisaverysuberverylargestring	thisisaverysuberverylargestring	NULL
+thisisaverysuberverylargestring	thisisaverysuberverylargestring	thisisaverysuberverylargestring	NULL
+thisisaverysuberverylargestring	thisisaverysuberverylargestring	thisisaverysuberverylargestring	NULL
+thisisaverysuberverylargestring	thisisaverysuberverylargestring	thisisaverysuberverylargestring	NULL
+thisisaverysuberverylargestring	thisisaverysuberverylargestring	thisisaverysuberverylargestring	NULL
+thisisaverysuberverylargestring	thisisaverysuberverylargestring	thisisaverysuberverylargestring	NULL
+thisisaverysuberverylargestring	thisisaverysuberverylargestring	thisisaverysuberverylargestring	NULL
+thisisaverysuberverylargestring	thisisaverysuberverylargestring	thisisaverysuberverylargestring	NULL

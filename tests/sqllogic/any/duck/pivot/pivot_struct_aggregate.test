@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Issue #12328: Segmentation fault during PIVOTING table (CLI) using struct field
+
+statement ok
+create table donnees_csv as select {'year': i::varchar, 'month': i::varchar} AS donnee, i%5 as variable_id, i%10 id_niv from range(1000) t(i);
+
+query
+pivot donnees_csv on variable_id using first(donnee) group by id_niv order by all;
+----
+0	(0,0)	NULL	NULL	NULL	NULL
+1	NULL	(1,1)	NULL	NULL	NULL
+2	NULL	NULL	(2,2)	NULL	NULL
+3	NULL	NULL	NULL	(3,3)	NULL
+4	NULL	NULL	NULL	NULL	(4,4)
+5	(5,5)	NULL	NULL	NULL	NULL
+6	NULL	(6,6)	NULL	NULL	NULL
+7	NULL	NULL	(7,7)	NULL	NULL
+8	NULL	NULL	NULL	(8,8)	NULL
+9	NULL	NULL	NULL	NULL	(9,9)

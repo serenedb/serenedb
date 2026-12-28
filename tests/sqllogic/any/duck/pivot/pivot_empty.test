@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: Test SQL pivot on an empty table
+
+statement ok
+CREATE TABLE Cities(Country VARCHAR, Name VARCHAR, Year INT, Population INT);
+
+query
+PIVOT Cities ON Country USING SUM(Population);
+----
+
+query
+PIVOT Cities ON Country, Name USING SUM(Population);
+----
+
+query
+PIVOT Cities ON Country IN ('xx') USING SUM(Population);
+----
+
+query
+PIVOT Cities ON (Country, Name) IN ('xx') USING SUM(Population);
+----
+
+query
+PIVOT Cities ON Country IN ('xx', 'yy') USING SUM(Population);
+----

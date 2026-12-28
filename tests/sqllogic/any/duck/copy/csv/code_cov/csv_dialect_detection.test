@@ -1,0 +1,18 @@
+show-column-names false
+
+control substitution on
+
+# description: Test to reach missing Dialect Detection code.
+
+query
+SELECT * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/escape.csv', escape=']', header = 0)
+----
+"bla"
+
+query
+SELECT * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/escape.csv', header = 0)
+----
+"]"bla]""
+
+statement error It was not possible to automatically detect the CSV parsing dialect
+SELECT * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/no_opt.csv', delim = ';')

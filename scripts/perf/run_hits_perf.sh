@@ -245,7 +245,7 @@ run_sql "create_text_search_dict (${PERF_DICT_TEMPLATE})" "${BUILD_THREADS}" "${
 # Every column (including Title itself) goes into INCLUDE so the .cs storage
 # and the create_index timing are directly comparable to native_db.hits_native
 # (which always materializes every column). Derive the list from `DESCRIBE`:
-# both information_schema.columns and duckdb_columns() are empty for a
+# both information_schema.columns and sdb_columns() are empty for a
 # read_parquet-backed view in serened today, but DESCRIBE enumerates them.
 # quote each name so quoted CamelCase identifiers match the case-insensitive
 # column resolver.
@@ -351,13 +351,13 @@ ndb_pre_total=$((NATIVE_SIZE_PRE_MAIN + NATIVE_SIZE_PRE_WAL))
 	declare -a exts=(col idx doc pos pay)
 	ext_total=0
 	for ext in "${exts[@]}"; do
-		s=$(sum_ext "${SERENED_DATA_DIR}/engine_v1/store" "${ext}")
+		s=$(sum_ext "${SERENED_DATA_DIR}/segments" "${ext}")
 		ext_total=$((ext_total + s))
 		printf "  .%-7s %14d bytes (%s)\n" "${ext}" "${s}" "$(human "${s}")"
 	done
-	wal_total=$(sum_glob "${SERENED_DATA_DIR}/engine_v1/wal" -type f)
+	wal_total=$(sum_glob "${SERENED_DATA_DIR}/wal" "${SERENED_DATA_DIR}/snapshot" -type f)
 	printf "  %-8s %14d bytes (%s)\n" "wal" "${wal_total}" "$(human "${wal_total}")"
-	rest_total=$(sum_glob "${SERENED_DATA_DIR}" -path "${SERENED_DATA_DIR}/engine_v1" -prune -o -type f)
+	rest_total=$(sum_glob "${SERENED_DATA_DIR}" \( -path "${SERENED_DATA_DIR}/segments" -o -path "${SERENED_DATA_DIR}/wal" -o -path "${SERENED_DATA_DIR}/snapshot" \) -prune -o -type f)
 	printf "  %-8s %14d bytes (%s)\n" "rest" "${rest_total}" "$(human "${rest_total}")"
 	files_total=$(sum_glob "${SERENED_DATA_DIR}" -type f)
 	other=$((files_total - ext_total - wal_total - rest_total))

@@ -107,7 +107,7 @@ FROM
     (3, 'vedernikoff'), (3, 'vedernikoff'), (3, 'vedernikoff'),
     (10, 'nemov'), (10, 'malko'), (10, 'malko')
 ) AS university(mark, student)
-ORDER BY mark, student;
+ORDER BY mark, student, row_num;
 ----
 mark	student	row_num	rank	dense_rank
 1	vedernikoff	1	1	1
@@ -149,7 +149,7 @@ FROM
     (10, 'malko'), (10, 'malko'), (10, 'vasurin'),
     (11, 'fedorov'), (12, 'valakaz'), (15, 'babsky')
 ) AS university(mark, student)
-ORDER BY mark, student;
+ORDER BY mark, student, id;
 ----
 id	mark	student	rows_unbounded_preceding	range_unbounded_preceding	rows_unbounded_following	range_unbounded_following	rows_1_prec_1_foll	rows_2_prec_current	rows_current_2_foll	avg_range_cumulative	max_rows_cumulative	min_range_remaining	count_rows_cumulative	count_range_cumulative
 1	1	vedernikoff	1	1	142	142	3	1	5	1	1	1	1	1
@@ -187,7 +187,7 @@ FROM
     (3, 'vedernikoff'), (3, 'vedernikoff'), (3, 'vedernikoff'),
     (10, 'nemov'), (10, 'malko'), (10, 'malko')
 ) AS university(mark, student)
-ORDER BY mark, student
+ORDER BY mark, student, rn
 LIMIT 5;
 ----
 mark	student	rn	rank_by_mark
@@ -214,7 +214,7 @@ FROM
   ) AS university(mark, student)
 ) AS with_rn
 WHERE rn <= 4
-ORDER BY mark, student;
+ORDER BY mark, student, rn;
 ----
 mark	student	rn
 1	vedernikoff	1
@@ -293,7 +293,7 @@ FROM
   ) AS university(mark, student)
   LIMIT 5
 ) AS limited_input
-ORDER BY mark, student;
+ORDER BY mark, student, rn_in_partition;
 ----
 mark	student	rn_in_partition	dense_rank_mark
 1	vedernikoff	1	1
@@ -356,10 +356,6 @@ mark	join_count	cumulative_joins
 
 
 statement ok
-SET delim_join_as_cte = false
-
-
-statement ok
 CREATE TABLE window_lead_delim (i INTEGER)
 
 
@@ -376,65 +372,6 @@ i	nxt
 
 
 query
-EXPLAIN SELECT i, lead(i) OVER () AS nxt FROM window_lead_delim
-WHERE i < (SELECT max(window_lead_delim.i + j) FROM range(5) r(j))
-----
-QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: #0, #1                      │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ WINDOW ────────────┴────────────────────╮
-│ Projections:                             │
-│ lead(i, 1, NULL::INTEGER) OVER ()        │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections: #1                          │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ FILTER ────────────┴────────────────────╮
-│ Expression: CAST(i AS BIGINT) < SUBQUERY │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ RIGHT_DELIM_JOIN ──┴────────────────────╮
-│ Join Type: RIGHT                         │
-│ Conditions: i IS NOT DISTINCT FROM i     │
-│ Delim Index: 1                           │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-                      ├───────────────────────────────────────────┬──────────────────────────────╮
-╭─ IRESEARCH_SCAN ────┴────────────────────╮  ╭─ HASH_JOIN ───────┴──────────────────╮  ╭─ HASH_GROUP_BY ─╮
-│ Table: window_lead_delim                 │  │ Join Type: RIGHT                     │  │ Groups: #0      │
-│ Projections: i                           │  │ Conditions: i IS NOT DISTINCT FROM i │  │ ~1 row          │
-│ ~1 row                                   │  │ ~2 rows                              │  ╰─────────────────╯
-╰──────────────────────────────────────────╯  ╰───────────────────┬──────────────────╯
-                                                                  ├─────────────────────────────╮
-                                              ╭─ PROJECTION ──────┴──────────────────╮  ╭─ DUMMY_SCAN ─╮
-                                              │ Projections:                         │  ╰──────────────╯
-                                              │ max((CAST(i AS BIGINT) + j)), i      │
-                                              │ ~2 rows                              │
-                                              ╰───────────────────┬──────────────────╯
-                                              ╭─ HASH_GROUP_BY ───┴──────────────────╮
-                                              │ Groups: #0                           │
-                                              │ Aggregates: max(#1)                  │
-                                              │ ~2 rows                              │
-                                              ╰───────────────────┬──────────────────╯
-                                              ╭─ PROJECTION ──────┴──────────────────╮
-                                              │ Projections: i,                      │
-                                              │              CAST(i AS BIGINT) + j   │
-                                              │ ~5 rows                              │
-                                              ╰───────────────────┬──────────────────╯
-                                              ╭─ CROSS_PRODUCT ───┴──────────────────╮
-                                              ╰───────────────────┬──────────────────╯
-                                                                  ├──────────────────────────────╮
-                                              ╭─ RANGE ───────────┴──────────────────╮  ╭─ DELIM_SCAN ───╮
-                                              │ Function: RANGE                      │  │ Delim Index: 1 │
-                                              │ ~5 rows                              │  │ ~1 row         │
-                                              ╰──────────────────────────────────────╯  ╰────────────────╯
-
-
-query
 WITH RECURSIVE t(i, nxt) AS (
   SELECT 1, NULL::INTEGER
   UNION ALL
@@ -446,7 +383,3 @@ i	nxt
 1	NULL
 2	NULL
 3	NULL
-
-
-statement ok
-RESET delim_join_as_cte

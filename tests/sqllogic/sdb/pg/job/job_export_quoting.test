@@ -1,0 +1,51 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE "Jeq-src-${__DATABASE__}";
+
+
+statement ok
+CREATE TABLE "Jeq-src-${__DATABASE__}".public.jeq_t AS SELECT 1 AS n;
+
+
+statement ok
+CREATE JOB jeq_name AFTER 1 HOUR SUSPENDED AS EXPORT DATABASE "Jeq-src-${__DATABASE__}" TO '${__TEST_DIR__}/jeq_name';
+
+
+statement ok
+CREATE JOB jeq_path AFTER 1 HOUR SUSPENDED AS EXPORT DATABASE '${__TEST_DIR__}/jeq_it''s';
+
+
+statement ok
+EXECUTE JOB jeq_name;
+
+
+statement ok
+EXECUTE JOB jeq_path;
+
+
+query
+SELECT count(*) AS exported FROM read_text('${__TEST_DIR__}/jeq_name/schema.sql') WHERE content LIKE '%jeq_t%';
+----
+exported
+1
+
+
+query
+SELECT count(*) AS exported FROM read_text('${__TEST_DIR__}/jeq_it''s/schema.sql');
+----
+exported
+1
+
+
+statement ok
+DROP JOB jeq_name;
+
+
+statement ok
+DROP JOB jeq_path;
+
+
+statement ok
+DROP DATABASE "Jeq-src-${__DATABASE__}";

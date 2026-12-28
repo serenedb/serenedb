@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Real-world Markdown extension usage examples
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# Test extraction from sample documentation
+query
+SELECT len(md_extract_code_blocks(E'# Project\n\n```python\nprint("hello")\n```\n\n```sql\nSELECT 1;\n```'));
+----
+2
+
+query
+SELECT len(md_extract_links(E'# Project\n\nSee [documentation](http://example.com) for details.'));
+----
+1
+
+# Test aggregation across multiple docs
+query
+SELECT sum(len(md_extract_code_blocks(content))) as total_code_blocks
+FROM (VALUES 
+  (E'```python\ncode1\n```'),
+  (E'```sql\ncode2\n```'),
+  ('No code here')
+) as docs(content);
+----
+2

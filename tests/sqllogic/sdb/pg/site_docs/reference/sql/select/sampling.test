@@ -1,0 +1,138 @@
+# DOCS_TEST: setup
+# DOCS_TEST_BODY
+statement ok
+CREATE TABLE readings AS
+SELECT i AS id, i % 4 AS sensor, i * 0.5 AS value
+FROM range(1, 5001) t(i);
+
+statement ok
+CREATE TABLE sensor_owners (sensor INTEGER, owner VARCHAR);
+
+statement ok
+INSERT INTO sensor_owners VALUES
+    (0, 'ana'), (0, 'ben'),
+    (1, 'cho'), (1, 'dev'),
+    (2, 'eli'), (2, 'fay'),
+    (3, 'gus'), (3, 'hal');
+
+# DOCS_TEST: sample_rows
+# DOCS_TEST_BODY
+query
+SELECT count(*) AS sampled
+FROM readings
+USING SAMPLE 25 ROWS;
+----
+sampled
+25
+
+# DOCS_TEST: system_percent
+# DOCS_TEST_BODY
+statement ok
+SELECT *
+FROM readings
+USING SAMPLE 10%;
+
+# DOCS_TEST: bernoulli_percent
+# DOCS_TEST_BODY
+statement ok
+SELECT *
+FROM readings
+USING SAMPLE 10 PERCENT (bernoulli);
+
+# DOCS_TEST: reservoir_percent
+# DOCS_TEST_BODY
+query
+SELECT count(*) AS sampled
+FROM readings
+USING SAMPLE 10 PERCENT (reservoir);
+----
+sampled
+500
+
+# DOCS_TEST: reservoir_seed
+# DOCS_TEST_BODY
+query
+SELECT count(*) AS sampled
+FROM readings
+USING SAMPLE reservoir(50 ROWS)
+REPEATABLE (100);
+----
+sampled
+50
+
+# DOCS_TEST: system_seed
+# DOCS_TEST_BODY
+statement ok
+SELECT *
+FROM readings
+USING SAMPLE 20% (system, 377);
+
+# DOCS_TEST: bare_number_percent
+# DOCS_TEST_BODY
+statement ok
+SELECT *
+FROM readings TABLESAMPLE bernoulli(10);
+
+# DOCS_TEST: rows_need_reservoir
+# DOCS_TEST_BODY
+query error db error: ERROR: Sample method Bernoulli cannot be used with a discrete sample count, either switch to reservoir sampling or use a sample_size
+SELECT *
+FROM readings
+USING SAMPLE 10 ROWS (bernoulli);
+
+# DOCS_TEST: subquery_sample
+# DOCS_TEST_BODY
+query
+SELECT count(*) AS sampled
+FROM (
+    SELECT *
+    FROM readings
+    WHERE sensor = 2
+)
+USING SAMPLE 10 ROWS;
+----
+sampled
+10
+
+# DOCS_TEST: before_join
+# DOCS_TEST_BODY
+query
+SELECT count(*) AS joined_rows
+FROM readings TABLESAMPLE reservoir(10 ROWS)
+JOIN sensor_owners USING (sensor);
+----
+joined_rows
+20
+
+# DOCS_TEST: before_join_subquery
+# DOCS_TEST_BODY
+query
+SELECT count(*) AS joined_rows
+FROM (
+    SELECT *
+    FROM readings
+    USING SAMPLE reservoir(10 ROWS)
+) r
+JOIN sensor_owners USING (sensor);
+----
+joined_rows
+20
+
+# DOCS_TEST: after_join
+# DOCS_TEST_BODY
+query
+SELECT count(*) AS joined_rows
+FROM readings
+JOIN sensor_owners USING (sensor)
+USING SAMPLE reservoir(10 ROWS);
+----
+joined_rows
+10
+
+# DOCS_TEST: before_where
+# DOCS_TEST_BODY
+statement ok
+SELECT *
+FROM readings
+WHERE sensor = 2
+USING SAMPLE 10 ROWS;

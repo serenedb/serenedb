@@ -1,0 +1,74 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.table_unpartitioned;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.table_unpartitioned (
+    dt     date,
+    number integer,
+    letter VARCHAR
+) WITH ('format-version' = '2');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.table_unpartitioned VALUES
+	(CAST('2023-03-01' AS date), 1, 'a'),
+	(CAST('2023-03-02' AS date), 2, 'b'),
+	(CAST('2023-03-03' AS date), 3, 'c'),
+	(CAST('2023-03-04' AS date), 4, 'd'),
+	(CAST('2023-03-05' AS date), 5, 'e'),
+	(CAST('2023-03-06' AS date), 6, 'f'),
+	(CAST('2023-03-07' AS date), 7, 'g'),
+	(CAST('2023-03-08' AS date), 8, 'h'),
+	(CAST('2023-03-09' AS date), 9, 'i'),
+	(CAST('2023-03-10' AS date), 10, 'j'),
+	(CAST('2023-03-11' AS date), 11, 'k'),
+	(CAST('2023-03-12' AS date), 12, 'l');
+
+statement ok
+CALL enable_logging('HTTP');
+
+query nosort expected_res
+select * from my_datalake.default_${__DATABASE__}.table_unpartitioned order by all;
+----
+
+# 0 head requests to scan all files
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.type = 'HEAD';
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+query nosort expected_res
+select * from my_datalake.default_${__DATABASE__}.table_unpartitioned order by all;
+----
+
+# No additional HEAD requests should be made
+query
+select request.url from sdb_logs_parsed('HTTP') where request.type = 'HEAD';
+----
+
+# No additional GET requests should be made
+query
+SELECT
+	count(*)
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'GET' AND (request.url LIKE '%.avro' OR request.url LIKE '%.parquet')
+----
+0

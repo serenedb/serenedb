@@ -1,0 +1,16 @@
+show-column-names false
+
+control substitution on
+
+query
+from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_array_object_string.parquet') WHERE var != [{a:123456789,c:'string'},{a:123456789,c:'string'}]
+----
+
+query
+select id from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_array_object_string.parquet') WHERE var == [{a:123456789,c:'string'},{a:123456789,c:'string'}]
+----
+1
+
+query
+select id from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_array_object_string.parquet') WHERE var == [{a:123456788,c:'string'},{a:123456789,c:'string'}]
+----

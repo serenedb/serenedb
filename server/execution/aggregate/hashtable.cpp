@@ -923,8 +923,6 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(
     return optional_idx();
   }
 #endif
-  // Capture row_count before Reference+SetChildCardinality, which share the
-  // buffer and would corrupt groups.size()
   const idx_t row_count = groups.size();
   auto& dict_state = state.dict_state;
   auto& unique_values = dict_state.unique_values;
@@ -932,13 +930,8 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(
     unique_values.InitializeEmpty(groups.GetTypes());
   }
   // slice the dictionary
-  unique_values.Reference(groups);
-  unique_values.SetChildCardinality(1);
+  unique_values.Slice(groups, 0, 1);
   unique_values.Flatten();
-  // Restore the groups chunk's buffer v_size which was corrupted to 1 by
-  // SetChildCardinality(1) above. unique_values.Flatten() created new
-  // independent buffers, so restoring groups is safe.
-  groups.SetChildCardinality(row_count);
 
   auto& hashes = dict_state.hashes;
   unique_values.Hash(hashes);

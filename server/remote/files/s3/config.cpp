@@ -57,6 +57,9 @@ constexpr std::array<std::pair<std::string_view, Kind>, 7> kBuiltin{{
   {"r2://", Kind::R2},
 }};
 
+constexpr std::string_view kOtherSchemes[] = {
+  "http", "https", "azure", "az", "abfss", "abfs", "hf", "file"};
+
 constexpr const char* kRequestSecretTypes[] = {"s3", "r2", "gcs", "aws",
                                                "http"};
 
@@ -473,8 +476,7 @@ bool ReservedScheme(std::string_view scheme) {
            kBuiltin,
            [&](const auto& entry) { return entry.first == prefix; }) ||
          prefix == duckdb::MemoryFileSystem::PREFIX ||
-         duckdb::FileSystem::IsRemoteFile(prefix) || scheme == "file" ||
-         scheme == "abfs";
+         absl::c_linear_search(kOtherSchemes, scheme);
 }
 
 std::optional<Route> MatchBuiltin(std::string_view url) {

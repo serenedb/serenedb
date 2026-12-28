@@ -42,8 +42,8 @@ StorageKind KindOf(std::string_view root) {
   if (root.starts_with(duckdb::MemoryFileSystem::PREFIX)) {
     return StorageKind::Memory;
   }
-  return duckdb::RuntimeFileSystem::IsRemote(root) ? StorageKind::Remote
-                                                   : StorageKind::Local;
+  return duckdb::FileSystem::IsRemoteFile(root) ? StorageKind::Remote
+                                                : StorageKind::Local;
 }
 
 }  // namespace

@@ -146,7 +146,7 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
                                               const std::string& path,
                                               bool missing_ok) {
   duckdb::OpenFileInfo file{path};
-  if (duckdb::RuntimeFileSystem::IsRemote(path)) {
+  if (duckdb::FileSystem::IsRemoteFile(path)) {
     file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("force_full_download",
                                         duckdb::Value::BOOLEAN(true));

@@ -661,7 +661,7 @@ class FileSystem {
   virtual std::string GetName() const = 0;
 
   //! Whether or not a file is remote or local, based only on file path
-  static bool IsRemoteFile(const std::string& path);
+  static bool IsRemoteFile(std::string_view path);
 
   static bool IsDirectory(const OpenFileInfo& info);
 

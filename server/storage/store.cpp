@@ -263,7 +263,7 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
              irs::SegmentDirectory::RenumberType renumber)
   : _on_disk{!path.empty()},
     _read_only{read_only},
-    _remote{duckdb::RuntimeFileSystem::IsRemote(path)},
+    _remote{duckdb::FileSystem::IsRemoteFile(path)},
     _memory{NextMemoryRoot()},
     _root{_on_disk ? std::move(path)
                    : duckdb::FileSystem::JoinPath(_memory, "segments")},

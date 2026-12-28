@@ -280,10 +280,14 @@ void S3FileSystem::RemoveDirectory(
   const std::string& directory,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const auto path = DirectoryPath(directory);
-  std::vector<std::string> paths;
-  List(path, true, true, opener,
-       [&](duckdb::OpenFileInfo& file) { paths.push_back(path + file.path); });
-  RemoveFiles(paths, opener);
+  auto [object, store] = Open(path, opener);
+  std::vector<std::string> keys;
+  ListDirectory(*store, object.key, true, true, opener,
+                [&](duckdb::OpenFileInfo& file) {
+                  Forget(path + file.path);
+                  keys.push_back(object.key + file.path);
+                });
+  store->DeleteMany(keys);
 }
 
 duckdb::FileExistence S3FileSystem::TryDirectoryExists(

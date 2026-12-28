@@ -64,7 +64,7 @@ constexpr std::string_view kFormatVersion = "format-version";
 
 std::string QualifyPath(FileSystem& files, const std::string& given) {
   if (Path::FromString(given).IsRemote()) {
-    return std::string{sdb::remote::WithoutSlashes(given)};
+    return std::string{irs::url::WithoutSlashes(given)};
   }
   auto path = Path::FromString(files.ExpandPath(given));
   if (!path.IsAbsolute()) {

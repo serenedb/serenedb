@@ -1210,17 +1210,8 @@ idx_t FileHandle::GetProgress() {
     "GetProgress is not implemented for this file handle");
 }
 
-bool FileSystem::IsRemoteFile(const std::string& path) {
-  static constexpr const char* REMOTE_PREFIXES[] = {
-    "http://", "https://", "s3://",   "s3a://", "s3n://",
-    "gcs://",  "gs://",    "gcss://", "r2://",  "azure://",
-    "az://",   "abfss://", "abfs://", "hf://"};
-  for (auto prefix : REMOTE_PREFIXES) {
-    if (absl::StartsWith(path, prefix)) {
-      return true;
-    }
-  }
-  return false;
+bool FileSystem::IsRemoteFile(std::string_view path) {
+  return !path.starts_with(MemoryFileSystem::PREFIX) && Path::IsRemote(path);
 }
 
 std::string FileSystem::CanonicalizePath(const std::string& path_p,

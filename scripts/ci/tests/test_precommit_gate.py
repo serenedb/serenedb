@@ -5,6 +5,7 @@ from argparse import Namespace
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github" / "workflows" / "simple.yml"
@@ -45,42 +46,71 @@ def test_one_gitlink_check_runs_before_the_hooks():
     assert "".join(step_lines()).count("check_submodule_pointers.py") == 1
 
 
+def workflow(name):
+    return yaml.safe_load((WORKFLOW.parent / name).read_text())
+
+
 @pytest.fixture()
-def gate(tmp_path):
+def run_steps(tmp_path):
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "check_submodule_pointers.py").write_text(
-        "import os, sys\nprint(os.environ['STUB_LINE'])\nsys.exit(int(os.environ['STUB_RC']))\n")
+        "import os, sys\nopen(os.environ['CALLS'], 'a').write(' '.join(['check', *sys.argv[1:]]) + '\\n')\n"
+        "print(os.environ['STUB_LINE'])\nsys.exit(int(os.environ['STUB_RC']))\n")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text('#!/bin/bash\necho "$*" >> "$GH_LOG"\n'
-                  'if [[ "$*" == *"/status --jq"* ]]; then printf "%s\\n" $STUB_CONTEXTS; fi\n')
-    gh.chmod(0o755)
-    script = tmp_path / "step.sh"
-    script.write_text(step_script("Check submodule gitlinks"))
+    answers = ('case "$*" in\n*"/compare/main...head "*) echo base ;;\n'
+               '*"/status --jq "*) printf "%s\\n" $STUB_CONTEXTS ;;\nesac')
+    for tool, answer in (("git", ""), ("gh", answers)):
+        (bin_dir / tool).write_text(f'#!/bin/bash\necho "{tool} $*" >> "$CALLS"\n{answer}\n')
+        (bin_dir / tool).chmod(0o755)
+    calls = tmp_path / "calls.log"
 
-    def run(rc, line="", from_fork="false", contexts="", head_sha="abc123"):
-        log = tmp_path / "gh.log"
-        log.unlink(missing_ok=True)
-        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GH_LOG=str(log),
-                   STUB_RC=str(rc), STUB_LINE=line, STUB_CONTEXTS=contexts, HEAD_SHA=head_sha,
-                   FROM_FORK=from_fork, RUN_URL="https://example.invalid/run",
-                   GITHUB_REPOSITORY="serenedb/serenedb")
-        res = subprocess.run(["bash", "-eo", "pipefail", str(script)], cwd=tmp_path, env=env,
-                             capture_output=True, text=True)
-        return res.returncode, log.read_text() if log.exists() else ""
+    def run(steps, rc, line="", contexts="", event="pull_request"):
+        calls.write_text("")
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", CALLS=str(calls), EVENT=event,
+                   STUB_RC=str(rc), STUB_LINE=line, STUB_CONTEXTS=contexts, HEAD_SHA="head",
+                   RUN_URL="https://example.invalid/run", GITHUB_REPOSITORY="serenedb/serenedb")
+        failed = False
+        for step in steps:
+            if "run" in step and (step.get("if") == "failure()") == failed:
+                res = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=tmp_path, env=env,
+                                     capture_output=True, text=True)
+                failed = failed or res.returncode != 0
+        return failed, calls.read_text()
 
     return run
+
+
+@pytest.mark.parametrize("event, rc, fails", [
+    ("pull_request", 0, False), ("pull_request", 3, False), ("pull_request", 1, True),
+    ("push", 0, False), ("push", 3, True),
+])
+def test_a_gitlink_that_waits_to_land_passes_on_a_pr_and_fails_on_main(run_steps, event, rc, fails):
+    steps = workflow("simple.yml")["jobs"]["pre-commit"]["steps"]
+    failed, _ = run_steps([s for s in steps if s.get("name") == "Check submodule gitlinks"], rc, event=event)
+    assert failed == fails
+
+
+@pytest.fixture()
+def status(run_steps):
+    steps = workflow("gitlink-status.yml")["jobs"]["status"]["steps"]
+    return lambda rc, line="", contexts="": run_steps(steps, rc, line, contexts)
+
+
+def test_the_status_of_the_gitlinks_follows_the_pre_commit_job():
+    trigger = workflow("gitlink-status.yml")[True]["workflow_run"]
+    assert trigger == {"workflows": [workflow("simple.yml")["name"]], "types": ["completed"]}
 
 
 PENDING = ("third_party/re2: gitlink 1234 is pending: head of open serenedb/re2#211 "
            "into v2026.10.06")
 
 
-def test_a_gitlink_at_an_open_fork_pr_head_posts_a_pending_status(gate):
-    rc, log = gate(3, PENDING)
-    assert rc == 0
-    assert "-f state=pending" in log
+def test_a_gitlink_at_an_open_fork_pr_head_posts_a_pending_status(status):
+    failed, log = status(3, PENDING)
+    assert not failed
+    assert "check --rev head --base base\n" in log
+    assert "statuses/head -f state=pending -f context=pre-commit" in log
     assert "Waiting for serenedb/re2#211" in log
 
 
@@ -88,35 +118,31 @@ WIP_PENDING = ("third_party/zstd: gitlink 5678 is pending: head of serenedb/zstd
                "v2026.11.15-wip")
 
 
-def test_a_gitlink_at_a_wip_branch_head_posts_a_pending_status_naming_the_branch(gate):
-    rc, log = gate(3, f"{PENDING}\n{WIP_PENDING}")
-    assert rc == 0
+def test_a_gitlink_at_a_wip_branch_head_posts_a_pending_status_naming_the_branch(status):
+    failed, log = status(3, f"{PENDING}\n{WIP_PENDING}")
+    assert not failed
     assert "-f state=pending" in log
     assert "description=Waiting for serenedb/re2#211 serenedb/zstd v2026.11.15-wip -f" in log
 
 
-def test_a_pending_gitlink_from_a_forked_pr_fails_the_job(gate):
-    rc, log = gate(3, PENDING, from_fork="true")
-    assert rc == 1
-    assert "statuses/abc123" not in log
+def test_a_failed_check_blocks_the_merge_with_a_red_status(status):
+    failed, log = status(1, "third_party/re2: gitlink 1234 not reachable from any version branch")
+    assert failed
+    assert [call for call in log.splitlines() if "statuses/head" in call] == [
+        "gh api repos/serenedb/serenedb/statuses/head -f state=failure -f context=pre-commit "
+        "-f description=The gitlink check failed: see its run -f target_url=https://example.invalid/run"]
 
 
-def test_a_gitlink_off_every_version_branch_fails_without_a_status(gate):
-    rc, log = gate(1, "third_party/re2: gitlink 1234 not reachable from any version branch")
-    assert rc == 1
-    assert log == ""
-
-
-def test_landed_gitlinks_turn_an_earlier_pending_status_green(gate):
-    rc, log = gate(0, contexts="pre-commit")
-    assert rc == 0
+def test_landed_gitlinks_turn_an_earlier_pending_status_green(status):
+    failed, log = status(0, contexts="pre-commit")
+    assert not failed
     assert "-f state=success" in log
 
 
-def test_landed_gitlinks_post_nothing_when_no_status_is_pending(gate):
-    rc, log = gate(0, contexts="")
-    assert rc == 0
-    assert "statuses/abc123" not in log
+def test_landed_gitlinks_post_nothing_when_no_status_is_pending(status):
+    failed, log = status(0)
+    assert not failed
+    assert "statuses/head" not in log
 
 
 @pytest.mark.parametrize("event, changed, all_files", [

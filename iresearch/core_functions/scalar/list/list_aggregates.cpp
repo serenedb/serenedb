@@ -47,12 +47,15 @@ class ElementUpdate {
     }
     const auto more = std::span{children}.subspan(1);
     const auto& function = aggregate.Function();
-    _takes_runs =
-      function.GetStateClusterUpdateCallback() && function.HasExactRuns() &&
-      absl::c_all_of(more, [](const auto& child) {
-        return child->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-      });
-    if (!_takes_runs && !more.empty()) {
+    if (function.GetStateClusterUpdateCallback() && function.HasExactRuns() &&
+        absl::c_all_of(more, [](const auto& child) {
+          return child->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
+        })) {
+      _runs = std::make_unique_for_overwrite<Run[]>(STANDARD_VECTOR_SIZE);
+      return;
+    }
+    _rows.Initialize(STANDARD_VECTOR_SIZE);
+    if (!more.empty()) {
       _executor = std::make_unique<ExpressionExecutor>(state);
       for (const auto& child : more) {
         _executor->AddExpression(*child);
@@ -66,7 +69,7 @@ class ElementUpdate {
               ValidityMask& result_validity) {
     DataChunk arguments;
     arguments.InitializeEmpty(_types);
-    if (_takes_runs) {
+    if (_runs) {
       UpdateRuns(lists, states, count, elements, arguments, input,
                  result_validity);
     } else {
@@ -188,11 +191,9 @@ class ElementUpdate {
   ExpressionState& _state;
   const BoundAggregateExpression& _aggregate;
   std::vector<LogicalType> _types;
-  bool _takes_runs;
-  std::unique_ptr<Run[]> _runs =
-    std::make_unique_for_overwrite<Run[]>(STANDARD_VECTOR_SIZE);
+  std::unique_ptr<Run[]> _runs;
   ClusteredAggrState _clustering;
-  SelectionVector _rows{STANDARD_VECTOR_SIZE};
+  SelectionVector _rows;
   Vector _row_states{LogicalType::POINTER};
   std::unique_ptr<ExpressionExecutor> _executor;
   DataChunk _computed;

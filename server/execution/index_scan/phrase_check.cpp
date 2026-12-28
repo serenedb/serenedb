@@ -1,0 +1,90 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <memory>
+#include <utility>
+
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/match/compiled_phrase.hpp"
+#include "iresearch/search/match/token_phrase.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/execution/index_scan/deferred_check.hpp"
+#include "server/planner/expression/function.hpp"
+
+namespace sdb::connector {
+namespace {
+
+const irs::ByPhrase& PhraseOf(const irs::Filter& source) noexcept {
+  return irs::utils::downCast<irs::ByPhrase>(source);
+}
+
+struct PhraseCheckData {
+  explicit PhraseCheckData(irs::Filter::ptr phrase,
+                           std::span<const irs::SegmentView> reader)
+    : source{std::move(phrase)},
+      compiled{PhraseOf(*source).options(),
+               {},
+               irs::PhraseWordStats(PhraseOf(*source).options(), reader,
+                                    PhraseOf(*source).field_id(),
+                                    PhraseOf(*source).dict())} {}
+
+  irs::Filter::ptr source;
+  irs::CompiledPhrase compiled;
+};
+
+using PhraseCheckBind = SharedCheckBind<PhraseCheckData>;
+
+struct PhraseCheckState final : duckdb::FunctionLocalState {
+  explicit PhraseCheckState(const PhraseCheckData& data)
+    : check{data.compiled, PhraseOf(*data.source).options().tokenizer(),
+            false} {}
+
+  irs::PhraseCheck check;
+};
+
+void CheckPhrase(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                 duckdb::Vector& result) {
+  auto& check = irs::utils::downCast<PhraseCheckState>(
+                  *duckdb::ExecuteFunctionState::GetFunctionState(state))
+                  .check;
+  check.Bind(args.data[0], args.size());
+  auto* out = duckdb::FlatVector::GetDataMutable<bool>(result);
+  for (duckdb::idx_t row = 0, count = args.size(); row != count; ++row) {
+    out[row] = check.Check(row).freq != 0;
+  }
+}
+
+}  // namespace
+
+DeferredCheck MakePhraseCheck(irs::Filter::ptr source, irs::field_id column,
+                              const duckdb::LogicalType& type,
+                              std::span<const irs::SegmentView> reader) {
+  auto data =
+    std::make_shared<const PhraseCheckData>(std::move(source), reader);
+  const auto& phrase = PhraseOf(*data->source);
+  return Split(phrase, column, type, "sdb_phrase_check", CheckPhrase,
+               std::make_unique<PhraseCheckBind>(std::move(data)),
+               InitCheck<PhraseCheckState, PhraseCheckData>);
+}
+
+}  // namespace sdb::connector

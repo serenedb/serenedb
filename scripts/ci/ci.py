@@ -274,7 +274,11 @@ def checkout_images():
     fixtures = ROOT / "tests" / "sqllogic" / "fixtures"
     return {image_name(), services.KEV_IMAGE,
             *(f"{FIXTURE_IMAGE_REPO}{d.parent.name}:{services.fixture_image_tag(d.parent.name)}"
-              for d in fixtures.glob("*/Dockerfile"))}
+              for d in fixtures.glob("*/Dockerfile") if d.parent.name != "kev")}
+
+
+def cmd_images(args):
+    print(*sorted(checkout_images() | set(services.PUBLIC_IMAGES)), sep="\n")
 
 
 def stale_images(rows, wanted, arch):
@@ -716,6 +720,8 @@ def main(argv):
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("image", help="the build image, tagged with a hash of the files its Dockerfile reads")
     p.set_defaults(fn=cmd_image)
+    p = sub.add_parser("images", help="every image the jobs of this checkout use, one per line")
+    p.set_defaults(fn=cmd_images)
     p = sub.add_parser("digest", help="hash of everything a config's build reads")
     p.add_argument("--config", required=True)
     p.add_argument("--flags", default="")

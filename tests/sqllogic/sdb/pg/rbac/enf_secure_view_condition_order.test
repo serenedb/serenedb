@@ -264,6 +264,27 @@ n
 
 
 connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+PREPARE esvo_guess(TEXT) AS SELECT count(*) AS n FROM esvo_outer WHERE $1::INT > 0 AND s::INT = 7;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+EXECUTE esvo_guess('1');
+----
+n
+1
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+EXECUTE esvo_guess('0');
+----
+n
+0
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
 statement error
 SELECT count(*) AS n FROM esvo_outer WHERE 1 / (s::INT - 7) > 0;
 ----

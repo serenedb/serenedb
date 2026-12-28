@@ -12,6 +12,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/core_functions/scalar/interval_range.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 
 namespace duckdb {
@@ -25,7 +26,8 @@ struct NumericRangeInfo {
   static int64_t DefaultIncrement() { return 1; }
 
   static uint64_t ListLength(int64_t start_value, int64_t end_value,
-                             int64_t increment_value, bool inclusive_bound) {
+                             int64_t increment_value, bool inclusive_bound,
+                             ExpressionState& state) {
     if (increment_value == 0) {
       return 0;
     }
@@ -70,51 +72,13 @@ struct TimestampRangeInfo {
       "Default increment not implemented for timestamp range");
   }
   static uint64_t ListLength(timestamp_t start_value, timestamp_t end_value,
-                             interval_t increment_value, bool inclusive_bound) {
-    constexpr interval_t ZERO{0, 0, 0};
-    const bool is_positive = increment_value > ZERO;
-    const bool is_negative = increment_value < ZERO;
-    if (!is_negative && !is_positive) {
-      // interval is 0: no result
-      return 0;
-    }
-    // We don't allow infinite bounds because they generate errors or infinite
-    // loops
-    if (!start_value.IsFinite() || !end_value.IsFinite()) {
-      throw InvalidInputException("Interval infinite bounds not supported");
-    }
-
-    if (start_value > end_value && is_positive) {
-      return 0;
-    }
-    if (start_value < end_value && is_negative) {
-      return 0;
-    }
-    uint64_t total_values = 0;
-    if (is_negative) {
-      // negative interval, start_value is going down
-      while (inclusive_bound ? start_value >= end_value
-                             : start_value > end_value) {
-        start_value = Interval::Add(start_value, increment_value);
-        total_values++;
-        if (total_values > std::numeric_limits<uint32_t>::max()) {
-          throw InvalidInputException(
-            "Lists larger than 2^32 elements are not supported");
-        }
-      }
-    } else {
-      // positive interval, start_value is going up
-      while (inclusive_bound ? start_value <= end_value
-                             : start_value < end_value) {
-        start_value = Interval::Add(start_value, increment_value);
-        total_values++;
-        if (total_values > std::numeric_limits<uint32_t>::max()) {
-          throw InvalidInputException(
-            "Lists larger than 2^32 elements are not supported");
-        }
-      }
-    }
-    return total_values;
+                             interval_t increment_value, bool inclusive_bound,
+                             ExpressionState& state) {
+    return IntervalRangeLength(start_value, end_value, increment_value,
+                               inclusive_bound, state,
+                               [](timestamp_t value, interval_t step) {
+                                 return Interval::Add(value, step);
+                               });
   }
 
   static void Increment(timestamp_t& input, interval_t increment) {
@@ -189,13 +153,13 @@ class RangeInfoStruct {
     increment_value = ListIncrementValue(row_idx);
   }
 
-  uint64_t ListLength(idx_t row_idx) {
+  uint64_t ListLength(idx_t row_idx, ExpressionState& state) {
     typename OP::TYPE start_value;
     typename OP::TYPE end_value;
     typename OP::INCREMENT_TYPE increment_value;
     GetListValues(row_idx, start_value, end_value, increment_value);
     return OP::ListLength(start_value, end_value, increment_value,
-                          INCLUSIVE_BOUND);
+                          INCLUSIVE_BOUND, state);
   }
 
  private:
@@ -208,7 +172,6 @@ void ListRangeFunction(DataChunk& args, ExpressionState& state,
                        Vector& result) {
   D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
 
-  static constexpr idx_t RANGE_CHECK_ELEMENTS = 1 << 20;
   RangeInfoStruct<OP, INCLUSIVE_BOUND> info(args);
   auto args_size = args.size();
   auto list_writer =
@@ -221,7 +184,7 @@ void ListRangeFunction(DataChunk& args, ExpressionState& state,
     }
     typename OP::TYPE start_value = info.StartListValue(i);
     typename OP::INCREMENT_TYPE increment = info.ListIncrementValue(i);
-    const auto length = info.ListLength(i);
+    const auto length = info.ListLength(i, state);
 
     typename OP::TYPE range_value = start_value;
     bool seen_value = false;

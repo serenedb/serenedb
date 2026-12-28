@@ -1,0 +1,56 @@
+control substitution on
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+statement ok
+SET statement_timeout = '20s';
+
+
+foreach type TIMESTAMP TIMESTAMPTZ
+
+
+statement error
+SELECT len(range(${type} '2023-01-31', ${type} '2023-03-01', INTERVAL '1 month -28 days'));
+----
+db error: ERROR: Lists larger than 2^32 elements are not supported
+
+
+statement error
+SELECT len(range(${type} '2023-03-01', ${type} '2023-01-01', INTERVAL '-1 month 28 days'));
+----
+db error: ERROR: Lists larger than 2^32 elements are not supported
+
+
+query
+SELECT len(range(${type} '2023-01-01', ${type} '2023-01-31', INTERVAL '1 month -28 days')) AS up, len(range(${type} '2023-01-01', ${type} '2023-01-01', INTERVAL '1 day')) AS none, len(range(${type} '2023-01-05', ${type} '2023-01-01', INTERVAL '-1 day')) AS down;
+----
+up	none	down
+10	0	4
+
+
+statement ok
+SET statement_timeout = '1s';
+
+
+statement error
+SELECT len(range(${type} '2023-01-31 10:00', ${type} '2023-03-01', INTERVAL '1 month -29 days 23 hours'));
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+SET statement_timeout = '20s';
+
+
+endloop
+
+
+statement ok
+RESET statement_timeout;
+
+
+statement ok
+RESET TimeZone;

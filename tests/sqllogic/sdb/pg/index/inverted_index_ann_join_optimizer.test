@@ -114,3 +114,31 @@ QUERY PLAN
 │ ╰────────────────────╯            │
 │ ~1 row                            │
 ╰───────────────────────────────────╯
+
+statement ok
+CREATE TABLE tagged (id INTEGER PRIMARY KEY, tag VARCHAR, emb FLOAT[8]);
+
+statement ok
+CREATE INDEX tagged_idx ON tagged USING inverted(id, tag);
+
+statement ok
+INSERT INTO tagged SELECT id, CASE id WHEN 1 THEN 'a' ELSE 'b' END, emb FROM users;
+
+statement ok
+VACUUM (FLUSH_TABLE) tagged;
+
+query
+SELECT u.id, s.pk FROM tagged_idx u JOIN songs_ivf s NEAREST 2 BY DISTANCE u.emb <-> s.emb
+  WHERE (u.tag = 'a')::boost(2) ORDER BY u.id, s.pk;
+----
+id	pk
+1	10
+1	11
+
+query
+SELECT u.id, n.pk FROM tagged_idx u LEFT JOIN
+  LATERAL (SELECT pk FROM songs_ivf ORDER BY emb <-> u.emb LIMIT 1) n ON true
+  WHERE (u.tag = 'b')::boost(2) ORDER BY u.id;
+----
+id	pk
+2	151

@@ -6,6 +6,11 @@ control substitution on
 # a unique ranking; quant = 'none' keeps the scores exact.
 # ============================================================================
 
+# Dev builds compress what a join materializes whatever its size, release
+# builds only above a threshold.
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
 statement ok
 CREATE TABLE songs (pk INTEGER PRIMARY KEY, cat INTEGER, emb FLOAT[8]);
 
@@ -392,21 +397,21 @@ QUERY PLAN
                                         │ Conditions: emb IS NOT DISTINCT FROM emb │
                                         │ ~120 rows                                │
                                         ╰─────────────────────┬────────────────────╯
-                                                              ├─────────────────────────────────────────╮
-                                        ╭─ PROJECTION ────────┴────────────────────╮  ╭─ PROJECTION ────┴─────────────────╮
-                                        │ Projections: #1, #0                      │  │ Projections: #0, #1,              │
-                                        │ ~600 rows                                │  │              CAST(#1 AS INTEGER)  │
-                                        ╰─────────────────────┬────────────────────╯  │ ~5 rows                           │
-                                        ╭─ HASH_GROUP_BY ─────┴────────────────────╮  ╰─────────────────┬─────────────────╯
-                                        │ Groups: #0                               │  ╭─ PROJECTION ────┴─────────────────╮
-                                        │ Aggregates: arg_max_nulls_last(#1, #2)   │  │ Projections: #0,                  │
-                                        │ ~600 rows                                │  │              CAST(#1 AS TINYINT)  │
-                                        ╰─────────────────────┬────────────────────╯  │ ~5 rows                           │
-                                        ╭─ PROJECTION ────────┴────────────────────╮  ╰─────────────────┬─────────────────╯
-                                        │ Projections: emb, #[2.0], #1             │  ╭─ CTE_SCAN ──────┴─────────────────╮
-                                        │ ~600 rows                                │  │ CTE Index: 18                     │
-                                        ╰─────────────────────┬────────────────────╯  │ ~5 rows                           │
-                                        ╭─ PROJECTION ────────┴────────────────────╮  ╰───────────────────────────────────╯
+                                                              ├───────────────────────────────╮
+                                        ╭─ PROJECTION ────────┴────────────────────╮  ╭─ CTE_SCAN ────╮
+                                        │ Projections: #1, #0                      │  │ CTE Index: 18 │
+                                        │ ~600 rows                                │  │ ~5 rows       │
+                                        ╰─────────────────────┬────────────────────╯  ╰───────────────╯
+                                        ╭─ HASH_GROUP_BY ─────┴────────────────────╮
+                                        │ Groups: #0                               │
+                                        │ Aggregates: arg_max_nulls_last(#1, #2)   │
+                                        │ ~600 rows                                │
+                                        ╰─────────────────────┬────────────────────╯
+                                        ╭─ PROJECTION ────────┴────────────────────╮
+                                        │ Projections: emb, #[2.0], #1             │
+                                        │ ~600 rows                                │
+                                        ╰─────────────────────┬────────────────────╯
+                                        ╭─ PROJECTION ────────┴────────────────────╮
                                         │ Projections: pk, emb <-> emb, emb        │
                                         │ ~600 rows                                │
                                         ╰─────────────────────┬────────────────────╯

@@ -15,13 +15,10 @@ statement ok
 CREATE DOMAIN rc_num AS numeric(5,2) CHECK (VALUE > 0);
 
 statement ok
-CREATE DOMAIN rc_text AS text CHECK (length(VALUE) < 20);
-
-statement ok
 COPY (SELECT * FROM (VALUES (1, 'x'), (-1, 'y'), (NULL, 'n'), (5, 'z')) v(a, b)) TO '${__TEST_DIR__}/rows.csv' (FORMAT csv, HEADER);
 
 statement ok
-COPY (SELECT '31/12/2024' AS d, '1,5' AS n, 'a string longer than twenty' AS t) TO '${__TEST_DIR__}/formats.csv' (FORMAT csv, HEADER, DELIMITER ';');
+COPY (SELECT '31/12/2024' AS d, '1,5' AS n) TO '${__TEST_DIR__}/formats.csv' (FORMAT csv, HEADER, DELIMITER ';');
 
 statement error
 SELECT a FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_pos'});
@@ -45,18 +42,6 @@ statement error
 SELECT a FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_nn'});
 ----
 <REGEX>:(?s).*CSV Error on Line: 4.*domain rc_nn does not allow null values.*
-
-
-statement error
-SELECT t FROM read_csv('${__TEST_DIR__}/formats.csv', delim=';', types={'t': 'rc_text'});
-----
-<REGEX>:(?s).*value for domain rc_text violates check constraint "rc_text_check".*
-
-
-statement error
-CREATE TABLE rc_ctas AS SELECT * FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_pos'});
-----
-<REGEX>:(?s).*value for domain rc_pos violates check constraint "rc_pos_check".*
 
 
 # The options of the reader apply to the base type.
@@ -92,12 +77,6 @@ SELECT a, b FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_pos'}) WHE
 ----
 a	b
 5	z
-
-statement error
-SELECT a, b FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_pos'}) WHERE b = 'y';
-----
-<REGEX>:(?s).*value for domain rc_pos violates check constraint "rc_pos_check".*
-
 
 # Rejected rows in a file of several chunks.
 

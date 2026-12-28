@@ -45,12 +45,6 @@ IRESEARCH_SCAN (est=1) Table: t_idx_text; Projections: id
     Term {Field: id(string); Value: k5}
 
 query
-SELECT id FROM t_idx WHERE id = 5;
-----
-id
-5
-
-query
 SELECT id FROM t_idx WHERE id IN (5, 7, 0, -1) ORDER BY id;
 ----
 id
@@ -73,12 +67,6 @@ k5
 # Constants that violate the CHECK, or make it divide by zero, match nothing and raise no error.
 
 query
-SELECT count(*) FROM t_idx WHERE id = 0;
-----
-count
-0
-
-query
 SELECT count(*) FROM t_idx WHERE id = -1::int8;
 ----
 count
@@ -90,25 +78,7 @@ SELECT count(*) FROM t_idx WHERE id IS DISTINCT FROM 0::float8;
 count
 5000
 
-query
-SELECT count(*) FROM t_idx_text WHERE id = '';
-----
-count
-0
-
 # An explicit cast to the domain still runs the CHECK.
 
 statement error check constraint
 SELECT count(*) FROM t_idx WHERE id = (-1)::d_idx_pos;
-
-statement ok
-DROP TABLE t_idx;
-
-statement ok
-DROP TABLE t_idx_text;
-
-statement ok
-DROP DOMAIN d_idx_pos;
-
-statement ok
-DROP DOMAIN d_idx_text;

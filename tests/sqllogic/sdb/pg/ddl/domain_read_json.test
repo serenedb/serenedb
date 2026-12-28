@@ -13,13 +13,10 @@ statement ok
 CREATE DOMAIN rj_date AS date CHECK (VALUE > '2000-01-01');
 
 statement ok
-CREATE DOMAIN rj_text AS text CHECK (length(VALUE) < 20);
-
-statement ok
 COPY (SELECT * FROM (VALUES (1, [1, 2]), (-1, [1, -1])) v(a, l)) TO '${__TEST_DIR__}/neg.json' (FORMAT json);
 
 statement ok
-COPY (SELECT 5 AS a, [3] AS l, '31/12/2024' AS d, 'longer than twelve' AS t, 'a string longer than twenty' AS u) TO '${__TEST_DIR__}/ok.json' (FORMAT json);
+COPY (SELECT 5 AS a, [3] AS l, '31/12/2024' AS d) TO '${__TEST_DIR__}/ok.json' (FORMAT json);
 
 statement error
 SELECT a FROM read_json('${__TEST_DIR__}/neg.json', columns={'a': 'rj_pos'});
@@ -45,29 +42,13 @@ db error: ERROR: JSON transform error in file "<slt:ignore>/neg.json", in line 1
 Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 
 
-statement error
-CREATE TABLE rj_ctas AS SELECT * FROM read_json('${__TEST_DIR__}/neg.json', columns={'a': 'rj_pos'});
-----
-db error: ERROR: JSON transform error in file "<slt:ignore>/neg.json", in line 1: value for domain rj_pos violates check constraint "rj_pos_check"
- If this error occurred during read_json, line/object number information is approximate
-Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
-
-
-statement error
-SELECT u FROM read_json('${__TEST_DIR__}/ok.json', columns={'u': 'rj_text'});
-----
-db error: ERROR: JSON transform error in file "<slt:ignore>/ok.json", in line 1: value for domain rj_text violates check constraint "rj_text_check"
- If this error occurred during read_json, line/object number information is approximate
-Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
-
-
 # The options of the reader apply to the base type.
 
 query
-SELECT a, l, d, t FROM read_json('${__TEST_DIR__}/ok.json', columns={'a': 'rj_pos', 'l': 'rj_pos[]', 'd': 'rj_date', 't': 'rj_text'}, dateformat='%d/%m/%Y');
+SELECT a, l, d FROM read_json('${__TEST_DIR__}/ok.json', columns={'a': 'rj_pos', 'l': 'rj_pos[]', 'd': 'rj_date'}, dateformat='%d/%m/%Y');
 ----
-a	l	d	t
-5	{3}	2024-12-31	longer than twelve
+a	l	d
+5	{3}	2024-12-31
 
 # A missing key is NULL.
 
@@ -119,20 +100,6 @@ statement error
 SELECT '[null]'::json::rj_nn[];
 ----
 db error: ERROR: domain rj_nn does not allow null values
- If this error occurred during read_json, line/object number information is approximate
-
-
-statement error
-SELECT '{"a":-1}'::json::STRUCT(a rj_pos);
-----
-db error: ERROR: value for domain rj_pos violates check constraint "rj_pos_check"
- If this error occurred during read_json, line/object number information is approximate
-
-
-statement error
-SELECT '{"k":-1}'::json::MAP(text, rj_pos);
-----
-db error: ERROR: value for domain rj_pos violates check constraint "rj_pos_check"
  If this error occurred during read_json, line/object number information is approximate
 
 

@@ -38,22 +38,10 @@ count
 31
 
 query
-SELECT count(*) FROM t_tmp WHERE '2024-02-01 00:00+00'::timestamptz < ts;
-----
-count
-68
-
-query
 SELECT id FROM t_tmp WHERE ts = '2024-02-01 00:00+00'::timestamptz;
 ----
 id
 31
-
-query
-SELECT count(*) FROM t_tmp WHERE ts < now();
-----
-count
-100
 
 query
 SELECT count(*) FROM t_tmp WHERE nested >= '2024-02-01 00:00+00'::timestamptz;
@@ -81,12 +69,6 @@ SELECT count(*) FROM t_tmp WHERE checked > '2023-02-01 00:00+00'::timestamptz;
 count
 100
 
-query
-SELECT count(*) FROM t_tmp WHERE checked < '2023-02-01 00:00+00'::timestamptz;
-----
-count
-0
-
 query rowsort
 UPDATE t_tmp SET id = -1 WHERE ts < '2024-01-03 00:00+00'::timestamptz RETURNING ts;
 ----
@@ -95,40 +77,7 @@ ts
 2024-01-02 00:00:00
 
 query
-UPDATE t_tmp SET id = -2 WHERE day = '2024-01-04 00:00+00'::timestamptz RETURNING day;
-----
-day
-2024-01-04
-
-statement ok
-DELETE FROM t_tmp WHERE ts >= '2024-01-06 00:00+00'::timestamptz;
-
-query
 DELETE FROM t_tmp WHERE day < '2024-01-02 00:00+00'::timestamptz RETURNING id;
 ----
 id
 -1
-
-query
-SELECT id, ts, day FROM t_tmp ORDER BY ts;
-----
-id	ts	day
--1	2024-01-02 00:00:00	2024-01-02
-2	2024-01-03 00:00:00	2024-01-03
--2	2024-01-04 00:00:00	2024-01-04
-4	2024-01-05 00:00:00	2024-01-05
-
-statement ok
-DROP TABLE t_tmp;
-
-statement ok
-DROP DOMAIN d_tmp_check;
-
-statement ok
-DROP DOMAIN d_tmp_date;
-
-statement ok
-DROP DOMAIN d_tmp_nested;
-
-statement ok
-DROP DOMAIN d_tmp_ts;

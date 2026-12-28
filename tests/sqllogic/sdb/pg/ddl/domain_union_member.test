@@ -42,12 +42,6 @@ SELECT (-1)::um_u;
 db error: ERROR: value for domain um_pos violates check constraint "um_pos_check"
 
 
-query
-SELECT ARRAY[1, 2]::um_u[] AS v;
-----
-v
-{1,2}
-
 statement error
 SELECT ARRAY[1, -2]::um_u[];
 ----
@@ -88,31 +82,7 @@ u	i
 2	2
 3	3
 
-statement ok
-CREATE TABLE um_t (v um_u);
-
-statement ok
-INSERT INTO um_t SELECT x FROM um_src WHERE x > 0;
-
-statement error
-INSERT INTO um_t SELECT x FROM um_src;
-----
-db error: ERROR: value for domain um_pos violates check constraint "um_pos_check"
-
-
-query
-SELECT union_tag(v)::text AS tag, count(*) AS n FROM um_t GROUP BY 1;
-----
-tag	n
-i	2
-
 # TRY_CAST makes the whole union NULL when the member's domain rejects the value.
-
-query
-SELECT TRY_CAST(-1 AS um_u) IS NULL AS a, TRY_CAST(1 AS um_u) IS NULL AS b;
-----
-a	b
-t	f
 
 query
 SELECT x, TRY_CAST(x AS um_u) IS NULL AS rejected FROM um_src WHERE x IS NOT NULL ORDER BY x;

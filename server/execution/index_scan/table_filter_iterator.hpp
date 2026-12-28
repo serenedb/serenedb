@@ -100,6 +100,12 @@ struct ColFilterSpec {
   const duckdb::BaseStatistics* stats = nullptr;
 };
 
+enum class NullVerdict : uint8_t {
+  Passes,
+  Drops,
+  Unknown,
+};
+
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
 // TableFilter (pointer identity -- the pushed filters and their IS NOT NULL
 // replacements live for the query). duckdb builds these once per scan
@@ -111,9 +117,9 @@ class ColFilterStateCache {
  public:
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
-  bool AdmitsNull(duckdb::ClientContext& context,
-                  const duckdb::TableFilter& filter,
-                  const duckdb::LogicalType& type);
+  NullVerdict OnNull(duckdb::ClientContext& context,
+                     const duckdb::TableFilter& filter,
+                     const duckdb::LogicalType& type);
   irs::ColumnReader::VectorScratch& Scratch(const duckdb::TableFilter& filter,
                                             const duckdb::LogicalType& type);
   duckdb::DataChunk& Chunk(duckdb::ClientContext& context,
@@ -126,7 +132,7 @@ class ColFilterStateCache {
     std::unique_ptr<duckdb::TableFilterState> state;
     std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
-    std::optional<bool> admits_null;
+    std::optional<NullVerdict> on_null;
   };
 
   Entry& Find(const duckdb::TableFilter& filter);

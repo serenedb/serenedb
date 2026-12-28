@@ -21,7 +21,9 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/string_distance.hpp"
 
 namespace duckdb {
@@ -60,7 +62,7 @@ absl::InlinedVector<idx_t, 8> ExpressionBinder::SearchOrder(idx_t start) const {
 }
 
 static QueryLocation ExtractLocation(
-  const irs::containers::NodeHashMap<std::string, std::string>& info) {
+  const irs::containers::FlatHashMap<std::string, std::string>& info) {
   auto pos_entry = info.find("position");
   if (pos_entry == info.end()) {
     return QueryLocation();
@@ -137,7 +139,7 @@ static bool CombineMissingColumns(ErrorData& current, ErrorData new_error) {
                             new_candidates.end());
 
   // run the similarity ranking on both sets of candidates
-  irs::containers::NodeHashSet<std::string_view> candidates;
+  irs::containers::FlatHashSet<std::string_view> candidates;
   std::vector<std::pair<std::string, double>> scores;
   double best = 0;
   for (auto candidate : current_candidates) {
@@ -210,26 +212,12 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression& colref,
     }
     auto& scope = ScopeAt(depth);
     result.place = place;
-    if (!is_parameter && scope.ClaimsAlias(colref)) {
-      // the scope has a select-list alias of this name: it owns the reference
-      // even though qualification cannot produce a replacement for it
-      result.found = true;
-      result.depth = depth;
-      return result;
-    }
     auto qualifier = scope.CreateColumnQualifier();
     qualifier->report_errors = report_errors;
     ErrorData error;
-    auto qualified = qualifier->QualifyColumnName(colref, error);
-    if (qualified) {
-      result.found = true;
-      result.depth = depth;
-      result.qualified = std::move(qualified);
-      return result;
-    }
-    if (!is_parameter && scope.MatchesGroup(colref)) {
-      // the name is one of this scope's groups by alias, which qualification
-      // cannot see
+    result.qualified = qualifier->QualifyColumnName(colref, error);
+    if (result.qualified || (!is_parameter && (scope.ClaimsAlias(colref) ||
+                                               scope.MatchesGroup(colref)))) {
       result.found = true;
       result.depth = depth;
       return result;
@@ -276,7 +264,7 @@ static void CollectResolvableColumns(
     case ExpressionClass::SUBQUERY:
       return;
     case ExpressionClass::COLUMN_REF: {
-      auto& col_ref = expr.Cast<ColumnRefExpression>();
+      auto& col_ref = downCast<ColumnRefExpression>(expr);
       if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
         return;
       }
@@ -293,7 +281,7 @@ static void CollectResolvableColumns(
       return;
     }
     case ExpressionClass::LAMBDA: {
-      auto& lambda = expr.Cast<LambdaExpression>();
+      auto& lambda = downCast<LambdaExpression>(expr);
       lambda_params.push_back(lambda.ParameterNames());
       // only the body can reference anything outside the lambda
       CollectResolvableColumns(*lambda.RightMutable(), written, lambda_params,

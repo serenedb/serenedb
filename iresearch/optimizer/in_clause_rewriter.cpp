@@ -23,6 +23,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -30,7 +31,7 @@ bool InClauseRewriter::HasRewritableInClause(const Expression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR &&
       (expr.GetExpressionType() == ExpressionType::COMPARE_IN ||
        expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN)) {
-    auto& op = expr.Cast<BoundOperatorExpression>();
+    auto& op = downCast<BoundOperatorExpression>(expr);
     if (op.GetChildren().size() >=
         InClauseRewriter::IN_CLAUSE_REWRITE_THRESHOLD) {
       bool all_foldable = true;
@@ -76,6 +77,24 @@ std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(
   return op;
 }
 
+void InClauseRewriter::VisitExpressionChildren(Expression& expression) {
+  const bool outer_guarded = guarded;
+  idx_t child_no = 0;
+  ExpressionIterator::EnumerateChildren(
+    expression, [&](std::unique_ptr<Expression>& child) {
+      guarded = outer_guarded ||
+                ExpressionIterator::IsGuarded(expression, *child, child_no++);
+      VisitExpression(&child);
+    });
+  guarded = outer_guarded;
+}
+
+static bool ContainsInClause(const Expression& expr) {
+  return expr.GetExpressionType() == ExpressionType::COMPARE_IN ||
+         expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN ||
+         ExpressionIterator::AnyChild(expr, ContainsInClause);
+}
+
 std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
   BoundOperatorExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
   if (expr.GetExpressionType() != ExpressionType::COMPARE_IN &&
@@ -106,17 +125,25 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
         child.GetReturnType() == in_type;
     }
     if (all_constant) {
-      VisitExpressionChildren(expr);
       return nullptr;
     }
   }
-  const bool rewrite_to_join =
-    expr.GetChildrenMutable().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&
-    all_scalar;
+  const auto& operand = *expr.GetChildren()[0];
+  const bool long_list =
+    expr.GetChildren().size() >= IN_CLAUSE_REWRITE_THRESHOLD && all_scalar;
+  const bool needs_guard =
+    guarded && (operand.CanThrow() || operand.IsVolatile());
+  const bool rewrite_to_join = long_list && !needs_guard;
+  const bool one_value = expr.GetChildren().size() == 2;
+  const bool copies_operand = !rewrite_to_join && !one_value;
+  if (copies_operand &&
+      (long_list || operand.IsVolatile() || ContainsInClause(operand))) {
+    return nullptr;
+  }
   if (!rewrite_to_join) {
     VisitExpressionChildren(expr);
   }
-  if (expr.GetChildrenMutable().size() == 2) {
+  if (one_value) {
     // only one child
     // IN: turn into X = 1
     // NOT IN: turn into X <> 1
@@ -126,10 +153,7 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
       std::move(expr.GetChildrenMutable()[0]),
       std::move(expr.GetChildrenMutable()[1]));
   }
-  if (!rewrite_to_join) {
-    if (expr.GetChildrenMutable()[0]->IsVolatile()) {
-      return nullptr;
-    }
+  if (copies_operand) {
     // low amount of children or not all scalar
     // IN: turn into (X = 1 OR X = 2 OR X = 3...)
     // NOT IN: turn into (X <> 1 AND X <> 2 AND X <> 3 ...)
@@ -193,7 +217,7 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
 
   if (current_op->type == LogicalOperatorType::LOGICAL_FILTER) {
     // project out the mark index again
-    auto& filter = current_op->Cast<LogicalFilter>();
+    auto& filter = downCast<LogicalFilter>(*current_op);
     if (filter.projection_map.empty()) {
       auto child_bindings = root->GetColumnBindings();
       for (idx_t i = 0; i < child_bindings.size(); i++) {

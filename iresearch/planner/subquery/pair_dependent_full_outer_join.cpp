@@ -32,6 +32,8 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -76,8 +78,8 @@ struct PairDependentSideRef {
 
 static void AddCurrentJoinBinding(
   const ColumnBinding& binding,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
   column_binding_set_t& left_references,
   column_binding_set_t& right_references) {
   if (left_bindings.count(binding.table_index)) {
@@ -89,12 +91,12 @@ static void AddCurrentJoinBinding(
 
 static void CollectPairDependentBindings(
   Expression& expression,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
   column_binding_set_t& left_references,
   column_binding_set_t& right_references) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& colref = expression.Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(expression);
     if (colref.Depth() == 0) {
       AddCurrentJoinBinding(colref.Binding(), left_bindings, right_bindings,
                             left_references, right_references);
@@ -102,7 +104,7 @@ static void CollectPairDependentBindings(
     return;
   }
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    auto& subquery = expression.Cast<BoundSubqueryExpression>();
+    auto& subquery = downCast<BoundSubqueryExpression>(expression);
     for (auto& column : subquery.GetBinder()->correlated_columns) {
       if (column.depth == 1) {
         AddCurrentJoinBinding(column.binding, left_bindings, right_bindings,
@@ -145,7 +147,8 @@ static PairDependentJoinSide PreparePairDependentJoinSide(
   result.types = source->types;
   result.names = GenerateInternalColumnNames(result.types.size(), name_prefix);
   result.cte_index = binder.GenerateTableIndex();
-  result.source = std::move(source);
+  result.source = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(),
+                                                    std::move(source));
   for (idx_t i = 0; i < result.payload_count; i++) {
     if (domain_bindings.count(result.bindings[i])) {
       result.domain_positions.push_back(i);
@@ -235,8 +238,8 @@ class PairDependentFullOuterJoinBuilder {
     Binder& binder, std::unique_ptr<Expression> condition,
     std::unique_ptr<LogicalOperator> left,
     std::unique_ptr<LogicalOperator> right,
-    const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    const irs::containers::NodeHashSet<TableIndex>& right_bindings)
+    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& right_bindings)
     : binder(binder),
       condition(std::move(condition)),
       left(std::move(left)),
@@ -251,8 +254,8 @@ class PairDependentFullOuterJoinBuilder {
   std::unique_ptr<Expression> condition;
   std::unique_ptr<LogicalOperator> left;
   std::unique_ptr<LogicalOperator> right;
-  const irs::containers::NodeHashSet<TableIndex>& left_table_bindings;
-  const irs::containers::NodeHashSet<TableIndex>& right_table_bindings;
+  const irs::containers::FlatHashSet<TableIndex>& left_table_bindings;
+  const irs::containers::FlatHashSet<TableIndex>& right_table_bindings;
 };
 
 PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
@@ -359,8 +362,8 @@ PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
 PairDependentJoinPlan PairDependentFullOuterJoinPlanner::Plan(
   Binder& binder, std::unique_ptr<Expression> condition,
   std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   PairDependentFullOuterJoinBuilder builder(binder, std::move(condition),
                                             std::move(left), std::move(right),
                                             left_bindings, right_bindings);

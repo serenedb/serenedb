@@ -51,23 +51,13 @@ class Event : public std::enable_shared_from_this<Event> {
   void SetTasks(std::vector<std::shared_ptr<Task>> tasks);
 
   void InsertEvent(std::shared_ptr<Event> replacement_event);
+  std::shared_ptr<Event> LastInsertedEvent() const;
 
   bool IsFinished() const { return finished; }
 
   virtual void PrintPipeline() {}
 
   ClientContext& GetClientContext();
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 
  protected:
   Executor& executor;

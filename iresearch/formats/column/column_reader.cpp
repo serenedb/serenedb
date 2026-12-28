@@ -68,7 +68,7 @@ using column_internal::BorrowsBlockStrings;
 using column_internal::FetchSegmentRows;
 using enum duckdb::CompressionType;
 
-constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::PAGE_SIZE;
+constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::kPageSize;
 constexpr size_t kBlocksAhead = 32;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
@@ -250,12 +250,12 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
 }
 
 void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {
-  if (_validity) {
-    stats.Merge(_validity->MergedStatistics());
-  } else if (_row_count > 0 && (!_children.empty() || _segments.empty())) {
-    SDB_ASSERT(!stats.CanHaveNull(),
-               "column without a validity payload carries null-bearing stats");
-    stats.SetHasNoNull();
+  const bool blocks_count_rows = _children.empty() && !_segments.empty();
+  if (!blocks_count_rows && _validity) {
+    const auto& validity = _validity->MergedStatistics();
+    stats.SetCounts(validity.NullCount(), validity.ValueCount());
+  } else if (!blocks_count_rows) {
+    stats.SetCounts(0, _row_count);
   }
   _stats = stats.ToUnique();
 }
@@ -432,7 +432,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       ahead.push_back({.offset = m.file_offset, .size = m.byte_size});
     }
     const auto cost =
-      std::max<uint64_t>(m.byte_size, duckdb::PageResidency::PAGE_SIZE);
+      std::max<uint64_t>(m.byte_size, duckdb::PageResidency::kPageSize);
     if (budget <= cost) {
       break;
     }
@@ -868,6 +868,7 @@ void ColumnReader::GatherDense(ScanState& s, uint64_t anchor,
     return;
   }
   ColumnReader::ScanCount(s, out, span, 0);
+  duckdb::FlatVector::SetSize(out, span);
   out.Slice(sel, hits);
 }
 
@@ -1061,7 +1062,8 @@ duckdb::idx_t ColumnReader::FilterBlock(
   const bool self_valid =
     function.validity == codecs::CompressionValidity::NoValidityRequired;
   const bool codec_filter =
-    within_segment && function.filter && !filter_state.can_throw &&
+    within_segment && function.filter &&
+    (!filter_state.can_throw || function.filters_only_selected) &&
     (self_valid || (null_check == NullCheckKind::None &&
                     ValiditySpanAllValid(s, anchor, span)));
   if (codec_filter) {
@@ -1698,9 +1700,8 @@ class ListColumnReader final : public ColumnReader {
     duckdb::ListVector::SetListSize(
       result, static_cast<duckdb::idx_t>(child_base + total));
   }
-
-  std::span<const ListPart> _parts;
   bool _element_strings = false;
+  std::span<const ListPart> _parts;
 };
 
 class StructColumnReader final : public ColumnReader {

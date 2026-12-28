@@ -39,6 +39,7 @@
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/ordering/top_k.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -93,7 +94,7 @@ struct AnnJoinLocalState final : VectorScanLocalState {
   std::vector<Candidate> candidates;
   std::vector<irs::doc_id_t> hinted;
   std::vector<size_t> cursors;
-  std::vector<std::vector<irs::score_t>> best;
+  std::vector<irs::ordering::TopValues<irs::score_t>> best;
   std::vector<irs::ScoreDoc> unique;
   std::vector<irs::ScoreDoc> row_hits;
   irs::containers::FlatHashMap<uint64_t, uint32_t> answer_row;
@@ -110,7 +111,7 @@ struct AnnJoinLocalState final : VectorScanLocalState {
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& join = input.bind_data->Cast<AnnJoinBindData>();
+  const auto& join = irs::utils::downCast<AnnJoinBindData>(*input.bind_data);
   const auto& bind = *join.scan;
   auto state = std::make_unique<AnnJoinGlobalState>();
   std::vector<duckdb::idx_t> kept(join.columns.size(),
@@ -184,7 +185,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
 std::unique_ptr<duckdb::LocalTableFunctionState> AnnJoinInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* global_state) {
-  const auto& g = global_state->Cast<AnnJoinGlobalState>();
+  const auto& g = irs::utils::downCast<AnnJoinGlobalState>(*global_state);
   auto state = std::make_unique<AnnJoinLocalState>(context.client);
   if (g.scan.needs_lookup) {
     state->batch.Initialize(context.client, g.scan.projected_types);
@@ -290,12 +291,10 @@ void SearchIndexed(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
   }
 }
 
-irs::score_t RescoreBar(const AnnJoinGlobalState& g, const AnnJoinLocalState& l,
-                        uint32_t q) {
+irs::score_t RescoreBar(const AnnJoinLocalState& l, uint32_t q) {
   const auto& best = l.best[q];
-  const auto exact = best.size() == g.k
-                       ? best.front()
-                       : std::numeric_limits<irs::score_t>::lowest();
+  const auto exact =
+    best.Full() ? best.Worst() : std::numeric_limits<irs::score_t>::lowest();
   return std::max(exact, l.top.collectors[q].Floor());
 }
 
@@ -322,9 +321,9 @@ void HintRows(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
 void Rescore(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
   const auto count = static_cast<uint32_t>(l.pools.size());
   l.cursors.assign(count, 0);
-  l.best.resize(count);
+  l.best.resize(count, irs::ordering::TopValues<irs::score_t>{g.k});
   for (uint32_t q = 0; q < count; ++q) {
-    l.best[q].clear();
+    l.best[q].Restart(g.k);
     absl::c_sort(l.pools[q], BetterScore{});
   }
   const auto& vs = *g.scan.vector_scorer;
@@ -334,7 +333,7 @@ void Rescore(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
     l.candidates.clear();
     for (uint32_t q = 0; q < count; ++q) {
       const auto& pool = l.pools[q];
-      const auto bar = RescoreBar(g, l, q);
+      const auto bar = RescoreBar(l, q);
       auto& slot = l.cursors[q];
       const auto end = std::min(pool.size(), slot + take);
       for (; slot < end && pool[slot].score >= bar; ++slot) {
@@ -368,13 +367,7 @@ void Rescore(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
                   ? reader->MaxSim(c.doc, query)
                   : dist(reinterpret_cast<const irs::byte_type*>(query.data()),
                          reinterpret_cast<const irs::byte_type*>(row), d);
-        auto& best = l.best[c.query];
-        best.push_back(score);
-        absl::c_push_heap(best, std::greater<>{});
-        if (best.size() > g.k) {
-          absl::c_pop_heap(best, std::greater<>{});
-          best.pop_back();
-        }
+        l.best[c.query].Push(score);
       }
     }
   }
@@ -388,7 +381,7 @@ void KeepTop(std::vector<irs::ScoreDoc>& pool, uint32_t k, irs::score_t floor) {
   std::erase_if(pool,
                 [&](const irs::ScoreDoc& hit) { return !(hit.score > floor); });
   if (pool.size() > k) {
-    absl::c_nth_element(pool, pool.begin() + k, BetterScore{});
+    irs::ordering::Select(pool.data(), pool.size(), k, BetterScore{});
     pool.resize(k);
   }
   absl::c_sort(pool, BetterScore{});
@@ -579,8 +572,8 @@ duckdb::OperatorResultType AnnJoinFunction(duckdb::ExecutionContext& context,
                                            duckdb::TableFunctionInput& data,
                                            duckdb::DataChunk& input,
                                            duckdb::DataChunk& output) {
-  auto& g = data.global_state->Cast<AnnJoinGlobalState>();
-  auto& l = data.local_state->Cast<AnnJoinLocalState>();
+  auto& g = irs::utils::downCast<AnnJoinGlobalState>(*data.global_state);
+  auto& l = irs::utils::downCast<AnnJoinLocalState>(*data.local_state);
   while (l.emitted == l.answer.size()) {
     if (l.next_row >= input.size()) {
       l.next_row = 0;
@@ -602,7 +595,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> AnnJoinToStringValue(
   if (!input.bind_data) {
     return {};
   }
-  const auto& join = input.bind_data->Cast<AnnJoinBindData>();
+  const auto& join = irs::utils::downCast<AnnJoinBindData>(*input.bind_data);
   duckdb::TableFunctionToStringInput scan{input.table_function,
                                           join.scan.get()};
   scan.projected_column_ids = &join.columns;
@@ -625,7 +618,7 @@ std::unique_ptr<duckdb::FunctionData> AnnJoinBindData::Copy() const {
 }
 
 bool AnnJoinBindData::Equals(const duckdb::FunctionData& other) const {
-  const auto& join = other.Cast<AnnJoinBindData>();
+  const auto& join = irs::utils::downCast<AnnJoinBindData>(other);
   return scan->Equals(*join.scan) && columns == join.columns &&
          duckdb::Expression::ListEquals(outputs, join.outputs) &&
          left_join == join.left_join && exact_nearest == join.exact_nearest;

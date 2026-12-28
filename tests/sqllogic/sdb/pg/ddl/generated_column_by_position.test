@@ -1,0 +1,43 @@
+# A generated column that names a column by its position depends on it like on a name.
+statement error
+CREATE TABLE gcp_self (a AS (#1));
+----
+db error: ERROR: cannot use generated column "a" in column generation expression
+DETAIL: This would cause the generated column to depend on its own value.
+
+
+statement error
+CREATE TABLE gcp_cycle (a INT, b INT AS (#3 + 1), c INT AS (#2 + 1));
+----
+db error: ERROR: cannot use generated column "b" in column generation expression
+DETAIL: This would cause the generated column to depend on its own value.
+
+
+statement ok
+CREATE TABLE gcp (a INT, b INT AS (#3 + 1), c INT AS (#1 * 10));
+
+
+statement ok
+INSERT INTO gcp (a) VALUES (1), (2);
+
+
+query
+SELECT a, b, c FROM gcp ORDER BY a;
+----
+a	b	c
+1	11	10
+2	21	20
+
+
+query
+SELECT json_serialize_plan('select $1')::JSON ->> 'error_message' AS message;
+----
+message
+Cannot serialize the plan of a statement with parameters
+
+
+query
+SELECT count(*) FROM gcp;
+----
+count
+2

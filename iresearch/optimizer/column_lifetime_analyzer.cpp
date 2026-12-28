@@ -11,6 +11,8 @@
 
 #include "iresearch/optimizer/column_lifetime_analyzer.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
@@ -22,11 +24,11 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -60,6 +62,31 @@ void ColumnLifetimeAnalyzer::GenerateProjectionMap(
   }
 }
 
+static void KeepOnlyNarrowestColumn(LogicalOperator& join, idx_t side,
+                                    const column_binding_set_t& unused_bindings,
+                                    std::vector<ProjectionIndex>& projection) {
+  auto& child = *join.children[side];
+  const auto columns = child.GetColumnBindings();
+  if (columns.size() < 2 ||
+      !absl::c_all_of(columns,
+                      [&](const ColumnBinding& column) {
+                        return unused_bindings.contains(column);
+                      }) ||
+      !absl::c_linear_search(join.GetColumnBindings(), columns[0])) {
+    return;
+  }
+  child.ResolveOperatorTypes();
+  const auto width = [](const LogicalType& type) {
+    const auto physical_type = type.InternalType();
+    return TypeIsConstantSize(physical_type) ? GetTypeIdSize(physical_type)
+                                             : DConstants::INVALID_INDEX;
+  };
+  const auto narrowest = absl::c_min_element(
+    child.types,
+    [&](const auto& a, const auto& b) { return width(a) < width(b); });
+  projection.emplace_back(narrowest - child.types.begin());
+}
+
 void ColumnLifetimeAnalyzer::StandardVisitOperator(LogicalOperator& op) {
   VisitOperatorExpressions(op);
   VisitOperatorChildren(op);
@@ -90,7 +117,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
         *op.children[0]->children[0]);  // Recurse into child of ORDER
       return;
     }
-    auto& order = op.children[0]->Cast<LogicalOrder>();
+    auto& order = downCast<LogicalOrder>(*op.children[0]);
     column_binding_set_t unused_bindings;
     ExtractUnusedColumnBindings(order.children[0]->GetColumnBindings(),
                                 unused_bindings);
@@ -110,9 +137,8 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& comp_join = op.Cast<LogicalComparisonJoin>();
+      auto& comp_join = downCast<LogicalComparisonJoin>(op);
       if (everything_referenced) {
         break;
       }
@@ -140,9 +166,13 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
         // FIXME: left_projection_map in ASOF join
         GenerateProjectionMap(op.children[0]->GetColumnBindings(), lhs_unused,
                               comp_join.left_projection_map);
+        KeepOnlyNarrowestColumn(op, 0, lhs_unused,
+                                comp_join.left_projection_map);
       }
       GenerateProjectionMap(op.children[1]->GetColumnBindings(), rhs_unused,
                             comp_join.right_projection_map);
+      KeepOnlyNarrowestColumn(op, 1, rhs_unused,
+                              comp_join.right_projection_map);
       return;
     }
     case LogicalOperatorType::LOGICAL_INSERT:
@@ -180,8 +210,8 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
         break;
       }
       auto& projection_map = op.type == LogicalOperatorType::LOGICAL_TOP_N
-                               ? op.Cast<LogicalTopN>().projection_map
-                               : op.Cast<LogicalOrder>().projection_map;
+                               ? downCast<LogicalTopN>(op).projection_map
+                               : downCast<LogicalOrder>(op).projection_map;
 
       column_binding_set_t unused_bindings;
       ExtractUnusedColumnBindings(op.children[0]->GetColumnBindings(),
@@ -193,38 +223,8 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
                             unused_bindings, projection_map);
       return;
     }
-    case LogicalOperatorType::LOGICAL_DISTINCT: {
-      // DISTINCT ON only references the expressions specified in the target
-      // list (and optional ORDER BY),
-      auto& distinct = op.Cast<LogicalDistinct>();
-      if (distinct.distinct_type == DistinctType::DISTINCT_ON) {
-        auto add_bindings = [&](Expression& expr) {
-          std::vector<ColumnBinding> bindings;
-          ExtractColumnBindings(expr, bindings);
-          for (auto& binding : bindings) {
-            column_references.insert(binding);
-          }
-        };
-        for (auto& target : distinct.distinct_targets) {
-          if (target) {
-            add_bindings(*target);
-          }
-        }
-        if (distinct.order_by) {
-          for (auto& order : distinct.order_by->orders) {
-            if (order.expression) {
-              add_bindings(*order.expression);
-            }
-          }
-        }
-        break;
-      }
-      // DISTINCT without targets references the entire projection list
-      everything_referenced = true;
-      break;
-    }
     case LogicalOperatorType::LOGICAL_FILTER: {
-      auto& filter = op.Cast<LogicalFilter>();
+      auto& filter = downCast<LogicalFilter>(op);
       if (everything_referenced) {
         break;
       }
@@ -259,9 +259,8 @@ void ColumnLifetimeAnalyzer::Verify(LogicalOperator& op) {
   }
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       AddVerificationProjection(op.children[0], join.left_projection_map);
       if (join.join_type != JoinType::MARK) {  // Can't mess up the mark_index
         AddVerificationProjection(op.children[1], join.right_projection_map);
@@ -270,11 +269,11 @@ void ColumnLifetimeAnalyzer::Verify(LogicalOperator& op) {
     }
     case LogicalOperatorType::LOGICAL_ORDER_BY:
       AddVerificationProjection(op.children[0],
-                                op.Cast<LogicalOrder>().projection_map);
+                                downCast<LogicalOrder>(op).projection_map);
       break;
     case LogicalOperatorType::LOGICAL_FILTER:
       AddVerificationProjection(op.children[0],
-                                op.Cast<LogicalFilter>().projection_map);
+                                downCast<LogicalFilter>(op).projection_map);
       break;
     default:
       break;

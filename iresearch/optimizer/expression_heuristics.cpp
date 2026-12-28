@@ -11,6 +11,8 @@
 
 #include "iresearch/optimizer/expression_heuristics.hpp"
 
+#include <ranges>
+
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/main/settings.hpp"
@@ -18,10 +20,12 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression/list.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -35,7 +39,7 @@ struct ExpressionCosts {
 };
 
 std::vector<ExpressionCosts> ReorderAlways(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   std::vector<ExpressionCosts> expression_costs;
   expression_costs.reserve(expressions.size());
   for (auto& expr : expressions) {
@@ -47,7 +51,7 @@ std::vector<ExpressionCosts> ReorderAlways(
 }
 
 std::vector<ExpressionCosts> ReorderSafe(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   std::vector<ExpressionCosts> expression_costs;
   expression_costs.reserve(expressions.size());
   idx_t block = 0;
@@ -68,7 +72,7 @@ std::vector<ExpressionCosts> ReorderSafe(
 }
 
 std::vector<ExpressionCosts> ReorderFast(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   std::vector<idx_t> costs(expressions.size());
   std::vector<idx_t> non_failing;
   std::vector<std::pair<idx_t, idx_t>> failing;
@@ -132,12 +136,19 @@ void ExpressionHeuristics::VisitOperator(LogicalOperator& op) {
 
 std::unique_ptr<Expression> ExpressionHeuristics::VisitReplace(
   BoundConjunctionExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
-  ReorderExpressions(expr.GetChildrenMutable());
+  const auto sortable = [](const std::unique_ptr<Expression>& left,
+                           const std::unique_ptr<Expression>& right) {
+    return !left->IsVolatile() && !right->IsVolatile();
+  };
+  for (auto operands :
+       expr.GetChildrenMutable() | std::views::chunk_by(sortable)) {
+    ReorderExpressions(operands);
+  }
   return nullptr;
 }
 
 void ExpressionHeuristics::ReorderExpressions(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   for (auto& expr : expressions) {
     if (ExpressionBarrier::Contains(*expr)) {
       return;
@@ -234,26 +245,38 @@ idx_t ExpressionHeuristics::ExpressionCost(
     return CastExpressionCost(expr);
   }
   static const irs::containers::FlatHashMap<std::string_view, idx_t>
-    function_costs = {
-      {"+", 5},       {"-", 5},    {"&", 5},          {"#", 5},
-      {">>", 5},      {"<<", 5},   {"abs", 5},        {"*", 10},
-      {"%", 10},      {"/", 15},   {"date_part", 20}, {"year", 20},
-      {"round", 100}, {"~~", 200}, {"!~~", 200},      {"regexp_matches", 200},
-      {"||", 200}};
+    function_costs = {{SubqueryValue::NAME, 0},
+                      {"+", 5},
+                      {"-", 5},
+                      {"&", 5},
+                      {"xor", 5},
+                      {">>", 5},
+                      {"<<", 5},
+                      {"@", 5},
+                      {"*", 10},
+                      {"%", 10},
+                      {"/", 15},
+                      {"//", 15},
+                      {"date_part", 20},
+                      {"year", 20},
+                      {"round", 100},
+                      {"~~", 200},
+                      {"!~~", 200},
+                      {"regexp_matches", 200},
+                      {"||", 200}};
 
   idx_t cost_children = 0;
   for (auto& child : expr.GetChildren()) {
     cost_children += Cost(*child);
   }
   if (expr.Function().HasBindLambdaCallback() && expr.BindInfo()) {
-    if (auto lambda =
-          expr.BindInfo()->Cast<LambdaFunctionData>().GetLambdaExpression()) {
+    if (auto lambda = downCast<LambdaFunctionData>(*expr.BindInfo())
+                        .GetLambdaExpression()) {
       cost_children += Cost(*lambda);
     }
   }
 
-  auto cost_function =
-    function_costs.find(expr.Function().GetName().GetIdentifierName());
+  auto cost_function = function_costs.find(expr.Function().GetPrimaryName());
   if (cost_function != function_costs.end()) {
     return cost_children + cost_function->second;
   } else {
@@ -301,35 +324,35 @@ idx_t ExpressionHeuristics::ExpressionCost(PhysicalType return_type,
 idx_t ExpressionHeuristics::Cost(const Expression& expr) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_CASE: {
-      auto& case_expr = expr.Cast<BoundCaseExpression>();
+      auto& case_expr = downCast<BoundCaseExpression>(expr);
       return ExpressionCost(case_expr);
     }
     case ExpressionClass::BOUND_CONJUNCTION: {
-      auto& conj_expr = expr.Cast<BoundConjunctionExpression>();
+      auto& conj_expr = downCast<BoundConjunctionExpression>(expr);
       return ExpressionCost(conj_expr);
     }
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& func_expr = expr.Cast<BoundFunctionExpression>();
+      auto& func_expr = downCast<BoundFunctionExpression>(expr);
       return ExpressionCost(func_expr);
     }
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& op_expr = expr.Cast<BoundOperatorExpression>();
+      auto& op_expr = downCast<BoundOperatorExpression>(expr);
       return ExpressionCost(op_expr, expr.GetExpressionType());
     }
     case ExpressionClass::BOUND_COLUMN_REF: {
-      auto& col_expr = expr.Cast<BoundColumnRefExpression>();
+      auto& col_expr = downCast<BoundColumnRefExpression>(expr);
       return ExpressionCost(col_expr.GetReturnType().InternalType(), 8);
     }
     case ExpressionClass::BOUND_CONSTANT: {
-      auto& const_expr = expr.Cast<BoundConstantExpression>();
+      auto& const_expr = downCast<BoundConstantExpression>(expr);
       return ExpressionCost(const_expr.GetReturnType().InternalType(), 1);
     }
     case ExpressionClass::BOUND_PARAMETER: {
-      auto& const_expr = expr.Cast<BoundParameterExpression>();
+      auto& const_expr = downCast<BoundParameterExpression>(expr);
       return ExpressionCost(const_expr.GetReturnType().InternalType(), 1);
     }
     case ExpressionClass::BOUND_REF: {
-      auto& col_expr = expr.Cast<BoundReferenceExpression>();
+      auto& col_expr = downCast<BoundReferenceExpression>(expr);
       return ExpressionCost(col_expr.GetReturnType().InternalType(), 8);
     }
     default: {
@@ -355,7 +378,7 @@ idx_t ExpressionHeuristics::Cost(const TableFilter& filter) {
     return 0;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& func = expr.Cast<BoundFunctionExpression>();
+    auto& func = downCast<BoundFunctionExpression>(expr);
     if (func.Function().GetName() == OptionalFilterScalarFun::NAME) {
       return 0;
     }

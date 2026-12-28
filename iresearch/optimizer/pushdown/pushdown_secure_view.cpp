@@ -16,13 +16,14 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 static bool RetainSecureViewFilter(std::unique_ptr<Expression>& expression,
                                    const LogicalSecureView& view) {
   if (expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& column = expression->Cast<BoundColumnRefExpression>();
+    auto& column = downCast<BoundColumnRefExpression>(*expression);
     if (column.Depth() != 0 ||
         view.output_bindings.size() != view.output_expressions.size()) {
       return false;
@@ -52,13 +53,13 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(
   // barrier: those are never pushed past an operator inside the view that
   // removes rows, and are always evaluated after the filters they end up next
   // to.
-  auto& secure_view = op->Cast<LogicalSecureView>();
+  auto& secure_view = downCast<LogicalSecureView>(*op);
   if (!filters.empty() && !secure_view.propagate_statistics &&
       !op->has_estimated_cardinality) {
     op->SetEstimatedCardinality(
       op->children[0]->EstimateCardinality(optimizer.context));
   }
-  FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+  FilterPushdown child_pushdown(optimizer, options);
   for (auto& f : filters) {
     auto expr = std::move(f->filter);
     if (secure_view.has_source) {

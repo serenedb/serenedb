@@ -36,9 +36,8 @@
 #include "iresearch/optimizer/cse_optimizer.hpp"
 #include "iresearch/optimizer/cte_filter_pusher.hpp"
 #include "iresearch/optimizer/cte_inlining.hpp"
-#include "iresearch/optimizer/deliminator.hpp"
-#include "iresearch/optimizer/distance_checks.hpp"
 #include "iresearch/optimizer/empty_result_pullup.hpp"
+#include "iresearch/optimizer/execution_rewrites.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/filter_pullup.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
@@ -63,15 +62,6 @@
 #include "iresearch/optimizer/remove_unused_columns.hpp"
 #include "iresearch/optimizer/row_group_pruner.hpp"
 #include "iresearch/optimizer/row_number_rewriter.hpp"
-#include "iresearch/optimizer/rule/contains_to_in_clause.hpp"
-#include "iresearch/optimizer/rule/distinct_aggregate_optimizer.hpp"
-#include "iresearch/optimizer/rule/empty_needle_removal.hpp"
-#include "iresearch/optimizer/rule/equal_or_null_simplification.hpp"
-#include "iresearch/optimizer/rule/in_clause_simplification.hpp"
-#include "iresearch/optimizer/rule/join_dependent_filter.hpp"
-#include "iresearch/optimizer/rule/list.hpp"
-#include "iresearch/optimizer/rule/monotone_preimage.hpp"
-#include "iresearch/optimizer/rule/predicate_factoring.hpp"
 #include "iresearch/optimizer/sampling_pushdown.hpp"
 #include "iresearch/optimizer/scalar_fn_pushdown.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
@@ -88,6 +78,8 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/spatial/operators/spatial_join_optimizer.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -95,81 +87,7 @@ Optimizer::Optimizer(Binder& binder, ClientContext& context)
   : context(context),
     binder(binder),
     rewriter(context),
-    enable_optimizer(Settings::Get<EnableOptimizerSetting>(context)) {
-  AddExpressionRules(rewriter);
-}
-
-void Optimizer::AddExpressionRules(ExpressionRewriter& rewriter) {
-  rewriter.rules.push_back(std::make_unique<ConstantFoldingRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<ConcatFlatteningRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<StructExtractStructPackFoldingRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ListExtractListValueFoldingRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<InvokeInliningRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ListTransformUnrollingRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<DistributivityRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ArithmeticSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<LeastGreatestSimplificationRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<CaseSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ConjunctionSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<DatePartSimplificationRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<MonotonePredicateRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<DateTruncSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ComparisonSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<RowComparisonSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<InClauseSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<InEnumSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<EnumCompareSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<EqualOrNullSimplification>(rewriter));
-  rewriter.rules.push_back(std::make_unique<MoveConstantsRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<MoveUnaryMinusRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<MonotonePreimageRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<LikeOptimizationRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<StringPrefixRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<InstrPrefixRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<OrderedAggregateOptimizer>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<DistinctAggregateOptimizer>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<DistinctWindowedOptimizer>(rewriter));
-  rewriter.rules.push_back(std::make_unique<RegexOptimizationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<RegexpReplaceExtractRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<EmptyNeedleRemovalRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<NoopReplaceRemovalRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<EnumComparisonRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<JoinDependentFilterRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<TimeStampComparison>(rewriter));
-  rewriter.rules.push_back(std::make_unique<PredicateFactoringRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<ListComprehensionRewriteRule>(rewriter));
-  rewriter.rules.push_back(std::make_unique<ContainsToInClauseRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<NotComparisonSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
-    std::make_unique<NotConjunctionSimplificationRule>(rewriter));
-
-#ifdef DEBUG
-  for (auto& rule : rewriter.rules) {
-    // root not defined in rule
-    D_ASSERT(rule->root);
-  }
-#endif
-}
+    enable_optimizer(Settings::Get<EnableOptimizerSetting>(context)) {}
 
 void Optimizer::OptimizeExpressions(
   ClientContext& context,
@@ -178,7 +96,6 @@ void Optimizer::OptimizeExpressions(
     return;
   }
   ExpressionRewriter rewriter(context);
-  AddExpressionRules(rewriter);
   LogicalProjection projection(TableIndex(0), std::move(expressions));
   rewriter.VisitOperator(projection);
   expressions = std::move(projection.expressions);
@@ -243,18 +160,6 @@ void Optimizer::RunOptimizer(OptimizerType type,
 
 void Optimizer::Verify(LogicalOperator& op) { LogicalPlanVerifier::Verify(op); }
 
-// RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match a
-// stale binding to a different column rather than dropping it
-static void ClearProjectionMaps(LogicalOperator& op) {
-  for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
-    if (auto projection_map =
-          LogicalOperatorVisitor::GetProjectionMap(op, child_index)) {
-      projection_map->clear();
-    }
-    ClearProjectionMaps(*op.children[child_index]);
-  }
-}
-
 static bool ContainsDML(const LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_INSERT:
@@ -276,7 +181,7 @@ static bool ContainsDML(const LogicalOperator& op) {
 static void CollectPointReads(const LogicalOperator& op,
                               std::vector<TableIndex>& point_reads) {
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.Cast<LogicalGet>();
+    auto& get = downCast<LogicalGet>(op);
     if (get.bind_data && get.bind_data->IsPointRead()) {
       point_reads.push_back(get.table_index);
     }
@@ -300,7 +205,7 @@ static bool ReadsPointsOnly(const LogicalOperator& plan,
 
 static bool PrunesByLayout(const LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.Cast<LogicalGet>();
+    auto& get = downCast<LogicalGet>(op);
     auto& options = get.row_group_order_options;
     if (options && (options->row_group_offset != 0 ||
                     options->leading_null_group_offset != 0)) {
@@ -324,10 +229,10 @@ static void PlanAgainEveryTime(LogicalOperator& plan) {
   for (optional_ptr<LogicalOperator> op = &plan; op;
        op = op->children.empty() ? nullptr : op->children[0].get()) {
     if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
-      op->Cast<LogicalPrepare>().prepared->properties.always_require_rebind =
+      downCast<LogicalPrepare>(*op).prepared->properties.always_require_rebind =
         true;
     } else if (op->type == LogicalOperatorType::LOGICAL_EXECUTE) {
-      op->Cast<LogicalExecute>().prepared->properties.always_require_rebind =
+      downCast<LogicalExecute>(*op).prepared->properties.always_require_rebind =
         true;
     } else if (op->type != LogicalOperatorType::LOGICAL_EXPLAIN) {
       break;
@@ -367,6 +272,7 @@ void Optimizer::RunBuiltInOptimizers() {
     default:
       break;
   }
+  const bool compares_lookup = FilterStatisticsOptimizer::ComparesLookup(*plan);
   OptimizerPassInput input{GetContext(), *this};
   RunOptimizer(OptimizerType::SEARCH_CONSTANT_FOLDING,
                [&] { FoldSearchConstants(input, plan); });
@@ -409,20 +315,18 @@ void Optimizer::RunBuiltInOptimizers() {
   // perform filter pushdown
   RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&] {
     FilterPushdown filter_pushdown(
-      *this, true,
-      FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS);
-    irs::containers::NodeHashSet<TableIndex> top_bindings;
+      *this, {.projection_mode =
+                FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS});
+    irs::containers::FlatHashSet<TableIndex> top_bindings;
     filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
     plan = filter_pushdown.Rewrite(std::move(plan));
   });
 
-  RunOptimizer(OptimizerType::SEARCH_SCAN_FINISH,
-               [&] { FinishSearchScans(input, plan); });
-
+  FilterStatisticsOptimizer filter_statistics(*this, compares_lookup);
   if (!CTEContainsDML(*plan)) {
-    FilterStatisticsOptimizer filter_statistics(*this);
     filter_statistics.Optimize(plan);
   }
+  filter_statistics.UnwrapJoinConditions(*plan);
 
   // derive and push filters into materialized CTEs
   RunOptimizer(OptimizerType::CTE_FILTER_PUSHER, [&] {
@@ -430,6 +334,9 @@ void Optimizer::RunBuiltInOptimizers() {
     plan = cte_filter_pusher.Optimize(std::move(plan));
   });
   CTEFilterPusher::ClearDependencies(*plan);
+
+  RunOptimizer(OptimizerType::SEARCH_SCAN_FINISH,
+               [&] { FinishSearchScans(input, plan); });
 
   RunOptimizer(OptimizerType::REGEX_RANGE, [&] {
     RegexRangeFilter regex_opt;
@@ -439,12 +346,6 @@ void Optimizer::RunBuiltInOptimizers() {
   RunOptimizer(OptimizerType::IN_CLAUSE, [&] {
     InClauseRewriter ic_rewriter(context, *this);
     plan = ic_rewriter.Rewrite(std::move(plan));
-  });
-
-  // removes any redundant DelimGets/DelimJoins
-  RunOptimizer(OptimizerType::DELIMINATOR, [&] {
-    Deliminator deliminator(context);
-    plan = deliminator.Optimize(std::move(plan));
   });
 
   // rewrite aggregates over multiple grouping sets (ROLLUP/CUBE/GROUPING SETS)
@@ -461,17 +362,19 @@ void Optimizer::RunBuiltInOptimizers() {
     !OptimizerDisabled(OptimizerType::DISTINCT_AGGREGATE_REWRITE));
   aggregate_rewriter.VisitOperator(plan);
 
-  // try to inline CTEs instead of materialization
-  RunOptimizer(OptimizerType::CTE_INLINING, [&] {
+  const auto inline_ctes = [&] {
     CTEInlining cte_inlining(*this);
     plan = cte_inlining.Optimize(std::move(plan));
-  });
-
-  // Pulls up empty results
-  RunOptimizer(OptimizerType::EMPTY_RESULT_PULLUP, [&] {
+  };
+  const auto pull_up_empty_results = [&] {
     EmptyResultPullup empty_result_pullup;
     plan = empty_result_pullup.Optimize(std::move(plan));
-  });
+  };
+  // try to inline CTEs instead of materialization
+  RunOptimizer(OptimizerType::CTE_INLINING, inline_ctes);
+
+  // Pulls up empty results
+  RunOptimizer(OptimizerType::EMPTY_RESULT_PULLUP, pull_up_empty_results);
 
   // Replaces some window computations with self-joins
   RunOptimizer(OptimizerType::WINDOW_SELF_JOIN, [&] {
@@ -530,9 +433,10 @@ void Optimizer::RunBuiltInOptimizers() {
     remove_redundant_order_keys.Optimize(*plan);
   });
 
-  // rewrites UNNESTs in DelimJoins by moving them to the projection
+  // rewrites UNNESTs over the distinct keys of correlated rows by moving them
+  // to the projection
   RunOptimizer(OptimizerType::UNNEST_REWRITER, [&] {
-    UnnestRewriter unnest_rewriter;
+    UnnestRewriter unnest_rewriter{context};
     plan = unnest_rewriter.Optimize(std::move(plan));
   });
 
@@ -612,6 +516,7 @@ void Optimizer::RunBuiltInOptimizers() {
   column_binding_map_t<std::unique_ptr<BaseStatistics>> statistics_map;
   bool propagated_statistics = false;
   bool removed_expressions = false;
+  bool emptied_operators = false;
   if (!CTEContainsDML(*plan)) {
     RunOptimizer(OptimizerType::STATISTICS_PROPAGATION, [&] {
       StatisticsPropagator propagator(*this, plan);
@@ -619,7 +524,13 @@ void Optimizer::RunBuiltInOptimizers() {
       statistics_map = propagator.GetStatisticsMap();
       propagated_statistics = true;
       removed_expressions = propagator.HasRemovedExpressions();
+      emptied_operators = propagator.HasEmptiedOperators();
     });
+  }
+  if (emptied_operators) {
+    RunOptimizer(OptimizerType::EMPTY_RESULT_PULLUP, pull_up_empty_results);
+    RunOptimizer(OptimizerType::CTE_INLINING, inline_ctes);
+    removed_expressions = true;
   }
   if (propagated_statistics) {
     MultiStageAggregateRewriter costed_rewriter(
@@ -639,8 +550,7 @@ void Optimizer::RunBuiltInOptimizers() {
 
   // rewrite row_number window function + filter on row_number to aggregate
   RunOptimizer(OptimizerType::TOP_N_WINDOW_ELIMINATION, [&] {
-    TopNWindowElimination topn_window_elimination(context, *this,
-                                                  &statistics_map);
+    TopNWindowElimination topn_window_elimination(context, *this);
     plan = topn_window_elimination.Optimize(std::move(plan));
   });
 
@@ -650,12 +560,19 @@ void Optimizer::RunBuiltInOptimizers() {
     common_aggregate.VisitOperator(*plan);
   });
 
+  if (FilterPushdown::ExtendScanFilters(*this, plan)) {
+    LogicalOperatorVisitor::ClearProjectionMaps(*plan);
+    removed_expressions = true;
+  }
+
   // statistics propagation removes filters, join conditions and aggregate
   // children that it proves redundant. this can leave columns in a scan that
   // nothing references any more - prune them again
   if (removed_expressions) {
     RunOptimizer(OptimizerType::UNUSED_COLUMNS, [&] {
-      ClearProjectionMaps(*plan);
+      // RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match
+      // a stale binding to a different column rather than dropping it
+      LogicalOperatorVisitor::ClearProjectionMaps(*plan);
       RemoveUnusedColumns unused(*this);
       unused.VisitOperator(plan);
     });
@@ -709,7 +626,7 @@ void Optimizer::RunBuiltInOptimizers() {
   RunOptimizer(OptimizerType::REMOTE_PUSHDOWN,
                [&] { sdb::remote::PushOrderAndLimit(input, plan); });
   RunOptimizer(OptimizerType::EXPRESSION_REWRITER,
-               [&] { DistanceChecks().VisitOperator(*plan); });
+               [&] { ExecutionRewrites().VisitOperator(*plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(

@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <functional>
+#include <span>
 #include <type_traits>
 
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -28,6 +29,7 @@
 #include "iresearch/main/retained_result_collection.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -72,14 +74,14 @@ class BaseQueryResult {
  private:
   //! The type of the statement that created this result
   StatementType statement_type;
+  //! Whether or not execution was successful
+  bool success;
   //! Properties of the statement
   StatementProperties properties;
   //! The SQL types of the result
   std::vector<LogicalType> types;
   //! The names of the result
   std::vector<Identifier> names;
-  //! Whether or not execution was successful
-  bool success;
   //! The error (in case execution was not successful)
   ErrorData error;
 };
@@ -124,10 +126,10 @@ class QueryResult : public BaseQueryResult {
   //! column has. `can_rename` restricts which repeated names may be renamed -
   //! a repeated name it rejects is left alone
   static bool DeduplicateColumns(
-    std::vector<Identifier>& names,
+    std::span<Identifier> names,
     const std::function<bool(const Identifier&)>& can_rename = nullptr,
     const std::string& separator = ":");
-  static bool DeduplicateColumns(std::vector<std::string>& names,
+  static bool DeduplicateColumns(std::span<std::string> names,
                                  const std::string& separator = ":");
   template<typename NAME_OF, typename RENAME, typename CAN_RENAME>
   static bool DeduplicateNames(idx_t count, NAME_OF&& name_of, RENAME&& rename,
@@ -175,22 +177,22 @@ class QueryResult : public BaseQueryResult {
   template<typename FORMAT = ChunkFormat>
   RetainedPayloadsOf<FORMAT>& Collection() {
     PrepareCollected(FORMAT::NAME);
-    return collection->Cast<RetainedCollectionOf<FORMAT>>().Get();
+    return downCast<RetainedCollectionOf<FORMAT>>(*collection).Get();
   }
   //! Blocking. Same as Collection() but takes ownership of the collection. The
   //! QueryResult is empty afterward.
   template<typename FORMAT = ChunkFormat>
   std::unique_ptr<RetainedPayloadsOf<FORMAT>> TakeCollection() {
     PrepareCollected(FORMAT::NAME);
-    auto taken = collection->Cast<RetainedCollectionOf<FORMAT>>().Take();
+    auto taken = downCast<RetainedCollectionOf<FORMAT>>(*collection).Take();
     collection.reset();
     return taken;
   }
   //! Throws when FORMAT is not the result's format
   template<typename FORMAT>
   const typename FORMAT::GlobalState& FormatState() const {
-    return CheckedFormatState(FORMAT::NAME)
-      .template Cast<typename FORMAT::GlobalState>();
+    return downCast<typename FORMAT::GlobalState>(
+      CheckedFormatState(FORMAT::NAME));
   }
   //! Get the rowcount of the result. Will materialize the full result if it
   //! hadn't yet.
@@ -214,7 +216,7 @@ class QueryResult : public BaseQueryResult {
       return chunk;
     } else {
       PrepareCollected(FORMAT::NAME);
-      return collection->Cast<RetainedCollectionOf<FORMAT>>().Fetch();
+      return downCast<RetainedCollectionOf<FORMAT>>(*collection).Fetch();
     }
   }
   //! Fetches a DataChunk from the query result. The vectors are not normalized

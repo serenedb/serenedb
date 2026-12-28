@@ -248,7 +248,7 @@ def generate_subclass_equals(entry):
     ]
     comparable = [m for m in entry.get('members', []) if member_should_be_compared(m)]
     if comparable:
-        lines.append(f'\tauto &other_p = other.Cast<{class_name}>();')
+        lines.append(f'\tauto &other_p = downCast<{class_name}>(other);')
         for member in comparable:
             lines.extend(generate_member_comparison(member, indent='\t'))
     lines.append('\treturn true;')
@@ -280,6 +280,7 @@ def generate_member_copy(member, indent='\t'):
 
     if is_parsed_expression_list(type_str):
         return [
+            f'{indent}copy->{field}.reserve({field}.size());',
             f'{indent}for (auto &child : {field}) {{',
             f'{ii}copy->{field}.push_back(child->Copy());',
             f'{indent}}}',
@@ -287,20 +288,21 @@ def generate_member_copy(member, indent='\t'):
 
     if is_order_modifier_ptr(type_str):
         base = member.get('base', 'ResultModifier')
-        return [f'{indent}copy->{field} = {field} ? irs::utils::downCast<OrderModifier>({field}->Copy()) : nullptr;']
+        return [f'{indent}copy->{field} = {field} ? downCast<OrderModifier>({field}->Copy()) : nullptr;']
 
     if type_str == 'TypeExpression*':
         return [
-            f'{indent}copy->{field} = {field} ? irs::utils::downCast<TypeExpression>({field}->Copy()) : nullptr;'
+            f'{indent}copy->{field} = {field} ? downCast<TypeExpression>({field}->Copy()) : nullptr;'
         ]
 
     if type_str == 'SelectStatement*':
         return [
-            f'{indent}copy->{field} = {field} ? irs::utils::downCast<SelectStatement>({field}->Copy()) : nullptr;'
+            f'{indent}copy->{field} = {field} ? downCast<SelectStatement>({field}->Copy()) : nullptr;'
         ]
 
     if type_str == 'std::vector<CaseCheck>':
         return [
+            f'{indent}copy->{field}.reserve({field}.size());',
             f'{indent}for (auto &check : {field}) {{',
             f'{ii}CaseCheck new_check;',
             f'{ii}new_check.when_expr = check.when_expr->Copy();',
@@ -311,6 +313,7 @@ def generate_member_copy(member, indent='\t'):
 
     if type_str == 'std::vector<FunctionArgument>':
         return [
+            f'{indent}copy->{field}.reserve({field}.size());',
             f'{indent}for (auto &arg : {field}) {{',
             f'{ii}copy->{field}.emplace_back(arg.Copy());',
             f'{indent}}}',
@@ -318,6 +321,7 @@ def generate_member_copy(member, indent='\t'):
 
     if type_str == 'std::vector<OrderByNode>':
         return [
+            f'{indent}copy->{field}.reserve({field}.size());',
             f'{indent}for (auto &order : {field}) {{',
             f'{ii}copy->{field}.emplace_back(order.type, order.null_order, order.expression->Copy());',
             f'{indent}}}',
@@ -387,6 +391,7 @@ ENUM_TYPES = frozenset(
         'WindowBoundary',
         'WindowExcludeMode',
         'SubqueryType',
+        'ArrayQuantifier',
     }
 )
 
@@ -737,18 +742,18 @@ def _pattern_children_case(deref):
         '\tcase ExpressionClass::PATTERN: {',
         '\t\tswitch (GetExpressionType()) {',
         '\t\tcase ExpressionType::ALTERNATION: {',
-        '\t\t\tauto &cast_expr = Cast<AlternationExpression>();',
+        '\t\t\tauto &cast_expr = downCast<AlternationExpression>(*this);',
         f'\t\t\tresult.Append({star}cast_expr.child_left);',
         f'\t\t\tresult.Append({star}cast_expr.child_right);',
         '\t\t\tbreak;',
         '\t\t}',
         '\t\tcase ExpressionType::CONCATENATION:',
-        '\t\t\tfor (auto &child : Cast<ConcatenationExpression>().children) {',
+        '\t\t\tfor (auto &child : downCast<ConcatenationExpression>(*this).children) {',
         f'\t\t\t\tresult.Append({star}child);',
         '\t\t\t}',
         '\t\t\tbreak;',
         '\t\tcase ExpressionType::QUANTIFIER:',
-        f'\t\t\tresult.Append({star}Cast<QuantifiedExpression>().child);',
+        f'\t\t\tresult.Append({star}downCast<QuantifiedExpression>(*this).child);',
         '\t\t\tbreak;',
         '\t\tcase ExpressionType::ANCHOR:',
         '\t\t\t// an anchor takes no row and has nothing under it',
@@ -779,7 +784,7 @@ def _generate_base_children_switch(entries, base_functions, sig, result_type, me
             no_child_enums.append(enum_val)
             continue
         lines.append(f'\tcase ExpressionClass::{enum_val}: {{')
-        lines.append(f'\t\tauto &cast_expr = Cast<{class_name}>();')
+        lines.append(f'\t\tauto &cast_expr = downCast<{class_name}>(*this);')
         for member in iterable:
             lines.extend(member_appends_fn(member, 'cast_expr'))
         lines.append('\t\tbreak;')

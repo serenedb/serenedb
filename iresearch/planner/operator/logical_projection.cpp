@@ -11,10 +11,14 @@
 
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/main/config.hpp"
+#include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -96,11 +100,47 @@ optional_ptr<LogicalProjection> LogicalProjection::Writable(
   if (!op || op->type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return nullptr;
   }
-  auto& projection = op->Cast<LogicalProjection>();
+  auto& projection = downCast<LogicalProjection>(*op);
   if (projection.ReachesExpressionPushdown()) {
     return nullptr;
   }
   return projection;
+}
+
+bool LogicalProjection::TryLiftAboveSort(
+  std::vector<BoundOrderByNode>& orders) const {
+  const auto is_column = [](const Expression& expression) {
+    return expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF;
+  };
+  const auto key_input =
+    [&](const BoundOrderByNode& order) -> const Expression* {
+    if (!is_column(*order.expression)) {
+      return nullptr;
+    }
+    const auto binding =
+      downCast<BoundColumnRefExpression>(*order.expression).Binding();
+    if (binding.table_index != table_index ||
+        !is_column(GetExpression(binding))) {
+      return nullptr;
+    }
+    return &GetExpression(binding);
+  };
+  if (absl::c_any_of(
+        orders,
+        [&](const BoundOrderByNode& order) { return !key_input(order); }) ||
+      absl::c_any_of(expressions,
+                     [](const std::unique_ptr<Expression>& expr) {
+                       return expr->IsVolatile();
+                     }) ||
+      absl::c_all_of(expressions, [&](const std::unique_ptr<Expression>& expr) {
+        return is_column(*expr);
+      })) {
+    return false;
+  }
+  for (auto& order : orders) {
+    order.expression = key_input(order)->Copy();
+  }
+  return true;
 }
 
 bool LogicalProjection::IsComputed(const Expression& expression) {
@@ -126,7 +166,7 @@ bool LogicalProjection::TryInlineChild(LogicalOperator& op) {
       op.children[0]->type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return false;
   }
-  auto& child = op.children[0]->Cast<LogicalProjection>();
+  auto& child = downCast<LogicalProjection>(*op.children[0]);
   if (!TryInline(op, child.expressions, child.table_index)) {
     return false;
   }
@@ -136,11 +176,11 @@ bool LogicalProjection::TryInlineChild(LogicalOperator& op) {
 
 bool LogicalProjection::TryInlineChild(
   LogicalOperator& op,
-  const irs::containers::NodeHashSet<TableIndex>& children) {
+  const irs::containers::FlatHashSet<TableIndex>& children) {
   return op.children.size() == 1 &&
          op.children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION &&
          children.contains(
-           op.children[0]->Cast<LogicalProjection>().table_index) &&
+           downCast<LogicalProjection>(*op.children[0]).table_index) &&
          TryInlineChild(op);
 }
 
@@ -160,8 +200,8 @@ bool LogicalProjection::ReachesExpressionPushdown() const {
   for (const LogicalOperator* op = children[0].get();;
        op = op->children[0].get()) {
     if (op->type == LogicalOperatorType::LOGICAL_GET) {
-      return op->Cast<LogicalGet>().function.projection_expression_pushdown !=
-             nullptr;
+      return downCast<LogicalGet>(*op)
+               .function.projection_expression_pushdown != nullptr;
     }
     if (op->type != LogicalOperatorType::LOGICAL_PROJECTION) {
       return false;

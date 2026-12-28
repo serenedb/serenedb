@@ -1013,8 +1013,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 1 AND b > 9 AND b < 1 ORDER BY b;
 ----
 QUERY PLAN
-ORDER_BY (est=0) Order By: b ASC
-  EMPTY_RESULT
+EMPTY_RESULT
 
 # Boundary equality: b >= 5 AND b <= 5 is equivalent to b = 5 → point lookup.
 query
@@ -1045,8 +1044,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 1 AND b > 5 AND val IS NULL ORDER BY b;
 ----
 QUERY PLAN
-ORDER_BY (est=0) Order By: b ASC
-  EMPTY_RESULT
+EMPTY_RESULT
 
 # --- RYOW: range lookup within a transaction ---
 

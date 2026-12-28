@@ -13,6 +13,7 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -28,7 +29,7 @@ static std::unique_ptr<FunctionData> ListTransformBind(
   arguments[0] =
     BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
 
-  auto& bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
+  auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
   bound_function.SetReturnType(
     LogicalType::LIST(bound_lambda_expr.LambdaExpr()->GetReturnType()));
   auto has_index = bound_lambda_expr.ParameterCount() == 2;
@@ -37,7 +38,7 @@ static std::unique_ptr<FunctionData> ListTransformBind(
 }
 
 static LogicalType ListTransformBindLambda(
-  ClientContext& context, const std::vector<LogicalType>& function_child_types,
+  ClientContext& context, std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   return LambdaFunctions::BindBinaryChildren(function_child_types,

@@ -11,11 +11,14 @@
 
 #include "iresearch/parser/query_node/select_node.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -43,7 +46,7 @@ optional_ptr<ExpressionListRef> SelectNode::GetValuesList() const {
     aggregate_handling == AggregateHandling::STANDARD_HANDLING &&
     select_list.size() == 1 && !select_list[0]->HasAlias() &&
     select_list[0]->Equals(StarExpression());
-  return is_list ? &from_table->Cast<ExpressionListRef>() : nullptr;
+  return is_list ? &downCast<ExpressionListRef>(*from_table) : nullptr;
 }
 
 std::string SelectNode::ToString() const {
@@ -59,7 +62,7 @@ std::string SelectNode::ToString() const {
       if (modifier->type != ResultModifierType::DISTINCT_MODIFIER) {
         return;
       }
-      auto& targets = modifier->Cast<DistinctModifier>().distinct_on_targets;
+      auto& targets = downCast<DistinctModifier>(*modifier).distinct_on_targets;
       absl::StrAppend(out, "DISTINCT ", targets.empty() ? "" : "ON (",
                       absl::StrJoin(targets, ", ", ToStringFormatter()),
                       targets.empty() ? "" : ") ");
@@ -119,7 +122,7 @@ bool SelectNode::Equals(const QueryNode* other_p) const {
   if (this == other_p) {
     return true;
   }
-  auto& other = other_p->Cast<SelectNode>();
+  auto& other = downCast<SelectNode>(*other_p);
 
   if (aggregate_handling != other.aggregate_handling) {
     return false;
@@ -160,12 +163,14 @@ bool SelectNode::Equals(const QueryNode* other_p) const {
 
 std::unique_ptr<QueryNode> SelectNode::Copy() const {
   auto result = std::make_unique<SelectNode>();
+  result->select_list.reserve(select_list.size());
   for (auto& child : select_list) {
     result->select_list.push_back(child->Copy());
   }
   result->from_table = from_table ? from_table->Copy() : nullptr;
   result->where_clause = where_clause ? where_clause->Copy() : nullptr;
   // groups
+  result->groups.group_expressions.reserve(groups.group_expressions.size());
   for (auto& group : groups.group_expressions) {
     result->groups.group_expressions.push_back(group->Copy());
   }
@@ -176,6 +181,16 @@ std::unique_ptr<QueryNode> SelectNode::Copy() const {
   result->sample = sample ? sample->Copy() : nullptr;
   this->CopyProperties(*result);
   return std::move(result);
+}
+
+void SelectNode::VerifyGroups(const Deserializer& deserializer) const {
+  const ProjectionIndex count(groups.group_expressions.size());
+  if (absl::c_any_of(groups.grouping_sets, [&](const GroupingSet& set) {
+        return !set.empty() && *set.rbegin() >= count;
+      })) {
+    deserializer.ThrowInvalid(
+      "A grouping set names a group that doesn't exist");
+  }
 }
 
 }  // namespace duckdb

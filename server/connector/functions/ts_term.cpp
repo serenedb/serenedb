@@ -42,8 +42,8 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
   }
 
   irs::TermClause clause{
-    .scorer = LeafScorer(column_info),
     .boost = ctx.boost,
+    .scorer = LeafScorer(column_info),
   };
   // SetupTermClause declines for unsupported column types (it is shared with
   // the speculative comparison path); under ts_* syntax that is a user error.
@@ -145,6 +145,12 @@ void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
   if (!all) {
     SetMinMatch(*node.node, min_match);
   }
+}
+
+bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text) {
+  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{analyzer.Traits()};
+  AnalyzeText(analyzer, text, tokens);
+  return !tokens.terms().empty();
 }
 
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,

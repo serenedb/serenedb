@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <span>
 #include <string>
@@ -36,6 +38,8 @@
 namespace sdb::catalog {
 
 struct ObjectName {
+  bool operator==(const ObjectName&) const = default;
+
   NameKey key;
   Oid oid = 0;
 };
@@ -74,6 +78,12 @@ struct OwnTypes {
 
 OwnTypes OwnTypesOf(const Object& object);
 
+using ArrayNames = irs::containers::FlatHashMap<Oid, std::string>;
+
+std::string ArrayTypeName(const CatalogVersion& version, const Object& element,
+                          ArrayNames& known);
+absl::InlinedVector<std::string_view, 4> ElementNamesOf(std::string_view array);
+
 struct NamedType {
   const Object* object = nullptr;
   bool array = false;
@@ -88,6 +98,8 @@ std::string DefaultConstraintName(const Header& header,
                                   const ColumnNames& names,
                                   const Constraint& constraint);
 
+[[noreturn]] void ThrowHasThisName(const CatalogView& view,
+                                   const Object& object);
 void CheckNewNames(const CatalogView& view, const Object& object);
 void CheckNewNames(const CatalogView& view, const Object& object, Oid schema);
 

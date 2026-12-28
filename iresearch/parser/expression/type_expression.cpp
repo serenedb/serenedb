@@ -25,7 +25,7 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -33,7 +33,7 @@ namespace duckdb {
 bool TypeExpression::IsSQLType(LogicalTypeId id) {
   static const auto admitted_ids = [] {
     // TYPE has SQL syntax but is not included in AllTypes.
-    irs::containers::NodeHashSet<LogicalTypeId> ids{LogicalTypeId::SQLNULL,
+    irs::containers::FlatHashSet<LogicalTypeId> ids{LogicalTypeId::SQLNULL,
                                                     LogicalTypeId::TYPE};
     for (auto& type : LogicalType::AllTypes()) {
       ids.insert(type.id());
@@ -74,7 +74,7 @@ struct StackItem {
 static void PushChild(std::vector<StackItem>& stack,
                       const ParsedExpression& child) {
   if (child.GetExpressionClass() == ExpressionClass::TYPE) {
-    stack.push_back(StackItem{&child.Cast<TypeExpression>(), ""});
+    stack.push_back(StackItem{&downCast<TypeExpression>(child), ""});
   } else {
     stack.push_back(StackItem{nullptr, child.ToString()});
   }
@@ -87,7 +87,7 @@ static const ConstantExpression* CollationOf(
       children.back()->GetAlias() != "collation") {
     return nullptr;
   }
-  return &children.back()->Cast<ConstantExpression>();
+  return &downCast<ConstantExpression>(*children.back());
 }
 
 std::string TypeExpression::ToString() const {
@@ -311,7 +311,7 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(
     if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
       throw InternalException("Unbound type does not wrap a type expression");
     }
-    return irs::utils::downCast<TypeExpression>(expr->Copy());
+    return downCast<TypeExpression>(expr->Copy());
   }
 
   std::vector<std::unique_ptr<ParsedExpression>> children;

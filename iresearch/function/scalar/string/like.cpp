@@ -26,73 +26,88 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "re2/segment_plan.h"
 
 namespace duckdb {
+namespace {
 
-static bool GlobMatchesBracket(char s, const char* pattern, idx_t plen,
+IRS_NO_INLINE bool GlobMultiByteCharacter(const char* data, idx_t size,
+                                          idx_t& pos, uint32_t& character) {
+  const auto* bytes = reinterpret_cast<const irs::byte_type*>(data);
+  size_t end = pos;
+  while (end > 0 && pos - end < 3 &&
+         irs::utf8_utils::IsContinuation(data[end])) {
+    end--;
+  }
+  if (end < pos) {
+    irs::utf8_utils::DecodeReplacing(bytes, size, end);
+    if (end > pos) {
+      return false;
+    }
+  }
+  end = pos;
+  character = irs::utf8_utils::DecodeReplacing(bytes, size, end);
+  pos = end;
+  return true;
+}
+
+IRS_FORCE_INLINE bool GlobCharacter(const char* data, idx_t size, idx_t& pos,
+                                    uint32_t& character) {
+  if (absl::ascii_isascii(static_cast<uint8_t>(data[pos]))) [[likely]] {
+    character = static_cast<uint8_t>(data[pos++]);
+    return true;
+  }
+  auto end = pos;
+  const bool starts_here = GlobMultiByteCharacter(data, size, end, character);
+  pos = end;
+  return starts_here;
+}
+
+}  // namespace
+
+static bool GlobMatchesBracket(uint32_t s, const char* pattern, idx_t plen,
                                idx_t& pidx, bool& valid_pattern) {
-  if (pidx == plen) {
-    valid_pattern = false;
+  idx_t pos = pidx;
+  valid_pattern = false;
+  if (pos == plen) {
     return false;
   }
   // check the first character
   // if it is an exclamation mark we need to invert our logic
-  bool invert = false;
-  if (pattern[pidx] == '!') {
-    invert = true;
-    pidx++;
-  }
-  bool found_match = invert;
-  idx_t start_pos = pidx;
-  bool found_closing_bracket = false;
+  const bool invert = pattern[pos] == '!';
+  pos += invert;
+  bool found_match = false;
+  const idx_t start_pos = pos;
   // now check the remainder of the pattern
-  while (pidx < plen) {
-    auto p = pattern[pidx];
+  while (pos < plen) {
     // if the first character is a closing bracket, we match it literally
     // otherwise it indicates an end of bracket
-    if (p == ']' && pidx > start_pos) {
+    if (pattern[pos] == ']' && pos > start_pos) {
       // end of bracket found: we are done
-      found_closing_bracket = true;
-      pidx++;
-      break;
+      pidx = pos + 1;
+      valid_pattern = true;
+      return found_match != invert;
     }
-    if (pidx + 1 == plen) {
+    uint32_t first;
+    GlobCharacter(pattern, plen, pos, first);
+    if (pos == plen) {
       // no next character!
-      break;
+      return false;
     }
-    bool matches;
-    if (pattern[pidx + 1] == '-') {
+    uint32_t last = first;
+    if (pattern[pos] == '-') {
       // range! find the next character in the range
-      if (pidx + 2 == plen) {
-        break;
+      if (++pos == plen) {
+        return false;
       }
-      auto next_char = pattern[pidx + 2];
-      // check if the current character is within the range
-      matches = s >= p && s <= next_char;
-      // shift the pattern forward past the range
-      pidx += 3;
-    } else {
-      // no range! perform a direct match
-      matches = p == s;
-      // shift the pattern forward past the character
-      pidx++;
+      GlobCharacter(pattern, plen, pos, last);
     }
-    if (found_match == invert && matches) {
-      // found a match! set the found_matches flag
-      // we keep on pattern matching after this until we reach the end bracket
-      // however, we don't need to update the found_match flag anymore
-      found_match = !invert;
-    }
+    found_match |= s >= first && s <= last;
   }
-  if (!found_closing_bracket) {
-    // no end of bracket: invalid pattern
-    valid_pattern = false;
-    return false;
-  }
-  valid_pattern = true;
-  return found_match;
+  // no end of bracket: invalid pattern
+  return false;
 }
 
 bool Glob(const char* string, idx_t slen, const char* pattern, idx_t plen,
@@ -130,19 +145,33 @@ bool Glob(const char* string, idx_t slen, const char* pattern, idx_t plen,
         case '?':
           // when enabled: matches anything but null
           if (allow_question_mark) {
-            matched = true;
-          } else {
-            matched = string[sidx] == p;
+            uint32_t s;
+            if (!GlobCharacter(string, slen, sidx, s)) {
+              break;
+            }
+            pidx++;
+            continue;
           }
+          matched = string[sidx] == p;
           next_pidx = pidx + 1;
           break;
         case '[': {
           next_pidx = pidx + 1;
+          idx_t next_sidx = sidx;
+          uint32_t s;
+          if (!GlobCharacter(string, slen, next_sidx, s)) {
+            break;
+          }
           bool valid_pattern;
-          matched = GlobMatchesBracket(string[sidx], pattern, plen, next_pidx,
-                                       valid_pattern);
+          matched =
+            GlobMatchesBracket(s, pattern, plen, next_pidx, valid_pattern);
           if (!valid_pattern) {
             return false;
+          }
+          if (matched) {
+            sidx = next_sidx;
+            pidx = next_pidx;
+            continue;
           }
           break;
         }
@@ -682,8 +711,8 @@ void LikeEscapeFunction(DataChunk& args, ExpressionState& state,
       !ConstantVector::IsNull(escape)) {
     auto escape_str = *ConstantVector::GetData<string_t>(escape);
     if (escape_str.GetSize() <= 1) {
-      auto& lstate =
-        ExecuteFunctionState::GetFunctionState(state)->Cast<LikeLocalState>();
+      auto& lstate = downCast<LikeLocalState>(
+        *ExecuteFunctionState::GetFunctionState(state));
       LikeMatchPatterns<INVERT, BYTES>(
         lstate, str, pattern, escape_str.GetSize() == 1,
         GetEscapeChar(escape_str, BYTES), result);
@@ -727,7 +756,7 @@ template<bool INVERT>
 void ILikeEscapeFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<ILikeLocalState>();
+    downCast<ILikeLocalState>(*ExecuteFunctionState::GetFunctionState(state));
   auto& str_vec = args.data[0];
   auto& pattern_vec = args.data[1];
   auto& escape_vec = args.data[2];
@@ -757,7 +786,7 @@ void ILikeEscapeFunction(DataChunk& args, ExpressionState& state,
 template<bool INVERT, bool KNOWN_ASCII>
 void ILikeFunction(DataChunk& input, ExpressionState& state, Vector& result) {
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<ILikeLocalState>();
+    downCast<ILikeLocalState>(*ExecuteFunctionState::GetFunctionState(state));
   auto& pattern_vec = input.data[1];
   string_t escape("\\", 1);
   string_t pattern;
@@ -793,14 +822,14 @@ std::unique_ptr<BaseStatistics> ILikePropagateStats(
 template<bool INVERT, bool BYTES>
 void RegularLikeFunction(DataChunk& input, ExpressionState& state,
                          Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   if (func_expr.BindInfo()) {
-    auto& matcher = func_expr.BindInfo()->Cast<LikeMatcher>();
+    auto& matcher = downCast<LikeMatcher>(*func_expr.BindInfo());
     // use fast like matcher
     MatchAll<INVERT>(matcher, input.data[0], result);
   } else {
     auto& lstate =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<LikeLocalState>();
+      downCast<LikeLocalState>(*ExecuteFunctionState::GetFunctionState(state));
     LikeMatchPatterns<INVERT, BYTES>(lstate, input.data[0], input.data[1], true,
                                      '\\', result);
   }
@@ -842,7 +871,7 @@ FilterPropagateResult PatternFilterPrune(
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
     auto& escape_value =
-      children[2]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*children[2]).GetValue();
     if (escape_value.IsNull() || StringValue::Get(escape_value).size() > 1) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
@@ -857,7 +886,8 @@ FilterPropagateResult PatternFilterPrune(
   if (!column_stats->CanHaveNoNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
-  auto& pattern_value = children[1]->Cast<BoundConstantExpression>().GetValue();
+  auto& pattern_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (pattern_value.IsNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
@@ -901,6 +931,7 @@ ScalarFunction LikeEscapeOverload(const char* name) {
     like_escape.SetCollationHandling(
       FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
   }
+  like_escape.SetFallible();
   return like_escape;
 }
 
@@ -977,6 +1008,7 @@ ScalarFunction IlikeEscapeFun::GetFunction() {
     .AddParameter("escape_character", LogicalType::VARCHAR);
   ilike_escape.SetCollationHandling(
     FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
+  ilike_escape.SetFallible();
   return ilike_escape;
 }
 
@@ -990,6 +1022,7 @@ ScalarFunction NotIlikeEscapeFun::GetFunction() {
     .AddParameter("escape_character", LogicalType::VARCHAR);
   not_ilike_escape.SetCollationHandling(
     FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
+  not_ilike_escape.SetFallible();
   return not_ilike_escape;
 }
 ScalarFunctionSet LikeEscapeFun::GetFunctions() {
@@ -1092,13 +1125,16 @@ static void AppendEscape(std::string& result, std::string_view pattern,
 }
 
 static std::string SimilarToRegex(const string_t& pattern_str,
-                                  std::string_view escape) {
+                                  std::string_view escape,
+                                  bool shortest_prefix) {
   auto pattern = pattern_str.GetData();
   auto plen = pattern_str.GetSize();
 
-  std::string result;
+  static constexpr std::string_view GROUP = "(?:";
+  std::string result = "^";
   result.reserve(plen + 6);
-  result += "^(?:";
+  const auto prefix_group = result.size();
+  result += GROUP;
 
   bool after_escape = false;
   idx_t nquotes = 0;
@@ -1110,7 +1146,10 @@ static std::string SimilarToRegex(const string_t& pattern_str,
     if (after_escape) {
       if (pchar == '"' && bracket_depth < 1) {
         // escape-double-quote marks the start/end of the captured substring
-        if (nquotes == 0) {
+        if (nquotes == 0 && shortest_prefix) {
+          result.replace(prefix_group, GROUP.size(), "(?U:");
+          result += ")(";
+        } else if (nquotes == 0) {
           result += "){1,1}?(";
         } else if (nquotes == 1) {
           result += "){1,1}(?:";
@@ -1173,8 +1212,18 @@ static void SimilarToEscapeFunction(DataChunk& args, ExpressionState&,
                                     Vector& result) {
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, args.size(), [&](const string_t& pattern) {
-      return StringVector::AddString(result, SimilarToRegex(pattern, "\\"));
+      return StringVector::AddString(result,
+                                     SimilarToRegex(pattern, "\\", false));
     });
+}
+
+static string_t SimilarToRegex(Vector& result, const string_t& pattern,
+                               const string_t& escape, bool shortest_prefix) {
+  CheckEscapeString(escape, false);
+  return StringVector::AddString(
+    result, SimilarToRegex(pattern,
+                           std::string_view{escape.GetData(), escape.GetSize()},
+                           shortest_prefix));
 }
 
 static void SimilarToEscapeWithEscapeFunction(DataChunk& args, ExpressionState&,
@@ -1182,10 +1231,17 @@ static void SimilarToEscapeWithEscapeFunction(DataChunk& args, ExpressionState&,
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](const string_t& pattern, const string_t& escape) {
-      CheckEscapeString(escape, false);
-      return StringVector::AddString(
-        result, SimilarToRegex(pattern, std::string_view{escape.GetData(),
-                                                         escape.GetSize()}));
+      return SimilarToRegex(result, pattern, escape, false);
+    });
+}
+
+static void SimilarToEscapeShortestPrefixFunction(DataChunk& args,
+                                                  ExpressionState&,
+                                                  Vector& result) {
+  TernaryExecutor::Execute<string_t, string_t, bool, string_t>(
+    args.data[0], args.data[1], args.data[2], result,
+    [&](const string_t& pattern, const string_t& escape, bool shortest_prefix) {
+      return SimilarToRegex(result, pattern, escape, shortest_prefix);
     });
 }
 
@@ -1196,6 +1252,9 @@ ScalarFunctionSet SimilarToEscapeFun::GetFunctions() {
   similar_to_escape.AddFunction(
     ScalarFunction({LogicalType::VARCHAR, LogicalType::VARCHAR},
                    LogicalType::VARCHAR, SimilarToEscapeWithEscapeFunction));
+  similar_to_escape.AddFunction(ScalarFunction(
+    {LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::BOOLEAN},
+    LogicalType::VARCHAR, SimilarToEscapeShortestPrefixFunction));
   similar_to_escape.SetFallible();
   return similar_to_escape;
 }

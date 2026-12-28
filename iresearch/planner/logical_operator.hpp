@@ -49,6 +49,7 @@ class LogicalOperator {
 
   //! The type of the logical operator
   LogicalOperatorType type;
+  bool has_estimated_cardinality;
   //! The set of children of the operator
   std::vector<std::unique_ptr<LogicalOperator>> children;
   //! The set of expressions contained within the operator, if any
@@ -58,7 +59,6 @@ class LogicalOperator {
   std::vector<LogicalType> types;
   //! Estimated Cardinality
   idx_t estimated_cardinality;
-  bool has_estimated_cardinality;
 
  public:
   virtual LogicalPlanSQLExportResult ToSQL(
@@ -89,6 +89,7 @@ class LogicalOperator {
   //! Returns true if this operator or any of its descendants contains a
   //! volatile expression
   bool HasVolatileExpressions() const;
+  bool ReturnsOneRow(const std::vector<TableIndex>& one_row_ctes = {}) const;
 
   virtual std::string GetName() const;
   virtual InsertionOrderPreservingMap<std::string> ParamsToString() const;
@@ -134,26 +135,9 @@ class LogicalOperator {
     std::unique_ptr<LogicalOperator> copy) const;
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (TARGET::TYPE != LogicalOperatorType::LOGICAL_INVALID &&
-        type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast logical operator to type - logical operator type "
-        "mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (TARGET::TYPE != LogicalOperatorType::LOGICAL_INVALID &&
-        type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast logical operator to type - logical operator type "
-        "mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == LogicalOperatorType::LOGICAL_INVALID || type == T::TYPE;
   }
 };
 

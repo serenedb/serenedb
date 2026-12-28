@@ -12,14 +12,13 @@
 #include "iresearch/common/compressed_file_system.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <zlib.h>
 
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/client_context.hpp"
-
-#define ZLIB_CONST
-#include <zlib.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -32,8 +31,8 @@ class CodecStreamWrapper : public StreamWrapper {
   CodecStreamWrapper(BlockCodec codec_p, std::string name_p,
                      bool require_stream_p)
     : codec(codec_p),
-      name(std::move(name_p)),
-      require_stream(require_stream_p) {}
+      require_stream(require_stream_p),
+      name(std::move(name_p)) {}
 
   void Initialize(QueryContext context, CompressedFile& file_p,
                   bool write) override {
@@ -86,11 +85,11 @@ class CodecStreamWrapper : public StreamWrapper {
 
  private:
   const BlockCodec codec;
-  const std::string name;
   const bool require_stream;
+  bool started = false;
+  const std::string name;
   CompressedFile* file = nullptr;
   std::unique_ptr<BlockStreamDecoder> decoder;
-  bool started = false;
 };
 
 class CodecPieceCompressor : public PieceCompressor {
@@ -517,18 +516,18 @@ void CompressedFile::AbortCompressedWrite() {
 
 int64_t CompressedFileSystem::Read(FileHandle& handle, void* buffer,
                                    int64_t nr_bytes) {
-  auto& compressed_file = handle.Cast<CompressedFile>();
+  auto& compressed_file = downCast<CompressedFile>(handle);
   return compressed_file.ReadData(buffer, nr_bytes);
 }
 
 int64_t CompressedFileSystem::Write(FileHandle& handle, void* buffer,
                                     int64_t nr_bytes) {
-  auto& compressed_file = handle.Cast<CompressedFile>();
+  auto& compressed_file = downCast<CompressedFile>(handle);
   return compressed_file.WriteData(data_ptr_cast(buffer), nr_bytes);
 }
 
 void CompressedFileSystem::Reset(FileHandle& handle) {
-  auto& compressed_file = handle.Cast<CompressedFile>();
+  auto& compressed_file = downCast<CompressedFile>(handle);
   compressed_file.child_handle->Reset();
   // Preserve the query context across a reset so re-reads (e.g. the scan after
   // the CSV sniffer) stay attributed.
@@ -536,19 +535,19 @@ void CompressedFileSystem::Reset(FileHandle& handle) {
 }
 
 int64_t CompressedFileSystem::GetFileSize(FileHandle& handle) {
-  auto& compressed_file = handle.Cast<CompressedFile>();
+  auto& compressed_file = downCast<CompressedFile>(handle);
   return NumericCast<int64_t>(compressed_file.child_handle->GetFileSize());
 }
 
 bool CompressedFileSystem::OnDiskFile(FileHandle& handle) {
-  auto& compressed_file = handle.Cast<CompressedFile>();
+  auto& compressed_file = downCast<CompressedFile>(handle);
   return compressed_file.child_handle->OnDiskFile();
 }
 
 bool CompressedFileSystem::CanSeek() { return false; }
 
 void CompressedFileSystem::AbortFileWrite(FileHandle& handle) {
-  handle.Cast<CompressedFile>().AbortCompressedWrite();
+  downCast<CompressedFile>(handle).AbortCompressedWrite();
 }
 
 }  // namespace duckdb

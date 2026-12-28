@@ -25,7 +25,6 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -39,6 +38,7 @@
 #include "iresearch/planner/sql_export/bound_expression_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -47,7 +47,7 @@ static LogicalType SemanticExpressionType(
   const BoundExpressionSQLExportContext& context) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
       context.resolve_binding) {
-    auto& column = expression.Cast<BoundColumnRefExpression>();
+    auto& column = downCast<BoundColumnRefExpression>(expression);
     auto resolved = context.resolve_binding(column.Binding());
     if (resolved) {
       const bool matches_optimizer_type =
@@ -120,7 +120,7 @@ static LogicalPlanSQLExportResult ExportContextExpressions(
   for (idx_t i = 0; i < op.expressions.size(); i++) {
     auto expression_path =
       LogicalPlanSQLExportHelpers::PlanExpressionPath(path, i);
-    auto expression = exporter(op.expressions[i]->Cast<EXPRESSION>(),
+    auto expression = exporter(downCast<EXPRESSION>(*op.expressions[i]),
                                expression_context, expression_path);
     if (expression.HasError()) {
       return LogicalPlanSQLExportResult::Failure(expression);
@@ -543,52 +543,6 @@ LogicalPlanSQLExportResult LogicalAggregate::ToSQL(
   return LogicalPlanSQLExportResult::Success(std::move(relation));
 }
 
-LogicalPlanSQLExportResult LogicalDistinct::ToSQL(
-  LogicalPlanSQLExportContext& context,
-  const LogicalPlanVerificationPath& path) {
-  auto& op = *this;
-  D_ASSERT(op.children.size() == 1);
-  auto fields = LogicalPlanSQLExportHelpers::CreateFields(op, path);
-  if (fields.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(fields);
-  }
-  auto child = context.ExportChild(
-    *op.children[0], LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
-  if (child.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(child);
-  }
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
-                                                      {child.GetValue()});
-  auto expression_context =
-    LogicalPlanSQLExportHelpers::CreateBindingContext({child.GetValue()});
-  auto select = context.ForwardFields(child.GetValue(), fields.GetValue());
-  auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(op);
-  auto modifier = std::make_unique<DistinctModifier>();
-  idx_t expression_ordinal = 0;
-  // DISTINCT targets include optimizer-pruned full-row DISTINCT.
-  for (idx_t i = 0; i < distinct_targets.size(); i++) {
-    auto expression = context.ExportExpression(
-      op, expressions, expression_ordinal++, expression_context, path);
-    if (expression.HasError()) {
-      return LogicalPlanSQLExportResult::Failure(expression);
-    }
-    modifier->distinct_on_targets.push_back(std::move(expression.GetValue()));
-  }
-  select->modifiers.push_back(std::move(modifier));
-  if (order_by) {
-    auto order = ExportOrderModifier(op, context, path, order_by->orders,
-                                     expression_context, expression_ordinal);
-    if (order.HasError()) {
-      return LogicalPlanSQLExportResult::Failure(order);
-    }
-    select->modifiers.push_back(std::move(order.GetValue()));
-  }
-  select->from_table =
-    LogicalPlanSQLExportHelpers::CreateSubquery(std::move(child.GetValue()));
-  return LogicalPlanSQLExportResult::Success(
-    {std::move(select), std::move(fields.GetValue())});
-}
-
 LogicalPlanSQLExportResult LogicalOrder::ToSQL(
   LogicalPlanSQLExportContext& context,
   const LogicalPlanVerificationPath& path) {
@@ -623,14 +577,14 @@ LogicalPlanSQLExportResult LogicalWindow::ToSQL(
     return LogicalPlanSQLExportResult::Failure(fields);
   }
   if (op.children[0]->type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.children[0]->Cast<LogicalGet>();
+    auto& get = downCast<LogicalGet>(*op.children[0]);
     if (get.source_ordinality == OrdinalityType::WITH_ORDINALITY &&
         !get.ordinality_idx.IsValid()) {
       bool supported = op.expressions.size() == 1 &&
                        !get.table_filters.HasFilters() &&
                        !get.extra_info.sample_options;
       if (supported) {
-        auto& window = op.expressions[0]->Cast<BoundWindowExpression>();
+        auto& window = downCast<BoundWindowExpression>(*op.expressions[0]);
         supported =
           window.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER &&
           window.Partitions().empty() && window.OrderBy().empty() &&

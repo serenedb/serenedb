@@ -1,0 +1,52 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE ckn (id INT, d DATE, at TIMESTAMP);
+
+
+statement count 2
+INSERT INTO ckn VALUES (1, '2024-03-05', '2024-03-05 14:07:09'), (2, '2025-12-31', NULL);
+
+
+statement count 2
+COPY ckn TO '${__TEST_DIR__}/ckn.csv' (FORMAT csv, HEADER, DATEFORMAT '%d.%m.%Y', TIMESTAMPFORMAT '%H:%M', FORCE_QUOTE (d));
+
+
+statement count 2
+COPY (SELECT id, at AS "at, local", d + 1 AS next FROM ckn) TO '${__TEST_DIR__}/ckn_query.csv' (FORMAT csv, HEADER, DATEFORMAT '%d.%m.%Y', TIMESTAMPFORMAT '%H:%M');
+
+
+statement count 1
+COPY (SELECT 1 AS id, NULL AS n, union_value(k := 'x') AS u) TO '${__TEST_DIR__}/ckn_types.csv' (FORMAT csv, HEADER, FORCE_QUOTE (n, u));
+
+
+query
+SELECT replace(filename, '${__TEST_DIR__}/', '') AS file, replace(content, chr(10), '|') AS content FROM read_text('${__TEST_DIR__}/ckn*.csv') ORDER BY 1;
+----
+file	content
+ckn.csv	id,d,at|1,"05.03.2024",14:07|2,"31.12.2025",|
+ckn_query.csv	id,"at, local",next|1,14:07,06.03.2024|2,,01.01.2026|
+ckn_types.csv	id,n,u|1,,"x"|
+
+
+foreach format csv json
+
+
+statement count 2
+COPY ckn TO '${__TEST_DIR__}/ckn_${format}' (FORMAT ${format}, PARTITION_BY (d), DATEFORMAT '%Y');
+
+
+query
+SELECT split_part(replace(file, '${__TEST_DIR__}/ckn_${format}/', ''), '/', 1) AS dir FROM glob('${__TEST_DIR__}/ckn_${format}/*/*') g(file) ORDER BY 1;
+----
+dir
+d=2024
+d=2025
+
+
+endloop
+
+
+statement ok
+DROP TABLE ckn;

@@ -49,10 +49,10 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
       _codes{std::move(codes)},
       _query{std::move(query)},
       _metric{metric},
+      _inclusive{inclusive},
       _boost{boost},
       _threshold{threshold},
-      _entries{entries},
-      _inclusive{inclusive} {}
+      _entries{entries} {}
 
   const AnnEntries* Entries() const noexcept { return _entries; }
 
@@ -82,10 +82,10 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   AnnExactCodes _codes;
   std::vector<float> _query;
   VectorMetric _metric;
+  bool _inclusive;
   score_t _boost;
   std::optional<score_t> _threshold;
   const AnnEntries* _entries;
-  bool _inclusive;
 };
 
 extern template class QueryBuilderImpl<ExactVectorQuery>;

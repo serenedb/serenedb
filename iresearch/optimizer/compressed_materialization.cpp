@@ -33,6 +33,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -164,13 +165,13 @@ std::unique_ptr<Expression> CMHelper::CreateDefaultStatsAwareCast(
   ClientContext& context, std::unique_ptr<Expression> input,
   const LogicalType& target_type, const BaseStatistics& input_stats,
   std::unique_ptr<BaseStatistics>& result_stats) {
-  auto result =
-    BoundCastExpression::AddDefaultCastToType(std::move(input), target_type);
+  auto result = BoundCastExpression::AddSessionFreeCastToType(std::move(input),
+                                                              target_type);
   if (!BoundCastExpression::IsCast(*result)) {  // LCOV_EXCL_START
     throw InternalException(
       "Expected a cast in CMHelper::CreateDefaultStatsAwareCast");
   }  // LCOV_EXCL_STOP
-  auto& cast = result->Cast<BoundFunctionExpression>();
+  auto& cast = downCast<BoundFunctionExpression>(*result);
   CMUtils::MarkCast(cast);
   result_stats =
     BoundCastExpression::PropagateStatistics(cast, input_stats, context);
@@ -226,7 +227,7 @@ optional_ptr<std::unique_ptr<Expression>> CMHelper::RestoredValue(
       compress_type != CMExpressionType::CAST) {
     return nullptr;
   }
-  auto& restore_function = restore.Cast<BoundFunctionExpression>();
+  auto& restore_function = downCast<BoundFunctionExpression>(restore);
   const auto restore_type = compress_type == CMExpressionType::CAST
                               ? CMExpressionType::CAST
                               : CMExpressionType::DECOMPRESS;
@@ -457,7 +458,7 @@ CompressedMaterialization::TryGetVariantWrapperColumnRef(
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& function_expr = expr.Cast<BoundFunctionExpression>();
+  auto& function_expr = downCast<BoundFunctionExpression>(expr);
   if (!IsVariantWrapperFunction(function_expr) ||
       function_expr.GetChildren().size() != 1) {
     return nullptr;
@@ -467,7 +468,7 @@ CompressedMaterialization::TryGetVariantWrapperColumnRef(
       child.GetReturnType().id() != LogicalTypeId::VARIANT) {
     return nullptr;
   }
-  return child.Cast<BoundColumnRefExpression>();
+  return downCast<BoundColumnRefExpression>(child);
 }
 
 optional_ptr<BaseStatistics> CompressedMaterialization::GetVariantWrapperStats(
@@ -502,6 +503,14 @@ void CompressedMaterialization::UpdateBindingInfo(
   }
 }
 
+bool CompressedMaterialization::KeepsManyRows(LogicalTopN& top_n) {
+  static constexpr idx_t FEW_ROWS = 5000;
+  static constexpr idx_t LEAST_SHARE = 8;
+  const auto kept = top_n.limit + top_n.offset;
+  return kept > FEW_ROWS &&
+         kept >= top_n.children[0]->EstimateCardinality(context) / LEAST_SHARE;
+}
+
 void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator>& op) {
   if (TopN::CanOptimize(*op)) {  // Let's not mess with the TopN optimizer
     return;
@@ -510,8 +519,12 @@ void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator>& op) {
   switch (op->type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-    case LogicalOperatorType::LOGICAL_DISTINCT:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
+      break;
+    case LogicalOperatorType::LOGICAL_TOP_N:
+      if (!KeepsManyRows(downCast<LogicalTopN>(*op))) {
+        return;
+      }
       break;
     default:
       return;
@@ -546,15 +559,8 @@ void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator>& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       CompressComparisonJoin(op);
       break;
-    case LogicalOperatorType::LOGICAL_DISTINCT:
-      if (BucketDistinct(op)) {
-        materializing_parent = op.get();
-        CompressAggregate(op->children[0]);
-      } else {
-        CompressDistinct(op);
-      }
-      break;
     case LogicalOperatorType::LOGICAL_ORDER_BY:
+    case LogicalOperatorType::LOGICAL_TOP_N:
       CompressOrder(op);
       break;
     default:
@@ -696,7 +702,7 @@ bool CompressedMaterialization::CancelRestoreBelow(
       slot->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     return false;
   }
-  auto& ref = slot->Cast<BoundColumnRefExpression>();
+  auto& ref = downCast<BoundColumnRefExpression>(*slot);
   const auto binding = ref.Binding();
   if (CountReferences(holder.expressions, binding) != 1) {
     return false;
@@ -717,7 +723,7 @@ bool CompressedMaterialization::CancelRestoreBelow(
 bool CompressedMaterialization::CompressColumn(
   LogicalProjection& projection, idx_t column,
   std::unique_ptr<Expression> compress, const BaseStatistics& stats) {
-  auto& function = compress->Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(*compress);
   if (CancelRestoreBelow(projection, column, function, stats)) {
     return true;
   }
@@ -807,6 +813,19 @@ void CompressedMaterialization::CreateDecompressProjection(
   op->ResolveOwnTypes();
   const auto& types = op->types;
 
+  auto parent = materializing_parent;
+  if (!parent && path.size() > 1) {
+    parent = path[path.size() - 2].get().get();
+  }
+  const bool feeds_projection =
+    parent && parent->type == LogicalOperatorType::LOGICAL_PROJECTION;
+  column_binding_set_t read_bindings;
+  if (feeds_projection) {
+    for (auto& expression : parent->expressions) {
+      GetReferencedBindings(*expression, read_bindings);
+    }
+  }
+
   // Create decompress expressions for everything we compressed
   column_binding_map_t<std::vector<std::reference_wrapper<CMBindingInfo>>>
     binding_infos;
@@ -817,7 +836,13 @@ void CompressedMaterialization::CreateDecompressProjection(
   std::vector<optional_ptr<BaseStatistics>> statistics(bindings.size());
   bool casts_only = true;
   bool restores = false;
+  std::vector<idx_t> read_columns;
+  read_columns.reserve(bindings.size());
   for (idx_t col_idx = 0; col_idx < bindings.size(); col_idx++) {
+    if (feeds_projection && !read_bindings.contains(bindings[col_idx])) {
+      continue;
+    }
+    read_columns.push_back(col_idx);
     auto infos = binding_infos.find(bindings[col_idx]);
     if (infos == binding_infos.end()) {
       continue;
@@ -843,10 +868,6 @@ void CompressedMaterialization::CreateDecompressProjection(
     return;
   }
 
-  auto parent = materializing_parent;
-  if (!parent && path.size() > 1) {
-    parent = path[path.size() - 2].get().get();
-  }
   if (casts_only &&
       LogicalProjection::TryInline(
         parent, decompress_exprs, [&](const BoundColumnRefExpression& ref) {
@@ -855,16 +876,18 @@ void CompressedMaterialization::CreateDecompressProjection(
         })) {
     return;
   }
-  for (idx_t col_idx = 0; col_idx < bindings.size(); col_idx++) {
-    if (!decompress_exprs[col_idx]) {
-      decompress_exprs[col_idx] = std::make_unique<BoundColumnRefExpression>(
-        types[col_idx], bindings[col_idx]);
-    }
+  std::vector<std::unique_ptr<Expression>> restored_columns;
+  restored_columns.reserve(read_columns.size());
+  for (const auto col_idx : read_columns) {
+    restored_columns.push_back(decompress_exprs[col_idx]
+                                 ? std::move(decompress_exprs[col_idx])
+                                 : std::make_unique<BoundColumnRefExpression>(
+                                     types[col_idx], bindings[col_idx]));
   }
 
   // Replace op with a projection
   auto decompress_projection =
-    CMHelper::CreateProjection(optimizer, *op, std::move(decompress_exprs));
+    CMHelper::CreateProjection(optimizer, *op, std::move(restored_columns));
 
   decompress_projection->children.emplace_back(std::move(op));
   op = std::move(decompress_projection);
@@ -883,10 +906,11 @@ void CompressedMaterialization::CreateDecompressProjection(
   // Initialize a ColumnBindingReplacer with the new bindings and types
   ColumnBindingReplacer replacer;
   auto& replacement_bindings = replacer.replacement_bindings;
-  for (idx_t col_idx = 0; col_idx < bindings.size(); col_idx++) {
+  for (idx_t position = 0; position < read_columns.size(); position++) {
+    const auto col_idx = read_columns[position];
     const auto& old_binding = bindings[col_idx];
-    const auto& new_binding = new_bindings[col_idx];
-    const auto& new_type = new_types[col_idx];
+    const auto& new_binding = new_bindings[position];
+    const auto& new_type = new_types[position];
     replacement_bindings.emplace_back(old_binding, new_binding, new_type);
 
     // only publish statistics that describe the column type: for variant
@@ -933,7 +957,7 @@ CompressedMaterialization::GetCompressExpression(
   }
   if (stats.GetType().id() == LogicalTypeId::VARIANT &&
       input->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& function_expr = input->Cast<BoundFunctionExpression>();
+    auto& function_expr = downCast<BoundFunctionExpression>(*input);
     if (IsVariantWrapperFunction(function_expr) &&
         function_expr.GetChildren().size() == 1) {
       return GetVariantCompress(
@@ -1212,7 +1236,7 @@ CompressedMaterialization::GetVariantCompress(std::unique_ptr<Expression> input,
   // primitive variants, comparing the shredded value gives the same
   // equality/order semantics without materializing comparator blobs.
   if (input->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& function_expr = input->Cast<BoundFunctionExpression>();
+    auto& function_expr = downCast<BoundFunctionExpression>(*input);
     if (IsVariantWrapperFunction(function_expr) &&
         function_expr.GetChildren().size() == 1) {
       input = std::move(function_expr.GetChildrenMutable()[0]);

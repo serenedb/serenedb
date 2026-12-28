@@ -76,6 +76,7 @@ class LogicalOperatorVisitor {
   //! Return the projection map owned by an operator for the given child, if any
   static optional_ptr<std::vector<ProjectionIndex>> GetProjectionMap(
     LogicalOperator& op, idx_t child_index);
+  static void ClearProjectionMaps(LogicalOperator& op);
   //! Preserve the selected binding identities after a child rewrite changes its
   //! output layout
   static void RemapProjectionMap(
@@ -98,7 +99,7 @@ class LogicalOperatorVisitor {
   // The VisitExpressionChildren method is called at the end of every call to
   // VisitExpression to recursively visit all expressions in an expression tree.
   // It can be overloaded to prevent automatically visiting the entire tree.
-  void VisitExpressionChildren(Expression& expression);
+  virtual void VisitExpressionChildren(Expression& expression);
 
   virtual std::unique_ptr<Expression> VisitReplace(
     BoundAggregateExpression& expr, std::unique_ptr<Expression>* expr_ptr);

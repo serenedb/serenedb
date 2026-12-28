@@ -19,7 +19,8 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -326,7 +327,7 @@ struct LogicalPlanVerificationState {
   static LogicalPlanVerificationConstructIdentity GetOperatorConstruct(
     LogicalOperator& op) {
     if (op.type == LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR) {
-      auto identifier = op.Cast<LogicalExtensionOperator>()
+      auto identifier = downCast<LogicalExtensionOperator>(op)
                           .GetTypeBindingVerificationIdentifier();
       if (identifier && !identifier->empty()) {
         return LogicalPlanVerificationConstructIdentity::Extension(*identifier);
@@ -445,7 +446,7 @@ bool LogicalPlanVerifier::ResolveOperatorTypes(
   op.ResolveTypes();
   auto bindings = op.GetColumnBindings();
   if (op.type == LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR) {
-    auto& extension_op = op.Cast<LogicalExtensionOperator>();
+    auto& extension_op = downCast<LogicalExtensionOperator>(op);
     auto identifier = extension_op.GetTypeBindingVerificationIdentifier();
     if (identifier) {
       if (identifier->empty()) {
@@ -505,7 +506,7 @@ void LogicalPlanVerifier::VerifyColumnBindings(
   LogicalOperator& op, LogicalPlanVerificationState& verification_state) {
   auto extension_identifier =
     op.type == LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR
-      ? op.Cast<LogicalExtensionOperator>()
+      ? downCast<LogicalExtensionOperator>(op)
           .GetTypeBindingVerificationIdentifier()
       : optional_ptr<const std::string>();
   if (verification_state.HasResolvedOutputs(op) ||
@@ -523,7 +524,7 @@ void LogicalPlanVerifier::VerifyColumnBindings(
 
 static void VerifyTableIndexes(
   LogicalOperator& op, LogicalPlanVerificationState& verification_state,
-  irs::containers::NodeHashMap<TableIndex, LogicalPlanVerificationPath>&
+  irs::containers::FlatHashMap<TableIndex, LogicalPlanVerificationPath>&
     seen_indexes) {
   for (auto& child : op.children) {
     if (child) {
@@ -561,7 +562,7 @@ LogicalPlanVerifier::VerifyAlwaysInternal(
   ResolveOperatorTypes(op, verification_state);
   VerifyColumnBindings(op, verification_state);
 
-  irs::containers::NodeHashMap<TableIndex, LogicalPlanVerificationPath>
+  irs::containers::FlatHashMap<TableIndex, LogicalPlanVerificationPath>
     seen_indexes;
   VerifyTableIndexes(op, verification_state, seen_indexes);
   if (!verification_state.issues.empty()) {

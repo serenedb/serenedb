@@ -288,6 +288,16 @@ struct HugeintSumOperation
   }
 };
 
+struct IntervalSumOperation
+  : public ClusteredSumOperation<BaseSumOperation<SumSetOperation, IntervalAdd>,
+                                 ClusteredAddOp<IntervalAdd>> {
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& input, idx_t count) {
+    RepeatedSumState::Combine(source, target, input, count);
+  }
+};
+
 std::unique_ptr<FunctionData> SumNoOverflowBind(
   BindAggregateFunctionInput& input) {
   throw BinderException("sum_no_overflow is for internal use only!");
@@ -462,6 +472,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
         AggregateFunction::UnaryAggregate<SumState<hugeint_t>, int32_t,
                                           hugeint_t, SumToHugeintOperation>(
           LogicalType::INTEGER, LogicalType::HUGEINT);
+      function.SetPlainStateValue<SumState<hugeint_t>>();
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
@@ -472,6 +483,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
         AggregateFunction::UnaryAggregate<SumState<hugeint_t>, int64_t,
                                           hugeint_t, SumToHugeintOperation>(
           LogicalType::BIGINT, LogicalType::HUGEINT);
+      function.SetPlainStateValue<SumState<hugeint_t>>();
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
@@ -482,6 +494,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
         AggregateFunction::UnaryAggregate<SumState<hugeint_t>, hugeint_t,
                                           hugeint_t, HugeintSumOperation>(
           LogicalType::HUGEINT, LogicalType::HUGEINT);
+      function.SetPlainStateValue<SumState<hugeint_t>>();
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
@@ -576,6 +589,7 @@ AggregateFunctionSet SumFun::GetFunctions() {
     AggregateFunction::UnaryAggregate<SumState<double>, double, double,
                                       NumericSumOperation>(LogicalType::DOUBLE,
                                                            LogicalType::DOUBLE);
+  sum_double.SetPlainStateValue<SumState<double>>();
   sum_double.GetSignature().GetParameter(0).SetName("arg");
   sum.AddFunction(sum_double);
   auto sum_bignum =
@@ -584,6 +598,13 @@ AggregateFunctionSet SumFun::GetFunctions() {
                                                        LogicalType::BIGNUM);
   sum_bignum.GetSignature().GetParameter(0).SetName("arg");
   sum.AddFunction(sum_bignum);
+  auto sum_interval =
+    AggregateFunction::UnaryAggregate<SumState<interval_t>, interval_t,
+                                      interval_t, IntervalSumOperation>(
+      LogicalType::INTERVAL, LogicalType::INTERVAL);
+  sum_interval.GetSignature().GetParameter(0).SetName("arg");
+  sum_interval.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  sum.AddFunction(sum_interval);
   return sum;
 }
 

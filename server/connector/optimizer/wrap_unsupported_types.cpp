@@ -28,6 +28,8 @@
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/planner/planner_pass.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
+#include <span>
 
 namespace sdb::optimizer {
 
@@ -101,7 +103,7 @@ duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
 
 namespace {
 
-bool AnyNeedsClientCast(const std::vector<duckdb::LogicalType>& types) {
+bool AnyNeedsClientCast(std::span<const duckdb::LogicalType> types) {
   for (const auto& t : types) {
     if (NeedsClientCast(t)) {
       return true;
@@ -148,7 +150,8 @@ void WrapVariantOutputs(duckdb::PlannerPassInput& input,
     return;
   }
   if (statement.plan->type == duckdb::LogicalOperatorType::LOGICAL_EXPLAIN) {
-    auto& explain = statement.plan->Cast<duckdb::LogicalExplain>();
+    auto& explain =
+      irs::utils::downCast<duckdb::LogicalExplain>(*statement.plan);
     SDB_ASSERT(!explain.children.empty());
     explain.children[0]->ResolveOperatorTypes();
     if (!AnyNeedsClientCast(explain.children[0]->types)) {

@@ -233,8 +233,8 @@ class QueryProfile {
   std::unique_ptr<std::list<Executed>[]> _executed;
   RootChecks _checks;
   uint32_t _size = 0;
-  uint64_t _timer_ticks = 0;
   bool _nested = false;
+  uint64_t _timer_ticks = 0;
 };
 
 inline QueryBuilder::ptr PrepareFilter(const Filter& filter,

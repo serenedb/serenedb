@@ -40,6 +40,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -60,7 +61,7 @@
 namespace sdb::connector {
 
 bool OffsetsBindData::Equals(const duckdb::FunctionData& other) const {
-  const auto& o = other.Cast<OffsetsBindData>();
+  const auto& o = irs::utils::downCast<OffsetsBindData>(other);
   return config == o.config && column_id == o.column_id &&
          dict_tokenizer == o.dict_tokenizer && limit == o.limit &&
          filter == o.filter;
@@ -186,8 +187,10 @@ std::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
 
 void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
-  auto& expr = state.expr.Cast<duckdb::BoundFunctionExpression>();
-  if (!expr.BindInfo() || !expr.BindInfo()->Cast<OffsetsBindData>().filter) {
+  auto& expr =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr);
+  if (!expr.BindInfo() ||
+      !irs::utils::downCast<OffsetsBindData>(*expr.BindInfo()).filter) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_offsets() requires an inverted index scan in the same "
@@ -196,9 +199,9 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                "up, or use the standalone ts_offsets(dict, body, filter) "
                "form."));
   }
-  auto& bind = expr.BindInfo()->Cast<OffsetsBindData>();
-  auto& local_state = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                        ->Cast<OffsetsLocalState>();
+  auto& bind = irs::utils::downCast<OffsetsBindData>(*expr.BindInfo());
+  auto& local_state = irs::utils::downCast<OffsetsLocalState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   const auto count = args.size();
 
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
@@ -261,29 +264,8 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 namespace {
 
-bool EvalFoldableVarchar(const duckdb::BindScalarFunctionInput& input,
-                         duckdb::idx_t index, const char* arg_name,
-                         std::string& out) {
-  if (!input.GetArguments()[index]->IsFoldable()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ts_offsets(): ", arg_name, " must be a constant expression"));
-  }
-  auto val = input.GetConstant(index);
-  if (val.IsNull()) {
-    return false;
-  }
-  out = duckdb::StringValue::Get(val);
-  return true;
-}
-
 int64_t EvalOptionalLimit(const duckdb::BindScalarFunctionInput& input,
                           duckdb::idx_t index) {
-  if (!input.GetArguments()[index]->IsFoldable()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ts_offsets(): limit must be a constant integer expression"));
-  }
   auto val = input.GetConstant(index);
   if (val.IsNull()) {
     return 0;
@@ -367,12 +349,10 @@ std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   auto& arguments = input.GetArguments();
   SDB_ASSERT(arguments.size() == 3 || arguments.size() == 4);
 
-  std::string dict_name;
-  if (!EvalFoldableVarchar(input, 0, "dict", dict_name)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ts_offsets(): dict must not be NULL"));
+  if (arguments[2]->HasParameter()) {
+    throw duckdb::ParameterNotResolvedException{};
   }
-
+  const auto dict_name = duckdb::StringValue::Get(input.GetNonNullConstant(0));
   const auto* dict = BindDictionary(input, dict_name);
   if (!dict) {
     THROW_SQL_ERROR(

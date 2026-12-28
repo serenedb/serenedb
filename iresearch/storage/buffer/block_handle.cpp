@@ -86,6 +86,7 @@ BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
     tag(tag_p),
     buffer(nullptr),
     memory_usage(block_alloc_size_p),
+    budget(BufferPool::Get().Root()),
     unswizzled(nullptr),
     eviction_queue_idx(DConstants::INVALID_INDEX) {}
 
@@ -177,6 +178,7 @@ BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
     tag(tag_p),
     buffer(std::move(buffer_p)),
     memory_usage(size_p),
+    budget(reservation.Budget()),
     memory_charge(std::move(reservation)),
     unswizzled(nullptr),
     eviction_queue_idx(DConstants::INVALID_INDEX) {
@@ -378,7 +380,7 @@ std::unique_ptr<Block> AllocateBlock(
       // Reuse the entire buffer.
       auto& block = reinterpret_cast<Block&>(*reusable_buffer);
       block.id = block_id;
-      return irs::utils::downCast<Block>(std::move(reusable_buffer));
+      return downCast<Block>(std::move(reusable_buffer));
     }
     auto block = block_manager.CreateBlock(block_id, reusable_buffer.get());
     reusable_buffer.reset();

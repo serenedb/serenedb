@@ -296,8 +296,8 @@ IvfTermReader::IvfTermReader(
     _vectors{vectors},
     _ctx{ctx},
     _d{d},
-    _cluster_centroids{cluster_centroids},
     _normalize{normalize},
+    _cluster_centroids{cluster_centroids},
     _count{cluster_offsets.empty() ? 0 : cluster_offsets.size() - 1},
     _meta{postings_id, IndexFeatures::Vec},
     _it{std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets)} {

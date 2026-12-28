@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
@@ -27,6 +28,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -240,7 +242,7 @@ static bool RewriteThroughProjection(std::unique_ptr<Expression>& expression,
         valid = false;
         return;
       }
-      auto& source_colref = source.Cast<BoundColumnRefExpression>();
+      auto& source_colref = downCast<BoundColumnRefExpression>(source);
       if (source_colref.Depth() != 0) {
         valid = false;
         return;
@@ -255,7 +257,7 @@ static bool IsEligibleJoin(LogicalOperator& op) {
       op.type != LogicalOperatorType::LOGICAL_ANY_JOIN) {
     return false;
   }
-  return op.Cast<LogicalJoin>().join_type == JoinType::INNER;
+  return downCast<LogicalJoin>(op).join_type == JoinType::INNER;
 }
 
 static bool ReferencesAnyBinding(const Expression& expression,
@@ -307,7 +309,7 @@ static bool TraceProjectionResult(LogicalProjection& projection,
     if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
       return false;
     }
-    auto& colref = expression.Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(expression);
     if (colref.Depth() != 0 ||
         input_bindings.find(colref.Binding()) == input_bindings.end()) {
       return false;
@@ -351,8 +353,8 @@ static bool FindLiftPlacement(
     auto& op = ancestor.op.get();
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
       column_binding_set_t projected_bindings;
-      if (!TraceProjectionResult(op.Cast<LogicalProjection>(), current_bindings,
-                                 projected_bindings)) {
+      if (!TraceProjectionResult(downCast<LogicalProjection>(op),
+                                 current_bindings, projected_bindings)) {
         break;
       }
       current_bindings = std::move(projected_bindings);
@@ -593,7 +595,7 @@ static ProjectionRewrite RebuildProjection(
     auto new_index = expressions.size();
     auto& expression = projection.expressions[expression_idx];
     if (expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-      auto& colref = expression->Cast<BoundColumnRefExpression>();
+      auto& colref = downCast<BoundColumnRefExpression>(*expression);
       if (colref.Depth() == 0) {
         // the expressions still refer to the bindings of projections rebuilt
         // below us: the binding replacer only runs once the whole placement is
@@ -710,7 +712,7 @@ static void ApplyLiftPlacement(
     ProjectionRewrite rewrite{step.output_bindings, step.output_bindings};
     if (step.op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
       rewrite = RebuildProjection(optimizer, statistics_map, root,
-                                  step.op.get().Cast<LogicalProjection>(),
+                                  downCast<LogicalProjection>(step.op.get()),
                                   step.result_bindings, dependencies,
                                   binding_replacements, lowest_rebuilt);
     } else {
@@ -891,7 +893,7 @@ static bool LiftFirstProfitableExpression(
       !HasLiftTarget(ancestors)) {
     return false;
   }
-  auto& projection = op->Cast<LogicalProjection>();
+  auto& projection = downCast<LogicalProjection>(*op);
   auto reference_counts = CountReferencingExpressions(projection);
   for (idx_t expression_idx = 0; expression_idx < projection.expressions.size();
        expression_idx++) {
@@ -980,7 +982,7 @@ static bool FindPlacement(
       continue;
     }
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      auto& lower_projection = op.Cast<LogicalProjection>();
+      auto& lower_projection = downCast<LogicalProjection>(op);
       if (!RewriteThroughProjection(current_expression, lower_projection)) {
         break;
       }
@@ -1118,7 +1120,7 @@ static void ApplyPlacementGroup(
       *step_ptr, step.child_index,
       std::move(old_path_child_bindings[path_idx - 1]), replacements);
     if (step.op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      auto& projection = step.op.get().Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(step.op.get());
       for (idx_t i = 0; i < computed_bindings.size(); i++) {
         auto type =
           upper_projection.expressions[group.placements[i].expression_index]
@@ -1154,17 +1156,11 @@ static void ApplyPlacementGroup(
   }
 }
 
-static void OptimizeOperator(
+static bool PlaceExpressions(
   Optimizer& optimizer,
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
-  std::unique_ptr<LogicalOperator>& op) {
-  for (auto& child : op->children) {
-    OptimizeOperator(optimizer, statistics_map, child);
-  }
-  if (op->type != LogicalOperatorType::LOGICAL_PROJECTION) {
-    return;
-  }
-  auto& projection = op->Cast<LogicalProjection>();
+  LogicalProjection& projection) {
+  bool placed = false;
   while (true) {
     PlacementGroup group;
     auto reference_counts = CountReferencingExpressions(projection);
@@ -1184,9 +1180,67 @@ static void OptimizeOperator(
       }
     }
     if (group.placements.empty()) {
-      break;
+      return placed;
     }
     ApplyPlacementGroup(optimizer, statistics_map, projection, group);
+    placed = true;
+  }
+}
+
+static void PlaceDistinctKeys(
+  Optimizer& optimizer,
+  column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
+  LogicalAggregate& aggregate) {
+  auto& child = aggregate.children[0];
+  if (!aggregate.expressions.empty() || !IsEligibleJoin(*child) ||
+      absl::c_all_of(
+        aggregate.groups, [](const std::unique_ptr<Expression>& group) {
+          return group->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF;
+        })) {
+    return;
+  }
+  const auto table_index = optimizer.binder.GenerateTableIndex();
+  std::vector<std::unique_ptr<Expression>> keys;
+  for (idx_t group_idx = 0; group_idx < aggregate.groups.size(); group_idx++) {
+    keys.push_back(aggregate.groups[group_idx]->Copy());
+    if (group_idx < aggregate.group_stats.size() &&
+        aggregate.group_stats[group_idx]) {
+      statistics_map[ColumnBinding(table_index, ProjectionIndex(group_idx))] =
+        aggregate.group_stats[group_idx]->ToUnique();
+    }
+  }
+  auto projection =
+    std::make_unique<LogicalProjection>(table_index, std::move(keys));
+  if (child->has_estimated_cardinality) {
+    projection->SetEstimatedCardinality(child->estimated_cardinality);
+  }
+  projection->children.push_back(std::move(child));
+  if (!PlaceExpressions(optimizer, statistics_map, *projection)) {
+    child = std::move(projection->children[0]);
+    return;
+  }
+  for (idx_t group_idx = 0; group_idx < aggregate.groups.size(); group_idx++) {
+    auto& group = aggregate.groups[group_idx];
+    group = std::make_unique<BoundColumnRefExpression>(
+      group->GetReturnType(),
+      ColumnBinding(table_index, ProjectionIndex(group_idx)));
+  }
+  child = std::move(projection);
+}
+
+static void OptimizeOperator(
+  Optimizer& optimizer,
+  column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
+  std::unique_ptr<LogicalOperator>& op) {
+  for (auto& child : op->children) {
+    OptimizeOperator(optimizer, statistics_map, child);
+  }
+  if (op->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+    PlaceExpressions(optimizer, statistics_map,
+                     downCast<LogicalProjection>(*op));
+  } else if (op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+    PlaceDistinctKeys(optimizer, statistics_map,
+                      downCast<LogicalAggregate>(*op));
   }
 }
 

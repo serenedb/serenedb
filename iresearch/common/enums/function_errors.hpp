@@ -19,6 +19,7 @@ namespace duckdb {
 enum class FunctionErrors : uint8_t {
   CANNOT_ERROR = 0,
   CAN_THROW_RUNTIME_ERROR = 1,
+  HIDES_ARGUMENT_ERRORS = 2,
 };
 
 }  // namespace duckdb

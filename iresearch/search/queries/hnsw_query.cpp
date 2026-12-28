@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <functional>
 #include <iresearch/common/fault_points.hpp>
 #include <numeric>
 #include <optional>
@@ -42,6 +43,7 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -584,6 +586,7 @@ HnswQuery::HnswQuery(const SegmentView& segment, const HnswData& data,
                      AnnQueryCache* cache)
   : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                      QueryKind::Ann},
+    _metric{opts.metric},
     _data{&data},
     _cache{cache},
     _inner{std::move(inner)},
@@ -594,7 +597,6 @@ HnswQuery::HnswQuery(const SegmentView& segment, const HnswData& data,
         : segment.Docs() - segment.LiveDocs()},
     _exact{segment.Column(opts.column_id)},
     _query{opts.query.size()},
-    _metric{opts.metric},
     _d{static_cast<uint32_t>(opts.query.size())},
     _record_size{record_size},
     _ef{limits.ef},
@@ -834,9 +836,8 @@ void HnswQuery::Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
     for (size_t i = 0; i < n; ++i) {
       lower[i] = estimates[i] - z * errors[i];
     }
-    const auto kth = lower.begin() + (_top_k - 1);
-    absl::c_nth_element(lower, kth, std::greater{});
-    floor = *kth;
+    ordering::Select(lower.data(), n, _top_k - 1, std::greater{});
+    floor = lower[_top_k - 1];
   }
   size_t kept = 0;
   spreads.clear();

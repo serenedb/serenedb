@@ -377,7 +377,7 @@ EXPLAIN SELECT u.id, n.pk FROM users u,
 ----
 QUERY PLAN
 ╭─ CTE ──────────────────────────────╮
-│ CTE Name: __duckdb_delim_18        │
+│ CTE Name: __correlated_rows_18     │
 │ Table Index: 18                    │
 │ Execution Mode: PIPELINE_DEPENDENT │
 │ ~120 rows                          │

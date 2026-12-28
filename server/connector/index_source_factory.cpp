@@ -45,29 +45,24 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
       ERR_MSG("materialising real columns from this view-backed inverted "
               "index is not yet supported -- view body must be a simple "
               "`SELECT * FROM <reader>(literal_args)` over a recognised "
-              "fast-path source (read_parquet/csv/json/...)"));
+              "fast-path source (read_parquet/csv/json/...)"),
+      ERR_HINT("A table on another server needs a primary key, or the index "
+               "WITH (key_columns = '...')."));
   }
-  // Copy: the bind data outlives this execution, and the snapshot pin below
-  // is per-execution state.
   auto fp = *vbd.fast_path;
-  // Re-bind must target the same source version these docs were built
-  // from: the pin travels with the pinned snapshot's manifest, so a
-  // refresh mid-query cannot skew this read. No manifest = an external-pk
-  // view index, which has no pin to carry.
-  if (manifest) {
-    fp.pinned_snapshot = manifest->version;
-  }
   const LookupColumns columns{
     .projected = projected_columns,
     .types = projected_types,
     .names = vbd.column_names,
   };
   if (IsExternalPK(fp.pk_spec)) {
+    RequireStoredKey(fp, bind_data.relation.name);
     return std::make_unique<ExternalLookupIndexSource>(context, std::move(fp),
                                                        columns);
   }
   return std::make_unique<NativeIndexSource>(context, std::move(fp), manifest,
-                                             columns, pushed_filters);
+                                             bind_data.relation.name, columns,
+                                             pushed_filters);
 }
 
 }  // namespace sdb::connector

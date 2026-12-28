@@ -9,12 +9,19 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <iterator>
+
+#include "connector/search_filter_builder.hpp"
 #include "iresearch/optimizer/filter_pullup.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -35,7 +42,7 @@ static void ReplaceExpressionBinding(
   TableIndex proj_table_idx) {
   if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     bool found_proj_col = false;
-    BoundColumnRefExpression& colref = expr.Cast<BoundColumnRefExpression>();
+    BoundColumnRefExpression& colref = downCast<BoundColumnRefExpression>(expr);
     // find the corresponding column index in the projection expressions
     for (idx_t proj_idx = 0; proj_idx < proj_expressions.size(); proj_idx++) {
       auto& proj_expr = *proj_expressions[proj_idx];
@@ -98,8 +105,19 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
   RewriteChild(*op, 0);
+  auto& proj = downCast<LogicalProjection>(*op);
+  const auto kept = absl::c_stable_partition(
+    filters_expr_pullup, [](const std::unique_ptr<Expression>& filter) {
+      return !sdb::connector::ContainsIndexOnlyPredicate(*filter);
+    });
+  if (kept != filters_expr_pullup.end()) {
+    std::vector<std::unique_ptr<Expression>> search_filters(
+      std::make_move_iterator(kept),
+      std::make_move_iterator(filters_expr_pullup.end()));
+    filters_expr_pullup.erase(kept, filters_expr_pullup.end());
+    RevertFilterPullup(proj, search_filters);
+  }
   if (!filters_expr_pullup.empty()) {
-    auto& proj = op->Cast<LogicalProjection>();
     for (auto& expr : filters_expr_pullup) {
       if (expr->CanThrow()) {
         // Keep fallible predicates and their guards below the projection.

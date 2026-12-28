@@ -15,6 +15,7 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -23,9 +24,18 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   // first propagate to the child
   node_stats = PropagateStatistics(window.children[0]);
 
+  window.never_null_inputs.clear();
+  for (auto& binding : window.children[0]->GetColumnBindings()) {
+    const auto stats = statistics_map.find(binding);
+    if (stats != statistics_map.end() && stats->second &&
+        !stats->second->CanHaveNull()) {
+      window.never_null_inputs.insert(binding);
+    }
+  }
+
   // then propagate to each of the order expressions
   for (auto& window_expr : window.expressions) {
-    auto& over_expr = window_expr->Cast<BoundWindowExpression>();
+    auto& over_expr = downCast<BoundWindowExpression>(*window_expr);
     over_expr.PartitionsStatsMutable().clear();
     for (auto& expr : over_expr.PartitionsMutable()) {
       over_expr.PartitionsStatsMutable().push_back(PropagateExpression(expr));

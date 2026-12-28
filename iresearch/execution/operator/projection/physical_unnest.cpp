@@ -21,14 +21,14 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 class UnnestOperatorState : public OperatorState {
  public:
-  UnnestOperatorState(
-    ClientContext& context,
-    const std::vector<std::unique_ptr<Expression>>& select_list)
+  UnnestOperatorState(ClientContext& context,
+                      std::span<const std::unique_ptr<Expression>> select_list)
     : current_row(0),
       list_position(0),
       first_fetch(true),
@@ -40,7 +40,7 @@ class UnnestOperatorState : public OperatorState {
     std::vector<LogicalType> list_data_types;
     for (auto& exp : select_list) {
       D_ASSERT(exp->GetExpressionType() == ExpressionType::BOUND_UNNEST);
-      auto& bue = exp->Cast<BoundUnnestExpression>();
+      auto& bue = downCast<BoundUnnestExpression>(*exp);
       list_data_types.push_back(bue.Child()->GetReturnType());
       executor.AddExpression(*bue.Child().get());
 
@@ -74,9 +74,8 @@ class UnnestOperatorState : public OperatorState {
   //! Reset the fields of the unnest operator state
   void ResetState();
   //! Prepare the input for the next unnest
-  void PrepareInput(
-    DataChunk& input,
-    const std::vector<std::unique_ptr<Expression>>& select_list);
+  void PrepareInput(DataChunk& input,
+                    std::span<const std::unique_ptr<Expression>> select_list);
 
   bool SupportsReuse() const override { return true; }
 
@@ -100,8 +99,7 @@ PhysicalUnnest::PhysicalUnnest(
 }
 
 void UnnestOperatorState::PrepareInput(
-  DataChunk& input,
-  const std::vector<std::unique_ptr<Expression>>& select_list) {
+  DataChunk& input, std::span<const std::unique_ptr<Expression>> select_list) {
   list_data.Reset();
   // execute the expressions inside each UNNEST in the select_list to get the
   // list data execution results (lists) are kept in list_data chunk
@@ -165,16 +163,16 @@ std::unique_ptr<OperatorState> PhysicalUnnest::GetOperatorState(
 
 std::unique_ptr<OperatorState> PhysicalUnnest::GetState(
   ExecutionContext& context,
-  const std::vector<std::unique_ptr<Expression>>& select_list) {
+  std::span<const std::unique_ptr<Expression>> select_list) {
   return std::make_unique<UnnestOperatorState>(context.client, select_list);
 }
 
 OperatorResultType PhysicalUnnest::ExecuteInternal(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   OperatorState& state_p,
-  const std::vector<std::unique_ptr<Expression>>& select_list,
+  std::span<const std::unique_ptr<Expression>> select_list,
   bool include_input) {
-  auto& state = state_p.Cast<UnnestOperatorState>();
+  auto& state = downCast<UnnestOperatorState>(state_p);
 
   do {
     // prepare the input data by executing any expressions and getting the

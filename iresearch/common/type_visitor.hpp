@@ -74,6 +74,22 @@ struct TypeVisitor {
       type, [&](const LogicalType& child) { return child.id() == type_id; });
   }
 
+  static bool EqualValuesCanDiffer(const LogicalType& type) {
+    return Contains(type, [](const LogicalType& part) {
+      switch (part.id()) {
+        case LogicalTypeId::FLOAT:
+        case LogicalTypeId::DOUBLE:
+        case LogicalTypeId::INTERVAL:
+        case LogicalTypeId::VARIANT:
+          return true;
+        case LogicalTypeId::VARCHAR:
+          return !StringType::GetCollation(part).empty();
+        default:
+          return false;
+      }
+    });
+  }
+
   template<typename F>
   static LogicalType ReplaceChildren(const LogicalType& type, F&& replace) {
     if (!type.HasParameters()) {
@@ -108,12 +124,13 @@ struct TypeVisitor {
 
   template<typename F>
   static LogicalType VisitReplace(const LogicalType& type, F&& func) {
-    if (type.IsNamed()) {
-      return func(type);
-    }
-    return func(ReplaceChildren(type, [&](const LogicalType& child) {
-      return VisitReplace(child, func);
-    }));
+    bool changed = false;
+    const auto replaced = ReplaceChildren(type, [&](const LogicalType& child) {
+      auto result = VisitReplace(child, func);
+      changed = changed || &result.GetTypeInfo() != &child.GetTypeInfo();
+      return result;
+    });
+    return func(changed ? replaced : type);
   }
 
   template<typename F>

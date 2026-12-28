@@ -11,8 +11,13 @@
 
 #include "iresearch/parser/expression/comparison_expression.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -20,10 +25,10 @@ bool ComparisonExpression::IsRowConstructor(
   const ParsedExpression& expression) {
   std::reference_wrapper<const ParsedExpression> current = expression;
   while (current.get().GetExpressionClass() == ExpressionClass::CAST) {
-    current = current.get().Cast<CastExpression>().Child();
+    current = downCast<CastExpression>(current.get()).Child();
   }
   return current.get().GetExpressionClass() == ExpressionClass::FUNCTION &&
-         current.get().Cast<FunctionExpression>().FunctionName() == "row";
+         downCast<FunctionExpression>(current.get()).FunctionName() == "row";
 }
 
 ExpressionType ComparisonExpression::ValueComparison(
@@ -54,6 +59,13 @@ ComparisonExpression::ComparisonExpression(
 
 std::string ComparisonExpression::ToString() const {
   return ToString<ParsedExpression>(type, Left(), Right());
+}
+
+void ComparisonExpression::VerifyType(const Deserializer& deserializer) const {
+  if (!BoundComparisonExpression::IsComparison(type)) {
+    deserializer.ThrowInvalid(absl::StrCat("A comparison can't be of type ",
+                                           magic_enum::enum_name(type)));
+  }
 }
 
 }  // namespace duckdb

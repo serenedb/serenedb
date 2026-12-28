@@ -105,7 +105,8 @@ std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
       auto type = duckdb::ExpressionType::INVALID;
       if (!duckdb::BoundComparisonExpression::IsComparison(filter) ||
           !duckdb::ExpressionFilter::TryGetColumnConstantComparison(
-            filter.Cast<duckdb::BoundFunctionExpression>(), type)) {
+            irs::utils::downCast<duckdb::BoundFunctionExpression>(filter),
+            type)) {
         return std::nullopt;
       }
       return 1;
@@ -113,7 +114,8 @@ std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
     case duckdb::ExpressionType::CONJUNCTION_AND: {
       std::optional<uint64_t> bound;
       for (const auto& child :
-           filter.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(filter)
+             .GetChildren()) {
         if (const auto rows = KeyValueCount(*child)) {
           bound = bound ? std::min(*bound, *rows) : *rows;
         }
@@ -125,8 +127,9 @@ std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
   }
 }
 
-std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
-                                      const FieldSet& unique) {
+std::optional<uint64_t> UniqueMatches(
+  const irs::Filter& filter, const FieldSet& unique,
+  uint64_t limit = std::numeric_limits<uint64_t>::max()) {
   if (filter.type() == irs::Type<irs::ByTerm>::id()) {
     if (unique.contains(irs::utils::downCast<irs::ByTerm>(filter).field_id())) {
       return 1;
@@ -147,14 +150,16 @@ std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
     }
   }
   for (const auto& child : node.Filters(irs::Occur::Must)) {
-    if (const auto rows = UniqueMatches(*child, unique)) {
+    if (const auto rows = UniqueMatches(*child, unique, limit)) {
       tighten(*rows);
     }
   }
   if (bound || node.Size(irs::Occur::Must) != 0 ||
-      node.Size(irs::Occur::Should) == 0 || node.MinShouldMatch() == 0) {
+      node.Size(irs::Occur::Should) == 0 ||
+      node.Size(irs::Occur::Should) > limit) {
     return bound;
   }
+  SDB_ASSERT(node.MinShouldMatch() != 0);
   uint64_t rows = 0;
   for (const auto& term : node.Terms(irs::Occur::Should)) {
     if (!unique.contains(term.field)) {
@@ -163,7 +168,7 @@ std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
     ++rows;
   }
   for (const auto& child : node.Filters(irs::Occur::Should)) {
-    const auto child_rows = UniqueMatches(*child, unique);
+    const auto child_rows = UniqueMatches(*child, unique, limit);
     if (!child_rows) {
       return std::nullopt;
     }
@@ -194,7 +199,7 @@ bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
         return false;
       }
       const auto& comparison =
-        conjunct->Cast<duckdb::BoundFunctionExpression>();
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(*conjunct);
       const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
       const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
       const bool column_left =
@@ -207,7 +212,8 @@ bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
         return false;
       }
       const auto it = claim.columns->find(MakeBindingKey(
-        column.Cast<duckdb::BoundColumnRefExpression>().Binding()));
+        irs::utils::downCast<duckdb::BoundColumnRefExpression>(column)
+          .Binding()));
       return it != claim.columns->end() &&
              IsSingleColumnKey(bind, it->second.column, kinds);
     });
@@ -225,7 +231,7 @@ bool PinsKeyValue(const ScanBindData& bind, KeyKinds kinds) {
     return false;
   }
   const auto bound =
-    UniqueMatches(*bind.search.filter, KeyTermFields(bind, kinds));
+    UniqueMatches(*bind.search.filter, KeyTermFields(bind, kinds), 1);
   return bound && *bound <= 1;
 }
 
@@ -302,8 +308,9 @@ void SetView(duckdb::ClientContext& context, ScanBindData& data,
   relation.kind = ScanKind::ViewIndex;
   data.score.prune = relation.config->top_k_scorer;
   auto& spec = data.view.emplace();
-  spec.fast_path = ResolveViewFastPath(
-    context, view, index.As<catalog::IndexDefinition>().options);
+  const auto& definition = index.As<catalog::IndexDefinition>();
+  spec.fast_path = ResolveViewFastPath(context, view, definition.options,
+                                       definition.form->remote_key);
   data.lookup.supports_filters =
     spec.fast_path && spec.fast_path->supports_filters;
   data.lookup.label =
@@ -479,7 +486,7 @@ TsDictRequest& TsDictSpec::For(irs::field_id field_id) {
 }
 
 bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
-  const auto& o = other.Cast<ScanBindData>();
+  const auto& o = irs::utils::downCast<ScanBindData>(other);
   if (view.has_value() != o.view.has_value()) {
     return false;
   }
@@ -792,11 +799,12 @@ void ShareScanPayloads(const duckdb::PhysicalOperator& write_input) {
     if (source.get().type != duckdb::PhysicalOperatorType::TABLE_SCAN) {
       continue;
     }
-    const auto& scan = source.get().Cast<duckdb::PhysicalTableScan>();
+    const auto& scan =
+      irs::utils::downCast<duckdb::PhysicalTableScan>(source.get());
     if (scan.function.function != &IResearchScanFunction) {
       continue;
     }
-    scan.bind_data->Cast<ScanBindData>().share_payloads = true;
+    irs::utils::downCast<ScanBindData>(*scan.bind_data).share_payloads = true;
   }
 }
 

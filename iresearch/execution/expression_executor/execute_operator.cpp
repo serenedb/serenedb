@@ -12,14 +12,15 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/constant_in_list.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 
 namespace duckdb {
@@ -84,8 +85,10 @@ bool InSetSupportsType(const LogicalType& type) {
 }
 
 struct InState : public ExpressionState {
+  static inline const OrderModifiers KEY_ORDER;
+
   InState(const Expression& expr, ExpressionExecutorState& root)
-    : ExpressionState(expr, root) {}
+    : ExpressionState(expr, root), undecided(expr) {}
 
   void Initialize(const BoundOperatorExpression& expr) {
     initialized = true;
@@ -108,7 +111,7 @@ struct InState : public ExpressionState {
       values.Append(value, VectorAppendMode::ALLOW_RESIZE);
     }
     keys = std::make_unique<Vector>(LogicalType::BLOB, values.size());
-    MapVector::CreateKeySortKeys(values, *keys);
+    CreateSortKeyHelpers::CreateSortKey(values, KEY_ORDER, *keys);
     auto list_keys = keys->Values<string_t>();
     auto validity = values.Validity();
     for (idx_t i = 0; i < values.size(); i++) {
@@ -119,6 +122,7 @@ struct InState : public ExpressionState {
     use_set = true;
   }
 
+  UndecidedRows undecided;
   bool initialized = false;
   bool use_set = false;
   bool list_has_null = false;
@@ -168,7 +172,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     if (children.size() < 2) {
       throw InvalidInputException("IN needs at least two children");
     }
-    auto& in_state = state->Cast<InState>();
+    auto& in_state = downCast<InState>(*state);
     if (!in_state.initialized) {
       in_state.Initialize(expr);
     }
@@ -184,7 +188,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     if (in_state.use_set &&
         left.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       Vector left_keys(LogicalType::BLOB, count);
-      MapVector::CreateKeySortKeys(left, left_keys);
+      CreateSortKeyHelpers::CreateSortKey(left, InState::KEY_ORDER, left_keys);
       auto keys = left_keys.Values<string_t>();
       auto validity = left.Validity();
       const bool in = expression_type == ExpressionType::COMPARE_IN;
@@ -207,14 +211,18 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     auto& comp_res = chunk.data[comp_index];
     Vector intermediate(LogicalType::BOOLEAN, 0);
 
-    // in rhs is a list of constants
     // for every child, OR the result of the comparison with the left
     // to get the overall result.
     for (idx_t child = 1; child < children.size(); child++) {
       auto& vector_to_check = chunk.data[child];
 
-      Execute(*children[child], state->child_states[child].get(), sel, count,
-              vector_to_check);
+      if (child == 1) {
+        Execute(*children[child], state->child_states[child].get(), sel, count,
+                vector_to_check);
+      } else if (!ExecuteUndecided(*state, child, in_state.undecided,
+                                   intermediate, sel, count)) {
+        break;
+      }
       const auto accumulator_index = comp_index + 1 + child % 2;
       chunk.ResetColumn(accumulator_index);
       auto& accumulator = chunk.data[accumulator_index];
@@ -237,7 +245,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       result.Reference(intermediate);
     }
   } else if (expression_type == ExpressionType::OPERATOR_COALESCE) {
-    auto& coalesce_state = state->Cast<CoalesceState>();
+    auto& coalesce_state = downCast<CoalesceState>(*state);
     coalesce_state.Reserve(count);
     auto& sel_a = coalesce_state.sel_a;
     auto& sel_b = coalesce_state.sel_b;

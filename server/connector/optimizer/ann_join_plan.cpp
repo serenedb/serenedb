@@ -56,7 +56,8 @@ bool AlwaysTrue(const duckdb::Expression* condition) {
     return false;
   }
   const auto& value =
-    condition->Cast<duckdb::BoundConstantExpression>().GetValue();
+    irs::utils::downCast<duckdb::BoundConstantExpression>(*condition)
+      .GetValue();
   return value.type() == duckdb::LogicalType::BOOLEAN && !value.IsNull() &&
          value.GetValue<bool>();
 }
@@ -96,7 +97,8 @@ bool IsNotNullOf(const duckdb::Expression& conjunct,
       duckdb::ExpressionType::OPERATOR_IS_NOT_NULL) {
     return false;
   }
-  const auto& op = conjunct.Cast<duckdb::BoundOperatorExpression>();
+  const auto& op =
+    irs::utils::downCast<duckdb::BoundOperatorExpression>(conjunct);
   return op.GetChildren().size() == 1 && op.GetChildren()[0]->Equals(distance);
 }
 
@@ -127,7 +129,7 @@ bool BindOutput(std::unique_ptr<duckdb::Expression>& output,
   duckdb::ExpressionIterator::EnumerateExpression(
     output, [&](std::unique_ptr<duckdb::Expression>& expr) {
       if (expr->GetExpressionClass() == Ref::TYPE) {
-        const auto& ref = expr->Cast<Ref>();
+        const auto& ref = irs::utils::downCast<Ref>(*expr);
         if (ref.Depth() == 0 &&
             ref.Binding().table_index == select.table_index) {
           auto alias = expr->GetAlias();
@@ -143,7 +145,7 @@ bool BindOutput(std::unique_ptr<duckdb::Expression>& output,
         replacement->SetAlias(expr->GetAlias());
         expr = std::move(replacement);
       } else if (expr->GetExpressionClass() == Ref::TYPE) {
-        const auto& ref = expr->Cast<Ref>();
+        const auto& ref = irs::utils::downCast<Ref>(*expr);
         if (ref.Depth() != 0 || ref.Binding().table_index != rows) {
           valid = false;
           return;
@@ -173,13 +175,13 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
       limit_op->children.size() == 1 &&
       limit_op->children[0]->type ==
         duckdb::LogicalOperatorType::LOGICAL_LIMIT) {
-    prune = &limit_op->Cast<duckdb::LogicalProjection>();
+    prune = &irs::utils::downCast<duckdb::LogicalProjection>(*limit_op);
     limit_op = limit_op->children[0].get();
   }
   if (limit_op->type != duckdb::LogicalOperatorType::LOGICAL_LIMIT) {
     return nullptr;
   }
-  auto& limit = limit_op->Cast<duckdb::LogicalLimit>();
+  auto& limit = irs::utils::downCast<duckdb::LogicalLimit>(*limit_op);
   if (limit.limit_val.Type() != duckdb::LimitNodeType::CONSTANT_VALUE ||
       (limit.offset_val.Type() != duckdb::LimitNodeType::UNSET &&
        !(limit.offset_val.Type() == duckdb::LimitNodeType::CONSTANT_VALUE &&
@@ -193,17 +195,19 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
         duckdb::LogicalOperatorType::LOGICAL_ORDER_BY) {
     return nullptr;
   }
-  auto& order = limit.children[0]->Cast<duckdb::LogicalOrder>();
+  auto& order = irs::utils::downCast<duckdb::LogicalOrder>(*limit.children[0]);
   if (order.orders.size() != 1 || order.children.size() != 1 ||
       order.children[0]->type !=
         duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
     return nullptr;
   }
-  auto& select = order.children[0]->Cast<duckdb::LogicalProjection>();
+  auto& select =
+    irs::utils::downCast<duckdb::LogicalProjection>(*order.children[0]);
   const duckdb::Expression* distance = order.orders[0].expression.get();
   if (distance->GetExpressionType() ==
       duckdb::ExpressionType::BOUND_COLUMN_REF) {
-    const auto& ref = distance->Cast<duckdb::BoundColumnRefExpression>();
+    const auto& ref =
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(*distance);
     if (ref.Depth() != 0 || ref.Binding().table_index != select.table_index ||
         ref.Binding().column_index.GetIndex() >= select.expressions.size()) {
       return nullptr;
@@ -214,7 +218,8 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
       duckdb::ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  const auto& func = distance->Cast<duckdb::BoundFunctionExpression>();
+  const auto& func =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(*distance);
   const auto info = GetAnnFunctionInfo(func);
   if (!info || info->is_norm || order.orders[0].type != info->order) {
     return nullptr;
@@ -232,13 +237,14 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
   if ((*below)->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
     return nullptr;
   }
-  auto& get = (*below)->Cast<duckdb::LogicalGet>();
+  auto& get = irs::utils::downCast<duckdb::LogicalGet>(**below);
   if (!connector::IsSereneDBScan(get) || !get.children.empty() ||
       get.extra_info.sample_options || get.table_filters.HasFilters() ||
       get.table_filters.HasMultiColumnFilters()) {
     return nullptr;
   }
-  const auto& scan = get.bind_data->Cast<connector::ScanBindData>();
+  const auto& scan =
+    irs::utils::downCast<connector::ScanBindData>(*get.bind_data);
   if (scan.score.text || scan.score.vector || scan.ts_dict.Active() ||
       scan.offsets.Active() || scan.search.filter) {
     return nullptr;
@@ -293,7 +299,7 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
   if (!copy) {
     return nullptr;
   }
-  auto& scan_get = copy->Cast<duckdb::LogicalGet>();
+  auto& scan_get = irs::utils::downCast<duckdb::LogicalGet>(*copy);
   PlannedScan join_scan{scan_get};
   auto& bind = join_scan.Bind();
   bind.score.vector = MakeVectorScorer(field_id, *info, *ann, context);
@@ -366,7 +372,7 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
 void duckdb::PlanSearchJoin(ClientContext& context,
                             std::unique_ptr<LogicalOperator>& plan) {
   if (auto result = sdb::optimizer::PlanAnnJoin(
-        context, plan->Cast<LogicalDependentJoin>())) {
+        context, irs::utils::downCast<LogicalDependentJoin>(*plan))) {
     plan = std::move(result);
   }
 }

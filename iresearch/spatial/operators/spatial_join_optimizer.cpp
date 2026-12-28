@@ -32,6 +32,8 @@
 #include "iresearch/spatial/operators/spatial_join_logical.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/distance_extract.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -68,7 +70,7 @@ static const SpatialPredicate* FindSpatialPredicate(
 
 static std::unique_ptr<Expression> GetInversePredicate(
   ClientContext& context, std::unique_ptr<Expression> expr) {
-  auto& func = expr->Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(*expr);
   const auto* predicate = FindSpatialPredicate(func);
   D_ASSERT(predicate);
 
@@ -87,8 +89,8 @@ static std::unique_ptr<Expression> GetInversePredicate(
 
 static bool IsSpatialJoinPredicate(
   const std::unique_ptr<Expression>& expr,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
   bool& needs_flipping) {
   const auto total_side =
     JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
@@ -102,7 +104,7 @@ static bool IsSpatialJoinPredicate(
     return false;
   }
 
-  auto& func = expr->Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(*expr);
 
   if (func.GetChildren().size() != 2) {
     double distance;
@@ -148,8 +150,8 @@ static bool TryGetProbeColumnBinding(const Expression& expr,
                                      ColumnBinding& binding) {
   std::reference_wrapper<const Expression> current = expr;
   while (BoundCastExpression::IsCast(current.get())) {
-    auto& child =
-      BoundCastExpression::Child(current.get().Cast<BoundFunctionExpression>());
+    auto& child = BoundCastExpression::Child(
+      downCast<BoundFunctionExpression>(current.get()));
     if (child.GetReturnType().id() != LogicalTypeId::GEOMETRY) {
       return false;
     }
@@ -158,7 +160,7 @@ static bool TryGetProbeColumnBinding(const Expression& expr,
   if (current.get().GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     return false;
   }
-  binding = current.get().Cast<BoundColumnRefExpression>().Binding();
+  binding = downCast<BoundColumnRefExpression>(current.get()).Binding();
   return true;
 }
 
@@ -175,7 +177,7 @@ static void SetupFilterPushdown(LogicalSpatialJoin& join) {
     return;
   }
 
-  auto& pred = join.spatial_predicate->Cast<BoundFunctionExpression>();
+  auto& pred = downCast<BoundFunctionExpression>(*join.spatial_predicate);
 
   // The probe side is always children[0] of the (possibly flipped) predicate.
   ColumnBinding probe_binding;
@@ -214,7 +216,7 @@ static bool TrySwapComparisonJoin(OptimizerPassInput& input,
     return false;
   }
 
-  auto& filter = op.Cast<LogicalFilter>();
+  auto& filter = downCast<LogicalFilter>(op);
   if (filter.expressions.size() != 1) {
     return false;
   }
@@ -228,7 +230,7 @@ static bool TrySwapComparisonJoin(OptimizerPassInput& input,
   }
 
   // Can only do this safely for INNER joins
-  auto& cmp_join = child.Cast<LogicalComparisonJoin>();
+  auto& cmp_join = downCast<LogicalComparisonJoin>(child);
   if (cmp_join.join_type != JoinType::INNER) {
     return false;
   }
@@ -242,8 +244,8 @@ static bool TrySwapComparisonJoin(OptimizerPassInput& input,
   // Get the table indexes that are reachable from the left and right children
   const auto& left_child = cmp_join.children[0];
   const auto& right_child = cmp_join.children[1];
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*left_child, left_bindings);
   LogicalJoin::GetTableReferences(*right_child, right_bindings);
 
@@ -274,7 +276,7 @@ static bool TrySwapComparisonJoin(OptimizerPassInput& input,
 
   // If this is ST_DWithin, try to extract the constant distance value
   const auto& pred_func =
-    spatial_join->spatial_predicate->Cast<BoundFunctionExpression>();
+    downCast<BoundFunctionExpression>(*spatial_join->spatial_predicate);
   if (pred_func.Function().GetName() == "st_dwithin") {
     // Try to get the constant distance value from the bind data;
     spatial_join->has_const_distance = ST_DWithinHelper::TryGetConstDistance(
@@ -303,7 +305,7 @@ static void TrySwapAnyJoin(OptimizerPassInput& input,
     return;
   }
 
-  auto& any_join = op.Cast<LogicalAnyJoin>();
+  auto& any_join = downCast<LogicalAnyJoin>(op);
 
   // We also only support simple join types
   auto join_supported = false;
@@ -332,8 +334,8 @@ static void TrySwapAnyJoin(OptimizerPassInput& input,
   // Get the table indexes that are reachable from the left and right children
   auto& left_child = any_join.children[0];
   auto& right_child = any_join.children[1];
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*left_child, left_bindings);
   LogicalJoin::GetTableReferences(*right_child, right_bindings);
 
@@ -391,7 +393,7 @@ static void TrySwapAnyJoin(OptimizerPassInput& input,
 
   // If this is ST_DWithin, try to extract the constant distance value
   const auto& pred_func =
-    spatial_join->spatial_predicate->Cast<BoundFunctionExpression>();
+    downCast<BoundFunctionExpression>(*spatial_join->spatial_predicate);
   if (pred_func.Function().GetName() == "st_dwithin") {
     // Try to get the constant distance value from the bind data;
     spatial_join->has_const_distance = ST_DWithinHelper::TryGetConstDistance(

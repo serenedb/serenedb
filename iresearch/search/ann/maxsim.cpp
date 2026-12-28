@@ -31,6 +31,7 @@
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::ann {
@@ -86,11 +87,11 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
         continue;
       }
       if (hits.size() > collector.K()) {
-        absl::c_nth_element(hits, hits.begin() + collector.K(),
-                            [](const ScoreDoc& a, const ScoreDoc& b) {
-                              return a.score != b.score ? a.score > b.score
-                                                        : a.doc < b.doc;
-                            });
+        ordering::Select(hits.data(), hits.size(), collector.K(),
+                         [](const ScoreDoc& a, const ScoreDoc& b) {
+                           return a.score != b.score ? a.score > b.score
+                                                     : a.doc < b.doc;
+                         });
         hits = hits.first(collector.K());
       }
       score_t lowest = std::numeric_limits<score_t>::max();

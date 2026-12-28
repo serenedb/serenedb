@@ -11,10 +11,8 @@
 
 #include "iresearch/execution/executor.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
-#include <algorithm>
 #include <chrono>
 #include <thread>
 
@@ -39,21 +37,20 @@
 #include "iresearch/parallel/progress_verifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 Executor::DriverScope::DriverScope(Executor& executor_p)
   : executor(executor_p) {
   absl::MutexLock slot_lock(executor.inline_task_lock);
-  executor.drivers.push_back(std::this_thread::get_id());
+  D_ASSERT(executor.driver == std::thread::id());
+  executor.driver = std::this_thread::get_id();
 }
 
 Executor::DriverScope::~DriverScope() {
   absl::MutexLock slot_lock(executor.inline_task_lock);
-  auto entry = std::find(executor.drivers.rbegin(), executor.drivers.rend(),
-                         std::this_thread::get_id());
-  D_ASSERT(entry != executor.drivers.rend());
-  executor.drivers.erase(std::next(entry).base());
+  executor.driver = std::thread::id();
 }
 
 bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task>& task_p) {
@@ -65,7 +62,7 @@ bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task>& task_p) {
     if (inline_task) {
       return false;
     }
-    if (absl::c_linear_search(drivers, std::this_thread::get_id())) {
+    if (driver == std::this_thread::get_id()) {
       inline_task = task_p;
       // The slot bypasses ConcurrentQueue::Enqueue, which normally stamps the
       // token (the ProcessPartial reschedule path reads it).
@@ -114,13 +111,13 @@ void Executor::AddEvent(std::shared_ptr<Event> event) {
 
 struct ScheduleEventData {
   ScheduleEventData(
-    const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+    std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
     std::vector<std::shared_ptr<Event>>& events, bool initial_schedule)
     : meta_pipelines(meta_pipelines),
       events(events),
       initial_schedule(initial_schedule) {}
 
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines;
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines;
   std::vector<std::shared_ptr<Event>>& events;
   bool initial_schedule;
 };
@@ -190,13 +187,13 @@ void Executor::ScheduleEventsInternal(ScheduleEventData& event_data) {
 }
 
 void Executor::ScheduleEvents(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines) {
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines) {
   ScheduleEventData event_data(meta_pipelines, events, true);
   ScheduleEventsInternal(event_data);
 }
 
 void Executor::VerifyScheduledEvents(
-  const std::vector<std::shared_ptr<Event>>& events) {
+  std::span<const std::shared_ptr<Event>> events) {
 #ifdef D_ASSERT_IS_ENABLED
   DUCKDB_DEBUG_VERIFY_GUARD();
   const idx_t count = events.size();
@@ -214,8 +211,7 @@ void Executor::VerifyScheduledEvents(
 }
 
 void Executor::VerifyScheduledEventsInternal(
-  const idx_t vertex,
-  const std::vector<std::reference_wrapper<Event>>& vertices,
+  const idx_t vertex, std::span<const std::reference_wrapper<Event>> vertices,
   std::vector<bool>& visited, std::vector<bool>& recursion_stack) {
   D_ASSERT(!recursion_stack[vertex]);  // this vertex is in the recursion stack:
                                        // circular dependency!
@@ -346,7 +342,7 @@ void Executor::InitializeInternal(PhysicalOperator& plan) {
 
     // ready recursive cte pipelines too
     for (auto& rec_cte_ref : recursive_ctes) {
-      auto& rec_cte = rec_cte_ref.get().Cast<PhysicalRecursiveCTE>();
+      auto& rec_cte = downCast<PhysicalRecursiveCTE>(rec_cte_ref.get());
       rec_cte.recursive_meta_pipeline->Ready();
     }
 
@@ -405,11 +401,17 @@ void Executor::CancelTasks() {
   if (producer) {
     auto& scheduler = TaskScheduler::GetScheduler(context);
     std::shared_ptr<Task> task_from_producer;
+    std::vector<std::shared_ptr<Task>> woken;
     while (true) {
+      woken.clear();
       {
         absl::MutexLock lk(producer->producer_lock);
         if (executor_tasks == 0) {
           break;
+        }
+        woken.swap(woken_after_cancel);
+        if (!woken.empty()) {
+          continue;
         }
         if (!scheduler.GetTaskFromProducerLocked(*producer,
                                                  task_from_producer)) {
@@ -428,10 +430,6 @@ void Executor::CancelTasks() {
   std::vector<std::shared_ptr<Pipeline>> finished;
   {
     absl::MutexLock elock(executor_lock);
-    for (auto& rec_cte_ref : recursive_ctes) {
-      auto& rec_cte = rec_cte_ref.get().Cast<PhysicalRecursiveCTE>();
-      rec_cte.recursive_meta_pipeline.reset();
-    }
     finished = std::move(pipelines);
     pipelines.clear();
     root_pipelines.clear();
@@ -439,37 +437,16 @@ void Executor::CancelTasks() {
     rescheduled_early.clear();
     events.clear();
   }
+  root_executor.reset();
   for (auto& pipeline : finished) {
-    pipeline->ClearStates();
+    pipeline->ClearSource();
+  }
+  if (owned_plan) {
+    owned_plan->ClearStates();
   }
   if (wake) {
     wake();
   }
-}
-
-bool Executor::WorkOnTasks() {
-  auto& scheduler = TaskScheduler::GetScheduler(context);
-  DriverScope driver_scope(*this);
-
-  bool did_work = false;
-  for (;;) {
-    std::shared_ptr<Task> task_from_producer;
-    {
-      absl::MutexLock slot_lock(inline_task_lock);
-      task_from_producer = std::move(inline_task);
-    }
-    if (!task_from_producer &&
-        !scheduler.GetTaskFromProducer(*producer, task_from_producer)) {
-      break;
-    }
-    did_work = true;
-    auto res = task_from_producer->Execute(TaskExecutionMode::PROCESS_ALL);
-    if (res == TaskExecutionResult::TASK_BLOCKED) {
-      task_from_producer->Deschedule();
-    }
-    task_from_producer.reset();
-  }
-  return did_work;
 }
 
 void Executor::UnregisterTask() {
@@ -492,10 +469,6 @@ void Executor::WakeWaiters() {
 }
 
 void Executor::WaitForTask() {
-  WaitForTask([] { return false; });
-}
-
-void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
   static constexpr std::chrono::microseconds WAIT_TIME_MS =
     std::chrono::microseconds(WAIT_TIME * 1000);
   auto begin = TimePoint::Tick();
@@ -509,7 +482,7 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
       const absl::MutexLock producer_guard(producer->producer_lock);
       epoch = producer->epoch;
     }
-    if (ExecutionIsFinished() || is_done()) {
+    if (ExecutionIsFinished()) {
       return;
     }
     if (ResultCollectorIsBlocked()) {
@@ -539,22 +512,27 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
     NumericCast<idx_t>(TimePoint::ElapsedMicros(wait_begin, TimePoint::Tick()));
 }
 
-void Executor::RescheduleTask(std::shared_ptr<Task>& task_p) {
+void Executor::RescheduleTask(std::shared_ptr<Task> task_p) {
+  SDB_PARK_ONCE_ON_FAILURE("pause_woken_task");
   std::function<void()> wake;
   {
     absl::MutexLock l(executor_lock);
     if (cancelled) {
+      const absl::MutexLock producer_lock(producer->producer_lock);
+      woken_after_cancel.push_back(std::move(task_p));
+      producer->epoch++;
+      producer->producer_cv.SignalAll();
       return;
     }
     auto entry = to_be_rescheduled_tasks.find(*task_p);
     if (entry == to_be_rescheduled_tasks.end()) {
       auto& task_ref = *task_p;
-      rescheduled_early.emplace(task_ref, task_p);
+      rescheduled_early.emplace(task_ref, std::move(task_p));
       return;
     }
     to_be_rescheduled_tasks.erase(entry);
-    TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(),
-                                                                task_p);
+    TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(
+      GetToken(), std::move(task_p));
     wake = TakeListener(Listener::Driver);
   }
   if (wake) {
@@ -702,8 +680,7 @@ QueryResultState Executor::IdleState(std::function<void()> on_reschedule_arg) {
   {
     absl::MutexLock slot_lock(inline_task_lock);
     if (inline_task) {
-      // A concurrent driver (e.g. a cancelling thread inside
-      // WorkOnTasks) filled the bypass slot after our fetch; loop
+      // Another thread filled the bypass slot after our fetch; loop
       // around instead of parking past it.
       return QueryResultState::NOT_READY;
     }
@@ -756,7 +733,6 @@ QueryResultState Executor::FinishExecution() {
         ErrorData(ExceptionType::INVALID_INPUT, progress_error));
     }
   }
-  pipelines.clear();
   NextExecutor();
   if (HasError()) {  // LCOV_EXCL_START
     // an exception has occurred executing one of the pipelines
@@ -876,7 +852,7 @@ bool Executor::HasStreamingResultCollector() {
   if (!HasResultCollector()) {
     return false;
   }
-  auto& result_collector = physical_plan->Cast<PhysicalResultCollector>();
+  auto& result_collector = downCast<PhysicalResultCollector>(*physical_plan);
   return result_collector.IsStreaming();
 }
 
@@ -910,7 +886,7 @@ bool Executor::ResultCollectorIsBlocked() {
   if (buffer) {
     return buffer->WaitsOnConsumer();
   }
-  auto& result_collector = physical_plan->Cast<PhysicalResultCollector>();
+  auto& result_collector = downCast<PhysicalResultCollector>(*physical_plan);
   // The sink state is published by a pipeline initialize task on a worker,
   // under the operator lock. Read it under the same lock, or readiness is
   // reported before GetResult has a state to fetch from
@@ -925,7 +901,7 @@ bool Executor::ResultCollectorIsBlocked() {
 
 std::unique_ptr<QueryResult> Executor::GetResult() {
   D_ASSERT(HasResultCollector());
-  auto& result_collector = physical_plan->Cast<PhysicalResultCollector>();
+  auto& result_collector = downCast<PhysicalResultCollector>(*physical_plan);
   D_ASSERT(result_collector.sink_state);
   return result_collector.GetResult(*result_collector.sink_state);
 }

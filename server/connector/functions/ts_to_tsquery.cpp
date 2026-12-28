@@ -29,6 +29,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "ts_common.hpp"
@@ -44,8 +45,8 @@ enum class WsTokKind {
 
 struct WsToken {
   WsTokKind kind;
-  std::string text;
   bool negated = false;
+  std::string text;
 };
 
 std::vector<WsToken> LexWebsearch(std::string_view text) {
@@ -80,8 +81,11 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
       // searchable content and would otherwise reach BuildFtsPhrase
       // which rejects empty input.
       if (i > start) {
-        out.push_back(
-          {WsTokKind::Phrase, std::string{text.substr(start, i - start)}, neg});
+        out.push_back({
+          .kind = WsTokKind::Phrase,
+          .negated = neg,
+          .text = std::string{text.substr(start, i - start)},
+        });
       }
       if (i < n) {
         ++i;  // consume closing quote
@@ -104,9 +108,13 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
     // isn't negated (the user wrote `-OR` or similar).
     if (!neg && word.size() == 2 && (word[0] == 'o' || word[0] == 'O') &&
         (word[1] == 'r' || word[1] == 'R')) {
-      out.push_back({WsTokKind::Or, {}, false});
+      out.push_back({.kind = WsTokKind::Or});
     } else {
-      out.push_back({WsTokKind::Word, std::move(word), neg});
+      out.push_back({
+        .kind = WsTokKind::Word,
+        .negated = neg,
+        .text = std::move(word),
+      });
     }
   }
   return out;
@@ -115,7 +123,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
 // Groups OR-chained atoms. Stray OR tokens (at start / end / between
 // other ORs) are silently dropped.
 std::vector<std::vector<WsToken>> GroupWebsearch(
-  const std::vector<WsToken>& tokens) {
+  std::span<const WsToken> tokens) {
   std::vector<std::vector<WsToken>> groups;
   size_t i = 0;
   while (i < tokens.size()) {
@@ -139,16 +147,28 @@ std::vector<std::vector<WsToken>> GroupWebsearch(
 void ParseWebsearchQuery(std::string_view text,
                          const SearchColumnInfo& column_info,
                          const FilterContext& ctx, BoolTarget parent) {
-  const auto groups = GroupWebsearch(LexWebsearch(text));
+  const auto type = column_info.logical_type.id();
+  const bool is_text = type == duckdb::LogicalTypeId::VARCHAR ||
+                       type == duckdb::LogicalTypeId::BLOB;
+  auto groups = GroupWebsearch(LexWebsearch(text));
+  if (is_text) {
+    const auto is_blank = [&](const WsToken& tok) {
+      return !HasTokens(tok.kind == WsTokKind::Phrase
+                          ? PhraseAnalyzer(ctx, column_info)
+                          : ctx.tokenizer,
+                        tok.text);
+    };
+    for (auto& group : groups) {
+      std::erase_if(group, is_blank);
+    }
+    std::erase_if(groups, [](const auto& group) { return group.empty(); });
+  }
   if (groups.empty()) {
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
     return;
   }
 
-  const auto type = column_info.logical_type.id();
-  const bool word_phrases = (type == duckdb::LogicalTypeId::VARCHAR ||
-                             type == duckdb::LogicalTypeId::BLOB) &&
-                            MatchesPhrases(column_info);
+  const bool word_phrases = is_text && MatchesPhrases(column_info);
 
   auto emit_atom = [&](const WsToken& tok, BoolTarget into,
                        const FilterContext& c) {
@@ -163,7 +183,7 @@ void ParseWebsearchQuery(std::string_view text,
     }
   };
 
-  auto emit_group = [&](const std::vector<WsToken>& group, BoolTarget into,
+  auto emit_group = [&](std::span<const WsToken> group, BoolTarget into,
                         const FilterContext& c) {
     if (group.size() == 1) {
       emit_atom(group[0], into, c);

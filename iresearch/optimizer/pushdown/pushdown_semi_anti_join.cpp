@@ -15,6 +15,7 @@
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -22,11 +23,11 @@ using Filter = FilterPushdown::Filter;
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(
   std::unique_ptr<LogicalOperator> op) {
-  auto& join = op->Cast<LogicalJoin>();
+  auto& join = downCast<LogicalJoin>(*op);
 
   // push all current filters down the left side
   RewriteChild(*op, 0);
-  FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
+  FilterPushdown right_pushdown(optimizer, options);
   right_pushdown.RewriteChild(*op, 1);
 
   bool left_empty =
@@ -40,8 +41,6 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(
   // TODO: if semi/anti join is created from a intersect/except statement, then
   // we can
   //  push filters down into both children.
-  // filter pushdown happens before join order optimization, so right_anti and
-  // right_semi are not possible yet here
   if (left_empty) {
     // left child is empty result
     switch (join.join_type) {
@@ -61,6 +60,13 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(
         return std::make_unique<LogicalEmptyResult>(std::move(op));
       default:
         break;
+    }
+  }
+  if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+      join.join_type == JoinType::SEMI) {
+    auto& comparison_join = downCast<LogicalComparisonJoin>(*op);
+    if (comparison_join.mark_index.IsValid()) {
+      SimplifyNullSafeSemiJoinConditions(comparison_join);
     }
   }
   return op;

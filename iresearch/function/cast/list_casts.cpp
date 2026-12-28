@@ -21,6 +21,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -44,7 +45,7 @@ static std::unique_ptr<BoundCastData> BindListToArrayCast(
 
 std::unique_ptr<FunctionLocalState> ListBoundCastData::InitListLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ListBoundCastData>();
+  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
   if (!cast_data.child_cast_info.HasInitLocalState()) {
     return nullptr;
   }
@@ -55,7 +56,7 @@ std::unique_ptr<FunctionLocalState> ListBoundCastData::InitListLocalState(
 
 bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ListBoundCastData>();
+  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
 
   auto source_data = source.Values<list_entry_t>();
   auto& source_cc = ListVector::GetChildMutable(source);
@@ -153,7 +154,7 @@ static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
 
   // now construct the actual varchar vector
   const auto& child_text =
-    parameters.cast_data->Cast<ListBoundCastData>().child_texts[0];
+    downCast<ListBoundCastData>(*parameters.cast_data).child_texts[0];
   auto string_length_func = child_text.length;
   auto write_string_func = child_text.write;
 
@@ -219,7 +220,7 @@ static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
 
 static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ListBoundCastData>();
+  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
   auto array_size = ArrayType::GetSize(result.GetType());
 
   // only handle constant and flat vectors here for now
@@ -241,18 +242,13 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
     }
 
     auto& source_cc = ListVector::GetChildMutable(source);
-    auto& result_cc = ArrayVector::GetChildMutable(result);
-
-    CastParameters child_parameters(parameters,
-                                    cast_data.child_cast_info.GetCastData(),
-                                    parameters.local_state);
 
     if (ldata.offset == 0) {
       // Fast path: offset is zero, we can just cast `array_size` elements of
       // the child vectors directly Since the list was constant, there can only
       // be one sequence of data in the child vector
-      return cast_data.child_cast_info.Cast(source_cc, result_cc, array_size,
-                                            child_parameters);
+      return ArrayBoundCastData::CastElements(
+        cast_data.child_cast_info, source_cc, result, array_size, parameters);
     }
 
     // Else, we need to copy the range we want to cast to a new vector and cast
@@ -264,8 +260,9 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
     Vector payload_vector(source_cc.GetType(), array_size);
     VectorOperations::Copy(source_cc, payload_vector, ldata.offset + array_size,
                            ldata.offset, 0);
-    return cast_data.child_cast_info.Cast(payload_vector, result_cc, array_size,
-                                          child_parameters);
+    return ArrayBoundCastData::CastElements(cast_data.child_cast_info,
+                                            payload_vector, result, array_size,
+                                            parameters);
 
   } else {
     source.Flatten();
@@ -325,13 +322,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
       Vector source_slice(source_cc, child_sel, child_count);
       Vector payload_vector(result_cc.GetType(), child_count);
 
-      bool ok = cast_data.child_cast_info.Cast(source_slice, payload_vector,
+      all_ok &= cast_data.child_cast_info.Cast(source_slice, payload_vector,
                                                child_count, child_parameters);
-      if (all_ok && !ok) {
-        all_ok = false;
-        HandleCastError::AssignError(*child_parameters.error_message,
-                                     parameters);
-      }
       // The slice already put the entries in list order, so this is a straight
       // copy
       VectorOperations::Copy(payload_vector, result_cc, child_count, 0, 0);
@@ -360,13 +352,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
                                list_entry.offset + array_size,
                                list_entry.offset, 0);
 
-        bool ok = cast_data.child_cast_info.Cast(
+        all_ok &= cast_data.child_cast_info.Cast(
           list_cast_input, list_cast_output, array_size, child_parameters);
-        if (all_ok && !ok) {
-          all_ok = false;
-          HandleCastError::AssignError(*child_parameters.error_message,
-                                       parameters);
-        }
         VectorOperations::Copy(list_cast_output, result_cc, array_size, 0,
                                i * array_size);
 
@@ -391,7 +378,7 @@ BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput& input,
     case LogicalTypeId::VARCHAR: {
       auto data = ListBoundCastData::BindListToListCast(
         input, source, LogicalType::LIST(LogicalType::VARCHAR));
-      data->Cast<ListBoundCastData>().child_texts = {
+      downCast<ListBoundCastData>(*data).child_texts = {
         VectorCastHelpers::BindChildText(input,
                                          ListType::GetChildType(source))};
       return BoundCastInfo(ListToVarcharCast, std::move(data),

@@ -37,6 +37,7 @@ class PhysicalComparisonJoin : public PhysicalJoin {
 
  public:
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  void ClearStates() override;
 
   //! Re-order join conditions so that equality predicates are first, followed
   //! by other predicates

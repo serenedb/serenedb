@@ -79,12 +79,12 @@ class SingleTermReader final : public TermReader {
   }
 
  private:
+  bool _has_score_bounds;
   const SegmentReader* _owner;
   FieldMeta _meta;
   PostingRecord _single;
   bstring _term;
   uint64_t _total_term_freq;
-  bool _has_score_bounds;
 };
 
 }  // namespace irs::term_dict

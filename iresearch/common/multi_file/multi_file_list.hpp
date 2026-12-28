@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/file_glob_options.hpp"
@@ -88,12 +90,12 @@ class MultiFileListIterationHelper {
 
 struct MultiFilePushdownInfo {
   MultiFilePushdownInfo(TableIndex table_index,
-                        const std::vector<Identifier>& column_names,
+                        std::span<const Identifier> column_names,
                         const std::vector<ColumnIndex>& column_indexes,
                         ExtraOperatorInfo& extra_info);
 
   TableIndex table_index;
-  const std::vector<Identifier>& column_names;
+  std::span<const Identifier> column_names;
   std::vector<column_t> column_ids;
   std::vector<ColumnIndex> column_indexes;
   ExtraOperatorInfo& extra_info;
@@ -129,6 +131,8 @@ class MultiFileList {
     MultiFileDynamicPushdownInfo& dynamic_pushdown_info) const;
 
   virtual std::vector<OpenFileInfo> GetAllFiles() const;
+  virtual std::vector<OpenFileInfo> GetSchemaFiles(ClientContext& context,
+                                                   idx_t max_files) const;
   virtual FileExpandResult GetExpandResult() const = 0;
   //! Get the total file count - forces all files to be expanded / known so the
   //! exact count can be computed
@@ -149,18 +153,6 @@ class MultiFileList {
   virtual bool FileIsAvailable(idx_t i) const;
   //! Get the i-th expanded file
   virtual OpenFileInfo GetFile(idx_t i) const = 0;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 //! MultiFileList that takes a list of files and produces the same list of

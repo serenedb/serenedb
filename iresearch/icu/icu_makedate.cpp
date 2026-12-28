@@ -25,6 +25,7 @@
 #include "iresearch/icu/icu_zone_lut_casts.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -50,14 +51,13 @@ date_t ICUMakeDate::Operation(Calendar* calendar, timestamp_tz_t instant) {
 }
 
 date_t ICUMakeDate::ToDate(ClientContext& context, timestamp_tz_t instant) {
-  ICUDateFunc::BindData data(context);
-  return Operation(data.calendar.get(), instant);
+  return Operation(BindData::Gregorian(context)->calendar.get(), instant);
 }
 
 bool ICUMakeDate::CastToDate(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar;
   auto row = [&](timestamp_tz_t input) {
     if (!calendar) {
@@ -75,8 +75,8 @@ bool ICUMakeDate::CastToDate(Vector& source, Vector& result, idx_t count,
 
 bool ICUMakeDate::CastNsToDate(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar(info.calendar->Copy());
 
   UnaryExecutor::Execute<timestamp_tz_ns_t, date_t>(
@@ -108,7 +108,7 @@ static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(
       "has been disabled  - use \"AT TIME ZONE ...\"");
   }
   return std::make_unique<ICUDateFunc::CastData>(
-    std::make_unique<ICUDateFunc::BindData>(*input.context));
+    ICUDateFunc::BindData::Gregorian(*input.context));
 }
 
 BoundCastInfo ICUMakeDate::BindCastToDate(BindCastInput& input,
@@ -136,8 +136,8 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
   template<typename T>
   static inline timestamp_tz_t Operation(Calendar* calendar, T yyyy, T mm, T dd,
                                          T hr, T mn, double ss) {
-    const auto year = Cast::Operation<T, int32_t>(
-      AddOperator::Operation<T, T, T>(yyyy, (yyyy < 0)));
+    const auto year =
+      Date::ToAstronomicalYear(Cast::Operation<T, int32_t>(yyyy));
     const auto month = Cast::Operation<T, int32_t>(
       SubtractOperatorOverflowCheck::Operation<T, T, T>(mm, 1));
     const auto day = Cast::Operation<T, int32_t>(dd);
@@ -179,8 +179,8 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
   template<typename T>
   static void Execute(DataChunk& input, ExpressionState& state,
                       Vector& result) {
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
 
     // Three cases: no TZ, constant TZ, variable TZ
     if (input.ColumnCount() == 6) {

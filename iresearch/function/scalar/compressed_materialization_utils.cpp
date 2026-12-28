@@ -14,7 +14,11 @@
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
 #include "iresearch/function/scalar/operator_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -60,12 +64,64 @@ optional_ptr<const Expression> CMUtils::GetWrappedInput(
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& function = expression.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expression);
   if (function.GetChildren().empty() ||
       GetExpressionType(function) == CMExpressionType::NONE) {
     return nullptr;
   }
   return function.GetChildren()[0].get();
+}
+
+CMExpressionType CMUtils::GetExpressionType(const Expression& expression) {
+  return expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION
+           ? GetExpressionType(downCast<BoundFunctionExpression>(expression))
+           : CMExpressionType::NONE;
+}
+
+static std::unique_ptr<Expression> CompareUncompressed(
+  const BoundFunctionExpression& comparison) {
+  auto& compressed = BoundComparisonExpression::Left(comparison);
+  auto& constant = BoundComparisonExpression::Right(comparison);
+  if (CMUtils::GetExpressionType(compressed) != CMExpressionType::CAST ||
+      !compressed.GetReturnType().IsIntegral() ||
+      constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+    return nullptr;
+  }
+  auto& column = *CMUtils::GetWrappedInput(compressed);
+  auto value =
+    downCast<BoundConstantExpression>(constant).GetValue().DefaultTryCastAs(
+      column.GetReturnType());
+  return value && column.GetReturnType().IsIntegral()
+           ? BoundComparisonExpression::Create(
+               comparison.GetExpressionType(), column.Copy(),
+               std::make_unique<BoundConstantExpression>(std::move(*value)))
+           : nullptr;
+}
+
+void CMUtils::RemoveCompression(std::unique_ptr<Expression>& expr) {
+  ExpressionIterator::EnumerateChildren(
+    *expr,
+    [](std::unique_ptr<Expression>& child) { RemoveCompression(child); });
+  if (BoundComparisonExpression::IsComparison(*expr)) {
+    if (auto uncompressed =
+          CompareUncompressed(downCast<BoundFunctionExpression>(*expr))) {
+      expr = std::move(uncompressed);
+    }
+    return;
+  }
+  const bool is_cast = BoundCastExpression::IsCast(*expr);
+  if (!is_cast && GetExpressionType(*expr) != CMExpressionType::DECOMPRESS) {
+    return;
+  }
+  auto& compressed = *downCast<BoundFunctionExpression>(*expr).GetChildren()[0];
+  if (GetExpressionType(compressed) !=
+      (is_cast ? CMExpressionType::CAST : CMExpressionType::COMPRESS)) {
+    return;
+  }
+  auto& column = *GetWrappedInput(compressed);
+  if (column.GetReturnType() == expr->GetReturnType()) {
+    expr = column.Copy();
+  }
 }
 
 const std::vector<LogicalType> CMUtils::IntegralTypes() {

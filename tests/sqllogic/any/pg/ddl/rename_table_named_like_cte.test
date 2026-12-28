@@ -1,0 +1,101 @@
+statement ok
+CREATE TABLE rtc (x INT);
+
+
+statement ok
+INSERT INTO rtc VALUES (1), (2), (3);
+
+
+statement ok
+CREATE FUNCTION rtc_beside() RETURNS BIGINT LANGUAGE sql RETURN (SELECT count(*) FROM rtc, (WITH rtc AS (SELECT 10 AS x) SELECT x FROM rtc) q);
+
+
+statement ok
+CREATE FUNCTION rtc_inside() RETURNS BIGINT LANGUAGE sql RETURN (WITH rtc AS (SELECT x FROM rtc WHERE x > 1) SELECT count(*) FROM rtc);
+
+
+statement ok
+CREATE VIEW rtc_beside_view AS SELECT q.x FROM (WITH rtc AS (SELECT 10 AS x) SELECT x FROM rtc) q, rtc;
+
+
+statement ok
+CREATE VIEW rtc_inside_view AS WITH a AS (SELECT x FROM rtc), rtc AS (SELECT max(x) + 1 AS x FROM a) SELECT x FROM rtc UNION ALL SELECT x FROM a;
+
+
+statement ok
+CREATE VIEW rtc_qualified_view AS WITH rtc AS (SELECT 7 AS x) SELECT rtc.x, t.x AS y FROM rtc, public.rtc AS t;
+
+
+query
+SELECT rtc_beside() AS beside, rtc_inside() AS inside;
+----
+beside	inside
+3	2
+
+
+statement ok
+ALTER TABLE rtc RENAME TO rtc_new;
+
+
+query
+SELECT rtc_beside() AS beside, rtc_inside() AS inside;
+----
+beside	inside
+3	2
+
+
+query
+SELECT x FROM rtc_beside_view;
+----
+x
+10
+10
+10
+
+
+query
+SELECT x FROM rtc_inside_view ORDER BY x;
+----
+x
+1
+2
+3
+4
+
+
+query
+SELECT x, y FROM rtc_qualified_view ORDER BY y;
+----
+x	y
+7	1
+7	2
+7	3
+
+
+statement ok
+CREATE SCHEMA rtc_schema;
+
+
+statement ok
+ALTER TABLE rtc_new SET SCHEMA rtc_schema;
+
+
+query
+SELECT rtc_beside() AS beside, rtc_inside() AS inside;
+----
+beside	inside
+3	2
+
+
+query
+SELECT x FROM rtc_inside_view ORDER BY x;
+----
+x
+1
+2
+3
+4
+
+
+statement ok
+DROP SCHEMA rtc_schema CASCADE;

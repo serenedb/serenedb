@@ -70,7 +70,7 @@ enum class FunctionCollationHandling : uint8_t {
 struct Castable {
   template<typename Target, typename Self>
   auto& Cast(this Self& self) {
-    return irs::utils::downCast<Target>(self);
+    return downCast<Target>(self);
   }
 };
 
@@ -89,7 +89,7 @@ struct FunctionData : Castable {
 
   template<typename Target>
   Target& CastNoConst() const {
-    return const_cast<Target&>(Cast<Target>());
+    return const_cast<Target&>(downCast<Target>(*this));
   }
 };
 
@@ -131,7 +131,15 @@ class FunctionParameter {
   std::string ToString() const;
 
   const Identifier& GetName() const noexcept { return _name; }
-  void SetName(Identifier name) { _name = std::move(name); }
+  void SetName(Identifier name) {
+    _name = std::move(name);
+    _name_generated = false;
+  }
+  void SetGeneratedName(Identifier name) {
+    _name = std::move(name);
+    _name_generated = true;
+  }
+  bool IsNameGenerated() const noexcept { return _name_generated; }
   const LogicalType& GetType() const noexcept { return _type; }
   void SetType(LogicalType type) { _type = std::move(type); }
 
@@ -158,6 +166,7 @@ class FunctionParameter {
  private:
   LogicalType _type;
   FunctionParameterKind _kind;
+  bool _name_generated = false;
   Identifier _name;
   std::shared_ptr<const Value> _default;
 };
@@ -238,8 +247,10 @@ class FunctionSignature {
     return *this;
   }
   FunctionSignature& AddParameter(LogicalType type) {
-    return AddPositionalOnly(
-      Identifier{absl::StrCat("col", _parameters.size())}, std::move(type));
+    auto name = Identifier{absl::StrCat("col", _parameters.size())};
+    AddPositionalOnly({}, std::move(type));
+    _parameters.back().SetGeneratedName(std::move(name));
+    return *this;
   }
   FunctionSignature& AddKeywordOnly(Identifier name, LogicalType type,
                                     std::optional<Value> value = {}) {
@@ -327,6 +338,7 @@ class SimpleFunction : public Function {
     return signature.GetReturnType();
   }
 
+  std::string_view alias_of;
   RoleCapability required_capability = RoleCapability::None;
 
  protected:
@@ -435,6 +447,13 @@ class BoundSimpleFunction {
  public:
   const Identifier& GetName() const noexcept { return name; }
   void SetName(Identifier value) { name = std::move(value); }
+  template<typename Self>
+  std::string_view GetPrimaryName(this const Self& self) noexcept {
+    const auto& definition = *self.GetDefinition();
+    return definition.alias_of.empty() || self.name != definition.name
+             ? std::string_view{self.name}
+             : definition.alias_of;
+  }
 
   std::string ToString() const;
   hash_t Hash() const;
@@ -515,6 +534,10 @@ class BindFunctionInput {
   }
   std::optional<Value> TryGetConstant(idx_t index) const;
 
+#ifdef D_ASSERT_IS_ENABLED
+  bool RequiresConstant() const noexcept { return _requires_constant; }
+#endif
+
  private:
   std::unique_ptr<Expression> CastToParameter(idx_t index) const;
 
@@ -522,6 +545,9 @@ class BindFunctionInput {
   const BoundSimpleFunction& _function;
   std::vector<std::unique_ptr<Expression>>& _arguments;
   const FunctionSignature* _signature;
+#ifdef D_ASSERT_IS_ENABLED
+  mutable bool _requires_constant = false;
+#endif
 };
 
 }  // namespace duckdb

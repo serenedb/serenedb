@@ -12,6 +12,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -42,18 +43,40 @@ bool ExpressionIterator::CapturesErrors(const Expression& expr,
     return true;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_LAMBDA) {
-    auto lambda_expr = expr.Cast<BoundLambdaExpression>().LambdaExpr();
+    auto lambda_expr = downCast<BoundLambdaExpression>(expr).LambdaExpr();
     return lazy_arguments && lambda_expr &&
            CapturesErrors(*lambda_expr, lazy_arguments);
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
     lazy_arguments =
       lazy_arguments ||
-      expr.Cast<BoundFunctionExpression>().Function().GetLazyArguments();
+      downCast<BoundFunctionExpression>(expr).Function().GetLazyArguments();
   }
   return AnyChild(expr, [&](const Expression& child) {
     return CapturesErrors(child, lazy_arguments);
   });
+}
+
+bool ExpressionIterator::IsGuarded(const Expression& expr,
+                                   const Expression& child, idx_t child_no) {
+  switch (expr.GetExpressionType()) {
+    case ExpressionType::CONJUNCTION_AND:
+    case ExpressionType::CONJUNCTION_OR:
+    case ExpressionType::CASE_EXPR:
+    case ExpressionType::OPERATOR_COALESCE:
+      return child_no >= 1;
+    case ExpressionType::COMPARE_IN:
+    case ExpressionType::COMPARE_NOT_IN:
+    case ExpressionType::COMPARE_BETWEEN:
+      return child_no >= 2 && child.IsObservable();
+    case ExpressionType::OPERATOR_TRY:
+      return true;
+    default:
+      return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+             downCast<BoundFunctionExpression>(expr)
+               .Function()
+               .GetLazyArguments();
+  }
 }
 
 }  // namespace duckdb

@@ -48,6 +48,7 @@
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -79,14 +80,14 @@ void CollectReferences(const LogicalOperator& plan,
                        absl::btree_set<idx_t>& ctes) {
   StackDepth::Check();
   if (plan.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    ctes.insert(plan.Cast<LogicalCTERef>().cte_index.index);
+    ctes.insert(downCast<LogicalCTERef>(plan).cte_index.index);
   }
   for (const auto& child : plan.children) {
     CollectReferences(*child, ctes);
   }
   if (plan.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
       plan.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    ctes.erase(plan.Cast<LogicalCTE>().table_index.index);
+    ctes.erase(downCast<LogicalCTE>(plan).table_index.index);
   }
 }
 
@@ -109,7 +110,7 @@ bool ReadsKnownData(const LogicalOperator& plan,
     case LogicalOperatorType::LOGICAL_GET:
       return absl::c_any_of(
         uses.Data(), [&](const sdb::catalog::UsedData& used) {
-          return used.scan == plan.Cast<LogicalGet>().table_index;
+          return used.scan == downCast<LogicalGet>(plan).table_index;
         });
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
@@ -138,21 +139,21 @@ BoundStatement Binder::BindNode(QueryNode& node) {
 BoundStatement Binder::BindMain(QueryNode& node) {
   switch (node.type) {
     case QueryNodeType::SELECT_NODE:
-      return BindNode(node.Cast<SelectNode>());
+      return BindNode(downCast<SelectNode>(node));
     case QueryNodeType::RECURSIVE_CTE_NODE:
-      return BindNode(node.Cast<RecursiveCTENode>());
+      return BindNode(downCast<RecursiveCTENode>(node));
     case QueryNodeType::SET_OPERATION_NODE:
-      return BindNode(node.Cast<SetOperationNode>());
+      return BindNode(downCast<SetOperationNode>(node));
     case QueryNodeType::UPDATE_QUERY_NODE:
-      return BindNode(node.Cast<UpdateQueryNode>());
+      return BindNode(downCast<UpdateQueryNode>(node));
     case QueryNodeType::DELETE_QUERY_NODE:
-      return BindNode(node.Cast<DeleteQueryNode>());
+      return BindNode(downCast<DeleteQueryNode>(node));
     case QueryNodeType::INSERT_QUERY_NODE:
-      return BindNode(node.Cast<InsertQueryNode>());
+      return BindNode(downCast<InsertQueryNode>(node));
     case QueryNodeType::MERGE_QUERY_NODE:
-      return BindNode(node.Cast<MergeQueryNode>());
+      return BindNode(downCast<MergeQueryNode>(node));
     case QueryNodeType::COPY_QUERY_NODE:
-      return BindNode(node.Cast<CopyQueryNode>());
+      return BindNode(downCast<CopyQueryNode>(node));
     default:
       SDB_UNREACHABLE();
   }
@@ -266,7 +267,7 @@ BoundCTEData Binder::PrepareCTE(const Identifier& ctename,
 }
 
 std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
-  std::unique_ptr<LogicalOperator> plan, idx_t column_count) {
+  std::unique_ptr<LogicalOperator> plan) {
   RecursiveDependentJoinPlanner::Plan(*this, plan);
   absl::btree_set<idx_t> references;
   CollectReferences(*plan, references);
@@ -293,8 +294,8 @@ std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
       state.query, materialized == CTEMaterialize::CTE_MATERIALIZE_ALWAYS);
     CollectReferences(*definition, references);
     plan = std::make_unique<LogicalMaterializedCTE>(
-      name, index, column_count, std::move(definition), std::move(plan),
-      materialized);
+      name, index, state.query.types.size(), std::move(definition),
+      std::move(plan), materialized);
   }
   if (HasParameter(*plan)) {
     THROW_SQL_ERROR(
@@ -306,9 +307,22 @@ std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
   return plan;
 }
 
+static bool ReadsSource(const LogicalOperator& op) {
+  if (op.type == LogicalOperatorType::LOGICAL_GET) {
+    const auto& get = downCast<LogicalGet>(op);
+    if (!get.GetTable() &&
+        get.function.stability == FunctionStability::CONSISTENT_WITHIN_QUERY) {
+      return true;
+    }
+  }
+  return absl::c_any_of(op.children,
+                        [](const auto& child) { return ReadsSource(*child); });
+}
+
 void Binder::DependOnRows(LogicalOperator& source) {
   if (const auto& uses = context.uses; uses && ReadsKnownData(source, *uses) &&
-                                       LogicalSubtreeIsRepeatable(source)) {
+                                       LogicalSubtreeIsRepeatable(source) &&
+                                       !ReadsSource(source)) {
     uses->DependsOnData();
   } else {
     SetAlwaysRequireRebind();
@@ -319,22 +333,23 @@ std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
                                                    bool once) {
   RecursiveDependentJoinPlanner::Plan(*this, rows.plan);
   const bool kept = rows.plan->type == LogicalOperatorType::LOGICAL_CHUNK_GET;
-  if (kept || (!once && LogicalSubtreeIsRepeatable(*rows.plan))) {
-    if (auto copy = LogicalOperatorDeepCopy{*this}.DeepCopy(*rows.plan)) {
+  if (kept || (!once && LogicalSubtreeIsRepeatable(*rows.plan) &&
+               !ReadsSource(*rows.plan))) {
+    if (auto copy = LogicalOperatorDeepCopy{*this}.TryDeepCopy(
+          *rows.plan, PlanCopyRows::MAY_DIFFER)) {
       return copy;
     }
   }
   const auto index = rows.plan->GetRootIndex();
-  const auto found =
-    ReadNow([&] -> PlanningRead {
-      const auto result = context.RunBound(
-        *this, {
-                 .plan = WithOpenCTEs(std::move(rows.plan), rows.types.size()),
-                 .types = rows.types,
-                 .names = rows.names,
-               });
-      return {.rows = result->TakeCollection()};
-    }).rows;
+  const auto found = ReadNow([&] -> PlanningRead {
+                       const auto result = context.RunBound(
+                         *this, {
+                                  .plan = WithOpenCTEs(std::move(rows.plan)),
+                                  .types = rows.types,
+                                  .names = rows.names,
+                                });
+                       return {.rows = result->TakeCollection()};
+                     }).rows;
   rows.plan = std::make_unique<LogicalColumnDataGet>(index, rows.types, found);
   return std::make_unique<LogicalColumnDataGet>(GenerateTableIndex(),
                                                 rows.types, found);
@@ -364,7 +379,7 @@ BoundStatement Binder::FinishCTE(BoundCTEData& cte, BoundStatement&& child) {
   MoveCorrelatedExpressions(*cte.child_binder);
   MoveCorrelatedExpressions(*state.query_binder);
   result.plan = std::make_unique<LogicalMaterializedCTE>(
-    cte.name, cte.index, result.types.size(), std::move(state.query.plan),
+    cte.name, cte.index, state.query.types.size(), std::move(state.query.plan),
     std::move(child.plan), cte.materialized);
   return result;
 }

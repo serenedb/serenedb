@@ -54,6 +54,7 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -85,6 +86,10 @@ sdb::catalog::Oid BuiltinSchemaOf(const sdb::catalog::CatalogVersion& builtins,
                           0, NameSet::Schemas, kBuiltinSchema});
 }
 
+const NamedText* UnlessCast(const NamedText* text) noexcept {
+  return text && !text->cast ? text : nullptr;
+}
+
 }  // namespace
 
 std::shared_ptr<Binder> Binder::CreateBinder(ClientContext& context,
@@ -108,9 +113,9 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
   : context(context),
     bind_context(*this),
     parent(std::move(parent_binder)),
-    binder_type(binder_type),
     global_binder_state(parent ? parent->global_binder_state
-                               : std::make_shared<GlobalBinderState>()) {
+                               : std::make_shared<GlobalBinderState>()),
+    binder_type(binder_type) {
   if (!parent) {
     scope =
       &global_binder_state->AddScope(sdb::catalog::SessionLookup(context));
@@ -130,63 +135,63 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
 BoundStatement Binder::Bind(SQLStatement& statement) {
   switch (statement.type) {
     case StatementType::SELECT_STATEMENT:
-      return Bind(statement.Cast<SelectStatement>());
+      return Bind(downCast<SelectStatement>(statement));
     case StatementType::COPY_STATEMENT:
-      return Bind(statement.Cast<CopyStatement>(), CopyToType::COPY_TO_FILE);
+      return Bind(downCast<CopyStatement>(statement), CopyToType::COPY_TO_FILE);
     case StatementType::INSERT_STATEMENT:
-      return Bind(statement.Cast<InsertStatement>());
+      return Bind(downCast<InsertStatement>(statement));
     case StatementType::DELETE_STATEMENT:
-      return Bind(statement.Cast<DeleteStatement>());
+      return Bind(downCast<DeleteStatement>(statement));
     case StatementType::UPDATE_STATEMENT:
-      return Bind(statement.Cast<UpdateStatement>());
+      return Bind(downCast<UpdateStatement>(statement));
     case StatementType::MERGE_INTO_STATEMENT:
-      return Bind(statement.Cast<MergeIntoStatement>());
+      return Bind(downCast<MergeIntoStatement>(statement));
     case StatementType::CREATE_STATEMENT:
-      return Bind(statement.Cast<CreateStatement>());
+      return Bind(downCast<CreateStatement>(statement));
     case StatementType::DROP_STATEMENT:
-      return Bind(statement.Cast<DropStatement>());
+      return Bind(downCast<DropStatement>(statement));
     case StatementType::ALTER_STATEMENT:
-      return Bind(statement.Cast<AlterStatement>());
+      return Bind(downCast<AlterStatement>(statement));
     case StatementType::TRUNCATE_STATEMENT:
-      return Bind(statement.Cast<TruncateStatement>());
+      return Bind(downCast<TruncateStatement>(statement));
     case StatementType::USE_STATEMENT:
-      return Bind(statement.Cast<UseStatement>());
+      return Bind(downCast<UseStatement>(statement));
     case StatementType::PRAGMA_STATEMENT:
-      return Bind(statement.Cast<PragmaStatement>());
+      return Bind(downCast<PragmaStatement>(statement));
     case StatementType::EXPLAIN_STATEMENT:
-      return Bind(statement.Cast<ExplainStatement>());
+      return Bind(downCast<ExplainStatement>(statement));
     case StatementType::VACUUM_STATEMENT:
-      return Bind(statement.Cast<VacuumStatement>());
+      return Bind(downCast<VacuumStatement>(statement));
     case StatementType::REINDEX_STATEMENT:
-      return Bind(statement.Cast<ReindexStatement>());
+      return Bind(downCast<ReindexStatement>(statement));
     case StatementType::DISCARD_STATEMENT:
-      return Bind(statement.Cast<DiscardStatement>());
+      return Bind(downCast<DiscardStatement>(statement));
     case StatementType::DEALLOCATE_STATEMENT:
-      return Bind(statement.Cast<DeallocateStatement>());
+      return Bind(downCast<DeallocateStatement>(statement));
     case StatementType::CHECKPOINT_STATEMENT:
-      return Bind(statement.Cast<CheckpointStatement>());
+      return Bind(downCast<CheckpointStatement>(statement));
     case StatementType::EXECUTE_JOB_STATEMENT:
-      return Bind(statement.Cast<ExecuteJobStatement>());
+      return Bind(downCast<ExecuteJobStatement>(statement));
     case StatementType::CALL_STATEMENT:
-      return Bind(statement.Cast<CallStatement>());
+      return Bind(downCast<CallStatement>(statement));
     case StatementType::EXPORT_STATEMENT:
-      return Bind(statement.Cast<ExportStatement>());
+      return Bind(downCast<ExportStatement>(statement));
     case StatementType::IMPORT_STATEMENT:
-      return Bind(statement.Cast<ImportStatement>());
+      return Bind(downCast<ImportStatement>(statement));
     case StatementType::SET_STATEMENT:
-      return Bind(statement.Cast<SetStatement>());
+      return Bind(downCast<SetStatement>(statement));
     case StatementType::PREPARE_STATEMENT:
-      return Bind(statement.Cast<PrepareStatement>());
+      return Bind(downCast<PrepareStatement>(statement));
     case StatementType::EXECUTE_STATEMENT:
-      return Bind(statement.Cast<ExecuteStatement>());
+      return Bind(downCast<ExecuteStatement>(statement));
     case StatementType::LOGICAL_PLAN_STATEMENT:
-      return Bind(statement.Cast<LogicalPlanStatement>());
+      return Bind(downCast<LogicalPlanStatement>(statement));
     case StatementType::ATTACH_STATEMENT:
-      return Bind(statement.Cast<AttachStatement>());
+      return Bind(downCast<AttachStatement>(statement));
     case StatementType::DETACH_STATEMENT:
-      return Bind(statement.Cast<DetachStatement>());
+      return Bind(downCast<DetachStatement>(statement));
     case StatementType::COPY_DATABASE_STATEMENT:
-      return Bind(statement.Cast<CopyDatabaseStatement>());
+      return Bind(downCast<CopyDatabaseStatement>(statement));
     case StatementType::TRANSACTION_STATEMENT:
       return BindTransaction(*this);
     default:
@@ -201,29 +206,29 @@ BoundStatement Binder::Bind(TableRef& ref) {
   auto result = [&] {
     switch (ref.type) {
       case TableReferenceType::BASE_TABLE:
-        return Bind(ref.Cast<BaseTableRef>());
+        return Bind(downCast<BaseTableRef>(ref));
       case TableReferenceType::FILE:
-        return Bind(ref.Cast<FileRef>());
+        return Bind(downCast<FileRef>(ref));
       case TableReferenceType::JOIN:
-        return Bind(ref.Cast<JoinRef>());
+        return Bind(downCast<JoinRef>(ref));
       case TableReferenceType::SUBQUERY:
-        return Bind(ref.Cast<SubqueryRef>());
+        return Bind(downCast<SubqueryRef>(ref));
       case TableReferenceType::EMPTY_FROM:
-        return Bind(ref.Cast<EmptyTableRef>());
+        return Bind(downCast<EmptyTableRef>(ref));
       case TableReferenceType::TABLE_FUNCTION:
-        return Bind(ref.Cast<TableFunctionRef>());
+        return Bind(downCast<TableFunctionRef>(ref));
       case TableReferenceType::EXPRESSION_LIST:
-        return Bind(ref.Cast<ExpressionListRef>());
+        return Bind(downCast<ExpressionListRef>(ref));
       case TableReferenceType::COLUMN_DATA:
-        return Bind(ref.Cast<ColumnDataRef>());
+        return Bind(downCast<ColumnDataRef>(ref));
       case TableReferenceType::PIVOT:
-        return Bind(ref.Cast<PivotRef>());
+        return Bind(downCast<PivotRef>(ref));
       case TableReferenceType::SHOW_REF:
-        return Bind(ref.Cast<ShowRef>());
+        return Bind(downCast<ShowRef>(ref));
       case TableReferenceType::MATCH_RECOGNIZE:
-        return Bind(ref.Cast<MatchRecognizeRef>());
+        return Bind(downCast<MatchRecognizeRef>(ref));
       case TableReferenceType::BOUND_TABLE_REF:
-        return Bind(ref.Cast<BoundRefWrapper>());
+        return Bind(downCast<BoundRefWrapper>(ref));
       default:
         SDB_UNREACHABLE();
     }
@@ -239,7 +244,7 @@ BoundStatement Binder::Bind(TableRef& ref) {
 BoundStatement Binder::BindTarget(TableRef& ref, TableRefUse use,
                                   sdb::catalog::AclMode target) {
   return ref.type == TableReferenceType::BASE_TABLE
-           ? Bind(ref.Cast<BaseTableRef>(), use, target)
+           ? Bind(downCast<BaseTableRef>(ref), use, target)
            : Bind(ref);
 }
 
@@ -318,7 +323,7 @@ optional_ptr<LogicalGet> Binder::GetPassthroughTableFunctionGet(
     current = current->children[0].get();
   }
   return current->type == LogicalOperatorType::LOGICAL_GET
-           ? optional_ptr<LogicalGet>{current->Cast<LogicalGet>()}
+           ? optional_ptr<LogicalGet>{downCast<LogicalGet>(*current)}
            : nullptr;
 }
 
@@ -611,8 +616,7 @@ std::unique_ptr<ParsedExpression> Binder::KeepBound(
 const NamedText* Binder::KnownText(std::string_view text,
                                    bool inside_of_constant) const {
   const NamedText* around = nullptr;
-  for (const auto& known :
-       std::views::reverse(global_binder_state->named_texts)) {
+  for (const auto& known : std::views::reverse(KnownTexts())) {
     if (known.text == text) {
       return &known;
     }
@@ -625,7 +629,7 @@ const NamedText* Binder::KnownText(std::string_view text,
 
 const Object* Binder::FindNamed(NameSet set, std::string_view text,
                                 sdb::catalog::AclMode use) {
-  const auto* constant = KnownText(text);
+  const auto* constant = UnlessCast(KnownText(text));
   if (constant && constant->reference) {
     const auto& object = GetObject(
       set, QualifiedName::TryParse(text).value_or(QualifiedName{text}),
@@ -661,7 +665,7 @@ const Object& Binder::GetNamed(NameSet set, std::string_view text,
 std::optional<sdb::catalog::Relation> Binder::FindNamedRelation(
   std::string_view text, sdb::catalog::AclMode use, const NamedText* constant) {
   if (!constant) {
-    constant = KnownText(text);
+    constant = UnlessCast(KnownText(text));
   }
   if (constant && constant->reference) {
     const auto& [oid, builtin] = constant->reference;
@@ -720,7 +724,7 @@ void Binder::AllowLocation(std::string_view location) {
 
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,
                                              std::unique_ptr<Expression> cast) {
-  const auto* constant = KnownText(text);
+  const auto* constant = UnlessCast(KnownText(text));
   if (!constant) {
     return cast;
   }
@@ -740,7 +744,7 @@ std::unique_ptr<Expression> Binder::BindName(std::string_view text,
     auto run = running ? *running : sdb::catalog::RunScope{};
     run.names = {.path = std::make_shared<const sdb::catalog::SearchPath>(),
                  .session_objects = false};
-    cast->Cast<BoundFunctionExpression>().SetScope(
+    downCast<BoundFunctionExpression>(*cast).SetScope(
       std::make_shared<const sdb::catalog::RunScope>(std::move(run)));
     return cast;
   }

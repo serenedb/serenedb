@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/ivf/quantizers/scalar_codec.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -191,7 +193,8 @@ IRS_FORCE_INLINE void ScoreTile(const ScalarWeights* const* w,
                                 float* out, size_t stride) noexcept {
   constexpr size_t kN = simd::kLanes<F>;
   constexpr bool kDistance = L2 && IsHalf(Q);
-  constexpr bool kSquares = L2 && !IsHalf(Q);
+  constexpr bool kFolded = L2 && Q == SQ4;
+  constexpr bool kSquares = L2 && !IsHalf(Q) && !kFolded;
   constexpr bool kOneSquare = kSquares && IsUniform(Q);
   const float* b = w[0]->b.data();
   F acc[NQ][NC] = {};
@@ -213,6 +216,9 @@ IRS_FORCE_INLINE void ScoreTile(const ScalarWeights* const* w,
         if constexpr (kDistance) {
           const F t = va - c[k];
           acc[q][k] += t * t;
+        } else if constexpr (kFolded) {
+          const F t = va + simd::Load<F>(b + i) * c[k];
+          acc[q][k] += t * c[k];
         } else {
           acc[q][k] += va * c[k];
         }
@@ -584,7 +590,7 @@ void ScoreScalar(std::span<const ScalarWeights* const> queries,
     const RowsOf<G> row{rows, n};
 #if defined(__x86_64__)
     const auto integer = [](const auto* w) { return IntIp(*w); };
-    if (HasAvx512Vnni() && std::ranges::any_of(queries, integer)) {
+    if (HasAvx512Vnni() && absl::c_any_of(queries, integer)) {
       for (size_t q = 0; q < queries.size(); ++q) {
         if (integer(queries[q])) {
           ScoreRowsVnni(*queries[q], row, out + q * stride);

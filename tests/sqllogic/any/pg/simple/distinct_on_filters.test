@@ -1,0 +1,94 @@
+# Filters above a DISTINCT ON apply to the rows it chose.
+
+statement ok
+CREATE TABLE d(a INT, b INT, c TEXT);
+
+
+statement ok
+INSERT INTO d VALUES
+  (1, 1, 'x'), (1, 5, 'y'), (2, 5, 'z'), (2, 7, 'w'), (3, NULL, 'n'), (3, 2, 'm'), (NULL, 5, 'u'), (NULL, 9, 'v');
+
+
+query
+SELECT * FROM (SELECT DISTINCT ON (a) a, b, c FROM d ORDER BY a, b) s WHERE b = 5 ORDER BY a;
+----
+a	b	c
+2	5	z
+NULL	5	u
+
+
+query
+SELECT * FROM (SELECT DISTINCT ON (a) a, b, c FROM d ORDER BY a, b DESC NULLS LAST) s WHERE a = 1;
+----
+a	b	c
+1	5	y
+
+
+query
+SELECT DISTINCT ON (a % 2) a, b FROM d ORDER BY a % 2, b DESC NULLS FIRST, a;
+----
+a	b
+2	7
+3	NULL
+NULL	9
+
+
+query
+SELECT DISTINCT ON (b) b, c FROM (SELECT * FROM d WHERE a IS NOT NULL) s ORDER BY b, c LIMIT 2 OFFSET 1;
+----
+b	c
+2	m
+5	y
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT a, b FROM d UNION ALL SELECT DISTINCT b, a FROM d) s;
+----
+n
+16
+
+
+query
+SELECT DISTINCT a + 1 AS n, a + 1 AS m FROM d ORDER BY n DESC NULLS LAST;
+----
+n	m
+4	4
+3	3
+2	2
+NULL	NULL
+
+
+statement ok
+CREATE SEQUENCE dof_distinct;
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT i % 4 AS g FROM generate_series(1, 100) t(i)) s WHERE nextval('dof_distinct') > 0;
+----
+n
+4
+
+
+query
+SELECT currval('dof_distinct') AS calls;
+----
+calls
+4
+
+
+statement ok
+CREATE SEQUENCE dof_except;
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM generate_series(1, 10) t(i) EXCEPT SELECT i FROM generate_series(1, 5) t(i)) s WHERE nextval('dof_except') > 0;
+----
+n
+5
+
+
+query
+SELECT currval('dof_except') AS calls;
+----
+calls
+5

@@ -64,6 +64,25 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
   SDB_UNREACHABLE();
 }
 
+inline float SquaredRadius(float radius, bool inclusive) {
+  constexpr auto kInfinity = std::numeric_limits<float>::infinity();
+  float square = radius * radius;
+  if (!(radius > 0.0F) || square == kInfinity) {
+    return std::copysign(square, radius);
+  }
+  const auto inside = [&](float value) {
+    const auto distance = std::sqrt(value);
+    return inclusive ? distance <= radius : distance < radius;
+  };
+  while (inside(std::nextafter(square, kInfinity))) {
+    square = std::nextafter(square, kInfinity);
+  }
+  while (square > 0.0F && !inside(square)) {
+    square = std::nextafter(square, 0.0F);
+  }
+  return inclusive ? square : std::nextafter(square, kInfinity);
+}
+
 struct VectorScorerOptions {
   irs::field_id field_id;
   std::vector<float> query_vector;
@@ -72,8 +91,8 @@ struct VectorScorerOptions {
   irs::VectorMetric metric;
   ScoreEmit score_emit;
   duckdb::OrderType natural_order;
-  irs::field_id ann_id = irs::field_limits::invalid();
   irs::VectorQuantization quant = irs::VectorQuantization::None;
+  irs::field_id ann_id = irs::field_limits::invalid();
   uint32_t nb_bits = 0;
   irs::AnnKind kind = irs::AnnKind::Ivf;
   uint32_t nprobe = 1;
@@ -114,7 +133,7 @@ struct VectorScorerOptions {
       case ScoreEmit::Identity:
         return radius;
       case ScoreEmit::SqrtNeg:
-        return std::copysign(radius * radius, radius);
+        return SquaredRadius(radius, radius_inclusive);
       case ScoreEmit::OneMinus:
         return 1.0f - radius;
       case ScoreEmit::Negate:

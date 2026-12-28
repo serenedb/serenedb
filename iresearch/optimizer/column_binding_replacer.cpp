@@ -19,6 +19,7 @@
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -234,7 +235,7 @@ void ColumnBindingReplacer::VisitOperator(LogicalOperator& op) {
 void ColumnBindingReplacer::VisitOperatorBindings(LogicalOperator& op) {
   IndexScope scope(*this);
   if (op.type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
-    auto& view = op.Cast<LogicalSecureView>();
+    auto& view = downCast<LogicalSecureView>(op);
     for (auto& binding : view.output_bindings) {
       ApplyReplacements(binding, [&](const ReplacementBinding& replacement) {
         binding = replacement.new_binding;
@@ -279,13 +280,13 @@ void CorrelatedColumnBindingReplacer::VisitOperatorBindings(
   IndexScope scope(*this);
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
-      auto& dependent_join = op.Cast<LogicalDependentJoin>();
+      auto& dependent_join = downCast<LogicalDependentJoin>(op);
       ReplaceCorrelatedColumns(dependent_join.correlated_columns);
       break;
     }
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-      ReplaceCorrelatedColumns(op.Cast<LogicalCTE>().correlated_columns);
+      ReplaceCorrelatedColumns(downCast<LogicalCTE>(op).correlated_columns);
       break;
     default:
       break;
@@ -390,15 +391,16 @@ class OutputBindingResolver {
  private:
   struct Resolution {
     bool resolved = false;
-    ColumnBinding target;
     bool replace_type = false;
+    ColumnBinding target;
     LogicalType new_type;
   };
 
   const Resolution& Resolve(ColumnBinding binding) {
     std::vector<ColumnBinding> path;
     std::vector<std::reference_wrapper<const ReplacementBinding>> steps;
-    column_binding_set_t on_path;
+    const auto replacement_count = static_cast<idx_t>(
+      std::distance(replacements.begin(), replacements.end()));
     Resolution tail;
     auto current = binding;
     while (true) {
@@ -412,13 +414,13 @@ class OutputBindingResolver {
         tail = memoized->second;
         break;
       }
-      if (!on_path.insert(current).second) {
-        throw InternalException("Cyclic column binding replacements");
-      }
       auto next = replacements.Find(current);
       if (!next) {
         tail.target = current;
         break;
+      }
+      if (path.size() == replacement_count) {
+        throw InternalException("Cyclic column binding replacements");
       }
       path.push_back(current);
       steps.push_back(*next);
@@ -444,6 +446,31 @@ class OutputBindingResolver {
 };
 
 }  // namespace
+
+BindingReplacementGraph BindingReplacementGraph::ScopedToBoundary(
+  const std::vector<ColumnBinding>& boundary) const {
+  BindingReplacementGraph result;
+  if (Empty()) {
+    return result;
+  }
+  column_binding_set_t boundary_bindings(boundary.begin(), boundary.end());
+  OutputBindingResolver resolver(boundary_bindings, *this);
+  for (auto& replacement : replacement_bindings) {
+    ReplacementBinding resolved(replacement.new_binding,
+                                replacement.new_binding);
+    if (!resolver.TryResolve(replacement.new_binding, resolved) ||
+        replacement.old_binding == resolved.new_binding) {
+      continue;
+    }
+    resolved.old_binding = replacement.old_binding;
+    if (replacement.replace_type && !resolved.replace_type) {
+      resolved.replace_type = true;
+      resolved.new_type = replacement.new_type;
+    }
+    result.Add(resolved);
+  }
+  return result;
+}
 
 static std::vector<ReplacementBinding> ScopeToOutput(
   OutputBindingResolver& resolver, const column_binding_set_t& new_bindings,

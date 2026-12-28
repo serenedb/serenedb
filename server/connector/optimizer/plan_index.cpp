@@ -20,11 +20,21 @@
 
 #include "connector/optimizer/plan_index.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iresearch/function/aggregate/distributive_functions.hpp>
+#include <iresearch/function/builtin_function_lookup.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/planner/expression/bound_aggregate_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/operator/logical_cteref.hpp>
 #include <iresearch/planner/operator/logical_empty_result.hpp>
 #include <iresearch/planner/operator/logical_join.hpp>
 #include <iresearch/planner/operator/logical_materialized_cte.hpp>
+#include <iresearch/utils/down_cast.hpp>
+#include <optional>
+#include <ranges>
 
 namespace sdb::optimizer {
 namespace {
@@ -34,7 +44,6 @@ bool PadsWithNulls(const duckdb::LogicalOperator& op, size_t child) {
     case duckdb::LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
       return true;
     case duckdb::LogicalOperatorType::LOGICAL_JOIN:
-    case duckdb::LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case duckdb::LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case duckdb::LogicalOperatorType::LOGICAL_ANY_JOIN:
     case duckdb::LogicalOperatorType::LOGICAL_ASOF_JOIN:
@@ -43,7 +52,8 @@ bool PadsWithNulls(const duckdb::LogicalOperator& op, size_t child) {
     default:
       return false;
   }
-  const auto join_type = op.Cast<duckdb::LogicalJoin>().join_type;
+  const auto join_type =
+    irs::utils::downCast<duckdb::LogicalJoin>(op).join_type;
   return child == 0 ? duckdb::IsRightOuterJoin(join_type)
                     : duckdb::IsLeftOuterJoin(join_type) ||
                         join_type == duckdb::JoinType::SINGLE;
@@ -52,7 +62,8 @@ bool PadsWithNulls(const duckdb::LogicalOperator& op, size_t child) {
 bool BelowNullPadding(const duckdb::LogicalOperator& op,
                       duckdb::TableIndex target, bool padded) {
   if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    return padded && op.Cast<duckdb::LogicalGet>().table_index == target;
+    return padded &&
+           irs::utils::downCast<duckdb::LogicalGet>(op).table_index == target;
   }
   for (size_t i = 0; i != op.children.size(); ++i) {
     if (BelowNullPadding(*op.children[i], target,
@@ -61,6 +72,84 @@ bool BelowNullPadding(const duckdb::LogicalOperator& op,
     }
   }
   return false;
+}
+
+const duckdb::Expression& CarriedValue(const duckdb::Expression& expr) {
+  const auto& children =
+    irs::utils::downCast<duckdb::BoundAggregateExpression>(expr).GetChildren();
+  SDB_ASSERT(!children.empty());
+  return *children[0];
+}
+
+bool Shows(const duckdb::Expression& expr, duckdb::ColumnBinding column) {
+  return expr.GetExpressionType() == duckdb::ExpressionType::BOUND_COLUMN_REF &&
+         irs::utils::downCast<duckdb::BoundColumnRefExpression>(expr)
+             .Binding() == column;
+}
+
+duckdb::ColumnBinding ShowThrough(
+  duckdb::LogicalProjection& projection,
+  std::unique_ptr<duckdb::BoundColumnRefExpression> column) {
+  auto& expressions = projection.expressions;
+  const auto shown = absl::c_find_if(expressions, [&](const auto& expr) {
+    return Shows(*expr, column->Binding());
+  });
+  const duckdb::ProjectionIndex index(shown - expressions.begin());
+  if (shown == expressions.end()) {
+    if (!projection.types.empty()) {
+      projection.types.push_back(column->GetReturnType());
+    }
+    expressions.push_back(std::move(column));
+  }
+  return {projection.table_index, index};
+}
+
+duckdb::ColumnBinding ShowThrough(
+  duckdb::ClientContext& context, duckdb::LogicalAggregate& distinct,
+  std::unique_ptr<duckdb::BoundColumnRefExpression> column) {
+  const auto group = absl::c_find_if(distinct.groups, [&](const auto& expr) {
+    return Shows(*expr, column->Binding());
+  });
+  if (group != distinct.groups.end()) {
+    return {distinct.group_index,
+            duckdb::ProjectionIndex(group - distinct.groups.begin())};
+  }
+  auto& values = distinct.expressions;
+  const auto carried = absl::c_find_if(values, [&](const auto& value) {
+    return Shows(CarriedValue(*value), column->Binding());
+  });
+  const duckdb::ColumnBinding shown{
+    distinct.aggregate_index,
+    duckdb::ProjectionIndex(carried - values.begin())};
+  if (carried != values.end()) {
+    return shown;
+  }
+  duckdb::Identifier function = duckdb::FirstFun::Name;
+  std::vector<std::unique_ptr<duckdb::Expression>> children;
+  std::unique_ptr<duckdb::BoundOrderModifier> order;
+  children.push_back(std::move(column));
+  if (!values.empty()) {
+    const auto& sibling =
+      irs::utils::downCast<duckdb::BoundAggregateExpression>(*values[0]);
+    function = sibling.Function().GetName();
+    for (const auto& child : sibling.GetChildren() | std::views::drop(1)) {
+      children.push_back(child->Copy());
+    }
+    order = sibling.GetOrderBys() ? sibling.GetOrderBys()->Copy() : nullptr;
+  }
+  std::vector<duckdb::LogicalType> types;
+  for (const auto& child : children) {
+    types.push_back(child->GetReturnType());
+  }
+  auto value = duckdb::FunctionBinder{context}.BindAggregateFunction(
+    duckdb::GetBuiltinAggregateFunction(context, function, std::move(types)),
+    std::move(children), nullptr, duckdb::AggregateType::NON_DISTINCT);
+  value->GetOrderBysMutable() = std::move(order);
+  if (!distinct.types.empty()) {
+    distinct.types.push_back(value->GetReturnType());
+  }
+  values.push_back(std::move(value));
+  return shown;
 }
 
 }  // namespace
@@ -78,18 +167,29 @@ duckdb::column_t PrimaryColumn(duckdb::ColumnBinding binding,
   return column_ids[col_idx].GetPrimaryIndex();
 }
 
+duckdb::ColumnBinding AnyColumn(const duckdb::Expression& expr) {
+  std::optional<duckdb::ColumnBinding> column;
+  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
+    expr, [&](const duckdb::BoundColumnRefExpression& ref) {
+      column = ref.Binding();
+    });
+  SDB_ASSERT(column);
+  return *column;
+}
+
 connector::ScanBindData* SearchBindOf(duckdb::LogicalOperator& op) {
   if (op.type != duckdb::LogicalOperatorType::LOGICAL_GET) {
     return nullptr;
   }
-  auto& get = op.Cast<duckdb::LogicalGet>();
+  auto& get = irs::utils::downCast<duckdb::LogicalGet>(op);
   return connector::IsSereneDBScan(get)
-           ? &get.bind_data->Cast<connector::ScanBindData>()
+           ? &irs::utils::downCast<connector::ScanBindData>(*get.bind_data)
            : nullptr;
 }
 
 PlannedScan::PlannedScan(duckdb::LogicalGet& get)
-  : _get{&get}, _bind{&get.bind_data->Cast<connector::ScanBindData>()} {}
+  : _get{&get},
+    _bind{&irs::utils::downCast<connector::ScanBindData>(*get.bind_data)} {}
 
 connector::ColumnId PlannedScan::IdAt(duckdb::idx_t get_column) const {
   return IdOf({_get->table_index, duckdb::ProjectionIndex{get_column}});
@@ -196,48 +296,73 @@ const duckdb::LogicalProjection* PlanIndex::Projection(
   return it == _producers.end() ? nullptr : it->second.projection;
 }
 
+const duckdb::Expression* PlanIndex::Shown(
+  duckdb::ColumnBinding binding) const {
+  const auto column = binding.column_index.GetIndex();
+  if (const auto* projection = Projection(binding.table_index)) {
+    return column < projection->expressions.size()
+             ? projection->expressions[column].get()
+             : nullptr;
+  }
+  const auto it = _distincts.find(binding.table_index.index);
+  if (it == _distincts.end()) {
+    return nullptr;
+  }
+  const auto& distinct = *it->second;
+  return binding.table_index == distinct.group_index
+           ? distinct.groups[column].get()
+           : &CarriedValue(*distinct.expressions[column]);
+}
+
+const PlanIndex::Cte* PlanIndex::CteOf(duckdb::TableIndex ref) const {
+  const auto it = _cte_refs.find(ref.index);
+  return it == _cte_refs.end() ? nullptr : &_ctes.find(it->second)->second;
+}
+
+std::optional<duckdb::ColumnBinding> PlanIndex::InDefinition(
+  duckdb::ColumnBinding binding) const {
+  const auto* cte = CteOf(binding.table_index);
+  if (!cte || !cte->definition) {
+    return std::nullopt;
+  }
+  const auto columns = cte->definition->children[0]->GetColumnBindings();
+  const auto column = columns[binding.column_index.GetIndex()];
+  if (columns.size() != cte->definition->column_count ||
+      !absl::c_all_of(columns, [&](duckdb::ColumnBinding other) {
+        return other.table_index == column.table_index;
+      })) {
+    return std::nullopt;
+  }
+  return column;
+}
+
 ForwardedBinding PlanIndex::Walk(duckdb::ColumnBinding binding) const {
-  while (const auto* projection = Projection(binding.table_index)) {
-    const auto column = binding.column_index.GetIndex();
-    if (column >= projection->expressions.size()) {
-      break;
-    }
-    const auto& forwarded = *projection->expressions[column];
-    if (forwarded.GetExpressionType() !=
-        duckdb::ExpressionType::BOUND_COLUMN_REF) {
-      return {binding, &forwarded};
-    }
-    binding = forwarded.Cast<duckdb::BoundColumnRefExpression>().Binding();
-  }
-  return {binding, nullptr};
-}
-
-ScanColumn PlanIndex::Column(duckdb::ColumnBinding binding) {
-  const auto [resolved, computed] = Walk(binding);
-  return {Scan(resolved.table_index), resolved,
-          duckdb::DConstants::INVALID_INDEX, computed};
-}
-
-ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding,
-                                        duckdb::idx_t cte_ref) {
+  auto cte_ref = duckdb::DConstants::INVALID_INDEX;
   for (;;) {
-    const auto [resolved, computed] = Walk(binding);
-    const auto ref = _cte_refs.find(resolved.table_index.index);
-    if (ref == _cte_refs.end()) {
-      return {Scan(resolved.table_index), resolved, cte_ref, computed};
+    if (const auto* shown = Shown(binding)) {
+      if (shown->GetExpressionType() !=
+          duckdb::ExpressionType::BOUND_COLUMN_REF) {
+        return {binding, shown, cte_ref};
+      }
+      binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(*shown)
+                  .Binding();
+    } else if (const auto below = InDefinition(binding)) {
+      if (cte_ref == duckdb::DConstants::INVALID_INDEX) {
+        cte_ref = binding.table_index.index;
+      }
+      binding = *below;
+    } else {
+      return {binding, nullptr, cte_ref};
     }
-    if (cte_ref == duckdb::DConstants::INVALID_INDEX) {
-      cte_ref = ref->first;
-    }
-    const auto definition = _cte_definitions.find(ref->second);
-    if (definition == _cte_definitions.end()) {
-      return {nullptr, resolved, cte_ref};
-    }
-    const auto bindings = definition->second->GetColumnBindings();
-    const auto column = resolved.column_index.GetIndex();
-    SDB_ASSERT(column < bindings.size());
-    binding = bindings[column];
   }
+}
+
+ScanColumn PlanIndex::Column(duckdb::ColumnBinding binding,
+                             duckdb::idx_t cte_ref) {
+  const auto [resolved, computed, crossed] = Walk(binding);
+  return {Scan(resolved.table_index), resolved,
+          cte_ref == duckdb::DConstants::INVALID_INDEX ? crossed : cte_ref,
+          computed};
 }
 
 bool PlanIndex::NullPadded(const duckdb::LogicalOperator& op,
@@ -248,37 +373,50 @@ bool PlanIndex::NullPadded(const duckdb::LogicalOperator& op,
   return it->second.padded && BelowNullPadding(op, index, false);
 }
 
-duckdb::ColumnBinding PlanIndex::Expose(duckdb::TableIndex anchor,
+duckdb::ColumnBinding PlanIndex::Expose(duckdb::ClientContext& context,
+                                        duckdb::ColumnBinding anchor,
                                         const PlannedScan& scan,
                                         duckdb::idx_t get_column,
                                         std::string_view name,
                                         const duckdb::LogicalType& type) {
-  const auto target = scan.Get().table_index;
-  if (anchor == target) {
-    return {target, duckdb::ProjectionIndex{get_column}};
+  const auto table = anchor.table_index;
+  const duckdb::ColumnBinding scanned{scan.Get().table_index,
+                                      duckdb::ProjectionIndex{get_column}};
+  if (table == scanned.table_index) {
+    return scanned;
   }
-  const auto it = _producers.find(anchor.index);
-  SDB_ASSERT(it != _producers.end() && it->second.projection);
-  auto* projection = it->second.projection;
-  auto& expressions = projection->expressions;
-  for (duckdb::idx_t i = 0; i != expressions.size(); ++i) {
-    const auto& e = *expressions[i];
-    if (e.GetExpressionType() != duckdb::ExpressionType::BOUND_COLUMN_REF) {
-      continue;
+  if (const auto below = InDefinition(anchor)) {
+    const auto& cte = *CteOf(table);
+    auto& definition = *cte.definition;
+    const auto source = Expose(context, *below, scan, get_column, name, type);
+    const auto columns = definition.children[0]->GetColumnBindings();
+    const duckdb::ProjectionIndex column(absl::c_find(columns, source) -
+                                         columns.begin());
+    if (columns.size() != definition.column_count) {
+      SDB_ASSERT(column.GetIndex() == definition.column_count);
+      definition.column_count = columns.size();
+      for (auto* ref : cte.refs) {
+        ref->chunk_types.push_back(type);
+        ref->bound_columns.emplace_back(name);
+        if (!ref->types.empty()) {
+          ref->types.push_back(type);
+        }
+      }
     }
-    const auto binding = e.Cast<duckdb::BoundColumnRefExpression>().Binding();
-    if (binding.table_index == target &&
-        binding.column_index.GetIndex() == get_column) {
-      return {anchor, duckdb::ProjectionIndex{i}};
-    }
+    return {table, column};
   }
-  expressions.push_back(std::make_unique<duckdb::BoundColumnRefExpression>(
+  const auto* shown = Shown(anchor);
+  SDB_ASSERT(shown);
+  auto column = std::make_unique<duckdb::BoundColumnRefExpression>(
     duckdb::Identifier{name}, type,
-    duckdb::ColumnBinding{target, duckdb::ProjectionIndex{get_column}}));
-  if (!projection->types.empty()) {
-    projection->types.push_back(type);
+    Scan(table) == &scan
+      ? scanned
+      : Expose(context, AnyColumn(*shown), scan, get_column, name, type));
+  if (const auto it = _distincts.find(table.index); it != _distincts.end()) {
+    return ShowThrough(context, *it->second, std::move(column));
   }
-  return {anchor, duckdb::ProjectionIndex{expressions.size() - 1}};
+  return ShowThrough(*_producers.find(table.index)->second.projection,
+                     std::move(column));
 }
 
 void PlanIndex::Add(duckdb::LogicalOperator& op) { Register(op, true); }
@@ -295,22 +433,30 @@ void PlanIndex::Visit(duckdb::LogicalOperator& op, bool padded) {
 void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
   switch (op.type) {
     case duckdb::LogicalOperatorType::LOGICAL_GET:
-      AddScan(op.Cast<duckdb::LogicalGet>(), padded);
+      AddScan(irs::utils::downCast<duckdb::LogicalGet>(op), padded);
       return;
     case duckdb::LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-      _cte_definitions.try_emplace(
-        op.Cast<duckdb::LogicalMaterializedCTE>().table_index.index,
-        op.children[0].get());
+      _ctes[irs::utils::downCast<duckdb::LogicalMaterializedCTE>(op)
+              .table_index.index]
+        .definition = &irs::utils::downCast<duckdb::LogicalMaterializedCTE>(op);
       return;
     case duckdb::LogicalOperatorType::LOGICAL_CTE_REF: {
-      const auto& ref = op.Cast<duckdb::LogicalCTERef>();
+      auto& ref = irs::utils::downCast<duckdb::LogicalCTERef>(op);
       _cte_refs.try_emplace(ref.table_index.index, ref.cte_index.index);
+      _ctes[ref.cte_index.index].refs.push_back(&ref);
       return;
     }
     case duckdb::LogicalOperatorType::LOGICAL_EMPTY_RESULT:
       for (const auto& binding :
-           op.Cast<duckdb::LogicalEmptyResult>().bindings) {
+           irs::utils::downCast<duckdb::LogicalEmptyResult>(op).bindings) {
         _emptied.insert(binding.table_index.index);
+      }
+      return;
+    case duckdb::LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+      if (auto& aggregate = irs::utils::downCast<duckdb::LogicalAggregate>(op);
+          aggregate.removes_duplicates && aggregate.grouping_sets.size() <= 1) {
+        _distincts.try_emplace(aggregate.group_index.index, &aggregate);
+        _distincts.try_emplace(aggregate.aggregate_index.index, &aggregate);
       }
       return;
     case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:
@@ -318,12 +464,16 @@ void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
     default:
       return;
   }
-  auto& projection = op.Cast<duckdb::LogicalProjection>();
+  auto& projection = irs::utils::downCast<duckdb::LogicalProjection>(op);
   PlannedScan* scan = nullptr;
-  if (projection.children.size() == 1 &&
-      projection.children[0]->type ==
-        duckdb::LogicalOperatorType::LOGICAL_GET) {
-    scan = AddScan(projection.children[0]->Cast<duckdb::LogicalGet>(), padded);
+  auto* source =
+    projection.children.empty() ? nullptr : projection.children[0].get();
+  while (source &&
+         source->type == duckdb::LogicalOperatorType::LOGICAL_FILTER) {
+    source = source->children[0].get();
+  }
+  if (source && source->type == duckdb::LogicalOperatorType::LOGICAL_GET) {
+    scan = AddScan(irs::utils::downCast<duckdb::LogicalGet>(*source), padded);
   }
   _producers.try_emplace(projection.table_index.index,
                          Producer{.projection = &projection, .scan = scan});

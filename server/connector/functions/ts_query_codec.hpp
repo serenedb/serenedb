@@ -53,6 +53,8 @@ bool TryCastExactInt64(const duckdb::Value& v, duckdb::Value& out);
 
 uint16_t CheckedSlop(int64_t value);
 
+float ClampedBoost(double factor);
+
 enum class TSQueryMerge : uint8_t {
   Default = 0,
   Sum,
@@ -125,6 +127,9 @@ std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
 
 std::optional<duckdb::Value> TryFoldTSQueryCall(
   duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call);
+
+void FoldStructuredConstants(duckdb::ClientContext& context,
+                             std::unique_ptr<duckdb::Expression>& expr);
 
 std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
   std::string_view text, duckdb::ClientContext& context);

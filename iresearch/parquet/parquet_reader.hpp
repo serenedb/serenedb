@@ -52,7 +52,7 @@
 #include "iresearch/parquet/resizable_buffer.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/storage/table/scan_state.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "parquet_types.h"
 
 namespace duckdb_parquet {
@@ -215,18 +215,17 @@ struct ParquetReaderScanState {
   //! Set while resuming payload-column decode after the filter-column I/O
   //! blocked (vs a fresh row-group pass)
   bool resuming_payload = false;
+  bool sample_random_seeded = false;
+  bool prefetch_mode = false;
   SelectionVector sel;
   std::span<const sel_t> lookup_rows;
   //! The random numbers of a percentage-based sample pushed into the scan, and
   //! the rows a row-count based one keeps of the current chunk
   RandomEngine sample_random{-1};
   SelectionVector sample_sel;
-  bool sample_random_seeded = false;
 
   ResizeableBuffer define_buf;
   ResizeableBuffer repeat_buf;
-
-  bool prefetch_mode = false;
   //! Number of filter head counts, used for prefetching
   idx_t filter_head_count = 0;
   //! Surviving row count
@@ -273,14 +272,13 @@ struct ParquetOptions {
   explicit ParquetOptions(ClientContext& context);
 
   bool binary_as_string = false;
-  std::shared_ptr<ParquetEncryptionConfig> encryption_config;
-
-  idx_t explicit_cardinality = 0;
   bool can_have_nan = false;  // if floats or doubles can contain NaN values
                               // (ignored if nan_count is present)
   ParquetPrefetchStrategyOption prefetch_strategy =
     ParquetPrefetchStrategyOption::AUTO;
   Utf8Validation utf8_validation_option = Utf8Validation::STRICT_UTF8;
+  std::shared_ptr<ParquetEncryptionConfig> encryption_config;
+  idx_t explicit_cardinality = 0;
 };
 
 enum class ParquetReaderProjectionExpressionType : uint8_t {
@@ -303,7 +301,7 @@ class ParquetReader : public BaseFileReader {
   ParquetReader(
     ClientContext& context, OpenFileInfo file, ParquetOptions parquet_options,
     std::shared_ptr<ParquetFileMetadataCache> metadata = nullptr,
-    irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression>
+    irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
       projection_expressions = {});
   ~ParquetReader() override;
 
@@ -313,12 +311,12 @@ class ParquetReader : public BaseFileReader {
   ParquetOptions parquet_options;
   std::unique_ptr<ParquetColumnSchema> root_schema;
   bool can_use_metadata_statistics = false;
+  ParquetIntervalBloomFilterVersion interval_bloom_filter_version{};
   //! How many rows have been read from this file
   std::atomic<idx_t> rows_read{0};
-  ParquetIntervalBloomFilterVersion interval_bloom_filter_version{};
   //! Storage indices of columns where expressions like strlen/octet_length are
   //! pushed down
-  irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression>
+  irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
     projection_expressions;
   //! The TABLESAMPLE pushed into the scan, and the seed of its percentage-based
   //! random numbers
@@ -505,7 +503,7 @@ class ParquetReader : public BaseFileReader {
   //! Scan handle shared by all scan states of this reader
   mutable std::shared_ptr<CachingFileHandle> shared_scan_handle;
   mutable absl::Mutex variant_stats_lock;
-  mutable irs::containers::NodeHashMap<idx_t, std::unique_ptr<BaseStatistics>>
+  mutable irs::containers::FlatHashMap<idx_t, std::unique_ptr<BaseStatistics>>
     variant_stats_cache;
 };
 

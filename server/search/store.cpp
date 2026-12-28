@@ -270,15 +270,15 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
              LayoutPtr layout,
              std::shared_ptr<const catalog::LocationUse> location,
              irs::SegmentDirectory::RenumberType renumber)
-  : _id{id},
-    _on_disk{!path.empty()},
+  : _on_disk{!path.empty()},
     _read_only{read_only},
     _remote{duckdb::RuntimeFileSystem::IsRemote(path)},
     _memory{NextMemoryRoot()},
     _root{_on_disk ? std::move(path)
                    : duckdb::FileSystem::JoinPath(_memory, "segments")},
     _location{std::move(location)},
-    _layout{layout} {
+    _layout{layout},
+    _id{id} {
   SDB_ASSERT(id != 0);
   ApplyOptions(layout->Options());
   auto& fs = catalog::StorageFileSystem();
@@ -545,7 +545,7 @@ irs::SegmentSession Store::Session(const Layout& layout) const {
                                 .workers = &BuildWorkers(),
                                 .sort = layout.Sort(),
                               },
-                              *catalog::SegmentIds(),
+                              catalog::SegmentIds(),
                               Limits(layout)};
   session.SetFieldOptions(layout.Config());
   return session;
@@ -556,7 +556,7 @@ Store::Piece Store::StartPiece(const Layout& layout, uint64_t id) const {
   Piece piece{
     .session = {_pieces,
                 {.scorer = layout.Scorer(), .workers = &BuildWorkers()},
-                *catalog::SegmentIds(),
+                catalog::SegmentIds(),
                 Limits(layout)},
     .id = id,
   };
@@ -686,7 +686,7 @@ bool Store::MergePiecesLocked(
   std::span<const std::shared_ptr<const StoreEntry>> pieces) {
   const auto layout = CurrentLayout();
   const auto views = Store::PieceView(pieces, /*keep_deleted=*/true);
-  const auto id = irs::NextSegmentId(*catalog::SegmentIds());
+  const auto id = irs::NextSegmentId(catalog::SegmentIds());
   uint64_t docs = 0;
   for (const auto& piece : pieces) {
     docs += piece->Docs();
@@ -782,7 +782,7 @@ bool Store::WriteOutLocked() {
     }
   }
   const auto views = Store::PieceView(pieces, /*keep_deleted=*/false);
-  const auto id = irs::NextSegmentId(*catalog::SegmentIds());
+  const auto id = irs::NextSegmentId(catalog::SegmentIds());
   irs::MergeWriter merger{_writes, MergeOptions(*layout, /*to_disk=*/true)};
   merger.Reset(views);
   auto written = RunMerge(merger, id, /*presorted=*/false);
@@ -809,11 +809,18 @@ std::optional<catalog::RecordBuffer> Store::SnapshotRecord(
   const StoreVersion& state, irs::Parallel parallel) const {
   const auto& stored = state.layout->CommittedConfig()->table_columns;
   StoreDelta delta;
+  if (state.insertion_order) {
+    delta.insertion_order = 0;
+    delta.first_place = state.first_place;
+  }
   for (const auto& entry : state.entries) {
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
       delta.add.push_back(entry->segment->Entry());
+      if (state.insertion_order) {
+        delta.runs.push_back(entry->runs);
+      }
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
           SegmentDelta{.segment = entry->Id(), .deleted = deleted});
@@ -883,7 +890,7 @@ ResultWithTime Store::CleanupUnsafe() {
                 running.published);
   transactions.AdvanceEpoch();
   if (FreeVersions()) {
-    transactions.GarbageQueued();
+    transactions.RequestCollect();
   }
   auto result = RemoveReleased();
   SDB_PARK_ONCE_ON_FAILURE("search_cleanup_after_remove");
@@ -971,10 +978,17 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
         _claim = {};
         return;
       }
-      _views.push_back(*segment);
       _entries.push_back(entry);
     }
-    _id = irs::NextSegmentId(*catalog::SegmentIds());
+    if (_cold->insertion_order) {
+      absl::c_sort(_entries, [](const auto& lhs, const auto& rhs) {
+        return lhs->runs->front().place < rhs->runs->front().place;
+      });
+    }
+    for (const auto& entry : _entries) {
+      _views.push_back(entry->View());
+    }
+    _id = irs::NextSegmentId(catalog::SegmentIds());
     _merger.emplace(store._writes,
                     store.MergeOptions(*_layout, /*to_disk=*/true));
     _merger->Reset(_views);
@@ -1256,7 +1270,7 @@ void Store::ScheduleRecovery(duckdb::ClientContext& context,
     return;
   }
   try {
-    irs::ReserveSegmentId(*catalog::SegmentIds(), _replay.Top());
+    irs::ReserveSegmentId(catalog::SegmentIds(), _replay.Top());
     for (auto& [_, segment] : _replay.Segments()) {
       segment.opened = OpenSegment(segment.logged);
     }
@@ -1282,11 +1296,16 @@ irs::WrittenSegment Store::ReplayPiece(
   SDB_IF_FAILURE("search_replay_piece_fails") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  auto piece = StartPiece(layout, irs::NextSegmentId(*catalog::SegmentIds()));
+  auto piece = StartPiece(layout, irs::NextSegmentId(catalog::SegmentIds()));
   uint64_t rows = 0;
   {
     const auto sink = connector::MakeTableSink(piece.session, layout, context);
+    const auto* columns = chunks.front().columns.get();
     for (const auto& chunk : chunks) {
+      if (*chunk.columns != *columns) {
+        sink->ForgetSlots();
+      }
+      columns = chunk.columns.get();
       connector::WriteChunkToSearchSink(*sink, *chunk.rows, *chunk.columns);
       rows += chunk.rows->size();
     }
@@ -1304,10 +1323,7 @@ bool Store::FinishReplay() {
   }
   try {
     const bool replayed = _replay.Replayed();
-    const auto memory_end = _replay.MemoryEnd();
-    auto manifest = _replay.Manifest();
-    Recover(std::move(_replay).Entries(*this, *CurrentLayout()), memory_end,
-            std::move(manifest));
+    Recover(std::move(_replay));
     _replay = StoreReplay{};
     return replayed;
   } catch (const std::exception& e) {

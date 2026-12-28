@@ -30,6 +30,7 @@
 #include "iresearch/markdown/markdown_types.hpp"
 #include "iresearch/markdown/markdown_vector_writer.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -54,12 +55,12 @@ struct MarkdownFileGlobalState : public GlobalTableFunctionState {
   std::atomic<idx_t> rows{0};
   std::vector<optional_idx> outputs;
   optional_idx file_row_number;
-  bool renders_content = false;
   absl::Mutex load_lock;
   std::atomic<bool> loaded{false};
+  bool filters_ready = false;
+  bool renders_content = false;
   std::atomic<idx_t> position{0};
   optional_ptr<const TableFilterSet> filter_set;
-  bool filters_ready = false;
   PushedFilters filters;
   std::vector<bool> writing;
 };
@@ -117,18 +118,20 @@ static void WriteTags(Vector& result, idx_t row, std::string_view content) {
 static void HandleUnreadableFile(
   ClientContext& context, const MarkdownReader::MarkdownReadOptions& options,
   const std::string& file_path, const std::exception& e) {
-  const auto reason = ErrorData(e).RawMessage();
+  const ErrorData error(e);
   if (!options.ignore_errors) {
-    throw InvalidInputException("Error reading Markdown file %s: %s", file_path,
-                                reason);
+    error.Throw(absl::StrCat("Error reading Markdown file ", file_path, ": "));
   }
-  context.WarnUser(
-    absl::StrCat("Skipped ", file_path, ", it could not be read: ", reason));
+  context.WarnUser(absl::StrCat(
+    "Skipped ", file_path, ", it could not be read: ", error.RawMessage()));
 }
 
 static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
                                  MarkdownReader::MarkdownReadOptions& options) {
   for (const auto& kv : named_parameters) {
+    if (kv.second.IsNull()) {
+      continue;
+    }
     const auto& key = kv.first.GetIdentifierName();
     if (key == "extract_metadata") {
       options.extract_metadata = BooleanValue::Get(kv.second);
@@ -164,35 +167,29 @@ static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
     } else if (key == "section_filter") {
       options.section_filter = StringValue::Get(kv.second);
     } else if (key == "extract_extensions") {
-      // Opt-in add-on extractors. Comma-separated VARCHAR -- each token is a
-      // flavor
-      // ('obsidian' -> wikilinks + tags) or a feature ('wikilinks', 'tags').
-      // NULL/unset is the default (no extensions); unknown tokens throw.
-      if (!kv.second.IsNull()) {
-        const auto& raw = StringValue::Get(kv.second);
-        std::vector<std::string_view> tokens =
-          absl::StrSplit(raw, ',', absl::SkipEmpty());
-        if (tokens.empty()) {
-          tokens.emplace_back(raw);
+      const auto& raw = StringValue::Get(kv.second);
+      std::vector<std::string_view> tokens =
+        absl::StrSplit(raw, ',', absl::SkipEmpty());
+      if (tokens.empty()) {
+        tokens.emplace_back(raw);
+      }
+      for (auto tok : tokens) {
+        tok = absl::StripAsciiWhitespace(tok);
+        if (tok.empty()) {
+          continue;
         }
-        for (auto tok : tokens) {
-          tok = absl::StripAsciiWhitespace(tok);
-          if (tok.empty()) {
-            continue;
-          }
-          if (tok == "obsidian") {
-            options.extract_wikilinks = true;
-            options.extract_tags = true;
-          } else if (tok == "wikilinks") {
-            options.extract_wikilinks = true;
-          } else if (tok == "tags") {
-            options.extract_tags = true;
-          } else {
-            throw InvalidInputException(
-              "Unknown extract_extensions feature: '%s'. Known: 'obsidian' "
-              "(flavor expanding to wikilinks+tags), 'wikilinks', 'tags'.",
-              tok);
-          }
+        if (tok == "obsidian") {
+          options.extract_wikilinks = true;
+          options.extract_tags = true;
+        } else if (tok == "wikilinks") {
+          options.extract_wikilinks = true;
+        } else if (tok == "tags") {
+          options.extract_tags = true;
+        } else {
+          throw InvalidInputException(
+            "Unknown extract_extensions feature: '%s'. Known: 'obsidian' "
+            "(flavor expanding to wikilinks+tags), 'wikilinks', 'tags'.",
+            tok);
         }
       }
     } else {
@@ -363,7 +360,7 @@ static std::unique_ptr<FunctionData> MarkdownFileBind(
 
 static std::unique_ptr<GlobalTableFunctionState> MarkdownFileInitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind = input.bind_data->Cast<MarkdownFileBindData>();
+  auto& bind = downCast<MarkdownFileBindData>(*input.bind_data);
   auto& file_input = TableFunctionFileInitInput::Get(input);
   auto result = std::make_unique<MarkdownFileGlobalState>();
   result->outputs.resize(bind.names.size());
@@ -641,12 +638,12 @@ static void WriteRow(const MarkdownFileBindData& bind,
 template<MarkdownReadKind KIND>
 static MarkdownFileGlobalState& LoadedState(ClientContext& context,
                                             TableFunctionInput& input) {
-  auto& state = input.global_state->Cast<MarkdownFileGlobalState>();
+  auto& state = downCast<MarkdownFileGlobalState>(*input.global_state);
   if (!state.loaded.load(std::memory_order_acquire)) {
     absl::MutexLock guard(state.load_lock);
     if (!state.loaded.load(std::memory_order_relaxed)) {
       LoadMarkdownFile<KIND>(
-        context, input.bind_data->Cast<MarkdownFileBindData>(), state);
+        context, downCast<MarkdownFileBindData>(*input.bind_data), state);
       state.loaded.store(true, std::memory_order_release);
     }
   }
@@ -687,7 +684,7 @@ static idx_t WriteRows(const MarkdownFileBindData& bind,
 template<MarkdownReadKind KIND>
 static void MarkdownFileScan(ClientContext& context, TableFunctionInput& input,
                              DataChunk& output) {
-  auto& bind = input.bind_data->Cast<MarkdownFileBindData>();
+  auto& bind = downCast<MarkdownFileBindData>(*input.bind_data);
   auto& state = LoadedState<KIND>(context, input);
   if (!state.filters_ready) {
     state.filters_ready = true;
@@ -715,7 +712,7 @@ static void MarkdownFileScan(ClientContext& context, TableFunctionInput& input,
 template<MarkdownReadKind KIND>
 static void MarkdownFileLookup(ClientContext& context,
                                TableFunctionInput& input, DataChunk& output) {
-  auto& bind = input.bind_data->Cast<MarkdownFileBindData>();
+  auto& bind = downCast<MarkdownFileBindData>(*input.bind_data);
   auto& state = LoadedState<KIND>(context, input);
   idx_t found = 0;
   for (idx_t i = 0; i < input.pk_lookups.size(); i++) {
@@ -745,7 +742,7 @@ struct MarkdownNamedParam {
 
 template<MarkdownReadKind KIND>
 static TableFunction MarkdownKindFunction(
-  const char* name, const std::vector<MarkdownNamedParam>& kind_params) {
+  const char* name, std::span<const MarkdownNamedParam> kind_params) {
   TableFunction function(name, {LogicalType::VARCHAR}, MarkdownFileScan<KIND>,
                          MarkdownFileBind<KIND>, MarkdownFileInitGlobal);
   std::vector<MarkdownNamedParam> params = {
@@ -767,7 +764,7 @@ static TableFunction MarkdownKindFunction(
   function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
   function.cardinality = [](ClientContext& context,
                             const FunctionData* bind_data) {
-    auto& bind = bind_data->Cast<MarkdownFileBindData>();
+    auto& bind = downCast<MarkdownFileBindData>(*bind_data);
     if (bind.bytes_per_row == 0) {
       return std::make_unique<NodeStatistics>(1);
     }
@@ -791,7 +788,7 @@ static TableFunction MarkdownKindFunction(
     if (!state) {
       return 0.0;
     }
-    auto& file = state->Cast<MarkdownFileGlobalState>();
+    auto& file = downCast<MarkdownFileGlobalState>(*state);
     const idx_t rows = file.rows.load(std::memory_order_relaxed);
     return rows == 0
              ? (file.loaded.load(std::memory_order_relaxed) ? 100.0 : 0.0)
@@ -872,10 +869,10 @@ static std::unique_ptr<FunctionData> MarkdownBind(
   ParseMarkdownOptions(named_parameters, options);
 
   Value paths = input.inputs[0];
-  if (paths.type().id() == LogicalTypeId::VARIANT) {
+  if (paths.type().id() == LogicalTypeId::VARIANT && !paths.IsNull()) {
     paths = VariantValue::GetValue(paths);
   }
-  if (KIND == MarkdownReadKind::SECTIONS) {
+  if (KIND == MarkdownReadKind::SECTIONS && !paths.IsNull()) {
     std::string fragment;
     if (paths.type().id() == LogicalTypeId::VARCHAR) {
       auto parsed = ParseFragmentFromPath(paths.ToString());
@@ -904,13 +901,17 @@ static std::unique_ptr<FunctionData> MarkdownBind(
     }
   }
 
-  auto files = MarkdownReader::GetFiles(context, paths, options.ignore_errors);
-  if (files.empty()) {
-    MarkdownSchema(KIND, options, return_types, names);
+  if (!input.file_list) {
+    auto files =
+      MarkdownReader::GetFiles(context, paths, options.ignore_errors);
+    if (files.empty()) {
+      MarkdownSchema(KIND, options, return_types, names);
+    }
+    input.file_list = std::make_shared<SimpleMultiFileList>(std::move(files));
   }
   return TableFunctionMultiFileWrapper::MultiFileBindWith(
     context, input, return_types, names, MarkdownFileFunction(KIND),
-    MarkdownFileSettings<KIND>(), std::move(files));
+    MarkdownFileSettings<KIND>());
 }
 
 //===--------------------------------------------------------------------===//

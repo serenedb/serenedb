@@ -15,8 +15,6 @@
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/set/physical_cte.hpp"
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -25,6 +23,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -54,7 +53,7 @@ static idx_t GetColumnDataScanBatchSize(
 }
 
 static std::vector<column_t> GenerateColumnDataColumnIds(
-  const std::vector<LogicalType>& types) {
+  std::span<const LogicalType> types) {
   std::vector<column_t> column_ids;
   column_ids.reserve(types.size());
   for (idx_t i = 0; i < types.size(); i++) {
@@ -191,8 +190,9 @@ std::unique_ptr<LocalSourceState> PhysicalColumnDataScan::GetLocalSourceState(
 SourceResultType PhysicalColumnDataScan::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<PhysicalColumnDataGlobalScanState>();
-  auto& lstate = input.local_state.Cast<PhysicalColumnDataLocalScanState>();
+  auto& gstate =
+    downCast<PhysicalColumnDataGlobalScanState>(input.global_state);
+  auto& lstate = downCast<PhysicalColumnDataLocalScanState>(input.local_state);
   if (lstate.entry_index >= lstate.entries.size() &&
       !lstate.AssignTask(*collection, gstate)) {
     chunk.Reset();
@@ -233,7 +233,7 @@ OperatorPartitionData PhysicalColumnDataScan::GetPartitionData(
   LocalSourceState& lstate_p,
   const OperatorPartitionInfo& partition_info) const {
   D_ASSERT(SupportsPartitioning(partition_info));
-  auto& lstate = lstate_p.Cast<PhysicalColumnDataLocalScanState>();
+  auto& lstate = downCast<PhysicalColumnDataLocalScanState>(lstate_p);
   return OperatorPartitionData(lstate.batch_index);
 }
 
@@ -244,7 +244,7 @@ ProgressData PhysicalColumnDataScan::GetProgress(
     progress.SetInvalid();
     return progress;
   }
-  auto& state = gstate.Cast<PhysicalColumnDataGlobalScanState>();
+  auto& state = downCast<PhysicalColumnDataGlobalScanState>(gstate);
   absl::MutexLock guard(state.global_scan_state.lock);
   auto total = std::max<idx_t>(collection->Count(), 1);
   ProgressData progress;
@@ -262,22 +262,6 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
   // check if there is any additional action we need to do depending on the type
   auto& state = meta_pipeline.GetState();
   switch (type) {
-    case PhysicalOperatorType::DELIM_SCAN: {
-      auto entry = state.delim_join_dependencies.find(*this);
-      D_ASSERT(entry != state.delim_join_dependencies.end());
-      // this chunk scan introduces a dependency to the current pipeline
-      // namely a dependency on the duplicate elimination pipeline to finish
-      auto delim_dependency = entry->second.get().shared_from_this();
-      auto delim_sink = state.GetPipelineSink(*delim_dependency);
-      D_ASSERT(delim_sink);
-      D_ASSERT(delim_sink->type == PhysicalOperatorType::LEFT_DELIM_JOIN ||
-               delim_sink->type == PhysicalOperatorType::RIGHT_DELIM_JOIN);
-      auto& delim_join = delim_sink->Cast<PhysicalDelimJoin>();
-      current.AddDependency(delim_dependency);
-      state.SetPipelineSource(current,
-                              delim_join.distinct.Cast<PhysicalOperator>());
-      return;
-    }
     case PhysicalOperatorType::CTE_SCAN: {
       if (cte_source) {
         auto entry = state.cte_dependencies.find(*this);
@@ -286,8 +270,8 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
         auto cte_sink = state.GetPipelineSink(*cte_dependency);
         D_ASSERT(cte_sink);
         D_ASSERT(cte_sink->type == PhysicalOperatorType::CTE);
-        auto& cte = cte_sink->Cast<PhysicalCTE>();
-        auto& source = cte_source->Cast<PhysicalCTEConsumerSource>();
+        auto& cte = downCast<PhysicalCTE>(*cte_sink);
+        auto& source = downCast<PhysicalCTEConsumerSource>(*cte_source);
         // Prefer direct fanout. Buffered exchange is only used when it can
         // avoid full materialization or when the consumer can stop early;
         // otherwise this scan reads the materialized working table.
@@ -364,11 +348,6 @@ InsertionOrderPreservingMap<std::string>
 PhysicalColumnDataScan::ParamsToString() const {
   InsertionOrderPreservingMap<std::string> result;
   switch (type) {
-    case PhysicalOperatorType::DELIM_SCAN:
-      if (delim_index.IsValid()) {
-        result["Delim Index"] = absl::StrCat(delim_index.GetIndex());
-      }
-      break;
     case PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN:
     case PhysicalOperatorType::CTE_SCAN:
     case PhysicalOperatorType::RECURSIVE_CTE_SCAN: {

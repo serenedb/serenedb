@@ -27,7 +27,6 @@
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/ann/batch.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
@@ -235,7 +234,7 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
     return out;
   }
 
-  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
   std::vector<float> _queries;
   std::shared_ptr<const irs::Filter> _inner;

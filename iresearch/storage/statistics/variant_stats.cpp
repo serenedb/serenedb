@@ -24,6 +24,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -564,11 +565,10 @@ static std::unique_ptr<BaseStatistics> TryBuildShreddingStats(
     case LogicalTypeId::LIST:
     case LogicalTypeId::ARRAY: {
       const bool is_list = type.id() == LogicalTypeId::LIST;
-      auto& child_type =
-        is_list ? ListType::GetChildType(type) : ArrayType::GetChildType(type);
       auto& input_child = is_list ? ListStats::GetChildStats(input)
                                   : ArrayStats::GetChildStats(input);
-      auto child_result = TryBuildShreddingStats(child_type, input_child);
+      auto child_result =
+        TryBuildShreddingStats(ListOrArrayChildType(type), input_child);
       if (!child_result) {
         return nullptr;
       }
@@ -688,7 +688,7 @@ bool VariantStats::MergeShredding(const BaseStatistics& stats,
       StructType::GetChildTypes(other_typed_value_type);
 
     //! Map field name to index, for 'other'
-    irs::containers::NodeHashMap<std::string, idx_t> key_to_index;
+    irs::containers::FlatHashMap<std::string, idx_t> key_to_index;
     for (idx_t i = 0; i < other_object_children.size(); i++) {
       auto& other_object_child = other_object_children[i];
       key_to_index.emplace(other_object_child.first.GetIdentifierName(), i);

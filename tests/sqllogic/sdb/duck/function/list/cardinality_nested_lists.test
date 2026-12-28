@@ -1,0 +1,23 @@
+# Lists of other lengths, missing ones and fixed-size arrays, which PostgreSQL doesn't have
+query
+SELECT cardinality([[1, 2], NULL, [], [3]]) AS uneven, cardinality([[[1], [2, 3]], NULL, [[4], NULL]]) AS three, cardinality([[1, 2], [3, 4]]::INTEGER[2][2]) AS fixed, cardinality([[1, 2], [3, 4]]::INTEGER[2][]) AS list_of_fixed;
+----
+uneven	three	fixed	list_of_fixed
+3	4	4	4
+
+
+# The lists inside a map or a struct aren't counted
+query
+SELECT cardinality(MAP {1: [1, 2], 2: [3]}) AS map, cardinality([MAP {1: [1, 2]}, MAP {}]) AS maps, cardinality([{'a': [1, 2]}]) AS structs;
+----
+map	maps	structs
+2	2	1
+
+
+# Many rows, filtered and repeated
+query
+SELECT sum(cardinality(l)) AS all_rows, sum(cardinality(l)) FILTER (WHERE i % 3 = 0) AS some_rows
+FROM (SELECT i, CASE WHEN i % 5 <> 0 THEN [range(i % 4), range(i % 7)] END AS l FROM range(10000) t(i)) s;
+----
+all_rows	some_rows
+35994	12003

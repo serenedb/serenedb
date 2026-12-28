@@ -19,12 +19,12 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
-#include "iresearch/planner/operator/logical_delim_get.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -236,21 +236,6 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(
   return result;
 }
 
-RelationStats RelationStatisticsHelper::ExtractDelimGetStats(
-  LogicalDelimGet& delim_get, ClientContext& context) {
-  RelationStats result;
-  result.table_name = Identifier(delim_get.GetName());
-  result.cardinality = delim_get.EstimateCardinality(context);
-  result.stats_initialized = true;
-  for (auto& binding : delim_get.GetColumnBindings()) {
-    result.columns.emplace_back(
-      binding, DistinctCount(1, DistinctCountSource::CARDINALITY),
-      Identifier(absl::StrCat("column", binding.column_index.GetIndex())));
-  }
-  result.Verify(delim_get.GetColumnBindings());
-  return result;
-}
-
 RelationStats RelationStatisticsHelper::ExtractDummyScanStats(
   LogicalDummyScan& dummy_scan, ClientContext& context) {
   RelationStats result;
@@ -303,7 +288,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
                                      BaseStatistics& base_stats) {
   auto cardinality_after_filters = cardinality;
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& function = expr.Cast<BoundFunctionExpression>();
+    auto& function = downCast<BoundFunctionExpression>(expr);
     if (function.Function().GetName() == "!~~" && !base_stats.CanHaveNull()) {
       if (cardinality == 0) {
         return 0;
@@ -316,7 +301,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
     }
   }
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    auto& conjunction = expr.Cast<BoundConjunctionExpression>();
+    auto& conjunction = downCast<BoundConjunctionExpression>(expr);
     for (auto& child : conjunction.GetChildren()) {
       cardinality_after_filters =
         std::min(cardinality_after_filters,
@@ -327,7 +312,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return cardinality_after_filters;
   }
-  auto& comparison = expr.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
   if (comparison.GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
     return cardinality_after_filters;
   }

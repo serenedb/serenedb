@@ -28,6 +28,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/copy_of.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -65,8 +66,9 @@ optional_ptr<LogicalGet> LogicalGet::TopNConsumer(
   if (source.get().type != LogicalOperatorType::LOGICAL_GET) {
     return nullptr;
   }
-  auto& get = source.get().Cast<LogicalGet>();
-  if (!get.function.consume_top_n || !get.bind_data ||
+  auto& get = downCast<LogicalGet>(source.get());
+  if (!get.bind_data || !get.function.finds_top_n ||
+      !get.function.finds_top_n(*get.bind_data) ||
       get.extra_info.sample_options) {
     // the Top-N of a sample is taken from the sampled rows - a scan that
     // samples cannot produce it
@@ -101,7 +103,7 @@ void LogicalGet::AddScanParams(MAP& result) const {
   bool first_item = true;
   for (auto& kv : table_filters) {
     auto filter_idx = kv.GetIndex();
-    auto& filter = kv.Filter().Cast<ExpressionFilter>();
+    auto& filter = downCast<ExpressionFilter>(kv.Filter());
     auto& col_id_entry = column_ids[filter_idx];
     const auto col_id = col_id_entry.GetPrimaryIndex();
     if (col_id_entry.IsVirtualColumn()) {
@@ -364,7 +366,7 @@ idx_t LogicalGet::EstimateInOutCardinality(idx_t input_rows) const {
   return TryMultiplyOperator::Operation(input_rows, estimated_rows_per_input,
                                         rows)
            ? rows
-           : NumericLimits<idx_t>::Maximum();
+           : std::numeric_limits<idx_t>::max();
 }
 
 void LogicalGet::SetScanOrder(ClientContext& context,
@@ -386,6 +388,12 @@ void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
   scan_partition_indices = partition_indices;
   function.set_partitions_to_scan(std::move(partition_indices),
                                   bind_data.get());
+}
+
+bool LogicalGet::EmitsRowsAsRead() const {
+  // an in-out function decides itself which of the rows it reads it emits
+  return children.empty() && !table_filters.HasFilters() &&
+         !extra_info.sample_options && !dynamic_filters;
 }
 
 bool LogicalGet::FiltersBeforeLimit() {
@@ -462,6 +470,8 @@ std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
   copy->relation = relation;
   copy->projection_ids = projection_ids;
   copy->table_filters = std::move(*table_filters.Copy());
+  copy->filters_implied_by_join = filters_implied_by_join;
+  copy->has_pending_filters = has_pending_filters;
   copy->parameters = parameters;
   copy->named_parameters = named_parameters;
   copy->source_ordinality = source_ordinality;

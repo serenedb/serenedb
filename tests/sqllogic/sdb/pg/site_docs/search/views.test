@@ -106,6 +106,13 @@ id	extra
 #| FROM v_notes_idx
 #| WHERE body @@ ts_phrase('quick')
 #| ORDER BY id;
+#|
+#| REINDEX INDEX v_notes_idx;
+#|
+#| SELECT id, body
+#| FROM v_notes_idx
+#| WHERE body @@ ts_phrase('quick')
+#| ORDER BY id;
 
 # DOCS_TEST_BODY
 
@@ -138,6 +145,19 @@ SELECT count(*) FROM v_notes_idx WHERE body @@ ts_phrase('quick');
 ----
 count
 2
+
+query error
+SELECT id, body
+FROM v_notes_idx
+WHERE body @@ ts_phrase('quick')
+ORDER BY id;
+----
+db error: ERROR: index "v_notes_idx" is out of date: file "<slt:ignore>/notes.parquet" changed
+HINT: Run REINDEX INDEX "v_notes_idx".
+
+
+statement ok
+REINDEX INDEX v_notes_idx;
 
 query
 SELECT id, body
@@ -174,6 +194,7 @@ query error
 SELECT id, body FROM u_docs_idx WHERE body @@ ts_phrase('quick');
 ----
 db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
+HINT: A table on another server needs a primary key, or the index WITH (key_columns = '...').
 
 
 # DOCS_TEST: reindex_setup

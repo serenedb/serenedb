@@ -56,7 +56,7 @@ float LutScale(float max_column_span, float max_sum_span,
   return std::isfinite(a) ? a : 0.0f;
 }
 
-using QueriesAxis = ArrayAxis<std::array<size_t, kFastScanQueries>{4, 3, 2, 1}>;
+using QueriesAxis = ArrayAxis<std::array<size_t, kFastScanQueries>{2, 1}>;
 
 template<size_t NQ>
 void Accumulate(const uint8_t* codes, const uint8_t* const* luts, size_t nsq,

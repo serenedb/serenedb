@@ -22,10 +22,13 @@
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
 #include "iresearch/common/arrow/arrow_appender.hpp"
 #include "iresearch/common/name_lookup.hpp"
+#include "iresearch/common/types/decimal.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/copy_function.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/pg/types/mapping.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -54,7 +57,7 @@ struct ArrowWriteGlobalState final : public CopyFileGlobalState {
 
 // Reads a STRUCT of column name to STRUCT of key/value pairs
 std::vector<ArrowFieldMetadata> ReadFieldMetadata(
-  const Value& columns, const std::vector<Identifier>& names) {
+  const Value& columns, std::span<const Identifier> names) {
   if (columns.IsNull() || columns.type().id() != LogicalTypeId::STRUCT) {
     throw BinderException("Expected field_metadata argument to be a STRUCT");
   }
@@ -105,6 +108,10 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
     }
 
     if (loption == "chunk_size") {
+      if (option.second[0].IsNull()) {
+        throw BinderException("%s expects a non-null integer value",
+                              option.first);
+      }
       bind_data->row_group_size = option.second[0].GetValue<uint64_t>();
     } else if (loption == "kv_metadata") {
       bind_data->kv_metadata =
@@ -180,7 +187,7 @@ std::unique_ptr<GlobalFunctionData> ArrowWriteInitializeGlobal(
   ClientContext& context, FunctionData& bind_data,
   const std::string& file_path) {
   auto global_state = std::make_unique<ArrowWriteGlobalState>();
-  auto& arrow_bind = bind_data.Cast<ArrowWriteBindData>();
+  auto& arrow_bind = downCast<ArrowWriteBindData>(bind_data);
 
   auto& fs = FileSystem::GetFileSystem(context);
   global_state->writer = std::make_unique<ArrowStreamWriter>(
@@ -201,7 +208,7 @@ void ArrowWriteFlushCollection(ArrowWriteGlobalState& global_state,
 
 void ArrowWriteFinalize(ClientContext& context, FunctionData& bind_data,
                         GlobalFunctionData& gstate) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
   if (global_state.combine_buffer) {
     ArrowWriteFlushCollection(global_state,
                               *global_state.writer->NewSerializer(),
@@ -257,10 +264,10 @@ void ArrowWriteAppend(ArrowWriteGlobalState& global_state,
 void ArrowWriteSink(ExecutionContext& context, FunctionData& bind_data_p,
                     GlobalFunctionData& gstate, LocalFunctionData& lstate,
                     DataChunk& input) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
-  auto& local_state = lstate.Cast<ArrowWriteLocalState>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
+  auto& local_state = downCast<ArrowWriteLocalState>(lstate);
   const auto batch_rows =
-    ArrowWriteBatchRows(bind_data_p.Cast<ArrowWriteBindData>());
+    ArrowWriteBatchRows(downCast<ArrowWriteBindData>(bind_data_p));
   if (!local_state.serializer) {
     local_state.serializer = global_state.writer->NewSerializer();
     local_state.buffer =
@@ -284,8 +291,8 @@ void ArrowWriteSink(ExecutionContext& context, FunctionData& bind_data_p,
 
 void ArrowWriteCombine(ExecutionContext& context, FunctionData& bind_data_p,
                        GlobalFunctionData& gstate, LocalFunctionData& lstate) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
-  auto& local_state = lstate.Cast<ArrowWriteLocalState>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
+  auto& local_state = downCast<ArrowWriteLocalState>(lstate);
   if (local_state.appender) {
     ArrowWriteFlushAppender(global_state, local_state);
   }
@@ -300,7 +307,7 @@ void ArrowWriteCombine(ExecutionContext& context, FunctionData& bind_data_p,
     global_state.combine_buffer = std::move(local_state.buffer);
   }
   const auto batch_rows =
-    ArrowWriteBatchRows(bind_data_p.Cast<ArrowWriteBindData>());
+    ArrowWriteBatchRows(downCast<ArrowWriteBindData>(bind_data_p));
   if (global_state.combine_buffer->Count() < batch_rows / 2) {
     return;
   }
@@ -311,7 +318,7 @@ void ArrowWriteCombine(ExecutionContext& context, FunctionData& bind_data_p,
 
 optional_idx ArrowWriteDesiredBatchSize(ClientContext& context,
                                         FunctionData& bind_data_p) {
-  auto& bind_data = bind_data_p.Cast<ArrowWriteBindData>();
+  auto& bind_data = downCast<ArrowWriteBindData>(bind_data_p);
   return optional_idx(bind_data.row_group_size);
 }
 
@@ -323,7 +330,7 @@ struct ArrowWriteBatchData : public PreparedBatchData {
 std::unique_ptr<PreparedBatchData> ArrowWritePrepareBatch(
   ClientContext& context, FunctionData& bind_data, GlobalFunctionData& gstate,
   std::unique_ptr<ColumnDataCollection> collection) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
 
   auto batch = std::make_unique<ArrowWriteBatchData>();
   batch->serializer = global_state.writer->NewSerializer();
@@ -336,25 +343,28 @@ std::unique_ptr<PreparedBatchData> ArrowWritePrepareBatch(
 void ArrowWriteFlushBatch(ClientContext& context, FunctionData& bind_data,
                           GlobalFunctionData& gstate,
                           PreparedBatchData& batch_p) {
-  auto& global_state = gstate.Cast<ArrowWriteGlobalState>();
-  auto& batch = batch_p.Cast<ArrowWriteBatchData>();
+  auto& global_state = downCast<ArrowWriteGlobalState>(gstate);
+  auto& batch = downCast<ArrowWriteBatchData>(batch_p);
   global_state.writer->Flush(*batch.serializer);
 }
 
-std::optional<LogicalType> ArrowWrittenType(const LogicalType& type,
+std::optional<LogicalType> ArrowWrittenType(ClientContext& context,
+                                            const LogicalType& type,
                                             CopyToType copy_to_type) {
-  if (irs::pg::IsWrittenAsText(type)) {
+  if (irs::pg::IsWrittenAsText(type) || type.id() == LogicalTypeId::ENUM) {
     return LogicalType(LogicalTypeId::VARCHAR);
   }
-  if (copy_to_type != CopyToType::EXPORT_DATABASE) {
+  const bool is_export = copy_to_type == CopyToType::EXPORT_DATABASE;
+  if (!is_export && Settings::Get<ArrowLosslessConversionSetting>(context)) {
     return std::nullopt;
   }
   switch (type.id()) {
     case LogicalTypeId::BIT:
-    case LogicalTypeId::ENUM:
     case LogicalTypeId::TIME_TZ:
-    case LogicalTypeId::UHUGEINT:
       return LogicalType(LogicalTypeId::VARCHAR);
+    case LogicalTypeId::UHUGEINT:
+      return is_export ? LogicalType(LogicalTypeId::VARCHAR)
+                       : LogicalType::DECIMAL(Decimal::MAX_WIDTH_INT128, 0);
     default:
       return std::nullopt;
   }

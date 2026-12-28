@@ -46,7 +46,7 @@ db error: ERROR: stride must be greater than zero
 
 
 statement error out of range
-SELECT date_bin('34359738368 microseconds', make_timestamp(-290308, 12, 22, 0, 0, 0), TIMESTAMP '1970-01-01')
+SELECT date_bin('34359738368 microseconds', make_timestamp(-290309, 12, 22, 0, 0, 0), TIMESTAMP '1970-01-01')
 
 
 statement ok

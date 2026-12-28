@@ -20,8 +20,9 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 
+#include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/common/text_parse.hpp>
@@ -33,6 +34,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -136,16 +138,27 @@ bool TextToVector(duckdb::Vector& source, duckdb::Vector& result,
 template<typename T>
 bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
                   duckdb::idx_t count, duckdb::CastParameters&) {
+  static constexpr std::string_view kNull = "NULL";
+  static constexpr size_t kElementSize = std::numeric_limits<T>::digits10 + 3;
   const auto elements = duckdb::ListVector::GetChild(source).Values<T>();
   std::string text;
   auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::list_entry_t, duckdb::string_t>(
     source, result, count, [&](duckdb::list_entry_t list) {
-      text.clear();
-      for (duckdb::idx_t i = 0; i < list.length; ++i) {
-        absl::StrAppend(&text, i == 0 ? "" : " ",
-                        elements[list.offset + i].GetValueUnsafe());
-      }
+      text.resize_and_overwrite(
+        list.length * kElementSize, [&](char* data, size_t size) {
+          char* out = data;
+          for (duckdb::idx_t i = 0; i < list.length; ++i) {
+            if (i != 0) {
+              *out++ = ' ';
+            }
+            const auto element = elements[list.offset + i];
+            out = element.IsValid()
+                    ? std::to_chars(out, data + size, element.GetValue()).ptr
+                    : absl::c_copy(kNull, out);
+          }
+          return out - data;
+        });
       return heap.AddString(text);
     });
   return true;

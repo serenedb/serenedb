@@ -172,6 +172,14 @@ double Reference(const ScalarCodec& sq, const float* q, const uint8_t* code,
   return s;
 }
 
+std::vector<float> Score(const irs::quantizers::ScalarWeights& w,
+                         const irs::quantizers::ScalarRows& rows, size_t n) {
+  std::vector<float> out(n);
+  const auto* weights = &w;
+  irs::quantizers::ScoreScalar({&weights, 1}, rows, n, out.data(), n);
+  return out;
+}
+
 TEST(scalar_codec_test, distances_match_the_decoded_vectors) {
   using enum VectorQuantization;
   for (const auto kind : {SQ4, USQ4, FP16, BF16}) {
@@ -186,22 +194,22 @@ TEST(scalar_codec_test, distances_match_the_decoded_vectors) {
         swapped[i] = uint32_t(i + 1 < n ? i ^ 1 : i);
       }
       for (const bool l2 : {true, false}) {
-        irs::quantizers::ScalarDistance dc{sq, l2};
+        irs::quantizers::ScalarWeights w;
         for (const uint32_t seed : {1U, 2U}) {
           const auto q = Normal(d, seed + d);
-          dc.SetQuery(q.data());
-          std::vector<float> out(n);
-          dc.Score({.base = codes.data(), .stride = sq.code_size}, n,
-                   out.data());
-          std::vector<float> gathered(n);
-          dc.Score({.base = codes.data(),
-                    .stride = sq.code_size,
-                    .ids = swapped.data()},
-                   n, gathered.data());
+          irs::quantizers::TrainScalar(sq, q.data(), l2, false, w);
+          const auto out =
+            Score(w, {.base = codes.data(), .stride = sq.code_size}, n);
+          const auto gathered = Score(w,
+                                      {.base = codes.data(),
+                                       .stride = sq.code_size,
+                                       .ids = swapped.data()},
+                                      n);
           for (size_t i = 0; i < n; ++i) {
             double scale = 0;
-            const double want = Reference(
+            const double ref = Reference(
               sq, q.data(), codes.data() + i * sq.code_size, l2, scale);
+            const double want = l2 ? -ref : ref;
             EXPECT_NEAR(out[i], want, 1e-5 * scale)
               << int(kind) << " d=" << d << " l2=" << l2 << " i=" << i;
             EXPECT_EQ(gathered[i], out[swapped[i]])
@@ -227,13 +235,12 @@ TEST(scalar_codec_test, a_zero_range_scores_its_constant) {
       for (const bool l2 : {true, false}) {
         double want = 0;
         for (const float v : q) {
-          want += l2 ? (double{v} - 1.5) * (double{v} - 1.5) : 1.5 * v;
+          want += l2 ? -(double{v} - 1.5) * (double{v} - 1.5) : 1.5 * v;
         }
-        irs::quantizers::ScalarDistance dc{sq, l2};
-        dc.SetQuery(q.data());
-        float out[2];
-        dc.Score({.base = codes.data(), .stride = sq.code_size}, 2, out);
-        for (const float v : out) {
+        irs::quantizers::ScalarWeights w;
+        irs::quantizers::TrainScalar(sq, q.data(), l2, false, w);
+        for (const float v :
+             Score(w, {.base = codes.data(), .stride = sq.code_size}, 2)) {
           EXPECT_NEAR(v, want, 1e-4 * (1 + std::abs(want)))
             << int(kind) << " d=" << d << " l2=" << l2;
         }
@@ -254,12 +261,10 @@ TEST(scalar_codec_test, sq8_weights_score_like_the_decoded_vectors) {
       for (const bool l2 : {true, false}) {
         for (const bool integer : {false, true}) {
           const auto q = Normal(d, 7 * d);
-          irs::quantizers::Sq8Weights w;
-          irs::quantizers::TrainSq8(sq, q.data(), l2, integer, w);
+          irs::quantizers::ScalarWeights w;
+          irs::quantizers::TrainScalar(sq, q.data(), l2, integer, w);
           EXPECT_EQ(irs::quantizers::IntIp(w), integer && !l2);
-          std::vector<float> out(n);
-          irs::quantizers::ScoreSq8(
-            w, [&](size_t i) { return codes.data() + i * d; }, n, out.data());
+          const auto out = Score(w, {.base = codes.data(), .stride = d}, n);
           for (size_t i = 0; i < n; ++i) {
             double scale = 0;
             const double ref =
@@ -276,8 +281,8 @@ TEST(scalar_codec_test, sq8_weights_score_like_the_decoded_vectors) {
   }
   const auto sq = Trained(32, USQ8);
   const std::vector<float> flat(32, 0.5f);
-  irs::quantizers::Sq8Weights w;
-  irs::quantizers::TrainSq8(sq, flat.data(), false, true, w);
+  irs::quantizers::ScalarWeights w;
+  irs::quantizers::TrainScalar(sq, flat.data(), false, true, w);
   EXPECT_FALSE(irs::quantizers::IntIp(w));
 }
 

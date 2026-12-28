@@ -20,6 +20,7 @@
 #include "iresearch/iceberg/planning/metadata_io/manifest_list/iceberg_manifest_list_reader.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -279,7 +280,7 @@ void IcebergManifestStore::StartDataManifestScan(
 }
 
 void IcebergManifestStore::ReadDeleteManifests(
-  const std::vector<idx_t>& manifest_indexes, idx_t filter_count) {
+  std::span<const idx_t> manifest_indexes, idx_t filter_count) {
   std::shared_ptr<IcebergDeleteManifestLoadState> new_load;
   std::vector<std::shared_ptr<IcebergDeleteManifestLoadState>> required_loads;
   idx_t committed_manifest_count;
@@ -396,7 +397,7 @@ void IcebergManifestStore::ReadDeleteManifests(
 }
 
 std::vector<IcebergDeleteFileReference> IcebergManifestStore::GetDeleteFiles(
-  const std::vector<idx_t>& manifest_indexes) {
+  std::span<const idx_t> manifest_indexes) {
   std::vector<IcebergDeleteFileReference> result;
   auto committed_manifest_count = committed_delete_manifests.size();
   auto total_manifest_count =
@@ -441,7 +442,8 @@ bool IcebergManifestStore::TryGetNextBatch(IcebergDataViewCursor& cursor) {
   }
   auto& scan_state = *data_manifest_read_state;
   if (!prefetching) {
-    auto& claims = scan_state.scan->global_state->Cast<MultiFileGlobalState>();
+    auto& claims =
+      downCast<MultiFileGlobalState>(*scan_state.scan->global_state);
     while (true) {
       const auto files = ReadTaskCount();
       claims.claim_budget = files;
@@ -513,7 +515,7 @@ void IcebergManifestStore::StopPrefetch() {
     return;
   }
   auto& scan_state = *data_manifest_read_state;
-  auto& claims = scan_state.scan->global_state->Cast<MultiFileGlobalState>();
+  auto& claims = downCast<MultiFileGlobalState>(*scan_state.scan->global_state);
   claims.claim_budget = 0;
   try {
     scan_state.executor.WorkOnTasks();

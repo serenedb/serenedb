@@ -22,6 +22,7 @@
 #include "iresearch/function/cast/cast_statistics.hpp"
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -87,6 +88,12 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     if (result.HasFunction()) {
       return result;
     }
+  }
+
+  if (source.id() == LogicalTypeId::VARCHAR && source.IsNamed() &&
+      !source.IsJSONType() && target.id() != LogicalTypeId::UNION) {
+    return DefaultCasts::Reinterpreting(
+      GetCastFunction(source.WithoutName(), target, get_input));
   }
 
   // Built-in casts inherit generic propagation unless they provide a more
@@ -311,6 +318,14 @@ struct MapCastInfo : public BindCastInfo {
   std::array<irs::containers::FlatHashSet<sdb::catalog::Oid>, 256> target_oids;
 };
 
+bool CastFunctionSet::HasCast(ClientContext& context, const LogicalType& source,
+                              const LogicalType& target) {
+  GetCastFunctionInput input(context);
+  return !GetCastFunction(source, target.IsDomain() ? target.Base() : target,
+                          input)
+            .IsNullCast();
+}
+
 bool CastFunctionSet::HasRegisteredCast(const LogicalType& source,
                                         const LogicalType& target) const {
   return map_info && map_info->GetEntry(source.Base(), target.Base());
@@ -319,6 +334,13 @@ bool CastFunctionSet::HasRegisteredCast(const LogicalType& source,
 bool CastFunctionSet::HasExactRegisteredCast(const LogicalType& source,
                                              const LogicalType& target) const {
   return map_info && map_info->HasExactEntry(source.Base(), target.Base());
+}
+
+bool CastFunctionSet::HasRegisteredConversion(const LogicalType& source,
+                                              const LogicalType& target) const {
+  const auto entry = map_info ? map_info->GetEntry(source, target) : nullptr;
+  return entry && (entry->bind_function || !entry->cast_info.UsesFunction(
+                                             DefaultCasts::ReinterpretCast));
 }
 
 bool CastFunctionSet::CanOverrideDefaultCast(const LogicalType& source,
@@ -342,6 +364,9 @@ int64_t CastFunctionSet::ImplicitCastCost(const LogicalType& source,
     return CastRules::WithBaseCost(
       ImplicitCastCost(source.Base(), target.Base()), source, target);
   }
+  if (source.id() == LogicalTypeId::INTEGER_LITERAL && target.IsJSONType()) {
+    return ImplicitCastCost(IntegerLiteral::GetType(source), target);
+  }
   if (registration_probe &&
       registration_probe->HasRegisteredCast(source, target)) {
     registered_cast_found = true;
@@ -362,8 +387,12 @@ static BoundCastInfo MapCastFunction(BindCastInput& input,
                                      const LogicalType& source,
                                      const LogicalType& target) {
   D_ASSERT(input.info);
-  auto& map_info = input.info->Cast<MapCastInfo>();
+  auto& map_info = downCast<MapCastInfo>(*input.info);
   auto entry = map_info.GetEntry(source, target);
+  if (!entry && source.IsNamed() && target.IsJSONType() &&
+      !HasFamilyKey(source.id())) {
+    entry = map_info.GetEntry(source.WithoutName(), target);
+  }
   if (entry) {
     if (entry->bind_function) {
       return entry->bind_function(input, source, target);
@@ -410,10 +439,11 @@ void CastFunctionSet::RegisterCombineTypesRule(CombineTypesRule rule) {
                        rule);  // newest extension first, ahead of built-ins
 }
 
-bool CastFunctionSet::TryCombineTypes(
-  const std::vector<CombineTypesRule>& rules, LogicalTypeResolver& resolver,
-  const LogicalType& left, const LogicalType& right, LogicalType& result,
-  bool& success) {
+bool CastFunctionSet::TryCombineTypes(std::span<const CombineTypesRule> rules,
+                                      LogicalTypeResolver& resolver,
+                                      const LogicalType& left,
+                                      const LogicalType& right,
+                                      LogicalType& result, bool& success) {
   // first matching rule wins
   for (auto& rule : rules) {
     if (rule.matches(left, right)) {

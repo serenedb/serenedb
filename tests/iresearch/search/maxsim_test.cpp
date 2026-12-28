@@ -29,7 +29,6 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/ann/batch.hpp>
 #include <iresearch/search/ann/maxsim.hpp>
 #include <iresearch/search/detail/vector_slots.hpp>
@@ -247,7 +246,7 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
     }
   }
 
-  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
   std::vector<uint32_t> _first;
   std::vector<float> _tokens;

@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <limits>
 
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
@@ -33,12 +32,6 @@ namespace {
 bool BoundsOrderValues(const LogicalType& type) {
   return type.id() != LogicalTypeId::SQLNULL &&
          type.id() != LogicalTypeId::TIME_TZ;
-}
-
-template<typename T>
-void InitializeEmptyFloatingPointStats(BaseStatistics& result) {
-  NumericStats::SetMin(result, std::numeric_limits<T>::quiet_NaN());
-  NumericStats::SetMax(result, NumericLimits<T>::Minimum());
 }
 
 template<typename T>
@@ -84,18 +77,11 @@ BaseStatistics NumericStats::CreateUnknown(LogicalType type) {
 BaseStatistics NumericStats::CreateEmpty(LogicalType type) {
   BaseStatistics result(std::move(type));
   result.InitializeEmpty();
-  switch (result.GetType().InternalType()) {
-    case PhysicalType::FLOAT:
-      InitializeEmptyFloatingPointStats<float>(result);
-      break;
-    case PhysicalType::DOUBLE:
-      InitializeEmptyFloatingPointStats<double>(result);
-      break;
-    default:
-      SetMin(result, Value::MaximumValue(result.GetType()));
-      SetMax(result, Value::MinimumValue(result.GetType()));
-      break;
-  }
+  VisitPhysicalType(result.GetType().InternalType(), [&]<typename T>() {
+    const auto [min, max] = EmptyBounds<T>();
+    SetMin(result, min);
+    SetMax(result, max);
+  });
   return result;
 }
 
@@ -261,18 +247,7 @@ bool NumericStats::IsConstant(const BaseStatistics& stats) {
       "IsConstant() called on statistics that does not have min and max");
   }
   return VisitPhysicalType(stats.GetType().InternalType(), [&]<typename T>() {
-    const auto min = GetMinUnsafe<T>(stats);
-    const auto max = GetMaxUnsafe<T>(stats);
-    if (GreaterThan::Operation(max, min)) {
-      return false;
-    }
-    if constexpr (std::is_floating_point_v<T>) {
-      // -0.0 == 0.0, so a zero range is only constant if both bounds have the
-      // same sign
-      return min != T(0) || std::signbit(min) == std::signbit(max);
-    } else {
-      return true;
-    }
+    return IsConstant(GetMinUnsafe<T>(stats), GetMaxUnsafe<T>(stats));
   });
 }
 
@@ -599,6 +574,13 @@ child_list_t<Value> NumericStats::ToStruct(const BaseStatistics& stats) {
   if (NumericStats::HasMinMax(stats)) {
     result.emplace_back("min", NumericStats::MinOrNull(stats));
     result.emplace_back("max", NumericStats::MaxOrNull(stats));
+  }
+  const auto& type = stats.GetType();
+  if (const auto sum = stats.Sum(); sum && BaseStatistics::CanHaveSum(type)) {
+    result.emplace_back("sum", type.id() == LogicalTypeId::DECIMAL
+                                 ? Value::DECIMAL(*sum, DecimalType::MaxWidth(),
+                                                  DecimalType::GetScale(type))
+                                 : Value::HUGEINT(*sum));
   }
   return result;
 }

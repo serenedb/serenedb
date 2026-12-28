@@ -34,6 +34,7 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -116,9 +117,9 @@ static bool PushdownProjectionExpression(
   if (!BoundCastExpression::IsCast(input.expr)) {
     return false;
   }
-  const auto& cast = input.expr.Cast<BoundFunctionExpression>();
+  const auto& cast = downCast<BoundFunctionExpression>(input.expr);
   const auto& target_type = cast.GetReturnType();
-  auto& bind_data = input.get.bind_data->Cast<MultiFileBindData>();
+  auto& bind_data = downCast<MultiFileBindData>(*input.get.bind_data);
   const idx_t idx =
     input.get.GetColumnIds()[input.column_index].GetPrimaryIndex();
   // Hive-partition and filename columns are produced from the file path by
@@ -135,38 +136,29 @@ static bool PushdownProjectionExpression(
       bind_data.reader_bind.filename_idx.GetIndex() == idx) {
     return false;
   }
-  bind_data.types[idx] = target_type;
-  bind_data.columns[idx].type = target_type;
+  TableFunctionMultiFileWrapper::SetColumnType(bind_data, idx, target_type);
   return true;
 }
 
-//! The same, for the multi-file wrapper around read_single_csv_file - every
-//! file is bound against the schema of the scan, so the pushed-down type has to
-//! be applied there too. That way the CSV reader converts to it itself, and
-//! "ignore_errors" applies to the conversions that fail
-static bool PushdownProjectionExpressionMultiFile(
-  ClientContext& context, const TableFunctionProjectionExpressionInput& input) {
-  if (!PushdownProjectionExpression(context, input)) {
-    return false;
+static std::unique_ptr<FunctionData> ReadCSVBind(
+  ClientContext& context, TableFunctionBindInput& input,
+  std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
+  for (auto option : {"store_rejects", "rejects_table", "rejects_scan"}) {
+    if (input.named_parameters.contains(Identifier(option))) {
+      input.table_function.stability.reset();
+    }
   }
-  auto& bind_data = input.get.bind_data->Cast<MultiFileBindData>();
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
-  const idx_t idx =
-    input.get.GetColumnIds()[input.column_index].GetPrimaryIndex();
-  if (idx < data.options.expected_types.size()) {
-    data.options.expected_types[idx] =
-      input.expr.Cast<BoundFunctionExpression>().GetReturnType();
-  }
-  return true;
+  return TableFunctionMultiFileWrapper::MultiFileBind(context, input,
+                                                      return_types, names);
 }
 
 TableFunction ReadCSVTableFunction::GetFunction() {
   // the multi-file CSV reader is the single-file CSV reader wrapped into a
   // multi-file function
   auto read_csv = ReadCSVTableFunction::GetMultiFileFunction("read_csv");
+  read_csv.bind = ReadCSVBind;
   read_csv.serialize = CSVReaderSerialize;
-  read_csv.projection_expression_pushdown =
-    PushdownProjectionExpressionMultiFile;
+  read_csv.projection_expression_pushdown = PushdownProjectionExpression;
   return read_csv;
 }
 

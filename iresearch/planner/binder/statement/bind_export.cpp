@@ -45,6 +45,7 @@
 #include "iresearch/parser/statement/export_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -78,12 +79,13 @@ std::string PlainName(std::string_view name) {
 
 auto KeepSettings(ClientContext& context,
                   std::span<const std::string_view> names) {
-  std::vector<Value> own;
+  std::vector<OwnSetting> own;
   own.reserve(names.size());
+  const auto& settings = context.config.user_settings;
   for (const auto name : names) {
-    const auto* set =
-      context.config.user_settings.Find(Settings::IndexOf(name));
-    own.push_back(set ? set->value : Value{});
+    const auto index = Settings::IndexOf(name);
+    const auto* set = settings.Find(index);
+    own.emplace_back(set ? set->value : Value{}, settings.IsChosen(index));
   }
   return absl::Cleanup{[&context, names, own = std::move(own)] {
     for (size_t i = 0; i != names.size(); ++i) {
@@ -109,7 +111,7 @@ class Exporter final {
 
   void Run() {
     const auto settings = KeepSettings(_context, kFloatDigits);
-    Settings::Restore(_context, kFloatDigits[0], Value::INTEGER(1));
+    Settings::Restore(_context, kFloatDigits[0], {.value = Value::INTEGER(1)});
     const auto& directory = _written.file_path;
     const auto place = _place.header.oid;
     const auto& caller = _binder->GetLookup();
@@ -168,13 +170,13 @@ class Exporter final {
       return;
     }
     const LogicalType* lost = nullptr;
-    const auto is_lost = [&](const LogicalType& part) {
+    const auto is_lost = [&](const LogicalType& part) -> bool {
       const auto written =
-        _format.written_type(part, CopyToType::EXPORT_DATABASE);
+        _format.written_type(_context, part, CopyToType::EXPORT_DATABASE);
       if (written && written->id() == LogicalTypeId::INVALID) {
         lost = &part;
       }
-      return lost != nullptr;
+      return lost;
     };
     for (const auto& column :
          table.As<sdb::catalog::TableDefinition>().columns) {
@@ -293,7 +295,7 @@ void Import(ClientContext& context, std::string_view directory) {
     parser.ParseQuery(ReadScript(context, files, directory, name));
     for (auto& statement : parser.statements) {
       if (statement->type == StatementType::COPY_STATEMENT) {
-        auto& info = *statement->Cast<CopyStatement>().info;
+        auto& info = *downCast<CopyStatement>(*statement).info;
         info.file_path =
           files.JoinPath(directory, files.ExtractName(info.file_path));
       }

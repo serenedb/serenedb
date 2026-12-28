@@ -24,6 +24,7 @@
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -60,22 +61,12 @@ struct ICUDateTrunc : public ICUDateFunc {
     calendar->Set(CAL_WEEK_OF_YEAR, 1);
   }
 
-  static void TruncDecade(Calendar* calendar, uint64_t& micros) {
-    const auto yyyy = ExtractField(calendar, CAL_YEAR) / 10;
+  template<int32_t YEARS, int32_t FIRST_YEAR>
+  static void TruncYears(Calendar* calendar, uint64_t& micros) {
+    const auto period =
+      DateTrunc::FloorDiv(ExtractField(calendar, CAL_YEAR) - FIRST_YEAR, YEARS);
     TruncYear(calendar, micros);
-    calendar->Set(CAL_YEAR, yyyy * 10);
-  }
-
-  static void TruncCentury(Calendar* calendar, uint64_t& micros) {
-    const auto yyyy = ExtractField(calendar, CAL_YEAR) / 100;
-    TruncYear(calendar, micros);
-    calendar->Set(CAL_YEAR, yyyy * 100);
-  }
-
-  static void TruncMillenium(Calendar* calendar, uint64_t& micros) {
-    const auto yyyy = ExtractField(calendar, CAL_YEAR) / 1000;
-    TruncYear(calendar, micros);
-    calendar->Set(CAL_YEAR, yyyy * 1000);
+    calendar->Set(CAL_YEAR, period * YEARS + FIRST_YEAR);
   }
 
   static void TruncEra(Calendar* calendar, uint64_t& micros) {
@@ -112,19 +103,19 @@ struct ICUDateTrunc : public ICUDateFunc {
   static void DateTruncFunction(DataChunk& args, ExpressionState& state,
                                 Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
-    const auto& info =
-      state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<BindData>();
+    const auto& info = downCast<BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     const auto* zone = info.zone.get();
     DatePartSpecifier part;
     if (ICUConstantArgs::TryGetPart(args.data[0], part) &&
         !IsCalendarUnit(zone, part)) {
+      if (!zone || !DateTrunc::CoversMinutes(part)) {
+        DateTruncFast::Execute<timestamp_t, timestamp_t>(part, args.data[1],
+                                                         result, args.size());
+        return;
+      }
       DateTrunc::Dispatch(part, [&](auto op) {
         using OP = decltype(op);
-        if (TRUNCATES_INSTANTS<OP> || !zone) {
-          DateTruncFast::Function<timestamp_t, timestamp_t, OP>(args, state,
-                                                                result);
-          return;
-        }
         UnaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t>(
           args.data[1], result, args.size(),
           [zone](timestamp_tz_t input) __attribute__((always_inline)) {
@@ -147,7 +138,7 @@ struct ICUDateTrunc : public ICUDateFunc {
   template<typename OP>
   static std::unique_ptr<BaseStatistics> PropagateStatistics(
     ClientContext&, FunctionStatisticsInput& input) {
-    const auto* zone = input.bind_data->Cast<BindData>().zone.get();
+    const auto* zone = downCast<BindData>(*input.bind_data).zone.get();
     const auto range =
       LocalRange::TryGet<timestamp_tz_t>(input.child_stats[1], zone);
     if (!range) {
@@ -262,11 +253,11 @@ ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(
     case DatePartSpecifier::ERA:
       return ICUDateTrunc::TruncEra;
     case DatePartSpecifier::MILLENNIUM:
-      return ICUDateTrunc::TruncMillenium;
+      return ICUDateTrunc::TruncYears<1000, 1>;
     case DatePartSpecifier::CENTURY:
-      return ICUDateTrunc::TruncCentury;
+      return ICUDateTrunc::TruncYears<100, 1>;
     case DatePartSpecifier::DECADE:
-      return ICUDateTrunc::TruncDecade;
+      return ICUDateTrunc::TruncYears<10, 0>;
     case DatePartSpecifier::YEAR:
       return ICUDateTrunc::TruncYear;
     case DatePartSpecifier::QUARTER:

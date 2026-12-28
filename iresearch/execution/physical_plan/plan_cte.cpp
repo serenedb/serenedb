@@ -9,12 +9,15 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
 #include "iresearch/execution/operator/set/physical_cte.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -53,7 +56,7 @@ static SubtreeShape GetSubtreeShape(const LogicalOperator& op, SHAPES& shapes) {
     result.contains_recursive_cte |= child_shape.contains_recursive_cte;
   }
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    shapes[op.Cast<LogicalMaterializedCTE>().table_index] = {
+    shapes[downCast<LogicalMaterializedCTE>(op).table_index] = {
       first_child_has_side_effects, result.contains_recursive_cte};
   }
   return result;
@@ -112,15 +115,65 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(
 
   auto& cte = Make<PhysicalCTE>(op.ctename, op.table_index, right.types, left,
                                 right, op.estimated_cardinality);
-  auto& cast_cte = cte.Cast<PhysicalCTE>();
+  auto& cast_cte = downCast<PhysicalCTE>(cte);
   cast_cte.working_table = working_table;
   cast_cte.exchange = exchange;
   cast_cte.cte_scans = materialized_ctes[op.table_index];
   cast_cte.cte_body_has_side_effects = cte_body_has_side_effects;
-  cast_cte.preserve_order = preserve_cte_order;
+  cast_cte.order = source_order;
   cast_cte.use_batch_index = use_batch_index;
   cast_cte.parallel = !preserve_cte_order || use_batch_index;
+  if (source_order == OrderPreservationType::INSERTION_ORDER) {
+    insertion_ordered_ctes.push_back(cast_cte);
+  }
   return cte;
+}
+
+class CTEOrderUse {
+ public:
+  void Visit(const PhysicalOperator& op, bool in_order) {
+    if (op.type == PhysicalOperatorType::CTE) {
+      const auto& cte = downCast<PhysicalCTE>(op);
+      Visit(cte.children[1], in_order);
+      Visit(cte.children[0], NeedsOrder(cte));
+      return;
+    }
+    if (op.type == PhysicalOperatorType::CTE_SCAN) {
+      scans_in_order[op] |= in_order;
+    }
+    const bool children_in_order =
+      op.SinksInOrder() ||
+      (!op.IsSource() &&
+       (in_order || op.OperatorOrder() == OrderPreservationType::FIXED_ORDER));
+    for (const PhysicalOperator& child : op.GetChildren()) {
+      Visit(child, children_in_order);
+    }
+  }
+
+  bool NeedsOrder(const PhysicalCTE& cte) const {
+    return cte.order == OrderPreservationType::FIXED_ORDER ||
+           (cte.order == OrderPreservationType::INSERTION_ORDER &&
+            absl::c_any_of(cte.cte_scans, [&](const PhysicalOperator& scan) {
+              const auto it = scans_in_order.find(scan);
+              return it == scans_in_order.end() || it->second;
+            }));
+  }
+
+ private:
+  reference_map_t<const PhysicalOperator, bool> scans_in_order;
+};
+
+void PhysicalPlanGenerator::DropUnusedCTEOrders() {
+  if (insertion_ordered_ctes.empty()) {
+    return;
+  }
+  CTEOrderUse use;
+  use.Visit(physical_plan->Root(), true);
+  for (PhysicalCTE& cte : insertion_ordered_ctes) {
+    if (!use.NeedsOrder(cte)) {
+      cte.DropOrder();
+    }
+  }
 }
 
 }  // namespace duckdb

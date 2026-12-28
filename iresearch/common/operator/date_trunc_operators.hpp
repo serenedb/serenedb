@@ -21,6 +21,7 @@
 #pragma once
 
 #include <limits>
+#include <optional>
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
@@ -63,6 +64,14 @@ struct DateTruncUnit {
     MONTHS,
   };
 
+  DateTruncUnit InMicros() const {
+    if (unit != Unit::DAYS) {
+      return *this;
+    }
+    return {Unit::MICROS, width * Interval::MICROS_PER_DAY,
+            anchor * Interval::MICROS_PER_DAY};
+  }
+
   Unit unit = Unit::MICROS;
   int64_t width = 1;
   int64_t anchor = 0;
@@ -70,6 +79,18 @@ struct DateTruncUnit {
 
 struct DateTrunc {
   static constexpr int64_t EPOCH_MONDAY = -3;
+  static constexpr int64_t EPOCH_MONTH =
+    int64_t(Date::EPOCH_YEAR) * Interval::MONTHS_PER_YEAR;
+  // Use 2000-01-03 00:00:00 (Monday) as origin when bucket_width is days,
+  // hours, ... for TimescaleDB compatibility There are 10959 days between
+  // 1970-01-01 and 2000-01-03
+  static constexpr int64_t BUCKET_ORIGIN_MICROS =
+    10959 * Interval::MICROS_PER_DAY;
+  // Use 2000-01-01 as origin when bucket_width is months, years, ... for
+  // TimescaleDB compatibility There are 360 months between 1970-01-01 and
+  // 2000-01-01
+  static constexpr int64_t BUCKET_ORIGIN_MONTHS = 360;
+  static constexpr int64_t MAX_BUCKET_SHIFT = int64_t(1) << 60;
 
   static bool TryGetUnit(DatePartSpecifier part, DateTruncUnit& unit) {
     unit = DateTruncUnit();
@@ -120,14 +141,48 @@ struct DateTrunc {
       case DatePartSpecifier::CENTURY:
         unit.unit = DateTruncUnit::Unit::MONTHS;
         unit.width = Interval::MONTHS_PER_CENTURY;
+        unit.anchor = Interval::MONTHS_PER_YEAR;
         return true;
       case DatePartSpecifier::MILLENNIUM:
         unit.unit = DateTruncUnit::Unit::MONTHS;
         unit.width = Interval::MONTHS_PER_MILLENIUM;
+        unit.anchor = Interval::MONTHS_PER_YEAR;
         return true;
       default:
         return false;
     }
+  }
+
+  static std::optional<DateTruncUnit> BucketUnit(interval_t width) {
+    int64_t micros = 0;
+    if (width.months == 0 && Interval::TryGetMicro(width, micros) &&
+        micros > 0) {
+      return DateTruncUnit{DateTruncUnit::Unit::MICROS, micros,
+                           BUCKET_ORIGIN_MICROS % micros};
+    }
+    if (width.months > 0 && width.days == 0 && width.micros == 0) {
+      return DateTruncUnit{DateTruncUnit::Unit::MONTHS, width.months,
+                           EPOCH_MONTH + BUCKET_ORIGIN_MONTHS % width.months};
+    }
+    return std::nullopt;
+  }
+
+  static bool TryShift(DateTruncUnit& unit, interval_t offset) {
+    int64_t shift = 0;
+    if (unit.unit == DateTruncUnit::Unit::MONTHS || offset.months != 0 ||
+        !Interval::TryGetMicro(offset, shift) || shift < -MAX_BUCKET_SHIFT ||
+        shift > MAX_BUCKET_SHIFT) {
+      return false;
+    }
+    unit.anchor += shift;
+    return true;
+  }
+
+  static void SetOrigin(DateTruncUnit& unit, timestamp_t origin) {
+    unit.anchor =
+      unit.unit == DateTruncUnit::Unit::MONTHS
+        ? EPOCH_MONTH + (MonthIndex(origin) - EPOCH_MONTH) % unit.width
+        : origin.value % unit.width;
   }
 
   static bool CoversMinutes(DatePartSpecifier part) {
@@ -154,13 +209,6 @@ struct DateTrunc {
   static inline int32_t ToDays(timestamp_t input) {
     return UnsafeNumericCast<int32_t>(
       FloorDiv(input.value, Interval::MICROS_PER_DAY));
-  }
-
-  static inline bool IsFiniteAfterFirstDay(timestamp_t input) {
-    constexpr auto first =
-      uint64_t(std::numeric_limits<int64_t>::min()) + Interval::MICROS_PER_DAY;
-    return uint64_t(input.value) - first <
-           uint64_t(timestamp_t::infinity().value) - first;
   }
 
   [[noreturn]] static void ThrowOutOfRange() {
@@ -262,6 +310,11 @@ struct DateTrunc {
     return true;
   }
 
+  static int64_t YearsStart(int32_t days, int64_t years, int64_t first_year) {
+    return YearStart(
+      FloorDiv(ToYearDay(days).year - first_year, years) * years + first_year);
+  }
+
   static inline int64_t MonthIndex(int64_t days) {
     if (DateTruncTable::Contains(days)) {
       return int64_t(DateTruncTable::FIRST_YEAR) * Interval::MONTHS_PER_YEAR +
@@ -290,7 +343,7 @@ struct DateTrunc {
 
   struct MillenniumOperator {
     static inline int64_t Days(int32_t days) {
-      return YearStart((ToYearDay(days).year / 1000) * 1000);
+      return YearsStart(days, 1000, 1);
     }
 
     template<typename TA, typename TR>
@@ -301,11 +354,19 @@ struct DateTrunc {
 
   struct CenturyOperator {
     static inline int64_t Days(int32_t days) {
-      int64_t start = 0;
-      if (TryTableMonthStart(days, Interval::MONTHS_PER_CENTURY, start)) {
-        return start;
+      constexpr int32_t year_1901 = DateTruncTable::FIRST_DAY + 365;
+      constexpr int32_t year_2001 = year_1901 + 36525;
+      constexpr int32_t year_2101 = year_2001 + 36524;
+      if (days >= year_1901 && days < year_2101) [[likely]] {
+        return days < year_2001 ? year_1901 : year_2001;
       }
-      return YearStart((ToYearDay(days).year / 100) * 100);
+      const int64_t offset = int64_t(days) - year_2001;
+      const int64_t cycle_start =
+        FloorDiv(offset, int64_t(Date::DAYS_PER_YEAR_INTERVAL)) *
+        Date::DAYS_PER_YEAR_INTERVAL;
+      const int64_t century =
+        std::min<int64_t>((offset - cycle_start) / 36524, 3);
+      return year_2001 + cycle_start + century * 36524;
     }
 
     template<typename TA, typename TR>
@@ -320,7 +381,7 @@ struct DateTrunc {
       if (TryTableMonthStart(days, Interval::MONTHS_PER_DECADE, start)) {
         return start;
       }
-      return YearStart((ToYearDay(days).year / 10) * 10);
+      return YearsStart(days, 10, 0);
     }
 
     template<typename TA, typename TR>

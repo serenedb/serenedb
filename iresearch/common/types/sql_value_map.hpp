@@ -15,7 +15,7 @@
 
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/types/hash.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -42,7 +42,7 @@ struct SQLValueLessThan {
 
 template<typename KEY, typename VALUE>
 using sql_value_map_t =
-  irs::containers::NodeHashMap<KEY, VALUE, SQLValueHashFunction<KEY>,
+  irs::containers::FlatHashMap<KEY, VALUE, SQLValueHashFunction<KEY>,
                                SQLValueEquality<KEY>>;
 
 template<typename KEY, typename VALUE>

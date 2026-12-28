@@ -348,10 +348,10 @@ class SuffixFilter {
   std::vector<uint64_t> _words;
   std::array<uint8_t, kLabels + 1> _starts{};
   std::array<Match, kLabels> _last{};
+  uint32_t _exempt_depth = kNoStatus;
   KeyBuffer _decoded;
   KeyBuffer _tail;
   size_t _longest = 0;
-  uint32_t _exempt_depth = kNoStatus;
   uint32_t _kept_depth = kNoStatus;
   bool _coded = false;
 };

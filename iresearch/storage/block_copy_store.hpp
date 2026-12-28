@@ -27,7 +27,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/file_buffer.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -75,7 +75,7 @@ class BlockCopyStore {
   //! Removes the copy [name]: its bytes are no longer those of the file they
   //! were read from
   void Remove(const BlockCopyName& name);
-  void MakeRoom(idx_t bytes);
+  bool TryMakeRoom(idx_t bytes);
   //! The disk space the copies take
   idx_t Bytes() const;
 
@@ -90,18 +90,18 @@ class BlockCopyStore {
     std::list<BlockCopyName>::iterator unheld;
   };
   using Entries =
-    irs::containers::NodeHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
+    irs::containers::FlatHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
 
   std::string PathOf(const BlockCopyName& name) const;
   //! Makes the block that called a holder of [entry]
   void HoldLocked(Entries::iterator entry);
   //! Forgets [entry], whose file the caller removes
   void EraseLocked(Entries::iterator entry);
-  //! Removes the copies no block holds, least recently used first, while [fits]
-  //! is false. Files are removed under the lock, so a removal never takes the
-  //! file of a later write of the same name
-  template<typename FITS>
-  void MakeRoomLocked(FITS&& fits);
+  //! Removes the copies no block holds, least recently used first, until
+  //! [reserves] is true; false when none is left. Files are removed under the
+  //! lock, so a removal never takes the file of a later write of the same name
+  template<typename RESERVES>
+  bool MakeRoomLocked(const RESERVES& reserves);
 
   TemporaryFileManager& files;
   const std::string temp_directory;

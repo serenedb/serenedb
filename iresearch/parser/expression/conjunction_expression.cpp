@@ -11,8 +11,12 @@
 
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/parser/expression_util.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -38,12 +42,20 @@ ConjunctionExpression::ConjunctionExpression(
   AddExpression(std::move(right));
 }
 
+void ConjunctionExpression::VerifyType(const Deserializer& deserializer) const {
+  if (type != ExpressionType::CONJUNCTION_AND &&
+      type != ExpressionType::CONJUNCTION_OR) {
+    deserializer.ThrowInvalid(absl::StrCat("A conjunction can't be of type ",
+                                           magic_enum::enum_name(type)));
+  }
+}
+
 void ConjunctionExpression::AddExpression(
   std::unique_ptr<ParsedExpression> expr) {
   if (expr->GetExpressionType() == type) {
     // expr is a conjunction of the same type: merge the expression lists
     // together
-    auto& other = expr->Cast<ConjunctionExpression>();
+    auto& other = downCast<ConjunctionExpression>(*expr);
     for (auto& child : other.children) {
       children.push_back(std::move(child));
     }
@@ -62,7 +74,7 @@ std::unique_ptr<ParsedExpression> ConjunctionExpression::Conjoin(
     return left;
   }
   if (left->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    left->Cast<ConjunctionExpression>().AddExpression(std::move(right));
+    downCast<ConjunctionExpression>(*left).AddExpression(std::move(right));
     return left;
   }
   return std::make_unique<ConjunctionExpression>(

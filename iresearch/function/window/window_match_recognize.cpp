@@ -33,6 +33,8 @@
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -109,7 +111,7 @@ struct WindowMatchRecognizeGlobalState : WindowExecutorGlobalState {
                                 order_mask),
       row_spans(payload_count) {
     auto& config =
-      executor.wexpr.BindInfo()->Cast<MatchRecognizeFunctionData>();
+      downCast<MatchRecognizeFunctionData>(*executor.wexpr.BindInfo());
     condition_values.resize(config.conditions.size());
     for (auto& values : condition_values) {
       values.assign(payload_count, 0);
@@ -209,7 +211,7 @@ void MatchRecognizePattern::Serialize(Serializer& serializer) const {
 void WindowMatchRecognizeExecutor::Serialize(
   Serializer& serializer, const optional_ptr<FunctionData> bind_data,
   const BoundWindowFunction& function) {
-  auto& config = bind_data->Cast<MatchRecognizeFunctionData>();
+  auto& config = downCast<MatchRecognizeFunctionData>(*bind_data);
   serializer.WriteObject(100, "pattern", [&](Serializer& child) {
     config.pattern->Serialize(child);
   });
@@ -270,7 +272,8 @@ void WindowMatchRecognizeExecutor::GetBounds(
 
 void WindowMatchRecognizeExecutor::GetSharing(WindowExecutor& executor,
                                               WindowSharedExpressions& shared) {
-  auto& config = executor.wexpr.BindInfo()->Cast<MatchRecognizeFunctionData>();
+  auto& config =
+    downCast<MatchRecognizeFunctionData>(*executor.wexpr.BindInfo());
   // the conditions are evaluated per chunk as the rows arrive
   for (auto& child : executor.wexpr.GetChildren()) {
     executor.child_idx.emplace_back(shared.RegisterSink(child));
@@ -303,7 +306,7 @@ class MatchRecognizeLocalState : public WindowExecutorLocalState {
                            const WindowMatchRecognizeGlobalState& gstate)
     : WindowExecutorLocalState(context, gstate) {
     auto& config =
-      gstate.executor.wexpr.BindInfo()->Cast<MatchRecognizeFunctionData>();
+      downCast<MatchRecognizeFunctionData>(*gstate.executor.wexpr.BindInfo());
     for (idx_t i = 0; i < config.conditions.size(); i++) {
       // a condition that depends on the match being assembled has no answer yet
       if (config.row_scoped[i]) {
@@ -325,7 +328,7 @@ class MatchRecognizeLocalState : public WindowExecutorLocalState {
   //! They are referenced rather than copied, so this is the same chunk pointed
   //! at a new sink chunk each time.
   DataChunk& ConditionColumns(DataChunk& sink_chunk,
-                              const std::vector<column_t>& child_idx) {
+                              std::span<const column_t> child_idx) {
     if (columns.ColumnCount() != child_idx.size()) {
       std::vector<LogicalType> column_types;
       for (auto column_idx : child_idx) {
@@ -353,15 +356,15 @@ class MatchRecognizeLocalState : public WindowExecutorLocalState {
 std::unique_ptr<LocalSinkState> WindowMatchRecognizeExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
   return std::make_unique<MatchRecognizeLocalState>(
-    context, gstate.Cast<WindowMatchRecognizeGlobalState>());
+    context, downCast<WindowMatchRecognizeGlobalState>(gstate));
 }
 
 void WindowMatchRecognizeExecutor::Sink(ExecutionContext& context,
                                         DataChunk& sink_chunk,
                                         DataChunk& coll_chunk, idx_t input_idx,
                                         OperatorSinkInput& sink) {
-  auto& gstate = sink.global_state.Cast<WindowMatchRecognizeGlobalState>();
-  auto& lstate = sink.local_state.Cast<MatchRecognizeLocalState>();
+  auto& gstate = downCast<WindowMatchRecognizeGlobalState>(sink.global_state);
+  auto& lstate = downCast<MatchRecognizeLocalState>(sink.local_state);
   if (!lstate.executor) {
     return;
   }
@@ -379,7 +382,7 @@ void WindowMatchRecognizeExecutor::Sink(ExecutionContext& context,
   }
 }
 
-static bool Contains(const std::vector<idx_t>& symbols, idx_t symbol) {
+static bool Contains(std::span<const idx_t> symbols, idx_t symbol) {
   return absl::c_linear_search(symbols, symbol);
 }
 
@@ -387,8 +390,8 @@ static bool Contains(const std::vector<idx_t>& symbols, idx_t symbol) {
 //! union variable's rows are those of any of its members, so the target is a
 //! set of symbols.
 static idx_t SkipTo(const MatchRecognizeFunctionData& config,
-                    const std::vector<idx_t>& skip_symbols, idx_t match_start,
-                    idx_t match_end, const std::vector<idx_t>& classifiers) {
+                    std::span<const idx_t> skip_symbols, idx_t match_start,
+                    idx_t match_end, std::span<const idx_t> classifiers) {
   auto resume = match_end + 1;
   switch (config.after_match) {
     case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW:
@@ -512,7 +515,7 @@ class RowConditions {
         FieldPlan{FieldSource::AGGREGATE, i};
     }
     for (auto& condition : config.conditions) {
-      irs::containers::NodeHashSet<idx_t> seen;
+      irs::containers::FlatHashSet<idx_t> seen;
       std::vector<idx_t> fields;
       ExpressionIterator::VisitExpression<BoundReferenceExpression>(
         *condition, [&](const BoundReferenceExpression& bound_ref) {
@@ -559,7 +562,7 @@ class RowConditions {
     // an aggregate's rows are recorded from the first call on, so its run is
     // built here rather than with the rest of what a condition needs
     for (auto& aggregate : config.aggregates) {
-      auto& bound = aggregate.expression->Cast<BoundAggregateExpression>();
+      auto& bound = downCast<BoundAggregateExpression>(*aggregate.expression);
       const AggregateObject object(bound);
       if (object.function.HasStateDestructorCallback()) {
         // its state owns memory the matcher would have to hand back on every
@@ -740,8 +743,7 @@ class RowConditions {
     row_chunk.Initialize(context.client, types, 1);
     // one expression is evaluated at a time here, so the result holds a single
     // column
-    row_result.Initialize(context.client,
-                          std::vector<LogicalType>{LogicalType::BOOLEAN}, 1);
+    row_result.Initialize(context.client, {LogicalType::BOOLEAN}, 1);
     // a field read off the collection is pointed at rather than copied, so the
     // only field that can grow is one an aggregate writes into
     for (auto& aggregate : config.aggregates) {
@@ -1224,9 +1226,9 @@ static void ScanPartitions(ExecutionContext& context,
 void WindowMatchRecognizeExecutor::Finalize(
   ExecutionContext& context, optional_ptr<WindowCollection> collection,
   OperatorSinkInput& sink) {
-  auto& gstate = sink.global_state.Cast<WindowMatchRecognizeGlobalState>();
+  auto& gstate = downCast<WindowMatchRecognizeGlobalState>(sink.global_state);
   auto& config =
-    gstate.executor.wexpr.BindInfo()->Cast<MatchRecognizeFunctionData>();
+    downCast<MatchRecognizeFunctionData>(*gstate.executor.wexpr.BindInfo());
 
   // we always start with a new partition
   D_ASSERT(gstate.partition_mask.RowIsValid(0));
@@ -1240,7 +1242,7 @@ void WindowMatchRecognizeExecutor::GetData(ExecutionContext& context,
                                            DataChunk& bounds, Vector& result,
                                            idx_t row_idx,
                                            OperatorSinkInput& sink) {
-  auto& gstate = sink.global_state.Cast<WindowMatchRecognizeGlobalState>();
+  auto& gstate = downCast<WindowMatchRecognizeGlobalState>(sink.global_state);
   // one chunk of memberships at a time rather than the whole input. Matching is
   // over by now - every thread has left Finalize - so the shared state below is
   // only read.

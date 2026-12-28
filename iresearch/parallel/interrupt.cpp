@@ -71,7 +71,8 @@ void InterruptState::Callback() const {
       return;
     }
 
-    task->Reschedule();
+    auto& woken = *task;
+    woken.Reschedule(std::move(task));
   } else if (mode == InterruptMode::BLOCKING) {
     auto signal_state_l = signal_state.lock();
 
@@ -85,6 +86,25 @@ void InterruptState::Callback() const {
     throw InternalException(
       "Callback made on InterruptState without valid interrupt mode specified");
   }
+}
+
+void CallbackAll(std::span<const InterruptState> interrupts) {
+  for (auto& interrupt : interrupts) {
+    interrupt.Callback();
+  }
+}
+
+void StateWithBlockableTasks::StopBlocking() {
+  if (!can_block) {
+    return;
+  }
+  std::vector<InterruptState> woken_tasks;
+  {
+    const absl::MutexLock guard(lock);
+    PreventBlocking();
+    woken_tasks = TakeBlockedTasks();
+  }
+  CallbackAll(woken_tasks);
 }
 
 void InterruptDoneSignalState::Signal() {

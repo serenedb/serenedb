@@ -13,6 +13,7 @@
 
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -34,7 +35,7 @@ class LateralBinder : public ExpressionBinder {
   //! correlations crossing the new scope.
   static CorrelatedColumns InsertLateralScope(
     LogicalOperator& op,
-    const irs::containers::NodeHashSet<TableIndex>& lateral_bindings);
+    const irs::containers::FlatHashSet<TableIndex>& lateral_bindings);
 
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,

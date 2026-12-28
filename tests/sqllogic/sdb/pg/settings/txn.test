@@ -155,6 +155,28 @@ threads
 
 
 statement ok
+SET operator_memory_limit = '1GiB';
+
+
+query
+SHOW operator_memory_limit;
+----
+operator_memory_limit
+1.0 GiB
+
+
+statement ok
+SET operator_memory_limit = 'none';
+
+
+query
+SHOW operator_memory_limit;
+----
+operator_memory_limit
+(empty)
+
+
+statement ok
 RESET ALL;
 
 
@@ -235,7 +257,7 @@ query
 SELECT current_setting('threads') = '7' AS is_old;
 ----
 is_old
-f
+t
 
 
 # The statements of DuckDB that change a setting follow the transaction too.

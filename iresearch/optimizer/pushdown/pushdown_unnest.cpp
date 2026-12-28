@@ -16,7 +16,7 @@ namespace duckdb {
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownExpansion(
   std::unique_ptr<LogicalOperator> op, TableIndex generated) {
-  FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+  FilterPushdown child_pushdown(optimizer, options);
   std::vector<std::unique_ptr<Expression>> remaining;
   for (auto& filter : filters) {
     auto& expr = filter->filter;

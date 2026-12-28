@@ -15,9 +15,9 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,24 +33,13 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
       expr.GetReturnType().InternalType() == PhysicalType::STRUCT) {
     return;  // FIXME: get this working for STRUCT
   }
-  auto& bound_function = expr.Cast<BoundFunctionExpression>();
-  auto& function = bound_function.Function();
-  if (function.GetStability() != FunctionStability::CONSISTENT) {
+  if (expr.IsVolatile()) {
     return;
-  }
-  if (function.HasBindLambdaCallback()) {
-    auto lambda_expr = bound_function.BindInfo()
-                         ->Cast<LambdaFunctionData>()
-                         .GetLambdaExpression();
-    if (lambda_expr &&
-        (!lambda_expr->IsConsistent() || lambda_expr->IsVolatile())) {
-      return;
-    }
   }
 
   // Set input_col_idx accordingly, marking the expression as eligible for
   // dictionary optimization
-  auto& children = bound_function.GetChildren();
+  auto& children = downCast<BoundFunctionExpression>(expr).GetChildren();
   for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
     auto& child = *children[child_idx];
     if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT ||
@@ -83,22 +72,12 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
            VectorType::DICTIONARY_VECTOR;
 }
 
-static bool IsSystemError(const std::exception& ex) {
-  switch (ErrorData(ex).Type()) {
-    case ExceptionType::INTERRUPT:
-    case ExceptionType::FATAL:
-    case ExceptionType::OUT_OF_MEMORY:
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
   Vector& result) {
   static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 200000;
   static constexpr double CHUNK_FILL_RATIO_THRESHOLD = 0.5;
+  static constexpr idx_t MIN_ROWS_PER_ENTRY = 2;
 
   D_ASSERT(dictionary_input_resolved && input_col_idx.IsValid());
   // Figure out if we can do the optimization
@@ -117,20 +96,30 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     return false;  // Dictionary is too large, bail
   }
 
-  if (!output_dictionary ||
-      current_input_dictionary_id != input_dictionary_id) {
+  if (current_input_dictionary_id != input_dictionary_id) {
+    current_input_dictionary_id = input_dictionary_id;
+    output_dictionary.reset();
+    previous_sparse_rows = std::exchange(sparse_rows, 0);
+  }
+  const auto chunk_fill_ratio =
+    static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
+  const bool is_sparse = chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD;
+  if (is_sparse) {
+    sparse_rows += args.size();
+  }
+  if (!output_dictionary) {
     if (failed_input_dictionary_id == input_dictionary_id) {
       return false;
     }
-    // We haven't seen this dictionary before
-    const auto chunk_fill_ratio =
-      static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
-    if (input_dictionary_size > STANDARD_VECTOR_SIZE &&
-        chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD) {
+    // We haven't executed the expression on this dictionary before
+    if (input_dictionary_size > STANDARD_VECTOR_SIZE && is_sparse &&
+        std::max(sparse_rows, previous_sparse_rows) <
+          MIN_ROWS_PER_ENTRY * input_dictionary_size) {
       // If the dictionary size is <= STANDARD_VECTOR_SIZE, we always do the
-      // optimization If it's greater, we only do the optimization if the chunk
-      // is more than 50% full This protects the optimization against selective
-      // filters
+      // optimization. If it's greater, we only do it if the chunk is more than
+      // 50% full, or if the emptier chunks of this dictionary or of the one
+      // before it had at least MIN_ROWS_PER_ENTRY rows for each entry of this
+      // one. This protects against selective filters.
       return false;
     }
 
@@ -173,7 +162,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
       }
     } catch (std::exception& ex) {
       args.SetChildCardinality(args.size());
-      if (IsSystemError(ex)) {
+      if (Exception::IsSystemError(ErrorData(ex).Type())) {
         throw;
       }
       failed_input_dictionary_id = input_dictionary_id;
@@ -182,7 +171,6 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     args.SetChildCardinality(args.size());
 
     output_dictionary = std::move(new_dictionary);
-    current_input_dictionary_id = input_dictionary_id;
   }
 
   // Result references the dictionary
@@ -197,6 +185,8 @@ void ExecuteFunctionState::ResetDictionaryStates() {
   current_input_dictionary_id.clear();
   failed_input_dictionary_id.clear();
   output_dictionary.reset();
+  sparse_rows = 0;
+  previous_sparse_rows = 0;
 
   for (const auto& child_state : child_states) {
     child_state->ResetDictionaryStates();
@@ -283,8 +273,8 @@ static void ExecuteConstantSelectFunction(const BoundFunctionExpression& expr,
 void ExpressionExecutor::ExecuteArgument(ExpressionState& state, idx_t child,
                                          const SelectionVector* sel,
                                          idx_t count, Vector& result) {
-  auto& function = state.expr.Cast<BoundFunctionExpression>();
-  auto input_sel = state.Cast<ExecuteFunctionState>().input_sel;
+  auto& function = downCast<BoundFunctionExpression>(state.expr);
+  auto input_sel = downCast<ExecuteFunctionState>(state).input_sel;
   if (!input_sel) {
     Execute(*function.GetChildren()[child], state.child_states[child].get(),
             sel, count, result);
@@ -312,7 +302,7 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
   const auto lazy_arguments = expr.Function().GetLazyArguments();
   if (lazy_arguments ||
       (lazy_columns && expr.Function().HasBindLambdaCallback())) {
-    state->Cast<ExecuteFunctionState>().input_sel = sel;
+    downCast<ExecuteFunctionState>(*state).input_sel = sel;
     arguments.SetCardinalityUnsafe(count);
     if (lazy_arguments) {
       expr.Function().GetFunctionCallback()(arguments, *state, result);
@@ -354,7 +344,7 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
   }
   arguments.Verify();
 
-  auto& execute_function_state = state->Cast<ExecuteFunctionState>();
+  auto& execute_function_state = downCast<ExecuteFunctionState>(*state);
   auto dictionary_executed =
     expr.Function().HasFunctionCallback() && !all_constant &&
     execute_function_state.MayExecuteDictionaryExpression(arguments) &&
@@ -396,7 +386,7 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression& expr,
   state->intermediate_chunk.Reset();
   auto& arguments = state->intermediate_chunk;
   if (expr.Function().GetLazyArguments()) {
-    state->Cast<ExecuteFunctionState>().input_sel = sel;
+    downCast<ExecuteFunctionState>(*state).input_sel = sel;
     arguments.SetCardinalityUnsafe(count);
     return expr.Function().GetCallbacks().select_function(
       arguments, *state, sel, true_sel, false_sel);
@@ -443,7 +433,7 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression& expr,
     arguments.SetChildCardinality(count);
     return SelectBooleanResult(result, sel, count, true_sel, false_sel);
   }
-  auto& execute_function_state = state->Cast<ExecuteFunctionState>();
+  auto& execute_function_state = downCast<ExecuteFunctionState>(*state);
   if (expr.Function().HasFunctionCallback() &&
       execute_function_state.MayExecuteDictionaryExpression(arguments)) {
     Vector result(LogicalType::BOOLEAN);

@@ -30,6 +30,7 @@
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/minhash_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -49,7 +50,8 @@ struct MinHashBindData final : public duckdb::FunctionData {
     return std::make_unique<MinHashBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
-    return num_hashes == other.Cast<MinHashBindData>().num_hashes;
+    return num_hashes ==
+           irs::utils::downCast<MinHashBindData>(other).num_hashes;
   }
 };
 
@@ -61,17 +63,8 @@ struct MinHashLocalState final : public duckdb::FunctionLocalState {
 
 std::unique_ptr<duckdb::FunctionData> MinHashBind(
   duckdb::BindScalarFunctionInput& input) {
-  auto& args = input.GetArguments();
-  if (!args[1]->IsFoldable()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("minhash: num_hashes must be a constant"));
-  }
-  const auto value = input.GetConstant(1);
-  if (value.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("minhash: num_hashes must not be NULL"));
-  }
-  const auto num_hashes = duckdb::IntegerValue::Get(value);
+  const auto num_hashes =
+    duckdb::IntegerValue::Get(input.GetNonNullConstant(1));
   if (num_hashes < 1) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -86,14 +79,14 @@ std::unique_ptr<duckdb::FunctionLocalState> InitMinHashLocalState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<MinHashLocalState>(
-    bind_data->Cast<MinHashBindData>().num_hashes);
+    irs::utils::downCast<MinHashBindData>(*bind_data).num_hashes);
 }
 
 void MinHashFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
   const auto count = args.size();
-  auto& sketch = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                   ->Cast<MinHashLocalState>()
+  auto& sketch = irs::utils::downCast<MinHashLocalState>(
+                   *duckdb::ExecuteFunctionState::GetFunctionState(state))
                    .sketch;
 
   auto lists = args.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();

@@ -32,6 +32,7 @@
 #include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest_list/iceberg_manifest_list_reader.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "re2/re2.h"
 
@@ -60,10 +61,10 @@ IcebergManifestMetadata IcebergManifestMetadata::FromTableMetadata(
     NumericCast<int32_t>(table_metadata.iceberg_version), content);
 }
 
-irs::containers::NodeHashMap<std::string, std::string> GetManifestMetadataMap(
+irs::containers::FlatHashMap<std::string, std::string> GetManifestMetadataMap(
   const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata) {
-  irs::containers::NodeHashMap<std::string, std::string> result;
+  irs::containers::FlatHashMap<std::string, std::string> result;
   result.reserve(6);
   auto schema_id = manifest_metadata.schema_id;
   auto partition_spec_id = manifest_metadata.partition_spec_id;
@@ -102,7 +103,7 @@ IcebergManifestCounts IcebergManifestCounts::Zero() {
 }
 
 void IcebergManifestFile::SetCountsFromEntries(
-  const std::vector<IcebergManifestEntry>& entries) {
+  std::span<const IcebergManifestEntry> entries) {
   counts = IcebergManifestCounts::Zero();
   auto& manifest_counts = *counts;
   for (const auto& entry : entries) {
@@ -349,7 +350,7 @@ IcebergManifestListEntry IcebergPendingManifest::CreateScanEntry(
 void ManifestPartitions::Create(
   const IcebergTableMetadata& metadata, const IcebergTableSchema& target_schema,
   const IcebergPartitionSpec& partition_spec,
-  const std::vector<IcebergManifestEntry>& manifest_entries) {
+  std::span<const IcebergManifestEntry> manifest_entries) {
   if (manifest_entries.empty() || partition_spec.fields.empty()) {
     return;
   }

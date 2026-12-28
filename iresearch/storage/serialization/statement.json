@@ -26,7 +26,8 @@
       {
         "id": 100,
         "name": "condition",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 101,
@@ -54,12 +55,14 @@
       {
         "id": 102,
         "name": "set_info",
-        "type": "UpdateSetInfo*"
+        "type": "UpdateSetInfo*",
+        "nullable": true
       },
       {
         "id": 103,
         "name": "condition",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 104,
@@ -82,12 +85,14 @@
       {
         "id": 101,
         "name": "condition",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 102,
         "name": "update_info",
-        "type": "UpdateSetInfo*"
+        "type": "UpdateSetInfo*",
+        "nullable": true
       },
       {
         "id": 103,

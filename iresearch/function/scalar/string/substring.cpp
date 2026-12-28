@@ -20,6 +20,7 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
@@ -244,19 +245,12 @@ string_t SubstringGrapheme(Vector& result, const string_t& input,
     return SubstringEmptyString(result);
   }
 
-  // now check if all the characters between 0 and end are ascii characters
-  // note that we scan one further to check for a potential combining diacritics
-  // (e.g. i + diacritic is ï)
-  idx_t ascii_end =
-    std::min<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
-  if (irs::utf8_utils::IsAscii(input_data, ascii_end)) {
-    // all characters are ascii, we can just slice the substring
-    return SubstringSlice(input_data, start, end - start);
-  }
-  // if the characters are not ascii, we need to scan grapheme clusters
-  // first figure out which direction we need to scan
-  // offset = 0 case is taken care of in SubstringStartEnd
+  const auto text = input.AsView();
   if (offset < 0) {
+    if (EveryByteIsGrapheme(text.substr(
+          UnsafeNumericCast<idx_t>(std::max<int64_t>(start - 1, 0))))) {
+      return SubstringSlice(input_data, start, end - start);
+    }
     // negative offset, this case is more difficult
     // we first need to count the number of characters in the string
     idx_t num_characters =
@@ -267,6 +261,9 @@ string_t SubstringGrapheme(Vector& result, const string_t& input,
                               offset, length, start, end)) {
       return SubstringEmptyString(result);
     }
+  } else if (EveryByteIsGrapheme(
+               text.substr(0, UnsafeNumericCast<idx_t>(end + 1)))) {
+    return SubstringSlice(input_data, start, end - start);
   }
 
   // now scan the graphemes of the string to find the positions of the start and
@@ -362,7 +359,7 @@ struct SubstringStatsParameters {
 };
 
 void PropagateStrictFunctionValidity(
-  BaseStatistics& result, const std::vector<BaseStatistics>& child_stats) {
+  BaseStatistics& result, std::span<const BaseStatistics> child_stats) {
   D_ASSERT(!child_stats.empty());
   result.CopyValidity(child_stats[0]);
   for (idx_t child_idx = 1; child_idx < child_stats.size(); child_idx++) {
@@ -401,7 +398,7 @@ bool TryGetConstantInt64(const Expression& expression, int64_t& result) {
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  auto& value = expression.Cast<BoundConstantExpression>().GetValue();
+  auto& value = downCast<BoundConstantExpression>(expression).GetValue();
   if (value.IsNull()) {
     return false;
   }

@@ -15,6 +15,8 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -22,18 +24,14 @@ using Filter = FilterPushdown::Filter;
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(
   std::unique_ptr<LogicalOperator> op,
-  irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
-  auto& join = op->Cast<LogicalJoin>();
+  irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  auto& join = downCast<LogicalJoin>(*op);
   D_ASSERT(join.join_type == JoinType::INNER);
-  if (op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
-    op = PushFiltersIntoDelimJoin(std::move(op));
-    return FinishPushdown(std::move(op));
-  }
   // inner join: gather all the conditions of the inner join and add to the
   // filter list
   if (op->type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
-    auto& any_join = join.Cast<LogicalAnyJoin>();
+    auto& any_join = downCast<LogicalAnyJoin>(join);
     // any join: only one filter to add
     if (AddFilter(std::move(any_join.condition)) ==
         FilterResult::UNSATISFIABLE) {
@@ -43,7 +41,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(
   } else {
     // comparison join
     D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
-    auto& comp_join = join.Cast<LogicalComparisonJoin>();
+    auto& comp_join = downCast<LogicalComparisonJoin>(join);
     // turn the conditions into filters
     for (auto& i : comp_join.conditions) {
       auto condition = JoinCondition::CreateExpression(std::move(i));
@@ -55,6 +53,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(
   }
   GenerateFilters();
 
+  const bool computes_value_above =
+    op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+    downCast<LogicalComparisonJoin>(join).computes_value_above;
   const auto has_projection_map = join.HasProjectionMap();
   std::vector<ColumnBinding> left_before;
   std::vector<ColumnBinding> right_before;
@@ -74,10 +75,17 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(
 
   // then push down cross product
   auto result = PushdownCrossProduct(std::move(cross_product));
+  auto& joined = result->type == LogicalOperatorType::LOGICAL_FILTER
+                   ? *result->children[0]
+                   : *result;
+  if (joined.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    downCast<LogicalComparisonJoin>(joined).computes_value_above =
+      computes_value_above;
+  }
   if (has_projection_map &&
       (result->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
        result->type == LogicalOperatorType::LOGICAL_ANY_JOIN)) {
-    auto& result_join = result->Cast<LogicalJoin>();
+    auto& result_join = downCast<LogicalJoin>(*result);
     result_join.left_projection_map = std::move(join.left_projection_map);
     result_join.right_projection_map = std::move(join.right_projection_map);
     LogicalOperatorVisitor::RemapProjectionMap(

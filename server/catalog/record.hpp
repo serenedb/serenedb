@@ -63,14 +63,28 @@ struct RelationRows {
   const search::StoreDelta* delta = nullptr;
 };
 
+struct ObjectChange {
+  bool operator==(const ObjectChange&) const = default;
+
+  const Object* before = nullptr;
+  const Object* after = nullptr;
+};
+
 class RecordWriter final {
  public:
   RecordWriter() : _serializer{_buffer} { _serializer.Begin(); }
+  RecordWriter(const CatalogVersion* before, const CatalogVersion& after)
+    : RecordWriter{} {
+    _known.before = before;
+    _known.after = &after;
+    _serializer.known_type.emplace(_known);
+  }
   RecordWriter(const RecordWriter&) = delete;
   RecordWriter& operator=(const RecordWriter&) = delete;
 
   void Objects(std::span<const Object* const> objects,
                std::span<const Oid> drops);
+  void Changes(std::span<const ObjectChange> changes);
   void Oids(uint64_t next);
   void Counters(std::span<const CounterState> counters);
   void Progress(std::span<const ProgressState> progress);
@@ -85,8 +99,17 @@ class RecordWriter final {
   }
 
  private:
+  struct KnownTypes {
+    bool operator()(const duckdb::LogicalType& type) const;
+
+    const CatalogVersion* before = nullptr;
+    const CatalogVersion* after = nullptr;
+    Oid unread = 0;
+  };
+
   RecordBuffer _buffer;
   duckdb::BinarySerializer _serializer;
+  KnownTypes _known;
 };
 
 RecordBuffer RowsRecord(Oid relation, const search::StoreDelta& delta);

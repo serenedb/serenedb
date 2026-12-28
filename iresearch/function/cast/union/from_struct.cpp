@@ -11,13 +11,17 @@
 
 #include <absl/strings/match.h>
 
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include <utility>
+
+#include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector/union_vector.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -59,10 +63,27 @@ bool StructToUnionCast::AllowImplicitCastFromStruct(const LogicalType& source,
 
 // Physical Cast execution
 
+static std::string InvalidUnionMessage(UnionInvalidReason reason) {
+  switch (reason) {
+    case UnionInvalidReason::TAG_OUT_OF_RANGE:
+      return "One or more of the tags do not point to a valid union member";
+    case UnionInvalidReason::VALIDITY_OVERLAP:
+      return "One or more rows in the produced UNION have validity set for "
+             "more than 1 member";
+    case UnionInvalidReason::TAG_MISMATCH:
+      return "One or more rows in the produced UNION have tags that don't "
+             "point to the valid member";
+    case UnionInvalidReason::NULL_TAG:
+      return "One or more rows in the produced UNION have a NULL tag";
+    default:
+      throw InternalException("Struct to union cast failed for unknown reason");
+  }
+}
+
 bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<StructBoundCastData>();
-  auto& lstate = parameters.local_state->Cast<StructCastLocalState>();
+  auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
+  auto& lstate = downCast<StructCastLocalState>(*parameters.local_state);
 
   D_ASSERT(source.GetType().id() == LogicalTypeId::STRUCT);
   D_ASSERT(result.GetType().id() == LogicalTypeId::UNION);
@@ -70,6 +91,7 @@ bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
 
   auto& source_children = StructVector::GetEntries(source);
   auto& target_children = StructVector::GetEntries(result);
+  bool all_converted = true;
 
   for (idx_t i = 0; i < source_children.size(); i++) {
     auto& result_child_vector = target_children[i];
@@ -77,60 +99,66 @@ bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
     CastParameters child_parameters(parameters,
                                     cast_data.child_cast_info[i].GetCastData(),
                                     lstate.local_states[i]);
-    auto converted = cast_data.child_cast_info[i].Cast(
+    all_converted &= cast_data.child_cast_info[i].Cast(
       source_child_vector, result_child_vector, count, child_parameters);
-    (void)converted;
-    D_ASSERT(converted);
     // we flatten the child because we use FlatVector::SetNull below and we may
     // get non-flat from source/cast
     result_child_vector.Flatten();
   }
 
-  if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+  const auto is_constant =
+    source.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  const idx_t rows = is_constant ? 1 : count;
+  if (is_constant) {
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
-    ConstantVector::SetNull(result, ConstantVector::IsNull(source));
+    ConstantVector::SetNull(result, false);
+  }
 
-    // if the tag is NULL, the union should be NULL
-    auto& tag_vec = target_children[0];
-    ConstantVector::SetNull(result, ConstantVector::IsNull(tag_vec));
-  } else {
-    // if the tag is NULL, the union should be NULL
-    auto& tag_vec = target_children[0];
-    auto source_validity = source.Validity();
-    auto tag_validity = tag_vec.Validity();
-
-    for (idx_t i = 0; i < count; i++) {
-      if (!source_validity.IsValid(i) || !tag_validity.IsValid(i)) {
-        FlatVector::SetNull(result, i, true);
+  bool owns_members = false;
+  const auto set_null = [&](const idx_t row) {
+    if (!std::exchange(owns_members, true)) {
+      for (auto& member : target_children) {
+        Vector owned{member.GetType(), count};
+        VectorOperations::Copy(member, owned, count, 0, 0);
+        FlatVector::SetSize(owned, count_t(count));
+        member.Reference(owned);
       }
+    }
+    if (is_constant) {
+      ConstantVector::SetNull(result, true);
+    } else {
+      FlatVector::SetNull(result, row, true);
+    }
+  };
+
+  // if the tag is NULL, the union should be NULL
+  const auto tags = Vector::Ref(target_children[0]);
+  const auto source_validity = source.Validity();
+  const auto tag_validity = tags.Validity();
+  for (idx_t row = 0; row < rows; row++) {
+    if (!source_validity.IsValid(row) || !tag_validity.IsValid(row)) {
+      set_null(row);
     }
   }
 
-  auto check_tags = UnionVector::CheckUnionValidity(result, count);
-  switch (check_tags) {
-    case UnionInvalidReason::TAG_OUT_OF_RANGE:
-      throw ConversionException(
-        "One or more of the tags do not point to a valid union member");
-    case UnionInvalidReason::VALIDITY_OVERLAP:
-      throw ConversionException(
-        "One or more rows in the produced UNION have validity set for more "
-        "than 1 member");
-    case UnionInvalidReason::TAG_MISMATCH:
-      throw ConversionException(
-        "One or more rows in the produced UNION have tags that don't point to "
-        "the valid member");
-    case UnionInvalidReason::NULL_TAG:
-      throw ConversionException(
-        "One or more rows in the produced UNION have a NULL tag");
-    case UnionInvalidReason::VALID:
-      break;
-    default:
-      throw InternalException("Struct to union cast failed for unknown reason");
+  if (UnionVector::CheckUnionValidity(result, rows) !=
+      UnionInvalidReason::VALID) {
+    SelectionVector sel{1};
+    for (idx_t row = 0; row < rows; row++) {
+      sel.set_index(0, row);
+      const auto reason = UnionVector::CheckUnionValidity(result, 1, sel);
+      if (reason == UnionInvalidReason::VALID) {
+        continue;
+      }
+      HandleCastError::AssignError(InvalidUnionMessage(reason), parameters);
+      set_null(row);
+      all_converted = false;
+    }
   }
 
   FlatVector::SetSize(result, count_t(count));
   result.Verify();
-  return true;
+  return all_converted;
 }
 
 // Bind cast

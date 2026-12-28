@@ -43,14 +43,13 @@
 
 namespace irs::quantizers {
 
-inline std::span<const byte_type> FloatSpan(
-  const std::vector<float>& v) noexcept {
+inline std::span<const byte_type> FloatSpan(std::span<const float> v) noexcept {
   return {reinterpret_cast<const byte_type*>(v.data()),
           v.size() * sizeof(float)};
 }
 
 inline constexpr size_t kFastScanBbs = 32;
-inline constexpr size_t kFastScanQueries = 4;
+inline constexpr size_t kFastScanQueries = 2;
 
 inline constexpr size_t kFastScanBits = 4;
 

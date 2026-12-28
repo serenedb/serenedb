@@ -259,8 +259,7 @@ AREAS = [
     ("trigger/trigger_update_from_multi_match.test", "sdb",
      "serened's `UPDATE ... FROM` updates each row once, as PostgreSQL's does"),
     ("storage/compression/rle/rle_constant.test", "sdb",
-     "the file writes its rows out with serened's VACUUM (FLUSH_TABLE) and counts kinds of vectors, since serened's "
-     "scan keeps no insertion order (serenedb/serenedb#2105)"),
+     "the file writes its rows out with serened's VACUUM (FLUSH_TABLE)"),
     ("storage/compression/skip_explicit_compression_analyze.test", "drop",
      "DuckDB's Dictionary codec and the compression analysis it skips, which serened doesn't have"),
     ("storage/compression/storage_version_compatibility.test_slow", "drop",
@@ -328,7 +327,6 @@ AREAS = [
      "serened indexes a list column element by element"),
     ("index/art/issues/test_art_fuzzer.test", "sdb", "serened refuses an indexed expression that reads no column"),
     ("index/art/scan/test_art_null_bytes.test", "sdb", "serened reads a BLOB literal as PostgreSQL reads a bytea"),
-    ("index/art/test_art_tx_update_key.test", "sdb", "serened's rowid is the row's position in storage"),
     ("index/*", "pg duck", "our inverted index in place of DuckDB's ART"),
     ("keywords/keywords_in_expressions.test", "sdb", "serened matches a quoted type name exactly, as PostgreSQL does"),
     ("parallelism/interquery/concurrent_writes_during_constraint_index_creation.test_slow", "sdb",
@@ -488,7 +486,7 @@ AREAS = [
      "serened's COPY reads NULL in the csv format as PostgreSQL does, where a quoted value is never NULL"),
     ("copy/*", "pg duck", "COPY with PostgreSQL's options on PostgreSQL; read_csv and DuckDB's own options on DuckDB"),
     ("json/issues/issue16968.test", "sdb",
-     "serened's `json()` returns NULL for a BLOB or BIT argument (serenedb/serenedb#3689)"),
+     "serened writes the bytes of a BYTEA in JSON as PostgreSQL does, with one `\\x` before all hex digits"),
     ("json/issues/issue17135.test", "sdb",
      "serened types a JSON integer in the BIGINT range as BIGINT, as DuckDB's own test expects"),
     ("json/scalar/test_json_create_columns.test", "sdb",
@@ -852,14 +850,9 @@ AREAS = [
     ("types/enum/test_3641.test", "sdb",
      "serened converts a text compared with an enum to the enum type, so a text that isn't one of its values compares "
      "as NULL"),
-    ("types/enum/test_6356.test", "sdb",
-     "serened gives COALESCE of a text and an enum the enum's type (serenedb/serenedb#3761), and its IN "
-     "fails on a text that isn't one of the enum's values (serenedb/serenedb#3746)"),
     ("types/enum/test_alter_enum.test", "sdb",
      "serened's typeof names an enum by its type, and a column keeps its enum type from being dropped, as in PostgreSQL"),
     ("types/enum/test_enum_case.test", "sdb", "serened's typeof names an enum by its type, as pg_typeof does in PostgreSQL"),
-    ("types/enum/test_enum_comparisons.test", "sdb",
-     "serened compares and combines two enum types through the first one's type (serenedb/serenedb#3761)"),
     ("types/enum/test_enum_table.test", "sdb",
      "serened compares an enum with a text in the enum's order, as PostgreSQL does"),
     ("types/enum/test_enum_temp_tbl.test", "sdb", "serened refuses to drop a type that a column uses, as PostgreSQL does"),
@@ -990,6 +983,7 @@ SYSTEM_FUNCTIONS = re.compile(
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
 EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
+DELIMINATOR = re.compile(r"(disabled_optimizers\s*=?\s*'[^']*)\bdeliminator\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
@@ -1518,7 +1512,7 @@ def server_wide(duckdb):
     names = {"all"}
     for e in load_json(path):
         if "global" in (e.get("scope"), e.get("default_scope")):
-            names.update(n.lower() for n in [e["name"], *e.get("aliases", [])])
+            names.add(e["name"].lower())
     for cpp in sorted(duckdb.rglob("*.cpp")):
         text = cpp.read_text(errors="replace")
         for m in EXTENSION_OPTION.finditer(text):
@@ -2348,7 +2342,9 @@ class Converter:
         named = EXTENSION_OPTIMIZERS.sub(r"\1'spatial_join'", renamed)
         if named != renamed:
             self.change(line, "the spatial join is serened's spatial_join optimizer rule: it has no 'extension' rules")
-        renamed = named
+        renamed = DELIMINATOR.sub(r"\1domain_elimination", named)
+        if renamed != named:
+            self.change(line, "DuckDB's deliminator rule is serened's domain_elimination")
         own = ART_INDEX.sub(r"\1", renamed)
         if own != renamed:
             self.change(line, "an ART index is created as serened's own index")

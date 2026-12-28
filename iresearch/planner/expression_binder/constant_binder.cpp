@@ -15,6 +15,7 @@
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/keyword_reference.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -27,13 +28,19 @@ BindResult ConstantBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
-    case ExpressionClass::COLUMN_REF:
-      if (auto keyword = KeywordFunction(expr.Cast<ColumnRefExpression>())) {
+    case ExpressionClass::COLUMN_REF: {
+      auto& colref = downCast<ColumnRefExpression>(expr);
+      if (IsArgumentReference(colref)) {
+        return ExpressionBinder::BindExpression(expr_ptr, depth,
+                                                root_expression);
+      }
+      if (auto keyword = KeywordFunction(colref)) {
         expr_ptr = std::move(keyword);
         return BindExpression(expr_ptr, depth, root_expression);
       }
       throw BinderException::Unsupported(
         expr, absl::StrCat(clause, " cannot contain column names"));
+    }
     case ExpressionClass::SUBQUERY:
       throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
     case ExpressionClass::DEFAULT:

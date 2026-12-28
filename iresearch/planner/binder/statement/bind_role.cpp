@@ -133,7 +133,7 @@ void GrantToCreator(Change& change, const Object& role) {
 }
 
 void CheckServersOf(const Change& change, Oid role) {
-  const auto after = change.After();
+  const auto& after = change.After();
   const auto& owner = *after.Role(role, 0);
   after.Stored().ForEachIn(
     0, NameSet::Places, [&](std::string_view, const ObjectPtr& place) {
@@ -166,7 +166,8 @@ std::string CheckedName(ClientContext& context, const RoleAccess& role,
 void CheckValue(ClientContext& context, std::string_view name,
                 std::string_view value) {
   if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
-    static_cast<void>(Value{std::string{value}}.CastAs(context, option->type));
+    static_cast<void>(Settings::ValueOf(context, option->name, option->type,
+                                        Value{std::string{value}}));
   }
 }
 

@@ -13,6 +13,7 @@
 
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -23,17 +24,26 @@ class BoundSelectNode;
 
 class FunctionalDependencies {
  public:
-  void Add(const Expression& expression);
+  void AddValue(const Expression& expression);
+  void AddKey(const Expression& expression);
   void Remove(const Expression& expression);
   bool IsDependent(const Expression& expression) const;
 
  private:
-  hash_t Visit(const Expression& expression, bool& dependent) const;
+  struct Known {
+    std::reference_wrapper<const Expression> expression;
+    bool same_value;
+  };
+
+  struct Dependence {
+    bool equal;
+    bool same_value;
+  };
+
+  hash_t Visit(const Expression& expression, Dependence& dependence) const;
 
  private:
-  irs::containers::NodeHashMap<
-    hash_t, std::vector<std::reference_wrapper<const Expression>>>
-    dependencies;
+  irs::containers::FlatHashMap<hash_t, std::vector<Known>> dependencies;
 };
 
 //! The BaseSelectBinder is the base binder of the SELECT, HAVING and QUALIFY

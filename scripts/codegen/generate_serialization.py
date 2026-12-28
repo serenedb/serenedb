@@ -63,6 +63,7 @@ MEMBER_KEYS = {
     "accessor",
     "accessor_mut",
     "nullable",
+    "filled",
 }
 
 EMPTY_BY_DEFAULT = {"std::string", "Identifier", "duckdb::Identifier", "identifier_set_t"}
@@ -81,6 +82,20 @@ ZERO_BY_DEFAULT = {
 
 MOVED = {"std::string", "Identifier", "CommonTableExpressionMap", "LogicalType"}
 
+STATEMENT_PARTS = {
+    "CommonTableExpressionInfo",
+    "MatchRecognizeConfig",
+    "MergeIntoAction",
+    "OrderModifier",
+    "ParsedExpression",
+    "QueryNode",
+    "ResultModifier",
+    "SelectStatement",
+    "TableRef",
+    "TypeExpression",
+    "UpdateSetInfo",
+}
+
 COPIED_BY_METHOD = ("BoundLimitNode", "BoundOrderByNode", "BoundPivotInfo", "JoinCondition")
 
 
@@ -88,6 +103,11 @@ def check_keys(what, entry, known):
     unknown = entry.keys() - known
     if unknown:
         raise ValueError(f"{what}: unknown keys {sorted(unknown)}, there are {sorted(known)}")
+
+
+def holds_statement_part(type):
+    owned = re.search(r"std::unique_ptr<(\w+)>|(\w+)\*", type)
+    return owned is not None and (owned[1] or owned[2]) in STATEMENT_PARTS
 
 
 class Member:
@@ -110,6 +130,9 @@ class Member:
         self.has_default = bool(self.default) or (
             "<" in self.type or self.is_pointer or self.type in EMPTY_BY_DEFAULT or self.type in ZERO_BY_DEFAULT
         )
+        self.is_nullable = entry.get("nullable", False)
+        self.is_required = not self.default and not self.is_nullable and holds_statement_part(self.type)
+        self.is_filled = entry.get("filled", False)
 
     def write(self):
         method = "WritePropertyWithDefault" if self.has_default else "WriteProperty"
@@ -119,6 +142,8 @@ class Member:
         method = "ReadProperty"
         if self.default:
             method = "ReadPropertyWithExplicitDefault"
+        elif self.is_required:
+            method = "ReadRequiredProperty"
         elif self.has_default:
             method = "ReadPropertyWithDefault"
         type = f"std::unique_ptr<{self.base}>" if self.base else self.cpp_type
@@ -130,11 +155,15 @@ class Member:
     def read_into(self, result):
         if self.base:
             derived = self.type.replace("*", "")
-            return (
-                self.read_local()
-                + f"\t{result}{self.property} = irs::utils::downCast<{derived}>(std::move({self.local}));\n"
-            )
-        return f"\t{self.read(f', {result}{self.property}')}"
+            cast = f'\t{result}{self.property} = deserializer.CastProperty<{derived}>("{self.name}", std::move({self.local}));\n'
+            if self.is_nullable:
+                value = self.read().removesuffix(";\n")
+                return f"\tif (auto {self.local} = {value}) {{\n\t{cast}\t}}\n"
+            return self.read_local() + cast
+        code = f"\t{self.read(f', {result}{self.property}')}"
+        if self.is_filled:
+            code += f'\tdeserializer.RequirePart("{self.name}", !{result}{self.property}.empty());\n'
+        return code
 
     def taken(self):
         return f"std::move({self.local})" if self.is_moved else self.local
@@ -261,7 +290,7 @@ class Class:
             code += f"\tcase {type.type}::{value}:\n"
             code += "".join(f"\t\t{line}\n" for line in lines.split("\n"))
         code += (
-            f'\tdefault:\n\t\tthrow SerializationException("Unsupported type for deserialization of {self.name}!");\n'
+            f'\tdefault:\n\t\tdeserializer.ThrowInvalid("Unsupported type for deserialization of {self.name}!");\n'
             f"\t}}\n"
         )
         for member in self.set_parameters:
@@ -288,7 +317,7 @@ class Class:
             result = "result->"
         returned = "\treturn std::move(result);\n" if self.base else "\treturn result;\n"
         if self.verify:
-            returned = f"\t{result}{self.verify}();\n{returned}"
+            returned = f"\t{result}{self.verify}(deserializer);\n{returned}"
         if self.text:
             if self.constructor:
                 raise ValueError(f"{self.name}: a class with a text form is made without arguments")

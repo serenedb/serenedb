@@ -27,6 +27,8 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_positional_join.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -89,7 +91,7 @@ static void PushFilterToChild(std::unique_ptr<LogicalOperator>& child,
     child = std::move(filter);
   }
 
-  auto& filter = child->Cast<LogicalFilter>();
+  auto& filter = downCast<LogicalFilter>(*child);
   filter.expressions.push_back(std::move(expr));
 }
 
@@ -169,11 +171,11 @@ static bool IsComparisonExpression(const Expression& expr) {
 //! Create a JoinCondition from a comparison
 static bool CreateJoinCondition(
   Expression& expr,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
   std::vector<JoinCondition>& conditions) {
   // comparison
-  auto& comparison = expr.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
   auto& left_expr = BoundComparisonExpression::Left(comparison);
   auto& right_expr = BoundComparisonExpression::Right(comparison);
   auto left_side =
@@ -210,8 +212,8 @@ void LogicalComparisonJoin::ExtractJoinConditions(
   ClientContext& context, JoinType type, JoinRefType ref_type,
   std::unique_ptr<LogicalOperator>& left_child,
   std::unique_ptr<LogicalOperator>& right_child,
-  const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  const irs::containers::NodeHashSet<TableIndex>& right_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
   std::vector<std::unique_ptr<Expression>>& expressions,
   std::vector<JoinCondition>& conditions) {
   for (auto& expr : expressions) {
@@ -232,8 +234,7 @@ void LogicalComparisonJoin::ExtractJoinConditions(
         continue;
       }
     }
-    if (side == JoinSide::BOTH || type == JoinType::MARK ||
-        type == JoinType::RIGHT_SEMI || type == JoinType::RIGHT_ANTI) {
+    if (side == JoinSide::BOTH || type == JoinType::MARK) {
       if (IsComparisonExpression(*expr) &&
           IsJoinTypeCondition(ref_type, expr->GetExpressionType()) &&
           CreateJoinCondition(*expr, left_bindings, right_bindings,
@@ -252,7 +253,7 @@ void LogicalComparisonJoin::ExtractJoinConditions(
   std::unique_ptr<LogicalOperator>& right_child,
   std::vector<std::unique_ptr<Expression>>& expressions,
   std::vector<JoinCondition>& conditions) {
-  irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
   LogicalJoin::GetTableReferences(*left_child, left_bindings);
   LogicalJoin::GetTableReferences(*right_child, right_bindings);
   return ExtractJoinConditions(context, type, ref_type, left_child, right_child,
@@ -407,7 +408,7 @@ static std::unique_ptr<Expression> PushSingleSideConjuncts(
   std::unique_ptr<LogicalOperator>& left_child,
   std::unique_ptr<LogicalOperator>& right_child,
   std::unique_ptr<Expression> condition) {
-  irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
   LogicalJoin::GetTableReferences(*left_child, left_bindings);
   LogicalJoin::GetTableReferences(*right_child, right_bindings);
 
@@ -448,7 +449,7 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(
 
 static void PlanMarkJoin(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    auto& join = op.Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(op);
     if (join.TryGetMarkJoinGroupTypes(join.mark_types)) {
       return;
     }
@@ -499,7 +500,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
     auto new_plan =
       PlanLateralJoin(std::move(left), std::move(right), ref.correlated_columns,
                       ref.type, std::move(ref.condition));
-    new_plan->Cast<LogicalDependentJoin>().left_per_outer_row =
+    downCast<LogicalDependentJoin>(*new_plan).left_per_outer_row =
       ref.left_per_outer_row;
     return new_plan;
   }
@@ -510,6 +511,10 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
       return LogicalPositionalJoin::Create(std::move(left), std::move(right));
     default:
       break;
+  }
+  if (ref.type == JoinType::RIGHT_SEMI || ref.type == JoinType::RIGHT_ANTI) {
+    ref.type = InverseJoinType(ref.type);
+    std::swap(left, right);
   }
   auto has_dependent_condition = ref.ref_type == JoinRefType::REGULAR &&
                                  ref.type != JoinType::INNER &&
@@ -560,7 +565,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
     context, ref.type, ref.ref_type, std::move(left), std::move(right),
     std::move(ref.condition));
   if (ref.type == JoinType::MARK) {
-    result->Cast<LogicalJoin>().mark_index = ref.mark_index;
+    downCast<LogicalJoin>(*result).mark_index = ref.mark_index;
     PlanMarkJoin(*result);
   }
   return result;

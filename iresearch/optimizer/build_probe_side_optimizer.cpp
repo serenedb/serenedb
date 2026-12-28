@@ -34,6 +34,8 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/unique_keys.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -46,7 +48,7 @@ struct JoinFilterBuildSideHeuristics {
 static void GetRowidBindings(LogicalOperator& op,
                              std::vector<ColumnBinding>& bindings) {
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.Cast<LogicalGet>();
+    auto& get = downCast<LogicalGet>(op);
     auto get_bindings = get.GetColumnBindings();
     auto& column_ids = get.GetColumnIds();
     bool has_row_id = false;
@@ -86,9 +88,8 @@ BuildProbeSideOptimizer::BuildProbeSideOptimizer(ClientContext& context,
 static void FlipChildren(LogicalOperator& op) {
   std::swap(op.children[0], op.children[1]);
   switch (op.type) {
-    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
+      auto& join = downCast<LogicalComparisonJoin>(op);
       join.join_type = InverseJoinType(join.join_type);
       for (idx_t i = 0; i < join.conditions.size(); i++) {
         auto& cond = join.conditions[i];
@@ -106,7 +107,7 @@ static void FlipChildren(LogicalOperator& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
-      auto& join = op.Cast<LogicalAnyJoin>();
+      auto& join = downCast<LogicalAnyJoin>(op);
       join.join_type = InverseJoinType(join.join_type);
       std::swap(join.left_projection_map, join.right_projection_map);
       return;
@@ -196,8 +197,7 @@ BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator& op,
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-    case LogicalOperatorType::LOGICAL_ANY_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
+    case LogicalOperatorType::LOGICAL_ANY_JOIN: {
       ret.left_side = GetBuildSize(op.children[0]->types, lhs_cardinality);
       ret.right_side = GetBuildSize(op.children[1]->types, rhs_cardinality);
       return ret;
@@ -263,6 +263,35 @@ bool BuildProbeSideOptimizer::ChildHasJoins(LogicalOperator& op) {
   return false;
 }
 
+bool BuildProbeSideOptimizer::HasFewOuterRows(
+  const LogicalComparisonJoin& subquery_join) const {
+  return subquery_join.children[0]->EstimateCardinality(context) <=
+         subquery_join.children[1]->EstimateCardinality(context) /
+           MIN_SUBQUERY_ROWS_PER_OUTER_ROW;
+}
+
+bool BuildProbeSideOptimizer::IsWorthBuildingOnOuterRows(
+  LogicalComparisonJoin& subquery_join) {
+  return HasFewOuterRows(subquery_join) &&
+         SourceOfRows(*subquery_join.children[1]).type !=
+           LogicalOperatorType::LOGICAL_WINDOW &&
+         MatchesAtMostOneRow(subquery_join);
+}
+
+bool BuildProbeSideOptimizer::CanFlip(const LogicalComparisonJoin& join) {
+  if (join.looks_up_outer_rows) {
+    return false;
+  }
+  if (!join.selects_outer_rows) {
+    return true;
+  }
+  auto& subquery = *join.children[1];
+  const bool has_known_size =
+    SourceOfRows(subquery).type == LogicalOperatorType::LOGICAL_GET &&
+    !JoinFilterPushdownOptimizer::IsFiltering(subquery, filtering);
+  return has_known_size || HasFewOuterRows(join);
+}
+
 bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
   auto recursive_preference = GetRecursiveProbeSidePreference(op);
   if (recursive_preference != RecursiveProbeSidePreference::NONE) {
@@ -289,7 +318,7 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
   bool swap = false;
 
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    auto& join = op.Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(op);
     if (JoinFilterPushdownUtil::JoinTypeIsSupported(join.join_type)) {
       right_side_build_cost /=
         DynamicFilterBuildBonus(join, 0, 1, rhs_cardinality, filtering);
@@ -356,6 +385,9 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
     }
   }
 
+  if (swap && op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    swap = CanFlip(downCast<LogicalComparisonJoin>(op));
+  }
   if (swap) {
     FlipChildren(op);
   }
@@ -368,7 +400,7 @@ bool BuildProbeSideOptimizer::ContainsActiveRecursiveReference(
     return false;
   }
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte_ref = op.Cast<LogicalCTERef>();
+    auto& cte_ref = downCast<LogicalCTERef>(op);
     for (auto& active_cte_index : active_recursive_cte_indexes) {
       if (cte_ref.cte_index == active_cte_index) {
         return true;
@@ -383,24 +415,6 @@ bool BuildProbeSideOptimizer::ContainsActiveRecursiveReference(
   return false;
 }
 
-bool BuildProbeSideOptimizer::ContainsCorrelationSensitiveOperators(
-  const LogicalOperator& op) const {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_DELIM_GET:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-    case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
-      return true;
-    default:
-      break;
-  }
-  for (auto& child : op.children) {
-    if (ContainsCorrelationSensitiveOperators(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 RecursiveProbeSidePreference
 BuildProbeSideOptimizer::GetRecursiveProbeSidePreference(
   const LogicalOperator& op) const {
@@ -409,7 +423,7 @@ BuildProbeSideOptimizer::GetRecursiveProbeSidePreference(
     return RecursiveProbeSidePreference::NONE;
   }
 
-  auto& join = op.Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(op);
   idx_t has_range = 0;
   bool prefer_range_joins = Settings::Get<PreferRangeJoinsSetting>(context);
   if (!join.HasEquality(has_range) || prefer_range_joins) {
@@ -424,11 +438,7 @@ BuildProbeSideOptimizer::GetRecursiveProbeSidePreference(
     return RecursiveProbeSidePreference::NONE;
   }
 
-  const auto& current_build_side = *op.children[1];
-  auto current_orientation_can_reuse =
-    left_depends_on_recursive_cte && !PropagatesBuildSide(join.join_type) &&
-    !ContainsCorrelationSensitiveOperators(current_build_side);
-  if (current_orientation_can_reuse) {
+  if (left_depends_on_recursive_cte && !PropagatesBuildSide(join.join_type)) {
     return RecursiveProbeSidePreference::KEEP;
   }
 
@@ -436,12 +446,8 @@ BuildProbeSideOptimizer::GetRecursiveProbeSidePreference(
     return RecursiveProbeSidePreference::NONE;
   }
 
-  const auto& swapped_build_side = *op.children[0];
-  auto swapped_orientation_can_reuse =
-    right_depends_on_recursive_cte &&
-    !PropagatesBuildSide(InverseJoinType(join.join_type)) &&
-    !ContainsCorrelationSensitiveOperators(swapped_build_side);
-  if (swapped_orientation_can_reuse) {
+  if (right_depends_on_recursive_cte &&
+      !PropagatesBuildSide(InverseJoinType(join.join_type))) {
     return RecursiveProbeSidePreference::SWAP;
   }
 
@@ -468,7 +474,7 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(
     anchor_bindings.end());
   auto current = cte.children[0].get();
   while (current->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& projection = current->Cast<LogicalProjection>();
+    auto& projection = downCast<LogicalProjection>(*current);
     for (auto& binding : correlated_bindings) {
       if (binding.table_index != projection.table_index ||
           binding.column_index.GetIndexUnsafe() >=
@@ -480,7 +486,7 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(
           ExpressionClass::BOUND_COLUMN_REF) {
         return nullptr;
       }
-      auto& column_ref = expression.Cast<BoundColumnRefExpression>();
+      auto& column_ref = downCast<BoundColumnRefExpression>(expression);
       if (column_ref.Depth() != 0) {
         return nullptr;
       }
@@ -504,7 +510,7 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(
 
 void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    auto& cte = op.Cast<LogicalCTE>();
+    auto& cte = downCast<LogicalCTE>(op);
     auto domain_attachment = FindCorrelatedDomainAttachment(cte);
     if (domain_attachment) {
       // FlattenDependentJoins appends the correlation domain to the recursive
@@ -524,15 +530,8 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
 
   // then the currentoperator
   switch (op.type) {
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
-      if (HasInverseJoinType(join.join_type)) {
-        join.delim_flipped = TryFlipJoinChildren(join);
-      }
-      break;
-    }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       switch (join.join_type) {
         case JoinType::SEMI:
         case JoinType::ANTI: {
@@ -543,12 +542,18 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
           bool prefer_range_joins =
             Settings::Get<PreferRangeJoinsSetting>(context);
           if (op.type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
-              (op.Cast<LogicalComparisonJoin>().HasEquality(has_range) &&
+              (downCast<LogicalComparisonJoin>(op).HasEquality(has_range) &&
                !prefer_range_joins)) {
             TryFlipJoinChildren(join);
           }
           break;
         }
+        case JoinType::SINGLE:
+          if (IsWorthBuildingOnOuterRows(join)) {
+            join.join_type = JoinType::LEFT;
+            TryFlipJoinChildren(join);
+          }
+          break;
         default:
           if (HasInverseJoinType(join.join_type)) {
             TryFlipJoinChildren(op);
@@ -557,7 +562,7 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
-      auto& join = op.Cast<LogicalJoin>();
+      auto& join = downCast<LogicalJoin>(op);
       // We do not yet support the RIGHT_SEMI or RIGHT_ANTI join types for
       // these, so don't try to flip
       switch (join.join_type) {

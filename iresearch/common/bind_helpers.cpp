@@ -29,6 +29,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -161,8 +162,8 @@ void ParseColumnsParameter(ClientContext& context, const Value& value,
   }
 }
 
-std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value>& set,
-                                       const std::vector<Identifier>& names,
+std::vector<idx_t> ParseColumnsOrdered(std::span<const Value> set,
+                                       std::span<const Identifier> names,
                                        const Identifier& option_name) {
   if (set.empty()) {
     throw BinderException("%s expects a column list or * as parameter",
@@ -191,7 +192,7 @@ std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value>& set,
 }
 
 std::vector<idx_t> ParseColumnsOrdered(const Value& value,
-                                       const std::vector<Identifier>& names,
+                                       std::span<const Identifier> names,
                                        const Identifier& option_name) {
   std::vector<idx_t> result;
 
@@ -220,7 +221,7 @@ std::vector<idx_t> ParseColumnsOrdered(const Value& value,
 }
 
 std::vector<BoundOrderByNode> ParseOrderByColumns(
-  Binder& binder, const std::vector<Value>& set,
+  Binder& binder, std::span<const Value> set,
   const BoundStatement& bound_statement) {
   auto orders =
     Parser(binder.context)
@@ -243,7 +244,7 @@ std::vector<BoundOrderByNode> ParseOrderByColumns(
     ExpressionIterator::VisitExpressionClassMutable(
       bound.expression, ExpressionClass::BOUND_COLUMN_REF,
       [&](std::unique_ptr<Expression>& column) {
-        const auto index = column->Cast<BoundColumnRefExpression>()
+        const auto index = downCast<BoundColumnRefExpression>(*column)
                              .Binding()
                              .column_index.GetIndex();
         column = std::make_unique<BoundReferenceExpression>(

@@ -29,6 +29,7 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
@@ -56,7 +57,7 @@ struct EmbeddingBindData final : public AIFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<EmbeddingBindData>();
+    const auto& o = irs::utils::downCast<EmbeddingBindData>(other);
     return endpoint == o.endpoint && dimensions == o.dimensions &&
            similarity == o.similarity;
   }
@@ -312,12 +313,12 @@ std::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   auto& context = input.GetClientContext();
   const auto fn = input.GetBoundFunction().GetName().GetIdentifierName();
   const auto options = input.GetArguments().size() - 3;
-  auto model = FoldString(input, options, fn, "model");
+  auto model = FoldString(input, options);
   if (!model) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(fn, ": \"model\" must not be NULL"));
   }
-  const auto dimensions = FoldArgument(input, options + 2, fn, "dimensions");
+  const auto dimensions = FoldArgument(input, options + 2);
 
   auto bind = std::make_unique<EmbeddingBindData>();
   bind->endpoint = BindEndpoint(input, BinderOf(input), fn, kEmbeddingApi,

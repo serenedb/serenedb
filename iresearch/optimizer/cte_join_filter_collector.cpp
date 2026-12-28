@@ -19,18 +19,19 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 CTEJoinFilterCollector::CTEJoinFilterCollector(
-  const irs::containers::NodeHashMap<TableIndex, TableIndex>& targets)
+  const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets)
   : join_targets(targets) {}
 
 std::vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(
   LogicalOperator& op,
-  const irs::containers::NodeHashMap<TableIndex, TableIndex>& targets) {
+  const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets) {
   CTEJoinFilterCollector collector(targets);
   collector.VisitOperator(op);
   return std::move(collector.join_filters);
@@ -68,7 +69,7 @@ static bool MapCTEJoinProjection(LogicalProjection& projection,
     if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
       return false;
     }
-    key = expr.Cast<BoundColumnRefExpression>().Binding();
+    key = downCast<BoundColumnRefExpression>(expr).Binding();
   }
   return true;
 }
@@ -80,11 +81,11 @@ static optional_ptr<LogicalCTERef> FindCTEJoinSource(
   }
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_CTE_REF: {
-      auto& ref = op.Cast<LogicalCTERef>();
+      auto& ref = downCast<LogicalCTERef>(op);
       return ref.is_recurring ? nullptr : &ref;
     }
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      if (!MapCTEJoinProjection(op.Cast<LogicalProjection>(), keys)) {
+      if (!MapCTEJoinProjection(downCast<LogicalProjection>(op), keys)) {
         return nullptr;
       }
       break;
@@ -101,11 +102,11 @@ void CTEJoinFilterCollector::VisitOperator(LogicalOperator& op) {
     VisitOperator(*child);
   }
   if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-      op.Cast<LogicalComparisonJoin>().join_type != JoinType::INNER ||
+      downCast<LogicalComparisonJoin>(op).join_type != JoinType::INNER ||
       !CanPassCTEJoinFilter(op)) {
     return;
   }
-  auto& join = op.Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(op);
   std::vector<ColumnBinding> left_keys, right_keys;
   std::vector<ExpressionType> comparisons;
   for (auto& condition : join.conditions) {
@@ -120,9 +121,9 @@ void CTEJoinFilterCollector::VisitOperator(LogicalOperator& op) {
       continue;
     }
     left_keys.push_back(
-      condition.GetLHS().Cast<BoundColumnRefExpression>().Binding());
+      downCast<BoundColumnRefExpression>(condition.GetLHS()).Binding());
     right_keys.push_back(
-      condition.GetRHS().Cast<BoundColumnRefExpression>().Binding());
+      downCast<BoundColumnRefExpression>(condition.GetRHS()).Binding());
     comparisons.push_back(condition.GetComparisonType());
   }
   if (comparisons.empty()) {
@@ -148,7 +149,7 @@ void CTEJoinFilterCollector::PushFilter(
   }
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_CTE_REF:
-      AddFilter(source, op.Cast<LogicalCTERef>(), source_keys, target_keys,
+      AddFilter(source, downCast<LogicalCTERef>(op), source_keys, target_keys,
                 comparisons);
       return;
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
@@ -156,20 +157,15 @@ void CTEJoinFilterCollector::PushFilter(
                  comparisons);
       return;
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      if (!MapCTEJoinProjection(op.Cast<LogicalProjection>(), target_keys)) {
+      if (!MapCTEJoinProjection(downCast<LogicalProjection>(op), target_keys)) {
         return;
       }
       break;
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
       break;
-    case LogicalOperatorType::LOGICAL_DISTINCT:
-      if (op.Cast<LogicalDistinct>().distinct_type != DistinctType::DISTINCT) {
-        return;
-      }
-      break;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggregate = op.Cast<LogicalAggregate>();
+      auto& aggregate = downCast<LogicalAggregate>(op);
       for (auto& key : target_keys) {
         if (key.table_index != aggregate.group_index) {
           return;
@@ -183,7 +179,7 @@ void CTEJoinFilterCollector::PushFilter(
         if (group.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
           return;
         }
-        key = group.Cast<BoundColumnRefExpression>().Binding();
+        key = downCast<BoundColumnRefExpression>(group).Binding();
       }
       break;
     }
@@ -202,7 +198,7 @@ void CTEJoinFilterCollector::PushFilter(
       return;
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       if (join.join_type != JoinType::INNER &&
           join.join_type != JoinType::LEFT &&
           join.join_type != JoinType::SEMI &&

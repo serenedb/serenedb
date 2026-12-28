@@ -519,6 +519,29 @@ def test_custom_parameter_and_object_sqlstates():
         c.close()
 
 
+def test_damaged_serialized_statement_sqlstate():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for sql, part, value in (
+                ("SELECT a::INT", "select_list[0].type_expr", "null"),
+                ("SELECT a::INT", "select_list[0].type_expr", '{"class":"STAR","type":"STAR"}'),
+                ("SELECT a::INT", "select_list[0].query_location_length", "1099511627776"),
+                ("SELECT a IS NULL", "select_list[0].children", "[]"),
+                ("SELECT a", "select_list[0].class", '"INVALID"'),
+                ("SELECT 1 UNION SELECT 2", "children[0]", "null"),
+                ("SELECT 1 UNION SELECT 2", "children", "[]"),
+                ("WITH q AS (SELECT 1) SELECT * FROM q", "cte_map.map[0].value.query_node", "null"),
+            ):
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(
+                        "SELECT json_deserialize_sql(json_set(json_serialize_sql(%s::text), "
+                        "'$.statements[0].node.' || %s::text, %s::json))", (sql, part, value))
+                assert ei.value.sqlstate == "42601", f"{sql}, {part}: {ei.value}"
+    finally:
+        c.close()
+
+
 def test_role_settings_apply_at_login():
     login = f"drv_role_settings_{os.getpid()}"
     admin = psycopg.connect(**conn_kwargs(), autocommit=True)
@@ -1583,7 +1606,7 @@ def test_a_prepared_explain_is_planned_with_the_settings_of_now():
             c.execute(f"DROP TABLE {table}")
 
 
-def test_unenforced_setting_warns_when_its_value_changes():
+def test_unenforced_setting_warns_unless_it_gets_its_default():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     notices: list[str] = []
     c.add_notice_handler(lambda d: notices.append(d.message_primary))
@@ -1594,11 +1617,44 @@ def test_unenforced_setting_warns_when_its_value_changes():
             cur.execute("SET IntervalStyle = 'sql_standard'")
             cur.execute("SET IntervalStyle = 'postgres'")
             cur.execute("SET lock_timeout = 5")
+            cur.execute("SET lock_timeout = 5")
+            cur.execute("SET lock_timeout = 0")
+            cur.execute("SET lock_timeout = '6s'")
+            cur.execute("RESET lock_timeout")
+            cur.execute("SET lock_timeout = '7s'")
             cur.execute("RESET ALL")
+            cur.execute("SET lock_timeout = '8s'")
+            cur.execute("DISCARD ALL")
+            cur.execute("SHOW lock_timeout")
+            assert cur.fetchone() == ("0",)
         assert notices == [
-            f'parameter "{name}" is accepted for compatibility but is not '
-            "enforced by serened"
-            for name in ("lock_timeout", "lock_timeout")
+            'parameter "lock_timeout" is accepted for compatibility but is '
+            "not enforced by serened"
+        ] * 4, notices
+    finally:
+        c.close()
+
+
+def test_set_to_default_answers_set():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    notices: list[str] = []
+    c.add_notice_handler(lambda d: notices.append(d.message_primary))
+    try:
+        for statement, tag in (
+            ("SET search_path TO DEFAULT", "SET"),
+            ("SET TIME ZONE LOCAL", "SET"),
+            ("SET SESSION AUTHORIZATION DEFAULT", "SET"),
+            ("SET NAMES", "SET"),
+            ("RESET search_path", "RESET"),
+            ("RESET ALL", "RESET"),
+        ):
+            assert c.execute(statement).statusmessage == tag, statement
+        assert notices == [], notices
+        c.execute("SET LOCAL search_path TO DEFAULT")
+        c.execute("RESET LOCAL search_path")
+        assert notices == [
+            "SET LOCAL can only be used in transaction blocks",
+            "RESET LOCAL can only be used in transaction blocks",
         ], notices
     finally:
         c.close()
@@ -1958,3 +2014,177 @@ def test_jsonb_parameter(fmt):
         assert c.execute(
             f"SELECT {fmt}", ([Jsonb({"a": 1}), Jsonb([2])],)
         ).fetchone() == ([{"a": 1}, [2]],)
+
+
+def test_search_over_another_serenedb_server():
+    kwargs = conn_kwargs()
+    name = f"{schema_name(DRIVER_KEY)}_far"
+    with psycopg.connect(**kwargs, autocommit=True) as c:
+        c.execute(f'CREATE DATABASE "{name}"')
+        try:
+            with psycopg.connect(**{**kwargs, "dbname": name}, autocommit=True) as far:
+                far.execute("CREATE TABLE books (id BIGINT PRIMARY KEY, title TEXT, price INTEGER)")
+                far.execute(
+                    "INSERT INTO books VALUES (1, 'Rust is fast', 900), (2, 'Go and Rust', 700), (3, 'Zig', 800)"
+                )
+            c.execute(
+                f'CREATE SERVER "{name}_server" FOREIGN DATA WRAPPER postgres_fdw '
+                f"OPTIONS (host '{kwargs['host']}', port '{kwargs['port']}', database '{name}', "
+                f"user '{kwargs['user']}')"
+            )
+            c.execute(f'CREATE SCHEMA "{name}"')
+            c.execute(f'CREATE TEXT SEARCH DICTIONARY "{name}".words AS split_text(case := \'lower\')')
+            c.execute(f'CREATE VIEW "{name}".books AS SELECT id, title, price FROM "{name}_server".public.books')
+            c.execute(f'CREATE INDEX books_idx ON "{name}".books USING inverted(id, title "{name}".words)')
+            found = c.execute(
+                f"SELECT title, price FROM \"{name}\".books_idx WHERE title @@ ts_phrase('rust') ORDER BY id"
+            ).fetchall()
+            assert found == [("Rust is fast", 900), ("Go and Rust", 700)]
+        finally:
+            c.execute(f'DROP SCHEMA IF EXISTS "{name}" CASCADE')
+            c.execute(f'DROP SERVER IF EXISTS "{name}_server" CASCADE')
+            c.execute(f'DROP DATABASE IF EXISTS "{name}"')
+
+
+@pytest.mark.parametrize("prepare", [False, True])
+@pytest.mark.parametrize(
+    "query, params, columns, rows",
+    [
+        (
+            "SELECT id, round(price, %s) AS price FROM value_columns ORDER BY id",
+            (1,),
+            ["id", "price"],
+            [(1, Decimal("1.3")), (2, None)],
+        ),
+        (
+            "SELECT id, strftime(at, %s) AS year FROM value_columns WHERE id = %s",
+            ("%Y", 1),
+            ["id", "year"],
+            [(1, "2024")],
+        ),
+        (
+            "SELECT list_aggregate([1, 2, 3], %s) AS total, id FROM value_columns "
+            "ORDER BY id LIMIT %s",
+            ("sum", 1),
+            ["total", "id"],
+            [(6, 1)],
+        ),
+        (
+            "SELECT count(*) AS n, quantile_cont(id, %s::float8) AS middle "
+            "FROM value_columns",
+            (0.5,),
+            ["n", "middle"],
+            [(2, 1.5)],
+        ),
+        (
+            "SELECT id FROM value_columns ORDER BY round(price, %s) LIMIT %s",
+            (1, 1),
+            ["id"],
+            [(1,)],
+        ),
+    ],
+)
+def test_a_statement_that_reads_a_parameter_keeps_its_columns(
+    query, params, columns, rows, prepare
+):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute("DROP TABLE IF EXISTS value_columns")
+        c.execute(
+            "CREATE TABLE value_columns (id INT, price NUMERIC(10, 3), at TIMESTAMP)"
+        )
+        try:
+            c.execute(
+                "INSERT INTO value_columns VALUES "
+                "(1, 1.255, '2024-05-06 07:08:09'), (2, NULL, NULL)"
+            )
+            for _ in range(2):
+                cur = c.execute(query, params, prepare=prepare)
+                assert [d.name for d in cur.description] == columns
+                assert cur.fetchall() == rows
+        finally:
+            c.execute("DROP TABLE value_columns")
+
+
+def test_a_file_named_by_a_parameter_keeps_its_columns(tmp_path):
+    path = tmp_path / "goods.csv"
+    path.write_text("sku,amount\na1,3\nb2,5\n")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        cur = c.execute("SELECT * FROM read_csv(%s) ORDER BY sku", (str(path),))
+        assert [d.name for d in cur.description] == ["sku", "amount"]
+        assert cur.fetchall() == [("a1", 3), ("b2", 5)]
+
+
+def test_a_statement_that_refuses_a_parameter_value_can_run_again():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        query = "SELECT 1 AS one, list_aggregate([1, 2], %s) AS total"
+        with pytest.raises(psycopg.errors.UndefinedFunction):
+            c.execute(query, ("no_such_aggregate",), prepare=True)
+        assert c.execute(query, ("max",), prepare=True).fetchall() == [(1, 2)]
+
+
+def test_a_result_has_the_type_its_parameters_give_it():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        query = "SELECT strptime(%s, %s) AS at"
+        for text, form, value in [
+            ("2024-01-02", "%Y-%m-%d", datetime(2024, 1, 2)),
+            (
+                "2024-01-02 +02",
+                "%Y-%m-%d %z",
+                datetime(2024, 1, 1, 22, tzinfo=timezone.utc),
+            ),
+        ]:
+            assert c.execute(query, (text, form), prepare=True).fetchone() == (value,)
+
+
+def test_call_with_parameters_for_out_arguments():
+    name = f"{schema_name(DRIVER_KEY)}_out"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute(f"DROP PROCEDURE IF EXISTS {name}")
+        c.execute(
+            f"CREATE PROCEDURE {name}(a int, OUT b int, INOUT c text) "
+            "LANGUAGE sql AS 'SELECT a + 1, c || ''!'''"
+        )
+        try:
+            for unused in (None, 7):
+                assert c.execute(f"CALL {name}(%s, %s, %s)", (1, unused, "x")).fetchone() == (2, "x!")
+        finally:
+            c.execute(f"DROP PROCEDURE {name}")
+
+
+def test_an_own_parameter_returns_to_the_option_of_the_connection():
+    def color(c):
+        return c.execute("SELECT current_setting('my.color')").fetchone()[0]
+
+    with psycopg.connect(**conn_kwargs(), options="-c my.color=red", autocommit=True) as c:
+        c.execute("SET my.color = 'blue'")
+        with c.transaction(force_rollback=True):
+            c.execute("RESET my.color")
+            assert color(c) == "red"
+        assert color(c) == "blue"
+        c.execute("RESET my.color")
+        assert color(c) == "red"
+        c.execute("SET my.color = 'red'")
+        with c.transaction(force_rollback=True):
+            c.execute("RESET my.color")
+            c.execute("SET LOCAL my.color = 'green'")
+        assert color(c) == "red"
+
+
+def test_reset_all_returns_to_the_options_of_the_connection():
+    def zone(c):
+        return c.execute("SHOW TimeZone").fetchone()[0]
+
+    with psycopg.connect(**conn_kwargs(), options="-c TimeZone=UTC", autocommit=True) as c:
+        c.execute("SET TimeZone = 'Asia/Tokyo'")
+        with c.transaction():
+            c.execute("SET LOCAL TimeZone TO DEFAULT")
+            assert zone(c) == "UTC"
+            c.execute("RESET ALL")
+        assert zone(c) == "Asia/Tokyo"
+        with c.transaction():
+            c.execute("SET LOCAL TimeZone = 'UTC'")
+            c.execute("RESET ALL")
+        assert zone(c) == "UTC"
+        c.execute("SET TimeZone = 'Asia/Tokyo'")
+        c.execute("RESET ALL")
+        assert zone(c) == "UTC"

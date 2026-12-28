@@ -80,7 +80,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "search/conflict_target.hpp"
 
 namespace re2 {
@@ -172,13 +171,16 @@ struct CorrelatedColumns {
  public:
   void AddColumn(CorrelatedColumnInfo info) {
     correlated_columns.insert(correlated_columns.begin(), std::move(info));
-    delim_index++;
+    row_number_index++;
   }
   void AddColumnToBack(CorrelatedColumnInfo info) {
     correlated_columns.push_back(std::move(info));
   }
-  void SetDelimIndexToZero() { delim_index = 0; }
-  idx_t GetDelimIndex() const { return delim_index; }
+  void AddRowNumber(CorrelatedColumnInfo info) {
+    AddColumn(std::move(info));
+    row_number_index = 0;
+  }
+  idx_t GetRowNumberIndex() const { return row_number_index; }
 
   const CorrelatedColumnInfo& operator[](idx_t index) const {
     return correlated_columns.at(index);
@@ -197,7 +199,7 @@ struct CorrelatedColumns {
 
  private:
   container_type correlated_columns;
-  idx_t delim_index = 1ULL << 63;
+  idx_t row_number_index = 1ULL << 63;
 };
 
 struct MacroParameterUse {
@@ -289,8 +291,8 @@ struct BodyScope {
   bool trigger_body = false;
   irs::containers::NodeHashMap<const sdb::catalog::Definition*, MacroBodyUse>
     uses;
-  irs::containers::NodeHashMap<sdb::catalog::Oid, Value> constants;
-  irs::containers::FlatHashMap<sdb::catalog::Oid, BodyScope*> bodies;
+  irs::containers::FlatHashMap<sdb::catalog::Oid, Value> constants;
+  irs::containers::NodeHashMap<sdb::catalog::Oid, BodyScope*> bodies;
 };
 
 struct UnfoldedQuery {
@@ -307,6 +309,7 @@ struct NamedText {
   ObjectMark reference;
   uint32_t node = 0;
   uint16_t call = 0;
+  bool cast = false;
 };
 
 struct RelationInText {
@@ -330,6 +333,7 @@ struct WriteTarget {
   bool KeepsGivenType(uint32_t column) const;
   [[noreturn]] void RefuseInsert(uint32_t column) const;
   [[noreturn]] void RefuseValues(size_t expected, size_t given) const;
+  void RequireStoredColumn() const;
   std::vector<uint32_t> Writable() const;
   std::vector<ColumnIndex> RowColumns() const;
   bool IsGenerated(uint32_t column) const {
@@ -388,6 +392,8 @@ struct GlobalBinderState {
   }
 
   bool follows_types = false;
+  BindingMode mode = BindingMode::STANDARD_BINDING;
+  uint32_t open_calls = 0;
   idx_t bound_tables = 0;
   idx_t shared_macro_arguments = 0;
   identifier_map_t<BoundMacroArgument> bound_macro_arguments;
@@ -397,7 +403,6 @@ struct GlobalBinderState {
   sdb::catalog::PrivilegeCheck relation_check;
   idx_t denied_reference = 0;
   StatementProperties prop;
-  BindingMode mode = BindingMode::STANDARD_BINDING;
   std::vector<std::unique_ptr<UsingColumnSet>> using_column_sets;
   optional_ptr<BoundParameterMap> parameters;
   irs::containers::FlatHashMap<sdb::catalog::Oid, std::vector<TriggerEventType>>
@@ -411,10 +416,10 @@ struct GlobalBinderState {
   std::deque<BodyScope> scopes;
   optional_ptr<DefinitionRecorder> recorder;
   std::vector<NamedText> named_texts;
+  size_t texts_of_call = 0;
   std::vector<RelationInText> relations_in_texts;
   std::vector<CallSite> calls;
   std::shared_ptr<PlanningReads> reads;
-  uint32_t open_calls = 0;
 };
 
 SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
@@ -439,7 +444,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   CorrelatedColumns correlated_columns;
   Identifier alias;
   optional_ptr<DummyBinding> macro_binding;
-  irs::containers::NodeHashMap<TableIndex, LogicalOperator*> recursive_ctes;
+  irs::containers::FlatHashMap<TableIndex, LogicalOperator*> recursive_ctes;
 
   BoundStatement Bind(SQLStatement& statement);
   BoundStatement Bind(QueryNode& node);
@@ -598,13 +603,32 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::unique_ptr<ParsedExpression> KeepBound(
     std::unique_ptr<Expression> value,
     optional_ptr<const ExpressionBinder> owner = nullptr, idx_t depth = 0);
+  size_t CountTexts() const noexcept {
+    return global_binder_state->named_texts.size();
+  }
+  void CastTextsAfter(size_t count) {
+    auto& texts = global_binder_state->named_texts;
+    for (auto i = count; i < texts.size(); ++i) {
+      texts[i].cast = true;
+    }
+  }
+  void ForgetTextsAfter(size_t count) {
+    auto& texts = global_binder_state->named_texts;
+    if (count < texts.size()) {
+      texts.erase(texts.begin() + static_cast<ptrdiff_t>(count), texts.end());
+    }
+  }
   [[nodiscard]] auto TextsOfCall() {
-    ++global_binder_state->open_calls;
-    return absl::Cleanup{[&state = *global_binder_state] {
-      if (--state.open_calls == 0) {
-        state.named_texts.clear();
-      }
-    }};
+    auto& state = *global_binder_state;
+    ++state.open_calls;
+    return absl::Cleanup{
+      [&state,
+       outer = std::exchange(state.texts_of_call, state.named_texts.size())] {
+        state.texts_of_call = outer;
+        if (--state.open_calls == 0) {
+          state.named_texts.clear();
+        }
+      }};
   }
 
   void BindLogicalType(LogicalType& type);
@@ -649,6 +673,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     return std::move(global_binder_state->reads);
   }
   BindingMode GetBindingMode() const { return global_binder_state->mode; }
+  bool IsRoot() const noexcept { return !parent; }
   void SetBindingMode(BindingMode mode) { global_binder_state->mode = mode; }
   optional_ptr<BoundParameterMap> GetParameters() const {
     return global_binder_state->parameters;
@@ -672,6 +697,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const CopyFunction& function, CopyOptionMode mode);
 
   static bool IsQualifiedCountStar(const ParsedExpression& expr);
+  void CountRowOfOuterTable(ParsedExpression& expr);
   std::unique_ptr<ParsedExpression> TryRewriteQualifiedCountStar(
     const ParsedExpression& expr, ExpressionBinder* reader);
   static optional_ptr<LogicalGet> GetPassthroughTableFunctionGet(
@@ -739,6 +765,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
          BinderType binder_type);
 
   sdb::catalog::Relation InScope(sdb::catalog::Relation relation) const;
+  std::span<const NamedText> KnownTexts() const noexcept {
+    const auto& state = *global_binder_state;
+    return std::span{state.named_texts}.subspan(state.texts_of_call);
+  }
   const NamedText* KnownText(std::string_view text,
                              bool inside_of_constant = false) const;
   sdb::catalog::PrivilegeCheck CheckRight(
@@ -813,7 +843,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement FinishCTE(BoundCTEData& bound_cte,
                            BoundStatement&& child_data);
   std::unique_ptr<LogicalOperator> WithOpenCTEs(
-    std::unique_ptr<LogicalOperator> plan, idx_t column_count);
+    std::unique_ptr<LogicalOperator> plan);
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
   void DependOnRows(LogicalOperator& source);
   template<typename Read>
@@ -843,6 +873,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
   std::unique_ptr<LogicalOperator> VisitQueryNode(
     BoundQueryNode& node, std::unique_ptr<LogicalOperator> root);
+  std::unique_ptr<LogicalOperator> PlanDistinct(
+    BoundDistinctModifier& distinct, optional_ptr<BoundOrderModifier> order,
+    std::unique_ptr<LogicalOperator> root);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundSelectNode& statement);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundSetOperationNode& node);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundQueryNode& node);
@@ -1073,7 +1106,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                                         const MergeRows& rows);
 
   std::shared_ptr<Binder> parent;
-  BinderType binder_type = BinderType::REGULAR_BINDER;
   std::shared_ptr<GlobalBinderState> global_binder_state;
   BodyScope* scope;
   Binder* caller = nullptr;
@@ -1084,6 +1116,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   bool inside_subquery = false;
   bool allow_procedure_call = false;
   bool cte_barrier = false;
+  BinderType binder_type = BinderType::REGULAR_BINDER;
   const sdb::catalog::Object* bound_view = nullptr;
   const BoundAtClause* at_clause = nullptr;
   idx_t unnamed_subquery_index = 1;

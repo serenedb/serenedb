@@ -154,6 +154,7 @@ statement error
 SELECT body, extra FROM view_star_columns_i WHERE body @@ '1';
 ----
 db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
+HINT: A table on another server needs a primary key, or the index WITH (key_columns = '...').
 
 
 # The fields of a column are no columns of the file.
@@ -178,6 +179,7 @@ statement error
 SELECT body FROM view_star_fields_i WHERE body @@ '1';
 ----
 db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
+HINT: A table on another server needs a primary key, or the index WITH (key_columns = '...').
 
 
 statement ok
@@ -276,6 +278,17 @@ a	body	A
 # and nobody has read the view since.
 statement ok
 COPY (SELECT 'red fox' AS body, 2 AS "A", 1 AS a) TO '${__TEST_DIR__}/view_star_case.parquet' (FORMAT parquet);
+
+
+statement error
+SELECT a, body, "A" FROM view_star_case_i WHERE body @@ 'fox';
+----
+db error: ERROR: index "view_star_case_i" is out of date: file "<slt:ignore>/view_star_case.parquet" changed
+HINT: Run REINDEX INDEX "view_star_case_i".
+
+
+statement ok
+REINDEX INDEX view_star_case_i;
 
 
 query

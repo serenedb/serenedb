@@ -50,16 +50,16 @@ struct ScalarRows {
 };
 
 struct ScalarWeights {
-  VectorQuantization quant = VectorQuantization::None;
-  bool l2 = false;
-  size_t d = 0;
   std::vector<float> a;
   std::vector<float> b;
+  std::vector<int8_t> uq;
+  size_t d = 0;
   float bias = 0;
   float uniform_sq = 0;
-  std::vector<int8_t> uq;
   float int_dot_scale = 0;
   float int_sum_scale = 0;
+  VectorQuantization quant = VectorQuantization::None;
+  bool l2 = false;
 };
 
 inline bool IntIp(const ScalarWeights& w) noexcept { return !w.uq.empty(); }

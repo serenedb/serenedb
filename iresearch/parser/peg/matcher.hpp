@@ -177,6 +177,7 @@ class ParseResultAllocator {
 
   std::string_view Lower(std::string_view text);
   std::string_view Unquote(std::string_view body, char quote);
+  std::string_view UnquoteUnicode(std::string_view token);
   char* AllocateText(idx_t capacity) {
     return char_ptr_cast(Allocate(AlignValue<idx_t>(capacity)));
   }
@@ -186,6 +187,8 @@ class ParseResultAllocator {
   }
   static idx_t CopyUnquoted(std::string_view body, char quote, char* target);
   static idx_t CopyUnescaped(std::string_view body, char* target);
+  static idx_t CopyUnicode(std::string_view token, idx_t prefix_length,
+                           char* target);
   static void VerifyUnescaped(std::string_view text);
 
   idx_t ChildCount() const { return children.size(); }
@@ -306,22 +309,9 @@ class Matcher {
   bool IsCollapsible() const { return collapsible; }
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast matcher to type - matcher type mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast matcher to type - matcher type mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return type == T::TYPE;
   }
 
  protected:

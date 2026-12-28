@@ -164,7 +164,7 @@ void AnnEntries::ReadHot(const ColumnReader& list, ReadContext& ctx) {
       base += count;
     }
   }
-  _hot = HotColumnReader::Make(ctx.Database(), std::move(vectors), nullptr);
+  _hot = HotColumnReader::Make(std::move(vectors), nullptr);
   _vectors = _hot.get();
 }
 

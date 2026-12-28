@@ -11,16 +11,14 @@
 
 #include "iresearch/common/gzip_file_system.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/formats/block_codecs.hpp"
-
-#define ZLIB_CONST
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
 
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/file_system.hpp"
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
@@ -60,9 +58,9 @@ class GZipPiecedFile : public PiecedFile {
   static constexpr unsigned char FINAL_BLOCK[] = {0x03, 0x00};
 
   const int level;
+  bool ended = false;
   uLong crc = 0;
   idx_t size = 0;
-  bool ended = false;
 };
 
 struct GZipFileSystemHolder {

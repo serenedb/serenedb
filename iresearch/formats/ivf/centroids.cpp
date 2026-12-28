@@ -638,7 +638,7 @@ void CentroidsTree::SearchBatch(std::span<const float> queries,
       for (uint32_t q = 0; q < count; ++q) {
         auto& own = scored[q];
         const auto k = std::min<size_t>(width, own.size());
-        absl::c_nth_element(own, own.begin() + k, by_dist_desc);
+        ordering::Select(own.data(), own.size(), k, by_dist_desc);
         for (size_t i = 0; i < k; ++i) {
           selected.push_back({own[i].start, own[i].count, q});
         }
@@ -671,14 +671,14 @@ void CentroidsTree::SearchBatch(std::span<const float> queries,
   for (uint32_t q = 0; q < count; ++q) {
     auto& own = leaves[q];
     const auto k = std::min<size_t>(nprobe, own.size());
-    const auto mid = own.begin() + k;
-    absl::c_nth_element(own, mid, by_dist_desc);
-    std::sort(own.begin(), mid, by_dist_desc);
-    for (auto it = own.begin(); it != mid; ++it) {
-      out.probes.push_back({.cluster = static_cast<uint32_t>(it->id),
+    ordering::Select(own.data(), own.size(), k, by_dist_desc);
+    const auto best = std::span{own}.first(k);
+    ordering::UnstableSort(best, by_dist_desc);
+    for (const auto& each : best) {
+      out.probes.push_back({.cluster = static_cast<uint32_t>(each.id),
                             .query = q,
-                            .score = it->dist,
-                            .centroid = it->centroid.data()});
+                            .score = each.dist,
+                            .centroid = each.centroid.data()});
     }
   }
 }

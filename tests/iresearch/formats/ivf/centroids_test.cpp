@@ -21,18 +21,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/ivf/centroids.hpp>
-#include <iresearch/formats/ivf/clustering.hpp>
-#include <iresearch/formats/ivf/ivf_reader.hpp>
-#include <iresearch/index/segment_reader.hpp>
 #include <limits>
 #include <numeric>
 #include <random>
@@ -40,10 +28,21 @@
 #include <utility>
 #include <vector>
 
-#include "index_dir.hpp"
-#include "memory_output.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
+#include "iresearch/formats/ivf/clustering.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/vector/array.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/memory_output.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 using namespace irs;
 

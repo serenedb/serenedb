@@ -96,8 +96,8 @@ skipif duckdb
 query rowsort
 SELECT era(ts), year(ts), strftime(ts, '%Y-%m-%d %H:%M:%S.%f%z') FROM timestamps;
 ----
-0	-1000	-1000-03-15 12:45:42.000000-07:52:58
-0	-43	-43-03-15 12:45:42.000000-07:52:58
+0	-1001	-1000-03-15 12:45:42.000000-07:52:58
+0	-44	-43-03-15 12:45:42.000000-07:52:58
 1	1962	1962-07-31 05:20:48.123456-07
 1	1968	1968-12-31 17:03:20.454320-08
 1	1991	1991-12-31 17:01:01.400000-08
@@ -130,14 +130,14 @@ SELECT era(ts), year(ts), strftime(ts, '%Y-%m-%d %H:%M:%S.%f%z') FROM timestamps
 1	2021	2021-12-01 05:54:48.123456-08
 NULL	NULL	NULL
 
-# make_timestamptz takes -44 for 44 BC, DuckDB's year gives 44 and serened's -43
+# make_timestamptz takes -44 for 44 BC, DuckDB's year gives 44
 onlyif duckdb
 statement ok
 CREATE MACRO yeartz(ts) AS year(ts::TIMESTAMPTZ) * (CASE WHEN ERA(ts::TIMESTAMPTZ) > 0 THEN 1 ELSE -1 END);
 
 skipif duckdb
 statement ok
-CREATE MACRO yeartz(ts) AS year(ts::TIMESTAMPTZ) - (CASE WHEN ERA(ts::TIMESTAMPTZ) > 0 THEN 0 ELSE 1 END);
+CREATE MACRO yeartz(ts) AS year(ts::TIMESTAMPTZ);
 
 query
 SELECT ts, mts

@@ -26,10 +26,10 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/common/radix.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/ordered_bytes.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -523,6 +523,8 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
 
   BqLayout _lay;
   uint32_t _query_bits;
+  bool _ready = false;
+  bool _normalized = true;
   std::vector<float> _model;
   std::vector<double> _sum;
   std::vector<double> _sum2;
@@ -530,8 +532,6 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
   std::vector<float> _sample;
   uint64_t _seen = 0;
   absl::random_internal::pcg32_oneseq_engine _rng{kBqSampleSeed};
-  bool _ready = false;
-  bool _normalized = true;
   std::vector<double> _cell_count;
   std::vector<double> _cell_sum;
   std::vector<uint8_t> _row;

@@ -4,19 +4,22 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/task_scheduler_type.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/execution/task_error_manager.hpp"
+#include <vector>
+
 #include "iresearch/parallel/task.hpp"
+#include "iresearch/parallel/task_error_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_type.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 
@@ -30,7 +33,7 @@ class TaskExecutorTask;
 //! task accounting, so implementations only have to describe their work.
 class BaseExecutorTask {
  public:
-  explicit BaseExecutorTask(TaskExecutor& executor);
+  explicit BaseExecutorTask(TaskExecutor& executor) : executor(executor) {}
   virtual ~BaseExecutorTask() = default;
 
  public:
@@ -84,15 +87,15 @@ class TaskExecutor {
   //! Push an error into the TaskExecutor
   void PushError(ErrorData error);
   //! Whether or not any task has encountered an error
-  bool HasError();
+  bool HasError() { return error_manager.HasError(); }
   //! Throw an error that was encountered during execution (if HasError() is
   //! true)
-  void ThrowError();
+  void ThrowError() { error_manager.ThrowException(); }
   //! Get the first error that was encountered during execution (if HasError()
   //! is true)
   ErrorData GetError();
   //! Whether the executor has been cancelled
-  bool IsCancelled() const;
+  bool IsCancelled() const { return cancelled; }
 
   //! Schedule a new task
   void ScheduleTask(std::unique_ptr<BaseExecutorTask> task);
@@ -171,17 +174,21 @@ class TaskExecutor {
   //! Label a task as finished - called by the wrapper the executor puts around
   //! every scheduled task
   void FinishTask();
+  idx_t UnfinishedTasks() const {
+    return unfinished_tasks.load(std::memory_order_acquire) &
+           ~kEveryTaskIsAwaited;
+  }
 
  private:
   friend class TaskExecutorTask;
 
   TaskScheduler& scheduler;
-  const TaskSchedulerType type;
   TaskErrorManager error_manager;
   std::unique_ptr<ProducerToken> token;
-  idx_t completed_tasks ABSL_GUARDED_BY(token->producer_lock) = 0;
-  idx_t total_tasks ABSL_GUARDED_BY(token->producer_lock) = 0;
+  static constexpr idx_t kEveryTaskIsAwaited = idx_t{1} << 63;
+  std::atomic<idx_t> unfinished_tasks = 0;
   std::atomic<bool> cancelled{false};
+  const TaskSchedulerType type;
   optional_ptr<ClientContext> context;
 };
 

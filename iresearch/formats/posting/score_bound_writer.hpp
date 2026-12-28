@@ -24,18 +24,18 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/common/serializer/write_stream.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/norm/segment_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
 
@@ -351,9 +351,9 @@ class FreqNormSource final : public ScoreBoundSource {
   }
 
  private:
-  uint32_t _freq = 0;
   FreqBlockAttr _freq_block{.value = &_freq};
   [[no_unique_address]] utils::Need<kNorm, Norm> _norm;
+  uint32_t _freq = 0;
 };
 
 }  // namespace irs

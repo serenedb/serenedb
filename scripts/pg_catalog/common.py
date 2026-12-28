@@ -3,15 +3,11 @@ import re
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
-CATALOG_DIR = os.path.join(REPO_ROOT, 'server', 'pg', 'catalog')
-GENERATED_DIR = os.path.join(CATALOG_DIR, 'generated')
-DUCKDB_INCLUDE = os.path.join(REPO_ROOT, 'iresearch')
+CATALOG_DIR = os.path.join(REPO_ROOT, 'server', 'catalog')
 PG_OUTPUT_DIR = os.path.join(REPO_ROOT, 'third_party', 'postgres-cmake')
-PG_GENERATED_DIR = os.path.join(PG_OUTPUT_DIR, 'server', 'pg', 'catalog',
-                                'generated')
-TYPES_GENERATED_DIR = os.path.join(PG_OUTPUT_DIR, 'iresearch', 'pg', 'catalog',
-                                   'generated')
-DUCKDB_OUTPUT = os.path.join(PG_OUTPUT_DIR, 'iresearch')
+PG_CATALOG_DIR = os.path.join(PG_OUTPUT_DIR, 'server', 'catalog')
+PG_GENERATED_DIR = os.path.join(PG_CATALOG_DIR, 'system', 'generated')
+TYPES_GENERATED_DIR = os.path.join(PG_CATALOG_DIR, 'types', 'generated')
 
 PG_CATALOG = '11'
 

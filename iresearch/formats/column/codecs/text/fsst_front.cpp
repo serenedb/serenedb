@@ -24,10 +24,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -37,25 +33,29 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/text/dictionary_scan.hpp"
 #include "iresearch/formats/column/codecs/text/fsst.hpp"
+#include "iresearch/formats/column/codecs/text/function.hpp"
 #include "iresearch/formats/column/codecs/text/plain_scan.hpp"
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
-#include "iresearch/formats/column/codecs/text/text_function.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/fsst12.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/compression/fsst12.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/writer.hpp"
 
 namespace irs::codecs::text::fsst {
 namespace {
@@ -918,8 +918,8 @@ void CompressionState<Impl, Rows>::FinalizeCompress() {
   _rows.Write(
     {
       .codec = kCodec,
-      .frames = _frames,
       .max_length = max_enc,
+      .frames = _frames,
       .lcps = _lcp_stream,
       .max_lcp = max_lcp,
       .symtab = symtab,

@@ -26,15 +26,6 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/common/types/validity_mask.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -43,9 +34,18 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -590,9 +590,9 @@ struct ContainerCompressionState {
 
   uint16_t length = 0;
   bool last_bit_set = false;
+  bool last_is_null = false;
   uint16_t appended_count = 0;
   uint16_t null_count = 0;
-  bool last_is_null = false;
 
   RunContainerRLEPair base_runs[kCompressedRunThreshold] = {};
   uint16_t base_arrays[2][kCompressedArrayThreshold] = {};
@@ -610,11 +610,11 @@ struct ContainerCompressionState {
   uint8_t* run_counts = base_run_counts;
 
   uint16_t run_idx = 0;
+  bool finalized = false;
   uint16_t array_idx[2] = {};
 
   validity_t* uncompressed = nullptr;
   idx_t uncompressed_size = 0;
-  bool finalized = false;
   AppendFunction append_function = nullptr;
 };
 
@@ -1376,8 +1376,8 @@ struct ArrayContainerScanState : ContainerScanState {
   }
 
   uint16_t value = 0;
-  const_data_ptr_t data;
   bool finished = false;
+  const_data_ptr_t data;
   idx_t count;
   idx_t array_index = 0;
   ContainerSegmentScan segment;

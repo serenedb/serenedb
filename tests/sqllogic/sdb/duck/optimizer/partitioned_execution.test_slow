@@ -8,9 +8,9 @@ control substitution on
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
-# serened stores the rows of a parallel CTAS in the order its threads finish (https://github.com/serenedb/serenedb/issues/2105), so the ranges of its row groups overlap: one thread stores them in order, as DuckDB does
+skipif postgres
 statement ok
-SET threads=1;
+SET SESSION preserve_insertion_order = true;
 
 # create test table with doubles instead of integers to avoid compressed materialization
 statement ok

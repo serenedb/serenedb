@@ -24,7 +24,7 @@
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 
@@ -33,8 +33,8 @@ struct DocState {
   const duckdb::InputFile* pay_in;
   const PostingPositions* positions;
   uint32_t freq;
-  uint32_t* enc_buf;
   bool scan = false;
+  uint32_t* enc_buf;
 };
 
 template<typename IteratorTraits, typename InputType>

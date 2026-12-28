@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from python_helpers import codegen_args, write_if_changed
 
-OBJECTS = 'iresearch/iceberg/rest_catalog/objects'
-API_SPEC = os.path.join('iresearch', 'iceberg', 'rest_catalog', 'api.yaml')
+OBJECTS = 'server/remote/iceberg/rest'
+API_SPEC = os.path.join('server', 'remote', 'iceberg', 'rest', 'api.yaml')
 USES_ERROR = re.compile(r'\berror\b\s*(?:=(?!=)|\.|;)')
 
 CPP_KEYWORDS = {
@@ -62,8 +62,8 @@ def safe_cpp_name(name: str) -> str:
 HEADER_FORMAT = """
 #pragma once
 
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <optional>
 #include <string>
 #include <vector>
@@ -81,15 +81,15 @@ namespace rest_api_objects {{
 """
 
 SOURCE_FORMAT = """
-#include "iresearch/iceberg/rest_catalog/objects/{HEADER_NAME}.hpp"
+#include "server/remote/iceberg/rest/{HEADER_NAME}.hpp"
 
 #include <absl/algorithm/container.h>
 #include <string>
 #include <string_view>
 #include <vector>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/iceberg/rest_catalog/objects/json_utils.hpp"
-#include "iresearch/iceberg/rest_catalog/objects/list.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/remote/iceberg/rest/json_utils.hpp"
+#include "server/remote/iceberg/rest/list.hpp"
 
 namespace duckdb {{
 namespace rest_api_objects {{
@@ -103,7 +103,7 @@ namespace rest_api_objects {{
 JSON_UTILS_HEADER_FORMAT = """
 #pragma once
 
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include <string>
 
 namespace duckdb {{
@@ -1369,7 +1369,7 @@ class CPPClass:
             assert not object_property.properties
             if object_property.additional_properties:
                 variable_type = self.generate_variable_type(object_property.additional_properties)
-                return f'irs::containers::NodeHashMap<std::string, {variable_type}>'
+                return f'irs::containers::FlatHashMap<std::string, {variable_type}>'
             return 'JSONValue'
         elif schema.type == Property.Type.ARRAY:
             array_property = cast(ArrayProperty, schema)

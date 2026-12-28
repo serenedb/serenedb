@@ -20,6 +20,8 @@
 
 #include "iresearch/common/types/row/string_references.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <iterator>
 #include <utility>
@@ -52,6 +54,8 @@ static bool KeepsRows(const PhysicalOperator& sink) {
     case PhysicalOperatorType::ASOF_JOIN:
     case PhysicalOperatorType::ORDER_BY:
     case PhysicalOperatorType::WINDOW:
+    case PhysicalOperatorType::COPY_TO_FILE:
+    case PhysicalOperatorType::BATCH_COPY_TO_FILE:
       return true;
     case PhysicalOperatorType::UNGROUPED_AGGREGATE:
       return bool(downCast<PhysicalUngroupedAggregate>(sink).distinct_data);
@@ -104,14 +108,17 @@ bool StringReferenceLimits::AllRowsFit(Pipeline& pipeline,
          double(memory);
 }
 
-static std::shared_ptr<const CachedTexts> TextsOf(const Vector& vector) {
+static optional_ptr<const DictionaryEntry> DictionaryOf(const Vector& vector) {
   if (vector.GetType().InternalType() != PhysicalType::VARCHAR ||
       vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
     return nullptr;
   }
-  return downCast<DictionaryBuffer>(vector.Buffer())
-    .GetEntry()
-    .cached_texts.lock();
+  return downCast<DictionaryBuffer>(vector.Buffer()).GetEntry();
+}
+
+static std::shared_ptr<const CachedTexts> TextsOf(const Vector& vector) {
+  const auto dictionary = DictionaryOf(vector);
+  return dictionary ? dictionary->cached_texts.lock() : nullptr;
 }
 
 void StringReferences::Enable(TupleDataChunkState& chunk_state,
@@ -129,6 +136,13 @@ void StringReferences::Enable(TupleDataChunkState& chunk_state,
 }
 
 bool StringReferences::EnterBlock(const DataChunk& chunk) {
+  if (absl::c_any_of(chunk.data, [&](const Vector& vector) {
+        const auto dictionary = DictionaryOf(vector);
+        return dictionary && !dictionary->cached_texts.expired() &&
+               dictionary->cached_texts.owner_equal(current_block);
+      })) {
+    return may_refer;
+  }
   std::shared_ptr<const CachedTexts> first;
   TextsSample block;
   for (const auto& vector : chunk.data) {
@@ -141,15 +155,13 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
   if (!first) {
     return false;
   }
-  if (current_block != first.get()) {
-    current_block = first.get();
-    block.scanned_rows = first->row_count;
-    block.added_rows = first->row_count;
-    may_refer = limits->AllRowsFit(
-      *pipeline, seen.scanned_rows == 0 ? block : seen, row_width);
-    seen.scanned_rows += block.scanned_rows;
-    seen.dictionaries_size += block.dictionaries_size;
-  }
+  current_block = first;
+  block.scanned_rows = first->row_count;
+  block.added_rows = first->row_count;
+  may_refer = limits->AllRowsFit(
+    *pipeline, seen.scanned_rows == 0 ? block : seen, row_width);
+  seen.scanned_rows += block.scanned_rows;
+  seen.dictionaries_size += block.dictionaries_size;
   return may_refer;
 }
 
@@ -158,6 +170,9 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
                                 const idx_t rows, const idx_t copied_size) {
   seen.added_rows += rows;
   seen.texts_size += copied_size;
+  if (copied_size == 0) {
+    return false;
+  }
   std::vector<std::shared_ptr<const CachedTexts>> added;
   idx_t added_size = 0;
   idx_t texts_size = 0;

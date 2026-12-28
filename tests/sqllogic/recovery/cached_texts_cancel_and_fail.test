@@ -34,7 +34,7 @@ FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM ccf GROUP BY t);
 statement ok
 CREATE VIEW ccf_pairs AS
 SELECT count(*) AS pairs, count(b.i) AS rights, count(*) FILTER (WHERE a.t IS DISTINCT FROM b.t) AS wrong
-FROM (SELECT i, t || '' AS t FROM ccf) a FULL JOIN ccf b ON a.i = b.i;
+FROM (SELECT i, replace(t, '~none~', '') AS t FROM ccf) a FULL JOIN ccf b ON a.i = b.i;
 
 
 loop run 0 3

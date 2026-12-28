@@ -87,7 +87,7 @@ HASH_JOIN (est=400) Join Type: MARK; Conditions: ref = #0
   IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id; Column Filter: (id <= 13993)
 
 
-# EXISTS with <> joins the rows as they are, and a comparison looks up the distinct outer rows.
+# With many rows per key EXISTS reads the minimum and maximum of each key, or the one that decides a range.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE EXISTS (SELECT 1 FROM sj_plain p WHERE p.grp = f.grp AND p.v <> f.id);
@@ -118,7 +118,43 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
                   CTE_SCAN (est=2000) CTE Index: 18
 
 
-# Without an equality the distinct outer values are compared.
+query
+EXPLAIN (FORMAT compact) SELECT f.id, EXISTS (SELECT 1 FROM sj_plain p WHERE p.grp = f.grp AND p.v >= f.id) AS found FROM sj_few f;
+----
+X
+
+
+# With few rows per key it joins the rows as they are.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE EXISTS (SELECT 1 FROM sj_keyed k WHERE k.id = f.ref AND k.id > f.grp);
+----
+X
+
+
+# Two ranges need every row of a key.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE EXISTS (SELECT 1 FROM sj_plain p WHERE p.grp = f.grp AND p.v > f.id AND p.id < f.ref);
+----
+X
+
+
+# A join below IN only has to find one match for each row.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE f.ref IN (SELECT w.id FROM sj_wide w JOIN sj_plain p ON p.grp = w.grp);
+----
+X
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE f.ref NOT IN (SELECT k.id FROM sj_plain p JOIN sj_keyed k ON p.id = k.id);
+----
+X
+
+
+# Without an equality it reads one row of the subquery.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE NOT EXISTS (SELECT 1 FROM sj_plain p WHERE p.v > f.grp);

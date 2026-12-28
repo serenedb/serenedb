@@ -107,7 +107,8 @@ const JSONNode* JSONNode::Get(idx_t index) const {
   return element;
 }
 
-bool JSONEquals(const JSONNode& left, const JSONNode& right) {
+static bool NodesEqual(const JSONNode& left, const JSONNode& right,
+                       JSONNodePair& unequal) {
   if (left.type != right.type) {
     const bool left_int = left.IsInteger();
     if (!left_int || !right.IsInteger()) {
@@ -145,7 +146,7 @@ bool JSONEquals(const JSONNode& left, const JSONNode& right) {
             break;
           }
         }
-        if (!other || !JSONEquals(*(member + 1), *other)) {
+        if (!other || !JSONEquals(*(member + 1), *other, unequal)) {
           return false;
         }
         member = (member + 1)->Next();
@@ -160,7 +161,7 @@ bool JSONEquals(const JSONNode& left, const JSONNode& right) {
       auto l = left.First();
       auto r = right.First();
       for (uint32_t i = 0; i < left.size; i++) {
-        if (!JSONEquals(*l, *r)) {
+        if (!JSONEquals(*l, *r, unequal)) {
           return false;
         }
         l = l->Next();
@@ -180,6 +181,22 @@ bool JSONEquals(const JSONNode& left, const JSONNode& right) {
     default:
       return true;
   }
+}
+
+bool JSONEquals(const JSONNode& left, const JSONNode& right,
+                JSONNodePair& unequal) {
+  if (NodesEqual(left, right, unequal)) {
+    return true;
+  }
+  if (!unequal.left) {
+    unequal = {&left, &right};
+  }
+  return false;
+}
+
+bool JSONEquals(const JSONNode& left, const JSONNode& right) {
+  JSONNodePair unequal;
+  return JSONEquals(left, right, unequal);
 }
 
 const char* JSONTypeDescription(const JSONNode& node) {

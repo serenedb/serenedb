@@ -165,11 +165,9 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
 
   class [[nodiscard]] AccessScopeGuard final {
    public:
-    AccessScopeGuard(optional_ptr<ClientContext> context,
-                     const AccessScope& scope)
-      : _context{context && (scope.during_execution || !context->IsExecuting())
-                   ? context
-                   : nullptr},
+    AccessScopeGuard(ClientContext& context, const AccessScope& scope)
+      : _context{scope.during_execution || !context.IsExecuting() ? &context
+                                                                  : nullptr},
         _previous{_context ? _context->access_scope : nullptr} {
       if (_context) {
         _context->access_scope = &scope;

@@ -76,14 +76,14 @@ JoinRelationSet& JoinRelationSetManager::GetJoinRelation(RelationIndex index) {
 
 JoinRelationSet& JoinRelationSetManager::GetEmptyJoinRelationSet() {
   if (!empty_relation_set) {
-    const irs::containers::NodeHashSet<RelationIndex> empty_bindings = {};
+    const irs::containers::FlatHashSet<RelationIndex> empty_bindings = {};
     empty_relation_set = GetJoinRelation(empty_bindings);
   }
   return *empty_relation_set.get();
 }
 
 JoinRelationSet& JoinRelationSetManager::GetJoinRelation(
-  const irs::containers::NodeHashSet<RelationIndex>& bindings) {
+  const irs::containers::FlatHashSet<RelationIndex>& bindings) {
   _sorted.assign(bindings.begin(), bindings.end());
   absl::c_sort(_sorted);
   return GetJoinRelation(_sorted);

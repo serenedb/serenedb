@@ -67,12 +67,12 @@ struct HttpRequest {
   };
 
   HttpMethod method = HttpMethod::Other;
+  bool keep_alive = true;
   std::string_view target;
   std::span<const Field> headers;
   std::span<const HttpParam> params;
   std::span<const HttpParam> query;
   message::SequenceView body;
-  bool keep_alive = true;
 
   std::string_view Header(HttpHeader name) const {
     for (const auto& field : headers) {

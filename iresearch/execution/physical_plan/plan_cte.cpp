@@ -144,8 +144,7 @@ class CTEOrderUse {
     const bool children_in_order =
       op.SinksInOrder() ||
       (!op.IsSource() &&
-       (in_order ||
-        op.OperatorOrder() == OrderPreservationType::FIXED_ORDER));
+       (in_order || op.OperatorOrder() == OrderPreservationType::FIXED_ORDER));
     for (const PhysicalOperator& child : op.GetChildren()) {
       Visit(child, children_in_order);
     }

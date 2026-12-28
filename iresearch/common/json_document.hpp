@@ -600,6 +600,7 @@ class JSONStringWriter {
  private:
   JSONWriteFlags flags;
   bool pretty;
+  bool after_key = false;
   std::string buffer;
   char* target = nullptr;
   idx_t target_capacity = 0;
@@ -608,7 +609,6 @@ class JSONStringWriter {
   std::vector<uint32_t> counts;
   std::vector<TreeFrame<JSONNode>> node_frames;
   std::vector<TreeFrame<JSONBuildValue>> build_frames;
-  bool after_key = false;
 };
 
 class JSONWriteTarget {

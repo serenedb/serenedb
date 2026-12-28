@@ -70,10 +70,10 @@ class CTEConsumerGlobalSourceState : public GlobalSourceState {
     }
   }
 
+  std::atomic<bool> unregistered{false};
   std::shared_ptr<PipelineBroadcastExchange> exchange;
   idx_t consumer_idx;
   idx_t max_threads;
-  std::atomic<bool> unregistered{false};
   std::atomic<idx_t> active_scans{0};
   //! The exchange total grows while the producer outruns its estimate - keeps
   //! the scan progress monotonic

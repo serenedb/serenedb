@@ -41,11 +41,6 @@
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/text_chain.hpp"
 
-namespace irs {
-
-class Tokenizer;
-
-}  // namespace irs
 namespace tests {
 
 // Canonical mapping from JSON / test field-name string to a stable

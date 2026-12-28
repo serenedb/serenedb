@@ -260,6 +260,21 @@ TEST(vector_test, copies_read_only_the_copied_rows) {
   EXPECT_EQ(number[0], 7);
   EXPECT_EQ(number[1], kLast);
 
+  constexpr auto kNotCopied = std::numeric_limits<duckdb::sel_t>::max();
+  std::array<int64_t, 3> entries{10, 20, 30};
+  const duckdb::Vector flat{duckdb::LogicalType::BIGINT,
+                            duckdb::data_ptr_cast(entries.data()),
+                            entries.size()};
+  std::array<duckdb::sel_t, 3> codes{2, 0, 1};
+  const duckdb::Vector dictionary{
+    flat, duckdb::SelectionVector{codes.data(), codes.size()}, codes.size()};
+  ASSERT_EQ(dictionary.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
+  std::array<duckdb::sel_t, 4> rows{kNotCopied, kNotCopied, 1, 0};
+  numbers.Copy(dictionary, duckdb::SelectionVector{rows.data(), rows.size()}, 2,
+               2, 2);
+  EXPECT_EQ(number[2], 10);
+  EXPECT_EQ(number[3], 30);
+
   const auto pair = duckdb::LogicalType::ARRAY(duckdb::LogicalType::BIGINT, 2);
   duckdb::Vector pairs{pair};
   duckdb::ArrayVector::GetChildMutable(pairs).Sequence(0, 1, 16);

@@ -372,9 +372,9 @@ void VectorBuffer::Copy(const Vector& source_p,
         auto& dict_sel = DictionaryVector::SelVector(source);
         // merge the selection vectors and verify the child
         if (sel.IsSet()) {
-          auto new_buffer = dict_sel.Slice(sel, source_offset + copy_count);
-          owned_sel.Initialize(new_buffer);
+          owned_sel.Initialize(dict_sel.Slice(sel, copy_count, source_offset));
           sel_ref = owned_sel;
+          source_offset = 0;
         } else {
           sel_ref = dict_sel;
         }

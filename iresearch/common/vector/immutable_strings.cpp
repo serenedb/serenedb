@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -147,14 +146,8 @@ void CopyImmutable(const Vector& source_p, Vector& target,
     auto& dictionary = source_ref.get();
     auto& dict_sel = DictionaryVector::SelVector(dictionary);
     if (sel_ref.get().IsSet()) {
-      auto& sel = sel_ref.get();
-      auto composed = std::make_shared<SelectionData>(copy_count);
-      auto composed_data = reinterpret_cast<sel_t*>(composed->owned_data.get());
-      for (idx_t i = 0; i < copy_count; i++) {
-        composed_data[i] = UnsafeNumericCast<sel_t>(
-          dict_sel.get_index(sel.get_index(source_offset + i)));
-      }
-      owned_sel.Initialize(std::move(composed));
+      owned_sel.Initialize(
+        dict_sel.Slice(sel_ref.get(), copy_count, source_offset));
       sel_ref = owned_sel;
       source_offset = 0;
       source_count = copy_count;

@@ -398,6 +398,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
            (group_bound && group_bound->boundary.Key().HasValue());
   }
   idx_t MinimumReservation() const;
+  void SizeForThreads(ClientContext& context_p, idx_t thread_count);
   std::unique_ptr<PartitionedTupleData> TakeSpareData(idx_t radix_bits);
   void RecycleData() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   optional_ptr<GroupPruning> Pruning() const {
@@ -411,6 +412,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   std::atomic<idx_t> minimum_reservation;
 
   idx_t number_of_threads;
+  idx_t partition_threads;
   //! Memory limit (from BufferManager)
   const idx_t memory_limit;
   //! Block size (from BufferManager)
@@ -435,8 +437,6 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   //! Uncombined partitioned data that will be put into the AggregatePartitions
   std::unique_ptr<PartitionedTupleData> uncombined_data;
   bool keep_generations;
-  //! Pin properties when scanning
-  TupleDataPinProperties scan_pin_properties;
   //! Synchronizes the transition to exported-only aggregation with concurrent
   //! combines
   SpillPhase spill_phase ABSL_GUARDED_BY(lock);
@@ -484,6 +484,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
     temporary_memory_state(
       TemporaryMemoryManager::Get(context).Register(context)),
     number_of_threads(TaskScheduler::QueryThreads(context)),
+    partition_threads(number_of_threads),
     memory_limit(
       BufferManager::GetBufferManager(context).GetOperatorMemoryLimit()),
     block_alloc_size(
@@ -499,7 +500,6 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
       AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout())),
     config(*this),
     keep_generations(!spill_plan),
-    scan_pin_properties(TupleDataPinProperties::DESTROY_AFTER_DONE),
     stored_allocators_size(0),
     finalize_done(0),
     count_before_combining(0),
@@ -569,6 +569,16 @@ void RadixHTGlobalSinkState::StartLimit() {
                              full_table - 2 * STANDARD_VECTOR_SIZE);
     limit_use = LimitUse::UNDECIDED;
   }
+}
+
+void RadixHTGlobalSinkState::SizeForThreads(ClientContext& context_p,
+                                            idx_t thread_count) {
+  number_of_threads = thread_count;
+  config.Reset();
+  minimum_reservation = MinimumReservation();
+  temporary_memory_state->SetMinimumReservation(minimum_reservation);
+  temporary_memory_state->SetRemainingSizeAndUpdateReservation(
+    context_p, minimum_reservation);
 }
 
 idx_t RadixHTGlobalSinkState::MinimumReservation() const {
@@ -714,7 +724,7 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
 idx_t RadixHTConfig::InitialSinkRadixBits() const {
   static constexpr idx_t ROWS_PER_LIMITED_PARTITION = 16384;
   const auto bits = std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(
-                               std::bit_ceil(sink.number_of_threads)),
+                               std::bit_ceil(sink.partition_threads)),
                              MAXIMUM_INITIAL_SINK_RADIX_BITS);
   const auto& group_limit = sink.radix_ht.op.group_limit;
   if (!group_limit.TakesFirstGroups() ||
@@ -990,13 +1000,8 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
   D_ASSERT(thread_count > 0);
   auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   gstate.Destroy();
-  gstate.number_of_threads = thread_count;
-  gstate.config.Reset();
-  gstate.minimum_reservation = gstate.MinimumReservation();
-  gstate.temporary_memory_state->SetMinimumReservation(
-    gstate.minimum_reservation);
-  gstate.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
-    context, gstate.minimum_reservation);
+  gstate.partition_threads = thread_count;
+  gstate.SizeForThreads(context, thread_count);
   gstate.finalized = false;
   gstate.external = false;
   gstate.any_combined = false;
@@ -1009,7 +1014,6 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
   gstate.stored_allocators.clear();
   gstate.stored_allocators_size = 0;
   gstate.finalize_done = 0;
-  gstate.scan_pin_properties = TupleDataPinProperties::DESTROY_AFTER_DONE;
   gstate.count_before_combining = 0;
   gstate.sink_rows = 0;
   gstate.max_partition_size = 0;
@@ -1026,6 +1030,17 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
   }
   if (gstate.pruning) {
     gstate.pruning->Reset();
+  }
+}
+
+void RadixPartitionedHashTable::AdjustScheduledWorkers(
+  ClientContext& context, GlobalSinkState& gstate_p,
+  idx_t scheduled_workers) const {
+  D_ASSERT(scheduled_workers > 0);
+  auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  D_ASSERT(!gstate.any_combined && !gstate.uncombined_data && !gstate.external);
+  if (!op.group_limit.limit.IsValid()) {
+    gstate.SizeForThreads(context, scheduled_workers);
   }
 }
 
@@ -2376,11 +2391,6 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState& sink_p) const {
   return std::min<idx_t>(partitions_fit, max_threads);
 }
 
-void RadixPartitionedHashTable::SetMultiScan(GlobalSinkState& sink_p) {
-  auto& sink = downCast<RadixHTGlobalSinkState>(sink_p);
-  sink.scan_pin_properties = TupleDataPinProperties::UNPIN_AFTER_DONE;
-}
-
 enum class RadixHTSourceTaskType : uint8_t {
   NO_TASK,
   FINALIZE,
@@ -2918,7 +2928,7 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState& sink,
     } else {
       data_collection.InitializeScan(
         scan_state, selects_rows ? std::vector<column_t>() : gstate.column_ids,
-        sink.scan_pin_properties);
+        TupleDataPinProperties::DESTROY_AFTER_DONE);
     }
   }
   if (ranked) {
@@ -2926,9 +2936,7 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState& sink,
     return;
   }
 
-  const auto destroys_states =
-    sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE &&
-    layout.HasDestructor();
+  const auto destroys_states = layout.HasDestructor();
   idx_t kept = 0;
   while (kept == 0) {
     auto& scanned = selects_rows ? location_chunk : scan_chunk;
@@ -3010,11 +3018,9 @@ idx_t RadixHTLocalSourceState::GatherGroupsOfLimit(
 void RadixHTLocalSourceState::EndScan(RadixHTGlobalSinkState& sink,
                                       RadixHTGlobalSourceState& gstate,
                                       AggregatePartition& partition) {
-  if (sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE) {
-    partition.data->Reset();
-    partition.allocator.reset();
-    partition.import_allocator.reset();
-  }
+  partition.data->Reset();
+  partition.allocator.reset();
+  partition.import_allocator.reset();
   scan_status = RadixHTScanStatus::DONE;
   const absl::MutexLock guard{sink.lock};
   if (++gstate.task_done == sink.partitions.size()) {
@@ -3156,8 +3162,6 @@ void RadixHTLocalSourceState::ScanRanked(RadixHTGlobalSinkState& sink,
   const auto count =
     std::min<idx_t>(STANDARD_VECTOR_SIZE, source.rows.size() - source.emitted);
   if (count == 0) {
-    D_ASSERT(sink.scan_pin_properties ==
-             TupleDataPinProperties::DESTROY_AFTER_DONE);
     scan_state.Reset();
     if (layout.HasDestructor()) {
       GroupedAggregateHashTable::DestroyStates(
@@ -3201,9 +3205,6 @@ SourceResultType RadixPartitionedHashTable::GetData(
 
   auto& gstate = downCast<RadixHTGlobalSourceState>(input.global_state);
   auto& lstate = downCast<RadixHTLocalSourceState>(input.local_state);
-  D_ASSERT(
-    sink.scan_pin_properties == TupleDataPinProperties::UNPIN_AFTER_DONE ||
-    sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE);
 
   if (gstate.finished) {
     return SourceResultType::FINISHED;

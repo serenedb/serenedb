@@ -52,6 +52,7 @@ class LogicalAggregate : public LogicalOperator {
   //! Group statistics (optional)
   std::vector<std::unique_ptr<BaseStatistics>> group_stats;
   GroupLimit group_limit;
+  bool removes_duplicates = false;
 
  public:
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
@@ -66,6 +67,8 @@ class LogicalAggregate : public LogicalOperator {
 
   const Expression& GetExpression(ColumnBinding binding) const;
   const Expression& GetGroupExpression(ProjectionIndex group_index) const;
+  bool IgnoresDuplicates() const;
+  bool KeepsAnyRow() const;
 
  protected:
   void ResolveTypes() override;

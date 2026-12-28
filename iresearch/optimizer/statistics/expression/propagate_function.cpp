@@ -14,10 +14,14 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
+#include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -50,6 +54,15 @@ bool CanInferConstantFromNumericBounds(const BaseStatistics& stats) {
       return !std::is_same_v<T, interval_t>;
     }
   });
+}
+
+column_binding_set_t ReadColumns(const Expression& expr) {
+  column_binding_set_t columns;
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& column) {
+      columns.insert(column.Binding());
+    });
+  return columns;
 }
 
 bool IsFiniteBound(const Value& value) {
@@ -250,6 +263,15 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   }
   if (BoundComparisonExpression::IsComparison(func)) {
     return PropagateComparison(func, expr_ptr);
+  }
+  if (SubqueryValue::IsValue(func) && SubqueryValue::CanThrow(func)) {
+    auto& computation = func.GetChildrenMutable()[0];
+    auto propagated = computation->Copy();
+    auto value_stats = PropagateExpression(propagated);
+    if (ReadColumns(*propagated) == ReadColumns(*computation)) {
+      computation = std::move(propagated);
+    }
+    return value_stats;
   }
   std::vector<BaseStatistics> stats;
   stats.reserve(func.GetChildrenMutable().size());

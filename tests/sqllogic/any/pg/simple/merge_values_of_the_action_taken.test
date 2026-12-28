@@ -128,15 +128,15 @@ n	taken	same	note
 # several columns from one subquery, next to a value that fails for other rows
 statement ok
 MERGE INTO mva_gen t USING (VALUES (1, 0), (2, 1), (4, 0)) s(id, divisor) ON t.id = s.id
-	WHEN MATCHED AND s.divisor > 0 THEN UPDATE SET (a, note) = (SELECT m.a / s.divisor, 'from ' || m.id FROM mva m WHERE m.id = 4)
-	WHEN MATCHED AND t.id = 4 THEN UPDATE SET a = (SELECT max(id) FROM mva) + 1000 / (s.divisor + 1);
+	WHEN MATCHED AND s.divisor > 0 THEN UPDATE SET (a, note) = (SELECT m.a - s.divisor, 'from ' || m.id FROM mva m WHERE m.id = 4)
+	WHEN MATCHED AND t.id = 4 THEN UPDATE SET a = (SELECT max(id) FROM mva) + 1000 / (1 - s.divisor);
 
 
 query
 SELECT id, a, doubled, note FROM mva_gen WHERE id IN (2, 4) ORDER BY id;
 ----
 id	a	doubled	note
-2	20	40	from 4
+2	19	38	from 4
 4	1007	2014	NULL
 
 

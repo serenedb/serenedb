@@ -234,21 +234,21 @@ class PlainReader final : public FrameReader<T> {
         return;
       }
     }
+    if (For() || this->Shuffled()) {
+      this->DecodeWindow(row);
+      return;
+    }
     this->_scan = row == this->_next;
     const auto f = this->FrameOf(row);
     const auto m = this->Meta(f);
     const auto end = this->EndRow(f);
-    const auto rows = static_cast<uint32_t>(end - m.frame.first_entry);
     std::shared_ptr<DecodedFrame> held;
     const uint8_t* view = nullptr;
-    if (For() || this->Shuffled()) {
-      DecodeInto(m, rows, this->Rows(rows), f);
-      view = reinterpret_cast<const uint8_t*>(this->Rows(rows));
-    } else if (m.frame.comp_len == m.frame.raw_len) {
+    if (m.frame.comp_len == m.frame.raw_len) {
       view = this->Data(m);
     } else {
-      view = this->Inflated(m, reinterpret_cast<uint8_t*>(this->Rows(rows)), f,
-                            held);
+      auto* rows = this->Rows(end - m.frame.first_entry);
+      view = this->Inflated(m, reinterpret_cast<uint8_t*>(rows), f, held);
     }
     this->_view_held = std::move(held);
     this->Window(view, m.frame.first_entry, end);
@@ -264,22 +264,42 @@ class PlainReader final : public FrameReader<T> {
         return this->DecodeBlockDirect(row, count, out);
       }
     }
+    if (For() || this->Shuffled()) {
+      return this->DecodeRange(row, count, out);
+    }
     const auto f = this->FrameOf(row);
     const auto end = this->EndRow(f);
-    if (For() && !this->Shuffled()) {
-      const auto rows = std::min<uint64_t>(count, end - row);
-      WidenAdd(this->Source(f, this->Meta(f), row), rows, this->_f.stored,
-               static_cast<U>(_own.base), out);
-      return rows;
-    }
     if (this->FirstRow(f) != row || end - row > count) {
       return 0;
     }
-    const auto rows = static_cast<uint32_t>(end - row);
+    const auto m = this->Meta(f);
+    auto* bytes = reinterpret_cast<uint8_t*>(out);
     this->_scan = true;
-    DecodeInto(this->Meta(f), rows, out, f);
+    if (const auto* src = this->Inflated(m, bytes, f, this->_held);
+        src != bytes) {
+      std::memcpy(out, src, m.frame.raw_len);
+    }
     this->_next = end;
-    return rows;
+    return end - row;
+  }
+
+  void Decode(uint32_t f, uint64_t row, uint32_t rows, U* out) {
+    const auto m = this->Meta(f);
+    const auto* src = this->Source(f, m, row);
+    const auto base = static_cast<U>(_own.base);
+    if (!this->Shuffled()) {
+      WidenAdd(src, rows, this->_f.stored, base, out);
+      return;
+    }
+    const auto lane = this->EndRow(f) - m.frame.first_entry;
+    if (!For()) {
+      Unshuffle(src, lane, rows, this->_f.stored,
+                reinterpret_cast<uint8_t*>(out));
+      return;
+    }
+    if constexpr (sizeof(T) > 1) {
+      UnshuffleWidenAdd(src, lane, rows, this->_f.stored, base, out);
+    }
   }
 
   const T* StoredRows(uint64_t row, uint64_t count) {
@@ -327,31 +347,6 @@ class PlainReader final : public FrameReader<T> {
  private:
   bool For() const noexcept {
     return !this->Packed() && this->_f.stored < this->_f.width;
-  }
-
-  void DecodeInto(const NumericFrameMeta& m, uint32_t rows, U* out,
-                  uint32_t frame) {
-    auto* bytes = reinterpret_cast<uint8_t*>(out);
-    if (!For() && !this->Shuffled()) {
-      if (const auto* src = this->Inflated(m, bytes, frame, this->_held);
-          src != bytes) {
-        std::memcpy(out, src, m.frame.raw_len);
-      }
-      return;
-    }
-    const auto* src = this->Inflated(m, nullptr, frame, this->_held);
-    if (!For()) {
-      Unshuffle(src, rows, this->_f.stored, bytes);
-      return;
-    }
-    if constexpr (sizeof(T) > 1) {
-      if (this->Shuffled()) {
-        UnshuffleWidenAdd(src, rows, this->_f.stored, static_cast<U>(_own.base),
-                          out);
-        return;
-      }
-    }
-    WidenAdd(src, rows, this->_f.stored, static_cast<U>(_own.base), out);
   }
 
   IRS_NO_INLINE T ReadLanes(uint64_t row) {

@@ -147,7 +147,8 @@ static PairDependentJoinSide PreparePairDependentJoinSide(
   result.types = source->types;
   result.names = GenerateInternalColumnNames(result.types.size(), name_prefix);
   result.cte_index = binder.GenerateTableIndex();
-  result.source = std::move(source);
+  result.source = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(),
+                                                    std::move(source));
   for (idx_t i = 0; i < result.payload_count; i++) {
     if (domain_bindings.count(result.bindings[i])) {
       result.domain_positions.push_back(i);

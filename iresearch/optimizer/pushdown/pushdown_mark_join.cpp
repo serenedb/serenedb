@@ -20,10 +20,13 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-static void SimplifyNullSafeSemiJoinConditions(ClientContext& context,
-                                               LogicalComparisonJoin& join) {
+void FilterPushdown::SimplifyNullSafeSemiJoinConditions(
+  LogicalComparisonJoin& join) {
   D_ASSERT(join.join_type == JoinType::SEMI);
-  NotNullExpressionAnalyzer analyzer(context);
+  if (join.looks_up_outer_rows) {
+    return;
+  }
+  NotNullExpressionAnalyzer analyzer(GetContext());
   for (auto& cond : join.conditions) {
     if (!cond.IsComparison() ||
         cond.GetComparisonType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
@@ -50,12 +53,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
   auto& comp_join = downCast<LogicalComparisonJoin>(*op);
   D_ASSERT(join.join_type == JoinType::MARK);
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-           op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
            op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN);
 
   right_bindings.insert(comp_join.mark_index);
-  FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
-  FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
+  FilterPushdown left_pushdown(optimizer, options);
+  FilterPushdown right_pushdown(optimizer, options);
 #ifdef DEBUG
   bool simplified_mark_join = false;
 #endif
@@ -77,7 +79,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
       // we can turn this into a SEMI join if the filter is on only the marker
       if (filters[i]->filter->GetExpressionType() ==
             ExpressionType::BOUND_COLUMN_REF &&
-          convert_mark_joins && comp_join.convert_mark_to_semi) {
+          options.convert_mark_joins && comp_join.convert_mark_to_semi) {
         // filter just references the marker: turn into semi join
 #ifdef DEBUG
         simplified_mark_join = true;
@@ -108,7 +110,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
               break;
             }
           }
-          if (all_null_values_are_equal && convert_mark_joins &&
+          if (all_null_values_are_equal && options.convert_mark_joins &&
               comp_join.convert_mark_to_semi) {
 #ifdef DEBUG
             simplified_mark_join = true;
@@ -126,7 +128,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
   left_pushdown.RewriteChild(*op, 0);
   right_pushdown.RewriteChild(*op, 1);
   if (join.join_type == JoinType::SEMI) {
-    SimplifyNullSafeSemiJoinConditions(GetContext(), comp_join);
+    SimplifyNullSafeSemiJoinConditions(comp_join);
   }
   return PushFinalFilters(std::move(op));
 }

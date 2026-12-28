@@ -1,10 +1,10 @@
 # description: states of one aggregate over arguments of different types combine: numbers of one scale, values the state keeps in their own type, and counts
 
 statement ok
-CREATE TABLE small AS SELECT i::INTEGER AS i, i::SMALLINT AS s, (i / 2)::DECIMAL(4,1) AS d, DATE '2020-01-01' + i::INTEGER AS day FROM range(1, 8) t(i);
+CREATE TABLE small AS SELECT i::INTEGER AS i, i::SMALLINT AS s, (i * 0.5)::DECIMAL(4,1) AS d, DATE '2020-01-01' + i::INTEGER AS day FROM range(1, 8) t(i);
 
 statement ok
-CREATE TABLE large AS SELECT i::BIGINT * 1000000000 AS i, (i * 7)::HUGEINT AS s, (i / 2)::DECIMAL(12,1) AS d, (i / 4)::DECIMAL(18,2) AS fine, i / 4 AS f, TIMESTAMP '2020-01-05 12:00:00' + INTERVAL (i) HOUR AS moment FROM range(1, 8) t(i);
+CREATE TABLE large AS SELECT i::BIGINT * 1000000000 AS i, (i * 7)::HUGEINT AS s, (i * 0.5)::DECIMAL(12,1) AS d, (i * 0.25)::DECIMAL(18,2) AS fine, i * 0.25::DOUBLE AS f, TIMESTAMP '2020-01-05 12:00:00' + INTERVAL (i) HOUR AS moment FROM range(1, 8) t(i);
 
 query
 SELECT finalize(combine_aggr(a)) AS total, finalize(combine_aggr(b)) AS mean, finalize(combine_aggr(c)) AS least, finalize(combine_aggr(d)) AS most, finalize(combine_aggr(e)) AS bits FROM (

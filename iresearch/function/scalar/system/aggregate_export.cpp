@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -377,7 +378,8 @@ std::optional<uint8_t> NumberScale(const LogicalType& type) {
 
 class StateSource {
  public:
-  explicit StateSource(const LogicalType& state) : _layout{state.Base()} {
+  explicit StateSource(const LogicalType& state)
+    : _layout{state.WithoutName()} {
     const auto& properties = state.GetExtensionInfo()->properties;
     _function = StringValue::Get(properties.at("function_name"));
     std::map<idx_t, Value> constants;
@@ -395,7 +397,7 @@ class StateSource {
              (Holds(from) && target.Holds(to));
     };
     const auto [from, to] =
-      std::ranges::mismatch(_arguments, target._arguments, converts);
+      absl::c_mismatch(_arguments, target._arguments, converts);
     return _function == target._function &&
            (from == _arguments.end() || to == target._arguments.end());
   }

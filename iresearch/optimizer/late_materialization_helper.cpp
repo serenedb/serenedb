@@ -32,6 +32,10 @@ std::unique_ptr<LogicalGet> LateMaterializationHelper::CreateLHSGet(
   new_get->input_table_types = rhs.input_table_types;
   new_get->input_table_names = rhs.input_table_names;
   new_get->scope = rhs.scope;
+  if (new_get->function.set_scan_order) {
+    new_get->function.set_scan_order(binder.context, nullptr,
+                                     new_get->bind_data.get());
+  }
   auto& column_ids = rhs.GetColumnIds();
   for (auto& filter_entry : rhs.table_filters) {
     auto& expr_filter = downCast<ExpressionFilter>(filter_entry.Filter());

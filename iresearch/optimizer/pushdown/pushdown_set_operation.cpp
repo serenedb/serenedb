@@ -9,13 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -43,29 +41,6 @@ static void ReplaceSetOpBindings(std::vector<ColumnBinding>& bindings,
     });
 }
 
-static bool ComparesArguments(const Expression& expr) {
-  switch (expr.GetExpressionType()) {
-    case ExpressionType::COMPARE_BETWEEN:
-    case ExpressionType::COMPARE_IN:
-    case ExpressionType::OPERATOR_IS_NULL:
-    case ExpressionType::OPERATOR_IS_NOT_NULL:
-      return true;
-    default:
-      return BoundComparisonExpression::IsComparison(expr);
-  }
-}
-
-static bool AgreesOnEqualValues(const Expression& expr) {
-  const bool compares = ComparesArguments(expr);
-  return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
-    if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-      return compares ||
-             !TypeVisitor::EqualValuesCanDiffer(child.GetReturnType());
-    }
-    return AgreesOnEqualValues(child);
-  });
-}
-
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_UNION ||
@@ -90,7 +65,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
     FilterPushdown child_pushdown(optimizer, convert_mark_joins,
                                   projection_mode);
     for (auto& original_filter : filters) {
-      if (only_compared && !AgreesOnEqualValues(*original_filter->filter)) {
+      if (only_compared && !setop.AgreesOnEqualRows(optimizer.context,
+                                                    *original_filter->filter)) {
         continue;
       }
       // first create a copy of the filter

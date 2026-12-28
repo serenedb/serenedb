@@ -13,9 +13,57 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <memory>
+#include <span>
+
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
+
+bool ComparesArguments(const Expression& expr) {
+  switch (expr.GetExpressionType()) {
+    case ExpressionType::COMPARE_BETWEEN:
+    case ExpressionType::COMPARE_IN:
+      return true;
+    default:
+      return BoundComparisonExpression::IsComparison(expr);
+  }
+}
+
+bool HasCollation(ClientContext& context, const LogicalType& type) {
+  std::unique_ptr<Expression> value =
+    std::make_unique<BoundReferenceExpression>(type, 0);
+  return ExpressionBinder::PushCollation(context, value, type,
+                                         CollationType::EQUALITY_COLLATIONS);
+}
+
+bool AgreesOnEqualValues(ClientContext& context, const Expression& expr,
+                         std::span<const LogicalType> columns) {
+  const auto type = expr.GetExpressionType();
+  const bool tests_null = type == ExpressionType::OPERATOR_IS_NULL ||
+                          type == ExpressionType::OPERATOR_IS_NOT_NULL;
+  const bool compares = ComparesArguments(expr);
+  return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
+    if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+      const auto& column = columns
+        [downCast<BoundColumnRefExpression>(child).Binding().column_index];
+      return tests_null ||
+             (!HasCollation(context, column) &&
+              (compares || !TypeVisitor::EqualValuesCanDiffer(column)));
+    }
+    return AgreesOnEqualValues(context, child, columns);
+  });
+}
+
+}  // namespace
 
 LogicalSetOperation::LogicalSetOperation(TableIndex table_index,
                                          idx_t column_count,
@@ -61,6 +109,14 @@ LogicalSetOperation::LogicalSetOperation(
 
 std::vector<TableIndex> LogicalSetOperation::GetTableIndex() const {
   return std::vector<TableIndex>{table_index};
+}
+
+bool LogicalSetOperation::AgreesOnEqualRows(ClientContext& context,
+                                            const Expression& condition) {
+  if (types.empty()) {
+    ResolveOperatorTypes();
+  }
+  return AgreesOnEqualValues(context, condition, types);
 }
 
 std::string LogicalSetOperation::GetName() const {

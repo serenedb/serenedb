@@ -55,6 +55,8 @@ class LogicalSetOperation : public LogicalOperator {
   std::vector<TableIndex> GetTableIndex() const override;
   std::string GetName() const override;
 
+  bool AgreesOnEqualRows(ClientContext& context, const Expression& condition);
+
  protected:
   void ResolveTypes() override { types = children[0]->types; }
 };

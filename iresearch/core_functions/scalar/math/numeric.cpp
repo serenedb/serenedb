@@ -44,6 +44,8 @@ static std::unique_ptr<FunctionData> BindIEEEFloatingUnary(
   if (Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())) {
     bound_function.SetFunctionCallback(
       ScalarFunction::UnaryFunction<double, double, IEEE_OP>);
+    // a NaN outside of the domain is greater than every value inside
+    bound_function.DropArgProperties();
   } else {
     bound_function.SetFunctionCallback(
       ScalarFunction::UnaryFunction<double, double, ERROR_OP>);

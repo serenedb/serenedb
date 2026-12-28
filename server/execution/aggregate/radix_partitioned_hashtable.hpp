@@ -24,6 +24,7 @@ struct AggregatePartition;
 struct RowsOfTop {
   double rows_before = 0;
   idx_t rows = 0;
+  idx_t groups = 0;
   idx_t in_top = 0;
 };
 

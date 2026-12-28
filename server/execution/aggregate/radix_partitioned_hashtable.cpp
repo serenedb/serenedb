@@ -1449,7 +1449,8 @@ RowsOfTop RadixPartitionedHashTable::CountRowsOfTop(
   D_ASSERT(gstate.pruning);
   const auto limit = op.group_limit.limit.GetIndex();
   if (ht.SkipsLookups()) {
-    return {lstate.sunk_before, ht.Count(), std::min(limit, ht.Count())};
+    return {lstate.sunk_before, ht.Count(), ht.Count(),
+            std::min(limit, ht.Count())};
   }
   const auto rows = std::make_unique_for_overwrite<data_ptr_t[]>(ht.Count());
   const auto groups = ht.GroupRows(rows.get(), ht.Count());
@@ -1461,10 +1462,10 @@ RowsOfTop RadixPartitionedHashTable::CountRowsOfTop(
   };
   const auto all = sum(groups);
   if (groups <= limit) {
-    return {lstate.sunk_before, all, all};
+    return {lstate.sunk_before, all, groups, all};
   }
   gstate.pruning->NthLargest(counts.get(), groups);
-  return {lstate.sunk_before, all, sum(limit)};
+  return {lstate.sunk_before, all, groups, sum(limit)};
 }
 
 void RadixPartitionedHashTable::DecideLimit(GlobalSinkState& gstate_p,

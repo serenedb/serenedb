@@ -319,6 +319,7 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
   Read read = Read::EVERYTHING;
   std::atomic<bool> has_many_groups{false};
   std::atomic<idx_t> judged_rows{0};
+  std::atomic<idx_t> judged_groups{0};
   std::atomic<idx_t> judged_rows_in_top{0};
   //! Whether or not the aggregate is finished
   bool finished = false;
@@ -750,6 +751,12 @@ void PhysicalHashAggregate::SinkDistinct(ExecutionContext& context,
   }
 }
 
+static bool IsColumn(const std::unique_ptr<Expression>& expr) {
+  const auto recoded = CMUtils::GetWrappedInput(*expr);
+  return (recoded ? *recoded : *expr).GetExpressionType() ==
+         ExpressionType::BOUND_REF;
+}
+
 static bool CountsFirst(ExecutionContext& context,
                         const PhysicalHashAggregate& op,
                         HashAggregateGlobalSinkState& gstate,
@@ -780,8 +787,12 @@ static bool CountsFirst(ExecutionContext& context,
     before = {};
   }
   const auto judged = gstate.judged_rows += top.rows - before.rows;
+  const auto groups = gstate.judged_groups += top.groups - before.groups;
   const auto in_top = gstate.judged_rows_in_top += top.in_top - before.in_top;
-  return 2 * judged >= threads * FIRST_JUDGED_ROWS && 2 * in_top <= judged;
+  const auto most_in_top =
+    absl::c_all_of(op.counted_scan->keys.expressions, IsColumn) ? judged / 2
+                                                                : groups;
+  return 2 * judged >= threads * FIRST_JUDGED_ROWS && in_top <= most_in_top;
 }
 
 SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,

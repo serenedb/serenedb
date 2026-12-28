@@ -31,7 +31,6 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -64,10 +63,6 @@ std::unique_ptr<LogicalOperator> RowGroupPruner::Optimize(
 }
 
 static bool ReturnsEveryGroup(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_DISTINCT) {
-    return downCast<LogicalDistinct>(op).distinct_type ==
-           DistinctType::DISTINCT;
-  }
   if (op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     return false;
   }
@@ -214,7 +209,6 @@ bool RowGroupPruner::TryOptimize(LogicalOperator& op) const {
     if (op_type == LogicalOperatorType::LOGICAL_FILTER ||
         op_type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
         op_type == LogicalOperatorType::LOGICAL_WINDOW ||
-        op_type == LogicalOperatorType::LOGICAL_DISTINCT ||
         op_type == LogicalOperatorType::LOGICAL_UNNEST ||
         op_type == LogicalOperatorType::LOGICAL_SAMPLE) {
       group_limit = GroupsOfRows(current_op, row_limit, row_offset);

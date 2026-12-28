@@ -167,7 +167,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_WINDOW);
   auto& window = downCast<LogicalWindow>(*op);
-  FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);
+  FilterPushdown pushdown(optimizer, options);
 
   // 1. Loop through the expressions, find the window expressions and
   // investigate the partitions if a filter applies to a partition in each

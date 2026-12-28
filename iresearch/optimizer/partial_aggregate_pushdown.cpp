@@ -27,6 +27,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
@@ -148,18 +149,6 @@ static bool ContainsAggregateInput(const LogicalOperator& op) {
   return false;
 }
 
-static bool JoinContainsDelimGet(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_DELIM_GET) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (JoinContainsDelimGet(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 static bool IsPushdownJoinType(JoinType join_type) {
   return join_type == JoinType::INNER || join_type == JoinType::LEFT ||
          join_type == JoinType::RIGHT;
@@ -181,9 +170,6 @@ static bool GetPushdownOperators(LogicalOperator& op, LogicalAggregate*& aggr,
     return false;
   }
   join = &downCast<LogicalComparisonJoin>(child);
-  if (JoinContainsDelimGet(*join)) {
-    return false;
-  }
   return IsPushdownJoinType(join->join_type) && !join->HasProjectionMap() &&
          join->children.size() == 2 && !join->conditions.empty();
 }
@@ -1232,7 +1218,7 @@ bool PartialAggregatePushdown::FuseInterveningProjections(LogicalOperator& op) {
     input_can_throw =
       input_can_throw ||
       absl::c_any_of(expressions, [](const std::unique_ptr<Expression>& expr) {
-        return expr->CanThrow();
+        return SubqueryValue::CanThrow(*expr);
       });
   }
   auto& aggr = downCast<LogicalAggregate>(op);

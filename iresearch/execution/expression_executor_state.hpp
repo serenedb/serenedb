@@ -87,6 +87,8 @@ struct ExecuteFunctionState : public ExpressionState {
   //! ID of the input dictionary Vector
   std::string current_input_dictionary_id;
   std::string failed_input_dictionary_id;
+  idx_t sparse_rows = 0;
+  idx_t previous_sparse_rows = 0;
 };
 
 struct UndecidedRows {

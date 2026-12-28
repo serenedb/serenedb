@@ -706,6 +706,42 @@ TEST(AggregateHashTableTest, SlotsStayFreeWhileTheyFitTheCache) {
             Table::GetRoomyCapacity(170'000, kCachedBytes));
 }
 
+TEST(AggregateHashTableTest, MoreKeptRowsThanFitMakeTheTableGrow) {
+  using Table = duckdb::GroupedAggregateHashTable;
+  constexpr duckdb::idx_t kCapacity = 4 * STANDARD_VECTOR_SIZE;
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  for (const size_t kept :
+       {size_t{Table::ResizeThreshold(kCapacity)},
+        size_t{Table::ResizeThreshold(kCapacity)} + 1, size_t{kCapacity} + 1}) {
+    SCOPED_TRACE(kept);
+    Table table{context, allocator, types, std::vector<LogicalType>{},
+                std::vector{CountOfRows()}};
+    std::vector<int64_t> keys(kept);
+    absl::c_iota(keys, int64_t{0});
+    const auto add_keys = [&] {
+      VisitChunks(keys, 0, 1, [&](auto rows) {
+        duckdb::DataChunk chunk;
+        chunk.Initialize(allocator, types);
+        SetKeys(chunk, rows);
+        duckdb::DataChunk payload;
+        table.AddChunk(chunk, payload, {0});
+      });
+    };
+    add_keys();
+    const auto rows = table.AllRows();
+    table.KeepRows(rows.data(), rows.size(), kCapacity);
+    EXPECT_EQ(kept, table.Count());
+    EXPECT_LE(kept, table.ResizeThreshold());
+    EXPECT_EQ(
+      kept <= Table::ResizeThreshold(kCapacity) ? kCapacity : 2 * kCapacity,
+      table.Capacity());
+    add_keys();
+    EXPECT_EQ(kept, table.Count());
+  }
+}
+
 std::atomic<size_t> destroyed_states{0};
 
 TEST(AggregateHashTableTest, RowsGivenAwayAreFreedAndDestroyedOnce) {

@@ -312,6 +312,8 @@ def _pairs() -> list[tuple[str, str]]:
 
 
 def test_two_sessions_end_like_one(own_server) -> None:
+    with psycopg.connect(own_server.dsn(), autocommit=True) as session:
+        session.execute("SET GLOBAL fsync_mode = 'none'")
     todo = _pairs()
     wrong: list[str] = []
     lock = threading.Lock()

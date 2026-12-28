@@ -36,5 +36,3 @@ statement error
 SELECT timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC+99';
 ----
 <REGEX>:(?s).*UTC\+99.*
-
-

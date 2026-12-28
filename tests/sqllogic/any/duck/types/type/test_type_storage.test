@@ -1,4 +1,4 @@
 show-column-names false
 
-statement error A table cannot be created with a 'TYPE' column
+statement error (A table cannot be created with a 'TYPE' column|column "v" has pseudo-type type)
 CREATE TABLE T  (v TYPE);

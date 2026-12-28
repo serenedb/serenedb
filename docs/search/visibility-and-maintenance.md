@@ -85,14 +85,14 @@ A [view- or external-data-backed index](./views.md) holds a snapshot of its sour
 
 ## Schema changes on an indexed table
 
-An inverted index pins every column it reads, including columns reached only through an [indexed expression](./what-to-index.md#indexing-expressions) -- for example a struct sub-field such as `(s['id']::INTEGER)` pins the whole `s` column:
+An inverted index follows the changes of its table. It reads the columns it lists and those that an [indexed expression](./what-to-index.md#indexing-expressions) of it uses: `(s['id']::INTEGER)` reads the column `s`.
 
-- **`RENAME` column, table or index** -- allowed; the index follows the rename.
-- **`ADD COLUMN`** -- allowed; the index is unaffected.
-- **`ALTER COLUMN ... TYPE`** on a pinned column -- rejected with `Cannot change the type of column "⟨column⟩": index "⟨index⟩" depends on it`; the index stores values of the old type. Drop the index first, change the type, then recreate it.
-- **`ADD` / `DROP` / `RENAME` of a struct field** on a pinned column -- rejected the same way, even when the indexed expression targets a *different* sub-field (the whole column is pinned). Drop the index first.
-- **`DROP COLUMN`** on a pinned column -- allowed; it drops every index that covers the column.
-- **`DROP COLUMN`** on any other column -- allowed, including one that comes before a pinned column.
+- **`RENAME` column, table or index** -- the index follows the rename.
+- **`ADD COLUMN`** -- the index is unaffected.
+- **`ALTER COLUMN ... TYPE`** on a column that the index reads -- the index is rebuilt over the converted values in the same statement. The statement fails when the index cannot be made over the new type, such as a text search dictionary on a column that becomes an `INTEGER`.
+- **`ADD` / `DROP` / `RENAME` of a struct field** in a column that the index reads -- the index is rebuilt too. The statement fails when an indexed expression uses the field that is dropped or renamed: drop the index first, then create it again over the changed column.
+- **`DROP COLUMN`** on a column that the index reads -- drops the index.
+- **`DROP COLUMN`** on any other column -- the index is unaffected.
 
 See [Rewrites and concurrent changes](../reference/sql/statements/alter-table.md#rewrites-and-concurrent-changes) in the `ALTER TABLE` reference for how these statements treat concurrent writers.
 
@@ -104,7 +104,7 @@ Tuning is mostly about the background cadence and segment layout; use only the o
 - **Row-group size** -- `row_group_size` sets how many rows the columnstore of a table, or of an index on a view, groups together, for norm columns too; norms share this one setting. A row group holds at most that many rows: compaction keeps the row groups of a segment that holds a full one, so a merged segment can hold shorter ones where its sources ended. It must be a multiple of the vector size (2048), and it is also the unit a scan hands to one worker: a table whose segments hold few row groups cannot spread a scan over more threads than it has row groups, so lower it when rows are expensive to materialise and the table is small. It is fixed when the table, or the index on a view, is created.
 - **Block size** -- `block_size` sets how finely a table's text columns are cut into [segments](../data/compression.md#segments-and-row-groups): a smaller value reads less around a single row and compresses a little worse. It is a power of two from 16384 to 262144 (the default), is fixed at `CREATE TABLE`, and its default comes from the database's `BLOCK_SIZE` and then the `default_block_size` setting.
 - **Index and load order** -- create the index after a load of single-row `INSERT ... ON CONFLICT` statements in one transaction: each of them took 3 to 5 times as long with the index in place. For other loads, creating the index first was as fast or faster: one `INSERT ... SELECT` of 100,000 vectors took 4.2 seconds with an `hnsw` index in place and 4.4 seconds with the index created afterwards, and the index came out the same size.
-- **Whole-relation aggregates** -- `count(*)` over a table or an index relation (`FROM my_index`) without a `WHERE` clause is answered from the document counts, without reading any document. `min` and `max` of numeric and temporal `INCLUDE`d columns and of keyword columns are answered the same way while the relation holds no deleted documents; deleted documents are dropped by compaction, and until then `min` and `max` read the documents. `EXPLAIN` shows no index scan for an aggregate answered this way.
+- **Whole-relation aggregates** -- `count(*)` over a table or an index relation (`FROM my_index`) without a `WHERE` clause is answered from the document counts, without reading any document. `count(column)`, `min` and `max` of numeric and temporal `INCLUDE`d columns and of keyword columns, `sum` and `avg` of integer and `DECIMAL` ones, and `sum` and `avg` of the `octet_length` of a text or `BLOB` column are answered the same way, as are those of its `length` if every text in it is ASCII. They read the documents while the relation holds deleted or updated ones, which compaction removes, and when the query has any other aggregate beside them. `EXPLAIN` shows no index scan for an aggregate answered this way.
 - **Top-K** -- set [`optimize_top_k`](./relevance.md#top-k-queries-and-wand-pruning) to accelerate `ORDER BY <scorer> ... LIMIT k`.
 - **Write memory** -- [`segment_memory_max`](#write-memory) sets the segment size a write produces and what the write holds in memory.
 

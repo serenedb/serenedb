@@ -21,6 +21,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 
 #include <algorithm>
 #include <array>
@@ -34,13 +36,14 @@
 #include <iresearch/common/local_file_system.hpp>
 #include <iresearch/common/memory_mapped_file.hpp>
 #include <iresearch/common/open_file_info.hpp>
+#include <iresearch/common/page_residency.hpp>
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/common/serializer/buffered_file_reader.hpp>
 #include <iresearch/common/serializer/buffered_file_writer.hpp>
 #include <iresearch/common/typedefs.hpp>
 #include <iresearch/common/virtual_file_system.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/default_init_allocator.hpp>
 #include <span>
 #include <string>
@@ -63,6 +66,7 @@ using duckdb::idx_t;
 using duckdb::IOException;
 using duckdb::LocalFileSystem;
 using duckdb::MappedFileAccess;
+using duckdb::PageResidency;
 using duckdb::QueryContext;
 using duckdb::VirtualFileSystem;
 
@@ -179,6 +183,32 @@ TEST_F(FileIOTest, MappingsReadEvictedRangesBackFromTheFile) {
   mapped->Evict(kSize - 10, 100);
   mapped->Evict(kSize + 10, 100);
   ASSERT_EQ(std::memcmp(mapped->GetData(0, kSize), data.data(), kSize), 0);
+  mapped->Close();
+  fs.RemoveFile(path);
+}
+
+TEST_F(FileIOTest, AnUnalignedPrefetchReadsItsLastPage) {
+  LocalFileSystem fs;
+  const auto path = (test_dir() / "mapped_file_unaligned.bin").string();
+  constexpr idx_t kRequest = 128 * 1024;
+  constexpr idx_t kStart = PageResidency::kPageSize / 2;
+  {
+    std::vector<data_t> data(4 * kRequest, 7);
+    WriteNewFile(fs, path, data);
+    fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE)->Sync();
+  }
+  auto mapped = fs.MemoryMapFile(path, FileFlags::FILE_FLAGS_READ, {});
+  mapped->Evict(0, mapped->Size());
+  const auto* last = mapped->GetData(kStart + kRequest - 1, 1);
+  if (PageResidency::IsResident(last, 1)) {
+    GTEST_SKIP() << "this file system keeps its pages in memory";
+  }
+  mapped->Prefetch(kStart, kRequest);
+  const auto deadline = absl::Now() + absl::Seconds(10);
+  while (!PageResidency::IsResident(last, 1) && absl::Now() < deadline) {
+    absl::SleepFor(absl::Milliseconds(1));
+  }
+  EXPECT_TRUE(PageResidency::IsResident(last, 1));
   mapped->Close();
   fs.RemoveFile(path);
 }
@@ -432,8 +462,8 @@ TEST_F(FileIOTest, ScatteredReadsFillBuffersInOrder) {
     handle->Write(QueryContext(), bytes.data(), kSize, 0);
     handle->Sync();
   }
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   VirtualFileSystem vfs;
   FileSystem* wrappers[] = {
     fs.get(),
@@ -510,9 +540,9 @@ TEST_F(FileIOTest, BufferedReaderContinuesFromEachSeek) {
 }
 
 TEST_F(FileIOTest, FileSystemWrappersForwardWritersAndWritebackHints) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
-  auto& vfs = FileSystem::GetFileSystem(*db.instance);
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
+  auto& vfs = irs::Runtime::Get().Files();
   auto& client = FileSystem::GetFileSystem(*con.context);
   const auto path = (test_dir() / "wrapped_writer.bin").string();
   std::array<char, 5000> written;
@@ -536,8 +566,8 @@ TEST_F(FileIOTest, FileSystemWrappersForwardWritersAndWritebackHints) {
 }
 
 TEST_F(FileIOTest, GzipAndZstdRoundTripWritesOfDifferentSizes) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   auto& fs = FileSystem::GetFileSystem(*con.context);
   std::string data;
   data.reserve(3 * CompressedFile::PIECE_BYTES + 8);

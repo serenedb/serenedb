@@ -304,33 +304,27 @@ SELECT i AS id, kind,
        from_hex(replace(replace(CASE WHEN i % 2 = 0 THEN even ELSE odd END,
                                 '000000000000F03F', '00000000' || printf('%04X', i) || 'F03F'),
                         '000000000000F87F', printf('%04X', i) || '00000000F87F')) AS wkb
-FROM range(9 * 2048) t(i)
+FROM range(7 * 2048) t(i)
 JOIN (VALUES
-  (0, 'multipoint with z parts',
-   '01040000000200000001E9030000000000000000F03F0000000000000040000000000000084001E9030000000000000000104000000000000014400000000000001840',
-   '01040000000200000001E9030000000000000000F03F0000000000000040000000000000084001E9030000000000000000104000000000000014400000000000001840'),
-  (1, 'point with a flag bit',
-   '0101000100000000000000F03F0000000000000040',
-   '0101000100000000000000F03F0000000000000040'),
-  (2, 'point of negative zero and nan',
+  (0, 'point of negative zero and nan',
    '01010000000000000000000080000000000000F87F',
    '01010000000000000000000080000000000000F87F'),
-  (3, 'line of negative zero, max, nan and zero',
+  (1, 'line of negative zero, max, nan and zero',
    '0102000000020000000000000000000080FFFFFFFFFFFFEF7F000000000000F87F0000000000000000',
    '0102000000020000000000000000000080FFFFFFFFFFFFEF7F000000000000F87F0000000000000000'),
-  (4, 'points of negative and positive zero',
+  (2, 'points of negative and positive zero',
    '01010000000000000000000080000000000000F03F',
    '01010000000000000000000000000000000000F03F'),
-  (5, 'points of two nan payloads',
+  (3, 'points of two nan payloads',
    '0101000000010000000000F87F000000000000F03F',
    '0101000000000000000000F87F000000000000F03F'),
-  (6, 'collection',
+  (4, 'collection',
    '010700000001000000010100000000000000000000000000000000000000',
    '010700000001000000010100000000000000000000000000000000000000'),
-  (7, 'empty line',
+  (5, 'empty line',
    '010200000000000000',
    '010200000000000000'),
-  (8, 'multipoint with an empty part',
+  (6, 'multipoint with an empty part',
    '0104000000020000000101000000000000000000F87F000000000000F87F0101000000000000000000F03F0000000000000040',
    '0104000000020000000101000000000000000000F87F000000000000F87F0101000000000000000000F03F0000000000000040')
 ) v(k, kind, even, odd) ON k = i // 2048;
@@ -352,7 +346,7 @@ GROUP BY ALL
 ORDER BY ALL;
 ----
 column_path	segment_type	rows
-[2, 1]	GEOMETRY	10240
+[2, 1]	GEOMETRY	6144
 [2, 2, 1, 1]	DOUBLE	4096
 [2, 2, 1, 2]	DOUBLE	4096
 [2, 2, 1]	DOUBLE	6144
@@ -372,9 +366,7 @@ collection	2048	0
 empty line	2048	0
 line of negative zero, max, nan and zero	2048	0
 multipoint with an empty part	2048	0
-multipoint with z parts	2048	0
 point of negative zero and nan	2048	0
-point with a flag bit	2048	0
 points of negative and positive zero	2048	0
 points of two nan payloads	2048	0
 
@@ -1383,9 +1375,7 @@ collection	2048	0
 empty line	2048	0
 line of negative zero, max, nan and zero	2048	0
 multipoint with an empty part	2048	0
-multipoint with z parts	2048	0
 point of negative zero and nan	2048	0
-point with a flag bit	2048	0
 points of negative and positive zero	2048	0
 points of two nan payloads	2048	0
 

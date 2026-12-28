@@ -3,11 +3,10 @@ target_sources(
     PRIVATE
         array.cpp
         backup.cpp
-        catalog_introspect.cpp
         encode_key.cpp
         es.cpp
         formatting.cpp
-        function_alias.cpp
+        functions.cpp
         hash.cpp
         jobs.cpp
         json.cpp

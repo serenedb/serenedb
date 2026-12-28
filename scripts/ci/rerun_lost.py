@@ -8,15 +8,18 @@ import urllib.parse
 
 WORKFLOWS = {"build-manual.yml": True, "jobs-schedule.yml": True, "bench-cloud-manual.yml": False}
 LOST = ("lost communication with the server", "received a shutdown signal")
+LOST_IN_LOG = "##[error]The runner has received a shutdown signal"
 RERUNS = 5
 WAIT = 600
 POLL = 10
 
 
-def gh(path, method="GET"):
-    res = subprocess.run(["gh", "api", "-X", method, path], capture_output=True, text=True)
+def gh(path, method="GET", text=False):
+    res = subprocess.run(["gh", "api", "--allow-escape-sequences", "-X", method, path], capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"gh api {method} {path}: {res.stderr.strip()}")
+    if text:
+        return res.stdout
     return json.loads(res.stdout) if res.stdout.strip() else None
 
 
@@ -34,8 +37,10 @@ def on_aws_failed(job):
     return job.get("conclusion") == "failure" and (job.get("runner_name") or "").startswith("aws-")
 
 
-def vm_lost(annotations):
-    return any(text in (a.get("message") or "") for a in annotations for text in LOST)
+def vm_lost(repo, job_id, api):
+    notes = api(f"repos/{repo}/check-runs/{job_id}/annotations")
+    return (any(text in (a.get("message") or "") for a in notes for text in LOST)
+            or LOST_IN_LOG in api(f"repos/{repo}/actions/jobs/{job_id}/logs", text=True))
 
 
 def decide(run, newer, jobs, lost):
@@ -69,8 +74,7 @@ def plan(repo, run_id, attempt, api, sleep=time.sleep):
         r["id"] != run["id"] and r["created_at"] > run["created_at"]
         for r in api(f"repos/{repo}/actions/workflows/{workflow}/runs?branch={branch}&per_page=100")["workflow_runs"])
     jobs = list(pages(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest", "jobs", api))
-    lost = {j["id"] for j in jobs
-            if on_aws_failed(j) and vm_lost(api(f"repos/{repo}/check-runs/{j['id']}/annotations"))}
+    lost = {j["id"] for j in jobs if on_aws_failed(j) and vm_lost(repo, j["id"], api)}
     return run, decide(run, newer, jobs, lost)
 
 

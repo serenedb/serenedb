@@ -29,7 +29,7 @@ SELECT column_name, column_type
 FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/nested.ndjson'));
 ----
 id	BIGINT
-loc	STRUCT("type" VARCHAR, coordinates JSON[])
+loc	STRUCT(<slt:ignore>type<slt:ignore>VARCHAR, coordinates JSON[])
 tag	VARCHAR
 
 # Detection fires at any depth
@@ -72,8 +72,8 @@ query rowsort
 SELECT column_name, column_type
 FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/near_miss.ndjson', geojson=true));
 ----
-a	STRUCT("type" VARCHAR)
-b	STRUCT("type" VARCHAR, coordinates DOUBLE[])
+a	STRUCT(<slt:ignore>type<slt:ignore>VARCHAR)
+b	STRUCT(<slt:ignore>type<slt:ignore>VARCHAR, coordinates DOUBLE[])
 c	STRUCT(kind VARCHAR, coordinates DOUBLE[])
 id	BIGINT
 
@@ -85,7 +85,7 @@ query
 SELECT column_name, column_type
 FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/badcoords.geojsonl'));
 ----
-g	STRUCT("type" VARCHAR, coordinates VARCHAR)
+g	STRUCT(<slt:ignore>type<slt:ignore>VARCHAR, coordinates VARCHAR)
 
 statement ok
 COPY (SELECT '{"g":{"type":1,"coordinates":[1,2]}}' AS c) TO '${__TEST_DIR__}/numtype.geojsonl' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
@@ -94,7 +94,7 @@ query
 SELECT column_name, column_type
 FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/numtype.geojsonl'));
 ----
-g	STRUCT("type" BIGINT, coordinates BIGINT[])
+g	STRUCT(<slt:ignore>type<slt:ignore>BIGINT, coordinates BIGINT[])
 
 # GeoJSON type names are case-sensitive
 statement ok
@@ -104,7 +104,7 @@ query
 SELECT column_name, column_type
 FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/lowercase.geojsonl'));
 ----
-g	STRUCT("type" VARCHAR, coordinates BIGINT[])
+g	STRUCT(<slt:ignore>type<slt:ignore>VARCHAR, coordinates BIGINT[])
 
 # If some records have a geometry there and others have an unrelated object, we fall back to JSON
 statement ok

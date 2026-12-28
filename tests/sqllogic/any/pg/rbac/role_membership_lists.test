@@ -1,0 +1,104 @@
+# GRANT and REVOKE of several roles in one statement, also of built-in ones:
+# every role of the list sees what the ones before it have changed.
+
+statement ok
+CREATE ROLE rml_a;
+
+statement ok
+CREATE ROLE rml_b;
+
+statement ok
+CREATE ROLE rml_c;
+
+statement error
+GRANT pg_monitor TO pg_read_all_settings;
+----
+db error: ERROR: role "pg_monitor" is a member of role "pg_read_all_settings"
+
+
+statement ok
+GRANT rml_a TO pg_monitor;
+
+statement error
+GRANT pg_monitor TO rml_a;
+----
+db error: ERROR: role "pg_monitor" is a member of role "rml_a"
+
+
+statement ok
+GRANT rml_a, rml_b TO rml_c;
+
+statement error
+GRANT rml_c TO rml_b, rml_a;
+----
+db error: ERROR: role "rml_c" is a member of role "rml_b"
+
+
+statement ok
+CREATE ROLE rml_d IN ROLE rml_a, rml_b, rml_c;
+
+statement error
+CREATE ROLE rml_e IN ROLE rml_a ROLE rml_a;
+----
+db error: ERROR: role "rml_e" is a member of role "rml_a"
+
+
+statement ok
+GRANT pg_monitor, pg_read_all_stats, rml_b TO rml_c;
+
+statement ok
+REVOKE pg_monitor, rml_b FROM rml_c;
+
+statement ok
+GRANT rml_a TO rml_b WITH ADMIN OPTION;
+
+statement ok
+SET ROLE rml_b;
+
+statement ok
+GRANT rml_a TO rml_c, rml_d;
+
+statement ok
+RESET ROLE;
+
+statement error
+REVOKE rml_a FROM rml_b;
+----
+db error: ERROR: dependent privileges exist
+HINT: Use CASCADE to revoke them too.
+
+
+query
+SELECT roleid::regrole::text AS role, member::regrole::text AS member,
+       grantor::regrole::text = current_user AS by_me, admin_option
+FROM pg_auth_members
+WHERE roleid::regrole::text LIKE 'rml%' OR member::regrole::text LIKE 'rml%'
+ORDER BY 1, 2, 3;
+----
+role	member	by_me	admin_option
+pg_read_all_stats	rml_c	t	f
+rml_a	pg_monitor	t	f
+rml_a	rml_b	t	t
+rml_a	rml_c	f	f
+rml_a	rml_c	t	f
+rml_a	rml_d	f	f
+rml_a	rml_d	t	f
+rml_b	rml_d	t	f
+rml_c	rml_d	t	f
+
+statement ok
+REVOKE rml_a, rml_b, rml_c FROM rml_b, rml_d CASCADE;
+
+query
+SELECT roleid::regrole::text AS role, member::regrole::text AS member
+FROM pg_auth_members
+WHERE roleid::regrole::text LIKE 'rml%' OR member::regrole::text LIKE 'rml%'
+ORDER BY 1, 2;
+----
+role	member
+pg_read_all_stats	rml_c
+rml_a	pg_monitor
+rml_a	rml_c
+
+statement ok
+DROP ROLE rml_a, rml_b, rml_c, rml_d;

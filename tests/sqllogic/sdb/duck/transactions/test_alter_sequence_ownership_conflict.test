@@ -29,20 +29,17 @@ connection con2
 statement ok
 START TRANSACTION;
 
-# This fails because a newer version of 'seq' exists, as a DELETED_ENTRY
-# because of the 'DROP TABLE tbl1 CASCADE'
-# serened's OWNED BY names a column, as above, and serened words the conflict its own way
+# serened's OWNED BY names a column, as above, and serened reports the conflict to the one that commits second
 connection con2
-statement error
+statement ok
 ALTER SEQUENCE seq OWNED BY tbl2.id;
-----
-db error: ERROR: could not serialize access due to concurrent update of "seq"
-
 
 connection con1
 statement ok
 COMMIT;
 
 connection con2
-statement ok
+statement error
 COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "seq"

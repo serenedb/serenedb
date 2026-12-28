@@ -40,6 +40,7 @@
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -49,7 +50,7 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
-#include "iresearch/formats/column/codecs/numeric/alp_scan.tpp"
+#include "iresearch/formats/column/codecs/numeric/alp_scan.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -785,9 +786,8 @@ class AlpCompressionState {
       FlushSegment();
     }
 
-    if (_nulls_idx) {
-      _stats_writer.SetHasNull();
-    }
+    _stats_writer.AddNulls(_nulls_idx);
+    _stats_writer.AddValues(_vector_idx - _nulls_idx);
     if (_vector_idx != _nulls_idx) {
       numeric::UpdateStats(_stats_writer, _input_vector, _vector_idx);
     }
@@ -891,11 +891,11 @@ class AlpCompressionState {
   ColumnDataCheckpointData& _checkpoint_data;
   CompressedSegment _segment;
   duckdb::StatsWriter<T> _stats_writer;
+  uint32_t _next_vector_byte_index_start = kMetadataPointerSize;
   idx_t _vector_idx = 0;
   idx_t _nulls_idx = 0;
   idx_t _data_bytes_used = 0;
   idx_t _metadata_offset = kBlockSize;
-  uint32_t _next_vector_byte_index_start = kMetadataPointerSize;
   T _input_vector[kVectorSize] = {};
   uint16_t _vector_null_positions[kVectorSize] = {};
   AlpCompressionData<T> _compression_data;
@@ -1075,9 +1075,10 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::SelectionVector& sel, idx_t& sel_count,
                const duckdb::TableFilter&,
                duckdb::TableFilterState& filter_state) {
-  auto& scan_state = state.scan_state->Cast<AlpScanState<T>>();
+  auto& scan_state = utils::downCast<AlpScanState<T>>(*state.scan_state);
   const auto& checker =
-    *filter_state.Cast<duckdb::ExpressionFilterState>().zonemap_checker;
+    *utils::downCast<duckdb::ExpressionFilterState>(filter_state)
+       .zonemap_checker;
   auto verdict = duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if (checker.IsFullyCompiled()) {
     if (!scan_state.filter_group_stats) {

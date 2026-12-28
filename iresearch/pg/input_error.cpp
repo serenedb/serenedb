@@ -24,7 +24,6 @@
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/pg/deserialize.hpp>
-#include <iresearch/pg/hooks.hpp>
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -35,6 +34,10 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <source_location>
 #include <string>
+
+#include "catalog/session.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/utils/session.hpp"
 
 namespace irs::pg {
 namespace {
@@ -51,28 +54,6 @@ std::exception_ptr DecimalOverflow(const duckdb::LogicalType& type) {
                  " must round to an absolute value less than ",
                  digits != 0 ? absl::StrCat("10^", digits) : "1", ".")),
     std::source_location::current()});
-}
-
-std::string TypeName(duckdb::ClientContext& context,
-                     const duckdb::LogicalType& type) {
-  const auto oid = Type2Oid(type);
-  if (const auto* builtin = FindBaseType(oid)) {
-    if (BuiltinLogicalType(*builtin).id() != type.id()) {
-      return absl::AsciiStrToLower(type.ToString());
-    }
-    if (const auto name = SqlTypeName(static_cast<int32_t>(oid));
-        !name.empty()) {
-      return std::string{name};
-    }
-  }
-  std::string name;
-  const auto format = [&] { name = GetHooks().type_name(context, oid); };
-  if (context.transaction.HasActiveTransaction()) {
-    format();
-  } else {
-    context.RunFunctionInTransaction(format);
-  }
-  return name;
 }
 
 std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
@@ -108,6 +89,31 @@ std::exception_ptr SqlError(int code, std::string message) {
 std::exception_ptr InvalidUtf8Error(std::string_view field) {
   return SqlError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
                   duckdb::CopyInvalidUtf8(field));
+}
+
+std::string TypeName(duckdb::ClientContext& context,
+                     const duckdb::LogicalType& type) {
+  const auto oid = Type2Oid(type);
+  if (const auto* builtin = FindBaseType(oid)) {
+    if (BuiltinLogicalType(*builtin).id() != type.id()) {
+      return absl::AsciiStrToLower(type.ToString());
+    }
+    if (const auto name = SqlTypeName(static_cast<int32_t>(oid));
+        !name.empty()) {
+      return std::string{name};
+    }
+  }
+  std::string name;
+  const auto format = [&] {
+    name = sdb::pg::AsView(sdb::pg::FormatTypeOut(
+      sdb::pg::MakeSession(&context), oid, std::nullopt));
+  };
+  if (context.Session().HasTransaction()) {
+    format();
+  } else {
+    context.RunFunctionInTransaction(format);
+  }
+  return name;
 }
 
 std::exception_ptr InputError(duckdb::ClientContext& context,

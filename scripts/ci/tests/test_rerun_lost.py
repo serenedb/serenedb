@@ -1,3 +1,4 @@
+import os
 import re
 import sys
 from pathlib import Path
@@ -12,6 +13,7 @@ import rerun_lost  # noqa: E402
 LOST = "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection."
 SHUTDOWN = "The runner has received a shutdown signal. This can happen when the runner service is stopped."
 FAILED_TEST = "Process completed with exit code 1."
+CANCELED = "The operation was canceled."
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 
@@ -26,8 +28,11 @@ def job(jid, runner, conclusion="failure"):
     return {"id": jid, "runner_name": runner, "conclusion": conclusion}
 
 
-def api_of(states, jobs, notes, branch_runs=()):
-    def api(path):
+def api_of(states, jobs, notes, branch_runs=(), logs=None):
+    def api(path, text=False):
+        if text:
+            jid = int(re.fullmatch(r"repos/o/r/actions/jobs/(\d+)/logs", path).group(1))
+            return (logs or {}).get(jid, "")
         if re.fullmatch(r"repos/o/r/actions/runs/\d+", path):
             got = states[int(path.rsplit("/", 1)[1])]
             return got.pop(0) if len(got) > 1 else got[0]
@@ -44,9 +49,9 @@ def api_of(states, jobs, notes, branch_runs=()):
     return api
 
 
-def plan(target, jobs, notes, branch_runs=(), attempt=1):
-    return rerun_lost.plan("o/r", target["id"], attempt, api_of({target["id"]: [target]}, jobs, notes, branch_runs),
-                           sleep=lambda s: None)[1]
+def plan(target, jobs, notes, branch_runs=(), attempt=1, logs=None):
+    api = api_of({target["id"]: [target]}, jobs, notes, branch_runs, logs)
+    return rerun_lost.plan("o/r", target["id"], attempt, api, sleep=lambda s: None)[1]
 
 
 def test_a_run_that_failed_only_by_losing_aws_vms_reruns_its_failed_jobs():
@@ -57,6 +62,14 @@ def test_a_run_that_failed_only_by_losing_aws_vms_reruns_its_failed_jobs():
 def test_a_lost_vm_beside_a_real_failure_reruns_only_the_lost_job():
     jobs = {1: [job(11, "aws-i-0abc"), job(12, "aws-i-0def")]}
     assert plan(run(1), jobs, {11: [FAILED_TEST], 12: [LOST]}) == ("rerun-job", 12)
+
+
+def test_a_lost_vm_only_the_jobs_log_names_counts_and_another_cancel_or_a_test_that_prints_the_message_does_not():
+    jobs = {1: [job(11, "aws-i-0abc")]}
+    lost = f"2026-12-25T15:15:23.7838611Z ##[error]{SHUTDOWN}\n2026-12-25T15:15:34.4339828Z ##[error]{CANCELED}\n"
+    assert plan(run(1), jobs, {11: [CANCELED]}, logs={11: lost}) == ("rerun-failed-jobs", 1)
+    assert plan(run(1), jobs, {11: [CANCELED]}, logs={11: f"2026-12-25T15:15:34.4339828Z ##[error]{CANCELED}\n"}) is None
+    assert plan(run(1), jobs, {11: [FAILED_TEST]}, logs={11: f"2026-12-25T15:15:23.7838611Z E  {SHUTDOWN}\n"}) is None
 
 
 def test_a_real_failure_or_a_lost_runner_off_aws_is_left_alone():
@@ -102,17 +115,29 @@ def test_an_attempt_that_never_finishes_fails_the_job():
         rerun_lost.plan("o/r", 1, 1, api, sleep=lambda s: None)
 
 
+def test_a_log_with_terminal_colours_is_read_as_text_and_any_other_answer_as_json(monkeypatch, tmp_path):
+    fake = tmp_path / "gh"
+    fake.write_text('#!/bin/bash\n'
+                    '[[ "$*" != */logs ]] && { echo \'{"id": 1}\'; exit; }\n'
+                    '[[ "$*" == *--allow-escape-sequences* ]] || { echo "terminal escape sequences" >&2; exit 1; }\n'
+                    'printf "\\033[36mrc=0\\033[0m\\n"\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    assert rerun_lost.gh("repos/o/r/actions/jobs/1/logs", text=True) == "\033[36mrc=0\033[0m\n"
+    assert rerun_lost.gh("repos/o/r/actions/runs/1") == {"id": 1}
+
+
 def test_the_command_reruns_what_the_plan_found_and_a_dry_run_only_prints(monkeypatch, capsys):
     calls = []
     states = {1: [run(1, "bench-cloud-manual.yml", "main")], 2: [run(2)], 3: [run(3, conclusion="success")]}
     jobs = {1: [job(11, "aws-bench-i-0abc")], 2: [job(21, "aws-i-0abc"), job(22, "aws-i-0def")]}
     read = api_of(states, jobs, {11: [LOST], 21: [FAILED_TEST], 22: [LOST]})
 
-    def gh(path, method="GET"):
+    def gh(path, method="GET", text=False):
         if method == "POST":
             calls.append(path)
             return None
-        return read(path)
+        return read(path, text)
 
     monkeypatch.setattr(rerun_lost, "gh", gh)
     assert rerun_lost.main(["--repo", "o/r", "--run", "2", "--attempt", "1", "--dry-run"]) == 0

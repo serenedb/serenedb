@@ -65,8 +65,8 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 
   template<typename Dist>
   void RunFiltered(Dist& dist, detail::TableFilter* table,
-                   detail::TableFilter* columns,
-                   HnswSearchScratch& scratch) const;
+                   detail::TableFilter* columns, HnswSearchScratch& scratch,
+                   HnswColumnFilter column_filter) const;
 
   struct PreparedDistance {
     std::shared_ptr<const PanoramaQuery> panorama;
@@ -82,6 +82,7 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
              std::vector<score_t>& spreads) const;
 
+  VectorMetric _metric;
   const HnswData* _data;
   Lazy<PreparedDistance> _distance;
   AnnQueryCache* _cache;
@@ -90,7 +91,6 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   uint64_t _index_part_postings;
   const ColumnReader* _exact;
   containers::Fixed<float> _query;
-  VectorMetric _metric;
   uint32_t _d;
   uint32_t _record_size;
   uint32_t _ef;

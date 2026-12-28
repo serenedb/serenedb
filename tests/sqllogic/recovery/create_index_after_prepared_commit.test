@@ -1,6 +1,5 @@
 # A commit whose rows were written before CREATE INDEX changed the table's
-# indexes fails: its rows lack the new index's fields, and the index the
-# CREATE INDEX built stays complete.
+# indexes writes them again with the new index, which stays complete.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY dic_ciapc AS
@@ -25,11 +24,8 @@ statement ok
 SET sdb_faults = 'search_commit_prepared';
 
 connection ciapc_writer
-statement async error
+statement async ok
 COMMIT;
-----
-db error: ERROR: could not serialize access due to concurrent update
-
 
 statement ok retry 40 backoff 250ms
 SET sdb_faults = '-search_commit_prepared:parked';
@@ -46,7 +42,7 @@ query
 SELECT count(*) AS n FROM ciapc_body WHERE body @@ 'fox';
 ----
 n
-1
+2
 
 statement ok
 INSERT INTO ciapc VALUES (3, 'fox later');
@@ -55,4 +51,4 @@ query
 SELECT count(*) AS n FROM ciapc_body WHERE body @@ 'fox';
 ----
 n
-2
+3

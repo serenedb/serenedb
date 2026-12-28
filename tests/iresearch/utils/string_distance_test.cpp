@@ -587,6 +587,39 @@ TEST_P(StringDistanceTest, long_edit_distances_match_a_reference) {
     });
 }
 
+TEST_P(StringDistanceTest,
+       long_edit_distances_of_other_costs_match_a_reference) {
+  constexpr Measure kOtherCosts[] = {
+    {.costs = {.insertion = 2, .deletion = 2, .substitution = 3}},
+    {.costs = {.insertion = 2, .deletion = 3, .substitution = 4}},
+    {.costs = {.insertion = 2, .deletion = 2, .substitution = 3, .swap = 3}},
+  };
+  Draws draws{.rng = std::mt19937_64{1'200}};
+  for (const auto& alphabet : {kAlphabets[0], kAlphabets[3], kAlphabets[5]}) {
+    const std::string a = draws.String(alphabet, 1'200);
+    const std::string b = draws.Alike(alphabet, a, 300);
+    for (const auto& measure : kOtherCosts) {
+      EXPECT_EQ(measure.Reference(Units(TextUnit::Character, a),
+                                  Units(TextUnit::Character, b)),
+                measure.Distance(TextUnit::Character, a, b));
+    }
+  }
+}
+
+TEST_P(StringDistanceTest, long_strings_in_another_case_are_no_edits_apart) {
+  Draws draws{.rng = std::mt19937_64{2'000}};
+  for (const size_t size : {70, 300, 2'000}) {
+    const std::string lower = draws.String(kAlphabets[3], size);
+    const std::string upper = absl::AsciiStrToUpper(lower);
+    for (const auto& measure : kMeasures) {
+      for (const uint64_t limit : {uint64_t{3}, uint64_t{100}, kNoLimit}) {
+        EXPECT_EQ(0,
+                  measure.Distance(TextUnit::ByteToLower, lower, upper, limit));
+      }
+    }
+  }
+}
+
 TEST_P(StringDistanceTest, a_limit_holds_wherever_long_strings_exceed_it) {
   ForEachBatch(
     12, {.least = 130, .most = 700, .rows = 100, .edits = 100},
@@ -740,7 +773,7 @@ TEST_P(StringDistanceTest, a_front_replaced_by_an_end_counts_within_a_limit) {
         for (const auto& measure : kMeasures) {
           const int64_t exact = measure.Reference(
             Units(TextUnit::Character, a), Units(TextUnit::Character, b));
-          for (const int64_t limit : {exact - 1, exact}) {
+          for (const int64_t limit : {exact - 1, exact, exact + 2}) {
             ExpectLimited(measure, a, b, exact, static_cast<uint64_t>(limit));
             ExpectLimited(measure, b, a, exact, static_cast<uint64_t>(limit));
           }
@@ -847,6 +880,10 @@ TEST_P(StringDistanceTest, rare_characters_of_long_strings_are_found) {
           ++inserted;
         }
       }
+      const std::string run(100, 'Z');
+      absl::StrAppend(&a, run, "Z");
+      absl::StrAppend(&b, run, "#");
+      ++replaced;
       for (const auto& measure : kMeasures) {
         SCOPED_TRACE(absl::StrCat(distinct, " characters, ", inserted,
                                   " inserted, ", replaced, " replaced"));
@@ -895,7 +932,16 @@ TEST_P(StringDistanceTest, distances_up_to_the_largest_integer_are_exact) {
   expect({.insertion = kLarge}, "", a, kTotal);
   expect({.insertion = kLarge}, a, "", irs::kImpossible);
   expect({.insertion = kLarge}, "", "", 0);
+  expect({.insertion = kLarge, .substitution = 1}, "b", a, kTotal - kLarge + 1);
   expect({.substitution = kLarge}, a, b, kTotal);
+  constexpr int64_t kDeletion = 3 * (int64_t{1} << 61);
+  expect({.insertion = 1,
+          .deletion = kDeletion,
+          .substitution = 1,
+          .swap = kDeletion / 2 + 1},
+         "BxyzA", "AuvB", kDeletion + 4);
+  expect({.insertion = 1, .substitution = 1, .swap = 2}, "BxyA", "AB",
+         irs::kImpossible);
   EXPECT_EQ(kTotal,
             irs::LargestEditDistance({.substitution = kLarge}, kSize, kSize));
   EXPECT_EQ(kLargest,

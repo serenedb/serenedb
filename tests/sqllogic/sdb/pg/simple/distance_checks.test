@@ -229,6 +229,37 @@ QUERY PLAN
 │ ~0 rows                                               │
 ╰───────────────────────────────────────────────────────╯
 
+# A check keeps its name, and a printed plan names the distance
+
+query
+EXPLAIN SELECT levenshtein(name, alias) <= 2 AS close FROM people
+----
+QUERY PLAN
+╭─ PROJECTION ────────╮
+│ Projections: close  │
+│ ~0 rows             │
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: people       │
+│ Projections: name,  │
+│              alias  │
+│ ~0 rows             │
+╰─────────────────────╯
+
+query
+SELECT json_serialize_plan('SELECT levenshtein(name, alias) <= 2 AS close FROM people', optimize := true) LIKE '%"function_name":"levenshtein_distance","comparison_type":"COMPARE_LESSTHANOREQUALTO"%' AS named
+----
+named
+t
+
+# As SQL again, a check is the comparison it was made from
+
+query
+EXPLAIN (SQL) SELECT levenshtein(name, alias) <= 2 AS close, most < damerau_levenshtein(alias, name) AS apart, jaro_winkler_similarity(name, alias) >= 0.8 AS similar FROM (VALUES ('kitten', 'sitting', 3), ('ann', 'anna', 0)) t(name, alias, most)
+----
+QUERY PLAN
+SELECT (levenshtein_distance(r0.c0, r0.c1) <= CAST(2 AS bigint)) AS close, (damerau_levenshtein_distance(r0.c1, r0.c0) > CAST(r0.c2 AS bigint)) AS apart, (jaro_winkler_similarity(r0.c0, r0.c1) >= CAST(0.8 AS double)) AS "similar" FROM (VALUES (CAST('kitten' AS varchar), CAST('sitting' AS varchar), CAST(3 AS integer)), (CAST('ann' AS varchar), CAST('anna' AS varchar), CAST(0 AS integer))) AS r0(c0, c1, c2)
+
 statement error
 SELECT __internal_distance_check('a', 'b', 1)
 ----
@@ -298,6 +329,39 @@ SELECT count(*) FILTER (WHERE (levenshtein(name, alias) = least * 4) IS DISTINCT
 ----
 equal	different	below	huge
 0	0	0	0
+
+# Bounds that don't fit into 64 bits
+
+statement ok
+CREATE TABLE far AS SELECT * FROM (VALUES (1, 'kitten', 'sitting', 3::DECIMAL(38, 0)), (2, 'kitten', 'sitting', 99999999999999999999999::DECIMAL(38, 0)), (3, 'kitten', 'sitting', (-99999999999999999999999)::DECIMAL(38, 0)), (4, 'kitten', 'sitting', 18446744073709551616::DECIMAL(38, 0)), (5, 'kitten', 'sitting', 18446744073709551619::DECIMAL(38, 0)), (6, 'kitten', 'sitting', NULL)) t(i, a, b, m)
+
+query
+EXPLAIN SELECT levenshtein(a, b) <= m, levenshtein(b, a) > m, damerau_levenshtein(a, b) = m FROM far
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────────────────────────╮
+│ Projections:                                      │
+│ levenshtein_distance(a, b, max := m) <= m,        │
+│ levenshtein_distance(b, a, max := m) > m,         │
+│ damerau_levenshtein_distance(a, b, max := m) = m  │
+│ ~6 rows                                           │
+╰─────────────────────────┬─────────────────────────╯
+╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
+│ Table: far                                        │
+│ Projections: a, b, m                              │
+│ ~6 rows                                           │
+╰───────────────────────────────────────────────────╯
+
+query
+SELECT i, levenshtein(a, b) <= m AS at_most, levenshtein(b, a) > m AS above, damerau_levenshtein(a, b) = m AS equal FROM far ORDER BY i
+----
+i	at_most	above	equal
+1	t	f	t
+2	t	f	f
+3	f	t	f
+4	t	f	f
+5	t	f	f
+6	NULL	NULL	NULL
 
 # In filters: constants, both answers of an OR, and a CASE
 

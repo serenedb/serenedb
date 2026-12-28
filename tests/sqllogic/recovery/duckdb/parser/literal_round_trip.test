@@ -145,7 +145,7 @@ SELECT [1, 2, 3, 4, 5][2:[]], [1, 2, 3, 4, 5][[]:2]
 statement error must be a BIGINT
 SELECT [1, 2, 3][[1]:2]
 
-# a struct remap persists its mapping as a struct_pack tree and remaps the column default
+# a struct remap persists its mapping as a struct_pack tree and converts the column default like the rows that are there
 statement ok
 CREATE TABLE s(v STRUCT(a INTEGER, b VARCHAR) DEFAULT {'a': 1, 'b': 'x'})
 
@@ -171,4 +171,4 @@ query
 SELECT v FROM s ORDER BY ALL
 ----
 (1,x,7)
-(1,x,)
+(1,x,7)

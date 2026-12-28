@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2026 SereneDB
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -14,6 +14,8 @@
 /// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 /// See the License for the specific language governing permissions and
 /// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -329,16 +331,16 @@ class LevenshteinAcceptor {
   std::vector<uint64_t> _chi;
   std::vector<uint64_t> _partials;
   std::array<bool, 256> _leads{};
+  uint32_t _chi_size;
+  byte_type _no_distance;
+  TextUnit _unit;
   KeyBytes _bytes;
   mutable std::vector<uint32_t> _steps;
   size_t _slots{0};
   size_t _offsets{0};
   size_t _stride{0};
   size_t _words{0};
-  uint32_t _chi_size;
   uint64_t _mask;
-  byte_type _no_distance;
-  TextUnit _unit;
 };
 
 template<TextUnit kTextUnit>

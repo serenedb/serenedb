@@ -8,7 +8,7 @@ from typing import List
 from shell_harness import ShellTest, shell  # noqa: F401
 
 
-@pytest.mark.parametrize("command", [".sh ls", "!ls", "! ls", ".cd ..", ".log file", ".import file.csv tbl", ".output out", ".once out", ".excel out", ".read myfile.sql", ".pager more", ".edit"])
+@pytest.mark.parametrize("command", [".sh ls", "!ls", "! ls", ".cd ..", ".log file", ".import file.csv tbl", ".output out", ".once out", ".excel out", ".read myfile.sql", ".pager more", ".edit", ".web"])
 def test_safe_mode_command(shell, command):
     test = (
         ShellTest(shell, ['-safe'])
@@ -64,6 +64,26 @@ def test_an_opener_gets_the_output_outside_safe_mode(shell, tmp_path):
     test.run()
     assert '42' in opened.read_text()
 
+
+def test_web_opens_the_last_profile(shell, tmp_path):
+    opened = tmp_path / "opened.html"
+    test = (
+        ShellTest(shell)
+        .env_var("PATH", fake_openers(tmp_path, f'cp "$1" "{opened}"'))
+        .env_var("TEMP", str(tmp_path))
+        .statement('EXPLAIN ANALYZE SELECT 42 AS answer')
+        .statement('.web')
+    )
+    result = test.run()
+    result.check_stdout('Opening query profile in browser: ')
+    assert 'answer' in opened.read_text()
+
+
+def test_web_without_a_profile(shell):
+    result = ShellTest(shell).statement('.web').run()
+    assert result.status_code == 1
+    result.check_stderr('No query profile available - run EXPLAIN ANALYZE first.')
+
 def test_safe_mode_database_basic(shell):
     test = (
         ShellTest(shell, ['-safe'])
@@ -74,14 +94,17 @@ def test_safe_mode_database_basic(shell):
     result = test.run()
     result.check_stdout("6")
 
-@pytest.mark.parametrize("sql", ["COPY (SELECT 42) TO 'test.csv'", "ATTACH 'file.db' AS file"])
-def test_safe_mode_query(shell, sql):
+@pytest.mark.parametrize("sql, refusal", [
+    ("COPY (SELECT 42) TO 'test.csv'", 'disabled'),
+    ("ATTACH '' AS remote (TYPE postgres)", 'enable_external_access is off'),
+])
+def test_safe_mode_query(shell, sql, refusal):
     test = (
         ShellTest(shell, ['-safe'])
         .statement(sql)
     )
     result = test.run()
-    result.check_stderr('disabled')
+    result.check_stderr(refusal)
 
 
 def test_lock_config(shell):
@@ -102,5 +125,25 @@ def test_safe_mode_agent_mode(shell):
     result.check_stdout("| on |")
     assert "Failed to execute query" not in result.stderr, result.stderr
     assert "configuration has been locked" not in result.stderr, result.stderr
+
+@pytest.mark.parametrize("sql", [
+    "PRAGMA disable_optimizer",
+    "PRAGMA enable_progress_bar",
+    "PRAGMA disable_print_progress_bar",
+    "PRAGMA enable_profiling",
+    "PRAGMA disable_profiling",
+    "PRAGMA verify_parallelism",
+    "CALL enable_profiling(format='json')",
+    "CALL disable_profiling()",
+    "CALL enable_logging('QueryLog')",
+    "CALL disable_logging()",
+])
+def test_lock_config_pragma_and_call(shell, sql):
+    test = (
+        ShellTest(shell, ['-safe'])
+        .statement(sql)
+    )
+    result = test.run()
+    result.check_stderr('the configuration has been locked')
 
 # fmt: on

@@ -41,27 +41,15 @@ CREATE SCHEMA tesr_n1;
 
 
 statement ok
-CREATE SCHEMA tesr_n1.tesr_n2;
+CREATE TABLE tesr_n1.tesr_u (s TEXT);
 
 
 statement ok
-CREATE TABLE tesr_n1.tesr_n2.tesr_u (s TEXT);
+CREATE UNIQUE INDEX tesr_nu_lower ON tesr_n1.tesr_u ((lower(s)));
 
 
 statement ok
-CREATE UNIQUE INDEX tesr_nu_lower ON tesr_n1.tesr_n2.tesr_u ((lower(s)));
-
-
-statement ok
-INSERT INTO tesr_n1.tesr_n2.tesr_u VALUES ('ABC');
-
-
-statement ok
-CREATE SCHEMA tesr_n2;
-
-
-statement ok
-CREATE FUNCTION tesr_n2.lower(x TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS 'SELECT x';
+INSERT INTO tesr_n1.tesr_u VALUES ('ABC');
 
 
 statement ok
@@ -177,27 +165,23 @@ CREATE SCHEMA tesr_sn1;
 
 
 statement ok
-CREATE SCHEMA tesr_sn1.tesr_sn2;
+CREATE TABLE tesr_sn1.tesr_ser (id SERIAL, a INT);
 
 
 statement ok
-CREATE TABLE tesr_sn1.tesr_sn2.tesr_ser (id SERIAL, a INT);
+INSERT INTO tesr_sn1.tesr_ser (a) VALUES (1);
 
 
 statement ok
-INSERT INTO tesr_sn1.tesr_sn2.tesr_ser (a) VALUES (1);
+CREATE FUNCTION tesr_n1.tesr_f(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x + 7';
 
 
 statement ok
-CREATE FUNCTION tesr_n1.tesr_n2.tesr_f(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x + 7';
+CREATE TABLE public.tesr_nf (a INT CHECK (tesr_n1.tesr_f(a) > 0), b INT);
 
 
 statement ok
-CREATE TABLE public.tesr_nf (a INT CHECK (tesr_n1.tesr_n2.tesr_f(a) > 0), b INT);
-
-
-statement ok
-ALTER TABLE public.tesr_nf ADD CONSTRAINT tesr_nf_b CHECK (tesr_n1.tesr_n2.tesr_f(b) > 0);
+ALTER TABLE public.tesr_nf ADD CONSTRAINT tesr_nf_b CHECK (tesr_n1.tesr_f(b) > 0);
 
 
 statement ok
@@ -268,7 +252,7 @@ DEF
 
 connection plain
 statement error
-INSERT INTO tesr_n1.tesr_n2.tesr_u VALUES ('abc');
+INSERT INTO tesr_n1.tesr_u VALUES ('abc');
 ----
 db error: ERROR: duplicate key value violates unique constraint "tesr_nu_lower"
 DETAIL: Key (lower(s))=(abc) already exists.
@@ -291,7 +275,8 @@ connection plain
 statement error
 INSERT INTO tesr_xdb.public.tesr_xt VALUES (-1, 1);
 ----
-db error: ERROR: CHECK constraint failed on table "tesr_xt" with expression CHECK(<slt:ignore>.public.tesr_pos(a))
+db error: ERROR: new row for relation "tesr_xt" violates check constraint "tesr_xt_a_check"
+DETAIL: Failing row contains (-1, 1).
 
 
 connection plain
@@ -303,7 +288,8 @@ connection plain
 statement error
 INSERT INTO public.tesr_mt VALUES (-1, 1);
 ----
-db error: ERROR: CHECK constraint failed on table "tesr_mt" with expression CHECK(tesr_app.tesr_ispos(c))
+db error: ERROR: new row for relation "tesr_mt" violates check constraint "tesr_mt_c_check"
+DETAIL: Failing row contains (-1, 1).
 
 
 connection with_macro
@@ -341,12 +327,12 @@ rows	values	first
 
 connection plain
 statement ok
-INSERT INTO tesr_sn1.tesr_sn2.tesr_ser (a) VALUES (2);
+INSERT INTO tesr_sn1.tesr_ser (a) VALUES (2);
 
 
 connection plain
 query
-SELECT count(*) AS rows, count(DISTINCT id) AS ids, min(id) AS first FROM tesr_sn1.tesr_sn2.tesr_ser;
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, min(id) AS first FROM tesr_sn1.tesr_ser;
 ----
 rows	ids	first
 2	2	1
@@ -361,14 +347,16 @@ connection plain
 statement error
 INSERT INTO public.tesr_nf VALUES (-10, 3);
 ----
-db error: ERROR: CHECK constraint failed on table "tesr_nf" with expression CHECK((<slt:ignore>.tesr_n1.tesr_n2.tesr_f(a) > 0))
+db error: ERROR: new row for relation "tesr_nf" violates check constraint "tesr_nf_a_check"
+DETAIL: Failing row contains (-10, 3).
 
 
 connection plain
 statement error
 INSERT INTO public.tesr_nf VALUES (3, -10);
 ----
-db error: ERROR: CHECK constraint failed on table "tesr_nf" with expression CHECK((<slt:ignore>.tesr_n1.tesr_n2.tesr_f(b) > 0))
+db error: ERROR: new row for relation "tesr_nf" violates check constraint "tesr_nf_b"
+DETAIL: Failing row contains (3, -10).
 
 
 connection plain

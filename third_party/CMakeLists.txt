@@ -61,6 +61,7 @@ sdb_add_module(fast_float)
 set(SIMDJSON_ENABLE_THREADS OFF CACHE BOOL "" FORCE)
 set(SIMDJSON_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 set(SIMDJSON_DEVELOPMENT_CHECKS ${SDB_DEV} CACHE BOOL "" FORCE)
+set(SIMDJSON_HAS_BIT_HEADER ON)
 sdb_add_module(simdjson)
 
 ################################################################################
@@ -136,6 +137,7 @@ sdb_add_module(zlib-ng)
 
 # For compatibility
 add_library(ZLIB::ZLIB ALIAS zlib-ng)
+target_compile_definitions(zlib-ng INTERFACE ZLIB_CONST)
 set(ZLIB_FOUND ON CACHE BOOL "" FORCE)
 set(ZLIB_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/zlib-ng" CACHE PATH "" FORCE)
 set(ZLIB_LIBRARY zlib-ng CACHE STRING "" FORCE)
@@ -225,6 +227,10 @@ sdb_add_module(googletest NO_WARNINGS)
 set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
+set(HAVE_STD_REGEX ON)
+set(HAVE_GNU_POSIX_REGEX OFF)
+set(HAVE_POSIX_REGEX ON)
+set(HAVE_STEADY_CLOCK ON)
 sdb_add_module(benchmark)
 
 ################################################################################

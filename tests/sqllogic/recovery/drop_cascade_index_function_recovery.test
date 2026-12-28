@@ -1,12 +1,9 @@
 control substitution on
 
 
-# The index->function dependency edge is captured pre-bind on the index entry
-# (ExpressionData::dependent_functions) and persisted in a sibling vpack tuple
-# (`expression_function_refs`). After a crash + restart, the side-table refs
-# must be re-attached to entries during ReadInternal and AddDependencies must
-# rebuild the PgSqlFunctionDependency::indexes edge -- so DROP FUNCTION RESTRICT
-# remains blocked and CASCADE still drops the index.
+# The dependency of an index on a function of its expression must survive a crash
+# and restart: DROP FUNCTION RESTRICT remains blocked and CASCADE still drops the
+# index.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY clickclack_dict AS keyword() WITH (frequency);

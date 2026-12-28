@@ -1,18 +1,7 @@
 control substitution on
 
-# A trigger hangs off a relation and is recorded in that relation's own data
-# WAL. Both the record and the checkpoint name the relation the way the user
-# does, so replay resolves it against the relation the catalog log has already
-# put back -- and the trigger comes through the restart naming the same table,
-# firing on the same event, and droppable by the same statement.
-#
-# This used to be asserted as a loss. The record resolved its relation before
-# the relation existed, so one CREATE TRIGGER cost the whole database --
-#   Catalog Error: Table with name "public.trec_t" does not exist because
-#   schema "public" does not exist.
-# -- and the trigger was left process-local. What made a durable record
-# unaddressable was the store facade underneath the relation; with the relation
-# owning its own rows there is no second name for the record to resolve to.
+# A trigger comes through a restart naming the same table, firing on the same
+# event, and droppable by the same statement.
 
 
 statement ok

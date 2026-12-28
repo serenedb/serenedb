@@ -1,0 +1,140 @@
+# An argument is evaluated once per call, however often the body reads it.
+
+statement ok
+CREATE SEQUENCE fae_s;
+
+
+statement ok
+CREATE FUNCTION fae_twice(n BIGINT) RETURNS BIGINT LANGUAGE sql AS 'SELECT n * 10 + n';
+
+
+statement ok
+CREATE FUNCTION fae_return(n BIGINT) RETURNS BIGINT LANGUAGE sql RETURN n * 10 + n;
+
+
+statement ok
+CREATE FUNCTION fae_rows(n BIGINT) RETURNS TABLE (a BIGINT, b BIGINT) LANGUAGE sql AS 'SELECT n, n UNION ALL SELECT n + 1, n + 1';
+
+
+statement ok
+CREATE FUNCTION fae_nested(n BIGINT) RETURNS BIGINT LANGUAGE sql AS 'SELECT fae_twice(n) - fae_twice(n) + n';
+
+
+query
+SELECT fae_twice(nextval('fae_s')) AS plain;
+----
+plain
+11
+
+
+query
+SELECT fae_return(nextval('fae_s')) AS returned;
+----
+returned
+22
+
+
+query
+SELECT i, fae_twice(nextval('fae_s')) AS each_row FROM generate_series(1, 2) AS g(i) ORDER BY i;
+----
+i	each_row
+1	33
+2	44
+
+
+query
+SELECT * FROM fae_rows(nextval('fae_s')) ORDER BY a;
+----
+a	b
+5	5
+6	6
+
+
+query
+SELECT fae_nested(nextval('fae_s')) AS nested;
+----
+nested
+6
+
+
+query
+SELECT fae_twice(nextval('fae_s')) = 77 AS filtered WHERE fae_twice(1) = 11;
+----
+filtered
+t
+
+
+query
+SELECT currval('fae_s') AS calls;
+----
+calls
+7
+
+
+query
+SELECT array_remove(ARRAY[8, 9], nextval('fae_s')::INT) AS removed;
+----
+removed
+{9}
+
+
+query
+SELECT array_positions(ARRAY[9, 1, 9], nextval('fae_s')::INT) AS positions;
+----
+positions
+{1,3}
+
+
+query
+SELECT array_replace(ARRAY[10, 1, 10], nextval('fae_s')::INT, 0) AS replaced;
+----
+replaced
+{0,1,0}
+
+
+query
+SELECT json_object_agg_strict(nextval('fae_s')::text, 1) AS strict FROM generate_series(1, 1);
+----
+strict
+{ "11" : 1 }
+
+
+query
+SELECT json_object_agg_unique(nextval('fae_s')::text, 1) AS unique_keys FROM generate_series(1, 1);
+----
+unique_keys
+{ "12" : 1 }
+
+
+query
+SELECT json_object_agg_unique_strict('k', nextval('fae_s')) AS both_rules FROM generate_series(1, 1);
+----
+both_rules
+{ "k" : 13 }
+
+
+query
+SELECT currval('fae_s') AS calls;
+----
+calls
+13
+
+
+statement ok
+DROP FUNCTION fae_nested(BIGINT);
+
+
+statement ok
+DROP FUNCTION fae_rows(BIGINT);
+
+
+statement ok
+DROP FUNCTION fae_return(BIGINT);
+
+
+statement ok
+DROP FUNCTION fae_twice(BIGINT);
+
+
+statement ok
+DROP SEQUENCE fae_s;

@@ -1,0 +1,101 @@
+# A function called by another of its names gets the same rewrites.
+statement ok
+CREATE TABLE rka_t (id INT, body TEXT, d DATE);
+
+
+statement ok
+INSERT INTO rka_t SELECT i, 'Order ' || i || ' shipped', DATE '2024-01-01' + i FROM generate_series(1, 1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE regexp_like(body, 'shipped');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: contains(body, 'shipped')
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE regexp_matches(body, 'shipped');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: contains(body, 'shipped')
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE regexp_like(body, '^Order 7');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: ((body >= 'Order 7') AND (body < 'Order 8'))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE ends_with(body, '');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT datepart('year', d) AS a, date_part('year', d) AS b FROM rka_t;
+----
+QUERY PLAN
+PROJECTION (est=1000) Projections: a, b
+  PROJECTION (est=1000) Projections: a
+    IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT list_element([id, id + 1], 2) AS a, list_extract([id, id + 1], 2) AS b FROM rka_t;
+----
+QUERY PLAN
+PROJECTION (est=1000) Projections: a, b
+  PROJECTION (est=1000) Projections: a
+    IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE add(id, 1) = 5 AND subtract(id, 1) < 10;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: rka_t; Projections: id; Column Filter: (id = 4)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE id + 1 = 5 AND id - 1 < 10;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: rka_t; Projections: id; Column Filter: (id = 4)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT add(id, 0) AS a, subtract(id, 0) AS b, multiply(id, 1) AS c, divide(id, 1) AS d, id + 0 AS e FROM rka_t;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: id, id, id, id, id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT list_apply(list_pack(id), lambda x: x + 1) AS a, apply([id], lambda x: x + 1) AS b, list_transform([id], lambda x: x + 1) AS c FROM rka_t;
+----
+QUERY PLAN
+PROJECTION (est=1000) Projections: a, b, c
+  PROJECTION (est=1000) Projections: a
+    IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: id
+
+
+query
+SELECT add(7, 0) AS a, add(7, 2) AS b, subtract(7, 2) AS c, multiply(7, 0) AS d, divide(7, 2) AS e, mod(7, 4) AS f, TRY(divide(7, 0)) IS NULL AS g;
+----
+a	b	c	d	e	f	g
+7	9	5	0	3	3	t
+
+
+query
+SELECT count(*) FILTER (WHERE regexp_like(body, 'shipped')) AS shipped, count(*) FILTER (WHERE regexp_like(body, '^order 7', 'i')) AS sevens, sum(datepart('year', d)) = sum(extract(year FROM d)) AS years FROM rka_t;
+----
+shipped	sevens	years
+1000	111	t
+
+
+statement ok
+DROP TABLE rka_t;

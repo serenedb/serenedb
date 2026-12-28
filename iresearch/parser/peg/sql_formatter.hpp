@@ -1,49 +1,54 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// sql_formatter.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include <string>
+
 #include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
 
 //! Controls how SQL keywords are cased in the formatted output.
 enum class KeywordCase : uint8_t {
-	//! Uppercase structural keywords (SELECT, FROM, WHERE, …); preserve case
-	//! of unreserved keywords used as identifiers (e.g. "name", "value").
-	//! This is the default.
-	UPPER = 0,
-	//! Lowercase all keywords.
-	LOWER = 1,
-	//! Preserve the original casing of every keyword token.
-	PRESERVE = 2,
+  //! Uppercase structural keywords (SELECT, FROM, WHERE, ...); preserve case
+  //! of unreserved keywords used as identifiers (e.g. "name", "value").
+  //! This is the default.
+  UPPER = 0,
+  //! Lowercase all keywords.
+  LOWER = 1,
+  //! Preserve the original casing of every keyword token.
+  PRESERVE = 2,
 };
 
 //! Configuration for the SQL pretty-printer.
 struct FormatterConfig {
-	//! Number of spaces per indentation level.
-	idx_t indent_size = 4;
+  //! Number of spaces per indentation level.
+  idx_t indent_size = 4;
 
-	//! Maximum character width of a clause keyword + its content when placed on
-	//! a single line.  Clauses whose content fits within this limit are inlined
-	//! (e.g. "FROM orders" instead of "FROM\n    orders").
-	//! Set to 0 to disable inlining and always emit multiline output.
-	idx_t inline_threshold = 100;
+  //! Maximum character width of a clause keyword + its content when placed on
+  //! a single line.  Clauses whose content fits within this limit are inlined
+  //! (e.g. "FROM orders" instead of "FROM\n    orders").
+  //! Set to 0 to disable inlining and always emit multiline output.
+  idx_t inline_threshold = 100;
 
-	//! How to case SQL keywords in the output.
-	KeywordCase keyword_case = KeywordCase::UPPER;
+  //! How to case SQL keywords in the output.
+  KeywordCase keyword_case = KeywordCase::UPPER;
 };
 
 //! Pretty-prints a SQL string using the PEG tokenizer for lexical analysis.
 //! Keywords are uppercased; major clause keywords (SELECT, FROM, WHERE, etc.)
 //! are placed on their own lines; short clauses are optionally inlined based on
 //! FormatterConfig::inline_threshold.
-std::string FormatSQL(const std::string &sql, const FormatterConfig &config = FormatterConfig {});
+std::string FormatSQL(const std::string& sql,
+                      const FormatterConfig& config = FormatterConfig{});
 
-} // namespace duckdb
+}  // namespace duckdb

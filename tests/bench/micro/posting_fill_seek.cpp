@@ -67,12 +67,9 @@
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/window.hpp>
 #include <iresearch/search/docs/make.hpp>
@@ -248,10 +245,7 @@ const Index& IndexOf(size_t docs, bool zipf = false) {
                 std::to_string(docs));
   std::filesystem::remove_all(index.path);
   std::filesystem::create_directories(index.path);
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = index.path.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{index.path.string()};
 
   tests::IndexOptions opts;
   opts.fields =

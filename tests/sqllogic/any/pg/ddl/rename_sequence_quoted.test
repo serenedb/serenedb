@@ -1,0 +1,116 @@
+statement ok
+CREATE SEQUENCE rsq_s;
+
+
+statement ok
+CREATE SEQUENCE rsq_new START 500;
+
+
+statement ok
+CREATE TABLE rsq_t (a BIGINT DEFAULT nextval('rsq_s'), b INT);
+
+
+statement ok
+CREATE VIEW rsq_v AS SELECT nextval('rsq_s') AS n;
+
+
+statement ok
+ALTER SEQUENCE rsq_s RENAME TO "rsq_New";
+
+
+statement count 1
+INSERT INTO rsq_t (b) VALUES (1);
+
+
+query
+SELECT a, b FROM rsq_t;
+----
+a	b
+1	1
+
+
+query
+SELECT n FROM rsq_v;
+----
+n
+2
+
+
+statement ok
+ALTER SEQUENCE "rsq_New" RENAME TO "rsq_Newer";
+
+
+statement count 1
+INSERT INTO rsq_t (b) VALUES (2);
+
+
+query
+SELECT a, b FROM rsq_t ORDER BY b;
+----
+a	b
+1	1
+3	2
+
+
+statement ok
+CREATE SCHEMA rsq_ns;
+
+
+statement ok
+CREATE SEQUENCE rsq_ns.s START 70;
+
+
+statement ok
+CREATE TABLE rsq_u (a BIGINT DEFAULT nextval('rsq_ns.s'), b INT);
+
+
+statement ok
+ALTER SCHEMA rsq_ns RENAME TO "rsq_Ns";
+
+
+statement count 1
+INSERT INTO rsq_u (b) VALUES (1);
+
+
+statement ok
+CREATE SCHEMA "rsq_Other";
+
+
+statement ok
+ALTER SEQUENCE "rsq_Ns".s SET SCHEMA "rsq_Other";
+
+
+statement count 1
+INSERT INTO rsq_u (b) VALUES (2);
+
+
+query
+SELECT a, b FROM rsq_u ORDER BY b;
+----
+a	b
+70	1
+71	2
+
+
+statement ok
+DROP TABLE rsq_u;
+
+
+statement ok
+DROP SCHEMA "rsq_Other" CASCADE;
+
+
+statement ok
+DROP SCHEMA "rsq_Ns";
+
+
+statement ok
+DROP VIEW rsq_v;
+
+
+statement ok
+DROP TABLE rsq_t;
+
+
+statement ok
+DROP SEQUENCE "rsq_Newer", rsq_new;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/pg_catalog/format_type.h"
+#include "pg/catalog/functions/pg_catalog/format_type.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -28,10 +28,10 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include <utility>
 
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
 
 using irs::pg::kInt2;
 using irs::pg::kInt4;
@@ -186,19 +186,15 @@ void FormatTypeFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 }  // namespace
 
 void RegisterFormatTypeFunctions(duckdb::BuiltinFunctions& loader) {
-  duckdb::ScalarFunction format_type_fn{
-    "format_type",
-    {irs::pg::OID(), duckdb::LogicalType::INTEGER},
-    duckdb::LogicalType::VARCHAR,
-    FormatTypeFunction,
-  };
+  auto format_type =
+    SessionScalar({irs::pg::OID(), duckdb::LogicalType::INTEGER},
+                  duckdb::LogicalType::VARCHAR, FormatTypeFunction);
   // psql calls format_type(oid, NULL); with default null handling the NULL
   // typmod nulls the whole result before the function runs.
-  format_type_fn.SetNullHandling(
-    duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-  RegisterScalar(loader, irs::StaticStrings::kPgCatalogSchema, "format_type",
-                 duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
-                 InitSession, {format_type_fn});
+  format_type.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+  RegisterScalars(loader, {{.name = "format_type",
+                            .function = std::move(format_type),
+                            .fallible = true}});
 }
 
 }  // namespace sdb::pg

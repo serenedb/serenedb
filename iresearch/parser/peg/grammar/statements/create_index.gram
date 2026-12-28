@@ -13,7 +13,7 @@ WithOrWithoutOids <- WithOids / WithoutOids
 WithOids <- 'WITH'
 WithoutOids <- 'WITHOUT'
 IndexElement <- Expression IndexOpclass? DescOrAsc? NullsFirstOrLast?
-IndexOpclass <- Identifier DotColLabel? IndexOpclassOptions?
+IndexOpclass <- Identifier DotColLabel* IndexOpclassOptions?
 IndexOpclassOptions <- Parens(List(IndexOpclassOption)?)
 IndexOpclassOption <- ColLabel ('=' DefArg)?
 UniqueIndex <- 'UNIQUE'

@@ -30,7 +30,6 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/numeric_utils.hpp>
 #include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -68,8 +67,8 @@ class ReleasedSegments {
   mutable absl::Mutex _mutex;
   std::vector<ReleasedSegment> _segments ABSL_GUARDED_BY(_mutex);
   std::shared_ptr<const Released> _released ABSL_GUARDED_BY(_mutex);
-  Dropped _dropped ABSL_GUARDED_BY(_mutex);
   bool _closed ABSL_GUARDED_BY(_mutex) = false;
+  Dropped _dropped ABSL_GUARDED_BY(_mutex);
 };
 
 class FileTracker : private util::Noncopyable {
@@ -157,6 +156,8 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 absl::FunctionRef<void(duckdb::FileHandle&)> write,
                 bool durable);
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 absl::FunctionRef<void(duckdb::FileHandle&)> write);
 
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
                       std::span<const std::string> names);

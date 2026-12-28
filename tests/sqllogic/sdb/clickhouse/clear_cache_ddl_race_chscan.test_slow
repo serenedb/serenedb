@@ -5,23 +5,33 @@ statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chcr (TYPE clickhouse);
 
 
+connection ddl
 statement ok
-CREATE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chcr (TYPE clickhouse);
+
+
+connection clear
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chcr (TYPE clickhouse);
+
+
+statement ok
+CREATE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -29,22 +39,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -52,22 +62,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -75,22 +85,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -98,22 +108,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -121,22 +131,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -144,22 +154,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -167,22 +177,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -190,22 +200,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -213,22 +223,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -236,22 +246,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -259,22 +269,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -282,22 +292,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -305,22 +315,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -328,22 +338,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -351,22 +361,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -374,22 +384,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -397,22 +407,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -420,22 +430,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a1 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a1 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -443,22 +453,22 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 connection ddl
 statement async ok
-CREATE OR REPLACE TABLE chcr.default.ccr_t (id BIGINT, a0 VARCHAR);
+CREATE OR REPLACE TABLE chcr.default.ccr_${__DATABASE__} (id BIGINT, a0 VARCHAR);
 
 
 connection clear
 statement async ok
-SELECT count(*) FROM clickhouse_clear_cache();
+SELECT count(*) FROM sdb_clear_server_cache();
 
 
 connection clear
 statement async ok
-EXPLAIN SELECT * FROM chcr.default.ccr_t;
+EXPLAIN SELECT * FROM chcr.default.ccr_${__DATABASE__};
 
 
 wait
@@ -466,18 +476,18 @@ wait
 
 connection ddl
 statement ok
-INSERT INTO chcr.default.ccr_t VALUES (1, 'x');
+INSERT INTO chcr.default.ccr_${__DATABASE__} VALUES (1, 'x');
 
 
 query
-SELECT id, a0 FROM chcr.default.ccr_t;
+SELECT id, a0 FROM chcr.default.ccr_${__DATABASE__};
 ----
 id	a0
 1	x
 
 
 statement ok
-DROP TABLE chcr.default.ccr_t;
+DROP TABLE chcr.default.ccr_${__DATABASE__};
 
 
 statement ok

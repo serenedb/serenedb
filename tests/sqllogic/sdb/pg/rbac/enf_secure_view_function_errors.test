@@ -1,0 +1,123 @@
+# A secure view hides one row through a join. A function that can fail runs only on the rows that the view returns, so an
+# error can't show a hidden value. The hidden id lies between the visible ones, so no range of the join excludes it.
+
+statement ok
+DROP ROLE IF EXISTS esvf_reader;
+
+
+statement ok
+CREATE ROLE esvf_reader LOGIN PASSWORD 'esvf_pw';
+
+
+statement ok
+CREATE TABLE esvf_data (id INT, setting TEXT, typmod INT, classid OID, json_text TEXT);
+
+
+statement ok
+INSERT INTO esvf_data VALUES
+    (1, 'search_path', -1, 1259, '{"a": 1}'),
+    (2, 'esvf_hidden_value', 12345, 424242, 'esvf_hidden_text'),
+    (3, 'TimeZone', -1, 1259, '{"a": 2}');
+
+
+statement ok
+CREATE TABLE esvf_allowed (id INT);
+
+
+statement ok
+INSERT INTO esvf_allowed VALUES (1), (3);
+
+
+statement ok
+CREATE SECURE VIEW esvf_visible AS
+SELECT d.* FROM esvf_data d JOIN esvf_allowed a ON d.id = a.id;
+
+
+statement ok
+GRANT SELECT ON esvf_visible TO esvf_reader;
+
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible WHERE current_setting(setting) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible WHERE current_setting(setting, false) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible WHERE format_type(1186, typmod) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible WHERE information_schema._pg_interval_type(1186, typmod) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible WHERE pg_describe_object(classid, 1, 0) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible WHERE (pg_identify_object(classid, 1, 0)).type IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible WHERE pg_get_acl(classid, 1, 0)::TEXT IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection esvf_r user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_visible WHERE json(json_text) IS DISTINCT FROM 'null';
+----
+n
+2
+
+
+# the same condition over the table itself fails
+
+statement error
+SELECT count(*) AS n FROM esvf_data WHERE current_setting(setting) IS DISTINCT FROM 'x';
+----
+db error: ERROR: unrecognized configuration parameter "esvf_hidden_value"<slt:ignore>
+
+
+statement error
+SELECT count(*) AS n FROM esvf_data WHERE format_type(1186, typmod) IS DISTINCT FROM 'x';
+----
+db error: ERROR: invalid INTERVAL typmod: 0x3039
+
+
+statement ok
+DROP VIEW esvf_visible;
+
+
+statement ok
+DROP ROLE esvf_reader;

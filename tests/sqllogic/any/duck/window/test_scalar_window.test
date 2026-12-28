@@ -23,7 +23,7 @@ SELECT concat() OVER ()
 statement error
 SELECT nonexistingfunction() OVER ()
 ----
-<REGEX>:.*nonexistingfunction does not exist.*
+<REGEX>:.*nonexistingfunction"? does not exist.*
 
 
 # nested window functions are not allowed

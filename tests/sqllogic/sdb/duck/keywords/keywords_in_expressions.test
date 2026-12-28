@@ -9,15 +9,8 @@ CREATE SCHEMA "SCHEMA";
 statement ok
 CREATE TYPE "ENUM" AS ENUM('ALL');
 
-# on serened this fails because "ENUM" resolves to the built-in ENUM: https://github.com/serenedb/serenedb/issues/3568
-statement error
+statement ok
 CREATE TABLE "SCHEMA"."TABLE"("COLUMN" "ENUM");
-
-statement ok
-CREATE TYPE E AS ENUM('ALL');
-
-statement ok
-CREATE TABLE "SCHEMA"."TABLE"("COLUMN" E);
 
 statement ok
 INSERT INTO "SCHEMA"."TABLE" VALUES ('ALL');

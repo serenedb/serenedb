@@ -1,0 +1,33 @@
+# DOCS_TEST: example_031
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE line_items (
+    price INTEGER,
+    double_price INTEGER GENERATED ALWAYS AS (price * 2) STORED,
+    quantity INTEGER DEFAULT 1,
+    note VARCHAR
+);
+
+statement ok
+INSERT INTO line_items
+    VALUES (10);
+
+statement ok
+INSERT INTO line_items
+    VALUES (20, DEFAULT, 3);
+
+statement ok
+INSERT INTO line_items
+    SELECT 30, 4;
+
+query
+SELECT *
+FROM line_items
+ORDER BY price;
+----
+price	double_price	quantity	note
+10	20	1	NULL
+20	40	3	NULL
+30	60	4	NULL

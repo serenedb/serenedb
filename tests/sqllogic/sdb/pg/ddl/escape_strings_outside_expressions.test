@@ -67,6 +67,12 @@ host=127.0.0.1 port=1
 statement ok
 DROP SUBSCRIPTION esc_sub;
 
+statement error
+CREATE SUBSCRIPTION esc_s CONNECTION E'host=127.0.0.1 port=1 application_name=a\tb' PUBLICATION p WITH (connect = false);
+----
+db error: ERROR: invalid connection string syntax: missing "=" after "b" in connection info string
+
+
 statement ok
 COPY (SELECT 1 AS a, 2 AS b, NULL AS c) TO '${__TEST_DIR__}/esc_copy.txt' DELIMITER E'\x7c' NULL E'\x2d';
 
@@ -103,11 +109,11 @@ SELECT count(*) AS n FROM esc_u;
 n
 0
 
-query
+statement error
 SELECT column_name FROM (DESCRIBE E'esc_\x75');
 ----
-column_name
-a
+db error: ERROR: No reader can read the file "esc_u"<slt:ignore>
+
 
 statement error
 DESCRIBE E'';

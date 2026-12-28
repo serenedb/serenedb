@@ -61,10 +61,10 @@ statement ok
 CREATE DATABASE db2;
 
 statement ok
-CREATE TABLE db2.t(a INT, b INT);
+CREATE TABLE db2.public.t(a INT, b INT);
 
 statement ok
-INSERT INTO db2.t VALUES (1, 2);
+INSERT INTO db2.public.t VALUES (1, 2);
 
 statement error syntax error at or near "DELIMITER"
 EXPORT DATABASE db2 TO '${__TEST_DIR__}/export_source' DELIMITER '|'

@@ -53,8 +53,7 @@ inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
   typename Owner::Options opts,
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
   return Owner::Make(
-    opts,
-    {.input = input, .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
+    opts, {.input = input, .cache = irs::Runtime::Get().SharedObjects()});
 }
 
 }  // namespace irs::tests

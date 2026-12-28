@@ -1509,9 +1509,7 @@ class PairRun {
       }
       probe = column + kProbeColumns;
       const int64_t row = column - shift;
-      if (row <= static_cast<int64_t>(first * kWordBits)) {
-        continue;
-      }
+      SDB_ASSERT(row > static_cast<int64_t>(first * kWordBits));
       uint64_t count = above;
       size_t block = first;
       for (auto left = static_cast<size_t>(row) - first * kWordBits; left != 0;
@@ -1616,7 +1614,7 @@ class EditKernel {
     }
     const size_t head = PairRun<Core>::HeadUnits(limit);
     if (learns) {
-      return std::max(head, limit * _reach / kReachSteps);
+      return std::max<size_t>(head, limit * _reach / kReachSteps);
     }
     const size_t least = RunsBand(limit, shorter)       ? head
                          : limit > kFewEdits            ? 2 * head
@@ -1709,7 +1707,7 @@ class EditKernel {
       }
     }
     const size_t head =
-      std::min(pattern.size(), cost / PairRun<Core>::BandCost(most, 1));
+      std::min<size_t>(pattern.size(), cost / PairRun<Core>::BandCost(most, 1));
     if (!looks_at_head || most >= head) {
       return false;
     }
@@ -1783,7 +1781,8 @@ class EditKernel {
     const uint64_t search =
       kSearchStart + 3 * PairRun<Core>::SearchCost(limit) / 2 +
       text / (SearchIsCheap(limit, pattern, shared) ? 64 : 7);
-    return std::min(std::min(LaneRows(pattern), rows) * text, search * rows);
+    return std::min<uint64_t>(std::min(LaneRows(pattern), rows) * text,
+                              search * rows);
   }
 
   template<typename Decode>
@@ -1808,7 +1807,8 @@ class EditKernel {
       column = band.column;
       const uint64_t edits = band.Distance() - gap;
       const uint64_t allowed = limit - gap - edits + 1;
-      if (allowed * column > edits * std::min(cells / rows, text - column)) {
+      if (allowed * column >
+          edits * std::min<uint64_t>(cells / rows, text - column)) {
         break;
       }
       exceeds = _pair.BandExceeds(band, decode(2 * column));

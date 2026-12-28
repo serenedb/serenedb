@@ -51,8 +51,7 @@ namespace irs {
 
 class ColWriter final {
  public:
-  ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
-            WriteTier tier = WriteTier::Flush);
+  ColWriter(FileTracker& tracker, WriteTier tier = WriteTier::Flush);
   ~ColWriter();
 
   ColWriter(const ColWriter&) = delete;
@@ -123,7 +122,6 @@ class ColWriter final {
   void Rollback() noexcept;
 
   WriteContext& WriteCtx() noexcept { return _write_ctx; }
-  duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
 
  private:
   struct ColumnEntry {
@@ -142,17 +140,16 @@ class ColWriter final {
   static ColumnMeta Assemble(Column& column);
 
   FileTracker& _tracker;
-  duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
+  bool _committed = false;
+  bool _deferred = false;
   ColFileWriter _file;
   std::shared_ptr<SegmentReader> _reader;
   WriteContext _write_ctx;
   std::vector<Column> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
   std::vector<uint64_t> _row_group_starts;
-  bool _committed = false;
-  bool _deferred = false;
 };
 
 }  // namespace irs

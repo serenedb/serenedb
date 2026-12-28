@@ -22,6 +22,7 @@
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/types.hpp>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -64,10 +65,6 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
               ", which this release of SereneDB does not have; it was written "
               "by a newer release"));
   }
-  if (codec->type == duckdb::CompressionType::COMPRESSION_EMPTY &&
-      tuple_count != 0) {
-    stats.SetHasNoNullFast();
-  }
   return ColumnBlockMeta{std::move(stats), tuple_count, file_offset,
                          byte_size,        codec,       shared_offset,
                          shared_size};
@@ -84,21 +81,12 @@ void WriteObjects(duckdb::BinarySerializer& s, duckdb::field_id_t id,
     });
 }
 
-template<typename Read>
-void ReadObjects(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
-                 const char* tag, Read&& read) {
-  d.ReadOptionalList(
-    id, tag, [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject(read);
-    });
-}
-
 void ReadBlockMetas(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
                     const char* tag, const duckdb::LogicalType& type,
                     std::vector<ColumnBlockMeta>& out) {
   d.Set<const duckdb::LogicalType&>(type);
-  ReadObjects(d, id, tag, [&](duckdb::BinaryDeserializer& obj) {
-    out.push_back(DeserializeColumnBlockMeta(obj, type.InternalType()));
+  d.ReadOptionalObjects(id, tag, out, [&](duckdb::BinaryDeserializer& obj) {
+    return DeserializeColumnBlockMeta(obj, type.InternalType());
   });
   d.Unset<const duckdb::LogicalType>();
 }
@@ -154,42 +142,48 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
   ReadBlockMetas(d, 2, "data", meta.type, meta.data);
   ReadBlockMetas(d, 3, "validity", duckdb::LogicalTypeId::VALIDITY,
                  meta.validity);
-  ReadObjects(d, 4, "children", [&](duckdb::BinaryDeserializer& obj) {
-    meta.children.push_back(DeserializeColumnMeta(obj));
-  });
-  ReadObjects(d, 5, "row_groups", [&](duckdb::BinaryDeserializer& obj) {
-    auto& rg = meta.row_groups.emplace_back();
-    obj.ReadProperty(0, "row_count", rg.row_count);
-    obj.ReadOptionalObject(
-      1, "unshredded", [&](duckdb::BinaryDeserializer& in) {
-        rg.unshredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
-      });
-    obj.ReadOptionalObject(2, "shredded", [&](duckdb::BinaryDeserializer& in) {
-      rg.shredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+  d.ReadOptionalObjects(4, "children", meta.children, DeserializeColumnMeta);
+  d.ReadOptionalObjects(
+    5, "row_groups", meta.row_groups, [&](duckdb::BinaryDeserializer& obj) {
+      RowGroupMeta rg;
+      obj.ReadProperty(0, "row_count", rg.row_count);
+      obj.ReadOptionalObject(
+        1, "unshredded", [&](duckdb::BinaryDeserializer& in) {
+          rg.unshredded =
+            std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+        });
+      obj.ReadOptionalObject(
+        2, "shredded", [&](duckdb::BinaryDeserializer& in) {
+          rg.shredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+        });
+      rg.shape.type = duckdb::GeometryType{
+        obj.ReadPropertyWithExplicitDefault<uint8_t>(3, "geometry", 0)};
+      rg.shape.vertex = duckdb::VertexType{
+        obj.ReadPropertyWithExplicitDefault<uint8_t>(4, "vertex", 0)};
+      obj.Set<const duckdb::LogicalType&>(meta.type);
+      obj.ReadOptionalObjects(
+        5, "zones", rg.zones, [](duckdb::BinaryDeserializer& z) {
+          const auto row_count = z.ReadProperty<uint64_t>(0, "row_count");
+          std::optional<duckdb::BaseStatistics> stats;
+          z.ReadObject(1, "statistics", [&](duckdb::BinaryDeserializer& in) {
+            stats = duckdb::BaseStatistics::Deserialize(in);
+          });
+          return RowGroupZone{std::move(*stats), row_count};
+        });
+      obj.Unset<const duckdb::LogicalType>();
+      return rg;
     });
-    rg.shape.type = duckdb::GeometryType{
-      obj.ReadPropertyWithExplicitDefault<uint8_t>(3, "geometry", 0)};
-    rg.shape.vertex = duckdb::VertexType{
-      obj.ReadPropertyWithExplicitDefault<uint8_t>(4, "vertex", 0)};
-    ReadObjects(obj, 5, "zones", [&](duckdb::BinaryDeserializer& z) {
-      const auto row_count = z.ReadProperty<uint64_t>(0, "row_count");
-      z.ReadObject(1, "statistics", [&](duckdb::BinaryDeserializer& in) {
-        in.Set<const duckdb::LogicalType&>(meta.type);
-        rg.zones.push_back(
-          {duckdb::BaseStatistics::Deserialize(in), row_count});
-        in.Unset<const duckdb::LogicalType>();
-      });
-    });
-  });
   d.ReadPropertyWithDefault(7, "distinct", meta.distinct);
   meta.compression_level =
     d.ReadPropertyWithExplicitDefault<uint8_t>(8, "compression_level", 0);
-  ReadObjects(d, 9, "list_parts", [&](duckdb::BinaryDeserializer& obj) {
-    auto& part = meta.list_parts.emplace_back();
-    obj.ReadProperty(0, "row", part.row);
-    obj.ReadProperty(1, "code", part.code);
-    obj.ReadProperty(2, "elem", part.elem);
-  });
+  d.ReadOptionalObjects(9, "list_parts", meta.list_parts,
+                        [](duckdb::BinaryDeserializer& obj) {
+                          ListPart part;
+                          obj.ReadProperty(0, "row", part.row);
+                          obj.ReadProperty(1, "code", part.code);
+                          obj.ReadProperty(2, "elem", part.elem);
+                          return part;
+                        });
   return meta;
 }
 

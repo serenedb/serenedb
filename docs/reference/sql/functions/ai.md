@@ -127,7 +127,9 @@ Each call names its secret with `secret_name`. When it doesn't, the function use
 
 <SqlLogicTest id="reference/sql/functions/ai_ollama/default_secret" hideResult />
 
-A role that is not a superuser can use only the secret that the setting names: it leaves out `secret_name` or names that secret, and another secret fails with `permission denied for secret`. Only a superuser can change these settings, and a value that `ALTER ROLE ... SET` gives such a role is skipped at its login with a warning. A superuser sets the default for every role with `SET GLOBAL`, which a restart [resets](../../settings.md#change-a-setting): create the secret with `CREATE PERSISTENT SECRET` and set the default again after each start.
+A role that is not a superuser can use only the secret that the setting names: it leaves out `secret_name` or names that secret, and another secret fails with `permission denied for secret`. Only a superuser can change these settings, and a value that `ALTER ROLE ... SET` gives such a role is skipped at its login with a warning. A superuser sets the default for every role with `SET GLOBAL`, which takes only the name of a [persistent secret](../../../data/object-storage/credentials.md#persistent-secrets). A restart [resets](../../settings.md#change-a-setting) it, so set the default again after each start.
+
+A view, a generated column and everything else that is stored can name only a persistent secret as well.
 
 ## Common parameters {#parameters}
 
@@ -140,7 +142,7 @@ The text functions and aggregates take the per-row text and their own arguments,
 | `temperature` | Sampling temperature, a finite number of at least 0. The default depends on the function: 0.7 for `ai_generate`, 0.3 for `ai_translate` and 0 for the others. |
 | `max_tokens` | Maximum number of tokens in the model's reply. Default 1024. |
 
-Every argument except the per-row text must be a constant. A `NULL` text returns `NULL` without a request. Except for `ai_generate`, rows with the same text share one request when they fall into the same batch (see [Performance](#performance)).
+Every argument except the per-row text must be a constant or a query parameter. A `NULL` text returns `NULL` without a request. Except for `ai_generate`, rows with the same text share one request when they fall into the same batch (see [Performance](#performance)).
 
 Each AI call looks up its secret and reads the settings when its query starts to run, so a prepared statement picks up a replaced secret and the current settings on every `EXECUTE`.
 
@@ -202,7 +204,7 @@ When the second argument is a JSON object, each key names a field and each value
 
 ## `ai_rerank` {#ai_rerank}
 
-`ai_rerank(query, document)` rates how relevant `document` is to the search `query` and returns a `DOUBLE` between 0, not relevant, and 1, answers the query exactly. `query` must be a constant. Use it to reorder the top candidates of a cheaper search, such as [vector search](../../../search/vector-search.md):
+`ai_rerank(query, document)` rates how relevant `document` is to the search `query` and returns a `DOUBLE` between 0, not relevant, and 1, answers the query exactly. `query` must be a constant or a query parameter. Use it to reorder the top candidates of a cheaper search, such as [vector search](../../../search/vector-search.md):
 
 <SqlLogicTest id="reference/sql/functions/ai_ollama/rerank" />
 
@@ -286,7 +288,7 @@ ai_system_one(input, instructions [, noul | choice | score] [, batch_size] [, mo
 ai_system_one(input, questions := ... [, model] [, secret_name])
 ```
 
-`input` is the per-row text; every other argument must be a constant. The question type is set by which of `noul`, `choice` and `score` you pass. They can't be combined, and passing none asks a `noul` question.
+`input` is the per-row text; every other argument must be a constant or a query parameter. The question type is set by which of `noul`, `choice` and `score` you pass. They can't be combined, and passing none asks a `noul` question.
 
 | Question | Criteria | Returns |
 | :--- | :--- | :--- |
@@ -334,7 +336,7 @@ Because each call is a request, materialize results you reuse, for example in a 
 
 ### Classify rows as they are written {#ai_system_one_on_write}
 
-A stored generated column calls `ai_system_one` when a row is inserted, and again when an `UPDATE` changes a column that its expression reads. The answer is stored with the row, so queries read it without sending requests, and an `UPDATE` of any other column sends none. The expression is bound when the table is created and by every statement that computes it, so pass `secret_name` in the expression instead of relying on `sdb_ai_system_one_default_secret`:
+A stored generated column calls `ai_system_one` when a row is inserted, and again when an `UPDATE` changes a column that its expression reads. The answer is stored with the row, so queries read it without sending requests, and an `UPDATE` of any other column sends none. The expression is bound when the table is created and by every statement that computes it, so pass `secret_name` in the expression instead of relying on `sdb_ai_system_one_default_secret`. The secret has to be [persistent](../../../data/object-storage/credentials.md#persistent-secrets), because every session that writes the table uses it:
 
 <SqlLogicTest id="reference/sql/functions/ai_kev/generated_column" />
 

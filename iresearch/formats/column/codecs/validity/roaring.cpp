@@ -34,6 +34,7 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -589,9 +590,9 @@ struct ContainerCompressionState {
 
   uint16_t length = 0;
   bool last_bit_set = false;
+  bool last_is_null = false;
   uint16_t appended_count = 0;
   uint16_t null_count = 0;
-  bool last_is_null = false;
 
   RunContainerRLEPair base_runs[kCompressedRunThreshold] = {};
   uint16_t base_arrays[2][kCompressedArrayThreshold] = {};
@@ -609,11 +610,11 @@ struct ContainerCompressionState {
   uint8_t* run_counts = base_run_counts;
 
   uint16_t run_idx = 0;
+  bool finalized = false;
   uint16_t array_idx[2] = {};
 
   validity_t* uncompressed = nullptr;
   idx_t uncompressed_size = 0;
-  bool finalized = false;
   AppendFunction append_function = nullptr;
 };
 
@@ -904,15 +905,11 @@ void FlushContainer(RoaringCompressState& state) {
   }
   Finalize(container);
   state.total_count += container.appended_count;
-  const bool has_nulls = container.null_count != 0;
-  const bool has_non_nulls = container.null_count != container.appended_count;
-  SDB_ASSERT(!container.uncompressed || (has_nulls && has_non_nulls));
-  if (has_nulls) {
-    state.stats_writer.SetHasNull();
-  }
-  if (has_non_nulls) {
-    state.stats_writer.SetHasValid();
-  }
+  const idx_t nulls = container.null_count;
+  const idx_t values = container.appended_count - nulls;
+  SDB_ASSERT(!container.uncompressed || (nulls != 0 && values != 0));
+  state.stats_writer.AddNulls(nulls);
+  state.stats_writer.AddValues(values);
   state.segment.count += container.appended_count;
   Reset(container);
 }
@@ -1379,8 +1376,8 @@ struct ArrayContainerScanState : ContainerScanState {
   }
 
   uint16_t value = 0;
-  const_data_ptr_t data;
   bool finished = false;
+  const_data_ptr_t data;
   idx_t count;
   idx_t array_index = 0;
   ContainerSegmentScan segment;
@@ -1738,7 +1735,7 @@ void EncodeChunks(const Codec& codec, ColumnDataCheckpointData& checkpoint_data,
           if (unified.validity.RowIsValid(idx)) {
             state.bool_stats_writer.Update(values[idx]);
           } else {
-            state.bool_stats_writer.SetHasNull();
+            state.bool_stats_writer.AddNulls();
           }
         }
       });
@@ -1800,7 +1797,7 @@ void ScanValidity(const ColumnSegment&, ColumnScanState& state,
   if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
     result.Flatten();
   }
-  auto& scan = state.scan_state->Cast<RoaringScanState>();
+  auto& scan = utils::downCast<RoaringScanState>(*state.scan_state);
   const auto start = state.GetPositionInSegment();
   if (!ContainersHaveNulls(scan, start, scan_count)) {
     return;
@@ -1812,7 +1809,7 @@ void ScanValidity(const ColumnSegment&, ColumnScanState& state,
 void ScanBoolean(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                  duckdb::Vector& result, idx_t result_offset,
                  duckdb::ScanVectorType) {
-  auto& scan = state.scan_state->Cast<RoaringScanState>();
+  auto& scan = utils::downCast<RoaringScanState>(*state.scan_state);
   SDB_ASSERT(scan_count <= STANDARD_VECTOR_SIZE);
   std::fill_n(scan.boolean_words, ValidityMask::EntryCount(scan_count),
               kAllValid);

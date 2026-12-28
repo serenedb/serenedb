@@ -42,6 +42,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -346,6 +347,12 @@ class ColumnReader {
   virtual bool ValidPoint(PointReader& reader, uint64_t row,
                           duckdb::Vector& scratch) const;
 
+  virtual void FetchPoints(PointReader& reader, std::span<const doc_id_t> docs,
+                           duckdb::Vector& out, duckdb::idx_t at) const;
+
+  virtual void FetchValues(PointReader& reader, uint64_t first, uint64_t count,
+                           duckdb::Vector& out, duckdb::idx_t at) const;
+
   class PointReader {
    public:
     PointReader(const SegmentReader& col_reader, const ColumnReader& col,
@@ -368,7 +375,7 @@ class ColumnReader {
       if (_stored) [[likely]] {
         FetchStoredRows(docs, out, out_offset);
       } else {
-        FetchPoints(docs, out, out_offset);
+        _reader->FetchPoints(*this, docs, out, out_offset);
       }
     }
 
@@ -382,13 +389,13 @@ class ColumnReader {
 
     bool ValidStored(uint64_t row, duckdb::Vector& scratch);
 
-    struct Cursor {
-      std::unique_ptr<ScanState> scan;
-      uint64_t row = 0;
-    };
+    void FetchPart(const ColumnReader& part, uint64_t first, uint64_t count,
+                   duckdb::Vector& out, duckdb::idx_t at);
 
-    Cursor& ScanCursor() noexcept { return _cursor; }
-    ReadContext& Context() noexcept { return _ctx; }
+    std::span<uint64_t> FetchNumbers(const ColumnReader& part, uint64_t first,
+                                     uint64_t count);
+
+    duckdb::Vector& Shapes(const ColumnReader& part);
 
    protected:
     struct OpenBlock {
@@ -407,6 +414,15 @@ class ColumnReader {
       BlockWindow window{};
     };
 
+    struct Part {
+      explicit Part(const ColumnReader& column) : blocks{&column} {}
+
+      Blocks blocks;
+      std::unique_ptr<VectorScratch> numbers;
+      std::unique_ptr<VectorScratch> shapes;
+    };
+
+    Part& PartOf(const ColumnReader& column);
     OpenBlock& Block(Blocks& blocks, uint64_t row);
     void FetchOne(Blocks& blocks, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset);
@@ -416,8 +432,6 @@ class ColumnReader {
                      duckdb::Vector& out, duckdb::idx_t out_offset);
     void FetchStoredRows(std::span<const doc_id_t> docs, duckdb::Vector& out,
                          duckdb::idx_t out_offset);
-    void FetchPoints(std::span<const doc_id_t> docs, duckdb::Vector& out,
-                     duckdb::idx_t out_offset);
     void Evict(uint64_t incoming);
 
     ReadContext _ctx;
@@ -431,7 +445,8 @@ class ColumnReader {
     std::vector<duckdb::idx_t> _local;
     std::vector<duckdb::idx_t> _fetched;
     duckdb::SelectionVector _sel;
-    Cursor _cursor;
+    irs::containers::FlatHashMap<const ColumnReader*, std::unique_ptr<Part>>
+      _parts;
   };
 
   class BlobPointReader final : public PointReader {

@@ -117,8 +117,9 @@ std::string Wkt(GeometryType type, VertexType vertex, int seed) {
 std::string Wkb(std::string_view wkt) {
   duckdb::Vector heap{duckdb::LogicalType::GEOMETRY(), 1};
   duckdb::string_t wkb;
-  EXPECT_TRUE(
-    duckdb::Geometry::FromString(duckdb::string_t{wkt}, wkb, heap, true))
+  EXPECT_TRUE(duckdb::Geometry::FromString(
+    duckdb::string_t{wkt}, wkb, duckdb::StringVector::GetStringHeap(heap), true,
+    duckdb::optional_idx::Invalid()))
     << wkt;
   return std::string{wkb.AsView()};
 }
@@ -223,7 +224,7 @@ TEST(GeometryVectorizedTests, SlicedAndConstantNumbersRebuildTheirBlobs) {
   }
 }
 
-TEST(GeometryVectorizedTests, AnAxisWithoutNumbersIsUnknown) {
+TEST(GeometryVectorizedTests, AnAxisWithANanIsUnknown) {
   constexpr auto kNan = std::numeric_limits<double>::quiet_NaN();
   constexpr auto kInfinity = std::numeric_limits<double>::infinity();
   constexpr size_t kAxes = 4;
@@ -254,12 +255,11 @@ TEST(GeometryVectorizedTests, AnAxisWithoutNumbersIsUnknown) {
   const auto line = Wkb("LINESTRING ZM (1 2 3 4, 1 2 3 4)");
   for (size_t axis = 0; axis != kAxes; ++axis) {
     SCOPED_TRACE(axis);
-    const auto known = static_cast<double>(axis + 1);
     const auto at = axis * sizeof(double);
     expect_range(with_nan(point, kPointHeader + at), axis, -kInfinity,
                  kInfinity);
     const auto half = with_nan(line, kLineHeader + at);
-    expect_range(half, axis, known, known);
+    expect_range(half, axis, -kInfinity, kInfinity);
     expect_range(with_nan(half, kLineHeader + kAxes * sizeof(double) + at),
                  axis, -kInfinity, kInfinity);
   }

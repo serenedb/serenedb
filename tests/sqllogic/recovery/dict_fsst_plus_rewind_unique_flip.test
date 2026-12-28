@@ -16,7 +16,7 @@ CREATE DATABASE dfr_own;
 
 
 statement ok
-CREATE OR REPLACE TABLE dfr_own.grouped AS
+CREATE OR REPLACE TABLE dfr_own.public.grouped AS
   SELECT CASE WHEN i = 25000
               THEN 'c' || lpad('0', 7, '0') || chr(31) || substr(md5('0'), 1, 12)
               ELSE 'c' || lpad((i // 8)::VARCHAR, 7, '0') || chr(31) || substr(md5(i::VARCHAR), 1, 12)
@@ -31,13 +31,13 @@ CHECKPOINT dfr_own;
 # every row survived, including exactly one duplicated string
 query
 SELECT count(*) AS n, count(DISTINCT c) AS dn,
-       (SELECT sum(hash(c)) FROM dfr_own.grouped)
+       (SELECT sum(hash(c)) FROM dfr_own.public.grouped)
          = (SELECT sum(hash(CASE WHEN i = 25000
                                  THEN 'c' || lpad('0', 7, '0') || chr(31) || substr(md5('0'), 1, 12)
                                  ELSE 'c' || lpad((i // 8)::VARCHAR, 7, '0') || chr(31) || substr(md5(i::VARCHAR), 1, 12)
                             END))
               FROM range(25001) t(i)) AS bytes_match
-  FROM dfr_own.grouped;
+  FROM dfr_own.public.grouped;
 ----
 n	dn	bytes_match
 25001	25000	t
@@ -45,7 +45,7 @@ n	dn	bytes_match
 
 # the column is stored with an fsst codec
 query
-SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) AS fsst FROM pragma_storage_info('dfr_own.grouped', include_segment_info=true)
+SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) AS fsst FROM pragma_storage_info('dfr_own.public.grouped', include_segment_info=true)
   WHERE column_name='c' AND segment_type='VARCHAR';
 ----
 fsst
@@ -54,7 +54,7 @@ t
 
 # the duplicate and its original read back identically
 query
-SELECT count(*) FROM dfr_own.grouped
+SELECT count(*) FROM dfr_own.public.grouped
   WHERE c = 'c' || lpad('0', 7, '0') || chr(31) || substr(md5('0'), 1, 12);
 ----
 count

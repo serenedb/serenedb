@@ -1,0 +1,166 @@
+statement ok
+CREATE TABLE si_rows (x INT);
+
+
+statement ok
+INSERT INTO si_rows VALUES (1), (2);
+
+
+# The first SELECT of a statement names the table.
+statement count 2
+SELECT x INTO si_made_plain FROM si_rows;
+
+
+statement count 2
+WITH c AS (SELECT x + 1 AS y FROM si_rows) SELECT y INTO si_made_with FROM c ORDER BY y;
+
+
+statement count 3
+SELECT x INTO si_made_union FROM si_rows UNION SELECT 3;
+
+
+statement count 1
+(SELECT x INTO si_made_parens FROM si_rows ORDER BY x DESC LIMIT 1);
+
+
+statement count 3
+(SELECT x INTO si_made_parens_union FROM si_rows) UNION ALL SELECT 7;
+
+
+statement count 1
+WITH c AS (INSERT INTO si_rows VALUES (3) RETURNING x) SELECT x INTO si_made_written FROM c;
+
+
+query
+SELECT 'plain' AS made, array_agg(x ORDER BY x) AS rows FROM si_made_plain
+UNION ALL SELECT 'with', array_agg(y ORDER BY y) FROM si_made_with
+UNION ALL SELECT 'union', array_agg(x ORDER BY x) FROM si_made_union
+UNION ALL SELECT 'parens', array_agg(x ORDER BY x) FROM si_made_parens
+UNION ALL SELECT 'parens union', array_agg(x ORDER BY x) FROM si_made_parens_union
+UNION ALL SELECT 'written', array_agg(x ORDER BY x) FROM si_made_written
+ORDER BY made;
+----
+made	rows
+parens	{2}
+parens union	{1,2,7}
+plain	{1,2}
+union	{1,2,3}
+with	{2,3}
+written	{3}
+
+
+statement ok
+EXPLAIN SELECT x INTO si_not_made_explained FROM si_rows;
+
+
+statement ok
+EXPLAIN ANALYZE SELECT x INTO si_made_analyzed FROM si_rows;
+
+
+query
+SELECT count(*) FROM si_made_analyzed;
+----
+count
+3
+
+
+# Nowhere else.
+statement error
+WITH c AS (SELECT x INTO si_not_made FROM si_rows) SELECT 42 AS z FROM c;
+----
+db error: ERROR: SELECT ... INTO is not allowed here
+
+
+statement error
+WITH c AS (INSERT INTO si_rows SELECT 9 INTO si_not_made RETURNING x) SELECT * FROM c;
+----
+db error: ERROR: SELECT ... INTO is not allowed here
+
+
+statement error
+WITH c AS (SELECT x INTO si_not_made FROM si_rows) SELECT x INTO si_not_made_either FROM c;
+----
+db error: ERROR: SELECT ... INTO is not allowed here
+
+
+statement error
+INSERT INTO si_rows SELECT 9 INTO si_not_made;
+----
+db error: ERROR: SELECT ... INTO is not allowed here
+
+
+statement error
+SELECT * FROM (SELECT x INTO si_not_made FROM si_rows) s;
+----
+db error: ERROR: SELECT ... INTO is not allowed here
+
+
+statement error
+SELECT (SELECT 1 INTO si_not_made) AS y;
+----
+db error: ERROR: SELECT ... INTO is not allowed here
+
+
+statement error INTO is (only allowed on first SELECT|not allowed here)
+SELECT x FROM si_rows UNION SELECT 9 INTO si_not_made;
+
+
+statement error INTO is (only allowed on first SELECT|not allowed here)
+SELECT x FROM si_rows INTERSECT SELECT 9 INTO si_not_made;
+
+
+statement error
+CREATE VIEW si_view AS SELECT x INTO si_not_made FROM si_rows;
+----
+db error: ERROR: views must not contain SELECT INTO
+
+
+statement error
+COPY (SELECT x INTO si_not_made FROM si_rows UNION SELECT 9) TO STDOUT;
+----
+db error: ERROR: COPY (SELECT INTO) is not supported
+
+
+statement error
+CREATE FUNCTION si_function() RETURNS INT LANGUAGE sql BEGIN ATOMIC SELECT x INTO si_not_made FROM si_rows; END;
+----
+db error: ERROR: SELECT ... INTO is not allowed here
+
+
+onlyif serenedb
+statement error
+CREATE MACRO si_macro() AS TABLE SELECT x INTO si_not_made FROM si_rows;
+----
+db error: ERROR: SELECT ... INTO is not allowed here
+
+
+onlyif serenedb
+statement error
+CREATE TYPE si_type AS ENUM (SELECT x::TEXT INTO si_not_made FROM si_rows);
+----
+db error: ERROR: SELECT ... INTO is not allowed here
+
+
+query
+SELECT count(*) AS rows, max(x) AS last FROM si_rows;
+----
+rows	last
+3	3
+
+
+query
+SELECT relname FROM pg_class WHERE relname LIKE 'si\_%' ORDER BY relname;
+----
+relname
+si_made_analyzed
+si_made_parens
+si_made_parens_union
+si_made_plain
+si_made_union
+si_made_with
+si_made_written
+si_rows
+
+
+statement ok
+DROP TABLE si_rows, si_made_analyzed, si_made_parens, si_made_parens_union, si_made_plain, si_made_union, si_made_with, si_made_written;

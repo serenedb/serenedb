@@ -276,6 +276,19 @@ def test_terminate_while_starting(tmp_path: Path) -> None:
     assert "SereneDB is shut down" in server.output(), server.output()
 
 
+def test_a_damaged_wal_owner_is_refused_untouched(tmp_path: Path) -> None:
+    owner = tmp_path / "data" / "wal" / "OWNER"
+    owner.parent.mkdir(parents=True)
+    owner.write_bytes(bytes(range(48)))
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert f"'{owner}' is damaged" in server.output(), server.output()
+    finally:
+        server.stop()
+    assert owner.read_bytes() == bytes(range(48))
+
+
 def test_second_instance_on_the_same_datadir(tmp_path: Path) -> None:
     datadir = tmp_path / "data"
     first = _Server(datadir)
@@ -410,6 +423,132 @@ def test_dropping_an_unread_segment_removes_every_file_it_lists(
         server.stop()
 
 
+def _rows(server: _Server, query: str) -> list[tuple]:
+    with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
+                         dbname="postgres") as conn:
+        return conn.execute(query).fetchall()
+
+
+FIRST_SNAPSHOT_FAULT = "crash_after_first_snapshot"
+PLANNED_CRASH = 75
+
+
+@pytest.mark.faults
+def test_a_crash_of_the_first_start_leaves_a_whole_server(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir, env={"SDB_FAULTS": FIRST_SNAPSHOT_FAULT})
+    try:
+        assert server.proc.wait(timeout=60) == PLANNED_CRASH, server.output()
+    finally:
+        server.stop()
+    assert (datadir / "snapshot").is_file()
+
+    server = _Server(datadir, args=("--require_existing",))
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server, "CREATE TABLE t (id INT)", "INSERT INTO t VALUES (1)")
+    finally:
+        server.proc.kill()
+        server.proc.wait(timeout=60)
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        assert _rows(server, "SELECT id FROM t") == [(1,)]
+    finally:
+        server.stop()
+
+
+def test_a_foreign_server_that_was_down_at_the_start_is_read_once_it_is_back(
+        tmp_path: Path) -> None:
+    query = "SELECT i FROM far.public.t"
+    remote = _Server(tmp_path / "remote")
+    try:
+        assert remote.wait_ready(), remote.output()
+        _execute(remote, "CREATE TABLE t (i INT)", "INSERT INTO t VALUES (1)")
+        local = _Server(tmp_path / "local")
+        try:
+            assert local.wait_ready(), local.output()
+            _execute(local, "CREATE SERVER far FOREIGN DATA WRAPPER postgres_fdw OPTIONS "
+                     f"(host '127.0.0.1', port '{remote.port}', dbname 'postgres', user 'postgres')")
+            assert _rows(local, query) == [(1,)]
+        finally:
+            local.stop()
+        remote.proc.terminate()
+        remote.proc.wait(timeout=60)
+
+        local = _Server(tmp_path / "local")
+        try:
+            assert local.wait_ready(), local.output()
+            with pytest.raises(psycopg.Error) as down:
+                _rows(local, query)
+            assert down.value.sqlstate == "08001", down.value
+            back = _Server(tmp_path / "remote", listen=f"postgres://127.0.0.1:{remote.port}")
+            try:
+                _wait_listening(back, remote.port)
+                assert _rows(local, query) == [(1,)]
+            finally:
+                back.stop()
+        finally:
+            local.stop()
+    finally:
+        remote.stop()
+
+
+REPLAY_FAULT = "search_replay_piece_fails"
+UNREADABLE = "could not be read when the server started"
+
+
+@pytest.mark.faults
+def test_a_table_that_cannot_be_replayed_keeps_its_rows(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server,
+                 "CREATE TABLE torn (id INT PRIMARY KEY, body TEXT) "
+                 "WITH (compaction_interval = 0)",
+                 "INSERT INTO torn SELECT i, 'w' || i FROM range(1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) torn",
+                 "INSERT INTO torn VALUES (1000, 'in the WAL')",
+                 "CREATE TABLE whole (id INT) WITH (compaction_interval = 0)",
+                 "INSERT INTO whole SELECT i FROM range(1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) whole")
+    finally:
+        server.proc.kill()
+        server.proc.wait(timeout=60)
+    written = _segment_files(datadir)
+    assert written
+
+    server = _Server(datadir, env={"SDB_FAULTS": REPLAY_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+        assert _rows(server, "SELECT count(*) FROM whole") == [(1000,)]
+        for statement in ("SELECT count(*) FROM torn",
+                          "INSERT INTO torn VALUES (1001, 'new')",
+                          "ALTER TABLE torn ADD COLUMN more INT",
+                          "CHECKPOINT"):
+            with pytest.raises(psycopg.Error, match=UNREADABLE):
+                _execute(server, statement)
+        _execute(server, "INSERT INTO whole VALUES (1000)")
+    finally:
+        server.stop()
+    assert written <= _segment_files(datadir), server.output()
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        assert _rows(server, "SELECT count(*) FROM torn") == [(1001,)]
+        assert (_rows(server, "SELECT body FROM torn WHERE id >= 999 "
+                              "ORDER BY id")
+                == [("w999",), ("in the WAL",)])
+        assert _rows(server, "SELECT count(*) FROM whole") == [(1001,)]
+    finally:
+        server.stop()
+
+
 def _setting(server: _Server, name: str) -> str:
     with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
                          dbname="postgres") as conn:
@@ -428,6 +567,21 @@ def test_io_threads(tmp_path: Path) -> None:
     try:
         assert server.wait_ready(), server.output()
         assert int(_setting(server, "io_threads")) > 0
+    finally:
+        server.stop()
+
+
+def test_flags_say_where_their_value_comes_from(tmp_path: Path) -> None:
+    datadir = tmp_path / "given"
+    server = _Server(datadir, args=("--io_threads=3",))
+    try:
+        assert server.wait_ready(), server.output()
+        rows = _rows(server, "SELECT name, setting, source FROM sdb_flags WHERE name IN "
+                             "('server_directory', 'io_threads', 'cpu_threads', 'tls_cert') ORDER BY name")
+        assert rows[1:] == [("io_threads", "3", "command line"),
+                            ("server_directory", str(datadir), "command line"),
+                            ("tls_cert", "", "default")]
+        assert int(rows[0][1]) > 0 and rows[0][2] == "default"
     finally:
         server.stop()
 
@@ -462,14 +616,21 @@ def test_threads_follow_the_cpus_the_server_may_use(tmp_path: Path) -> None:
 
 
 def test_max_temp_directory_size(tmp_path: Path) -> None:
-    server = _Server(tmp_path / "data", args=("--max_temp_directory_size=3GiB",))
+    server = _Server(tmp_path / "data", args=("--max_temp_directory_size=1MiB",))
     try:
         assert server.wait_ready(), server.output()
         with psycopg.connect(host="127.0.0.1", port=server.port,
-                             user="postgres", dbname="postgres") as conn:
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
             assert conn.execute(
                 "SELECT current_setting('max_temp_directory_size')"
-            ).fetchone() == ("3.0 GiB",)
+            ).fetchone() == ("1.0 MiB",)
+            conn.execute("SET GLOBAL threads = 2")
+            conn.execute("SET GLOBAL memory_limit = '32MiB'")
+            with pytest.raises(psycopg.errors.OutOfMemory,
+                               match="max_temp_directory_size"):
+                conn.execute("SELECT count(*) FROM (SELECT * FROM "
+                             "range(10000000) t(i) ORDER BY i DESC)")
     finally:
         server.stop()
 

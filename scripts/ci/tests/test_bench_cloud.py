@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -107,6 +108,73 @@ def test_the_plan_job_checks_out_every_file_the_plan_reads(tmp_path):
     assert res.returncode == 0, res.stderr
     reg = bench_cloud.registry()
     assert json.loads(res.stdout) == [r for b in reg["benchmarks"] for r in bench_cloud.plan(reg, b, "all", "large")]
+
+
+def test_the_report_job_checks_out_every_file_the_table_reads(tmp_path):
+    checkout = job_checkout("bench-cloud.yml", "report", tmp_path / "checkout")
+    found = tmp_path / "results" / "bench-cloud-tpch-10-c6a.metal"
+    (found / "bench" / "tpch").mkdir(parents=True)
+    job = {"benchmark": "tpch", "label": "10", "machine": "c6a.metal"}
+    (found / "bench" / "tpch" / "comparison.json").write_text(json.dumps({**job, "note": "No earlier run."}))
+    (found / "cost.json").write_text(json.dumps({**job, "usd": {"total": 0.42}}))
+    res = subprocess.run([sys.executable, "-I", "scripts/ci/bench_report.py", "table", "--dir", str(tmp_path / "results")],
+                         cwd=checkout, capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.splitlines()[:5] == ["#### tpch 10", "", "| on | place | this run | best other | cost |",
+                                           "| --- | ---: | ---: | --- | ---: |", "| c6a.metal | | | No earlier run. | $0.42 |"]
+
+
+FAKE_PYTHON = """import json, os, sys
+from pathlib import Path
+with open(os.environ["FAKE_CALLS"], "a") as f:
+    f.write(json.dumps([Path(sys.argv[0]).name, *sys.argv[1:]]) + "\\n")
+argv = sys.argv[1:]
+if argv[0] == "fetch":
+    print("/bundle")
+    sys.exit(int(os.environ.get("FAKE_FETCH_RC", "0")))
+out = Path(argv[argv.index("--out") + 1]) if "--out" in argv else None
+if Path(sys.argv[0]).name == "test.py":
+    found = out / "bench" / argv[argv.index("--test") + 1].split(":")[1]
+    found.mkdir(parents=True)
+    (found / "result.json").write_text("{}")
+    sys.exit(int(os.environ.get("FAKE_TEST_RC", "0")))
+if out:
+    out.mkdir(parents=True, exist_ok=True)
+    for kind in {"cost": ["cost"], "compare": ["comparison", "rows"]}.get(argv[0], []):
+        (out / f"{kind}.json").write_text("{}")
+"""
+
+
+@pytest.mark.parametrize("benchmark, env, rc, stored", [
+    ("tpch", {}, 0, ["", "-comparison", "-rows", "-cost"]),
+    ("tpch", {"FAKE_TEST_RC": "2"}, 2, ["-cost"]),
+    ("clickbench", {"FAKE_FETCH_RC": "1"}, 1, ["-cost"])])
+def test_a_benchmark_job_prices_its_vm_however_it_ends_and_stores_the_cost_beside_its_result(
+        tmp_path, benchmark, env, rc, stored):
+    work = tmp_path / "work"
+    (work / "scripts" / "ci").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts" / "ci" / "bench_cloud.sh", work / "scripts" / "ci" / "bench_cloud.sh")
+    for name in ("ci.py", "bench_report.py", "test.py"):
+        (work / "scripts" / "ci" / name).write_text(FAKE_PYTHON)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "sudo").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "bin" / "sudo").chmod(0o755)
+    calls = tmp_path / "calls.jsonl"
+    environ = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), "GITHUB_ACTIONS": "true",
+               "SDB_STORE_S3": "s3://bucket", "SDB_RUN_ID": "9-1", "FAKE_CALLS": str(calls), **env}
+    days = {time.strftime("%Y-%m-%d", time.gmtime())}
+    res = subprocess.run(["bash", "scripts/ci/bench_cloud.sh", "sha256:abc", benchmark, "10", "serenedb", "c6a.metal"],
+                         cwd=work, env=environ, capture_output=True, text=True, timeout=60)
+    days.add(time.strftime("%Y-%m-%d", time.gmtime()))
+    assert res.returncode == rc, res.stderr
+    found = [json.loads(line) for line in calls.read_text().splitlines()]
+    cost = next(c for c in found if c[:2] == ["bench_report.py", "cost"])
+    label = "serenedb" if benchmark == "clickbench" else "10"
+    assert cost[2:] == ["--benchmark", benchmark, "--label", label, "--machine", "c6a.metal", "--out", "out/bench-cloud"]
+    uploads = [c[3] for c in found if c[:2] == ["ci.py", "upload"]]
+    assert uploads in ([f"bench/cloud/{benchmark}/{day}/9-1-{label}-c6a.metal{kind}.json" for kind in stored]
+                       for day in days)
+    assert found[-1][:2] == ["ci.py", "upload"] and found[-1][2] == "out/bench-cloud/cost.json"
 
 
 def test_the_trigger_job_checks_out_every_file_the_form_reads(tmp_path):

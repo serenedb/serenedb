@@ -100,7 +100,8 @@ CREATE TABLE unsupported_tbl_def(
 	c STRUCT(id INT)
 );
 ----
-db error: ERROR: Composite types in Postgres must be named - unnamed composite types are not supported. Use CREATE TYPE to create a named composite type.
+db error: ERROR: PostgreSQL has no composite type without a name
+HINT: Create the type on the server with CREATE TYPE first.
 
 
 # composite type containing a list of varchars deep town

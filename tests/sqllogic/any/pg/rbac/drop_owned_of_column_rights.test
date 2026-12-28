@@ -1,0 +1,35 @@
+# DROP OWNED takes the rights on columns that the role itself has.
+
+statement ok
+CREATE ROLE doc_one;
+
+statement ok
+CREATE ROLE doc_two;
+
+statement ok
+CREATE TABLE doc_t (a int, b int);
+
+statement ok
+GRANT SELECT (a) ON doc_t TO doc_one;
+
+statement ok
+GRANT SELECT (b), UPDATE (a) ON doc_t TO doc_two;
+
+statement ok
+DROP OWNED BY doc_one;
+
+query
+SELECT has_column_privilege('doc_one', 'doc_t', 'a', 'SELECT') AS one, has_column_privilege('doc_two', 'doc_t', 'b', 'SELECT') AS two_reads,
+       has_column_privilege('doc_two', 'doc_t', 'a', 'UPDATE') AS two_writes;
+----
+one	two_reads	two_writes
+f	t	t
+
+statement ok
+DROP ROLE doc_one;
+
+statement ok
+DROP OWNED BY doc_two;
+
+statement ok
+DROP ROLE doc_two;

@@ -24,19 +24,19 @@ CREATE TABLESPACE leaving LOCATION '${__TEST_DIR__}/leaving';
 
 
 statement ok
-SET sdb_faults = 'pause_tablespace_drop';
+SET sdb_faults = 'pause_commit_in_gate';
 
 
 connection dropper
 statement async error
 DROP TABLESPACE contested;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "contested" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "contested"
 
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_tablespace_drop:parked';
+SET sdb_faults = '-pause_commit_in_gate:parked';
 
 
 connection default
@@ -46,7 +46,7 @@ CREATE TABLE placed (id INT, body TEXT) TABLESPACE contested;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_tablespace_drop:release';
+SET sdb_faults = 'pause_commit_in_gate:release';
 
 
 connection dropper
@@ -71,19 +71,19 @@ db error: ERROR: tablespace "contested" is not empty
 
 connection default
 statement ok
-SET sdb_faults = 'pause_tablespace_drop';
+SET sdb_faults = 'pause_commit_in_gate';
 
 
 connection dropper
 statement async error
 DROP TABLESPACE leaving;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "leaving" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "leaving"
 
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_tablespace_drop:parked';
+SET sdb_faults = '-pause_commit_in_gate:parked';
 
 
 connection default
@@ -93,7 +93,7 @@ CREATE DATABASE late_db TABLESPACE leaving;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_tablespace_drop:release';
+SET sdb_faults = 'pause_commit_in_gate:release';
 
 
 connection dropper
@@ -126,19 +126,19 @@ CREATE VIEW notes AS SELECT * FROM read_parquet('${__TEST_DIR__}/race_notes.parq
 
 connection default
 statement ok
-SET sdb_faults = 'pause_tablespace_drop';
+SET sdb_faults = 'pause_commit_in_gate';
 
 
 connection dropper
 statement async error
 DROP TABLESPACE leaving;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "leaving" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "leaving"
 
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_tablespace_drop:parked';
+SET sdb_faults = '-pause_commit_in_gate:parked';
 
 
 connection default
@@ -148,7 +148,7 @@ CREATE INDEX notes_idx ON notes USING inverted(id, body race_english) TABLESPACE
 
 connection default
 statement ok
-SET sdb_faults = 'pause_tablespace_drop:release';
+SET sdb_faults = 'pause_commit_in_gate:release';
 
 
 connection dropper
@@ -192,7 +192,7 @@ connection placer
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "leaving" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "leaving"
 
 
 connection default

@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -40,7 +39,6 @@
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/storage/statistics/geometry_stats.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -59,6 +57,7 @@
 #include "index/merge/support/segment_dump.hpp"
 #include "index/merge/support/segment_gen.hpp"
 #include "insert_field.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -674,9 +673,8 @@ TEST_F(ColumnSplitTest, SplitTextPartsTrainTheirOwnSegments) {
 }
 
 TEST_F(ColumnSplitTest, SplitTextUnderAForcedNumericCodecStillTrains) {
-  auto con = irs::Runtime::Get().CreateConnection();
-  ASSERT_FALSE(con->Query("SET force_compression = 'bitpacking'")->HasError());
-  absl::Cleanup reset = [&] { con->Query("SET force_compression = 'auto'"); };
+  const tests::ScopedSetting forced{"force_compression",
+                                    duckdb::Value{"bitpacking"}};
   ExpectEveryPartTrains(30000, true, 8192);
 }
 
@@ -1035,15 +1033,10 @@ TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
     removed.emplace_back(absl::StrCat("doc-", row));
   }
   RemoveTerms(*_writer, kIdField, removed);
-  auto con = irs::Runtime::Get().CreateConnection();
-  const absl::Cleanup restore = [&] {
-    con->Query("RESET GLOBAL variant_minimum_shredding_size");
-  };
   for (const int64_t min_rows : {-1, 0}) {
     SCOPED_TRACE(min_rows);
-    const auto set = con->Query(
-      absl::StrCat("SET GLOBAL variant_minimum_shredding_size = ", min_rows));
-    ASSERT_FALSE(set->HasError()) << set->GetError();
+    const tests::ScopedSetting shredding{"variant_minimum_shredding_size",
+                                         duckdb::Value::BIGINT(min_rows)};
     const auto out = MemoryDir();
     std::span<const irs::MergeUnit> units;
     const auto merged = Merge(out, 256, 16, &units);
@@ -1063,15 +1056,15 @@ TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
 }
 
 void SetGeometryShredding(int64_t min_rows) {
-  auto con = irs::Runtime::Get().CreateConnection();
-  const auto set = con->Query(
+  duckdb::Connection con;
+  const auto set = con.Query(
     absl::StrCat("SET GLOBAL geometry_minimum_shredding_size = ", min_rows));
   ASSERT_FALSE(set->HasError()) << set->GetError();
 }
 
 void ResetGeometryShredding() {
-  irs::Runtime::Get().CreateConnection()->Query(
-    "RESET GLOBAL geometry_minimum_shredding_size");
+  duckdb::Connection con;
+  con.Query("RESET GLOBAL geometry_minimum_shredding_size");
 }
 
 duckdb::Value GeometryValue(std::string wkt) {
@@ -1181,10 +1174,10 @@ void ExpectBoxesMatchShapes(const irs::SegmentView& segment, irs::field_id id) {
       for (uint64_t k = 0; k != take; ++k) {
         const auto shape = shapes.GetValue(k);
         if (shape.IsNull()) {
-          expected.SetHasNull();
+          expected.AddCounts(1, 0);
           continue;
         }
-        expected.SetHasNoNull();
+        expected.AddCounts(0, 1);
         duckdb::GeometryStats::Update(
           expected, duckdb::string_t{duckdb::StringValue::Get(shape)});
       }

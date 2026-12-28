@@ -169,7 +169,7 @@ HINT: Minimum confidence score [0.0..1.0]
 query error
 SELECT ts_lexize('other_tokenizer', 'a QUICK Brown Fox');
 ----
-db error: ERROR: text search dictionary "other_tokenizer" does not exist
+db error: ERROR: text search dictionary "other_tokenizer" does not exist<slt:ignore>
 
 
 # TEXT TEMPLATE

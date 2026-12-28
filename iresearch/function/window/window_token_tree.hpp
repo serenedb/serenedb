@@ -1,50 +1,48 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/window/window_token_tree.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/function/window/window_merge_sort_tree.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
 
-// Builds a merge sort tree that uses integer tokens for the comparison values instead of the sort keys.
-class WindowTokenTree : public WindowMergeSortTree {
-public:
-	WindowTokenTree(ClientContext &context, const std::vector<BoundOrderByNode> &orders, const std::vector<column_t> &order_idx,
-	                const idx_t count, bool unique = false)
-	    : WindowMergeSortTree(context, orders, order_idx, count, unique) {
-	}
-	WindowTokenTree(ClientContext &context, const BoundOrderModifier &order_bys, const std::vector<column_t> &order_idx,
-	                const idx_t count, bool unique = false)
-	    : WindowTokenTree(context, order_bys.orders, order_idx, count, unique) {
-	}
+// Builds a merge sort tree that uses integer tokens for the comparison values
+// instead of the sort keys.
+class WindowTokenTree final : public WindowMergeSortTree {
+ public:
+  using WindowMergeSortTree::WindowMergeSortTree;
 
-	std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context) override;
+  idx_t Token(const idx_t row_idx) const {
+    return ResolveTree(
+      [&](const auto& tree) -> idx_t { return tree.LowestLevel()[row_idx]; });
+  }
 
-	//! Thread-safe post-sort cleanup
-	void Finished() override;
+  //! Find the rank of the row within the range
+  idx_t Rank(const idx_t lower, const idx_t upper, const idx_t row_idx) const;
 
-	idx_t Token(const idx_t row_idx) const {
-		return mst64 ? std::as_const(*mst64).LowestLevel()[row_idx] : std::as_const(*mst32).LowestLevel()[row_idx];
-	}
+  //! Find the next peer after the row and within the range
+  idx_t PeerEnd(const idx_t lower, const idx_t upper,
+                const idx_t row_idx) const;
 
-	//! Find the rank of the row within the range
-	idx_t Rank(const idx_t lower, const idx_t upper, const idx_t row_idx) const;
+ private:
+  void Allocate(idx_t count) final;
+  void BuildBlocks(const Blocks& blocks) final;
+  void FinishBlocks(const Blocks& blocks) final;
+  void Finish() final;
 
-	//! Find the next peer after the row and within the range
-	idx_t PeerEnd(const idx_t lower, const idx_t upper, const idx_t row_idx) const;
-
-	//! Peer boundaries.
-	std::vector<uint8_t> deltas;
-
-protected:
-	//! Find the starts of all the blocks
-	idx_t MeasurePayloadBlocks() override;
+  //! Peer boundaries.
+  irs::ScratchVector<uint8_t> deltas;
+  std::vector<idx_t> task_deltas;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

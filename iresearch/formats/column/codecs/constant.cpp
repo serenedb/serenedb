@@ -31,6 +31,8 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/utils/down_cast.hpp>
+#include <optional>
 #include <span>
 #include <type_traits>
 
@@ -66,7 +68,7 @@ std::unique_ptr<SegmentScanState> InitValidityScan(const ColumnSegment&) {
 }
 
 const duckdb::BufferHandle* Bytes(ColumnScanState& state) noexcept {
-  const auto& bytes = state.scan_state->Cast<Scanned>().bytes;
+  const auto& bytes = utils::downCast<Scanned>(*state.scan_state).bytes;
   return bytes.IsValid() ? &bytes : nullptr;
 }
 
@@ -202,7 +204,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
             duckdb::SelectionVector&, idx_t& sel_count,
             const duckdb::TableFilter&,
             duckdb::TableFilterState& filter_state) {
-  auto& scanned = state.scan_state->Cast<Scanned>();
+  auto& scanned = utils::downCast<Scanned>(*state.scan_state);
   if (scanned.filtered && !scanned.accepted) {
     sel_count = 0;
     return;
@@ -230,6 +232,7 @@ constexpr DecompressionFunction kDecompression{
   .fetch_rows = FetchRows<T>,
   .validity = kStored<T> ? CompressionValidity::NoValidityRequired
                          : CompressionValidity::RequiresValidity,
+  .filters_only_selected = true,
 };
 
 bool EveryRowIsNull(std::span<const WriteChunk> chunks) {
@@ -244,7 +247,7 @@ bool CompressValidity(const Codec& codec, ColumnDataCheckpointData& data) {
     return false;
   }
   auto stats = duckdb::BaseStatistics::CreateEmpty(data.type);
-  stats.SetHasNullFast();
+  stats.AddCounts(data.rows.count, 0);
   data.flush(codec, std::move(stats), data.rows.count, {}, {});
   return true;
 }
@@ -258,18 +261,18 @@ constexpr Codec kValidity{
 };
 
 template<typename T>
-bool EveryValueIsEqual(std::span<const WriteChunk> chunks,
+bool EveryValueIsEqual(const ColumnDataCheckpointData& data,
                        duckdb::BaseStatistics& stats, std::string_view& bytes) {
   if constexpr (kStored<T>) {
-    duckdb::StatsWriter<T> writer{stats.GetType()};
+    duckdb::StatsWriter<T> writer{data.type};
     const T* first = nullptr;
-    for (const auto& chunk : chunks) {
+    for (const auto& chunk : data.rows.chunks) {
       for (const auto entry : chunk.data.Values<T>()) {
         if (!entry.IsValid()) {
-          if (first || !EveryRowIsNull(chunks)) {
+          if (first || !EveryRowIsNull(data.rows.chunks)) {
             return false;
           }
-          stats.SetHasNullFast();
+          stats.AddCounts(data.rows.count, 0);
           return true;
         }
         const auto& value = entry.GetValueUnsafe();
@@ -291,38 +294,37 @@ bool EveryValueIsEqual(std::span<const WriteChunk> chunks,
     if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS) {
       return false;
     }
-    [[maybe_unused]] T first{};
-    [[maybe_unused]] bool seen = false;
-    for (const auto& chunk : chunks) {
+    [[maybe_unused]] std::optional<T> first;
+    duckdb::StatsWriter<T> writer{data.has_sum};
+    for (const auto& chunk : data.rows.chunks) {
       for (const auto value : chunk.data.Values<T>()) {
-        if (!value.IsValid()) {
-          stats.SetHasNullFast();
-          continue;
-        }
-        const T v = value.GetValue();
-        if constexpr (std::is_floating_point_v<T>) {
-          using Bits = std::conditional_t<sizeof(T) == sizeof(uint64_t),
-                                          uint64_t, uint32_t>;
-          if (seen && std::bit_cast<Bits>(v) != std::bit_cast<Bits>(first)) {
-            return false;
+        if (value.IsValid()) {
+          const T v = value.GetValue();
+          if constexpr (std::is_floating_point_v<T>) {
+            using Bits = std::conditional_t<sizeof(T) == sizeof(uint64_t),
+                                            uint64_t, uint32_t>;
+            if (first &&
+                std::bit_cast<Bits>(v) != std::bit_cast<Bits>(*first)) {
+              return false;
+            }
+            first = v;
           }
-          first = v;
-          seen = true;
+          writer.UpdateMinMax(v);
         }
-        stats.SetHasNoNullFast();
-        stats.UpdateNumericStats<T>(v);
       }
-      if (!duckdb::NumericStats::IsConstant(stats)) {
+      if (!writer.IsConstant()) {
         return false;
       }
+      writer.AddRows(chunk.data);
     }
+    writer.Merge(stats);
     if constexpr (std::is_floating_point_v<T>) {
-      if (seen) {
-        duckdb::NumericStats::SetMin(stats, first);
-        duckdb::NumericStats::SetMax(stats, first);
+      if (first) {
+        duckdb::NumericStats::SetMin(stats, *first);
+        duckdb::NumericStats::SetMax(stats, *first);
       }
     }
-    return true;
+    return duckdb::NumericStats::IsConstant(stats);
   }
 }
 
@@ -335,9 +337,9 @@ bool CompressRows(const Codec& codec, ColumnDataCheckpointData& data) {
   const auto physical = data.type.InternalType();
   const bool constant =
     physical == duckdb::PhysicalType::VARCHAR
-      ? EveryValueIsEqual<duckdb::string_t>(data.rows.chunks, stats, bytes)
+      ? EveryValueIsEqual<duckdb::string_t>(data, stats, bytes)
       : Resolve<NumericAxis>(physical, [&]<typename T>() {
-          return EveryValueIsEqual<T>(data.rows.chunks, stats, bytes);
+          return EveryValueIsEqual<T>(data, stats, bytes);
         });
   if (!constant) {
     return false;

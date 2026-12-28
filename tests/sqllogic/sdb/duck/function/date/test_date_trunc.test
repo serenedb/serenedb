@@ -60,35 +60,35 @@ endloop
 
 # serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
-SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('year', d)) s FROM dates LIMIT 1);
+SELECT s.min, s.max, s.null_count, s.value_count FROM (SELECT stats(date_trunc('year', d)) s FROM dates LIMIT 1);
 ----
-"1992-01-01 00:00:00"	"2022-01-01 00:00:00"	false	true
+"1992-01-01 00:00:00"	"2022-01-01 00:00:00"	0	NULL
 
 # as above
 query
-SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('quarter', d)) s FROM dates LIMIT 1);
+SELECT s.min, s.max, s.null_count, s.value_count FROM (SELECT stats(date_trunc('quarter', d)) s FROM dates LIMIT 1);
 ----
-"1992-10-01 00:00:00"	"2022-01-01 00:00:00"	false	true
+"1992-10-01 00:00:00"	"2022-01-01 00:00:00"	0	NULL
 
 # as above
 query
-SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('month', d)) s FROM dates LIMIT 1);
+SELECT s.min, s.max, s.null_count, s.value_count FROM (SELECT stats(date_trunc('month', d)) s FROM dates LIMIT 1);
 ----
-"1992-12-01 00:00:00"	"2022-01-01 00:00:00"	false	true
+"1992-12-01 00:00:00"	"2022-01-01 00:00:00"	0	NULL
 
 # as above
 query
-SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('day', d)) s FROM dates LIMIT 1);
+SELECT s.min, s.max, s.null_count, s.value_count FROM (SELECT stats(date_trunc('day', d)) s FROM dates LIMIT 1);
 ----
-"1992-12-02 00:00:00"	"2022-01-01 00:00:00"	false	true
+"1992-12-02 00:00:00"	"2022-01-01 00:00:00"	0	NULL
 
 foreach daypart millennium century decade year quarter month week day
 
 # as above
 query
-SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('${daypart}', d)) s FROM timestamps LIMIT 1);
+SELECT s.min, s.max, s.null_count, s.value_count FROM (SELECT stats(date_trunc('${daypart}', d)) s FROM timestamps LIMIT 1);
 ----
-"-infinity"	"infinity"	false	true
+"-infinity"	"infinity"	0	NULL
 
 endloop
 
@@ -106,3 +106,13 @@ query
 from values ('2024-01-15 15:30:00'::timestamp) as a(t)
 where date_trunc('day', t) = '2024-01-15 12:30:00';
 ----
+
+# date_trunc on INTERVAL does not preserve the normalized interval ordering
+statement ok
+CREATE TABLE intervals AS SELECT * FROM (VALUES (INTERVAL '3 months'), (INTERVAL '2 months 40 days')) t(i);
+
+query rowsort
+SELECT date_trunc('month', i) FROM intervals;
+----
+2 mons
+3 mons

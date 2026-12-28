@@ -42,8 +42,6 @@ enum class VersionKind : uint8_t {
   GcsGeneration,
 };
 
-inline constexpr std::string_view kGcsGenerationTag = "gcs-generation:";
-
 struct Version {
   VersionKind kind = VersionKind::None;
   std::string value;
@@ -148,9 +146,9 @@ struct ListPage {
 
 struct UploadPolicy {
   bool adaptive = true;
+  uint32_t max_parts = 0;
   uint64_t min_part = 0;
   uint64_t max_part = 0;
-  uint32_t max_parts = 0;
   uint64_t max_object = 0;
   bool checksum = false;
   bool incremental = false;
@@ -333,7 +331,5 @@ std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,
                                               const http::Options& options);
 
 void ReadMeta(const http::Head& head, ObjectMeta& meta);
-
-std::string_view StripQuotes(std::string_view etag) noexcept;
 
 }  // namespace irs::httpfs

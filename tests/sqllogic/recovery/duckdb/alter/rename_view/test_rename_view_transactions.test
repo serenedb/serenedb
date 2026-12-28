@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test RENAME VIEW two parallel transactions
 
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
 connection con1
 statement ok
 CREATE TABLE tbl(i INTEGER)
@@ -60,29 +57,26 @@ connection con2
 statement ok
 COMMIT
 
-# the errors above aborted both transactions despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE, so con1's COMMIT rolled the rename back: https://github.com/serenedb/serenedb/issues/3574
+# in serened the errors above aborted both transactions, as in PostgreSQL, so con1's COMMIT rolled the rename back
 connection con1
 statement ok
 SELECT * FROM vw
 
-# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con2
 statement ok
 SELECT * FROM vw
 
-# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con1
 statement error
 SELECT * FROM vw2
 ----
-db error: ERROR: Table with name vw2 does not exist!
-Did you mean "vw"?
+db error: ERROR: relation "vw2" does not exist
+HINT: Did you mean "vw"?
 
 
-# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con2
 statement error
 SELECT * FROM vw2
 ----
-db error: ERROR: Table with name vw2 does not exist!
-Did you mean "vw"?
+db error: ERROR: relation "vw2" does not exist
+HINT: Did you mean "vw"?

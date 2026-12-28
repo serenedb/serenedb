@@ -22,7 +22,7 @@ DROP TABLE t
 statement error
 EXECUTE p
 ----
-<REGEX>:.*t does not exist.*
+<REGEX>:.*relation "t" does not exist.*
 
 
 statement ok

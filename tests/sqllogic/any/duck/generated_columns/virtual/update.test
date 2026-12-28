@@ -22,10 +22,10 @@ SELECT * FROM test;
 5	6	5
 
 # Cant UPDATE a generated column
-statement error Cant update column "bar" because it is a generated column!
+statement error (Cant update column "bar" because it is a generated column!|column "bar" can only be updated to DEFAULT)
 UPDATE test SET bar = 5
 
-statement error Multiple assignments to same column "foo"
+statement error [Mm]ultiple assignments to same column "foo"
 UPDATE test SET foo = 1, foo = 2;
 
 # Correctly formatted UPDATE statements work

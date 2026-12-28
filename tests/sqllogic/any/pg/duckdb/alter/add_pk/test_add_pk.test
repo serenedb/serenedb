@@ -25,11 +25,11 @@ db error: ERROR: duplicate key value violates unique constraint "test_pkey"
 DETAIL: Key (j)=(1) already exists.
 
 
-# serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
 statement error
 INSERT INTO test VALUES (2, NULL)
 ----
-<REGEX>:.*(null value in column "j" of relation "test" violates not-null constraint|NOT NULL constraint failed: test\.j).*
+db error: ERROR: null value in column "j" of relation "test" violates not-null constraint
+DETAIL: Failing row contains (2, null).
 
 
 # FIXME: Perform duplicate verification before building the index.

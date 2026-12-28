@@ -27,6 +27,7 @@
 #include <cstring>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 
@@ -440,11 +441,11 @@ void Upload::Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
     _crc = absl::ConcatCrc32c(_crc, crc, size);
   }
   _parts.emplace_back();
-  parts.push_back({.number = static_cast<uint32_t>(_parts.size()),
-                   .offset = _reserved_bytes,
+  parts.push_back({.offset = _reserved_bytes,
                    .data = data,
                    .size = size,
-                   .crc = crc});
+                   .crc = crc,
+                   .number = static_cast<uint32_t>(_parts.size())});
   _reserved_bytes += size;
 }
 
@@ -465,12 +466,12 @@ void Upload::Reserve(std::vector<Part>& parts,
     buffered->Held()
       ? nullptr
       : reinterpret_cast<duckdb::const_data_ptr_t>(buffered->Data());
-  parts.push_back({.number = static_cast<uint32_t>(_parts.size()),
-                   .offset = _reserved_bytes,
+  parts.push_back({.offset = _reserved_bytes,
                    .buffered = std::move(buffered),
                    .data = data,
                    .size = size,
-                   .crc = crc});
+                   .crc = crc,
+                   .number = static_cast<uint32_t>(_parts.size())});
   _reserved_bytes += size;
 }
 
@@ -665,7 +666,7 @@ bool Upload::InBackground() const {
   if (_config.parts_in_flight <= 1) {
     return false;
   }
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(_buffers.GetDatabase());
+  auto& scheduler = Runtime::Get().Scheduler();
   return scheduler.HasWorkers() && scheduler.NumberOfAsyncThreads() != 0;
 }
 
@@ -679,8 +680,7 @@ void Upload::Schedule(Part part) {
     } else {
       if (!_executor) {
         _executor = std::make_unique<duckdb::TaskExecutor>(
-          duckdb::TaskScheduler::GetScheduler(_buffers.GetDatabase()),
-          duckdb::TaskScheduler::CurrentAccount(),
+          Runtime::Get().Scheduler(), duckdb::TaskScheduler::CurrentAccount(),
           duckdb::TaskSchedulerType::ASYNC);
       }
       executor = _executor.get();

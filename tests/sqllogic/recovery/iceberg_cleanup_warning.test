@@ -3,6 +3,10 @@
 control substitution on
 
 
+system ok
+mkdir -p $__TEST_DIR__/taken $__TEST_DIR__/errors_only $__TEST_DIR__/silent $__TEST_DIR__/removed
+
+
 statement ok
 SET logging_storage = 'memory';
 
@@ -19,6 +23,9 @@ statement ok
 SET sdb_faults = 'iceberg_cleanup_delete_fails';
 
 
+system ok
+mkdir -p $__TEST_DIR__/taken $__TEST_DIR__/errors_only $__TEST_DIR__/silent
+
 # The query itself puts a file where the table's metadata goes, so the COPY can't create the table and removes its data.
 statement error an Iceberg table already exists at this location
 COPY (
@@ -28,7 +35,7 @@ COPY (
 
 query
 SELECT count(*) FROM sdb_logs
-WHERE log_level = 'WARNING' AND message LIKE 'Iceberg COPY cleanup, failed to delete %.parquet: IO Error: intentional debug error';
+WHERE log_level = 'WARNING' AND message LIKE 'Iceberg Transaction Cleanup, failed to delete one or more of % file(s): %intentional debug error%';
 ----
 count
 1
@@ -68,7 +75,7 @@ RESET logging_level;
 
 
 query
-SELECT count(*) FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'Iceberg COPY cleanup%';
+SELECT count(*) FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'Iceberg Transaction Cleanup, failed to delete%';
 ----
 count
 1

@@ -25,8 +25,6 @@
 
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/planner/column_binding_map.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -48,9 +46,10 @@
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
-#include "connector/functions/ts_query_codec.h"
+#include "catalog/lookup.hpp"
+#include "connector/functions/ts_query_codec.hpp"
 #include "connector/search_filter_builder.hpp"
-#include "connector/term_dict.h"
+#include "connector/term_dict.hpp"
 
 namespace irs::analysis {
 
@@ -71,23 +70,24 @@ H AbslHashValue(H h, const ExprCacheKey& key) {
   return H::combine(std::move(h), key.field, key.type);
 }
 
+using ColumnCache =
+  irs::containers::NodeHashMap<duckdb::ColumnBinding, SearchColumnInfo,
+                               duckdb::ColumnBindingHashFunction>;
 using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;
 
 struct FilterContext {
   bool negated = false;
   irs::score_t boost = irs::kNoBoost;
   irs::PosAttr::value_t slop = 0;
+  uint32_t levenshtein_max_terms = 50;
   const ColumnGetter& column_getter;
   const ExpressionGetter* expr_getter = nullptr;
-  duckdb::column_binding_map_t<SearchColumnInfo>& column_cache;
+  ColumnCache& column_cache;
   ExprCache& expr_cache;
   irs::analysis::Tokenizer& identity;
   irs::analysis::Tokenizer& tokenizer;
   duckdb::ClientContext& client_context;
-  const duckdb::RoleAccess* role = nullptr;
-  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
-    search_path;
-  uint32_t levenshtein_max_terms = 50;
+  const catalog::RunScope* scope = nullptr;
   FilterScorers* scorer_sink = nullptr;
   uint32_t* min_match = nullptr;
 
@@ -96,6 +96,7 @@ struct FilterContext {
       .negated = negated,
       .boost = boost,
       .slop = slop,
+      .levenshtein_max_terms = levenshtein_max_terms,
       .column_getter = column_getter,
       .expr_getter = expr_getter,
       .column_cache = column_cache,
@@ -103,9 +104,7 @@ struct FilterContext {
       .identity = identity,
       .tokenizer = tokenizer,
       .client_context = client_context,
-      .role = role,
-      .search_path = search_path,
-      .levenshtein_max_terms = levenshtein_max_terms,
+      .scope = scope,
       .scorer_sink = scorer_sink,
       .min_match = min_match,
     };
@@ -113,7 +112,7 @@ struct FilterContext {
 
   FilterContext WithBoost(irs::score_t factor) const {
     auto out = *this;
-    out.boost = boost * factor;
+    out.boost = ClampedBoost(double{boost} * factor);
     return out;
   }
 
@@ -131,8 +130,7 @@ struct FilterContext {
 
   FilterContext WithCall(const duckdb::BoundFunctionExpression& call) const {
     auto out = *this;
-    out.role = &duckdb::Role(client_context, call.BoundRole());
-    out.search_path = call.BoundSearchPath().get();
+    out.scope = call.Scope().get();
     return out;
   }
 
@@ -204,13 +202,6 @@ inline const duckdb::Expression* NamedArgument(
     .get();
 }
 
-inline const std::vector<duckdb::Value>& ListOrArrayChildren(
-  const duckdb::Value& value) {
-  return value.type().id() == duckdb::LogicalTypeId::ARRAY
-           ? duckdb::ArrayValue::GetChildren(value)
-           : duckdb::ListValue::GetChildren(value);
-}
-
 const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr);
 
 struct ArgError {
@@ -247,6 +238,8 @@ void BuildFtsPhrase(BoolTarget parent, const FilterContext& ctx,
 void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info,
                   const duckdb::Value& value);
+bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text);
+
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
                     const SearchColumnInfo& column_info, std::string_view text,
                     bool require_all);

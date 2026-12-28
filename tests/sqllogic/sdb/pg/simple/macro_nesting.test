@@ -700,7 +700,8 @@ INSERT INTO mn_check VALUES (1)
 statement error
 INSERT INTO mn_check VALUES (-1)
 ----
-db error: ERROR: CHECK constraint failed on table "mn_check" with expression CHECK((mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(i)))))))))))))))))))) >= 0))
+db error: ERROR: new row for relation "mn_check" violates check constraint "mn_check_i_check"
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -1070,7 +1071,8 @@ INSERT INTO mn_check_typed VALUES (1)
 statement error
 INSERT INTO mn_check_typed VALUES (-1)
 ----
-db error: ERROR: CHECK constraint failed on table "mn_check_typed" with expression CHECK((mn_typed_twice(i) > 0))
+db error: ERROR: new row for relation "mn_check_typed" violates check constraint "mn_check_typed_i_check"
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -1560,7 +1562,7 @@ bigint	bigint	bigint	text
 bigint	bigint	bigint	text
 
 statement ok
-CREATE FUNCTION mn_wsum(x bigint) RETURNS bigint LANGUAGE sql RETURN sum(x)
+CREATE MACRO mn_wsum(x bigint) RETURNS bigint AS sum(x)
 
 query
 SELECT mn_pick(mn_wsum(i) OVER ()) AS b FROM range(2) t(i)
@@ -1738,7 +1740,8 @@ INSERT INTO mn_gen_stored (c0) VALUES (7)
 statement error
 INSERT INTO mn_gen_stored (c0) VALUES (-7)
 ----
-db error: ERROR: CHECK constraint failed on table "mn_gen_stored" with expression CHECK((c16 > 0))
+db error: ERROR: new row for relation "mn_gen_stored" violates check constraint "mn_gen_stored_c16_check"
+DETAIL: Failing row contains (-7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7).
 
 
 
@@ -1827,7 +1830,7 @@ statement ok
 DROP MACRO mn_pick
 
 statement ok
-DROP FUNCTION mn_wsum
+DROP MACRO mn_wsum
 
 statement ok
 DROP MACRO mn_body_max

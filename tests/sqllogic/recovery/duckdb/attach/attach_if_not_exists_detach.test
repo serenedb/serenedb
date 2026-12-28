@@ -15,7 +15,7 @@ BEGIN
 
 connection con1
 statement ok
-CREATE TABLE db1.tbl(i INTEGER);
+CREATE TABLE db1.public.tbl(i INTEGER);
 
 connection con1
 statement ok
@@ -34,6 +34,6 @@ SELECT 1;
 # con2 sees what con1 committed, i.e. it got the same database rather than a second one over the file
 connection con2
 query
-SELECT count(*) FROM db1.tbl
+SELECT count(*) FROM db1.public.tbl
 ----
 0

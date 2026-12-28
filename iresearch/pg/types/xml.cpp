@@ -45,14 +45,15 @@
 #include <iresearch/function/aggregate_state_layout.hpp>
 #include <iresearch/function/cast/cast_function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/pg/types/float.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <span>
@@ -62,7 +63,6 @@
 namespace irs::pg {
 namespace {
 
-constexpr std::array<std::string_view, 2> kXmlOptions{"content", "document"};
 constexpr std::string_view kDefaultVersion = "1.0";
 constexpr std::string_view kDeclarationStart = "<?xml";
 
@@ -400,9 +400,11 @@ std::unique_ptr<duckdb::FunctionLocalState> InitXmlInput(
 
 bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto option = parameters.cast_data->Cast<XmlCastData>().option;
+  const auto option =
+    irs::utils::downCast<XmlCastData>(*parameters.cast_data).option;
   SDB_ASSERT(parameters.local_state);
-  auto& parser = parameters.local_state->Cast<XmlInputState>().parser;
+  auto& parser =
+    irs::utils::downCast<XmlInputState>(*parameters.local_state).parser;
   bool converted = true;
   auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
@@ -422,7 +424,8 @@ duckdb::BoundCastInfo BindTextToXml(duckdb::BindCastInput& input,
                                     const duckdb::LogicalType&,
                                     const duckdb::LogicalType&) {
   return {TextToXml,
-          std::make_unique<XmlCastData>(CurrentXmlOption(*input.context)),
+          std::make_unique<XmlCastData>(
+            duckdb::Settings::Get<"xmloption", XmlOption>(*input.context)),
           InitXmlInput};
 }
 
@@ -457,8 +460,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitXmlFunction(
 }
 
 XmlParser& ParserOf(duckdb::ExpressionState& state) {
-  return duckdb::ExecuteFunctionState::GetFunctionState(state)
-    ->Cast<XmlFunctionState>()
+  return irs::utils::downCast<XmlFunctionState>(
+           *duckdb::ExecuteFunctionState::GetFunctionState(state))
     .parser;
 }
 
@@ -480,7 +483,8 @@ void WellFormedFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void WellFormedByOptionFunction(duckdb::DataChunk& args,
                                 duckdb::ExpressionState& state,
                                 duckdb::Vector& result) {
-  WellFormed(args, state, result, CurrentXmlOption(state.GetContext()));
+  WellFormed(args, state, result,
+             duckdb::Settings::Get<"xmloption", XmlOption>(state.GetContext()));
 }
 
 void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
@@ -935,12 +939,6 @@ void RegisterFunctions(Functions& functions) {
 }
 
 }  // namespace
-
-XmlOption CurrentXmlOption(duckdb::ClientContext& context) {
-  const auto option = irs::GetEnumSetting(context, "xmloption", kXmlOptions);
-  SDB_ASSERT(option < kXmlOptions.size());
-  return static_cast<XmlOption>(option);
-}
 
 std::optional<irs::pg::SqlErrorData> CheckXml(std::string_view text,
                                               XmlOption option) {

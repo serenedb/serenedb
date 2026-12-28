@@ -26,12 +26,55 @@ count	count	count	min	max	min	max	count
 3000	3000	3000	45	45	49	49	0
 
 query
+SELECT strftime('%Y-%m-%d %H:%M %Z', TIMESTAMPTZ '2025-10-26 00:30:00+00') AS format_first, strftime('%Y-%m-%d %H:%M %z', TIMESTAMPTZ '2025-10-26 00:30:00+00'::TIMESTAMPTZ_NS) AS format_first_ns, strftime('%Y', TIMESTAMPTZ 'infinity') AS infinite, strftime(NULL, TIMESTAMPTZ '2025-10-26 00:30:00+00') AS no_format;
+----
+format_first	format_first_ns	infinite	no_format
+2025-10-26 02:30 Europe/Berlin	2025-10-26 02:30 +02	infinity	NULL
+
+query
+SELECT count(*), count(*) FILTER (WHERE strftime('%Y-%m-%d %H:%M:%S.%n %z %a %j %G-%V', tstz) = strftime(tstz, '%Y-%m-%d %H:%M:%S.%n %z %a %j %G-%V')) AS constant_format, count(*) FILTER (WHERE strftime(fmt, tstz) = strftime(tstz, fmt)) AS column_format FROM ns_rows;
+----
+count	constant_format	column_format
+3000	3000	3000
+
+query
 SELECT naive, zoned FROM ns_strings ORDER BY naive LIMIT 3;
 ----
 naive	zoned
 2025-01-01 00:00:00.123457000 Wed 001 2025-01	2025-10-26 02:00:00.000000000 +02 Sun 299 2025-43
 2025-01-01 00:00:00.124434000 Wed 001 2025-01	2025-10-26 02:00:00.000977000 +02 Sun 299 2025-43
 2025-01-01 00:00:00.125411000 Wed 001 2025-01	2025-10-26 02:00:00.001954000 +02 Sun 299 2025-43
+
+statement ok
+CREATE TABLE label_rows AS SELECT TIMESTAMPTZ '2024-03-30 12:00:00+00' + INTERVAL (i * 7) MINUTE AS ts FROM range(1000) t(i);
+
+query
+EXPLAIN (FORMAT compact) SELECT strftime('%Y-%m-%d', ts) AS day, count(*) AS n FROM label_rows GROUP BY day;
+----
+QUERY PLAN
+PROJECTION (est=500) Projections: day, #1
+  PERFECT_HASH_GROUP_BY (est=500) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1000) Projections: __internal_icu_date_trunc_bucket('day', ts)
+      IRESEARCH_SCAN (est=1000) Table: label_rows; Projections: ts
+
+query
+SELECT strftime('%Y-%m-%d', ts) AS day, count(*) AS n FROM label_rows GROUP BY day ORDER BY day;
+----
+day	n
+2024-03-30	95
+2024-03-31	197
+2024-04-01	206
+2024-04-02	205
+2024-04-03	206
+2024-04-04	91
+
+query
+WITH format_first AS (SELECT strftime('%Y-%m', ts) AS label, count(*) AS n FROM label_rows GROUP BY label UNION ALL SELECT strftime('%Y-%m-%d', ts) AS label, count(*) AS n FROM label_rows GROUP BY label UNION ALL SELECT strftime('%Y-%m-%d %H', ts) AS label, count(*) AS n FROM label_rows GROUP BY label UNION ALL SELECT strftime('%Y-%m-%d %H:%M', ts) AS label, count(*) AS n FROM label_rows GROUP BY label),
+     value_first AS (SELECT strftime(ts, '%Y-%m') AS label, count(*) AS n FROM label_rows GROUP BY label UNION ALL SELECT strftime(ts, '%Y-%m-%d') AS label, count(*) AS n FROM label_rows GROUP BY label UNION ALL SELECT strftime(ts, '%Y-%m-%d %H') AS label, count(*) AS n FROM label_rows GROUP BY label UNION ALL SELECT strftime(ts, '%Y-%m-%d %H:%M') AS label, count(*) AS n FROM label_rows GROUP BY label)
+SELECT count(*) AS labels, count(*) FILTER (WHERE f.n IS DISTINCT FROM v.n) AS different FROM format_first f FULL JOIN value_first v USING (label);
+----
+labels	different
+1125	0
 
 statement ok
 SET TimeZone = 'Etc/UTC';

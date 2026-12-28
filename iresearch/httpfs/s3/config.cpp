@@ -34,10 +34,9 @@
 #include <iresearch/cloud/gcp/credentials.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/common/string_util.hpp>
-#include <iresearch/httpfs/secrets.hpp>
 #include <iresearch/httpfs/settings.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
 
@@ -54,7 +53,6 @@ constexpr std::array<std::pair<std::string_view, Kind>, 7> kBuiltin{{
   {"r2://", Kind::R2},
 }};
 
-constexpr const char* kSecretTypes[] = {"s3", "r2", "gcs", "aws"};
 constexpr const char* kRequestSecretTypes[] = {"s3", "r2", "gcs", "aws",
                                                "http"};
 
@@ -67,15 +65,6 @@ bool ValidScheme(std::string_view scheme) {
     return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '+' ||
            c == '-' || c == '.';
   });
-}
-
-bool ReservedScheme(std::string_view scheme) {
-  const auto prefix = absl::StrCat(scheme, "://");
-  return absl::c_any_of(
-           kBuiltin,
-           [&](const auto& entry) { return entry.first == prefix; }) ||
-         duckdb::FileSystem::IsRemoteFile(prefix) || scheme == "file" ||
-         scheme == "abfs";
 }
 
 bool ValidIpv4(std::string_view address) {
@@ -194,38 +183,37 @@ Route RoutedUrl(std::string_view url) {
       "'s3_url_scheme_aliases' setting)",
       absl::StrJoin(prefixes, ", "));
   }
-  return {Kind::S3, absl::AsciiStrToLower(url.substr(0, scheme + 3)), true};
+  return {
+    .kind = Kind::S3,
+    .alias = true,
+    .prefix = absl::AsciiStrToLower(url.substr(0, scheme + 3)),
+  };
 }
 
 class Reader final : public duckdb::KeyValueSecretReader {
  public:
-  Reader(duckdb::FileOpener& opener, duckdb::FileOpenerInfo& info)
-    : KeyValueSecretReader{opener, &info,
-                           const_cast<const char**>(kSecretTypes),
-                           std::size(kSecretTypes)} {
-    duckdb::Value value;
-    TryGetSecretKeyOrSetting(
-      duckdb::Identifier{"enable_global_s3_configuration"},
-      duckdb::Identifier{"enable_global_s3_configuration"}, value);
-    _environment = value.IsNull() || value.GetValue<bool>();
-  }
+  Reader(duckdb::FileOpener& opener, std::string_view path)
+    : KeyValueSecretReader{opener, path, kSecretTypes},
+      _environment{Setting(&opener, "enable_global_s3_configuration", true)} {}
 
   bool Environment() const noexcept { return _environment; }
-  std::shared_ptr<const duckdb::SecretEntry> TakeSecret() {
-    return std::move(secret_entry);
-  }
   bool Anonymous() const noexcept { return Provider() == "none"; }
   std::string_view Provider() const noexcept {
-    return secret ? std::string_view{secret->GetProvider().GetIdentifierName()}
+    return secret ? std::string_view{secret->GetProvider()}
                   : std::string_view{};
+  }
+  bool Uses(const duckdb::KeyValueSecret* refused) const noexcept {
+    return refused && refused == secret.get();
+  }
+  std::shared_ptr<const duckdb::KeyValueSecret> TakeSecret() {
+    return std::move(secret);
   }
 
   template<typename T>
   duckdb::SettingLookupResult Get(std::string_view key,
                                   std::string_view setting, T& out) {
     duckdb::Value value;
-    auto result = TryGetSecretKeyOrSetting(duckdb::Identifier{key},
-                                           duckdb::Identifier{setting}, value);
+    auto result = TryGetSecretKeyOrSetting(key, setting, value);
     if (!value.IsNull() &&
         !(result && result.GetScope() == duckdb::SettingScope::GLOBAL &&
           !_environment)) {
@@ -237,7 +225,7 @@ class Reader final : public duckdb::KeyValueSecretReader {
   template<typename T>
   bool Secret(std::string_view key, T& out) {
     duckdb::Value value;
-    if (!TryGetSecretKey(duckdb::Identifier{key}, value) || value.IsNull()) {
+    if (!TryGetSecretKey(key, value) || value.IsNull()) {
       return false;
     }
     out = value.GetValue<T>();
@@ -245,38 +233,36 @@ class Reader final : public duckdb::KeyValueSecretReader {
   }
 
  private:
-  bool _environment = true;
+  const bool _environment;
 };
 
 class GoogleReader final : public duckdb::KeyValueSecretReader {
  public:
-  GoogleReader(duckdb::FileOpener& opener, duckdb::FileOpenerInfo& info)
-    : KeyValueSecretReader{opener, &info, "gcp"} {}
+  GoogleReader(duckdb::FileOpener& opener, std::string_view path)
+    : KeyValueSecretReader{opener, path, "gcp"} {}
 
-  bool Matched() const noexcept { return secret != nullptr; }
-  std::string_view Provider() const noexcept {
-    return std::string_view{secret->GetProvider().GetIdentifierName()};
-  }
+  bool Matched() const noexcept { return static_cast<bool>(secret); }
+  std::string_view Provider() const noexcept { return secret->GetProvider(); }
   std::string Text(std::string_view key) {
     duckdb::Value value;
-    if (!TryGetSecretKey(duckdb::Identifier{key}, value) || value.IsNull()) {
+    if (!TryGetSecretKey(key, value) || value.IsNull()) {
       return {};
     }
     return value.ToString();
   }
 };
 
-void ApplyGoogle(duckdb::FileOpener& opener, duckdb::FileOpenerInfo& info,
+void ApplyGoogle(duckdb::FileOpener& opener, std::string_view path,
                  std::string_view gcs_provider, Config& config) {
   if (!config.credentials.Empty() || !config.bearer.empty()) {
     return;
   }
-  auto proxy = [&] { return RequestOptions(&opener, info).proxy; };
+  auto proxy = [&] { return RequestOptions(&opener, path).proxy; };
   if (gcs_provider == "credential_chain") {
     config.tokens = gcp::Default(gcp::kScope, proxy());
     return;
   }
-  GoogleReader reader{opener, info};
+  GoogleReader reader{opener, path};
   if (!reader.Matched()) {
     return;
   }
@@ -363,11 +349,11 @@ struct Raw {
   Route route;
   std::string endpoint;
   bool explicit_endpoint = false;
-  std::string url_style;
   bool use_ssl = true;
   bool compatibility = false;
   bool url_parameters = false;
   bool chain = false;
+  std::string url_style;
   http::Proxy proxy;
   Config config;
 };
@@ -542,10 +528,20 @@ Config Finish(Raw raw, std::string_view path) {
 
 }  // namespace
 
+bool ReservedScheme(std::string_view scheme) {
+  const auto prefix = absl::StrCat(scheme, "://");
+  return absl::c_any_of(
+           kBuiltin,
+           [&](const auto& entry) { return entry.first == prefix; }) ||
+         prefix == duckdb::MemoryFileSystem::PREFIX ||
+         duckdb::FileSystem::IsRemoteFile(prefix) || scheme == "file" ||
+         scheme == "abfs";
+}
+
 std::optional<Route> MatchBuiltin(std::string_view url) {
   for (const auto& [prefix, kind] : kBuiltin) {
     if (absl::StartsWithIgnoreCase(url, prefix)) {
-      return Route{kind, std::string{prefix}, false};
+      return Route{.kind = kind, .prefix = std::string{prefix}};
     }
   }
   return std::nullopt;
@@ -558,13 +554,13 @@ std::optional<Route> Match(std::string_view url,
   }
   for (const auto& prefix : aliases) {
     if (absl::StartsWithIgnoreCase(url, prefix)) {
-      return Route{Kind::S3, prefix, true};
+      return Route{.kind = Kind::S3, .alias = true, .prefix = prefix};
     }
   }
   return std::nullopt;
 }
 
-std::vector<std::string> AliasPrefixes(const duckdb::DBConfig& config) {
+std::vector<std::string> AliasPrefixes(const duckdb::RuntimeConfig& config) {
   duckdb::Value value;
   if (!config.TryGetCurrentSetting("s3_url_scheme_aliases", value) ||
       value.IsNull() || value.type().id() != duckdb::LogicalTypeId::LIST) {
@@ -766,21 +762,20 @@ UploadPolicy Config::Policy() const {
   constexpr uint64_t kGiB = kMiB << 10;
   if (profile == Kind::R2) {
     return {.adaptive = false,
+            .max_parts = 10000,
             .min_part = 8 * kMiB,
             .max_part = 5 * kGiB - 5 * kMiB,
-            .max_parts = 10000,
             .max_object = 5 * 1024 * kGiB - 5 * kGiB};
   }
   return {.adaptive = true,
+          .max_parts = 10000,
           .min_part = 5 * kMiB,
           .max_part = 5 * kGiB,
-          .max_parts = 10000,
           .checksum = profile == Kind::S3};
 }
 
 Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
-               std::string_view path, bool proactive,
-               std::shared_ptr<const duckdb::SecretEntry>* matched) {
+               std::string_view path, const duckdb::KeyValueSecret* refused) {
   Raw raw;
   raw.route = RoutedUrl(path);
   if (!opener) {
@@ -789,51 +784,35 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   auto& config = raw.config;
   config.refresh =
     Setting(opener, "httpfs_enable_credential_refresh", config.refresh);
-  duckdb::FileOpenerInfo info{std::string{path}};
-  std::optional<Reader> reader{std::in_place, *opener, info};
-  int64_t expiration = 0;
-  if (proactive && config.refresh &&
-      reader->Secret("expiration_epoch_ms", expiration) &&
-      Expiring(expiration)) {
-    if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-      bool refreshed = false;
-      {
-        absl::MutexLock lock{&SecretRefreshMutex()};
-        refreshed = RefreshSecrets(*context, path, true);
-      }
-      if (refreshed) {
-        reader.emplace(*opener, info);
-      }
-    }
+  Reader reader{*opener, path};
+  if (config.refresh && reader.Uses(refused)) {
+    reader.Renew();
   }
   auto& credentials = config.credentials;
-  reader->Get("region", "s3_region", config.region);
+  reader.Get("region", "s3_region", config.region);
   const bool key = static_cast<bool>(
-    reader->Get("key_id", "s3_access_key_id", credentials.access_key_id));
-  const bool secret = static_cast<bool>(reader->Get(
+    reader.Get("key_id", "s3_access_key_id", credentials.access_key_id));
+  const bool secret = static_cast<bool>(reader.Get(
     "secret", "s3_secret_access_key", credentials.secret_access_key));
-  raw.chain = !key && !secret && reader->Environment() && !reader->Anonymous();
-  reader->Get("session_token", "s3_session_token", credentials.session_token);
+  raw.chain = !key && !secret && reader.Environment() && !reader.Anonymous();
+  reader.Get("session_token", "s3_session_token", credentials.session_token);
   const bool environment = raw.chain && raw.route.kind != Kind::S3;
   if (environment) {
     raw.chain = false;
   }
-  reader->Get("use_ssl", "s3_use_ssl", raw.use_ssl);
-  reader->Get("kms_key_id", "s3_kms_key_id", config.kms_key_id);
+  reader.Get("use_ssl", "s3_use_ssl", raw.use_ssl);
+  reader.Get("kms_key_id", "s3_kms_key_id", config.kms_key_id);
   std::string sse;
-  if (reader->Secret("sse_c_key", sse)) {
+  if (reader.Secret("sse_c_key", sse)) {
     config.sse = SseKey::Create(sse);
   }
-  if (!reader->Secret("url_compatibility_mode", raw.compatibility) &&
-      !reader->Secret("s3_url_compatibility_mode", raw.compatibility)) {
-    reader->Get("url_compatibility_mode", "s3_url_compatibility_mode",
-                raw.compatibility);
-  }
+  reader.Get("url_compatibility_mode", "s3_url_compatibility_mode",
+             raw.compatibility);
   raw.url_parameters = Setting(opener, kUrlParameters, false);
-  reader->Get("requester_pays", "s3_requester_pays", config.requester_pays);
+  reader.Get("requester_pays", "s3_requester_pays", config.requester_pays);
   std::string endpoint;
-  auto endpoint_from = reader->Get("endpoint", "s3_endpoint", endpoint);
-  auto style_from = reader->Get("url_style", "s3_url_style", raw.url_style);
+  auto endpoint_from = reader.Get("endpoint", "s3_endpoint", endpoint);
+  auto style_from = reader.Get("url_style", "s3_url_style", raw.url_style);
   if (raw.route.kind == Kind::Gcs) {
     if (endpoint_from &&
         endpoint_from.GetScope() == duckdb::SettingScope::SECRET) {
@@ -843,9 +822,9 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
         style_from.GetScope() != duckdb::SettingScope::SECRET) {
       raw.url_style = "path";
     }
-    reader->Get("user_project", "gcs_user_project", config.user_project);
-    reader->Secret("bearer_token", config.bearer);
-    ApplyGoogle(*opener, info, reader->Provider(), config);
+    reader.Get("user_project", "gcs_user_project", config.user_project);
+    reader.Secret("bearer_token", config.bearer);
+    ApplyGoogle(*opener, path, reader.Provider(), config);
   } else {
     SetEndpoint(raw, std::move(endpoint));
   }
@@ -855,19 +834,17 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
     }
   }
   if (raw.chain) {
-    raw.proxy = RequestOptions(opener, info).proxy;
+    raw.proxy = RequestOptions(opener, path).proxy;
   }
-  if (matched) {
-    *matched = reader->TakeSecret();
-  }
+  config.secret = reader.TakeSecret();
   return Finish(std::move(raw), path);
 }
 
 http::Options RequestOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
-                             duckdb::FileOpenerInfo& info) {
+                             std::string_view path) {
   const auto merge = Setting(opener, "merge_http_secret_into_s3_request", true);
   return HttpOptions(
-    opener, info,
+    opener, path,
     std::span{kRequestSecretTypes, std::size(kRequestSecretTypes) - !merge});
 }
 

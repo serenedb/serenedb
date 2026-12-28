@@ -9,8 +9,8 @@ concurrentloop x 0 10
 
 foreach name db1 db2 db3 db4 db5
 
-# serened's writers don't wait for each other: creating a database another transaction creates fails, as sdb/pg/ddl/create_database_uncommitted_visibility.test and sdb/pg/system/catalog_concurrent_drop.test expect
-statement maybe (is being created by another transaction|could not serialize access due to concurrent update)
+# serened's writers don't wait for each other: of two that create a database the first to commit wins, as sdb/pg/ddl/create_database_uncommitted_visibility.test expects
+statement maybe could not serialize access due to concurrent update
 CREATE DATABASE IF NOT EXISTS ${name};
 
 endloop

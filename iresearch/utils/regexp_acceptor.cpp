@@ -560,7 +560,7 @@ re2::Regexp* ConcatOf(Pieces pieces, ParseFlags flags) {
   return re2::Regexp::Concat(subs.data(), static_cast<int>(subs.size()), flags);
 }
 
-bool LiteralLed(const Alt& alt) noexcept {
+bool LiteralLed(std::span<re2::Regexp* const> alt) noexcept {
   return !alt.empty() && (alt.front()->op() == re2::kRegexpLiteral ||
                           alt.front()->op() == re2::kRegexpLiteralString);
 }
@@ -634,8 +634,10 @@ class Factoring {
         out.data(), static_cast<int>(out.size()), flags);
     }
 
-    const auto front = [](const Alt& a, size_t n) { return a[n]; };
-    const auto back = [](const Alt& a, size_t n) {
+    const auto front = [](std::span<re2::Regexp* const> a, size_t n) {
+      return a[n];
+    };
+    const auto back = [](std::span<re2::Regexp* const> a, size_t n) {
       return a[a.size() - 1 - n];
     };
     const auto run = [&](size_t i, size_t end, auto&& piece) {
@@ -683,7 +685,8 @@ class Factoring {
       }
     }
 
-    absl::c_stable_sort(alts, [](const Alt& a, const Alt& b) {
+    absl::c_stable_sort(alts, [](std::span<re2::Regexp* const> a,
+                                 std::span<re2::Regexp* const> b) {
       if (LiteralLed(a) != LiteralLed(b)) {
         return LiteralLed(a);
       }
@@ -1180,7 +1183,7 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
     bytes.clear();
   }
 
-  const auto group = [](std::vector<re2::Regexp*>& subs) -> re2::Regexp* {
+  const auto group = [](std::span<re2::Regexp*> subs) -> re2::Regexp* {
     if (subs.size() < 2) {
       return subs.empty() ? nullptr : subs.front();
     }
@@ -1434,8 +1437,8 @@ void RegexpAcceptor::BuildLocked(Row* row) const {
   row->built.store(true, std::memory_order_release);
 }
 
-RegexpAcceptor::State RegexpAcceptor::InternLocked(
-  const std::vector<int>& queue, uint32_t context) const {
+RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,
+                                                   uint32_t context) const {
   _canon.clear();
   bool match = false;
   uint32_t pending = 0;
@@ -1495,8 +1498,7 @@ RegexpAcceptor::State RegexpAcceptor::InternLocked(
 }
 
 void RegexpAcceptor::Resolve(const int* set, uint32_t size, uint32_t satisfied,
-                             std::vector<int>& queue,
-                             std::vector<uint32_t>& index,
+                             std::vector<int>& queue, std::span<uint32_t> index,
                              std::vector<int>& stack) const {
   queue.clear();
   for (uint32_t i = 0; i != size; ++i) {
@@ -1532,7 +1534,7 @@ RegexpAcceptor::Row* RegexpAcceptor::AllocateLocked(size_t set_size) const {
 }
 
 void RegexpAcceptor::AddToQueue(std::vector<int>& queue,
-                                std::vector<uint32_t>& index,
+                                std::span<uint32_t> index,
                                 std::vector<int>& stack, int id,
                                 uint32_t satisfied) const {
   stack.clear();
@@ -1585,7 +1587,7 @@ size_t RegexpAcceptor::MemoryUsage() const {
 }
 
 void RegexpAcceptor::AddStarts(std::vector<int>& queue,
-                               std::vector<uint32_t>& index,
+                               std::span<uint32_t> index,
                                std::vector<int>& stack) const {
   AddToQueue(queue, index, stack, _prog->start(), 0);
   if (_bytes_prog) {

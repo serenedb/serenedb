@@ -39,8 +39,8 @@
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/function/variant/variant_shredding.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/statistics/geometry_stats.hpp>
 #include <limits>
@@ -105,16 +105,16 @@ void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
   }
 }
 
-duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
+duckdb::CompressionType ForcedBySetting(const duckdb::RuntimeConfig& config) {
   const auto type =
     duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
   return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;
 }
 
 template<typename MinimumSize>
-bool ShredsFrom(const duckdb::DatabaseInstance& db, uint64_t rows) {
-  return rows >= static_cast<uint64_t>(duckdb::Settings::Get<MinimumSize>(
-                   duckdb::DBConfig::GetConfig(db)));
+bool ShredsFrom(uint64_t rows) {
+  return rows >= static_cast<uint64_t>(
+                   duckdb::Settings::Get<MinimumSize>(Runtime::Get().Config()));
 }
 
 struct SharedBlock {
@@ -245,9 +245,7 @@ void RestartLists(ColumnWriteState& state) noexcept {
 void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   ColumnBlockMeta m{duckdb::BaseStatistics::CreateEmpty(type)};
-  if (rows != 0) {
-    m.statistics.SetHasNoNullFast();
-  }
+  m.statistics.AddCounts(0, rows);
   m.tuple_count = rows;
   m.codec = codecs::GetCodec(COMPRESSION_EMPTY, type.InternalType());
   sink.push_back(std::move(m));
@@ -284,13 +282,10 @@ duckdb::BaseStatistics NumbersStatistics(const duckdb::LogicalType& type,
   auto stats = duckdb::BaseStatistics::CreateEmpty(type);
   const auto shapes =
     duckdb::FlatVector::Validity(chunk.data).CountValid(chunk.count);
-  if (shapes != chunk.count) {
-    stats.SetHasNullFast();
-  }
+  stats.AddCounts(chunk.count - shapes, shapes);
   if (shapes == 0) {
     return stats;
   }
-  stats.SetHasNoNullFast();
   auto& geometry = duckdb::GeometryStats::GetDataUnsafe(stats);
   geometry.types.Add(chunk.shape.type, chunk.shape.vertex);
   geometry.flags.SetHasNonEmptyGeometry();
@@ -470,7 +465,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
                             const WriteRows& rows,
                             duckdb::CompressionType method,
                             codecs::ColumnTuning& tuning,
-                            std::vector<ColumnBlockMeta>& sink) {
+                            std::vector<ColumnBlockMeta>& sink, bool has_sum) {
   SDB_ASSERT(absl::c_accumulate(rows.chunks, uint64_t{0},
                                 [](uint64_t sum, const WriteChunk& chunk) {
                                   return sum + chunk.data.size();
@@ -505,6 +500,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .tuning = tuning,
     .disabled = _disabled,
     .rows = rows,
+    .has_sum = has_sum,
   };
   codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;
@@ -641,8 +637,7 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   }
   duckdb::LogicalType shredded_type;
   if (_type.id() == duckdb::LogicalTypeId::VARIANT &&
-      ShredsFrom<duckdb::VariantMinimumShreddingSizeSetting>(_owner->Database(),
-                                                             rows.count)) {
+      ShredsFrom<duckdb::VariantMinimumShreddingSizeSetting>(rows.count)) {
     if (_force_variant_shredding.id() != duckdb::LogicalTypeId::INVALID) {
       shredded_type = _force_variant_shredding;
     } else {
@@ -748,7 +743,8 @@ void ColumnWriter::SealPlain(const duckdb::LogicalType& type,
                              const WriteRows& rows, bool skip_validity,
                              ColumnMeta& meta, ColumnWriteState& state) {
   const bool nulls_covered_by_data =
-    Compress(type, rows, _method, state.tuning, meta.data);
+    Compress(type, rows, _method, state.tuning, meta.data,
+             duckdb::BaseStatistics::CanHaveSum(type));
   if (skip_validity) {
     return;
   }
@@ -795,8 +791,7 @@ void ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
     return;
   }
   std::vector<WriteChunk> numbers;
-  if (ShredsFrom<duckdb::GeometryMinimumShreddingSizeSetting>(
-        _owner->Database(), rows.count)) {
+  if (ShredsFrom<duckdb::GeometryMinimumShreddingSizeSetting>(rows.count)) {
     numbers = NumberChunks(rows);
   }
   if (numbers.empty()) {
@@ -866,8 +861,8 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _id{id},
     _type{std::move(type)},
     _options{options},
-    _row_start{first_row},
-    _deferred{deferred} {
+    _deferred{deferred},
+    _row_start{first_row} {
   if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
     if (const auto forced = SDB_FAILURE_VALUE("force_variant_shredding")) {
       _force_variant_shredding =
@@ -1155,7 +1150,7 @@ bool ColumnWriter::CopiesBlocks(const ColumnReader& column,
 
 duckdb::CompressionType ColumnWriter::ForcedMethod() const {
   return _options.compression == COMPRESSION_AUTO
-           ? ForcedBySetting(duckdb::DBConfig::GetConfig(_owner->Database()))
+           ? ForcedBySetting(Runtime::Get().Config())
            : _options.compression;
 }
 
@@ -1525,7 +1520,7 @@ void ColumnWriter::SealRowGroup() {
                      chunk.count, _distinct_hashes);
     }
   }
-  const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
+  const auto& config = Runtime::Get().Config();
   _global_method = ForcedBySetting(config);
   _method = _options.compression == COMPRESSION_AUTO ? _global_method
                                                      : _options.compression;

@@ -28,7 +28,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 
@@ -99,7 +98,8 @@ EntryRanges Normalize(EntryRanges ranges) {
   return ranges;
 }
 
-EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b) {
+EntryRanges Intersect(std::span<const EntryRange> a,
+                      std::span<const EntryRange> b) {
   EntryRanges out;
   size_t i = 0;
   size_t j = 0;

@@ -1,52 +1,54 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/random_engine.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
 #include <absl/synchronization/mutex.h>
 
 #include <random>
 
+#include "iresearch/common/common.hpp"
+
 namespace duckdb {
-class ClientContext;
+
 struct RandomState;
 
 class RandomEngine {
-public:
-	explicit RandomEngine(int64_t seed = -1);
-	~RandomEngine();
+ public:
+  explicit RandomEngine(int64_t seed = -1);
+  ~RandomEngine();
 
-	//! Generate a random number between min and max
-	double NextRandom(double min, double max);
+  //! Generate a random number between min and max
+  double NextRandom(double min, double max);
 
-	//! Generate a random number between 0 and 1
-	double NextRandom();
-	//! Generate a random number between 0 and 1, using 32-bits as a base
-	double NextRandom32();
-	double NextRandom32(double min, double max);
-	uint32_t NextRandomInteger32(uint32_t min, uint32_t max);
-	uint32_t NextRandomInteger();
-	uint32_t NextRandomInteger(uint32_t min, uint32_t max);
-	uint64_t NextRandomInteger64();
+  //! Generate a random number between 0 and 1
+  double NextRandom();
+  //! Generate a random number between 0 and 1, using 32-bits as a base
+  double NextRandom32();
+  double NextRandom32(double min, double max);
+  uint32_t NextRandomInteger32(uint32_t min, uint32_t max);
+  uint32_t NextRandomInteger();
+  uint32_t NextRandomInteger(uint32_t min, uint32_t max);
+  uint64_t NextRandomInteger64();
 
-	void SetSeed(uint64_t seed);
+  void SetSeed(uint64_t seed);
 
-	void RandomData(duckdb::data_ptr_t data, duckdb::idx_t len);
+  void RandomData(duckdb::data_ptr_t data, duckdb::idx_t len);
 
-	static RandomEngine &Get(ClientContext &context);
+  absl::Mutex lock;
 
-	absl::Mutex lock;
+ private:
+  RandomState& GetState();
 
-private:
-	RandomState &GetState();
-
-	std::unique_ptr<RandomState> random_state;
+  std::unique_ptr<RandomState> random_state;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

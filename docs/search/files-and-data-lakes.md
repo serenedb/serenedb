@@ -42,7 +42,7 @@ The same applies to data that lives in another **database** rather than in files
 | JSON / NDJSON | `read_json` / `read_ndjson` (`*_auto`) | Byte-offset PK |
 | Arrow IPC | `read_arrow` | File or stream format; single file or glob; `file_row_number` PK |
 | Avro | `read_avro` | Single file or glob; `file_row_number` PK |
-| Iceberg | Catalog table via [`CREATE SERVER`](../reference/sql/statements/create-server.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](./views.md#referencing-the-source) |
+| Iceberg | Catalog table via [`CREATE SERVER`](../reference/sql/statements/create-server.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; see [Referencing the source](./views.md#referencing-the-source) |
 | Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
 | Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |
@@ -93,7 +93,7 @@ Only the columns the index needs are read from the files at build time — proje
 
 ## External databases
 
-The source does not have to be a file. An inverted index can be built over a table in an **attached PostgreSQL or ClickHouse database** — reached with [`ATTACH`](../reference/sql/statements/attach.md) until `DETACH` or a restart of the server, or with a persistent [`CREATE SERVER`](../reference/sql/statements/create-server.md). Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine.
+The source does not have to be a file. An inverted index can be built over a table in a **PostgreSQL or ClickHouse database** — reached with [`CREATE SERVER`](../reference/sql/statements/create-server.md), or with [`ATTACH`](../reference/sql/statements/attach.md) for a view and an index that belong to the current session alone. Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine.
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
@@ -112,7 +112,7 @@ Matched rows are re-read from the remote **by value**: the index yields the key 
 
 | Source | Key used | Why |
 |---|---|---|
-| Attached PostgreSQL table | The row's `ctid` | Universal — no `PRIMARY KEY` required — and unique within the index snapshot. The lookup is pushed down as `ctid IN (…)`, a TID scan. |
+| Attached PostgreSQL table | The primary key, or the row's `ctid` when the table has none | A primary key stays with its row. A `ctid` is the place of the row, which `VACUUM` can give to another one. A table with partitions or child tables needs a primary key or `key_columns`. |
 | Attached ClickHouse table | The table's primary-key columns, in order | Part-and-offset row ids do not survive merges. The whole `ORDER BY` / `PRIMARY KEY` tuple is used, at whatever arity and column types it has — composite keys are the norm in ClickHouse. |
 
 <DocCallout type="attention">
@@ -120,6 +120,8 @@ Matched rows are re-read from the remote **by value**: the index yields the key 
 A ClickHouse table with **no primary-key metadata** is not a fast-path source: there is no key to re-fetch by. The index still builds and `COUNT(*)`, `@@` filters and [BM25](./relevance.md) scores still come off it, but selecting a column the index doesn't store, an indexed text, numeric or temporal column too, raises the [materialization error](./views.md#generic-views). The index stores only `INCLUDE`d columns, `included()` expressions, vector columns, and geo columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`. The same applies to a view over a connector *query function* (`clickhouse_query(…)`, `postgres_query(…)`) — a query result carries no table metadata. Use [`INCLUDE`](./views.md#include-columns) columns in that case.
 
 </DocCallout>
+
+An index keeps the key it was built with. A primary key that a PostgreSQL table gets later changes nothing until the next `REINDEX`, which takes the new one. When a column of the key is renamed, dropped or gets another type, a search that has to read the table fails with `index "pageviews_idx" is out of date` until `REINDEX INDEX pageviews_idx`. `COUNT(*)`, scores and `INCLUDE`d columns still come off the index.
 
 ### Overriding the key with `key_columns`
 
@@ -167,11 +169,11 @@ An external-data index holds a snapshot of the postings; it does not follow chan
 
 <SqlLogicTest id="search/files-and-data-lakes/example_006" />
 
-Materialized column *values* are read live from the current files, so counts and scores reflect the build-time snapshot while a materialized column reflects the file as it is now. A row removed from the source is left out of the result, never returned as `NULL`, and a file rewritten with rows removed shifts the rows after them; see [Materializing real columns](./views.md#materializing-real-columns). Here the last row of the file is removed after the index was built:
+Counts and scores reflect the build-time snapshot, and so do the columns the index stores. The other columns are read from the files when a query returns them. A query with rows in a file that changed since the index was built fails and asks for a `REINDEX`, and so a row never comes back with the values of another one; see [Materializing real columns](./views.md#materializing-real-columns). Here the last row of the file is removed after the index was built:
 
 <SqlLogicTest id="search/views/deleted_source_row" />
 
-The same split applies to an [external database](#external-databases): rows are re-fetched **by key**, so a row deleted on the remote since the index was built is absent from the result, and the rows that remain keep their keys. A query that materializes columns can therefore return fewer rows than a `COUNT(*)` off the same index, or more if several remote rows share one key (see the note on ClickHouse keys above).
+The same split applies to an [external database](#external-databases), with one difference: rows are re-fetched **by key**, so a changed row comes back with its current values, a row deleted on the remote since the index was built is absent from the result, never returned as `NULL`, and the rows that remain keep their keys. A query that materializes columns can therefore return fewer rows than a `COUNT(*)` off the same index, or more if several remote rows share one key (see the note on ClickHouse keys above).
 
 ## Use cases
 

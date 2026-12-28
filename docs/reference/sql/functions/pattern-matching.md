@@ -55,6 +55,8 @@ The pattern must cover the whole string. To find text anywhere in the string, pu
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/example_003" />
 
+`string LIKE ANY (array)` tests the string against several patterns, and `string NOT LIKE ALL (array)` is `true` when none of them matches. [ANY, SOME and ALL](../expressions/operators.md#any-some-and-all) describes both forms.
+
 ### Escape `%` and `_`
 
 An escape character before `%` or `_` makes it match itself. Without an `ESCAPE` clause, `LIKE`, `ILIKE` and their negations use the backslash (`\`), as PostgreSQL does: `'a\%c'` matches `a%c` and not `azc`. Before any other character, the escape character matches that character, so `\\` matches one backslash. This works the same in a `WHERE` clause on a table:
@@ -122,6 +124,12 @@ The escape character (a backslash, unless an `ESCAPE` clause names another one) 
 The regular-expression match operators `~`, `~*`, `!~` and `!~*` match any part of the string, as in PostgreSQL. They are described under [Test whether text matches a regex](#test-whether-text-matches-a-regex).
 
 </DocCallout>
+
+### `substring` with `SIMILAR`
+
+`substring(string SIMILAR pattern ESCAPE escape)` returns the part of the string that two markers in the pattern enclose. A marker is the escape character followed by a double quote. The part of the pattern before the first marker matches as few characters as possible, and the part between the markers as many as possible. With one marker, everything after it is returned, and without a marker the whole string. The result is `NULL` when the pattern doesn't match the whole string.
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/substring_similar" />
 
 ## Globbing
 
@@ -211,7 +219,7 @@ The operators `LIKE`, `SIMILAR TO` and `GLOB` above also test text against a pat
 | --- | --- |
 | Test whether text contains a match | [`~`, `~*`, `!~` and `!~*`](#test-whether-text-matches-a-regex), [`regexp_like`](#regexp_likestring-regex-options), [`regexp_matches`](#regexp_matchesstring-pattern-options) |
 | Test whether the whole text matches | [`regexp_full_match`](#regexp_full_matchstring-regex-options) |
-| Get the first match, or its groups | [`regexp_extract`](#regexp_extractstring-pattern-group--0-options), [`regexp_match`](#regexp_matchstring-regex), [`regexp_substr`](#regexp_substrstring-regex-start) |
+| Get the first match, or its groups | [`regexp_extract`](#regexp_extractstring-pattern-group--0-options), [`regexp_match`](#regexp_matchstring-regex), [`regexp_substr`](#regexp_substrstring-regex-start-n) |
 | Get every match | [`regexp_extract_all`](#regexp_extract_allstring-regex-group--0-options) |
 | Replace matches | [`regexp_replace`](#regexp_replacestring-pattern-replacement-options) |
 | Split text at the matches | [`regexp_split_to_array`](#regexp_split_to_arraystring-regex-options), [`regexp_split_to_table`](#regexp_split_to_tablestring-regex-options) |
@@ -341,9 +349,11 @@ Returns the groups of the first match as a text array. If the pattern has no gro
 
 `regexp_match` takes no options. To ignore letter case, start the pattern with `(?i)`.
 
-#### `regexp_substr(string, regex[, start])`
+<a id="regexp_substrstring-regex-start"></a>
 
-Returns the first match, or `NULL` if nothing matches. `start` is the position of the character where the search begins. [`substring(string FROM regex)`](text.md#substringstring-pattern) is similar, and returns the first group if the pattern has one:
+#### `regexp_substr(string, regex[, start[, n]])`
+
+Returns the first match, or match number `n`, or `NULL` if there is none. `start` is the position of the character where the search begins, and `^` still matches only at the start of the string. Both count from `1`, and a smaller number is an error. [`substring(string FROM regex)`](text.md#substringstring-pattern) is similar, and returns the first group if the pattern has one:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_substr" />
 
@@ -393,13 +403,13 @@ The function is also called `string_split_regex` and `str_split_regex`.
 
 Some patterns also match an empty string, as `x*` does. Such a match doesn't split at the start of the string, at its end, or right after another match. So `regexp_split_to_array('axb', 'x*')` returns `{a,b}`.
 
-#### `regexp_split_to_table(string, regex)` {#regexp_split_to_tablestring-regex-options}
+#### `regexp_split_to_table(string, regex[, options])` {#regexp_split_to_tablestring-regex-options}
 
 Returns one row for each part, with the same parts as `regexp_split_to_array`. In `FROM`, the function can read a column of the table before it. [`WITH ORDINALITY`](../select/unnest.md#keeping-track-of-list-entry-positions) adds the position of each part:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_split_to_table" />
 
-`regexp_split_to_table` takes no options. To ignore letter case, start the pattern with `(?i)`.
+The [options](#options-for-regular-expression-functions) are those of `regexp_split_to_array`, such as `'i'` to ignore letter case.
 
 ### Count and locate regex matches
 
@@ -409,11 +419,11 @@ Returns one row for each part, with the same parts as `regexp_split_to_array`. I
 
 #### `regexp_count(string, regex[, start])`
 
-Returns the number of matches, which don't overlap. `start` is the position of the character where the search begins.
+Returns the number of matches, which don't overlap. `start` works as in [`regexp_substr`](#regexp_substrstring-regex-start-n).
 
-#### `regexp_instr(string, regex[, start, n])`
+#### `regexp_instr(string, regex[, start[, n]])`
 
-Returns the position of the first character of the match, or `0` if nothing matches. The first character of the string has the position `1`. With `start` and `n`, the search begins at the character `start` and returns the position of match number `n`.
+Returns the position of the first character of the match, or `0` if nothing matches. The first character of the string has the position `1`. `start` and `n` work as in [`regexp_substr`](#regexp_substrstring-regex-start-n).
 
 ### Regex options {#options-for-regular-expression-functions}
 

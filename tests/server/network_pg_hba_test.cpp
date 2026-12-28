@@ -26,9 +26,9 @@
 #include <string>
 #include <string_view>
 
-#include "network/pg/hba.h"
-#include "network/pg/ident_client.h"
-#include "network/pg/ident_map.h"
+#include "network/pg/hba.hpp"
+#include "network/pg/ident_client.hpp"
+#include "network/pg/ident_map.hpp"
 
 using namespace sdb::network::pg::hba;
 
@@ -175,7 +175,8 @@ TEST(HbaParse, RadiusOptions) {
 }
 
 TEST(HbaParse, IncludeFiles) {
-  const auto dir = std::filesystem::path{::testing::TempDir()} / "hba_include";
+  const auto dir = std::filesystem::path{::testing::TempDir()} /
+                   absl::StrCat("hba_include_", ::getpid());
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir / "conf.d");
   std::ofstream{dir / "roles"} << "alice\nbob\n";
@@ -205,6 +206,7 @@ TEST(HbaParse, IncludeFiles) {
   error.clear();
   Parse("include loop.conf\n", main, error);
   EXPECT_TRUE(error.ends_with("maximum nesting depth exceeded")) << error;
+  std::filesystem::remove_all(dir);
 }
 
 TEST(HbaParse, CaseSensitiveConnTypeAndMethod) {

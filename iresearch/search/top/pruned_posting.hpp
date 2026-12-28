@@ -22,8 +22,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <compare>
 #include <functional>
 #include <limits>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -36,6 +38,8 @@
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs::top {
 
@@ -116,44 +120,41 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   }
 
   score_t KthOfBestBlocks(uint32_t k, uint32_t need, score_t bar) {
+    struct Scored {
+      score_t score;
+      uint32_t index;
+
+      auto operator<=>(const Scored&) const = default;
+    };
     constexpr auto kNone = std::numeric_limits<score_t>::lowest();
     SDB_ASSERT(_walk.Armed());
     const auto& index = _walk.Index();
     const auto blocks = index.Size();
-    std::vector<std::pair<score_t, uint32_t>> runs;
+    std::vector<Scored> runs;
     runs.reserve(index.Runs());
     for (uint32_t r = 0, end = index.Runs(); r != end; ++r) {
       if (const auto score = BoundScore(index.RunBound(r)); score > bar) {
         runs.emplace_back(score, r);
       }
     }
-    std::sort(runs.begin(), runs.end(), std::greater<>{});
-    std::vector<std::pair<score_t, uint32_t>> best;
-    best.reserve(need);
+    ordering::UnstableSort(std::span{runs}, std::greater<>{});
+    ordering::TopValues<Scored> best{need};
     for (const auto& [run_score, r] : runs) {
-      if (best.size() == need && run_score <= best.front().first) {
+      if (best.Full() && run_score <= best.Worst().score) {
         break;
       }
       const auto end = std::min(blocks, (r + 1) * BlockIndex::kRun);
       for (auto b = r * BlockIndex::kRun; b != end; ++b) {
         const auto score = BoundScore(index.Bound(b));
-        if (score <= bar) {
-          continue;
-        }
-        if (best.size() != need) {
-          best.emplace_back(score, b);
-          std::push_heap(best.begin(), best.end(), std::greater<>{});
-        } else if (score > best.front().first) {
-          std::pop_heap(best.begin(), best.end(), std::greater<>{});
-          best.back() = {score, b};
-          std::push_heap(best.begin(), best.end(), std::greater<>{});
+        if (score > bar && (!best.Full() || score > best.Worst().score)) {
+          best.Take({score, b});
         }
       }
     }
     uint64_t docs = 0;
     std::vector<uint32_t> chosen;
-    chosen.reserve(best.size());
-    for (const auto& [score, b] : best) {
+    chosen.reserve(best.Size());
+    for (const auto& [score, b] : best.Values()) {
       chosen.push_back(b);
       docs += b + 1 != blocks
                 ? doc_limits::kBlockSize
@@ -179,9 +180,37 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
       excludes.HintSpans(spans);
     };
 
+  uint32_t HintCompetitive(std::span<uint32_t, detail::kMostSpans> blocks) {
+    const auto& index = _walk.Index();
+    const auto n = index.Size();
+    const auto b = _walk.Block();
+    SDB_ASSERT(b < n);
+    if (b < _hint_at || (_hint_at == 0 && this->InMemory(b))) {
+      return 0;
+    }
+    const auto count = CompetitiveBlocks(
+      index, b, _threshold, [&](uint32_t r) { return this->RunScore(r); },
+      [&](uint32_t c) { return this->BlockScore(c); }, blocks);
+    if (this->InMemory(blocks[count - 1])) {
+      _hint_at = 0;
+      return 0;
+    }
+    _hint_at = count == detail::kMostSpans ? blocks[count / 2] : n;
+    this->HintBlocks(blocks.first(count));
+    HintNorms(index, blocks.first(count));
+    return count;
+  }
+
+  IRS_NO_INLINE void HintNorms(const BlockIndex& index,
+                               std::span<const uint32_t> blocks) noexcept {
+    for (const auto b : blocks) {
+      _score.fetcher->Hint(index.First(b), index.Last(b));
+    }
+  }
+
   IRS_FORCE_INLINE void Hint() {
     uint32_t blocks[detail::kMostSpans];
-    const auto count = this->HintCompetitive(blocks);
+    const auto count = HintCompetitive(blocks);
     if constexpr (kHintsExcluded) {
       if (count != 0) {
         HintExcluded({blocks, count});
@@ -294,6 +323,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   score_t _least_score = std::numeric_limits<score_t>::lowest();
   uint32_t _least_freq = 1;
   uint32_t _most_freq = 0;
+  uint32_t _hint_at = 0;
 };
 
 }  // namespace irs::top

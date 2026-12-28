@@ -1,0 +1,178 @@
+control substitution on
+
+# A default is an expression of the call that leaves the argument out.
+
+statement ok
+CREATE FUNCTION fpd_now(t TIMESTAMPTZ DEFAULT now()) RETURNS TIMESTAMPTZ LANGUAGE sql AS 'SELECT t';
+
+
+statement ok
+SELECT pg_sleep(0.01);
+
+
+query
+SELECT fpd_now() = now() AS now;
+----
+now
+t
+
+
+statement ok
+CREATE ROLE fpd_role_${__DATABASE__};
+
+
+statement ok
+CREATE FUNCTION fpd_user(t TEXT DEFAULT upper(current_user), u TEXT DEFAULT user) RETURNS TEXT LANGUAGE sql AS 'SELECT t || u';
+
+
+statement ok
+SET ROLE fpd_role_${__DATABASE__};
+
+
+query
+SELECT fpd_user() = upper(current_user) || current_user AS of_caller;
+----
+of_caller
+t
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+CREATE SEQUENCE fpd_seq;
+
+
+statement ok
+CREATE FUNCTION fpd_next(t BIGINT DEFAULT nextval('fpd_seq')) RETURNS BIGINT LANGUAGE sql AS 'SELECT t';
+
+
+query
+SELECT fpd_next() AS value;
+----
+value
+1
+
+
+query
+SELECT count(DISTINCT n) AS values, max(n) AS last FROM (SELECT fpd_next() AS n FROM generate_series(1, 3)) s;
+----
+values	last
+3	4
+
+
+query
+SELECT fpd_next(10) AS given;
+----
+given
+10
+
+
+query
+SELECT fpd_next() AS value;
+----
+value
+5
+
+
+# A default that the body reads twice is computed once.
+
+statement ok
+CREATE FUNCTION fpd_twice(t BIGINT DEFAULT nextval('fpd_seq')) RETURNS BOOLEAN LANGUAGE sql AS 'SELECT t = t';
+
+
+query
+SELECT fpd_twice() AS same;
+----
+same
+t
+
+
+query
+SELECT currval('fpd_seq') AS used;
+----
+used
+6
+
+
+statement error (cannot drop sequence fpd_seq because other objects depend on it)
+DROP SEQUENCE fpd_seq;
+
+
+statement ok
+DROP SEQUENCE fpd_seq CASCADE;
+
+
+statement error function
+SELECT fpd_next();
+
+
+statement ok
+CREATE FUNCTION fpd_random(t FLOAT8 DEFAULT random()) RETURNS FLOAT8 LANGUAGE sql AS 'SELECT t';
+
+
+query
+SELECT count(DISTINCT v) AS values FROM (SELECT fpd_random() AS v FROM generate_series(1, 10)) s;
+----
+values
+10
+
+
+# The value is assigned to the type of the parameter.
+
+statement ok
+CREATE FUNCTION fpd_types(a INT DEFAULT '5', b INT DEFAULT 1::BIGINT, c TEXT DEFAULT 7, d NUMERIC DEFAULT 1, e INT[] DEFAULT ARRAY[1, 2]) RETURNS TEXT LANGUAGE sql AS 'SELECT concat_ws('','', a, b, c, d::int, e[2])';
+
+
+query
+SELECT fpd_types() AS types;
+----
+types
+5,1,7,1,2
+
+
+statement ok
+CREATE FUNCTION fpd_later(a INT DEFAULT 1 / 0) RETURNS INT LANGUAGE sql AS 'SELECT a';
+
+
+query
+SELECT fpd_later(1) AS given;
+----
+given
+1
+
+
+statement error argument of DEFAULT must be type integer, not type timestamp with time zone
+CREATE FUNCTION fpd_wrong(a INT DEFAULT now()) RETURNS INT LANGUAGE sql AS 'SELECT a';
+
+
+statement error (invalid input syntax for type integer: "a"|Could not convert string 'a' to INT32)
+CREATE FUNCTION fpd_wrong(a INT DEFAULT 'a') RETURNS INT LANGUAGE sql AS 'SELECT a';
+
+
+statement error (column "b" does not exist|cannot contain column names)
+CREATE FUNCTION fpd_wrong(b INT, a INT DEFAULT b) RETURNS INT LANGUAGE sql AS 'SELECT a';
+
+
+statement error (cannot use subquery in DEFAULT expression|cannot contain subqueries)
+CREATE FUNCTION fpd_wrong(a INT DEFAULT (SELECT 1)) RETURNS INT LANGUAGE sql AS 'SELECT a';
+
+
+statement error there is no parameter \$1
+CREATE FUNCTION fpd_wrong(a INT DEFAULT $1) RETURNS INT LANGUAGE sql AS 'SELECT a';
+
+
+query
+SELECT pg_get_function_arguments('fpd_now'::regproc) AS arguments;
+----
+arguments
+t timestamp with time zone DEFAULT now()
+
+
+statement ok
+DROP FUNCTION fpd_now, fpd_user, fpd_random, fpd_types, fpd_later;
+
+
+statement ok
+DROP ROLE fpd_role_${__DATABASE__};

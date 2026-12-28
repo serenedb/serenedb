@@ -26,9 +26,9 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/utils/log.hpp>
 
-#include "app/command.h"
-#include "app/embedded.h"
-#include "docs/docs_bootstrap.h"
+#include "app/command.hpp"
+#include "app/embedded.hpp"
+#include "docs/docs_bootstrap.hpp"
 
 namespace sdb::app {
 namespace {

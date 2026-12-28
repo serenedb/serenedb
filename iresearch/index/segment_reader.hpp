@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <deque>
 #include <iresearch/common/file_system.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
@@ -59,13 +58,10 @@ uint64_t NullRowBytes(const duckdb::LogicalType& type);
 
 class SegmentReader final {
  public:
-  SegmentReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                std::string_view root, const SegmentFiles& files,
-                SegmentMeta&& meta, HnswBases& hnsw);
-  SegmentReader(duckdb::DatabaseInstance& db,
-                std::shared_ptr<duckdb::InputFile>&& file, SegmentMeta&& meta);
-  SegmentReader(duckdb::DatabaseInstance& db,
-                std::vector<std::unique_ptr<ColumnReader>> columns);
+  SegmentReader(duckdb::FileSystem& fs, std::string_view root,
+                const SegmentFiles& files, SegmentMeta&& meta, HnswBases& hnsw);
+  SegmentReader(std::shared_ptr<duckdb::InputFile>&& file, SegmentMeta&& meta);
+  SegmentReader(std::vector<std::unique_ptr<ColumnReader>> columns);
   SegmentReader(const SegmentReader&) = delete;
   SegmentReader& operator=(const SegmentReader&) = delete;
   ~SegmentReader();
@@ -81,7 +77,6 @@ class SegmentReader final {
   }
   ReadContext& Ctx() noexcept { return _ctx; }
   const duckdb::InputFile* File() const noexcept { return _file.get(); }
-  duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
   std::span<const uint64_t> RowGroupStarts() const noexcept {
     return _row_group_starts;
   }
@@ -121,7 +116,6 @@ class SegmentReader final {
   void Adopt(IndexInputs inputs, HnswBases& hnsw, std::string_view name);
   void AddDict(field_id field, const TermReader& dict);
 
-  duckdb::DatabaseInstance* _db;
   std::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
   std::vector<uint64_t> _row_group_starts;

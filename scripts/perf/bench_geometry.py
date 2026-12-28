@@ -75,6 +75,23 @@ INSERT INTO places
 SELECT i, ST_Point(37.6 + (i % 1000) * 0.0001, 55.7 + (i // 1000) * 0.0001)::GEOMETRY('OGC:CRS84')
 FROM range({places}) t(i);
 """
+VECTORS = """
+CREATE TABLE {table} (id INT PRIMARY KEY, emb FLOAT[32], g GEOMETRY('OGC:CRS84')) WITH (compaction_interval = 0);
+CREATE INDEX {table}_box ON {table} USING inverted (id, emb hnsw (metric = 'l2', quant = 'none')) INCLUDE (g);
+CREATE INDEX {table}_geo ON {table} USING inverted (id, g places_shape, emb hnsw (metric = 'l2', quant = 'none'));
+INSERT INTO {table}
+SELECT i, list_transform(range(32), lambda j: (hash(i * 64 + j) % 1000003) / 1000003.0)::FLOAT[32],
+       {shape}::GEOMETRY('OGC:CRS84')
+FROM (SELECT i, 37 + (hash(i * 2) % 1000003) / 1000003.0 AS x, 55 + (hash(i * 2 + 1) % 1000003) / 1000003.0 AS y
+      FROM range({rows}) t(i));
+VACUUM (FLUSH_TABLE) {table};
+VACUUM (COMPACT_TABLE) {table};
+"""
+NEAR = {
+    "points": ("near_points", "ST_Point(x, y)"),
+    "polygons": ("near_polygons", "printf('POLYGON ((%.6f %.6f, %.6f %.6f, %.6f %.6f, %.6f %.6f))', "
+                                  "x, y, x + 0.001, y, x + 0.001, y + 0.001, x, y)"),
+}
 INDEX = "CREATE INDEX places_idx ON places USING inverted (id, geo places_shape)"
 SETTLE = """
 VACUUM (FLUSH_ALL);
@@ -199,6 +216,30 @@ def bench_queries(bench, rows):
         bench.measure(case, what, sql, pairs=2 * bench.pairs + 1)
 
 
+def nearest(table, where):
+    """The 10 nearest of 8 vectors; their count, as an approximate search may pick another tenth."""
+    vectors = ([(7919 * (32 * q + j) % 1009) / 1009 for j in range(32)] for q in range(8))
+    return "SELECT " + " + ".join(
+        f"(SELECT count(*) FROM (SELECT id FROM {table} WHERE {where} "
+        f"ORDER BY emb <-> [{', '.join(f'{x:.4f}' for x in v)}]::FLOAT[32] LIMIT 10))" for v in vectors)
+
+
+def bench_vectors(bench, rows):
+    for column, (table, shape) in NEAR.items():
+        bench.run(*api.split_statements(VECTORS.format(table=table, shape=shape, rows=rows)))
+        for share in (50, 10, 1):
+            end = (share / 100) ** 0.5
+            box = f"ST_MakeEnvelope(37, 55, {37 + end:.4f}, {55 + end:.4f})::GEOMETRY('OGC:CRS84')"
+            filters = [("&&", "box", f"g && {box}")]
+            if share == 10:
+                filters.append(("ST_Intersects", "geo", f"ST_Intersects(g, {box})"))
+            for name, index, where in filters:
+                sql = nearest(f"{table}_{index}", where)
+                bench.run(sql)
+                bench.measure("nearest 10, 8 times", f"{column}, `{name}` with {share}% of the rows", sql,
+                              pairs=2 * bench.pairs + 1)
+
+
 def report(results):
     print("| case | what | base | head | diff | samples |\n| --- | --- | ---: | ---: | ---: | ---: |")
     for (case, what, unit), (base, head) in results.items():
@@ -244,6 +285,7 @@ def main():
                 bench = Bench((base, head), args.pairs, results)
                 bench_columns(bench, args.rows)
                 bench_queries(bench, args.rows)
+                bench_vectors(bench, args.rows // 4)
     finally:
         report(results)
 

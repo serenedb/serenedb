@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import fcntl
 import pty
@@ -119,7 +120,7 @@ def test_psql_env_vars() -> None:
 
 def test_psql_user_default_falls_back_to_os_user() -> None:
     # psql defaults USERNAME to the OS user (via getpwuid / $USER); mirror
-    # that. sdb_databases().path exposes the libpq DSN we synthesised
+    # that. sdb_databases().options exposes the options we connect with,
     # so we can read the user value back directly. Login as an unknown role
     # is rejected, so the sentinel role must exist for the connection to
     # come up.
@@ -148,12 +149,12 @@ def test_psql_user_default_falls_back_to_os_user() -> None:
         })
         r = subprocess.run(
             [SERENEDB_BIN, "psql", "-c",
-             "SELECT path FROM sdb_databases() WHERE database_name='postgres';"],
+             "SELECT options['user'] AS login FROM sdb_databases();"],
             capture_output=True, text=True, timeout=CLI_TIMEOUT, env=env,
         )
         assert r.returncode == 0, r.stderr
-        assert "user=zzz_sentinel_user" in r.stdout, \
-            f"OS-user fallback didn't reach the DSN:\nstdout={r.stdout!r}"
+        assert "zzz_sentinel_user" in _cells(r.stdout), \
+            f"OS-user fallback didn't reach the options:\nstdout={r.stdout!r}"
     finally:
         _admin("DROP ROLE zzz_sentinel_user;")
         fcntl.flock(lock, fcntl.LOCK_UN)
@@ -537,10 +538,10 @@ def test_psql_combo_o_with_f(tmp_path: Path) -> None:
 # ---- defaults & env-var precedence ----------------------------------------
 
 def test_psql_default_host_localhost() -> None:
-    # With no -h and no $PGHOST, the synthesised DSN must include
-    # host=localhost. Force a connection failure (bogus port) so the
-    # DSN echoes back via DuckDB's IO Error -- this avoids depending on
-    # whether a server happens to listen on localhost in the test env.
+    # With no -h and no $PGHOST, we connect to localhost. Force a connection
+    # failure (bogus port) so the error names the host -- this avoids
+    # depending on whether a server happens to listen on localhost in the
+    # test env.
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb"}
     env.pop("PGHOST", None)
     env["PGPORT"] = "1"
@@ -548,20 +549,20 @@ def test_psql_default_host_localhost() -> None:
         [SERENEDB_BIN, "psql", "-c", "SELECT 1;"],
         capture_output=True, text=True, timeout=CLI_TIMEOUT, env=env,
     )
-    assert "host=localhost" in (r.stdout + r.stderr), \
+    assert 'connection to server at "localhost"' in (r.stdout + r.stderr), \
         f"default host wasn't localhost: stdout={r.stdout!r} stderr={r.stderr!r}"
 
 
 def test_psql_default_port_5432(tmp_path) -> None:
-    # Default port is 5432 -- assert it lands in the DSN even when no
-    # server listens there (we never actually connect).
+    # Default port is 5432 -- assert it is part of the socket's name even
+    # when no server listens there (we never actually connect).
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb", "PGHOST": str(tmp_path)}
     env.pop("PGPORT", None)
     r = subprocess.run(
         [SERENEDB_BIN, "psql", "-h", str(tmp_path), "-c", "SELECT 1;"],
         capture_output=True, text=True, timeout=CLI_TIMEOUT, env=env,
     )
-    assert "port=5432" in (r.stdout + r.stderr), \
+    assert f'"{tmp_path}/.s.PGSQL.5432"' in (r.stdout + r.stderr), \
         f"default port wasn't 5432: stdout={r.stdout!r} stderr={r.stderr!r}"
 
 
@@ -584,11 +585,10 @@ def test_psql_pguser_overrides_user_env() -> None:
         "PGUSER": k["user"],
         "USER": "this_should_be_ignored",
     }
-    r = _run(["-c", "SELECT path FROM sdb_databases() "
-                    "WHERE database_name <> 'memory' AND path IS NOT NULL;"],
+    r = _run(["-c", "SELECT options['user'] AS login FROM sdb_databases();"],
              env_extra=env_extra)
     assert r.returncode == 0, r.stderr
-    assert f"user={k['user']}" in r.stdout
+    assert k["user"] in _cells(r.stdout)
     assert "this_should_be_ignored" not in r.stdout
 
 
@@ -1345,12 +1345,14 @@ class _Terminal:
 
     def close(self) -> None:
         try:
-            os.write(self._fd, b"\x03.quit\r")
+            os.write(self._fd, b"\x03\x03.quit\r")
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 if os.waitpid(self._pid, os.WNOHANG) != (0, 0):
                     return
-                time.sleep(0.1)
+                if select.select([self._fd], [], [], 0.1)[0]:
+                    with contextlib.suppress(OSError):
+                        os.read(self._fd, 65536)
             os.kill(self._pid, 9)
             os.waitpid(self._pid, 0)
         finally:
@@ -1587,6 +1589,12 @@ def test_terminal_psql_output_expands_and_pages(terminal) -> None:
     assert "PAGER_USED" in out
     out = terminal.send("COPY (SELECT 'copied' || 'out' AS v) TO STDOUT;\r", until="copiedout")
     assert "PAGER_USED" in out
+
+
+def test_terminal_last_prints_the_whole_plan_again(terminal) -> None:
+    terminal.send("EXPLAIN ANALYZE SELECT 42 AS answer;\r", until="in a browser")
+    out = terminal.send(".last\r", until="DUMMY_SCAN")
+    assert "Projections: answer" in out
 
 
 def test_terminal_copy_from_stdin_prompts_for_its_rows(terminal) -> None:

@@ -84,13 +84,16 @@ COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'snappy',
 statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
 COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, COMPRESSION_LEVEL 1);
 
-statement error COMPRESSION_LEVEL requires exactly one argument
+statement error
 COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'deflate', COMPRESSION_LEVEL);
+----
+db error: ERROR: Copy option "compression_level" requires an argument of type BIGINT
+
 
 statement error
 COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'deflate', COMPRESSION_LEVEL NULL);
 ----
-<REGEX>:(?i).*compression_level.*non-null integer.*
+db error: ERROR: NULL is not supported as a valid option for COPY option "compression_level"
 
 
 # A gzip container compresses the whole file, each thread its own blocks.

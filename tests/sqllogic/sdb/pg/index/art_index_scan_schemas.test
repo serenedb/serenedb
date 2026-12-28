@@ -1,0 +1,49 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA aiss_a;
+
+
+statement ok
+CREATE SCHEMA aiss_b;
+
+
+statement ok
+CREATE TABLE aiss_a.t (a INT);
+
+
+statement ok
+CREATE TABLE aiss_b.t (a INT);
+
+
+statement ok
+INSERT INTO aiss_a.t VALUES (1), (2), (3);
+
+
+statement ok
+INSERT INTO aiss_b.t VALUES (10);
+
+
+statement ok
+CREATE INDEX aiss_idx ON aiss_a.t (a);
+
+
+statement ok
+CREATE INDEX aiss_idx ON aiss_b.t (a);
+
+
+query
+SELECT (SELECT count(*) FROM aiss_a.aiss_idx) AS a,
+  (SELECT count(*) FROM ${__DATABASE__}.aiss_a.aiss_idx) AS qualified,
+  (SELECT count(*) FROM aiss_b.aiss_idx) AS b;
+----
+a	qualified	b
+3	3	1
+
+
+statement ok
+DROP SCHEMA aiss_a CASCADE;
+
+
+statement ok
+DROP SCHEMA aiss_b CASCADE;

@@ -66,6 +66,9 @@ class GeometryColumnReader final : public RowGroupColumnReader {
   bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset) const final;
 
+  void FetchPoints(PointReader& reader, std::span<const doc_id_t> docs,
+                   duckdb::Vector& out, duckdb::idx_t at) const final;
+
   bool ValidPoint(PointReader& reader, uint64_t row,
                   duckdb::Vector& scratch) const final;
 
@@ -78,6 +81,16 @@ class GeometryColumnReader final : public RowGroupColumnReader {
                    duckdb::idx_t span, duckdb::Vector& out) const final;
 
  private:
+  bool ValidAt(PointReader& reader, uint64_t row, duckdb::Vector& out,
+               duckdb::idx_t at) const;
+
+  static bool FetchValidity(PointReader& reader, const ColumnReader& part,
+                            uint64_t row, duckdb::Vector& out,
+                            duckdb::idx_t at);
+
+  void Rebuild(duckdb::Vector& numbers, size_t rg, duckdb::idx_t rows,
+               duckdb::Vector& out, duckdb::idx_t at) const;
+
   using ReadPart = absl::FunctionRef<void(const ColumnReader&, ScanState&,
                                           duckdb::Vector&, duckdb::idx_t)>;
 

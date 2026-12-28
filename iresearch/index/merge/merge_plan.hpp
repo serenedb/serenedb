@@ -74,9 +74,9 @@ enum class MergeUnitKind : uint8_t {
 
 struct MergeUnit {
   MergeUnitKind kind;
+  uint32_t part = 0;
   field_id id = field_limits::invalid();
   uint64_t cost = 0;
-  uint32_t part = 0;
   uint64_t memory = 0;
   uint64_t rows = 0;
   uint64_t reads = 0;
@@ -119,15 +119,15 @@ class MergeUnitItem final : public MergeItem {
   MergeStep _step;
   const MergeProgress& _progress;
   std::unique_ptr<MergeItem> _steps;
-  absl::AnyInvocable<bool()> _finish;
   bool _failed = false;
+  absl::AnyInvocable<bool()> _finish;
 };
 
 struct MergedMember {
   IndexFeatures features = IndexFeatures::None;
-  bytes_view single;
   bool present = false;
   bool keyed = false;
+  bytes_view single;
 };
 
 struct MergedField {
@@ -145,7 +145,7 @@ uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept;
 
 std::unique_ptr<MergeItem> RemapDocs(MergeInput& input);
 
-std::vector<MergeSource> MergeSources(const MergeDocMap& inputs);
+std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs);
 
 struct MergeKeptRange {
   uint64_t first = 0;
@@ -279,7 +279,6 @@ class MergePlan {
   FileTracker& _tracker;
   MergeDocMap& _doc_map;
   ScorerPtr _scorer;
-  duckdb::DatabaseInstance& _db;
   duckdb::GlobalObjectCache::Scope _cache;
   const IndexFieldOptions* _field_options;
   std::optional<irs::Workers> _serial;
@@ -307,6 +306,7 @@ class MergePlan {
   std::vector<field_id> _norm_fields;
   std::vector<std::unique_ptr<SplitDict>> _candidates;
   MergeStage _stage = MergeStage::Setup;
+  bool _ivf = false;
   std::vector<MergeUnit> _units;
   std::optional<SegmentNormsWriter> _norms_writer;
   std::optional<IndexWriter> _idx;
@@ -318,7 +318,6 @@ class MergePlan {
   std::vector<std::unique_ptr<SplitDict>> _splits;
   std::vector<TermPartRef> _term_parts;
   uint64_t _term_volume = 0;
-  bool _ivf = false;
   PostingsSteps _write_postings;
 };
 

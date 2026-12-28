@@ -51,6 +51,7 @@ struct Method {
 };
 
 inline constexpr Method kLz4{.codec = Codec::Lz4};
+inline constexpr Method kLz4Hc3{.codec = Codec::Lz4, .level = 3};
 inline constexpr Method kLz4Hc9{.codec = Codec::Lz4, .level = 9};
 inline constexpr Method kZstd1{.codec = Codec::Zstd, .level = 1};
 inline constexpr uint32_t kStripPadding = std::numeric_limits<uint32_t>::max();
@@ -64,8 +65,8 @@ inline constexpr uint32_t kMaxFrameBytes = uint32_t{256} << 20;
 
 struct Frames {
   Codec codec = Codec::Zstd;
-  uint64_t raw_bytes = 0;
   uint32_t frame_bytes = kFrameBytes;
+  uint64_t raw_bytes = 0;
   absl::InlinedVector<uint32_t, 1> sizes;
   absl::InlinedVector<uint32_t, 1> raw_sizes;
 };

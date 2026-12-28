@@ -32,7 +32,7 @@ struct SpaceSeparators {
   }
 };
 
-class CharacterSet {
+class TrimmedCharacters {
  public:
   void Load(const string_t& characters) {
     if (characters == _characters) {
@@ -113,7 +113,7 @@ void TrimSpacesFunction(DataChunk& args, ExpressionState&, Vector& result) {
 
 template<bool LTRIM, bool RTRIM>
 void TrimCharactersFunction(DataChunk& args, ExpressionState&, Vector& result) {
-  CharacterSet set;
+  TrimmedCharacters set;
   StringVector::AddHeapReference(result, args.data[0]);
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     args.data[0], args.data[1], result,

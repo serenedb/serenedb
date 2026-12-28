@@ -1036,7 +1036,7 @@ TEST_F(ColumnValuesTest, ListsTurningRepetitiveAreDeduplicatedAgain) {
   WriteViaSql(
     dir, "aseg", 64, type,
     "SELECT CASE WHEN i % 17 = 0 THEN NULL WHEN i < 4096 THEN ['u' || "
-    "i] ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i)",
+    "i] ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i) ORDER BY i",
     32768, expected);
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "aseg");
   const auto* col = r.Column(64);
@@ -1055,7 +1055,7 @@ TEST_F(ColumnValuesTest, StructListsTurningRepetitiveAreDeduplicatedAgain) {
   WriteViaSql(dir, "bseg", 65, type,
               "SELECT {'tags': CASE WHEN i % 17 = 0 THEN NULL WHEN i < 4096 "
               "THEN ['u' || i] ELSE ['r' || (i % 5), 'x'] END} FROM "
-              "range(32768) t(i)",
+              "range(32768) t(i) ORDER BY i",
               32768, expected);
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "bseg");
   const auto* col = r.Column(65);

@@ -2793,9 +2793,9 @@ TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
             if (filters && hits != 0) {
               duckdb::Vector lengths{duckdb::LogicalType::BIGINT,
                                      STANDARD_VECTOR_SIZE};
-              hits = col.GatherFilter(tested, pos, span, sel, hits,
-                                      *filled_state, irs::NullCheckKind::None,
-                                      lengths);
+              hits =
+                col.GatherFilter(tested, pos, span, sel, hits, *filled_state,
+                                 irs::NullCheckKind::None, lengths);
             }
             if (hits != 0) {
               col.GatherDense(state, pos, sel, hits, span, out);

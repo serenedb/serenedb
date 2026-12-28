@@ -90,7 +90,7 @@ class QueryGraphManager {
   //! bindings are populated.
   void BuildPredicateModel();
   void BuildInnerCompanionSets();
-  void ClearExtractedExpressions();
+  reference_set_t<const LogicalOperator> ClearExtractedExpressions();
   idx_t FindGraphComponent(RelationIndex relation);
   idx_t GetGraphComponent(RelationIndex relation) const;
   void ConnectGraphComponents(const JoinRelationSet& left,

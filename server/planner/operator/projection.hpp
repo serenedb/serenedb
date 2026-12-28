@@ -58,7 +58,7 @@ class LogicalProjection : public LogicalOperator {
 
   const Expression& GetExpression(ColumnBinding binding) const;
   const Expression& GetExpression(ProjectionIndex proj_index) const;
-  bool ReachesExpressionPushdown() const;
+  bool ReachesCastPushdown() const;
   bool TryLiftAboveSort(std::vector<BoundOrderByNode>& orders) const;
 
   static optional_ptr<LogicalProjection> Writable(

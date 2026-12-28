@@ -2946,6 +2946,31 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
     EXPECT_NE(prefetches(block), 0);
   }
   EXPECT_EQ(prefetches(blocks.back()), 1);
+
+  prefetched.clear();
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  const auto nonempty = tests::Compared(
+    duckdb::ExpressionType::COMPARE_GREATERTHAN, duckdb::Value::BIGINT(0));
+  const auto filter_state = nonempty.State();
+  const irs::ScanColumn emptiness{irs::ColumnOutput::NonZeroLength};
+  auto sizes = col.InitScan(r.Ctx());
+  sizes.column = emptiness;
+  sizes.st.filter_only = true;
+  uint64_t kept = 0;
+  for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+    duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+    for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
+      sel.set_index(k, k);
+    }
+    duckdb::Vector scratch{emptiness.Type(col.Type()), STANDARD_VECTOR_SIZE};
+    kept += col.GatherFilter(sizes, pos, STANDARD_VECTOR_SIZE, sel,
+                             STANDARD_VECTOR_SIZE, *filter_state,
+                             irs::NullCheckKind::None, scratch);
+  }
+  EXPECT_EQ(kept, kRows);
+  for (const auto& block : blocks) {
+    EXPECT_EQ(prefetches(block), 0);
+  }
 }
 
 TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {

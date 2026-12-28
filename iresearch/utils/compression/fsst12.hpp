@@ -80,26 +80,39 @@ IRS_FORCE_INLINE inline void Put(const Decoder& decoder, uint32_t code,
   size += length;
 }
 
+template<typename Room, typename Visit>
+IRS_FORCE_INLINE inline bool ForEachCode(const uint8_t* in, size_t in_size,
+                                         Room room, Visit visit) noexcept {
+  size_t pos = 0;
+  while (room() && pos + 3 <= in_size) {
+    uint32_t code = 0;
+    std::memcpy(&code, in + pos, 3);
+    pos += 3;
+    visit(code & 4095);
+    visit(code >> 12);
+  }
+  if (room() && pos != in_size) {
+    if (in_size - pos != 2) {
+      return false;
+    }
+    uint16_t code;
+    std::memcpy(&code, in + pos, sizeof(code));
+    visit(code & 4095);
+  }
+  return true;
+}
+
 template<bool kClip, typename Room>
 IRS_FORCE_INLINE inline size_t Decode(const Decoder& decoder, const uint8_t* in,
                                       size_t in_size, uint8_t* IRS_RESTRICT out,
                                       size_t capacity, Room room) noexcept {
-  size_t pos = 0;
   size_t size = 0;
-  while (room(size) && pos + 3 <= in_size) {
-    uint32_t code = 0;
-    std::memcpy(&code, in + pos, 3);
-    pos += 3;
-    Put<kClip>(decoder, code & 4095, out, size, capacity);
-    Put<kClip>(decoder, code >> 12, out, size, capacity);
-  }
-  if (room(size) && pos != in_size) {
-    if (in_size - pos != 2) {
-      return kCorrupt;
-    }
-    uint16_t code;
-    std::memcpy(&code, in + pos, sizeof(code));
-    Put<kClip>(decoder, code & 4095, out, size, capacity);
+  if (!ForEachCode(
+        in, in_size, [&] IRS_FORCE_INLINE { return room(size); },
+        [&](uint32_t code) IRS_FORCE_INLINE {
+          Put<kClip>(decoder, code, out, size, capacity);
+        })) [[unlikely]] {
+    return kCorrupt;
   }
   return size;
 }
@@ -135,6 +148,19 @@ IRS_FORCE_INLINE inline size_t DecompressPrefix(const Decoder& decoder,
   return detail::Decode<false>(
     decoder, in, in_size, out, 0,
     [bytes](size_t written) { return written < bytes; });
+}
+
+IRS_FORCE_INLINE inline size_t DecodedSize(const Decoder& decoder,
+                                           const uint8_t* in,
+                                           size_t in_size) noexcept {
+  size_t size = 0;
+  if (!detail::ForEachCode(
+        in, in_size, [] IRS_FORCE_INLINE { return true; },
+        [&](uint32_t code) IRS_FORCE_INLINE { size += decoder.lengths[code]; }))
+    [[unlikely]] {
+    return kCorrupt;
+  }
+  return size;
 }
 
 }  // namespace irs::fsst12

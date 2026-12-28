@@ -11,13 +11,15 @@
 
 #include "iresearch/spatial/sgl/sgl.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <new>
-#include <queue>
 #include <utility>
+#include <vector>
 
 #include "iresearch/spatial/sgl/vertices.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -847,8 +849,7 @@ point_in_polygon_result locate_in_ring(const vertex_xy& vertex,
 
 struct distance_result {
   double distance;
-
-  explicit distance_result(const double start) : distance(start) {}
+  std::vector<prepared_geometry::index_pair>& pairs;
 
   void set(const double& dist) { distance = std::min(distance, dist); }
 };
@@ -921,7 +922,7 @@ bool distance_lines_lines(const geometry& lhs, const geometry& rhs,
     auto& lhs_prep = static_cast<const prepared_geometry&>(lhs);
     auto& rhs_prep = static_cast<const prepared_geometry&>(rhs);
     double dist = 0;
-    if (lhs_prep.try_get_distance(rhs_prep, dist)) {
+    if (lhs_prep.try_get_distance(rhs_prep, result.pairs, dist)) {
       result.set(dist);
       return true;
     }
@@ -1075,10 +1076,14 @@ bool distance_dispatch(const geometry& lhs, const geometry& rhs,
 
 }  // namespace
 
-bool ops::get_euclidean_distance(const geometry& lhs_geom,
-                                 const geometry& rhs_geom, double& result) {
+bool ops::get_euclidean_distance(
+  const geometry& lhs_geom, const geometry& rhs_geom,
+  std::vector<prepared_geometry::index_pair>& pairs, double& result) {
   // Start out with infinite distance
-  distance_result distance_result(std::numeric_limits<double>::infinity());
+  distance_result distance_result{
+    .distance = std::numeric_limits<double>::infinity(),
+    .pairs = pairs,
+  };
 
   bool found = false;
 
@@ -1472,48 +1477,31 @@ double prepared_geometry::get_distance(const vertex_xy& vertex) const {
 
 namespace {
 
-bool try_get_prepared_distance_lines(const prepared_geometry& lhs,
-                                     const prepared_geometry& rhs,
-                                     double& distance) {
+bool try_get_prepared_distance_lines(
+  const prepared_geometry& lhs, const prepared_geometry& rhs,
+  std::vector<prepared_geometry::index_pair>& pairs, double& distance) {
   D_ASSERT(lhs.is_prepared() && rhs.is_prepared());
 
   if (lhs.is_empty() || rhs.is_empty()) {
     return false;  // No distance to compute
   }
 
-  struct entry {
-    double distance;
-    uint32_t lhs_level;
-    uint32_t lhs_entry;
-    uint32_t rhs_level;
-    uint32_t rhs_entry;
-
-    entry(double dist, uint32_t lhs_lvl, uint32_t lhs_ent, uint32_t rhs_lvl,
-          uint32_t rhs_ent)
-      : distance(dist),
-        lhs_level(lhs_lvl),
-        lhs_entry(lhs_ent),
-        rhs_level(rhs_lvl),
-        rhs_entry(rhs_ent) {}
-
-    bool operator<(const entry& other) const {
-      return distance >
-             other
-               .distance;  // We want a min-heap, so we reverse the comparison
-    }
+  const auto is_farther = [](const prepared_geometry::index_pair& a,
+                             const prepared_geometry::index_pair& b) {
+    return a.distance > b.distance;
   };
-
-  std::priority_queue<entry> pq;
-  pq.emplace(0, 0, 0, 0, 0);  // Start with the root node
+  pairs.clear();
+  pairs.emplace_back(0, 0, 0, 0, 0);  // Start with the root node
 
   // We use the squared distance to avoid computing square roots, which is more
   // expensive
   double min_dist = std::numeric_limits<double>::infinity();
   bool found_any = false;
 
-  while (!pq.empty() && min_dist > 0) {
-    const auto pair = pq.top();
-    pq.pop();
+  while (!pairs.empty() && min_dist > 0) {
+    absl::c_pop_heap(pairs, is_farther);
+    const auto pair = pairs.back();
+    pairs.pop_back();
 
     if (pair.distance >= min_dist && found_any) {
       // All other pairs in the queue will have a distance greater than or equal
@@ -1586,8 +1574,9 @@ bool try_get_prepared_distance_lines(const prepared_geometry& lhs,
                         [&](const uint32_t child, const extent_xy& box) {
                           const auto dist = box.distance_to_sq(rhs_box);
                           if (dist < min_dist) {
-                            pq.emplace(dist, pair.lhs_level + 1, child,
-                                       pair.rhs_level, pair.rhs_entry);
+                            pairs.emplace_back(dist, pair.lhs_level + 1, child,
+                                               pair.rhs_level, pair.rhs_entry);
+                            absl::c_push_heap(pairs, is_farther);
                           }
                         });
     } else {
@@ -1595,8 +1584,10 @@ bool try_get_prepared_distance_lines(const prepared_geometry& lhs,
                         [&](const uint32_t child, const extent_xy& box) {
                           const auto dist = box.distance_to_sq(lhs_box);
                           if (dist < min_dist) {
-                            pq.emplace(dist, pair.lhs_level, pair.lhs_entry,
-                                       pair.rhs_level + 1, child);
+                            pairs.emplace_back(dist, pair.lhs_level,
+                                               pair.lhs_entry,
+                                               pair.rhs_level + 1, child);
+                            absl::c_push_heap(pairs, is_farther);
                           }
                         });
     }
@@ -1613,8 +1604,9 @@ bool try_get_prepared_distance_lines(const prepared_geometry& lhs,
 }  // namespace
 
 bool prepared_geometry::try_get_distance(const prepared_geometry& other,
+                                         std::vector<index_pair>& pairs,
                                          double& distance) const {
-  return try_get_prepared_distance_lines(*this, other, distance);
+  return try_get_prepared_distance_lines(*this, other, pairs, distance);
 }
 
 }  // namespace sgl

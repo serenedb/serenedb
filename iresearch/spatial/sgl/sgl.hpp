@@ -24,6 +24,7 @@
 #include <cstring>
 #include <limits>
 #include <numbers>
+#include <vector>
 
 #include "iresearch/common/assert.hpp"
 
@@ -585,9 +586,18 @@ class prepared_geometry : public geometry {
 
   double get_distance(const vertex_xy& vertex) const;
 
+  struct index_pair {
+    double distance;
+    uint32_t lhs_level;
+    uint32_t lhs_entry;
+    uint32_t rhs_level;
+    uint32_t rhs_entry;
+  };
+
   // Get the distance between the nearest segments of this prepared geometry and
   // another prepared geometry
-  bool try_get_distance(const prepared_geometry& other, double& distance) const;
+  bool try_get_distance(const prepared_geometry& other,
+                        std::vector<index_pair>& pairs, double& distance) const;
 
   // Construct from existing geometry
   static void make(allocator& allocator, const geometry& geom,
@@ -647,6 +657,7 @@ int32_t get_max_surface_dimension(const geometry& geom, bool ignore_empty);
 bool get_centroid(const geometry& geom, vertex_xyzm& centroid);
 
 bool get_euclidean_distance(const geometry& lhs_geom, const geometry& rhs_geom,
+                            std::vector<prepared_geometry::index_pair>& pairs,
                             double& result);
 
 // Flips vertices, by replacing the vertex arrays in each geometry with a newly

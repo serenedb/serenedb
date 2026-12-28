@@ -1590,9 +1590,11 @@ struct ST_Azimuth {
 };
 
 std::optional<double> GetDistance(const sgl::prepared_geometry& lhs,
-                                  const sgl::prepared_geometry& rhs) {
+                                  const sgl::prepared_geometry& rhs,
+                                  GeometryLocalState& lstate) {
   double distance;
-  if (!sgl::ops::get_euclidean_distance(lhs, rhs, distance)) {
+  if (!sgl::ops::get_euclidean_distance(lhs, rhs, lstate.GetIndexPairs(),
+                                        distance)) {
     return std::nullopt;
   }
   return distance;
@@ -1633,7 +1635,7 @@ void ExecuteDistance(const Vector& lhs, const Vector& rhs, Vector& result,
         sgl::prepared_geometry rhs_geom;
         lstate.Deserialize(lhs_blob, lhs_geom);
         lstate.Deserialize(rhs_blob, rhs_geom);
-        return callback(GetDistance(lhs_geom, rhs_geom));
+        return callback(GetDistance(lhs_geom, rhs_geom, lstate));
       });
     return;
   }
@@ -1649,7 +1651,7 @@ void ExecuteDistance(const Vector& lhs, const Vector& rhs, Vector& result,
       if (has_index) {
         IndexLines(geom, 2, lstate);
       }
-      return callback(GetDistance(constant, geom));
+      return callback(GetDistance(constant, geom, lstate));
     });
 }
 
@@ -1949,7 +1951,7 @@ struct ST_DistanceWithin {
         sgl::prepared_geometry rhs_geom;
         lstate.Deserialize(lhs_blob, lhs_geom);
         lstate.Deserialize(rhs_blob, rhs_geom);
-        return is_within(GetDistance(lhs_geom, rhs_geom), limit);
+        return is_within(GetDistance(lhs_geom, rhs_geom, lstate), limit);
       });
   }
 

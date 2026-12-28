@@ -228,6 +228,14 @@ void VariantNormalizer::VisitDefault(VariantLogicalType type_id,
                           magic_enum::enum_name(type_id));
 }
 
+idx_t VariantNormalizer::MaxBlobSize(const UnifiedVariantVectorData& variant,
+                                     idx_t row) {
+  const auto offset_size =
+    EncodingUtil::LEB128Size(variant.GetChildrenListEntry(row).length);
+  return variant.GetData(row).GetSize() +
+         variant.GetValuesListEntry(row).length * (offset_size - 1);
+}
+
 void VariantNormalizer::Normalize(const Vector& variant_vec, Vector& result) {
   D_ASSERT(variant_vec.GetType() == LogicalType::VARIANT());
   const idx_t count = variant_vec.size();
@@ -271,10 +279,10 @@ void VariantNormalizer::Normalize(const Vector& variant_vec, Vector& result) {
       FlatVector::SetNull(result, i, true);
       continue;
     }
-    //! Allocate for the new data, use the same size as source
+    //! Allocate for the new data
     auto& blob_data = variant_data.blob_data[i];
-    auto original_data = variant.GetData(i);
-    blob_data = StringVector::EmptyString(data, original_data.GetSize());
+    const auto max_size = MaxBlobSize(variant, i);
+    blob_data = StringVector::EmptyString(data, max_size);
 
     auto& keys_list_entry = variant_data.keys_data[i];
     keys_list_entry.offset = ListVector::GetListSize(keys);
@@ -290,8 +298,7 @@ void VariantNormalizer::Normalize(const Vector& variant_vec, Vector& result) {
                                          keys_selvec);
     VariantVisitor<VariantNormalizer>::Visit(variant, i, 0, 0, visitor_state);
 
-    blob_data.SetSizeAndFinalize(visitor_state.blob_size,
-                                 original_data.GetSize());
+    blob_data.SetSizeAndFinalize(visitor_state.blob_size, max_size);
     keys_list_entry.length = visitor_state.keys_size;
     children_list_entry.length = visitor_state.children_size;
     values_list_entry.length = visitor_state.values_size;

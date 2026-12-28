@@ -73,6 +73,8 @@ ScalarFunction SetseedFun::GetFunction() {
   setseed.GetSignature().AddParameter("seed", LogicalType::DOUBLE);
   setseed.SetVolatile();
   setseed.SetFallible();
+  setseed.SetRequiresOrderedExecution(true);
+  setseed.SetParallelUnsafe(true);
   return setseed;
 }
 

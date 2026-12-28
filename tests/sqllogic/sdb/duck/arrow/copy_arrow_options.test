@@ -1,0 +1,18 @@
+control substitution on
+
+
+statement error
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/copy_arrow_options.arrow' (FORMAT arrow, CHUNK_SIZE NULL);
+----
+db error: ERROR: "chunk_size" expects a non-null integer value
+
+
+statement ok
+COPY (SELECT i FROM range(10) AS r (i)) TO '${__TEST_DIR__}/copy_arrow_options.arrow' (FORMAT arrow, CODEC 'zstd', COMPRESSION_LEVEL 3, CHUNK_SIZE '10', SIZE_METADATA, KV_METADATA {'a': 'b'}, FIELD_METADATA {'i': {'c': 'd'}}, TYPE_METADATA_NAMESPACE 'sdb', ROW_GROUP_SIZE 100);
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM read_arrow('${__TEST_DIR__}/copy_arrow_options.arrow');
+----
+n	total
+10	45

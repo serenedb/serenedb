@@ -15,6 +15,9 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 
@@ -24,7 +27,7 @@ class WindowCollection {
   using ColumnDataCollectionPtr = std::unique_ptr<ColumnDataCollection>;
   using ColumnDataCollectionSpec =
     std::pair<idx_t, optional_ptr<ColumnDataCollection>>;
-  using ColumnSet = irs::containers::NodeHashSet<column_t>;
+  using ColumnSet = irs::containers::FlatHashSet<column_t>;
 
   WindowCollection(BufferManager& buffer_manager, idx_t count,
                    const std::vector<LogicalType>& types);
@@ -45,6 +48,7 @@ class WindowCollection {
   void GetCollection(idx_t row_idx, ColumnDataCollectionSpec& spec);
   //! Single-threaded, idempotent ordered combining of all the appended data.
   void Combine(const ColumnSet& build_validity);
+  void CopyValidity(idx_t task, idx_t tasks);
   std::vector<column_t> InputIds(const std::vector<column_t>& column_ids) const;
 
   //! The collection data. May be null if the column count is 0.
@@ -72,6 +76,7 @@ class WindowCollection {
  private:
   ColumnDataCollectionPtr appended;
   std::vector<column_t> input_ids;
+  std::vector<column_t> nullable_ids;
   bool combined = false;
 };
 
@@ -89,8 +94,6 @@ class WindowBuilder {
   ColumnDataCollectionSpec sink;
   //! The state used for appending to the collection
   ColumnDataAppendState appender;
-  //! Are all the sunk rows valid?
-  bool all_valid = true;
 };
 
 class WindowCursor {
@@ -110,8 +113,6 @@ class WindowCursor {
     D_ASSERT(RowIsVisible(row_idx));
     return UnsafeNumericCast<sel_t>(row_idx - state.current_row_index);
   }
-  //! Scan the next chunk
-  inline bool Scan() { return paged.inputs->Scan(state, chunk); }
   //! Seek to the given row
   inline idx_t Seek(idx_t row_idx) {
     if (!RowIsVisible(row_idx)) {
@@ -205,6 +206,43 @@ class WindowCollectionChunkScanner {
   ColumnDataScanState state;
   DataChunk chunk;
   idx_t curr_idx;
+};
+
+class WindowStartMarker {
+ public:
+  WindowStartMarker(WindowCollectionChunkScanner& scanner,
+                    const idx_t block_begin, const idx_t block_end) {
+    scanner.Seek(block_begin);
+    own_begin =
+      AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
+    scanner.Seek(block_end);
+    own_end =
+      AlignValueFloor<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
+  }
+
+  template<typename RowOf>
+  void Mark(ValidityMask& mask, const idx_t row_idx, const idx_t row_count,
+            const idx_t start_count, RowOf&& row_of) const {
+    const auto shared = row_idx < own_begin || row_idx + row_count > own_end;
+    irs::Resolve(shared, [&]<bool SHARED> IRS_FORCE_INLINE {
+      for (idx_t i = 0; i < start_count; ++i) {
+        idx_t entry_idx;
+        idx_t shift;
+        mask.GetEntryIndex(row_idx + row_of(i), entry_idx, shift);
+        auto& entry = mask.GetValidityEntryUnsafe(entry_idx);
+        const auto start = validity_t(1) << shift;
+        if constexpr (SHARED) {
+          std::atomic_ref(entry).fetch_or(start, std::memory_order_relaxed);
+        } else {
+          entry |= start;
+        }
+      }
+    });
+  }
+
+ private:
+  idx_t own_begin;
+  idx_t own_end;
 };
 
 template<typename OP>

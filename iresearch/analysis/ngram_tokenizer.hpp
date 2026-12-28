@@ -112,9 +112,9 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
            std::max(opts.max_gram, min_gram) == min_gram;
   }
 
+  Kernel _kernel;
   Options _options;
   std::vector<uint32_t> _fill_bounds;
-  Kernel _kernel;
 };
 
 extern template class TypedTokenizer<NGramTokenizer>;

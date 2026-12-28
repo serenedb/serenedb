@@ -38,7 +38,7 @@ namespace duckdb {
 
 //! Create a combined predicate expression from non-comparison conditions
 static std::unique_ptr<Expression> CreatePredicateFromConditions(
-  const std::vector<JoinCondition>& conditions) {
+  std::span<const JoinCondition> conditions) {
   std::vector<std::unique_ptr<Expression>> predicates;
   for (const auto& cond : conditions) {
     if (!cond.IsComparison()) {

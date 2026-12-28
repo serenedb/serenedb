@@ -41,13 +41,13 @@ struct RemoteScanData final : duckdb::FunctionData {
 
   const SourceKind* kind = nullptr;
   Oid server = 0;
+  bool filters = false;
   ObjectPtr unnamed;
   std::shared_ptr<const RemoteObject> object;
   std::optional<RemoteQuery> query;
   std::vector<RemoteOrder> order;
   std::optional<uint64_t> limit;
   uint64_t offset = 0;
-  bool filters = false;
 };
 
 bool IsRemoteScan(const duckdb::BaseTableFunction& function) noexcept;

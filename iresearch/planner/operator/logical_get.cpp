@@ -66,7 +66,8 @@ optional_ptr<LogicalGet> LogicalGet::TopNConsumer(
     return nullptr;
   }
   auto& get = downCast<LogicalGet>(source.get());
-  if (!get.function.consume_top_n || !get.bind_data ||
+  if (!get.bind_data || !get.function.finds_top_n ||
+      !get.function.finds_top_n(*get.bind_data) ||
       get.extra_info.sample_options) {
     // the Top-N of a sample is taken from the sampled rows - a scan that
     // samples cannot produce it
@@ -377,6 +378,12 @@ void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
                                   bind_data.get());
 }
 
+bool LogicalGet::EmitsRowsAsRead() const {
+  // an in-out function decides itself which of the rows it reads it emits
+  return children.empty() && !table_filters.HasFilters() &&
+         !extra_info.sample_options && !dynamic_filters;
+}
+
 bool LogicalGet::FiltersBeforeLimit() {
   for (auto& entry : table_filters) {
     auto pushdown = TableFilterPushdown::Reject;
@@ -451,6 +458,8 @@ std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
   copy->relation = relation;
   copy->projection_ids = projection_ids;
   copy->table_filters = std::move(*table_filters.Copy());
+  copy->filters_implied_by_join = filters_implied_by_join;
+  copy->has_pending_filters = has_pending_filters;
   copy->parameters = parameters;
   copy->named_parameters = named_parameters;
   copy->source_ordinality = source_ordinality;

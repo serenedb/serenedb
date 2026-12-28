@@ -11,11 +11,13 @@
 
 #include "iresearch/storage/block_allocator.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 
 #include <bit>
 #include <cstdlib>
+#include <functional>
+#include <span>
+#include <vector>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/exception.hpp"
@@ -24,6 +26,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/parallel/concurrentqueue.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 #if defined(_WIN32)
 #include "iresearch/common/windows.hpp"
@@ -32,6 +35,10 @@
 #endif
 
 namespace duckdb {
+
+static void SortBlocks(std::vector<uint32_t>& blocks) {
+  irs::ordering::UnstableSort(std::span{blocks}, std::less<>{});
+}
 
 //===--------------------------------------------------------------------===//
 // Memory Helpers
@@ -127,7 +134,7 @@ class BlockAllocatorThreadLocalState {
     }
 
     // Upon reaching the threshold, we return a local batch to global
-    absl::c_sort(touched);
+    SortBlocks(touched);
     block_allocator.touched->q.enqueue_bulk(touched.end() - BATCH_SIZE,
                                             BATCH_SIZE);
     touched.resize(touched.size() - BATCH_SIZE);
@@ -166,7 +173,7 @@ class BlockAllocatorThreadLocalState {
     local.resize(BATCH_SIZE);
     const auto size = global.q.try_dequeue_bulk(local.begin(), BATCH_SIZE);
     local.resize(size);
-    absl::c_sort(local);
+    SortBlocks(local);
     return !local.empty();
   }
 
@@ -348,7 +355,7 @@ data_ptr_t BlockAllocator::AllocateData(const idx_t size) const {
 
 void BlockAllocator::FreeData(const data_ptr_t pointer,
                               const idx_t size) const {
-  deallocated_since_flush.fetch_add(size, std::memory_order_relaxed);
+  AddDeallocated(size);
   if (!IsInPool(pointer)) {
     return FreeUnpooled(pointer);
   }
@@ -391,7 +398,7 @@ void BlockAllocator::ThreadFlush(bool allocator_background_threads,
 }
 
 void BlockAllocator::FlushAll(const optional_idx extra_memory) const {
-  deallocated_since_flush.store(0, std::memory_order_relaxed);
+  deallocated_since_flush.total.store(0, std::memory_order_relaxed);
   if (IsActive() && IsEnabled() && extra_memory.IsValid()) {
     FreeInternal(extra_memory.GetIndex());
   }
@@ -401,15 +408,15 @@ void BlockAllocator::FlushAll(const optional_idx extra_memory) const {
 }
 
 idx_t BlockAllocator::GetDeallocatedSinceFlush() const {
-  return deallocated_since_flush.load(std::memory_order_relaxed);
+  return deallocated_since_flush.Get(false);
 }
 
 idx_t BlockAllocator::ClaimDeallocated(const idx_t threshold) const {
   if (!SupportsFlush()) {
     return 0;
   }
-  const auto claimed =
-    deallocated_since_flush.exchange(0, std::memory_order_relaxed);
+  const idx_t claimed =
+    deallocated_since_flush.total.exchange(0, std::memory_order_relaxed);
   if (claimed < threshold) {
     AddDeallocated(claimed);
     return 0;
@@ -418,7 +425,7 @@ idx_t BlockAllocator::ClaimDeallocated(const idx_t threshold) const {
 }
 
 void BlockAllocator::AddDeallocated(const idx_t size) const {
-  deallocated_since_flush.fetch_add(size, std::memory_order_relaxed);
+  deallocated_since_flush.Add(size, SharedCounter::SlotIndex());
 }
 
 void BlockAllocator::FreeInternal(const idx_t extra_memory) const {
@@ -432,7 +439,7 @@ void BlockAllocator::FreeInternal(const idx_t extra_memory) const {
   to_free_buffer.resize(count);
 
   // Sort so we can coalesce madvise calls
-  absl::c_sort(to_free_buffer);
+  SortBlocks(to_free_buffer);
 
   // Coalesce and free
   uint32_t block_id_start = to_free_buffer[0];

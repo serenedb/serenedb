@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -54,6 +55,7 @@ class Binder;
 class BoundTableFunction;
 class LogicalGet;
 class LogicalOperator;
+class MultiFileList;
 class SampleOptions;
 class Serializer;
 class TableFilter;
@@ -124,6 +126,8 @@ struct TableFunctionBindInput {
   optional_ptr<std::unique_ptr<LogicalOperator>> input_plan;
   optional_ptr<const TableFunctionFileBindInput> multi_file_input;
   optional_ptr<TableFunctionFileBindInfo> file_info;
+  std::shared_ptr<MultiFileList> file_list;
+  bool add_generated_columns = true;
   TableIndex table_index;
 };
 
@@ -168,6 +172,7 @@ struct TableFunctionInput {
   optional_ptr<const InterruptState> interrupt_state = {};
   optional_ptr<StateWithBlockableTasks> blockable = {};
   optional_ptr<const std::atomic<bool>> enough_rows = {};
+  optional_ptr<BoundKeeper> bound_keeper = {};
   optional_ptr<AdaptiveFilter> filter_order = {};
   std::span<const int64_t> pk_lookups = {};
   std::span<idx_t> pk_survivors = {};
@@ -175,7 +180,7 @@ struct TableFunctionInput {
 
 struct TableFunctionPartitionInput {
   optional_ptr<const FunctionData> bind_data;
-  const std::vector<column_t>& partition_ids;
+  std::span<const column_t> partition_ids;
 };
 
 struct TableFunctionProjectionExpressionInput {
@@ -211,6 +216,7 @@ struct GetPartitionStatsInput {
   const BoundTableFunction& table_function;
   optional_ptr<const FunctionData> bind_data;
   bool row_groups = false;
+  idx_t step = 1;
 };
 
 struct TableFunctionGetMetricsInput {
@@ -275,8 +281,6 @@ using table_function_supports_pushdown_filter_t = TableFilterPushdown (*)(
   FunctionData& bind_data, idx_t col_idx, TableFilter& filter);
 using table_function_supports_pushdown_extract_t =
   bool (*)(const FunctionData& bind_data, const LogicalIndex& col_idx);
-using table_function_is_repeatable_t =
-  bool (*)(optional_ptr<const FunctionData> bind_data);
 using table_function_progress_t =
   double (*)(ClientContext& context, const FunctionData* bind_data,
              const GlobalTableFunctionState* global_state);
@@ -316,6 +320,7 @@ using table_function_get_row_id_columns = std::vector<column_t> (*)(
 using table_function_set_scan_order = void (*)(
   ClientContext& context, std::unique_ptr<RowGroupOrderOptions> order_options,
   optional_ptr<FunctionData> bind_data);
+using table_function_finds_top_n_t = bool (*)(const FunctionData& bind_data);
 using table_function_consume_top_n_t = bool (*)(ClientContext& context,
                                                 FunctionData& bind_data,
                                                 const BoundLimitNode& limit,
@@ -328,7 +333,7 @@ using table_function_get_lookup_function_t =
   TableFunction (*)(ClientContext& context, const LogicalGet& source);
 using table_function_get_lookup_source_t = std::unique_ptr<LogicalGet> (*)(
   ClientContext& context, const LogicalGet& get,
-  const std::vector<ProjectionIndex>& columns, TableIndex table_index);
+  std::span<const ProjectionIndex> columns, TableIndex table_index);
 
 class BaseTableFunction {
  public:
@@ -371,12 +376,13 @@ class BaseTableFunction {
   table_function_supports_pushdown_filter_t supports_pushdown_filter = nullptr;
   table_function_supports_pushdown_extract_t supports_pushdown_extract =
     nullptr;
-  table_function_is_repeatable_t is_repeatable = nullptr;
+  std::optional<FunctionStability> stability;
   table_function_get_partition_info_t get_partition_info = nullptr;
   table_function_get_partition_stats_t get_partition_stats = nullptr;
   table_function_get_virtual_columns_t get_virtual_columns = nullptr;
   table_function_get_row_id_columns get_row_id_columns = nullptr;
   table_function_set_scan_order set_scan_order = nullptr;
+  table_function_finds_top_n_t finds_top_n = nullptr;
   table_function_consume_top_n_t consume_top_n = nullptr;
   table_function_set_partitions_to_scan_t set_partitions_to_scan = nullptr;
   table_function_supports_lookup_t supports_lookup = nullptr;

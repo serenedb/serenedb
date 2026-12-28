@@ -18,6 +18,7 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/execution/constant_in_list.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -216,6 +217,9 @@ void FilterCombiner::GenerateEquivalentFilters(
     candidate_columns;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     filter, [&](const BoundColumnRefExpression& col) {
+      if (TypeVisitor::EqualValuesCanDiffer(col.GetReturnType())) {
+        return;
+      }
       auto entry = equivalence_set_map.find(col);
       if (entry == equivalence_set_map.end()) {
         return;
@@ -240,6 +244,9 @@ void FilterCombiner::GenerateEquivalentFilters(
       }
       auto equivalent =
         ExpressionIterator::ReplaceExpression(filter, col, item.get());
+      if (equivalent->CanThrow()) {
+        continue;
+      }
       equivalent->SetRewriteGuard(RewriteGuard::DERIVED);
       callback(std::move(equivalent));
     }
@@ -653,9 +660,8 @@ FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   auto& func = downCast<BoundFunctionExpression>(expr);
-  auto& function_name = func.Function().GetName();
-  if (function_name != "prefix" && function_name != "starts_with" &&
-      function_name != "^@") {
+  const auto function_name = func.Function().GetPrimaryName();
+  if (function_name != "prefix" && function_name != "^@") {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   if (func.GetChildren()[0]->GetExpressionClass() !=
@@ -1316,10 +1322,9 @@ void FilterCombiner::TryPushdownRelaxedFilter(
   }
 }
 
-TableFilterSet FilterCombiner::GenerateTableScanFilters(
-  const std::vector<ColumnIndex>& column_ids,
+void FilterCombiner::GenerateTableScanFilters(
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
   std::vector<FilterPushdownResult>& pushdown_results) {
-  TableFilterSet table_filters;
   //! First, we figure the filters that have constant expressions that we can
   //! push down to the table scan
   for (auto& constant_value : constant_values) {
@@ -1345,7 +1350,6 @@ TableFilterSet FilterCombiner::GenerateTableScanFilters(
       pushdown_results.push_back(pushdown_result);
     }
   }
-  return table_filters;
 }
 
 FilterResult FilterCombiner::AddBoundComparisonFilter(Expression& expr) {

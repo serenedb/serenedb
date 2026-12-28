@@ -110,6 +110,12 @@ struct Parameters {
   std::span<const int16_t> formats;
 };
 
+struct CopyCheck {
+  std::string_view before;
+  std::string_view select;
+  Result* described = nullptr;
+};
+
 enum class CopyStatus : uint8_t {
   Data,
   Done,
@@ -159,7 +165,7 @@ class Connection {
                int16_t result_format, Result& result);
   bool Describe(std::string_view sql, Result& result);
 
-  bool StartCopyOut(std::string_view sql);
+  bool StartCopyOut(std::string_view sql, const CopyCheck& check = {});
   bool StartCopyBoth(std::string_view sql);
   CopyStatus NextCopyData(std::string_view& data, Deadline until);
   CopyStatus NextCopyPiece(std::string_view& piece, Deadline until,
@@ -171,7 +177,7 @@ class Connection {
   }
   void UsePool(duckdb::message::ChunkPool* pool) noexcept { _in.UsePool(pool); }
 
-  bool StartCopyIn(std::string_view sql);
+  bool StartCopyIn(std::string_view sql, const CopyCheck& check = {});
   bool PutCopyData(std::string_view data);
   duckdb::message::Buffer& SendBuffer() noexcept { return _out; }
   bool FlushBacklog();
@@ -191,7 +197,8 @@ class Connection {
   Outcome CheckSession(const ConnInfo& conninfo, const ConnHost& host);
   void Configure(const ConnInfo& conninfo);
   bool Begin();
-  bool StartCopy(std::string_view sql, char expected);
+  bool StartCopy(std::string_view sql, char expected,
+                 const CopyCheck& check = {});
   template<typename Wait>
   network::Stream::Status Watch(Deadline until, Wait&& wait);
   bool Send();
@@ -217,6 +224,11 @@ class Connection {
   network::Stream _stream;
   duckdb::message::Buffer _out{1 << 10, 1 << 20};
   size_t _flushed = 0;
+  int _server_version = 0;
+  char _transaction = 0;
+  char _copy = 0;
+  bool _broken = false;
+  std::atomic<bool> _interrupted = false;
   duckdb::message::Buffer _in{1 << 16, 1 << 20};
   FrameReader _frames{_in};
   size_t _borrowed = 0;
@@ -233,11 +245,6 @@ class Connection {
   Deadline _give_up = kForever;
   SqlErrorData _error;
   std::string _text;
-  int _server_version = 0;
-  char _transaction = 0;
-  char _copy = 0;
-  bool _broken = false;
-  std::atomic<bool> _interrupted = false;
   absl::Mutex _socket_mutex;
   int _socket ABSL_GUARDED_BY(_socket_mutex) = -1;
 };

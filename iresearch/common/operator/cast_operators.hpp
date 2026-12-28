@@ -21,6 +21,7 @@
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/operator/convert_to_string.hpp"
+#include "iresearch/common/operator/numeric_cast.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
@@ -46,8 +47,12 @@ struct TryCast {
 
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, bool strict = false) {
-    throw UnimplementedErrorMessage(GetTypeId<SRC>(), GetTypeId<DST>(),
-                                    nullptr);
+    if constexpr (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
+      return NumericTryCast::Operation(input, result);
+    } else {
+      throw UnimplementedErrorMessage(GetTypeId<SRC>(), GetTypeId<DST>(),
+                                      nullptr);
+    }
   }
 };
 
@@ -79,6 +84,14 @@ static std::string CastExceptionText(SRC input) {
   if (std::is_same<SRC, string_t>()) {
     return CastStringExceptionText(ConvertToString::Operation<SRC>(input),
                                    magic_enum::enum_name(GetTypeId<DST>()));
+  }
+  if constexpr (std::is_same_v<SRC, bignum_t> && std::is_same_v<DST, double>) {
+    return absl::StrCat("Could not convert bignum '",
+                        ConvertToString::Operation(input), "' to Double");
+  } else if constexpr (std::is_same_v<SRC, bignum_t>) {
+    return absl::StrCat("BIGNUM value ", ConvertToString::Operation(input),
+                        " is out of range for type ",
+                        magic_enum::enum_name(GetTypeId<DST>()));
   }
   if (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
     return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()),
@@ -144,396 +157,6 @@ struct HandleCastError {
                                          uint8_t scale, char decimal_separator,
                                          CastParameters& parameters);
 };
-
-//===--------------------------------------------------------------------===//
-// Cast bool -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(bool input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, float& result, bool strict);
-template<>
-bool TryCast::Operation(bool input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast int8_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(int8_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(int8_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast int16_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(int16_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(int16_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast int32_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(int32_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(int32_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast int64_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(int64_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(int64_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast hugeint_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(hugeint_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(hugeint_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast uhugeint_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(uhugeint_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(uhugeint_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast uint8_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(uint8_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(uint8_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast uint16_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(uint16_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(uint16_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast uint32_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(uint32_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(uint32_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast uint64_t -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(uint64_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(uint64_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast float -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(float input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(float input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(float input, float& result, bool strict);
-template<>
-bool TryCast::Operation(float input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Cast double -> Numeric
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(double input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(double input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(double input, float& result, bool strict);
-template<>
-bool TryCast::Operation(double input, double& result, bool strict);
 
 //===--------------------------------------------------------------------===//
 // String -> Numeric Casts
@@ -1081,7 +704,10 @@ bool CastFromBitToNumeric::Operation(string_t input, uhugeint_t& result,
 struct CastFromBitToBlob {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    return heap.AddBlob(Bit::BitToBlob(input));
+    string_t result = heap.EmptyString(input.GetSize() - 1);
+    Bit::BitToBlob(input, result);
+    result.Finalize();
+    return result;
   }
 };
 
@@ -1141,18 +767,11 @@ struct TryCastBlobToUUID {
                                CastParameters& parameters) {
     throw InternalException("Unsupported type for try cast blob to uuid");
   }
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, bool strict) {
-    throw InternalException("Unsupported type for try cast blob to uuid");
-  }
 };
 template<>
 bool TryCastBlobToUUID::Operation(string_t input, hugeint_t& result,
                                   Vector& result_vector,
                                   CastParameters& parameters);
-template<>
-bool TryCastBlobToUUID::Operation(string_t input, hugeint_t& result,
-                                  bool strict);
 
 struct CastFromUUIDToUHugeint {
   template<typename SRC, typename DST>

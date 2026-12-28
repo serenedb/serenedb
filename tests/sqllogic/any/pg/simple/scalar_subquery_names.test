@@ -1,0 +1,82 @@
+# A scalar subquery without an alias is named after its column, also when the column comes from a star, VALUES or a set operation
+statement ok
+CREATE SCHEMA scalar_subquery_names;
+
+
+statement ok
+SET search_path = scalar_subquery_names;
+
+
+statement ok
+CREATE TABLE made (a int, b text);
+
+
+statement ok
+INSERT INTO made VALUES (1, 'x');
+
+
+query
+SELECT (SELECT * FROM (SELECT 42) t(a)), (SELECT t.* FROM (SELECT 42 AS y) t), (WITH w AS (SELECT 5 AS q) SELECT * FROM w);
+----
+a	y	q
+42	42	5
+
+
+query
+SELECT (VALUES (1)), (SELECT b FROM made UNION SELECT 'x'), (SELECT * FROM (SELECT 1 AS z) s UNION ALL SELECT 2 WHERE false);
+----
+column1	b	z
+1	x	1
+
+
+query
+SELECT (SELECT * FROM (SELECT 1 AS "Weird Name") s), (SELECT * FROM (SELECT 1 AS a) s) AS given, (SELECT * FROM (SELECT 1 AS a) s) AS "?column?";
+----
+Weird Name	given	?column?
+1	1	1
+
+
+# These have no name of their own
+query
+SELECT (SELECT 1), (SELECT 1 UNION SELECT 1), -(SELECT * FROM (SELECT 42) t(a)), 1 IN (SELECT * FROM (SELECT 1) t(a)), EXISTS (SELECT * FROM made);
+----
+?column?	?column?	?column?	?column?	exists
+1	1	-42	t	t
+
+
+# The columns of a derived table, a table and a view
+query
+SELECT q.column1 + q.a AS both FROM (SELECT (VALUES (1)), (SELECT * FROM (SELECT 42) t(a))) q;
+----
+both
+43
+
+
+statement ok
+CREATE TABLE kept AS SELECT (SELECT * FROM (SELECT 42) t(a)), (VALUES (1)), b FROM made;
+
+
+query
+SELECT * FROM kept;
+----
+a	column1	b
+42	1	x
+
+
+statement ok
+CREATE VIEW seen AS SELECT (SELECT * FROM (SELECT 42) t(a)), (VALUES (1)), b FROM made;
+
+
+query
+SELECT column1, a FROM seen;
+----
+column1	a
+1	42
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP SCHEMA scalar_subquery_names CASCADE;

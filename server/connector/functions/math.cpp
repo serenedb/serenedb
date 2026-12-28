@@ -586,18 +586,16 @@ void DateSubtractInZoneFunction(duckdb::DataChunk& args,
                                 duckdb::Vector& result) {
   auto& zones = irs::utils::downCast<duckdb::ICUDateFunc::CalendarCacheState>(
     *duckdb::ExecuteFunctionState::GetFunctionState(state));
-  auto calendar = SessionCalendar(state);
-  const auto subtract = [&](duckdb::timestamp_tz_t instant,
-                            duckdb::interval_t span) {
-    return duckdb::ICUDateFunc::Sub(calendar, instant, span);
-  };
   auto& zone = args.data[2];
   if (zone.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
-    zones.SetTimeZone(calendar.GetCalendar(),
-                      *duckdb::ConstantVector::GetData<duckdb::string_t>(zone));
+    auto& calendar = zones.GetTZCalendar(
+      *duckdb::ConstantVector::GetData<duckdb::string_t>(zone));
     duckdb::BinaryExecutor::Execute<duckdb::timestamp_tz_t, duckdb::interval_t,
                                     duckdb::timestamp_tz_t>(
-      args.data[0], args.data[1], result, args.size(), subtract);
+      args.data[0], args.data[1], result, args.size(),
+      [&](duckdb::timestamp_tz_t instant, duckdb::interval_t span) {
+        return duckdb::ICUDateFunc::Sub(calendar, instant, span);
+      });
     return;
   }
   duckdb::TernaryExecutor::Execute<duckdb::timestamp_tz_t, duckdb::interval_t,
@@ -605,8 +603,7 @@ void DateSubtractInZoneFunction(duckdb::DataChunk& args,
     args.data[0], args.data[1], zone, result,
     [&](duckdb::timestamp_tz_t instant, duckdb::interval_t span,
         duckdb::string_t name) {
-      zones.SetTimeZone(calendar.GetCalendar(), name);
-      return subtract(instant, span);
+      return duckdb::ICUDateFunc::Sub(zones.GetTZCalendar(name), instant, span);
     });
 }
 
@@ -852,8 +849,8 @@ void ClampSortKeyFunction(duckdb::DataChunk& args,
       result_type = duckdb::VectorType::FLAT_VECTOR;
     }
     args.data[c].ToUnifiedFormat(formats[c]);
-    duckdb::CreateSortKeyHelpers::CreateSortKey(args.data[c], local.modifiers,
-                                                local.keys.data[c]);
+    duckdb::CreateSortKeyHelpers::CreateExactSortKey(
+      args.data[c], args.size(), local.modifiers, local.keys.data[c]);
   }
   auto value_keys = local.keys.data[0].Values<duckdb::string_t>();
   auto min_keys = local.keys.data[1].Values<duckdb::string_t>();

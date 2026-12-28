@@ -43,6 +43,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/free_memory.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -371,7 +372,7 @@ class Sender {
     } catch (...) {
       response.error = std::current_exception();
     }
-    response.body = {};
+    irs::containers::FreeMemory(response.body);
   }
 
   void Sleep(uint64_t ms) const {
@@ -610,14 +611,7 @@ void ThrowBadReply(std::string_view fn, std::string_view problem,
 }
 
 std::optional<duckdb::Value> FoldArgument(
-  const duckdb::BindFunctionInput& input, duckdb::idx_t index,
-  std::string_view fn, std::string_view arg) {
-  const auto& expr = *input.GetArguments()[index];
-  if (expr.HasParameter() || !expr.IsFoldable()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(fn, ": \"", arg, "\" parameter must be a constant value"));
-  }
+  const duckdb::BindFunctionInput& input, duckdb::idx_t index) {
   auto value = input.GetConstant(index);
   if (value.IsNull()) {
     return std::nullopt;
@@ -626,9 +620,8 @@ std::optional<duckdb::Value> FoldArgument(
 }
 
 std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
-                                      duckdb::idx_t index, std::string_view fn,
-                                      std::string_view arg) {
-  auto value = FoldArgument(input, index, fn, arg);
+                                      duckdb::idx_t index) {
+  auto value = FoldArgument(input, index);
   if (!value) {
     return std::nullopt;
   }
@@ -650,7 +643,7 @@ EndpointRef BindEndpoint(const duckdb::BindFunctionInput& input,
   if (binder) {
     ref.secrets = binder->Scope().secrets;
   }
-  if (const auto name = FoldString(input, secret_name, fn, "secret_name")) {
+  if (const auto name = FoldString(input, secret_name)) {
     CheckSecretUse(ref, *name);
     ref.secret =
       binder

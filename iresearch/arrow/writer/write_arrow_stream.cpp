@@ -22,9 +22,11 @@
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
 #include "iresearch/common/arrow/arrow_appender.hpp"
 #include "iresearch/common/name_lookup.hpp"
+#include "iresearch/common/types/decimal.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/copy_function.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -55,7 +57,7 @@ struct ArrowWriteGlobalState final : public CopyFileGlobalState {
 
 // Reads a STRUCT of column name to STRUCT of key/value pairs
 std::vector<ArrowFieldMetadata> ReadFieldMetadata(
-  const Value& columns, const std::vector<Identifier>& names) {
+  const Value& columns, std::span<const Identifier> names) {
   if (columns.IsNull() || columns.type().id() != LogicalTypeId::STRUCT) {
     throw BinderException("Expected field_metadata argument to be a STRUCT");
   }
@@ -106,6 +108,10 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
     }
 
     if (loption == "chunk_size") {
+      if (option.second[0].IsNull()) {
+        throw BinderException("%s expects a non-null integer value",
+                              option.first);
+      }
       bind_data->row_group_size = option.second[0].GetValue<uint64_t>();
     } else if (loption == "kv_metadata") {
       bind_data->kv_metadata =
@@ -342,20 +348,23 @@ void ArrowWriteFlushBatch(ClientContext& context, FunctionData& bind_data,
   global_state.writer->Flush(*batch.serializer);
 }
 
-std::optional<LogicalType> ArrowWrittenType(const LogicalType& type,
+std::optional<LogicalType> ArrowWrittenType(ClientContext& context,
+                                            const LogicalType& type,
                                             CopyToType copy_to_type) {
-  if (irs::pg::IsWrittenAsText(type)) {
+  if (irs::pg::IsWrittenAsText(type) || type.id() == LogicalTypeId::ENUM) {
     return LogicalType(LogicalTypeId::VARCHAR);
   }
-  if (copy_to_type != CopyToType::EXPORT_DATABASE) {
+  const bool is_export = copy_to_type == CopyToType::EXPORT_DATABASE;
+  if (!is_export && Settings::Get<ArrowLosslessConversionSetting>(context)) {
     return std::nullopt;
   }
   switch (type.id()) {
     case LogicalTypeId::BIT:
-    case LogicalTypeId::ENUM:
     case LogicalTypeId::TIME_TZ:
-    case LogicalTypeId::UHUGEINT:
       return LogicalType(LogicalTypeId::VARCHAR);
+    case LogicalTypeId::UHUGEINT:
+      return is_export ? LogicalType(LogicalTypeId::VARCHAR)
+                       : LogicalType::DECIMAL(Decimal::MAX_WIDTH_INT128, 0);
     default:
       return std::nullopt;
   }

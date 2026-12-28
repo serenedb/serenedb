@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -32,6 +33,9 @@
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -114,30 +118,28 @@ class SortedPostings : public TermPostings {
     _has_freq = IsSubsetOf(IndexFeatures::Freq, features);
     _has_pos = IsSubsetOf(IndexFeatures::Pos, features);
     OpenTermPostings(_iterators, inputs, group, _has_pos);
-    _cursors.resize(_iterators.size());
-    _heap.clear();
-    for (size_t i = 0; i != _cursors.size(); ++i) {
-      auto& c = _cursors[i];
-      c.at = 0;
-      c.size = 0;
-      c.skip = 0;
-      Settle(i);
-      if (!doc_limits::eof(c.head)) {
-        _heap.emplace_back(static_cast<uint32_t>(i));
-      }
+    Block* const blocks = RoomFor(_blocks, group.size());
+    _heads.resize(group.size());
+    _lasts.resize(group.size());
+    for (size_t i = 0; i != group.size(); ++i) {
+      blocks[i].left = inputs[group[i]].it->cookie().docs_count;
+      blocks[i].skip = 0;
+      Fill(i);
     }
-    for (size_t pos = _heap.size() / 2; pos-- != 0;) {
-      SiftDown(pos);
-    }
-    _recorded = 0;
+    _drained = kNone;
+    _ready = {};
+    _given = 0;
     _walked = 0;
-    _left = 0;
+    _positions = 0;
   }
 
   void Clear() noexcept {
     _iterators.clear();
-    _cursors.clear();
-    _heap.clear();
+    _heads.clear();
+    _lasts.clear();
+    _drained = kNone;
+    _ready = {};
+    _given = 0;
   }
 
   bool Aborted() const noexcept { return !static_cast<bool>(_progress); }
@@ -148,28 +150,43 @@ class SortedPostings : public TermPostings {
                      uint32_t n) final;
 
  private:
-  struct Cursor {
+  static constexpr size_t kNone = std::numeric_limits<size_t>::max();
+
+  struct Block {
     doc_id_t docs[doc_limits::kBlockSize];
     uint32_t freqs[doc_limits::kBlockSize];
-    uint32_t at = 0;
-    uint32_t size = 0;
-    uint64_t skip = 0;
-    doc_id_t head = doc_limits::kEOF;
+    uint64_t skips[doc_limits::kBlockSize];
+    uint64_t skip;
+    uint64_t left;
+    uint32_t at;
+    uint32_t size;
   };
 
-  void Settle(size_t i);
-  void SiftDown(size_t pos) noexcept;
+  struct Place {
+    uint32_t input;
+    uint32_t at;
+
+    static Place Of(uint64_t item) noexcept {
+      const auto slot = static_cast<uint32_t>(item);
+      return {.input = slot / doc_limits::kBlockSize,
+              .at = slot % doc_limits::kBlockSize};
+    }
+  };
+
+  void Fill(size_t input);
+  void Gather();
 
   std::vector<MergedPostingsInput> _iterators;
-  std::vector<Cursor> _cursors;
-  std::vector<uint32_t> _heap;
+  ScratchVector<Block> _blocks;
+  ScratchVector<doc_id_t> _heads;
+  ScratchVector<doc_id_t> _lasts;
+  ordering::SortBuffer<uint64_t> _items;
+  std::span<const uint64_t> _ready;
   ProgressTracker _progress;
-  uint32_t _input[doc_limits::kBlockSize];
-  uint32_t _freq[doc_limits::kBlockSize];
-  uint64_t _skip[doc_limits::kBlockSize];
-  uint32_t _recorded = 0;
-  uint32_t _walked = 0;
-  uint64_t _left = 0;
+  size_t _drained = kNone;
+  size_t _given = 0;
+  size_t _walked = 0;
+  uint64_t _positions = 0;
   uint32_t _current = 0;
   bool _has_freq = false;
   bool _has_pos = false;
@@ -182,8 +199,11 @@ class ReorderedPostings : public TermPostings {
   explicit ReorderedPostings(const MergeProgress& progress) noexcept
     : _progress(progress, kProgressStepDocs) {}
 
-  static uint64_t BufferBytes(uint64_t docs, uint64_t positions,
-                              IndexFeatures features) noexcept;
+  static uint64_t SpareBytes(uint64_t docs) noexcept {
+    return ordering::SortBuffer<Entry>::SpareBytes(docs);
+  }
+  static uint64_t EntryBytes(uint64_t docs, uint64_t positions,
+                             IndexFeatures features) noexcept;
 
   template<typename Inputs>
   void Reset(Inputs& inputs, std::span<const size_t> group,
@@ -204,10 +224,11 @@ class ReorderedPostings : public TermPostings {
 
   void Clear() noexcept {
     _iterators.clear();
-    _entries = std::vector<Entry>{};
-    _pos = std::vector<uint32_t>{};
-    _offs_start = std::vector<uint32_t>{};
-    _offs_len = std::vector<uint32_t>{};
+    _entries = {};
+    _sorting = {};
+    containers::FreeMemory(_pos);
+    containers::FreeMemory(_offs_start);
+    containers::FreeMemory(_offs_len);
   }
 
   bool Aborted() const noexcept { return !static_cast<bool>(_progress); }
@@ -228,10 +249,11 @@ class ReorderedPostings : public TermPostings {
   void ReadPositions(TermPostings& it, uint64_t n);
 
   std::vector<MergedPostingsInput> _iterators;
-  std::vector<Entry> _entries;
-  std::vector<uint32_t> _pos;
-  std::vector<uint32_t> _offs_start;
-  std::vector<uint32_t> _offs_len;
+  ordering::SortBuffer<Entry> _sorting;
+  std::span<const Entry> _entries;
+  ScratchVector<uint32_t> _pos;
+  ScratchVector<uint32_t> _offs_start;
+  ScratchVector<uint32_t> _offs_len;
   ProgressTracker _progress;
   size_t _next = 0;
   size_t _walk = 0;

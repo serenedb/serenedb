@@ -21,6 +21,7 @@
 #include "connector/index_rows.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/strip.h>
 
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/multi_file/multi_file_states.hpp>
@@ -240,14 +241,25 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
   IndexRows result;
   duckdb::IndexInput input;
   std::vector<std::unique_ptr<duckdb::Expression>> key;
-  if (const auto source = ResolveViewFastPath(
-        context, view.As<ViewDefinition>(), definition.options)) {
+  if (const auto source =
+        ResolveViewFastPath(context, view.As<ViewDefinition>(),
+                            definition.options, form.remote_key)) {
+    RequireStoredKey(*source, index.header.name);
     auto& scan = ScanOf(*rows.plan);
     if (IsFilePkSpec(source->pk_spec) && !changed) {
       result.manifest = CaptureManifest(
-        context,
-        *irs::utils::downCast<duckdb::MultiFileBindData>(*scan.bind_data)
-           .file_list);
+        context, *source,
+        irs::utils::downCast<duckdb::MultiFileBindData>(*scan.bind_data));
+      if (!IsGlobPK(source->pk_spec) && result.manifest->entries.size() > 1) {
+        const auto path = source->args.front().GetValue<std::string>();
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("view \"", view.header.name,
+                  "\" reads several files through \"", path,
+                  "\", which is not a glob"),
+          ERR_HINT("Name the files in the view with a glob, such as \"",
+                   absl::StripSuffix(path, "/"), "/*\"."));
+      }
     }
     if (form.pk == search::PkColumnKind::Has) {
       for (const auto column : BackfillPkVirtualColumns(*source)) {

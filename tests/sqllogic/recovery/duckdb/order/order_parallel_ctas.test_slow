@@ -20,8 +20,9 @@ SET sdb_faults = 'shutdown_on_packet';
 statement error connection closed
 SELECT 1;
 
+# a restart resets preserve_insertion_order to serened's default, off
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT 1;
+SET preserve_insertion_order = true;
 
 query
 SELECT count(*), count(DISTINCT i), min(i), max(i) FROM sorted_integers
@@ -29,14 +30,11 @@ SELECT count(*), count(DISTINCT i), min(i), max(i) FROM sorted_integers
 count	count	min	max
 100000	100000	0	99999
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 # empty result if sorted
 query
 select * FROM sorted_integers QUALIFY NOT (i>lag(i) over () OR lag(i) OVER () IS NULL)
 ----
-
-mode unskip
+i
 
 statement ok
 drop table sorted_integers
@@ -63,7 +61,7 @@ statement error connection closed
 SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT 1;
+SET preserve_insertion_order = true;
 
 query
 SELECT count(*), count(DISTINCT i), min(i), max(i) FROM sorted_integers
@@ -71,14 +69,11 @@ SELECT count(*), count(DISTINCT i), min(i), max(i) FROM sorted_integers
 count	count	min	max
 200000	200000	0	199999
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 # empty result if sorted
 query
 select * FROM sorted_integers QUALIFY NOT (i>lag(i) over () OR lag(i) OVER () IS NULL)
 ----
-
-mode unskip
+i
 
 statement ok
 drop table sorted_integers

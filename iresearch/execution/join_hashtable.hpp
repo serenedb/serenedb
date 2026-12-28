@@ -14,6 +14,7 @@
 #include <bit>
 #include <memory>
 #include <optional>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/join_type.hpp"
@@ -30,6 +31,7 @@
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/ht_entry.hpp"
+#include "iresearch/execution/join_chain_rule.hpp"
 #include "iresearch/execution/perfect_hash_join_table.hpp"
 #include "iresearch/parallel/sharded_counter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
@@ -201,7 +203,7 @@ class JoinHashTable {
         remaining_sel(STANDARD_VECTOR_SIZE) {}
 
     void Initialize(Allocator& allocator,
-                    const std::vector<LogicalType>& eval_types,
+                    std::span<const LogicalType> eval_types,
                     const std::vector<bool>& initialize_columns) {
       eval_chunk.Initialize(allocator, eval_types, initialize_columns,
                             STANDARD_VECTOR_SIZE);
@@ -216,6 +218,41 @@ class JoinHashTable {
   //! so that it does not fit into the CPU cache
   static constexpr const idx_t USE_SALT_THRESHOLD = 8192;
 #endif
+
+  struct CorrelatedKeys {
+    CorrelatedKeys(std::span<const LogicalType> types, bool outer_can_be_null);
+    void Add(ClientContext& context, DataChunk& join_keys);
+    void Combine(CorrelatedKeys& other);
+    bool Empty() const { return !with_value && !with_null; }
+
+    std::unique_ptr<GroupedAggregateHashTable> with_value;
+    std::unique_ptr<GroupedAggregateHashTable> with_null;
+
+   private:
+    void AddRows(ClientContext& context, const DataChunk& join_keys,
+                 idx_t count, std::unique_ptr<GroupedAggregateHashTable>& keys);
+
+    const bool outer_can_be_null;
+    DataChunk groups;
+    SelectionVector rows;
+  };
+
+  struct CorrelatedLookup {
+    explicit CorrelatedLookup(std::span<const LogicalType> types);
+    void MarkUnknown(const CorrelatedKeys& keys, const DataChunk& join_keys,
+                     Vector& marks);
+
+   private:
+    void MarkFound(const GroupedAggregateHashTable& keys,
+                   std::unique_ptr<AggregateHTLookupState>& state,
+                   const DataChunk& join_keys, idx_t count, ValidityMask& mask);
+
+    std::unique_ptr<AggregateHTLookupState> with_value;
+    std::unique_ptr<AggregateHTLookupState> with_null;
+    DataChunk groups;
+    SelectionVector rows;
+    SelectionVector found;
+  };
 
   //! Scan structure that can be used to resume scans, as a single probe can
   //! return 1024*N values (where N is the size of the HT). This is
@@ -252,11 +289,15 @@ class JoinHashTable {
     // scan is exhausted.
     idx_t local_probe_matches = 0;
     DictionaryOwnershipCache dictionary_gather_state;
+    std::unique_ptr<CorrelatedLookup> correlated_lookup;
 
     explicit ScanStructure(JoinHashTable& ht, TupleDataChunkState& key_state);
     void Reset();
     //! Get the next batch of data from the scan structure
     void Next(DataChunk& keys, DataChunk& probe_data, DataChunk& result);
+    void ConstructMarkJoinResult(DataChunk& join_keys, DataChunk& probe_data,
+                                 DataChunk& result,
+                                 optional_ptr<const bool> matches);
     //! Are pointer chains all pointing to NULL?
     bool PointersExhausted() const;
     //! Flush the thread-local probe match count into the global counter
@@ -292,11 +333,11 @@ class JoinHashTable {
     //! Scan the hashtable for matches of the specified keys, setting the
     //! found_match[] array to true or false for every tuple
     void ScanKeyMatches(DataChunk& keys, DataChunk& probe_data);
+    idx_t MarkMatches(DataChunk& keys, DataChunk& probe_data);
+    void MatchDecidingRows(DataChunk& keys, DataChunk& probe_data);
     template<bool MATCH>
     void NextSemiOrAntiJoin(DataChunk& keys, DataChunk& left,
                             DataChunk& result);
-    void ConstructMarkJoinResult(DataChunk& join_keys, DataChunk& child,
-                                 DataChunk& result);
 
     idx_t ScanInnerJoin(DataChunk& keys, DataChunk& probe_data,
                         SelectionVector& result_vector);
@@ -467,11 +508,13 @@ class JoinHashTable {
   //! join
   void InitializeUncorrelatedMarkJoin();
   bool HasUncorrelatedMarkJoin() const;
+  void InitializeCorrelatedMarkJoin();
+  bool MarkCanBeUnknown() const;
   //! Construct a MARK result, including selective UNKNOWN refinement when
   //! enabled
   void ConstructMarkJoinResult(DataChunk& join_keys, DataChunk& probe_data,
                                DataChunk& result,
-                               optional_ptr<const bool> found_match = nullptr);
+                               optional_ptr<const bool> found_match);
   //! Scan the HT to construct the full outer join result
   void ScanFullOuter(JoinHTScanState& state, Vector& addresses,
                      DataChunk& result) const;
@@ -577,6 +620,8 @@ class JoinHashTable {
   //! Whether or not to perform deduplication based on join_keys when building
   //! ht
   bool insert_duplicate_keys = true;
+  std::optional<JoinChainRule> chain_rule;
+  LongJoinChains long_chains;
   //! Bitmask for getting relevant bits from the hashes to determine the
   //! position
   uint64_t bitmask = DConstants::INVALID_INDEX;
@@ -599,19 +644,10 @@ class JoinHashTable {
 
   struct {
     absl::Mutex mj_lock;
-    //! The types of the duplicate eliminated columns, only used in correlated
-    //! MARK JOIN for flattening ANY()/ALL() expressions
+    //! The types of the correlated key columns, only used in the MARK JOIN of a
+    //! correlated ANY()/ALL()
     std::vector<LogicalType> correlated_types;
-    //! The aggregate expression nodes used by the HT
-    std::vector<std::unique_ptr<Expression>> correlated_aggregates;
-    //! The HT that holds the group counts for every correlated column
-    std::unique_ptr<GroupedAggregateHashTable> correlated_counts;
-    //! Group chunk used for aggregating into correlated_counts
-    DataChunk group_chunk;
-    //! Payload chunk used for aggregating into correlated_counts
-    DataChunk correlated_payload;
-    //! Result chunk used for aggregating into correlated_counts
-    DataChunk result_chunk;
+    std::unique_ptr<CorrelatedKeys> correlated_keys;
     //! Whether an RHS condition can produce UNKNOWN during equality comparison
     bool uncorrelated_has_null = false;
     //! All RHS condition rows, used only for uncorrelated row equality NULL
@@ -639,6 +675,8 @@ class JoinHashTable {
   //! positions.
   idx_t AdvancePointers(Vector& pointers, SelectionVector& out_sel,
                         const SelectionVector& sel, idx_t count) const;
+  void FindDecidingRows(std::span<const data_ptr_t> reached,
+                        std::span<JoinChainRule::Rows> deciding);
   //! Mark selected build rows after all join predicates have matched.
   void MarkMatchedRows(Vector& pointers, const SelectionVector& sel,
                        idx_t count) const;
@@ -707,7 +745,7 @@ class JoinHashTable {
                     InsertState& insert_state, bool parallel);
   //! Prepares keys by filtering NULLs
   idx_t PrepareKeys(DataChunk& keys,
-                    std::vector<TupleDataVectorFormat>& vector_data,
+                    std::span<TupleDataVectorFormat> vector_data,
                     optional_ptr<const SelectionVector>& current_sel,
                     SelectionVector& sel, bool build_side);
 
@@ -898,7 +936,7 @@ class JoinHashTable {
   //! Creates the per-key-column bloom filters that an external join with
   //! several equality keys fills during Sink. They split the memory budget
   //! between them
-  void InitializeBloomFilters(const std::vector<idx_t>& key_idxs,
+  void InitializeBloomFilters(std::span<const idx_t> key_idxs,
                               idx_t build_estimate, idx_t memory_budget);
   void SetBloomFilters(std::vector<std::shared_ptr<BloomFilter>> filters) {
 #ifdef DEBUG
@@ -953,22 +991,23 @@ class JoinHashTable {
   //! other key columns
   PrefixRangeBuildStates InitializePrefixRangeBuildState();
   idx_t GetPrefixRangeBuildStateSize() const;
-  void MergePrefixRangeBuildState(PrefixRangeBuildStates& states);
+  void MergePrefixRangeBuildState(
+    std::span<std::unique_ptr<PrefixRangeFilter::BuildState>> states);
 
   void MergePerfectHashBounds(
-    const std::vector<std::reference_wrapper<JoinHashTable>>& local_hts);
+    std::span<const std::reference_wrapper<JoinHashTable>> local_hts);
   enum class LookupSizing : uint8_t {
     SELECTED,
     HASH_ONLY,
   };
   //! Cost the whole build using the selected lookup representation.
   idx_t GetTotalSize(
-    const std::vector<std::reference_wrapper<JoinHashTable>>& local_hts,
+    std::span<const std::reference_wrapper<JoinHashTable>> local_hts,
     idx_t& max_partition_size, idx_t& max_partition_count,
     LookupSizing lookup_sizing = LookupSizing::SELECTED) const;
   //! External partitions always use ordinary hashing.
-  idx_t GetTotalSize(const std::vector<idx_t>& partition_sizes,
-                     const std::vector<idx_t>& partition_counts,
+  idx_t GetTotalSize(std::span<const idx_t> partition_sizes,
+                     std::span<const idx_t> partition_counts,
                      idx_t& max_partition_size,
                      idx_t& max_partition_count) const;
   //! Dictionaries retained outside spillable tuple storage.
@@ -1015,9 +1054,10 @@ class JoinHashTable {
   //! Gathers one key column of a chunk of materialized rows
   void GatherKeyColumn(TupleDataChunkState& chunk_state, idx_t count,
                        idx_t key_idx, Vector& result);
-  void InsertPrefixRangeChunk(TupleDataChunkState& chunk_state, idx_t count,
-                              PrefixRangeBuildStates& states,
-                              KeyFilterBuildScratch& scratch, bool parallel);
+  void InsertPrefixRangeChunk(
+    TupleDataChunkState& chunk_state, idx_t count,
+    std::span<const std::unique_ptr<PrefixRangeFilter::BuildState>> states,
+    KeyFilterBuildScratch& scratch, bool parallel);
   //! Inserts a chunk into the per-key-column bloom filters
   void InsertKeyBloomFilterChunk(TupleDataChunkState& chunk_state, idx_t count,
                                  KeyFilterBuildScratch& scratch);

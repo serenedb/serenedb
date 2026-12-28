@@ -35,16 +35,14 @@
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
+#include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cte.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -103,37 +101,6 @@ bool BindingsReferenceRowNumber(const std::vector<ColumnBinding>& bindings,
                                 const LogicalWindow& window) {
   for (const auto& binding : bindings) {
     if (binding.table_index == window.window_index) {
-      return true;
-    }
-  }
-  return false;
-}
-
-void GatherLocalCTEInfo(const LogicalOperator& op,
-                        irs::containers::NodeHashSet<TableIndex>& definitions,
-                        irs::containers::NodeHashSet<TableIndex>& references) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-    case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
-      definitions.insert(downCast<LogicalCTE>(op).table_index);
-      break;
-    case LogicalOperatorType::LOGICAL_CTE_REF:
-      references.insert(downCast<LogicalCTERef>(op).cte_index);
-      break;
-    default:
-      break;
-  }
-  for (const auto& child : op.children) {
-    GatherLocalCTEInfo(*child, definitions, references);
-  }
-}
-
-bool HasExternalCTEReferences(const LogicalOperator& op) {
-  irs::containers::NodeHashSet<TableIndex> definitions;
-  irs::containers::NodeHashSet<TableIndex> references;
-  GatherLocalCTEInfo(op, definitions, references);
-  for (const auto& cte_index : references) {
-    if (!definitions.count(cte_index)) {
       return true;
     }
   }
@@ -241,12 +208,9 @@ bool IsRecreatableByLateMaterialization(const Expression& expr) {
 
 }  // namespace
 
-TopNWindowElimination::TopNWindowElimination(
-  ClientContext& context_p, Optimizer& optimizer,
-  optional_ptr<column_binding_map_t<std::unique_ptr<BaseStatistics>>> stats_p)
-  : context(context_p), optimizer(optimizer), stats(stats_p) {
-  D_ASSERT(stats);
-}
+TopNWindowElimination::TopNWindowElimination(ClientContext& context,
+                                             Optimizer& optimizer)
+  : context(context), optimizer(optimizer) {}
 
 std::unique_ptr<LogicalOperator> TopNWindowElimination::Optimize(
   std::unique_ptr<LogicalOperator> op) {
@@ -261,6 +225,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::Optimize(
 std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
   std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer& replacer) {
   StackDepth::Check();
+  SplitLimitFilter(*op);
   if (!CanOptimize(*op)) {
     // Traverse through query plan to find grouped top-n pattern
     if (op->children.size() > 1) {
@@ -311,6 +276,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
 
   // Get bindings and types from filter to use in top-most operator later
   const auto topmost_bindings = filter.GetColumnBindings();
+  filter.ResolveOperatorTypes();
   const auto topmost_types = filter.types;
   std::vector<ColumnBinding> new_bindings;
   if (!TraverseProjectionBindings(topmost_bindings, child, new_bindings)) {
@@ -421,8 +387,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::CreateAggregateOperator(
   aggregate_params.push_back(
     std::move(window_expr.OrderByMutable()[0].expression));
   if (params.limit > 1) {
-    aggregate_params.push_back(std::move(
-      std::make_unique<BoundConstantExpression>(Value::BIGINT(params.limit))));
+    aggregate_params.push_back(
+      std::make_unique<BoundConstantExpression>(Value::BIGINT(params.limit)));
   }
 
   auto aggregate_expr =
@@ -608,6 +574,40 @@ TopNWindowElimination::CreateProjectionOperator(
   return std::unique_ptr<LogicalOperator>(std::move(logical_projection));
 }
 
+void TopNWindowElimination::SplitLimitFilter(LogicalOperator& op) {
+  if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
+    return;
+  }
+  auto& input = op.children[0];
+  while (input->type == LogicalOperatorType::LOGICAL_FILTER &&
+         input->expressions.empty() && !input->HasProjectionMap()) {
+    input = std::move(input->children[0]);
+  }
+  downCast<LogicalFilter>(op).SplitPredicates();
+  if (op.expressions.size() < 2) {
+    return;
+  }
+  auto limit = std::make_unique<LogicalFilter>();
+  limit->children.push_back(std::move(op.children[0]));
+  const auto bound =
+    absl::c_find_if(op.expressions, [&](std::unique_ptr<Expression>& expr) {
+      limit->expressions.clear();
+      limit->expressions.push_back(std::move(expr));
+      const bool is_bound = CanOptimize(*limit);
+      if (!is_bound) {
+        expr = std::move(limit->expressions[0]);
+      }
+      return is_bound;
+    });
+  if (bound == op.expressions.end()) {
+    op.children[0] = std::move(limit->children[0]);
+    return;
+  }
+  op.expressions.erase(bound);
+  limit->ResolveOperatorTypes();
+  op.children[0] = std::move(limit);
+}
+
 bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
     return false;
@@ -674,40 +674,29 @@ bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {
       return false;
   }
 
-  auto& left = BoundComparisonExpression::LeftMutable(filter_comparison);
-  if (left->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+  ColumnBinding row_number;
+  if (!ExtractSingleBinding(
+        &BoundComparisonExpression::LeftMutable(filter_comparison), row_number,
+        true)) {
     return false;
   }
-  VisitExpression(&left);
 
   std::reference_wrapper<LogicalOperator> child = *filter.children[0];
   while (child.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(child.get());
-    if (column_references.size() != 1) {
-      column_references.clear();
+    D_ASSERT(row_number.table_index == projection.table_index);
+    if (!ExtractSingleBinding(&projection.expressions[row_number.column_index],
+                              row_number, true)) {
       return false;
     }
-
-    const auto current_column_ref = column_references.begin()->first;
-    column_references.clear();
-    D_ASSERT(current_column_ref.table_index == projection.table_index);
-    VisitExpression(&projection.expressions[current_column_ref.column_index]);
-
     child = *child.get().children[0];
   }
-
-  if (column_references.size() != 1) {
-    column_references.clear();
-    return false;
-  }
-  const auto filter_col_idx = column_references.begin()->first.table_index;
-  column_references.clear();
 
   if (child.get().type != LogicalOperatorType::LOGICAL_WINDOW) {
     return false;
   }
   const auto& window = downCast<LogicalWindow>(child.get());
-  if (window.window_index != filter_col_idx) {
+  if (window.window_index != row_number.table_index) {
     return false;
   }
   const auto& first_window_expr =
@@ -962,8 +951,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
       std::make_unique<BoundColumnRefExpression>(original.types[i],
                                                  new_binding);
     if (original.types[i] != types[i]) {
-      proj_expr = BoundCastExpression::AddDefaultCastToType(
-        std::move(proj_expr), types[i]);
+      proj_expr = BoundCastExpression::AddCastToType(
+        context, std::move(proj_expr), types[i]);
     }
     proj_exprs.emplace_back(std::move(proj_expr));
     new_binding.table_index = proj_table;
@@ -1008,9 +997,12 @@ TopNWindowElimination::ExtractOptimizerParameters(
       !aggregate_payload.empty()) {
     VisitExpression(&aggregate_payload[0]);
   }
+  NotNullExpressionAnalyzer analyzer(context);
   for (const auto& column_ref : column_references) {
-    const auto& column_stats = stats->find(column_ref.first);
-    if (column_stats == stats->end() || column_stats->second->CanHaveNull()) {
+    if (!window.never_null_inputs.contains(column_ref.first) &&
+        (column_ref.second.bindings.empty() ||
+         !analyzer.IsNotNull(*window.children[0],
+                             column_ref.second.bindings.front()))) {
       params.can_be_null = true;
       break;
     }

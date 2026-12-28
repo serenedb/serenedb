@@ -785,11 +785,9 @@ class AlpCompressionState {
       FlushSegment();
     }
 
-    if (_nulls_idx) {
-      _stats_writer.SetHasNull();
-    }
+    _stats_writer.AddNulls(_nulls_idx);
+    _stats_writer.AddValues(_vector_idx - _nulls_idx);
     if (_vector_idx != _nulls_idx) {
-      _stats_writer.SetHasValid();
       for (idx_t i = 0; i < _vector_idx; ++i) {
         _stats_writer.UpdateMinMax(_input_vector[i]);
       }
@@ -894,11 +892,11 @@ class AlpCompressionState {
   ColumnDataCheckpointData& _checkpoint_data;
   CompressedSegment _segment;
   duckdb::StatsWriter<T> _stats_writer;
+  uint32_t _next_vector_byte_index_start = kMetadataPointerSize;
   idx_t _vector_idx = 0;
   idx_t _nulls_idx = 0;
   idx_t _data_bytes_used = 0;
   idx_t _metadata_offset = kBlockSize;
-  uint32_t _next_vector_byte_index_start = kMetadataPointerSize;
   T _input_vector[kVectorSize] = {};
   uint16_t _vector_null_positions[kVectorSize] = {};
   AlpCompressionData<T> _compression_data;

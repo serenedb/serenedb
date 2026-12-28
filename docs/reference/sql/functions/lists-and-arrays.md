@@ -77,6 +77,7 @@ Positions in a list start at 1.
 | [`array_value(arg, ...)`](#array_valuearg-) | Builds an `ARRAY` from the arguments. |
 | [`array_where(value_list, mask_list)`](#list_wherevalue_list-mask_list) | Same as `list_where`. |
 | [`array_zip(list_1, ..., list_n[, truncate])`](#list_ziplist_1--list_n-truncate) | Same as `list_zip`. |
+| [`cardinality(list)`](#cardinalitylist) | The number of elements of the innermost lists. |
 | [`char_length(list)`](#lengthlist) | Same as `length`. |
 | [`character_length(list)`](#lengthlist) | Same as `length`. |
 | [`concat(value, ...)`](#concatvalue-) | Joins strings or lists, skipping `NULL` arguments. |
@@ -231,6 +232,12 @@ For a nested list, the values of all levels are joined as one sequence. An inner
 Joins the elements of a list or array into one string, with a comma and no space between them.
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/array_to_string_comma_default" />
+
+### `cardinality(list)`
+
+Returns the number of elements in the list. The elements of the lists inside it are counted instead of those lists. For the elements of the list itself, use [`length`](#lengthlist).
+
+<SqlLogicTest id="reference/sql/functions/lists-and-arrays/cardinality" />
 
 ### `concat(value, ...)`
 
@@ -992,7 +999,7 @@ For a list that is not nested and holds at least one non-`NULL` element, `string
 
 Without extra arguments, the order is `ASC NULLS LAST`: smallest value first, `NULL` values at the end. The settings `default_order` and `default_null_order` change these defaults, as described under [`NULL` order modifier](../select/index.md#null-order-modifier).
 
-`list_sort` takes two optional arguments after the list. The first is the direction, `'ASC'` or `'DESC'`. The second is the place of `NULL` values, `'NULLS FIRST'` or `'NULLS LAST'`.
+`list_sort` takes two optional arguments after the list. The first is the direction, `'ASC'` or `'DESC'`. The second is the place of `NULL` values, `'NULLS FIRST'` or `'NULLS LAST'`. Both can be `BOOLEAN` constants instead, as in PostgreSQL: `array_sort(list, true)` sorts from largest to smallest, and `array_sort(list, true, false)` puts `NULL` values last.
 
 With no optional arguments, both defaults apply:
 

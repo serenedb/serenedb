@@ -44,16 +44,16 @@ class LogicalSet final : public LogicalOperator {
   LogicalSet(absl::InlinedVector<SettingValue, 1> values, SetScope scope,
              std::string_view statement)
     : LogicalOperator{TYPE},
+      scope{scope},
       values{std::move(values)},
-      statement{statement},
-      scope{scope} {}
+      statement{statement} {}
 
   bool SupportSerialization() const final { return false; }
   idx_t EstimateCardinality(ClientContext&) final { return 1; }
 
+  SetScope scope;
   absl::InlinedVector<SettingValue, 1> values;
   std::string_view statement;
-  SetScope scope;
 
  protected:
   void ResolveTypes() final { types.emplace_back(LogicalType::BOOLEAN); }

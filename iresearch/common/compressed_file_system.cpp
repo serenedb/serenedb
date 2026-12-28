@@ -12,15 +12,13 @@
 #include "iresearch/common/compressed_file_system.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <zlib.h>
 
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/down_cast.hpp"
-
-#define ZLIB_CONST
-#include <zlib.h>
 
 namespace duckdb {
 
@@ -33,8 +31,8 @@ class CodecStreamWrapper : public StreamWrapper {
   CodecStreamWrapper(BlockCodec codec_p, std::string name_p,
                      bool require_stream_p)
     : codec(codec_p),
-      name(std::move(name_p)),
-      require_stream(require_stream_p) {}
+      require_stream(require_stream_p),
+      name(std::move(name_p)) {}
 
   void Initialize(QueryContext context, CompressedFile& file_p,
                   bool write) override {
@@ -87,11 +85,11 @@ class CodecStreamWrapper : public StreamWrapper {
 
  private:
   const BlockCodec codec;
-  const std::string name;
   const bool require_stream;
+  bool started = false;
+  const std::string name;
   CompressedFile* file = nullptr;
   std::unique_ptr<BlockStreamDecoder> decoder;
-  bool started = false;
 };
 
 class CodecPieceCompressor : public PieceCompressor {

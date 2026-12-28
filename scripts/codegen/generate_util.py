@@ -391,6 +391,7 @@ ENUM_TYPES = frozenset(
         'WindowBoundary',
         'WindowExcludeMode',
         'SubqueryType',
+        'ArrayQuantifier',
     }
 )
 

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/arrow/arrow_batch_stats.hpp"
 #include "iresearch/arrow/ipc/codecs.hpp"
 #include "iresearch/common/arrow/arrow_converter.hpp"
@@ -20,6 +22,7 @@
 #include "iresearch/formats/copy_file_writer.hpp"
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/main/client_properties.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -45,7 +48,7 @@ class ColumnDataCollectionSerializer {
   void SerializeSchema(const ArrowSchema* schema, idx_t reserved_size = 0);
 
   void SerializeFooter(ArrowSchemaWrapper schema,
-                       const std::vector<ArrowIpcBlock>& blocks);
+                       std::span<const ArrowIpcBlock> blocks);
 
   std::unique_ptr<ArrowAppender> NewAppender(idx_t capacity) const;
 
@@ -88,15 +91,15 @@ class ColumnDataCollectionSerializer {
   idx_t body_length = 0;
   ArrowBatchMeasure batch_measure{};
   std::vector<LogicalType> types;
-  irs::containers::NodeHashMap<idx_t,
+  irs::containers::FlatHashMap<idx_t,
                                const std::shared_ptr<ArrowTypeExtensionData>>
     extension_types;
   ArrowIpcBytes header;
 };
 
 // The writer does not emit dictionary messages or support view layouts
-ArrowSchemaWrapper CreateArrowIpcSchema(const std::vector<LogicalType>& types,
-                                        const std::vector<Identifier>& names,
+ArrowSchemaWrapper CreateArrowIpcSchema(std::span<const LogicalType> types,
+                                        std::span<const Identifier> names,
                                         ClientProperties& options);
 
 }  // namespace ext_arrow

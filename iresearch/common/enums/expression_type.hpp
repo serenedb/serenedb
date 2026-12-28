@@ -128,6 +128,7 @@ enum class ExpressionType : uint8_t {
   ARRAY_CONSTRUCTOR = 156,
   ARROW = 157,
   OPERATOR_TRY = 158,
+  ARRAY_OPERATOR = 159,
 
   // -----------------------------
   // Subquery IN/EXISTS
@@ -194,6 +195,7 @@ enum class ExpressionClass : uint8_t {
   LAMBDA_REF = 20,
   TYPE = 21,
   PATTERN = 22,
+  ARRAY_OPERATOR = 23,
   //===--------------------------------------------------------------------===//
   // Bound Expressions
   //===--------------------------------------------------------------------===//
@@ -232,5 +234,10 @@ ExpressionType OperatorToExpressionType(std::string_view op);
 ExpressionType NegateComparisonExpression(ExpressionType type);
 //! Flip a comparison expression, turning e.g. < into >, or = into =
 ExpressionType FlipComparisonExpression(ExpressionType type);
+
+constexpr bool ComparisonAcceptsNulls(const ExpressionType type) {
+  return type == ExpressionType::COMPARE_DISTINCT_FROM ||
+         type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+}
 
 }  // namespace duckdb

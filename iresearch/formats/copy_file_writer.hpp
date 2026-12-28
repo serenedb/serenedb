@@ -108,6 +108,8 @@ class CopyFileWriter {
   absl::Mutex lock;
   const std::unique_ptr<PiecedFile> pieced;
   const bool stream_compressed;
+  bool writing = false;
+  bool wrote_rows = false;
   std::unique_ptr<AsyncFileWriter> file;
   std::unique_ptr<PieceCompressor> compressor;
   std::unique_ptr<CompressedPiece> separator_piece;
@@ -117,8 +119,6 @@ class CopyFileWriter {
   std::atomic<idx_t> written{0};
   std::atomic<idx_t> rows{0};
   optional_ptr<CopyFunctionFileStatistics> written_stats;
-  bool writing = false;
-  bool wrote_rows = false;
   std::exception_ptr error;
 };
 

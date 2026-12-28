@@ -11,8 +11,15 @@
 
 #include "iresearch/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/reference_map.hpp"
@@ -22,6 +29,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
 
 namespace duckdb {
 
@@ -30,13 +38,16 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
   std::vector<LogicalType> types_p,
   std::vector<std::unique_ptr<Expression>> aggregates_p,
   std::vector<std::unique_ptr<Expression>> groups_p,
-  const std::vector<std::unique_ptr<BaseStatistics>>& group_stats,
-  std::vector<idx_t> required_bits_p, idx_t estimated_cardinality)
+  std::span<const std::unique_ptr<BaseStatistics>> group_stats,
+  std::vector<idx_t> required_bits_p, GroupLimit group_limit_p,
+  idx_t estimated_cardinality)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::PERFECT_HASH_GROUP_BY,
                      std::move(types_p), estimated_cardinality),
     groups(std::move(groups_p)),
     aggregates(std::move(aggregates_p)),
+    group_limit(std::move(group_limit_p)),
     required_bits(std::move(required_bits_p)) {
+  group_limit.limit = optional_idx();
   D_ASSERT(groups.size() == group_stats.size());
   group_minima.reserve(group_stats.size());
   for (auto& stats : group_stats) {
@@ -101,19 +112,94 @@ PhysicalPerfectHashAggregate::CreateHT(Allocator& allocator,
     group_minima, required_bits);
 }
 
+void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit) {
+  if (aggregates.empty() && limit < Slots()) {
+    group_limit = GroupLimit();
+    group_limit.limit = limit;
+  } else if (!group_limit.columns.empty()) {
+    LimitGroups(limit, group_limit.columns[0], group_limit.order[0]);
+  }
+}
+
+bool PhysicalPerfectHashAggregate::LimitSavesRows(const idx_t limit) const {
+  static constexpr double ROWS_PER_FOUND_GROUP = 3;
+  static constexpr double LEAST_SAVED_PART = 0.125;
+  const auto rows = children[0].get().estimated_cardinality;
+  const auto groups = std::min(estimated_cardinality, Slots());
+  if (rows <= Slots() || limit >= groups) {
+    return false;
+  }
+  const auto part = static_cast<double>(limit) / static_cast<double>(groups);
+  const auto found = static_cast<double>(limit) * (1 - std::log(part));
+  return ROWS_PER_FOUND_GROUP * found <=
+         static_cast<double>(rows) * (1 - part - LEAST_SAVED_PART);
+}
+
+void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit,
+                                               const idx_t column,
+                                               const OrderModifiers order) {
+  if (limit == 0 || group_limit.FilterColumn() != column ||
+      !LimitSavesRows(limit)) {
+    return;
+  }
+  group_limit.limit = limit;
+  group_limit.columns = {column};
+  group_limit.order = {order};
+}
+
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
 class PerfectHashAggregateGlobalState : public GlobalSinkState {
  public:
-  PerfectHashAggregateGlobalState(const PhysicalPerfectHashAggregate& op,
-                                  ClientContext& context)
-    : ht(op.CreateHT(Allocator::Get(context), context)) {}
+  explicit PerfectHashAggregateGlobalState(
+    const PhysicalPerfectHashAggregate& op) {
+    const auto& group_limit = op.group_limit;
+    const auto slots = idx_t(1)
+                       << absl::c_accumulate(op.required_bits, idx_t(0));
+    if (op.StopsAtLimit()) {
+      most_groups = group_limit.limit.GetIndex();
+      is_found = std::make_unique<std::atomic<bool>[]>(slots);
+    } else if (group_limit.limit.IsValid()) {
+      const auto column = group_limit.columns[0];
+      const auto bits = std::span(op.required_bits).subspan(column);
+      limit.emplace(slots, group_limit.limit.GetIndex(),
+                    irs::SlotLimit::Key{
+                      .shift = absl::c_accumulate(bits.subspan(1), idx_t(0)),
+                      .bits = bits.front(),
+                      .least = op.group_minima[column],
+                      .order = group_limit.order[0]},
+                    group_limit.filter);
+    }
+  }
 
+  bool HasEnoughGroups() const {
+    return is_found &&
+           found_groups.load(std::memory_order_relaxed) >= most_groups;
+  }
+  void AddFound(const std::span<const sel_t> groups) {
+    idx_t added = 0;
+    for (const auto group : groups) {
+      added += !is_found[group].exchange(true, std::memory_order_relaxed);
+    }
+    if (added != 0) {
+      found_groups.fetch_add(added, std::memory_order_relaxed);
+    }
+  }
+
+  irs::OrderedMerge<PerfectAggregateHashTable> merge;
+  std::atomic<bool> any_combined = false;
   //! The lock for updating the global aggregate state
   absl::Mutex lock;
   //! The global aggregate hash table
   std::unique_ptr<PerfectAggregateHashTable> ht;
+  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others
+    ABSL_GUARDED_BY(lock);
+
+  idx_t most_groups = 0;
+  std::unique_ptr<std::atomic<bool>[]> is_found;
+  std::optional<irs::SlotLimit> limit;
+  ABSL_CACHELINE_ALIGNED std::atomic<idx_t> found_groups{0};
 };
 
 class PerfectHashAggregateLocalState : public LocalSinkState {
@@ -134,7 +220,7 @@ class PerfectHashAggregateLocalState : public LocalSinkState {
 
 std::unique_ptr<GlobalSinkState>
 PhysicalPerfectHashAggregate::GetGlobalSinkState(ClientContext& context) const {
-  return std::make_unique<PerfectHashAggregateGlobalState>(*this, context);
+  return std::make_unique<PerfectHashAggregateGlobalState>(*this);
 }
 
 std::unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(
@@ -144,7 +230,11 @@ std::unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(
 
 SinkResultType PhysicalPerfectHashAggregate::Sink(
   ExecutionContext& context, DataChunk& chunk, OperatorSinkInput& input) const {
+  auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
   auto& lstate = downCast<PerfectHashAggregateLocalState>(input.local_state);
+  if (gstate.HasEnoughGroups()) {
+    return SinkResultType::FINISHED;
+  }
   DataChunk& group_chunk = lstate.group_chunk;
   DataChunk& aggregate_input_chunk = lstate.aggregate_input_chunk;
 
@@ -183,7 +273,13 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(
     lstate.ht = CreateHT(Allocator::Get(context.client), context.client);
   }
   lstate.ht->AddChunk(group_chunk, aggregate_input_chunk);
-  return SinkResultType::NEED_MORE_INPUT;
+  if (gstate.is_found) {
+    gstate.AddFound(lstate.ht->NewGroups());
+  } else if (gstate.limit) {
+    gstate.limit->Add(lstate.ht->NewGroups());
+  }
+  return gstate.HasEnoughGroups() ? SinkResultType::FINISHED
+                                  : SinkResultType::NEED_MORE_INPUT;
 }
 
 //===--------------------------------------------------------------------===//
@@ -197,10 +293,40 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
     return SinkCombineResultType::FINISHED;
   }
 
-  absl::MutexLock l(gstate.lock);
-  gstate.ht->Combine(*lstate.ht);
+  const bool is_first = !gstate.any_combined.exchange(true);
+  if (lstate.ht->CombinesQuickly()) {
+    gstate.merge.Add(std::move(lstate.ht));
+  } else if (is_first) {
+    gstate.ht = std::move(lstate.ht);
+  } else {
+    const absl::MutexLock guard{gstate.lock};
+    gstate.others.push_back(std::move(lstate.ht));
+  }
 
   return SinkCombineResultType::FINISHED;
+}
+
+SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
+  Pipeline&, Event&, ClientContext& context,
+  OperatorSinkFinalizeInput& input) const {
+  auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
+  auto merged = gstate.merge.Take();
+  if (!gstate.ht) {
+    gstate.ht =
+      merged ? std::move(merged) : CreateHT(Allocator::Get(context), context);
+  } else if (merged) {
+    gstate.ht->Combine(*merged);
+  }
+  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others;
+  {
+    const absl::MutexLock guard{gstate.lock};
+    others.swap(gstate.others);
+  }
+  gstate.ht->Combine(irs::QueryWorkers(context), others);
+  if (gstate.limit) {
+    gstate.limit->Tighten();
+  }
+  return SinkFinalizeType::READY;
 }
 
 //===--------------------------------------------------------------------===//
@@ -242,7 +368,8 @@ SourceResultType PhysicalPerfectHashAggregate::GetDataInternal(
   auto& state = downCast<PerfectHashAggregateState>(input.global_state);
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(*sink_state);
 
-  gstate.ht->Scan(state.ht_scan_position, chunk);
+  gstate.ht->Scan(state.ht_scan_position, chunk,
+                  gstate.limit ? &*gstate.limit : nullptr);
   state.scanned_slots.store(state.ht_scan_position, std::memory_order_relaxed);
 
   if (chunk.size() > 0) {
@@ -258,6 +385,9 @@ PhysicalPerfectHashAggregate::ParamsToString() const {
   result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
   result["Aggregates"] =
     absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
+  if (group_limit.limit.IsValid()) {
+    result["Group Limit"] = absl::StrCat(group_limit.limit.GetIndex());
+  }
   SetEstimatedCardinality(result, estimated_cardinality);
   return result;
 }

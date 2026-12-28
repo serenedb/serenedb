@@ -27,6 +27,7 @@ AZURITE_IMAGE = "mcr.microsoft.com/azure-storage/azurite:3.37.0"
 ICEBERG_REST_IMAGE = "apache/iceberg-rest-fixture:1.10.1"
 KEV_IMAGE = "serenedb/serenedb-test-kev:1.0-0.5b-1534a08c"
 CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:24.8"
+PUBLIC_IMAGES = (MINIO_IMAGE, POD_IMAGE, AZURITE_IMAGE, ICEBERG_REST_IMAGE, CLICKHOUSE_IMAGE)
 DOWNLOAD_SECONDS = 7200
 AZURITE_ACCOUNT = "devstoreaccount1"
 AZURITE_KEY = ("Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/"
@@ -59,6 +60,16 @@ INFERENCE_CPUS = min(8, os.cpu_count() or 8)
 MAX_CPU_SHARES = 262144
 
 
+def _download(fetch, attempts=4):
+    for attempt in range(attempts):
+        try:
+            return fetch()
+        except subprocess.CalledProcessError:
+            if attempt == attempts - 1:
+                raise
+        time.sleep(2 ** attempt)
+
+
 def check_out(root, submodule, directory=None):
     partial = directory and not os.environ.get("CI")
     lock = Path(tempfile.gettempdir()) / f"sdb-checkout-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}.lock"
@@ -66,23 +77,26 @@ def check_out(root, submodule, directory=None):
     def git(*args, cwd=root, **kwargs):
         return subprocess.run(["git", "-C", str(cwd), *args], **{"check": True, **kwargs})
 
+    def download(*args, cwd=root):
+        return _download(lambda: git(*args, cwd=cwd))
+
     with open(lock, "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         path = Path(root) / submodule
         if partial and not _cloned(git, submodule):
             url = git("config", "-f", ".gitmodules", f"submodule.{submodule}.url", capture_output=True,
                       text=True).stdout.strip()
-            git("clone", "-q", "--no-checkout", "--depth=1", "--filter=blob:none", url, submodule)
+            download("clone", "-q", "--no-checkout", "--depth=1", "--filter=blob:none", url, submodule)
             git("submodule", "absorbgitdirs", submodule)
             git("sparse-checkout", "set", "--cone", directory, cwd=path)
-        git("submodule", "update", "--init", "--checkout", "--depth=1", submodule)
+        download("submodule", "update", "--init", "--checkout", "--depth=1", submodule)
         if directory:
             sparse = git("sparse-checkout", "list", cwd=path, check=False, capture_output=True, text=True)
             if sparse.returncode == 0 and not partial:
-                git("sparse-checkout", "disable", cwd=path)
+                download("sparse-checkout", "disable", cwd=path)
             elif sparse.returncode == 0 and directory not in sparse.stdout.splitlines():
-                git("sparse-checkout", "add", directory, cwd=path)
-        git("checkout-index", "--all", "--force", "--quiet", cwd=path)
+                download("sparse-checkout", "add", directory, cwd=path)
+        download("checkout-index", "--all", "--force", "--quiet", cwd=path)
 
 
 def _cloned(git, submodule):
@@ -147,17 +161,22 @@ def _inference_args(threads_variable):
     return ["--cpu-shares", str(MAX_CPU_SHARES), "-e", f"{threads_variable}={INFERENCE_CPUS}"]
 
 
+class DockerError(subprocess.CalledProcessError):
+    def __str__(self):
+        return f"{super().__str__()} {' '.join(self.stderr.decode(errors='replace').split())[-1000:]}"
+
+
 def _docker(*args, check=True, capture=False, input_bytes=None, timeout=600):
-    return subprocess.run(
-        ["docker", *args], check=check, input=input_bytes, timeout=timeout,
-        stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-        stderr=subprocess.PIPE if capture else subprocess.DEVNULL,
-    )
+    done = subprocess.run(["docker", *args], input=input_bytes, timeout=timeout,
+                          stdout=subprocess.PIPE if capture else subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if check and done.returncode != 0:
+        raise DockerError(done.returncode, done.args, done.stdout, done.stderr)
+    return done
 
 
 def _fetch(image):
     if _docker("image", "inspect", image, check=False).returncode != 0:
-        _docker("pull", image, timeout=DOWNLOAD_SECONDS)
+        _download(lambda: _docker("pull", image, timeout=DOWNLOAD_SECONDS))
 
 
 def wait_for(what, predicate, timeout, interval=1.0):

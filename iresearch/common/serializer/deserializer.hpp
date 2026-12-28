@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
+#include <absl/strings/str_cat.h>
 
 #include <functional>
 #include <memory>
@@ -29,12 +31,15 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
 using RenumberType = absl::FunctionRef<sdb::catalog::Oid(sdb::catalog::Oid)>;
+//! The type that was written as its oid only
+using FindType = absl::FunctionRef<LogicalType(sdb::catalog::Oid)>;
 
 class Deserializer {
  protected:
@@ -71,10 +76,13 @@ class Deserializer {
     friend Deserializer;
 
     DESERIALIZER& typed;
-    explicit TypedList(DESERIALIZER& deserializer)
-      : List(deserializer), typed(deserializer) {}
+    idx_t size;
+    TypedList(DESERIALIZER& deserializer, idx_t size)
+      : List(deserializer), typed(deserializer), size(size) {}
 
    public:
+    idx_t Size() const { return size; }
+
     template<typename T>
     T ReadElement() {
       return typed.template Read<T>();
@@ -94,6 +102,10 @@ class Deserializer {
   };
 
  public:
+  [[noreturn]] virtual void ThrowInvalid(const std::string& error) const {
+    throw SerializationException(error);
+  }
+
   virtual bool CanDeserializeProperty(const field_id_t field_id,
                                       const char* tag) = 0;
 
@@ -127,6 +139,35 @@ class Deserializer {
     auto ret = self.template Read<T>();
     self.OnOptionalPropertyEnd(true);
     return ret;
+  }
+
+  template<typename T>
+  inline T ReadRequiredProperty(this auto& self, const field_id_t field_id,
+                                const char* tag) {
+    auto ret = self.template ReadPropertyWithDefault<T>(field_id, tag);
+    self.RequirePart(tag, IsComplete(ret));
+    return ret;
+  }
+
+  template<typename T>
+  inline void ReadRequiredProperty(this auto& self, const field_id_t field_id,
+                                   const char* tag, T& ret) {
+    ret = self.template ReadRequiredProperty<T>(field_id, tag);
+  }
+
+  void RequirePart(const char* tag, bool present) const {
+    if (!present) {
+      ThrowInvalid(absl::StrCat("Required part '", tag, "' is missing"));
+    }
+  }
+
+  template<typename DERIVED, typename BASE>
+  std::unique_ptr<DERIVED> CastProperty(const char* tag,
+                                        std::unique_ptr<BASE> value) const {
+    if (value && !value->template AllowsDownCast<DERIVED>()) {
+      ThrowInvalid(absl::StrCat("Property '", tag, "' has an unexpected type"));
+    }
+    return downCast<DERIVED>(std::move(value));
   }
 
   template<typename T>
@@ -220,7 +261,7 @@ class Deserializer {
   template<typename SELF, typename FUNC>
   void ReadListInternal(this SELF& self, FUNC func) {
     auto size = self.OnListBegin();
-    TypedList<SELF> list{self};
+    TypedList<SELF> list{self, size};
     for (idx_t i = 0; i < size; i++) {
       func(list, i);
     }
@@ -245,6 +286,17 @@ class Deserializer {
     self.ReadListInternal(func);
     self.OnOptionalPropertyEnd(true);
     return true;
+  }
+
+  template<typename T, typename FUNC>
+  void ReadOptionalObjects(this auto& self, const field_id_t field_id,
+                           const char* tag, std::vector<T>& result, FUNC read) {
+    self.ReadOptionalList(field_id, tag, [&](auto& list, idx_t i) {
+      if (i == 0) {
+        result.reserve(list.Size());
+      }
+      list.ReadObject([&](auto& object) { result.push_back(read(object)); });
+    });
   }
 
   template<typename FUNC>
@@ -272,6 +324,19 @@ class Deserializer {
   }
 
  private:
+  template<typename T>
+  static bool IsComplete(const T& value) {
+    if constexpr (is_unique_ptr<T>::value) {
+      return value != nullptr;
+    } else if constexpr (requires { value.begin()->second; }) {
+      return absl::c_all_of(
+        value, [](const auto& entry) { return IsComplete(entry.second); });
+    } else {
+      return absl::c_all_of(
+        value, [](const auto& element) { return IsComplete(element); });
+    }
+  }
+
   // Deserialize anything implementing a Deserialize method
   template<typename T = void>
   inline typename std::enable_if<has_deserialize<T>::value, T>::type Read(
@@ -639,6 +704,8 @@ class Deserializer {
       return function_arguments;
     } else if constexpr (std::is_same_v<Kind, RenumberType>) {
       return renumber_types;
+    } else if constexpr (std::is_same_v<Kind, FindType>) {
+      return find_types;
     } else {
       static_assert(std::is_same_v<Kind, ExpressionType>);
       return expression_types;
@@ -649,6 +716,7 @@ class Deserializer {
   std::vector<std::reference_wrapper<const LogicalType>> types;
   std::vector<std::reference_wrapper<const Arguments>> function_arguments;
   std::vector<RenumberType> renumber_types;
+  std::vector<FindType> find_types;
   std::vector<ExpressionType> expression_types;
 };
 

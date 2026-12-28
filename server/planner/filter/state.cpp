@@ -838,7 +838,7 @@ std::optional<TextNeedle> ExpressionFilterExecutor::Needle() {
   if (!contains) {
     contains.emplace();
     std::vector<RawPredicate> predicates;
-    if (CollectRawPredicates(filter, true, predicates) &&
+    if (CollectRawPredicates(*expression.expressions[0], true, predicates) &&
         predicates.size() == 1) {
       auto& kind = predicates.front().kind;
       contains_negated = kind == RawPredicateKind::NOT_LIKE;

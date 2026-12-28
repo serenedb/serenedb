@@ -103,9 +103,7 @@ void KeepFilterTargets(const LogicalComparisonJoin& join, Analyses& analyses) {
   for (const auto& target : join.filter_pushdown->probe_info) {
     for (const auto& column : target.columns) {
       const auto [table_index, column_index] = column.probe_column_index;
-      const auto it = analyses.find(table_index);
-      if (it != analyses.end() &&
-          !it->second.get.function.projection_pushdown_keeps_filters) {
+      if (const auto it = analyses.find(table_index); it != analyses.end()) {
         it->second.col_to_expr[column_index] = nullptr;
       }
     }

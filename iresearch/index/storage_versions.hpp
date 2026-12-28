@@ -22,8 +22,9 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/storage/versions/storage_version.hpp>
 #include <string>
+
+#include "iresearch/utils/serializer/storage_version.hpp"
 
 namespace irs {
 

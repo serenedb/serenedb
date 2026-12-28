@@ -22,7 +22,7 @@
 
 #include <vector>
 
-#include "catalog/object.hpp"
+#include "server/catalog/object.hpp"
 
 namespace sdb::catalog::test {
 

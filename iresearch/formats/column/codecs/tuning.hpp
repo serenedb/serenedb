@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/hint.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 
 namespace irs::codecs {
 namespace numeric {

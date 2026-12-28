@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/copy_response.hpp"
+#include "server/network/http/copy_response.hpp"
 
-#include <iresearch/utils/containers/free_memory.hpp>
+#include "iresearch/utils/containers/free_memory.hpp"
 
 namespace sdb::network::http {
 

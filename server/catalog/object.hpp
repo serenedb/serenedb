@@ -23,14 +23,14 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <iresearch/utils/assert.hpp>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "catalog/kind.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/privileges.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/privileges.hpp"
 
 namespace sdb::catalog {
 

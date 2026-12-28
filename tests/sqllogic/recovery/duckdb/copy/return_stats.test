@@ -48,10 +48,15 @@ CREATE TABLE blob_test AS SELECT ''::BLOB AS bl UNION ALL SELECT from_hex('80008
 
 statement ok
 CREATE TABLE decimal_test AS
-SELECT * FROM (VALUES
-    (25.3::DECIMAL(4,1), 123456.789::DECIMAL(9,3), 123456789123.456::DECIMAL(18,3), 12345678912345678912345678912345678.912::DECIMAL(38,3)),
-    (1.1::DECIMAL(4,1), 2.123::DECIMAL(9,3), 3.456::DECIMAL(18,3), 4.567::DECIMAL(38,3))
-) t(dec_i16, dec_i32, dec_i64, dec_i128)
+SELECT 25.3::DECIMAL(4,1) AS dec_i16,
+       123456.789::DECIMAL(9,3) AS dec_i32,
+       123456789123.456::DECIMAL(18,3) AS dec_i64,
+       12345678912345678912345678912345678.912::DECIMAL(38,3) AS dec_i128
+UNION ALL
+SELECT 1.1::DECIMAL(4,1),
+       2.123::DECIMAL(9,3),
+       3.456::DECIMAL(18,3),
+       4.567::DECIMAL(38,3)
 
 statement ok
 CREATE TABLE struct_test AS SELECT case when i%10=0 then null else {'x': i, 'y': case when i%2=0 then 100 + i else null end} end struct_val FROM range(2500) t(i)

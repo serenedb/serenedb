@@ -23,10 +23,10 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/phrase_of.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/queries/phrase_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/match/phrase_of.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
+#include "iresearch/search/queries/phrase.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/phrase_pruned_clause.hpp"
 #include "iresearch/search/top/phrase_union_member.hpp"

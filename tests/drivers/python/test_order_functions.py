@@ -260,6 +260,8 @@ def test_a_program_that_does_not_start_says_why() -> None:
 def test_a_kernel_brings_the_ones_for_other_processors() -> None:
     kernels = "_ZN3irs14vector_kernels"
     for names in (
+            ("10NumberText4Tree13WriteUnsignedEmPc",
+             "10NumberText4Ifma22WriteUnsignedOutOfLineEmPc"),
             ("5L2SqrEPKfS2_m", "8L2Sqr512EPKfS2_m"),
             ("6L2Sqr4EPKfPKS2_m", "9L2Sqr4512EPKfPKS2_m"),
             ("12_GLOBAL__N_17DotBase", "12_GLOBAL__N_16Dot512",

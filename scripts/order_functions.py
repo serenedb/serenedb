@@ -137,7 +137,8 @@ PR_SET_PDEATHSIG = 1
 
 LENGTH = re.compile(r"(?<!L[a-z])(?<![\dST])[1-9]\d*")
 CPU = re.compile(
-    r"Avx512|512|Wide|Vnni|Sve|Dotprod|I8mm|Base|Scalar|haswell|icelake")
+    r"Avx512|512|Ifma|Wide|Vnni|Sve|Dotprod|I8mm|Base|Scalar|Tree|OutOfLine"
+    r"|haswell|icelake")
 CPU_AT_THE_END = re.compile(f"(?:{CPU.pattern})$")
 CPU_OR_WIDTH = re.compile(
     r"_(?:avx512|avx2?|amx|bf16|evex512|evex|v?pclmulqdq|vnni|rtm|sve|generic)"

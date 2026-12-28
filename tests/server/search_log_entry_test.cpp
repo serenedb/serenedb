@@ -248,12 +248,13 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   }
 }
 
-TEST(SearchLogEntry, AnInsertIsCutWhereItsColumnsChange) {
+TEST(SearchLogEntry, APieceSpansInsertsWithDifferentColumns) {
   constexpr size_t kRows = 250;
+  constexpr uint64_t kFirst = 7;
   const std::vector<std::vector<irs::field_id>> layouts{{1, 2}, {1, 2}, {3, 2}};
   std::mt19937_64 random{1};
   StoreDelta delta;
-  uint64_t first = 7;
+  uint64_t first = kFirst;
   for (const auto& columns : layouts) {
     auto rows = Rows(60, kRows, random);
     rows.first = first;
@@ -274,21 +275,14 @@ TEST(SearchLogEntry, AnInsertIsCutWhereItsColumnsChange) {
   object.End();
   EXPECT_EQ(stream.GetPosition(), record.size());
   EXPECT_EQ(replay.MemoryEnd(), first);
-  std::vector<std::pair<size_t, std::vector<irs::field_id>>> pieces;
-  for (const auto& piece : replay.Cut()) {
-    size_t rows = 0;
-    const auto chunks = replay.Chunks(piece);
-    for (const auto& chunk : chunks) {
-      EXPECT_EQ(*chunk.columns, *chunks.front().columns);
-      rows += chunk.rows->size();
-    }
-    pieces.emplace_back(rows, *chunks.front().columns);
+  const auto& pieces = replay.Cut();
+  ASSERT_EQ(pieces.size(), 1);
+  size_t rows = 0;
+  for (const auto& chunk : replay.Chunks(pieces.front())) {
+    EXPECT_EQ(*chunk.columns, layouts.at((chunk.first - kFirst) / kRows));
+    rows += chunk.rows->size();
   }
-  ASSERT_EQ(pieces.size(), 2);
-  EXPECT_EQ(pieces[0].first, 2 * kRows);
-  EXPECT_EQ(pieces[0].second, layouts[0]);
-  EXPECT_EQ(pieces[1].first, kRows);
-  EXPECT_EQ(pieces[1].second, layouts[2]);
+  EXPECT_EQ(rows, layouts.size() * kRows);
 }
 
 constexpr uint64_t kSegment = 7;

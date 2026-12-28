@@ -181,6 +181,7 @@ constinit const SqlDialect kClickHouseDialect{
       .conditional_views = true,
       .renames_by_path = true,
       .comments_by_alter = true,
+      .truncates_division = false,
     },
 };
 

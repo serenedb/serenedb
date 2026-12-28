@@ -532,14 +532,13 @@ namespace {
 
 template<typename T, typename Read>
 bool TryReadText(ICUDateFunc::CalendarCacheState& calendars, string_t text,
-                 const StrpTimeFormat& format, T& result, Read&& read) {
+                 const StrpTimeFormat& format, CastParameters& parameters,
+                 T& result, Read&& read) {
   std::optional<T> value;
   if (!format.Empty()) {
     value = ICUStrptime::TryParseOne<T>(calendars, text, {&format, 1});
   }
   if (!value) {
-    std::string error;
-    CastParameters parameters(false, &error);
     value = read(calendars, text, parameters);
   }
   if (value) {
@@ -553,7 +552,7 @@ bool TryReadText(ICUDateFunc::CalendarCacheState& calendars, string_t text,
 bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
                                 timestamp_tz_t& result) {
   return TryReadText(
-    _calendars, text, format, result,
+    _calendars, text, format, _parameters, result,
     [](auto& calendars, string_t input, CastParameters& parameters) {
       return ICUStrptime::VarcharToTimestampTZUS(calendars, input, parameters);
     });
@@ -562,7 +561,7 @@ bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
 bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
                                 timestamp_tz_ns_t& result) {
   return TryReadText(
-    _calendars, text, format, result,
+    _calendars, text, format, _parameters, result,
     [](auto& calendars, string_t input, CastParameters& parameters) {
       return ICUStrptime::VarcharToTimestampTZNS(calendars, input, parameters);
     });

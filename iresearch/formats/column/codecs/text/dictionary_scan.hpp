@@ -872,9 +872,8 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     }
     entries.OpenFrames();
     auto* mask = verdicts.Mask(dict_count, needle->negated);
-    entries.ForEachContaining(*needle, [&](uint32_t e) {
-      mask[e / 64] ^= uint64_t{1} << e % 64;
-    });
+    entries.ForEachContaining(
+      *needle, [&](uint32_t e) { mask[e / 64] ^= uint64_t{1} << e % 64; });
     mask[0] &= ~uint64_t{1};
     if (!nullable) {
       mask[0] |= mask[0] >> kFirstEntry & 1;

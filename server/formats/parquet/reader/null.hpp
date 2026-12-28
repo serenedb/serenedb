@@ -25,8 +25,6 @@ class NullColumnReader : public ColumnReader {
                    const ParquetColumnSchema& schema)
     : ColumnReader(reader, schema) {}
 
-  std::shared_ptr<ResizeableBuffer> dict;
-
  public:
   void Plain(ByteBuffer& plain_data, uint8_t* defines, uint64_t num_values,
              idx_t result_offset, Vector& result) override {

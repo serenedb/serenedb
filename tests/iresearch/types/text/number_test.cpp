@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -50,7 +51,7 @@ void CheckWriters(auto check) {
 #endif
 #if defined(__x86_64__)
   // x86 builds include IFMA writers even on CPUs that cannot execute them.
-  if (NumberText::HasIfma()) {
+  if (irs::HasAvx512Ifma()) {
     ASSERT_NO_FATAL_FAILURE(check(NumberText::Ifma{}));
     ASSERT_NO_FATAL_FAILURE(check(NumberText::IfmaMixed{}));
   }

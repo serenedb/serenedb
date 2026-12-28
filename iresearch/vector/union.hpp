@@ -43,6 +43,7 @@ struct UnionVector {
   //
   // 4.  For each tag in the tag vector, 0 <= tag < |members|
 
+  static const Vector& GetTags(const Vector& v);
   static Vector& GetTags(Vector& v);
 
   //! Get the member vector of a union vector by index

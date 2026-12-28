@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 #include <span>
 #include <utility>
@@ -83,10 +82,6 @@ struct Family : detail::RootFamily<Context> {
 
   static detail::TableFilter* BitsetTable(const Context& ctx) noexcept {
     return ctx.table;
-  }
-
-  static doc_id_t BitsetSpan(const Context& ctx, doc_id_t docs_count) noexcept {
-    return ctx.span != 0 ? std::min(ctx.span, docs_count) : docs_count;
   }
 
   static Result Make(const MultiTermQuery& query, const Context& ctx);

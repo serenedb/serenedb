@@ -174,7 +174,7 @@ Finds the row with the minimum `val` and calculates the `arg` expression at that
 
 #### `avg(arg)`
 
-Calculates the average of all non-null values in `arg`. The average of `TIME` values is an `INTERVAL`. This function is [affected by ordering](#order-by-clause-in-aggregate-functions). Alias: `mean`.
+Calculates the average of all non-null values in `arg`. The average of `TIME` values is an `INTERVAL`, and that of `DATE` values a `TIMESTAMP`. Beside an infinite date or timestamp the average is that infinity, and `NULL` when both infinities occur. This function is [affected by ordering](#order-by-clause-in-aggregate-functions). Alias: `mean`.
 
 <SqlLogicTest id="reference/sql/functions/aggregates/avg" />
 
@@ -236,7 +236,7 @@ Returns the number of rows where `arg` is `true`.
 
 #### `favg(arg)`
 
-Calculates the average using a more accurate floating point summation (Kahan Sum). This function is [affected by ordering](#order-by-clause-in-aggregate-functions).
+Calculates the average using a more accurate floating point summation (Kahan Sum). An infinite value makes the average infinite, and both infinities make it `NaN`. This function is [affected by ordering](#order-by-clause-in-aggregate-functions).
 
 <SqlLogicTest id="reference/sql/functions/aggregates/favg" />
 
@@ -248,7 +248,7 @@ Returns the first value (null or non-null) from `arg`. This function is [affecte
 
 #### `fsum(arg)`
 
-Calculates the sum using a more accurate floating point summation (Kahan Sum). This function is [affected by ordering](#order-by-clause-in-aggregate-functions). Aliases: `sumkahan`, `kahan_sum`.
+Calculates the sum using a more accurate floating point summation (Kahan Sum). An infinite value makes the sum infinite, and both infinities make it `NaN`. This function is [affected by ordering](#order-by-clause-in-aggregate-functions). Aliases: `sumkahan`, `kahan_sum`.
 
 <SqlLogicTest id="reference/sql/functions/aggregates/fsum" />
 

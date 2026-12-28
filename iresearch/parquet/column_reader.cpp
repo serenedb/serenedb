@@ -224,8 +224,8 @@ void ColumnReader::InitializeRead(idx_t row_group_idx_p,
       ParquetCrypto::UniqueFileIdentifier(crypto->encryption_algorithm),
       reader.GetFileMetadata()->row_groups[row_group_idx_p].ordinal,
       NumericCast<int16_t>(ColumnIndex()));
-    is_encrypted =
-      chunk->__isset.crypto_metadata || aad_crypto_metadata.IsEmpty();
+    is_encrypted = ParquetCrypto::EncryptsColumn(
+      aad_crypto_metadata.unique_file_identifier, *chunk);
   } else if (chunk->__isset.crypto_metadata) {
     throw InvalidInputException(
       "Failed to read file \"%s\": the column \"%s\" is encrypted and the "

@@ -1014,10 +1014,9 @@ void ParquetBloomProbeProcessor::ReadRow(
   auto& column_schema =
     reader.root_schema->children[probe_column_idx.GetIndex()];
   auto bloom_excludes =
-    hash_strategy &&
-    ParquetStatisticsUtils::BloomFilterExcludes(
-      *filter, column.meta_data, *transport, *allocator, column_schema,
-      *hash_strategy, reader, row_group.ordinal);
+    hash_strategy && ParquetStatisticsUtils::BloomFilterExcludes(
+                       *filter, column, *transport, *allocator, column_schema,
+                       *hash_strategy, reader, row_group.ordinal);
 
   output[0].get().Append(Value(reader.file.path));
   output[1].get().Append(Value::BIGINT(NumericCast<int64_t>(row_idx)));

@@ -173,6 +173,31 @@ t	t
 statement ok
 RESET GLOBAL max_temp_directory_size;
 
+# a copy fails, and its file can't be removed either
+query
+SELECT sum(length(body)) FROM read_parquet(getvariable('url'));
+----
+sum
+65000000
+
+statement ok
+SET sdb_faults = 'local_file_system_disabled';
+
+statement ok
+SET GLOBAL memory_limit = '16MiB';
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET GLOBAL memory_limit;
+
+query
+SELECT sum(length(body)) FROM read_parquet(getvariable('url'));
+----
+sum
+65000000
+
 # and can't again, beside copies that are there
 system ok
 temp=$(cat '$__TEST_DIR__/copies.temp') && mv "$temp/external_file_cache" "$temp/moved" && touch "$temp/external_file_cache"

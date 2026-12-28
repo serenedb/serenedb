@@ -2004,8 +2004,7 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
             bloom_reader->ColumnIndex() < group.columns.size() &&
             hash_strategy &&
             ParquetStatisticsUtils::BloomFilterExcludes(
-              *bloom_filter,
-              group.columns[bloom_reader->ColumnIndex()].meta_data,
+              *bloom_filter, group.columns[bloom_reader->ColumnIndex()],
               *state.transport, allocator, bloom_reader->Schema(),
               *hash_strategy, *this, group.ordinal)) {
           // this effectively will skip this chunk - count the skipped rows

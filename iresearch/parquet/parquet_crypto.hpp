@@ -160,6 +160,10 @@ class ParquetCrypto {
   //! The AAD prefix that a file stores and its own identifier
   static std::string UniqueFileIdentifier(
     const duckdb_parquet::EncryptionAlgorithm& encryption_algorithm);
+  static bool EncryptsColumn(std::string_view unique_file_identifier,
+                             const duckdb_parquet::ColumnChunk& column) {
+    return column.__isset.crypto_metadata || unique_file_identifier.empty();
+  }
 
  public:
   static void AddKey(ClientContext& context,

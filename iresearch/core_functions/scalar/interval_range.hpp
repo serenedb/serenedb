@@ -12,10 +12,12 @@
 #pragma once
 
 #include <functional>
+#include <type_traits>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/types/interval.hpp"
+#include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 
 namespace duckdb {
@@ -30,9 +32,13 @@ uint64_t CountRangeSteps(T value, const T end, const interval_t step,
   while (InRange{}(value, end)) {
     value = add(value, step);
     if (++length % STEPS_PER_CHECK == 0) {
-      const bool stands_still =
-        InRange{}(value, end) && add(value, step) == value;
-      if (stands_still || length > NumericLimits<uint32_t>::Maximum()) {
+      if (InRange{}(value, end) && add(value, step) == value) {
+        throw InvalidInputException(
+          "a step of %s does not advance the range from %s%s",
+          Interval::ToString(step), Timestamp::ToString(timestamp_t(value)),
+          std::is_same_v<T, timestamp_tz_t> ? "+00" : "");
+      }
+      if (length > NumericLimits<uint32_t>::Maximum()) {
         throw InvalidInputException(
           "Lists larger than 2^32 elements are not supported");
       }

@@ -26,12 +26,14 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/checksum.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
+#include "iresearch/utils/log.hpp"
 
 namespace duckdb {
 namespace {
@@ -45,6 +47,15 @@ struct CopyHeader {
   uint64_t header_size;
   uint64_t checksum;
 };
+
+void RemoveCopy(const std::string& path) noexcept {
+  try {
+    irs::Runtime::Get().Files().TryRemoveFile(path);
+  } catch (const std::exception& e) {
+    SDB_WARN(GENERAL, "could not remove '", path,
+             "': ", ErrorData{e}.RawMessage());
+  }
+}
 
 }  // namespace
 
@@ -116,8 +127,8 @@ void BlockCopyStore::Load(idx_t limit) {
     total -= found[kept].size;
     strays.push_back(PathOf(found[kept].name));
   }
-  for (auto& path : strays) {
-    fs.TryRemoveFile(path);
+  for (const auto& path : strays) {
+    RemoveCopy(path);
   }
   files.IncreaseSizeOnDisk(total);
   absl::MutexLock guard(lock);
@@ -153,20 +164,18 @@ void BlockCopyStore::EraseLocked(Entries::iterator entry) {
 
 template<typename RESERVES>
 bool BlockCopyStore::MakeRoomLocked(const RESERVES& reserves) {
-  auto& fs = irs::Runtime::Get().Files();
   while (!reserves()) {
     if (unheld.empty()) {
       return false;
     }
     const auto name = unheld.front();
     EraseLocked(entries.find(name));
-    fs.TryRemoveFile(PathOf(name));
+    RemoveCopy(PathOf(name));
   }
   return true;
 }
 
 bool BlockCopyStore::TryMakeRoom(idx_t needed) {
-  auto& fs = irs::Runtime::Get().Files();
   absl::MutexLock guard(lock);
   if (files.GetTotalUsedSpaceInBytes() + needed >
       files.GetMaxSwapSpace().GetIndex() + bytes) {
@@ -183,7 +192,7 @@ bool BlockCopyStore::TryMakeRoom(idx_t needed) {
     }
     const auto path = PathOf(current->first);
     EraseLocked(current);
-    fs.TryRemoveFile(path);
+    RemoveCopy(path);
     if (reserves()) {
       return true;
     }
@@ -217,7 +226,7 @@ void BlockCopyStore::Release(const BlockCopyName& name) {
   }
   if (name.OfRun()) {
     EraseLocked(entry);
-    irs::Runtime::Get().Files().TryRemoveFile(PathOf(name));
+    RemoveCopy(PathOf(name));
     return;
   }
   entry->second.unheld = unheld.insert(unheld.end(), name);
@@ -262,7 +271,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
     absl::MutexLock guard(lock);
     if (!written) {
       has_directory = false;
-      fs.TryRemoveFile(staging);
+      RemoveCopy(staging);
     }
     const auto entry = entries.find(name);
     const bool gone = entry == entries.end();
@@ -277,7 +286,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
     if (gone || mine) {
       // nothing names the file: the copy went while it was written, or the
       // write failed
-      fs.TryRemoveFile(path);
+      RemoveCopy(path);
     }
   };
   ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(buffer.InternalBuffer(),
@@ -339,7 +348,7 @@ void BlockCopyStore::Remove(const BlockCopyName& name) {
   if (entry != entries.end()) {
     EraseLocked(entry);
   }
-  irs::Runtime::Get().Files().TryRemoveFile(PathOf(name));
+  RemoveCopy(PathOf(name));
 }
 
 idx_t BlockCopyStore::Bytes() const {

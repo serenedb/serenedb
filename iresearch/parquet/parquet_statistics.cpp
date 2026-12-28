@@ -1274,12 +1274,12 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(
 }
 
 bool ParquetStatisticsUtils::BloomFilterExcludes(
-  const TableFilter& duckdb_filter,
-  const duckdb_parquet::ColumnMetaData& column_meta_data,
+  const TableFilter& duckdb_filter, const duckdb_parquet::ColumnChunk& column,
   ThriftFileTransport& transport, Allocator& allocator,
   const ParquetColumnSchema& schema,
   ParquetBloomFilterHashStrategy hash_strategy, const ParquetReader& reader,
   int16_t row_group_ordinal) {
+  const auto& column_meta_data = column.meta_data;
   if (!HasFilterConstants(duckdb_filter, hash_strategy) ||
       !column_meta_data.__isset.bloom_filter_offset ||
       column_meta_data.bloom_filter_offset <= 0) {
@@ -1314,12 +1314,16 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
   ResizeableBuffer header_copy;
   AllocatedData header_plain;
   CryptoMetaData crypto{allocator};
-  const auto& file_crypto = reader.metadata->crypto_metadata;
-  if (file_crypto) {
-    crypto.Initialize(
-      ParquetCrypto::UniqueFileIdentifier(file_crypto->encryption_algorithm),
-      row_group_ordinal, NumericCast<int16_t>(schema.column_index),
-      ParquetCrypto::BLOOM_FILTER_HEADER);
+  bool is_encrypted = false;
+  if (const auto& file_crypto = reader.metadata->crypto_metadata) {
+    const auto file =
+      ParquetCrypto::UniqueFileIdentifier(file_crypto->encryption_algorithm);
+    is_encrypted = ParquetCrypto::EncryptsColumn(file, column);
+    crypto.Initialize(file, row_group_ordinal,
+                      NumericCast<int16_t>(schema.column_index),
+                      ParquetCrypto::BLOOM_FILTER_HEADER);
+  }
+  if (is_encrypted) {
     header_plain = reader.ReadEncrypted(transport, crypto);
     ThriftCompactReader header(header_plain.get(), header_plain.GetSize());
     ThriftRead(header, header_arena, filter_header);
@@ -1341,7 +1345,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
     return false;
   }
   const auto stored_size =
-    bloom_filter_data_size + (file_crypto ? ParquetCrypto::FRAMING_BYTES : 0);
+    bloom_filter_data_size + (is_encrypted ? ParquetCrypto::FRAMING_BYTES : 0);
   if (bloom_filter_data_start < bloom_filter_start ||
       stored_size > transport.GetSize() ||
       bloom_filter_data_start > transport.GetSize() - stored_size) {
@@ -1359,7 +1363,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
   auto new_buffer =
     std::make_unique<ResizeableBuffer>(allocator, bloom_filter_data_size);
   const auto bitset_size = UnsafeNumericCast<uint32_t>(bloom_filter_data_size);
-  if (file_crypto) {
+  if (is_encrypted) {
     crypto.SetModule(ParquetCrypto::BLOOM_FILTER_BITSET);
     reader.ReadDataEncrypted(transport, new_buffer->ptr, bitset_size, crypto);
   } else {

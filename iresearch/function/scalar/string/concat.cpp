@@ -37,6 +37,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/storage/statistics/list_stats.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -521,12 +522,20 @@ std::unique_ptr<FunctionData> BindConcatOperator(
 
 std::unique_ptr<BaseStatistics> ListConcatStats(
   ClientContext& context, FunctionStatisticsInput& input) {
-  auto& child_stats = input.child_stats;
-  auto stats = child_stats[0].ToUnique();
-  for (idx_t i = 1; i < child_stats.size(); i++) {
-    stats->Merge(child_stats[i]);
+  const auto& roles = downCast<ConcatFunctionData>(*input.bind_data).roles;
+  if (roles.empty()) {
+    return nullptr;
   }
-  return stats;
+  auto stats = ListStats::CreateEmpty(input.expr.GetReturnType());
+  for (idx_t i = 0; i < roles.size(); i++) {
+    if (roles[i] == ListConcatRole::List) {
+      stats.Merge(input.child_stats[i]);
+    } else {
+      stats.SetHasNoNull();
+      ListStats::GetChildStats(stats).Merge(input.child_stats[i]);
+    }
+  }
+  return stats.ToUnique();
 }
 
 }  // namespace

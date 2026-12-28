@@ -16,6 +16,7 @@
 
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/operator/coarsen_timestamp.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/vector/array_vector.hpp"
@@ -597,6 +598,23 @@ BoundCastInfo DefaultCasts::StringToListCast(BindCastInput& input,
                        ListBoundCastData::InitListLocalState);
 }
 
+struct TryCastTimestampText {
+  template<typename SRC, typename DST>
+  static bool Operation(SRC input, DST& result, CastParameters& parameters) {
+    if (duckdb::TryCast::Operation(input, result, parameters.strict))
+      [[likely]] {
+      return true;
+    }
+    timestamp_t micros;
+    if (duckdb::TryCastErrorMessage::Operation(input, micros, parameters)) {
+      HandleCastError::AssignError(
+        CoarsenTimestamp::kOutOfRange, parameters,
+        HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+    }
+    return false;
+  }
+};
+
 BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
                                              const LogicalType& source,
                                              const LogicalType& target) {
@@ -631,16 +649,16 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
                                              duckdb::TryCastErrorMessage>);
     case LogicalTypeId::TIMESTAMP_NS:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStrictLoop<string_t, timestamp_ns_t,
-                                              duckdb::TryCast>);
+        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_ns_t,
+                                             TryCastTimestampText>);
     case LogicalTypeId::TIMESTAMP_SEC:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStrictLoop<string_t, timestamp_sec_t,
-                                              duckdb::TryCast>);
+        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_sec_t,
+                                             TryCastTimestampText>);
     case LogicalTypeId::TIMESTAMP_MS:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStrictLoop<string_t, timestamp_ms_t,
-                                              duckdb::TryCast>);
+        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_ms_t,
+                                             TryCastTimestampText>);
     case LogicalTypeId::BLOB:
       return BoundCastInfo(
         &VectorCastHelpers::TryCastStringLoop<string_t, string_t,

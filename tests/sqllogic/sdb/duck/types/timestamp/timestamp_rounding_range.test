@@ -37,7 +37,7 @@ db error: ERROR: timestamp out of range
 statement error
 SELECT '294247-01-10 04:00:54.775806'::${type}::TEXT;
 ----
-db error: ERROR: Could not convert string '294247-01-10 04:00:54.775806' to INT64
+db error: ERROR: timestamp out of range
 
 
 statement error

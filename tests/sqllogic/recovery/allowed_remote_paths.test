@@ -35,7 +35,7 @@ i
 42
 
 
-foreach path file.csv backup..csv ... ./file.csv %2e file%2ecsv %252e%252e/file one%2ftwo.csv file.csv?next=/../other file.csv#/../other
+foreach path file.csv backup..csv ... ./file.csv ..file;v=1 %2e file%2ecsv %252e%252e/file one%2ftwo.csv file.csv?next=/../other file.csv#/../other
 
 statement error
 SELECT content FROM read_text('http://127.0.0.1:1/allowed/${path}');
@@ -46,7 +46,7 @@ SELECT content FROM read_text('http://127.0.0.1:1/allowed/${path}');
 endloop
 
 
-foreach path .. ../private .%2e/private %2e./private %2E%2e/private sub%2f..%2F..%2fprivate sub%5c..%5C..%5cprivate sub\..\..\private %FF/%2e%2e/private ..?x=?y %2e%2e#fragment?x=1
+foreach path .. ../private .%2e/private %2e./private %2E%2e/private sub%2f..%2F..%2fprivate sub%5c..%5C..%5cprivate sub\..\..\private %FF/%2e%2e/private ..;/private sub/%2e%2e;v=1/../private ..?x=?y %2e%2e#fragment?x=1
 
 statement error
 SELECT content FROM read_text('http://127.0.0.1:1/allowed/${path}');

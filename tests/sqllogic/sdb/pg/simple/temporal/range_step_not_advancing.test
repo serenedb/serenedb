@@ -15,13 +15,13 @@ foreach type TIMESTAMP TIMESTAMPTZ
 statement error
 SELECT len(range(${type} '2023-01-31', ${type} '2023-03-01', INTERVAL '1 month -28 days'));
 ----
-db error: ERROR: Lists larger than 2^32 elements are not supported
+<REGEX>:.*a step of 1 month -28 days does not advance the range from 2023-01-31 00:00:00.*
 
 
 statement error
 SELECT len(range(${type} '2023-03-01', ${type} '2023-01-01', INTERVAL '-1 month 28 days'));
 ----
-db error: ERROR: Lists larger than 2^32 elements are not supported
+<REGEX>:.*a step of -1 months 28 days does not advance the range from 2023-03-01 00:00:00.*
 
 
 query

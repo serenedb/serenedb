@@ -95,6 +95,51 @@ id	a	b	c
 2	9	8	merged
 2	9	8	merged
 
+# The sub-select runs once for all its columns.
+statement ok
+MERGE INTO usr_t USING usr_s ON usr_t.id = usr_s.id WHEN MATCHED THEN UPDATE SET (a, b) = (SELECT v, v FROM generate_series(1, 100000) g(v) ORDER BY random() LIMIT 1);
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a = b) AS equal FROM usr_t;
+----
+rows	equal
+3	3
+
+statement ok
+CREATE SEQUENCE usr_seq;
+
+statement ok
+MERGE INTO usr_t USING (SELECT 1 AS id) s ON usr_t.id = s.id WHEN MATCHED THEN UPDATE SET (a, b) = (SELECT nextval('usr_seq'), nextval('usr_seq')), c = 'numbered';
+
+query
+SELECT a, b, c, nextval('usr_seq') AS next FROM usr_t WHERE id = 1;
+----
+a	b	c	next
+1	2	numbered	3
+
+statement ok
+DROP SEQUENCE usr_seq;
+
+statement ok
+CREATE TABLE usr_one AS SELECT 1 AS id, 0 AS a, 0 AS b;
+
+onlyif postgres
+statement error
+UPDATE usr_one SET (a, b) = (SELECT 7);
+----
+db error: ERROR: number of columns does not match number of values
+
+
+skipif postgres
+query
+UPDATE usr_one SET (a, b) = (SELECT 7) RETURNING a, b;
+----
+a	b
+7	7
+
+statement ok
+DROP TABLE usr_one;
+
 statement error
 UPDATE usr_t SET (a, b) = (SELECT x, y, id FROM usr_s LIMIT 1);
 ----

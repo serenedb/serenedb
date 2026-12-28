@@ -333,7 +333,7 @@ Returns the result of the aggregate [`bool_or`](aggregates.md#general-aggregate-
 
 ### `list_concat(list_1, ..., list_n)`
 
-Joins any number of lists into one. `NULL` arguments are skipped. The operator <a href="#arg1--arg2"><code>&#124;&#124;</code></a> joins two lists. Aliases: `list_cat`, `array_concat` and `array_cat`, which returns `NULL` instead of an empty list when every argument is `NULL`.
+Joins any number of lists into one. `NULL` arguments are skipped. Beside a list of lists, a plain list is added as one more element: `list_concat([[1, 2]], [3, 4])` is `[[1, 2], [3, 4]]`. The operator <a href="#arg1--arg2"><code>&#124;&#124;</code></a> joins two lists. Aliases: `list_cat`, `array_concat` and `array_cat`, which returns `NULL` instead of an empty list when every argument is `NULL`.
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/list_concat" />
 

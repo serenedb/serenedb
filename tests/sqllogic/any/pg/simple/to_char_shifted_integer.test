@@ -12,6 +12,13 @@ largest	smallest
 2147483640	-2147483640
 
 
+statement error
+SELECT to_char(1::bigint, 'FM9V9999999999999999999');
+----
+db error: ERROR: bigint out of range
+
+
+# Past the range of integer, PostgreSQL 18.6 prints a number that wrapped around and 18.7 fails; the digits are written here.
 skipif postgres
 query
 SELECT to_char(2147483647, 'FM99999999999999V9') AS one, to_char(-1000000000, 'FM99999999999999999999V999') AS three, to_char(1, 'FM9V999999999999') AS twelve;

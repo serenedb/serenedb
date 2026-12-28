@@ -22,6 +22,8 @@
 #include "iresearch/icu/icu_helpers.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -147,6 +149,13 @@ std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCastCalendarCache(
     downCast<BindData>(*cast_data.info));
 }
 
+static bool TryAddMicros(int64_t millis, uint64_t micros, int64_t& result) {
+  return TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
+           millis, Interval::MICROS_PER_MSEC, result) &&
+         TryAddOperator::Operation<int64_t, int64_t, int64_t>(
+           result, int64_t(micros), result);
+}
+
 timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {
   // Extract the new time
   const auto millis = calendar->GetTime();
@@ -154,12 +163,9 @@ timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {
     throw InternalException("Unable to get calendar time.");
   }
   int64_t result;
-  if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
-        millis, Interval::MICROS_PER_MSEC, result) ||
-      !TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        result, int64_t(micros), result)) {
-    throw OutOfRangeException(
-      "Unable to get calendar time: timestamp out of range");
+  if (!TryAddMicros(millis, micros, result)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("timestamp out of range"));
   }
   return timestamp_tz_t(result);
 }
@@ -174,12 +180,7 @@ bool ICUDateFunc::TryGetTime(Calendar* calendar, uint64_t micros,
 
   // The time is a whole number of milliseconds, so converting it back to
   // microseconds can overflow.
-  if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
-        millis, Interval::MICROS_PER_MSEC, millis)) {
-    return false;
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        millis, int64_t(micros), millis)) {
+  if (!TryAddMicros(millis, micros, millis)) {
     return false;
   }
 

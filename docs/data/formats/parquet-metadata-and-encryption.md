@@ -217,7 +217,7 @@ Query the file with the same key:
 Files from PyArrow have these limits:
 
 - Files written with `plaintext_footer=True`, `store_aad_prefix=False` or `encryption_algorithm="AES_GCM_CTR_V1"` can't be read.
-- `CryptoFactory` encrypts each file with a generated data key and stores that key wrapped by a key management service. SereneDB reads such a file when you pass the unwrapped data key in `footer_key_value`.
+- `CryptoFactory` encrypts each file with a generated data key and stores that key wrapped by a key management service. SereneDB reads such a file when you pass the unwrapped data key in `footer_key_value`. If you have that key in base64, pass it as `from_base64('…')`: the 24 characters of a 128-bit key would otherwise count as a 192-bit key.
 
 PyArrow can't decrypt files that SereneDB encrypts and fails with `Failed decryption finalization`. Encrypt a file with PyArrow when both need to read it.
 

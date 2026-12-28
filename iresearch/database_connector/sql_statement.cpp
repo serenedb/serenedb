@@ -125,11 +125,11 @@ duckdb::identifier_set_t CtesOf(const Tree& tree) {
 class Localizer final {
  public:
   Localizer(const catalog::RemoteCall& call, Escape escape, bool of_table,
-            bool truncates_division) noexcept
+            std::string_view integer_division) noexcept
     : _call{call},
       _escape{escape},
       _of_table{of_table},
-      _truncates_division{truncates_division} {}
+      _integer_division{integer_division} {}
 
   template<typename Tree>
   std::string Text(const Tree& tree) const {
@@ -174,9 +174,18 @@ class Localizer final {
       case duckdb::ExpressionClass::FUNCTION: {
         auto& function = irs::utils::downCast<duckdb::FunctionExpression>(node);
         LocalizeCall(function);
-        if (_truncates_division && function.IsOperator() &&
-            function.FunctionName() == "//") {
-          function.SetFunctionName(duckdb::Identifier{"/"});
+        if (function.IsOperator() && function.FunctionName() == "//") {
+          if (_integer_division.empty()) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG("cannot use \"/\" on server \"", _call.server.header.name,
+                      "\""),
+              ERR_DETAIL("It has no operator that drops the remainder of a "
+                         "division of integers."),
+              ERR_HINT("Call one of its functions, such as \"intDiv\" or "
+                       "divide."));
+          }
+          function.SetFunctionName(duckdb::Identifier{_integer_division});
         }
         return;
       }
@@ -213,7 +222,7 @@ class Localizer final {
   const catalog::RemoteCall& _call;
   const Escape _escape;
   const bool _of_table;
-  const bool _truncates_division;
+  const std::string_view _integer_division;
 };
 
 bool IsConstant(const duckdb::ParsedExpression& expression) {
@@ -339,9 +348,8 @@ class StatementWriter final {
   }
 
   void Expression(const duckdb::ParsedExpression& expression) {
-    Add(
-      Localizer{_call, _dialect.escape, true, _syntax.truncates_division}.Text(
-        expression));
+    Add(Localizer{_call, _dialect.escape, true, _syntax.integer_division}.Text(
+      expression));
   }
 
   void Value(const duckdb::ParsedExpression& expression,
@@ -606,10 +614,9 @@ class StatementWriter final {
     Head(view, ObjectType::View,
          {.replace = true, .look = _syntax.conditional_views});
     Names(" ", view.columns);
-    Add(
-      view.security_invoker ? _syntax.security_invoker : "", " AS ",
-      Localizer{_call, _dialect.escape, false, _syntax.truncates_division}.Text(
-        *view.query));
+    Add(view.security_invoker ? _syntax.security_invoker : "", " AS ",
+        Localizer{_call, _dialect.escape, false, _syntax.integer_division}.Text(
+          *view.query));
   }
 
   void Key(const duckdb::ParsedIndexKey& key) {
@@ -909,7 +916,7 @@ std::string StatementText(const SqlDialect& dialect,
 
 std::string QueryText(const catalog::RemoteCall& call,
                       const duckdb::QueryNode& query) {
-  return Localizer{call, Escape::Double, false, false}.Text(query);
+  return Localizer{call, Escape::Double, false, "//"}.Text(query);
 }
 
 }  // namespace sdb::remote

@@ -128,11 +128,17 @@ void Binder::BindAssignments(
         row = binder.Bind(expression);
         if (root) {
           PlanSubqueries(row, *root);
+        } else {
+          const auto row_type = row->GetReturnType();
+          const auto position =
+            ColumnBinding::PushExpression(assigned.projected, std::move(row));
+          row = std::make_unique<BoundColumnRefExpression>(
+            row_type, ColumnBinding{assigned.projection, position});
         }
       } else if (auto recorder = GetRecorder()) {
         recorder->SameAs(*expression, *source);
       }
-      value = FieldOf(root ? row->Copy() : std::move(row), i - first, fields);
+      value = FieldOf(row->Copy(), i - first, fields);
       if (!keeps_type) {
         value =
           BoundCastExpression::AddCastToType(*this, std::move(value), type);

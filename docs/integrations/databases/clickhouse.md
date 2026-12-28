@@ -199,7 +199,7 @@ ClickHouse doesn't keep primary keys unique, so an `INSERT` can add several rows
 
 Each statement changes ClickHouse as it runs, and `ROLLBACK` doesn't undo the change. One transaction can't write to both ClickHouse and another database, SereneDB tables included. `RETURNING` is not supported.
 
-`CREATE VIEW` in a ClickHouse schema creates the view in ClickHouse, and ClickHouse runs its query. The query can read only tables of the same server. `DROP VIEW` drops it.
+`CREATE VIEW` in a ClickHouse schema creates the view in ClickHouse, and ClickHouse runs its query. The query can read only tables of the same server. ClickHouse has no operator that divides integers without a remainder, so `/` is refused there and in a `DEFAULT`: call `"intDiv"(a, b)` for integers or `divide(a, b)` for other numbers. `DROP VIEW` drops it.
 
 SereneDB can't create indexes, sequences, types or functions in ClickHouse. To search ClickHouse data, build an inverted index on a SereneDB view over the table, as [External databases](../../search/files-and-data-lakes.md#external-databases) shows.
 

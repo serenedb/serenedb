@@ -54,6 +54,7 @@ struct SqlSyntax {
   std::string_view set_default = " SET DEFAULT ";
   std::string_view drop_default = " DROP DEFAULT";
   std::string_view engine;
+  std::string_view integer_division = "/";
   std::string (*literal)(const duckdb::Value& value) = nullptr;
   bool constraints = true;
   bool conversions = true;
@@ -65,7 +66,6 @@ struct SqlSyntax {
   bool conditional_views = false;
   bool renames_by_path = false;
   bool comments_by_alter = false;
-  bool truncates_division = true;
 };
 
 struct SqlDialect {

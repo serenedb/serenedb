@@ -50,6 +50,7 @@
 #include "iresearch/main/prepared_statement.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
+#include "iresearch/main/remote_parent_folder.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -89,6 +90,9 @@ bool DeadlinePassed(const optional_idx& deadline) {
 bool Covers(std::string_view granted, std::string_view path) {
   if (granted == path) {
     return true;
+  }
+  if (HasRemoteParentFolder(path)) {
+    return false;
   }
   if (!granted.empty() && absl::StartsWith(path, granted) &&
       (granted.ends_with('/') || path[granted.size()] == '/')) {

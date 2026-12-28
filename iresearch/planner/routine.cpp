@@ -444,6 +444,14 @@ LogicalType CurrentType(Binder& binder, const LogicalType& type) {
       if (catalog::IsBuiltin(part.Oid())) {
         return std::nullopt;
       }
+      if (!binder.View().Holding(part.Oid())) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+          ERR_MSG("type \"", part.Name(),
+                  "\" of a parameter was dropped or replaced after the "
+                  "statement was prepared"),
+          ERR_HINT("Prepare the statement again."));
+      }
       const auto found =
         binder.GetType(Identifier{part.Name()}, {.oid = part.Oid()}, {});
       return TypeOf(*found.object);

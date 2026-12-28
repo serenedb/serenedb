@@ -523,10 +523,12 @@ bool JsonDetectFormat(const char* data, idx_t size, bool complete,
     record_type = JSONRecordType::RECORDS;
     JSONParseError error;
     idx_t read_size = 0;
-    if (ignore_errors && remaining > 0 && line_end != nullptr &&
+    const auto record_end =
+      ignore_errors ? NextNewline(data + offset, remaining) : nullptr;
+    if (record_end != nullptr &&
         !parser.ParsePrefix(data + offset, remaining, read_size, error)) {
-      const auto by_line =
-        FollowsBrokenLine(line_end, data + size - line_end, complete, parser);
+      const auto by_line = FollowsBrokenLine(
+        record_end, data + size - record_end, complete, parser);
       if (!by_line) {
         return false;
       }

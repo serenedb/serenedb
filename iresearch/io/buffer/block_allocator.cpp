@@ -235,10 +235,6 @@ data_ptr_t BlockAllocator::AllocateUnpooled(const idx_t size) {
   return CheckAllocation(std::malloc(size), size);
 }
 
-void BlockAllocator::FreeUnpooled(const data_ptr_t pointer) {
-  std::free(pointer);
-}
-
 data_ptr_t BlockAllocator::ReallocateUnpooled(const data_ptr_t pointer,
                                               const idx_t new_size) {
   CheckUnpooledAllocation(new_size);

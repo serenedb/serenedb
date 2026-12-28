@@ -217,8 +217,7 @@ class ExternalFileCacheBlocks {
 
   const uint8_t block_shift;
   std::atomic<Directory*> current;
-  absl::Mutex plan_lock;
-  absl::Mutex lock ABSL_ACQUIRED_AFTER(plan_lock);
+  absl::Mutex lock;
   //! Every directory the slots had: readers may still look at an earlier one
   std::vector<std::unique_ptr<Directory>> directories ABSL_GUARDED_BY(lock);
   std::vector<std::unique_ptr<Chunk>> chunks ABSL_GUARDED_BY(lock);
@@ -575,7 +574,7 @@ class ExternalFileCache {
   //! of their blocks are in memory; empty otherwise
   std::vector<FilePin> TryPinRange(InputFile& file, idx_t offset, idx_t size);
   //! Whether every block of [offset, offset + size) is in memory, in a
-  //! temporary file or loading
+  //! temporary file, loading or part of a run that a reader is claiming
   bool IsCached(const InputFile& file, idx_t offset, idx_t size) const;
   //! Whether a reader of [offset, offset + size) has nothing to fetch: the
   //! blocks are cached, or a copy of exactly these bytes is in memory
@@ -637,6 +636,13 @@ class ExternalFileCache {
     //! Whether the budget ran out
     bool exhausted;
   };
+  //! A run that a reader is still claiming
+  struct OtherRun {
+    //! A block of the run its reader has claimed; null when there is no run
+    optional_ptr<BlockMemory> claimed;
+    //! The first block behind the run
+    idx_t end;
+  };
   struct FileRecord {
     ExternalFileCacheFileInfo info;
     //! The blocks of this version of the file, which its open files share
@@ -651,8 +657,12 @@ class ExternalFileCache {
   //! inside a file that is fetched, a whole block of a file that is written
   BlockMemory& MemoryOf(const InputFile& file, ExternalFileCacheSlot& slot,
                         idx_t block, idx_t size);
-  optional_ptr<BlockMemory> ClaimMissing(InputFile& file, idx_t block)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(file.blocks->plan_lock);
+  //! Claims block [block] and announces the claims of the [behind] blocks
+  //! behind it, unless another reader has it or its bytes are in memory
+  optional_ptr<BlockMemory> ClaimMissing(InputFile& file, idx_t block,
+                                         idx_t behind);
+  //! The run of another reader that holds the missing block [block]
+  static OtherRun RunOver(const ExternalFileCacheBlocks& blocks, idx_t block);
   //! Lets the slots of [blocks] go, destroying their blocks and the copies of
   //! them at once or with their last pin; the copies its readers share go the
   //! same way
@@ -688,7 +698,8 @@ class ExternalFileCache {
   //! A gap of up to MERGE_GAP of blocks it does not fetch is bridged when one
   //! request for the blocks on both sides takes fewer pieces than a request for
   //! each side, the rule of Prefetch for ranges; the run takes at most
-  //! MAX_REQUEST and never ends in a gap
+  //! MAX_REQUEST and never ends in a gap. The claim of each block says how far
+  //! the run goes on, so that other readers leave the rest of it alone
   template<typename ADMIT>
   RunPlan PlanRun(InputFile& file, idx_t block, idx_t end, ADMIT&& admit);
   //! Reads the [claimed] blocks of the run of [file] from [first_block] with

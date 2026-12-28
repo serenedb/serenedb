@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
@@ -310,6 +311,49 @@ TEST(ObjectStoreIndexTest, concurrent_readers_fetch_their_range_at_once) {
     ASSERT_EQ(2, store.Requests().get) << "round " << round;
   }
 }
+
+#ifdef SDB_FAULT_INJECTION
+TEST(ObjectStoreIndexTest, readers_leave_a_run_that_is_being_claimed_alone) {
+  constexpr std::string_view kPause = "pause_claiming_run";
+  constexpr uint64_t kInside = 3;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir);
+  DropCachedBlocks(irs::Runtime::Get().FileCache());
+  store.ResetRequests();
+  std::future<void> claimer;
+  std::future<void> reader;
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(kPause));
+  claimer = std::async(std::launch::async, [&] {
+    duckdb::FileRange range{.offset = 0, .size = file->GetSize()};
+    file->Prefetch({&range, 1});
+  });
+  while (!duckdb::FaultPoints::Armed(absl::StrCat(kPause, ":parked"))) {
+    ASSERT_EQ(std::future_status::timeout,
+              claimer.wait_for(std::chrono::milliseconds{1}));
+  }
+  EXPECT_TRUE(file->IsResident(kInside * kBlock, kBlock));
+  EXPECT_TRUE(file->IsResident(0, file->GetSize()));
+  duckdb::FileRange behind{.offset = (kInside + 1) * kBlock,
+                           .size = file->GetSize() - (kInside + 1) * kBlock};
+  file->Prefetch({&behind, 1});
+  reader = std::async(std::launch::async, [&] {
+    std::ignore = file->Pin(kInside * kBlock, kBlock);
+  });
+  EXPECT_EQ(std::future_status::timeout,
+            reader.wait_for(std::chrono::milliseconds{200}));
+  EXPECT_EQ(0, store.Requests().get);
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(absl::StrCat(kPause, ":release")));
+  claimer.get();
+  reader.get();
+  irs::bstring buf(file->GetSize(), 0);
+  duckdb::InputFileReader in{*file};
+  in.ReadData(buf.data(), buf.size());
+  EXPECT_EQ(irs::bstring(buf.size(), 0x5A), buf);
+  EXPECT_EQ(1, store.Requests().get);
+}
+#endif
 
 TEST(ObjectStoreIndexTest, a_reader_of_one_block_does_not_split_a_prefetch) {
   constexpr size_t kRounds = 100;

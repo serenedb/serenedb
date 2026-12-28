@@ -29,6 +29,7 @@
 
 #include "iresearch/common/enums/destroy_buffer_upon.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
@@ -951,10 +952,11 @@ BlockMemory& ExternalFileCache::MemoryOf(const InputFile& file,
 }
 
 optional_ptr<BlockMemory> ExternalFileCache::ClaimMissing(InputFile& file,
-                                                          idx_t block) {
+                                                          idx_t block,
+                                                          idx_t behind) {
   auto& slot = file.blocks->Get(block);
   auto& memory = MemoryOf(file, slot, block, file.BlockBytes(block));
-  if (!memory.TryClaim()) {
+  if (!memory.TryClaim(uint32_t(behind))) {
     return nullptr;
   }
   if (slot.load(std::memory_order_acquire) != &memory || !IsDropped(memory)) {
@@ -1016,11 +1018,18 @@ void ExternalFileCache::WaitForLoad(BlockMemory& memory) {
 
 bool ExternalFileCache::IsCached(const InputFile& file, idx_t offset,
                                  idx_t size) const {
-  const auto range = BlocksOf(*file.blocks, file.GetSize(), offset, size);
-  for (auto block = range.first; block < range.end; block++) {
-    if (IsMissing(file.blocks->Load(block))) {
+  const auto& blocks = *file.blocks;
+  const auto range = BlocksOf(blocks, file.GetSize(), offset, size);
+  for (auto block = range.first; block < range.end;) {
+    if (!IsMissing(blocks.Load(block))) {
+      block++;
+      continue;
+    }
+    const auto other = RunOver(blocks, block);
+    if (!other.claimed) {
       return false;
     }
+    block = other.end;
   }
   return true;
 }
@@ -1234,6 +1243,12 @@ FilePin ExternalFileCache::Pin(InputFile& file, idx_t block) {
       return result;
     }
     auto& memory = MemoryOf(file, slot, block, size);
+    if (IsMissing(&memory)) {
+      if (auto other = RunOver(*file.blocks, block); other.claimed) {
+        WaitForLoad(*other.claimed);
+        continue;
+      }
+    }
     if (!memory.TryClaim()) {
       WaitForLoad(memory);
       continue;
@@ -1265,77 +1280,89 @@ FilePin ExternalFileCache::Pin(InputFile& file, idx_t block) {
   }
 }
 
+ExternalFileCache::OtherRun ExternalFileCache::RunOver(
+  const ExternalFileCacheBlocks& blocks, idx_t block) {
+  const auto most = std::min(block, blocks.BlockOf(MAX_REQUEST) - 1);
+  const auto most_gap = blocks.BlockOf(MERGE_GAP);
+  idx_t gap = 0;
+  for (idx_t distance = 1; distance <= most && gap <= most_gap; distance++) {
+    const auto memory = blocks.Load(block - distance);
+    const idx_t behind = memory ? memory->ClaimedBehind() : 0;
+    if (behind >= distance) {
+      return {memory, block - distance + behind + 1};
+    }
+    gap = IsMissing(memory) ? 0 : gap + 1;
+  }
+  return {nullptr, block};
+}
+
 template<typename ADMIT>
 ExternalFileCache::RunPlan ExternalFileCache::PlanRun(InputFile& file,
                                                       idx_t block, idx_t end,
                                                       ADMIT&& admit) {
+  static_assert(MAX_REQUEST / MIN_BLOCK_SIZE <= BlockMemory::MAX_BEHIND + 1);
   const auto& blocks = *file.blocks;
+  RunPlan plan{block, {}, block, false};
+  if (const auto other = RunOver(blocks, block); other.claimed) {
+    plan.next = std::min(other.end, end);
+    return plan;
+  }
   const auto piece = PieceBlocks(file);
   const auto pieces = [&](idx_t count) { return (count + piece - 1) / piece; };
-  RunPlan plan{block, {}, block, false};
-  plan.claimed.reserve(blocks.BlockOf(MAX_REQUEST));
-  absl::MutexLock guard(file.blocks->plan_lock);
-  absl::Cleanup abandon = [&] { ReleaseClaims(plan.claimed); };
   idx_t bytes = 0;
-  const auto count_missing = [&](idx_t first) {
-    auto next = first;
-    for (auto request_bytes = bytes;
-         next < end && blocks.BlockStart(next - block + 1) <= MAX_REQUEST;
+  // the end of the missing blocks from [next] on that the request has room for
+  const auto end_of_missing = [&](idx_t next) {
+    for (; next < end && blocks.BlockStart(next - block + 1) <= MAX_REQUEST &&
+           IsMissing(blocks.Load(next));
          next++) {
-      const auto block_bytes = file.BlockBytes(next);
-      const auto& memory =
-        MemoryOf(file, file.blocks->Get(next), next, block_bytes);
-      if (!IsMissing(&memory)) {
-        break;
-      }
-      request_bytes += block_bytes;
-      if (!admit(next, request_bytes)) {
+      bytes += file.BlockBytes(next);
+      if (!admit(next, bytes)) {
         plan.exhausted = true;
         break;
       }
     }
-    return next - first;
+    return next;
   };
-  const auto claim = [&](idx_t first, idx_t count) {
-    file.blocks->plan_lock.AssertHeld();
-    for (auto next = first; next != first + count; next++) {
-      if (const auto memory = ClaimMissing(file, next)) {
-        plan.claimed.resize(next - block);
-        plan.claimed.push_back(memory);
-        plan.next = next + 1;
-        bytes += file.BlockBytes(next);
-      }
-    }
-  };
-  claim(block, count_missing(block));
-  if (plan.claimed.empty() && !plan.exhausted) {
-    // another reader fetches the block
-    plan.next = block + 1;
-  }
-  while (!plan.claimed.empty() && !plan.exhausted) {
+  auto last = end_of_missing(block);
+  plan.next = last == block && !plan.exhausted ? block + 1 : last;
+  while (last != block && !plan.exhausted) {
     idx_t gap = 0;
-    while (plan.next + gap < end && blocks.BlockStart(gap + 1) <= MERGE_GAP &&
-           !IsMissing(file.blocks->Load(plan.next + gap))) {
+    while (last + gap < end && blocks.BlockStart(gap + 1) <= MERGE_GAP &&
+           !IsMissing(blocks.Load(last + gap))) {
       gap++;
     }
-    const auto behind = plan.next + gap;
-    if (gap == 0 || behind >= end || !IsMissing(file.blocks->Load(behind))) {
+    const auto behind = last + gap;
+    if (gap == 0 || behind >= end || !IsMissing(blocks.Load(behind))) {
       break;
     }
     // the run behind the gap joins this one when one request for both takes
     // fewer pieces than a request for each: the blocks of the gap are read
     // again for it
-    const auto more = count_missing(behind);
-    if (pieces(behind + more - block) >=
-        pieces(plan.claimed.size()) + pieces(more)) {
+    const auto more = end_of_missing(behind);
+    if (pieces(more - block) >= pieces(last - block) + pieces(more - behind)) {
       plan.next = behind;
       break;
     }
-    claim(behind, more);
+    last = more;
+    plan.next = last;
   }
+  plan.claimed.reserve(last - block);
+  absl::Cleanup abandon = [&] { ReleaseClaims(plan.claimed); };
   idx_t fetched = 0;
-  for (auto& memory : plan.claimed) {
-    fetched += memory ? 1 : 0;
+  for (auto next = block; next < last;) {
+    if (IsMissing(blocks.Load(next))) {
+      if (const auto memory = ClaimMissing(file, next, last - 1 - next)) {
+        plan.claimed.resize(next - block);
+        plan.claimed.push_back(memory);
+        SDB_PARK_ONCE_ON_FAILURE("pause_claiming_run");
+        fetched++;
+        next++;
+        continue;
+      }
+    }
+    // the blocks another reader fetches meanwhile stay out of the run
+    const auto memory = blocks.Load(next);
+    next += 1 + (memory ? memory->ClaimedBehind() : 0);
   }
   misses.fetch_add(fetched, std::memory_order_relaxed);
   std::move(abandon).Cancel();
@@ -1771,9 +1798,11 @@ void ExternalFileCache::ScheduleFetch(
                      bytes += file.BlockBytes(piece_first + i);
                    }
                  }
-                 fetches.push_back(std::make_shared<PendingFetch>(
-                   held, piece_first, std::move(piece_claimed), bytes,
-                   awaited && offset == 0));
+                 if (bytes != 0) {
+                   fetches.push_back(std::make_shared<PendingFetch>(
+                     held, piece_first, std::move(piece_claimed), bytes,
+                     awaited && offset == 0));
+                 }
                  handed = offset + count;
                });
   for (auto& fetch : fetches) {

@@ -1,0 +1,30 @@
+query
+SELECT to_char(5, 'FM99V99') AS five, to_char(0, 'FM99V99') AS zero, to_char(-12, 'S99V9') AS negative, to_char(123, 'FM9V9') AS hashes, to_char(NULL::int, 'FM99V9') AS none;
+----
+five	zero	negative	hashes	none
+500	0	-120	##	NULL
+
+
+query
+SELECT to_char(214748364, 'FM99999999999V9') AS largest, to_char(-214748364, 'FM99999999999V9') AS smallest;
+----
+largest	smallest
+2147483640	-2147483640
+
+
+skipif postgres
+query
+SELECT to_char(2147483647, 'FM99999999999999V9') AS one, to_char(-1000000000, 'FM99999999999999999999V999') AS three, to_char(1, 'FM9V999999999999') AS twelve;
+----
+one	three	twelve
+21474836470	-1000000000000	1000000000000
+
+
+skipif postgres
+query
+SELECT n, to_char(n, 'FM9V9999999999') AS ten, to_char(n, 'FM9V99999999999999999999') AS twenty FROM (VALUES (12), (-12), (0)) v(n) ORDER BY n;
+----
+n	ten	twenty
+-12	-###########	-#####################
+0	0	0
+12	###########	#####################

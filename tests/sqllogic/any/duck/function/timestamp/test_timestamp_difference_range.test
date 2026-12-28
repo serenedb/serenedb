@@ -29,7 +29,7 @@ skipif duckdb
 statement error
 SELECT TIMESTAMP '290309-12-22 (BC)' - TIMESTAMP '2000-01-01'
 ----
-db error: ERROR: Timestamp difference is out of bounds
+db error: ERROR: interval out of range
 
 
 # every unit matches the difference computed in HUGEINT

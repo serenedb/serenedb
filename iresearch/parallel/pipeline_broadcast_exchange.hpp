@@ -93,6 +93,7 @@ class PipelineBroadcastExchangeLocalState {
 
  private:
   friend class PipelineBroadcastExchange;
+  PipelineExecutor& GetOrCreateDirectExecutor(idx_t index);
   SinkResultType Push(DataChunk& chunk,
                       const SourcePartitionInfo& partition_info,
                       const InterruptState& interrupt_state);
@@ -111,6 +112,8 @@ class PipelineBroadcastExchangeLocalState {
   optional_idx GetSourceMinBatchIndex(
     const SourcePartitionInfo& partition_info) const;
 
+  ClientContext& context;
+  std::vector<std::reference_wrapper<Pipeline>> direct_pipeline_refs;
   std::vector<std::unique_ptr<PipelineExecutor>> direct_executors;
   std::vector<std::unique_ptr<DataChunk>> direct_input_chunks;
   idx_t direct_idx = 0;
@@ -149,6 +152,10 @@ class PipelineBroadcastExchange {
   }
   PipelineBroadcastExchangeOrderMode OrderMode() const { return order_mode; }
   OrderPreservationType SourceOrder() const { return source_order; }
+  void DropOrder() {
+    order_mode = PipelineBroadcastExchangeOrderMode::UNORDERED;
+    source_order = OrderPreservationType::NO_ORDER;
+  }
 
   std::unique_ptr<PipelineBroadcastExchangeLocalState> GetLocalState(
     ClientContext& context, idx_t producer_base_batch_index) const;
@@ -317,7 +324,7 @@ class PipelineBroadcastExchange {
   void DeactivateConsumerLocked(ConsumerState& consumer, idx_t position)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   PipelineBroadcastExchangeConsumerSummary GetConsumerSummaryLocked() const
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+    ABSL_SHARED_LOCKS_REQUIRED(lock);
   AppendAdmission PrepareAppendLocked(
     const InterruptState& interrupt_state,
     std::vector<ExchangeLogEntry>& log_entries)
@@ -385,7 +392,6 @@ class PipelineBroadcastExchange {
   void WakeAppendersLocked(std::vector<InterruptState>& appenders)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void LogTransitions(std::span<const ExchangeLogEntry> log_entries) const;
-  static void CallbackAll(std::span<InterruptState> interrupts);
 
  private:
   ClientContext& context;

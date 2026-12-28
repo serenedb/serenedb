@@ -68,6 +68,7 @@ PipelineExecutor::PipelineExecutor(ClientContext& context_p,
       partition_info.min_batch_index = partition_info.batch_index;
     }
   }
+  const auto count = CountChunkMemory();
   if (!pipeline.IsExternalInput()) {
     global_source_state = pipeline.GetSourceState();
     D_ASSERT(global_source_state);
@@ -91,6 +92,12 @@ PipelineExecutor::PipelineExecutor(ClientContext& context_p,
     }
   }
   InitializeChunk(final_chunk);
+}
+
+void PipelineExecutor::AddChunkMemory() {
+  if (!knows_chunk_memory) {
+    chunk_memory += BufferPool::AllocatedByThread() - counted_from;
+  }
 }
 
 void PipelineExecutor::InitializeOperators() {
@@ -130,6 +137,7 @@ void PipelineExecutor::Reset() {
   source_finish_notification_state = SourceFinishNotificationState::PENDING;
   should_flush_current_idx = true;
   unsampled_progress_rows = 0;
+  has_noted_memory = pipeline.HasThreadMemory();
   while (!in_process_operators.empty()) {
     in_process_operators.pop();
   }
@@ -416,6 +424,7 @@ SinkNextBatchType PipelineExecutor::NextBatch(
 
 PipelineExecuteResult PipelineExecutor::Execute(TaskExecutionMode mode) {
   D_ASSERT(pipeline.sink);
+  const auto count = CountChunkMemory();
   auto& source_chunk =
     pipeline.operators.empty() ? final_chunk : *intermediate_chunks[0];
   ExecutionBudget chunk_budget(std::numeric_limits<idx_t>::max(), mode);
@@ -538,6 +547,7 @@ PipelineExecuteResult PipelineExecutor::PushExternal(
   if (IsFinished()) {
     return PipelineExecuteResult::FINISHED;
   }
+  const auto count = CountChunkMemory();
   if (required_partition_info.AnyRequired() && !remaining_sink_chunk) {
     auto next_batch_result =
       NextBatchExternal(source_partition_data, source_min_batch_index);
@@ -584,6 +594,7 @@ PipelineExecuteResult PipelineExecutor::FinishExternal(
   if (finalized) {
     return PipelineExecuteResult::FINISHED;
   }
+  const auto count = CountChunkMemory();
   auto finish_batch_result = FinishBatchExternal(source_min_batch_index);
   if (finish_batch_result == PipelineExecuteResult::INTERRUPTED) {
     return finish_batch_result;
@@ -969,6 +980,13 @@ SinkResultType PipelineExecutor::Sink(DataChunk& chunk,
     return SinkResultType::BLOCKED;
   }
 #endif
+  if (!has_noted_memory) {
+    AddChunkMemory();
+    knows_chunk_memory = true;
+    has_noted_memory = true;
+    pipeline.NoteThreadMemory(
+      static_cast<int64_t>(chunk_memory) < 0 ? 0 : chunk_memory);
+  }
   return pipeline.sink->Sink(context, chunk, input);
 }
 

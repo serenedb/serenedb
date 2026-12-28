@@ -229,14 +229,14 @@ size_t RowSorter::RoomForPieces() const {
     return 0;
   }
   const size_t memory = _memory->GetReservation();
-  const size_t collecting = CollectingBytes();
-  return memory > 2 * collecting ? memory - collecting : memory / 2;
+  const size_t held = ThreadBytes();
+  return memory > 2 * held ? memory - held : memory / 2;
 }
 
 bool RowSorter::HasRoomFor(size_t used) const {
   return !_has_spilled.load(std::memory_order_relaxed) &&
          used <= RoomForPieces() &&
-         used + CollectingBytes() <=
+         used + ThreadBytes() <=
            std::min<size_t>({_asked_until, _memory->GetReservation(),
                              _memory->GetRemainingSize()});
 }
@@ -248,7 +248,7 @@ size_t RowSorter::SpillStep() const {
 
 void RowSorter::AskForMemory() {
   constexpr size_t kStepShare = 8;
-  const size_t wanted = _used + _spilling + CollectingBytes();
+  const size_t wanted = _used + _spilling + ThreadBytes();
   if (wanted > _memory->GetRemainingSize()) {
     AskFor(_context, *_memory, 2 * wanted);
   } else if (wanted >

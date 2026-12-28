@@ -36,6 +36,6 @@ bool PipelineEvent::AutoFinishWithoutTasks() const {
   return !pipeline->IsExternalInput();
 }
 
-void PipelineEvent::FinishEvent() {}
+void PipelineEvent::FinishEvent() { pipeline->ReleaseThreadMemory(); }
 
 }  // namespace duckdb

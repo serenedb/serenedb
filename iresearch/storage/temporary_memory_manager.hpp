@@ -14,6 +14,9 @@
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
+#include <array>
+#include <functional>
+
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/storage/buffer/memory_budget.hpp"
@@ -37,6 +40,7 @@ struct TemporaryMemoryLevel {
   idx_t reservation = 0;
   //! The sum of the remaining size of all active states
   idx_t remaining_size = 0;
+  std::atomic<idx_t> unreserved = 0;
 };
 
 //! State of the temporary memory to be managed concurrently with other states
@@ -99,6 +103,7 @@ class TemporaryMemoryManager {
   //! TemporaryMemoryState is a friend class so it can access the private
   //! methods of this class, but it should not access the private fields!
   friend class TemporaryMemoryState;
+  friend class UnreservedMemory;
 
  public:
   explicit TemporaryMemoryManager(const SharedBudget& root);
@@ -183,6 +188,21 @@ class TemporaryMemoryManager {
   idx_t num_connections ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
   //! Max memory per query
   idx_t query_max_memory ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
+};
+
+class UnreservedMemory {
+ public:
+  explicit UnreservedMemory(ClientContext& context)
+    ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  UnreservedMemory(const UnreservedMemory&) = delete;
+  UnreservedMemory& operator=(const UnreservedMemory&) = delete;
+  ~UnreservedMemory() { Set(0); }
+
+  void Set(idx_t new_bytes);
+
+ private:
+  std::array<std::reference_wrapper<std::atomic<idx_t>>, 2> levels;
+  std::atomic<idx_t> bytes{0};
 };
 
 }  // namespace duckdb

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <functional>
 #include <stack>
 
@@ -21,6 +23,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
 
 namespace duckdb {
 
@@ -214,8 +217,17 @@ class PipelineExecutor {
   //! Rows of the last source chunk that have not been reported to the progress
   //! verifier yet
   idx_t unsampled_progress_rows = 0;
+  idx_t chunk_memory = 0;
+  idx_t counted_from = 0;
+  bool knows_chunk_memory = false;
+  bool has_noted_memory = false;
 
  private:
+  auto CountChunkMemory() {
+    counted_from = BufferPool::AllocatedByThread();
+    return absl::Cleanup{[this] { AddChunkMemory(); }};
+  }
+  void AddChunkMemory();
   void InitializeOperators();
   void StartOperator(PhysicalOperator& op);
   void EndOperator(PhysicalOperator& op, optional_ptr<DataChunk> chunk);

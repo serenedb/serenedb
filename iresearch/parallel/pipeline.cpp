@@ -101,7 +101,8 @@ Pipeline::Pipeline(Executor& executor_p)
     initialized(false),
     scheduled_threads(0),
     source(nullptr),
-    sink(nullptr) {}
+    sink(nullptr),
+    thread_memory(executor_p.context) {}
 
 ClientContext& Pipeline::GetClientContext() { return executor.context; }
 
@@ -235,6 +236,19 @@ idx_t Pipeline::GetMaxThreads() {
 optional_idx Pipeline::GetScheduledThreads() const {
   const auto threads = scheduled_threads.load(std::memory_order_relaxed);
   return threads == 0 ? optional_idx() : optional_idx(threads);
+}
+
+void Pipeline::NoteThreadMemory(const idx_t bytes) {
+  most_noted_memory.fetch_max(bytes);
+  ++noted_threads;
+  thread_memory.Set(most_noted_memory *
+                    std::max<idx_t>(noted_threads, scheduled_threads));
+}
+
+void Pipeline::ReleaseThreadMemory() {
+  most_noted_memory = 0;
+  noted_threads = 0;
+  thread_memory.Set(0);
 }
 
 bool Pipeline::IsOrderDependent() const {

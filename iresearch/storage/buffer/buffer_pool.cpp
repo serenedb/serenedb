@@ -308,6 +308,10 @@ EvictionQueue& BufferPool::GetEvictionQueueForBlockMemory(
   return *queues[index];
 }
 
+static thread_local idx_t allocated_by_thread = 0;
+
+idx_t BufferPool::AllocatedByThread() noexcept { return allocated_by_thread; }
+
 SharedBudget::Failure BufferPool::TryCharge(SharedBudget& account,
                                             MemoryTag tag,
                                             idx_t bytes) noexcept {
@@ -317,6 +321,9 @@ SharedBudget::Failure BufferPool::TryCharge(SharedBudget& account,
   }
   tag_usage[slot].bytes[static_cast<uint8_t>(tag)].fetch_add(
     bytes, std::memory_order_relaxed);
+  if (tag == MemoryTag::ALLOCATOR) {
+    allocated_by_thread += bytes;
+  }
   return {};
 }
 
@@ -345,6 +352,9 @@ void BufferPool::Free(SharedBudget& account, MemoryTag tag,
   account.Free(bytes, slot);
   tag_usage[slot].bytes[static_cast<uint8_t>(tag)].fetch_sub(
     bytes, std::memory_order_relaxed);
+  if (tag == MemoryTag::ALLOCATOR) {
+    allocated_by_thread -= bytes;
+  }
 }
 
 idx_t BufferPool::GetTagMemory(MemoryTag tag) const noexcept {

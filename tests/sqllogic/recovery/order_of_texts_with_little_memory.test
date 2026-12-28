@@ -23,11 +23,15 @@ SELECT count(*) AS rows, max(t) = (SELECT max(t) FROM texts) AS has_last FROM (S
 rows	has_last
 1999999	t
 
+loop run 0 5
+
 query
 SELECT count(*) AS rows, max(t) = (SELECT t FROM texts ORDER BY t OFFSET 199999 LIMIT 1) AS is_right FROM (SELECT * FROM texts ORDER BY t LIMIT 200000) q;
 ----
 rows	is_right
 200000	t
+
+endloop
 
 statement ok
 SET threads = 4;

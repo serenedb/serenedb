@@ -154,9 +154,14 @@ class RowSorter {
     return _collecting.load(std::memory_order_relaxed) * unit_rows *
            HeldRowBytes();
   }
-  size_t CollectingBytes() const {
-    return CollectingBytes(
-      std::max<size_t>(NextUnit().rows, STANDARD_VECTOR_SIZE));
+  size_t UnitRows() const {
+    return std::max<size_t>(NextUnit().rows, STANDARD_VECTOR_SIZE);
+  }
+  size_t CollectingBytes() const { return CollectingBytes(UnitRows()); }
+  size_t ThreadBytes() const {
+    return CollectingBytes() + WritingBytes() +
+           _collecting.load(std::memory_order_relaxed) * UnitRows() *
+             CollectedRowBytes();
   }
   size_t KeptBytes() const;
   size_t MergingBytes(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

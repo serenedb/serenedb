@@ -85,6 +85,7 @@ class BufferPool {
                       TryChargeFunction charge);
   idx_t MissingFor(QueryContext context, idx_t bytes);
   void Free(SharedBudget& account, MemoryTag tag, idx_t bytes) noexcept;
+  static idx_t AllocatedByThread() noexcept;
   idx_t GetTagMemory(MemoryTag tag) const noexcept;
   Allocator& GetBufferAllocator(MemoryTag tag = MemoryTag::ALLOCATOR) {
     return buffer_allocators[static_cast<uint8_t>(tag)];

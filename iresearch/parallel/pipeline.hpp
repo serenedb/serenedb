@@ -21,6 +21,7 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/executor_task.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/storage/temporary_memory_manager.hpp"
 
 namespace duckdb {
 
@@ -247,6 +248,9 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   idx_t UpdateBatchIndex(idx_t old_index, idx_t new_index);
 
   void StopClaiming(idx_t last_batch = 0);
+  void NoteThreadMemory(idx_t bytes);
+  bool HasThreadMemory() const { return noted_threads != 0; }
+  void ReleaseThreadMemory();
 
  private:
   //! Tells the progress verifier (if any) that a new run of this pipeline
@@ -310,6 +314,9 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   //! minimum batch index as a placeholder Which leads to duplicate entries in
   //! the set of active batch indexes
   std::multiset<idx_t> batch_indexes;
+  std::atomic<idx_t> most_noted_memory{0};
+  std::atomic<idx_t> noted_threads{0};
+  UnreservedMemory thread_memory;
 
  private:
   void RemoveDependency(const std::shared_ptr<Pipeline>& pipeline);

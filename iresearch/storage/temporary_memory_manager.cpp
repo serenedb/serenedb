@@ -119,12 +119,27 @@ void TemporaryMemoryManager::Unregister(
   }
 }
 
+UnreservedMemory::UnreservedMemory(ClientContext& context)
+  : levels{TemporaryMemoryManager::Get(context).process.unreserved,
+           context.memory->temporary.unreserved} {}
+
+void UnreservedMemory::Set(const idx_t new_bytes) {
+  const auto old_bytes = bytes.exchange(new_bytes, std::memory_order_relaxed);
+  for (auto& level : levels) {
+    level.get().fetch_add(new_bytes - old_bytes, std::memory_order_relaxed);
+  }
+}
+
 void TemporaryMemoryManager::UpdateConfiguration(ClientContext& context) {
   auto& buffer_manager = BufferManager::GetBufferManager(context);
 
   for (auto* level : {&process, &context.memory->temporary}) {
-    level->memory_limit = LossyNumericCast<idx_t>(
-      MAXIMUM_MEMORY_LIMIT_RATIO * static_cast<double>(level->budget.Limit()));
+    const auto limit = level->budget.Limit();
+    level->memory_limit = std::min(
+      LossyNumericCast<idx_t>(MAXIMUM_MEMORY_LIMIT_RATIO *
+                              static_cast<double>(limit)),
+      limit -
+        std::min(level->unreserved.load(std::memory_order_relaxed), limit / 2));
   }
   has_temporary_directory = buffer_manager.HasTemporaryDirectory();
   num_threads = TaskScheduler::QueryThreads(context);

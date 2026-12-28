@@ -17,6 +17,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -141,6 +142,7 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
   if (type != other.type) {
     return false;
   }
+  StackDepth::Check();
   return (is_stored && type == LogicalTypeInfoType::ENUM_TYPE_INFO) ||
          EqualsInternal(&other);
 }

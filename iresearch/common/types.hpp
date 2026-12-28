@@ -25,6 +25,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/tree_delete.hpp"
 
 namespace duckdb {
 
@@ -337,7 +338,7 @@ struct LogicalTypeInfo {
     auto previous = ref_count.fetch_sub(1, std::memory_order_acq_rel);
     D_ASSERT(previous > 0);
     if (previous == 1) {
-      delete this;
+      DeleteTree(this);
     }
   }
 

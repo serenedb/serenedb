@@ -21,13 +21,13 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/utils/registry.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 
-#include "network/http/handler.hpp"
-#include "network/listen_spec.hpp"
+#include "iresearch/utils/meta/registry.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/listen_spec.hpp"
 
 namespace sdb::network::http {
 

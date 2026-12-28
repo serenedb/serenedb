@@ -214,10 +214,10 @@ n
 connection esvo_r user=esvo_reader password=esvo_pw
 query
 WITH q AS MATERIALIZED (SELECT * FROM ${view} WHERE s::INT = 7)
-SELECT (SELECT count(*) FROM q WHERE id < 2) AS n, (SELECT count(*) FROM q WHERE id > 2) AS m;
+SELECT count(*) AS n FROM q a JOIN q b ON a.id = b.id WHERE a.id > 0 AND b.id < 3;
 ----
-n	m
-1	0
+n
+1
 
 
 connection esvo_r user=esvo_reader password=esvo_pw

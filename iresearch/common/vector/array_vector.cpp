@@ -192,8 +192,8 @@ void VectorArrayBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
 
 void VectorArrayBuffer::CopyInternal(const Vector& source,
                                      const SelectionVector& source_sel,
-                                     idx_t source_count, idx_t source_offset,
-                                     idx_t target_offset, idx_t copy_count) {
+                                     idx_t source_offset, idx_t target_offset,
+                                     idx_t copy_count) {
   D_ASSERT(ArrayType::GetSize(source.GetType()) == array_size);
 
   auto& source_child = ArrayVector::GetChild(source);
@@ -206,8 +206,8 @@ void VectorArrayBuffer::CopyInternal(const Vector& source,
       child_sel.set_index(i * array_size + j, source_idx * array_size + j);
     }
   }
-  child->Copy(source_child, child_sel, source_count * array_size, 0,
-              target_offset * array_size, copy_count * array_size);
+  child->Copy(source_child, child_sel, 0, target_offset * array_size,
+              copy_count * array_size);
 }
 
 void VectorArrayBuffer::SetValue(const LogicalType& type, idx_t index,

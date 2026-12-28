@@ -332,7 +332,7 @@ void CopyVectorBuffer(data_ptr_t target_data, const_data_ptr_t source_data,
 
 void StandardVectorBuffer::CopyInternal(const Vector& source,
                                         const SelectionVector& source_sel,
-                                        idx_t source_count, idx_t source_offset,
+                                        idx_t source_offset,
                                         idx_t target_offset, idx_t copy_count) {
   // now copy over the data
   const_data_ptr_t source_data;

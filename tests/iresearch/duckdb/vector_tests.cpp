@@ -92,6 +92,32 @@ TEST(vector_test, fixed_size_copies_with_and_without_selection) {
   CheckFixedSizeCopy<duckdb::hugeint_t>(duckdb::LogicalType::HUGEINT);
 }
 
+TEST(vector_test, copies_read_only_the_copied_rows) {
+  constexpr duckdb::idx_t kLast = 3 * STANDARD_VECTOR_SIZE;
+  const auto& every = *duckdb::FlatVector::IncrementalSelectionVector();
+
+  const duckdb::Vector constant{duckdb::Value::BIGINT(7),
+                                duckdb::count_t{kLast + 1}};
+  duckdb::Vector sequence{duckdb::LogicalType::BIGINT};
+  sequence.Sequence(0, 1, kLast + 1);
+  duckdb::Vector numbers{duckdb::LogicalType::BIGINT};
+  numbers.Copy(constant, every, kLast, 0, 1);
+  numbers.Copy(sequence, every, kLast, 1, 1);
+  const auto* number = duckdb::FlatVector::GetData<int64_t>(numbers);
+  EXPECT_EQ(number[0], 7);
+  EXPECT_EQ(number[1], kLast);
+
+  const auto pair = duckdb::LogicalType::ARRAY(duckdb::LogicalType::BIGINT, 2);
+  duckdb::Vector pairs{pair};
+  duckdb::ArrayVector::GetChildMutable(pairs).Sequence(0, 1, 16);
+  duckdb::Vector last{pair};
+  last.Copy(pairs, every, 7, 0, 1);
+  const auto* value =
+    duckdb::FlatVector::GetData<int64_t>(duckdb::ArrayVector::GetChild(last));
+  EXPECT_EQ(value[0], 14);
+  EXPECT_EQ(value[1], 15);
+}
+
 TEST(vector_test, select_mask_respects_exact_row_capacity) {
   constexpr auto kUntouched = std::numeric_limits<duckdb::sel_t>::max();
   constexpr uint64_t kMask = 0x1f;

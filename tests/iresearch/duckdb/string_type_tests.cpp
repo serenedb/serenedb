@@ -184,9 +184,9 @@ TEST(string_type_test, vector_copies_contiguous_and_selected_strings) {
 
   duckdb::Vector output{duckdb::LogicalType::VARCHAR, 6};
   duckdb::FlatVector::SetSize(output, 6);
-  output.Copy(input, duckdb::SelectionVector{}, 4, 1, 0, 3);
+  output.Copy(input, duckdb::SelectionVector{}, 1, 0, 3);
   duckdb::sel_t rows[] = {1, 3, 0, 2};
-  output.Copy(input, duckdb::SelectionVector{rows, 4}, 4, 1, 3, 3);
+  output.Copy(input, duckdb::SelectionVector{rows, 4}, 1, 3, 3);
   data[3].GetDataWriteable()[kInlined] = 'x';
 
   const auto* values = duckdb::FlatVector::GetData<duckdb::string_t>(output);

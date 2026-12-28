@@ -26,7 +26,7 @@
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/scalar_codec.hpp"
-#include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs::quantizers {
 namespace {

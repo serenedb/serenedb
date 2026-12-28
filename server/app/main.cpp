@@ -24,10 +24,10 @@
 
 #include <csignal>
 #include <cstddef>
-#include <iresearch/search/filters/filter_optimizer.hpp>
 
-#include "app/command.hpp"
-#include "server/utils/init.hpp"
+#include "iresearch/search/filters/rules/optimizer.hpp"
+#include "server/app/command.hpp"
+#include "server/app/init.hpp"
 
 namespace {
 

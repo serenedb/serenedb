@@ -21,15 +21,15 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/parser/parsed_data/create_sequence_info.hpp>
-#include <iresearch/parser/qualified_name.hpp>
 #include <optional>
 
-#include "catalog/definition.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/statement/change.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/statement/change.hpp"
+#include "server/parser/info/create_sequence.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace sdb::catalog {
 

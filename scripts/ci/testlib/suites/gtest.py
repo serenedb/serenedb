@@ -214,7 +214,7 @@ def gtest_units(ctx, args, skips):
     if not ctx.build.gtests:
         return []
     required_binary(ctx)
-    return GtestBinary(ctx, "serenedb-tests", "test", env={"LANG": "en_US"}).units(skips)
+    return TestEnvBinary(ctx, "serenedb-tests", "test", env={"LANG": "en_US"}).units(skips)
 
 
 def re2_units(ctx, args, skips):
@@ -255,13 +255,15 @@ def iresearch_units(ctx, args, skips):
     if not ctx.build.gtests:
         return []
     required_binary(ctx)
-    resources = ctx.root / services.TEST_RESOURCES / "iresearch"
-    return IresearchBinary(ctx, "iresearch-tests", "iresearch-test",
-                           [f"--ires_resource_dir={resources}"],
-                           env={"MALLOC_ARENA_MAX": "1"}, fixtures=("svc:resources/iresearch",)).units(skips)
+    return TestEnvBinary(ctx, "iresearch-tests", "iresearch-test", env={"MALLOC_ARENA_MAX": "1"}).units(skips)
 
 
-class IresearchBinary(GtestBinary):
+class TestEnvBinary(GtestBinary):
+    def __init__(self, ctx, label, command, env):
+        resources = ctx.root / services.TEST_RESOURCES / "iresearch"
+        super().__init__(ctx, label, command, [f"--ires_resource_dir={resources}"], env=env,
+                         fixtures=("svc:resources/iresearch",))
+
     def list_args(self, tmp):
         return [f"--ires_output_path={tmp}"]
 

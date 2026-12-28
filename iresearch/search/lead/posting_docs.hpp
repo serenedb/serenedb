@@ -23,8 +23,8 @@
 #include <span>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/posting_leaf.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/leaf/posting_leaf.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

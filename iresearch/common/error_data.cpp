@@ -45,6 +45,10 @@ ErrorData::ErrorData() : initialized(false), type(ExceptionType::INVALID) {}
 
 ErrorData::ErrorData(const std::exception& ex, const std::exception_ptr& ptr)
   : ErrorData(ex.what()) {
+  if (const auto* outer = dynamic_cast<const ExceptionWithContext*>(&ex)) {
+    auto& context = extra_info["context"];
+    absl::StrAppend(&context, context.empty() ? "" : "\n", outer->Context());
+  }
   this->exception_ptr = ptr;
 }
 

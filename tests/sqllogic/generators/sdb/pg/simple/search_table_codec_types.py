@@ -9,6 +9,7 @@ ROWS = 130000
 INTEGERS = ("uncompressed", "bitpacking", "rle", "dict", "lz4", "rle_lz4",
             "dict_lz4", "zstd", "rle_zstd", "dict_zstd")
 FLOATS = ("uncompressed", "alp", "alprd", "bitpacking", "rle", "dict")
+TEXTS = ("uncompressed", "dict_fsst", "dict_lz4", "fsst", "lz4")
 TYPES = {
     "smallint": (INTEGERS, "{}"),
     "int": (INTEGERS, "{}"),
@@ -20,8 +21,9 @@ TYPES = {
     "date": (("uncompressed", "auto"), "date '2000-01-01' + {}::int"),
     "timestamp": (("uncompressed", "auto"),
                   "timestamp '2000-01-01' + {} * interval '1 minute'"),
-    "text": (("uncompressed", "dict_fsst", "dict_lz4", "fsst", "lz4"),
-             "'row ' || {} || ' of the table'"),
+    "text": (TEXTS, "'row ' || {} || ' of the table'"),
+    "varchar": (TEXTS, "'https://example.com/shop/' || {0} % 40 || '/item/' "
+                       "|| {0} || repeat('/path', 9)"),
 }
 VALUES = {
     "short_runs": "CASE WHEN hash(i // 4) % 9 > 0 THEN hash(i // 4) % 5000 END",
@@ -62,6 +64,12 @@ MORE = {
         "SELECT regexp_replace({c}, '^row ([0-9]).*$', '\\1') AS k, "
         "min(upper({c})), count(*) AS n FROM {table} GROUP BY k "
         "HAVING count(*) > 10 ORDER BY n DESC, k LIMIT 5"),
+    "varchar": (
+        "SELECT count(*) FROM {table} WHERE {c} LIKE '%/item/7%'",
+        "SELECT {c} AS c, count(*) AS n FROM {table} WHERE {c} LIKE "
+        "'https://example.com/shop/1%' GROUP BY {c} ORDER BY n DESC, c LIMIT 3",
+        "SELECT few, avg(length({c})) FROM {table} WHERE {c} <> '' "
+        "GROUP BY few"),
     "timestamp": (
         "SELECT date_trunc('minute', {c}) AS k, count(*) FROM {table} "
         "GROUP BY k ORDER BY k LIMIT 5",
@@ -93,8 +101,6 @@ def create(table, columns):
 def every_type(table, value):
     create(table, [("i", "int", "auto", "i"), ("few", "smallint", "auto", "i % 5"),
                    ("long", "text", "auto", "repeat(md5(i::text), 4)"),
-                   ("url", "text", "auto",
-                    "'https://example.com/' || i % 9000 || repeat('/path', 9)"),
                    *((name, kind, codec, stored(kind, f"({value})::bigint"))
                      for kind, names in NAMES.items()
                      for name, codec in zip(names, TYPES[kind][0]))])
@@ -124,8 +130,6 @@ for table, value in VALUES.items():
     for where in ("true", "few = 3", "i BETWEEN 1000 AND 1100"):
         same_columns(table, where)
     same_columns(f"(SELECT * FROM {table} ORDER BY long LIMIT 20)")
-    t.expect(f"SELECT count(*) AS n, count(DISTINCT url) AS urls FROM {table} "
-             "WHERE url <> ''", ["n", "urls"], [[ROWS, 9000]])
     for kind in TYPES:
         for question in (*QUESTIONS, *MORE.get(kind, ())):
             same_answers(table, kind, question)

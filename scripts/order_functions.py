@@ -55,7 +55,7 @@ SEARCHES = (
 QUERIES = {
     "large": (
         "CREATE TABLE large WITH (compaction_interval = 0) AS SELECT (hash(i) "
-        "% 3000000)::int AS k, 'user number ' || hash(i) % 100000 AS t FROM "
+        "% 3000000)::int AS k, 'user number ' || hash(-i) % 100000 AS t FROM "
         "generate_series(1, 5000000) g(i)",
         "CHECKPOINT",
         "SELECT k, count(*) AS n FROM large GROUP BY k ORDER BY n DESC "

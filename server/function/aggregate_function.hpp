@@ -401,6 +401,7 @@ struct AggregateFunctionProperties : FunctionProperties {
   bool is_holistic = false;
   bool sorts_to_finalize = false;
   AggregateConcatenation concatenation = AggregateConcatenation::NONE;
+  bool never_fails = false;
 };
 
 class BaseAggregateFunction
@@ -442,6 +443,8 @@ class BaseAggregateFunction
   void SetConcatenation(AggregateConcatenation value) noexcept {
     properties.concatenation = value;
   }
+  bool NeverFails() const noexcept { return properties.never_fails; }
+  void SetNeverFails() noexcept { properties.never_fails = true; }
 };
 
 class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {

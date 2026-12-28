@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <array>
 #include <utility>
 #include <vector>
 
@@ -38,9 +37,7 @@
 #include "server/execution/pipeline/pipeline_event.hpp"
 #include "server/execution/projection/projection.hpp"
 #include "server/execution/scan/table_scan.hpp"
-#include "server/function/aggregate/algebraic/functions.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
-#include "server/function/aggregate/nested/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -55,33 +52,6 @@ using duckdb::ExpressionIterator;
 using utils::downCast;
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;
-
-bool NeverFails(const duckdb::BoundAggregateExpression& aggregate) {
-  static constexpr std::array kNames{
-    duckdb::CountStarFun::Name,
-    duckdb::CountFun::Name,
-    duckdb::SumNoOverflowFun::Name,
-    duckdb::AnyValueFun::Name,
-    duckdb::FirstFun::Name,
-    duckdb::LastFun::Name,
-    duckdb::BoolAndFun::Name,
-    duckdb::BoolOrFun::Name,
-    duckdb::ApproxCountDistinctFun::Name,
-    duckdb::StringAggFun::Name,
-    duckdb::ListFun::Name,
-  };
-  const auto& name = aggregate.Function().GetName();
-  const auto& arguments = aggregate.GetChildren();
-  if (name == duckdb::MinFun::Name || name == duckdb::MaxFun::Name) {
-    return arguments.size() == 1;
-  }
-  if (name == duckdb::SumFun::Name || name == duckdb::AvgFun::Name) {
-    const auto type = arguments[0]->GetReturnType().InternalType();
-    return duckdb::TypeIsNumeric(type) &&
-           duckdb::GetTypeIdSize(type) <= sizeof(int64_t);
-  }
-  return absl::c_any_of(kNames, [&](const auto* sure) { return name == sure; });
-}
 
 bool RanksByRows(const duckdb::GroupedAggregateData& data) {
   const auto& limit = data.group_limit;
@@ -140,8 +110,9 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
   const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input) {
   if (!RanksByRows(data) ||
       !absl::c_all_of(data.aggregates, [](const auto& aggregate) {
-        return NeverFails(
-          downCast<duckdb::BoundAggregateExpression>(*aggregate));
+        return downCast<duckdb::BoundAggregateExpression>(*aggregate)
+          .Function()
+          .NeverFails();
       })) {
     return nullptr;
   }

@@ -78,7 +78,7 @@ Here the third reading is a string, so the column is `JSON`:
 
 <SqlLogicTest id="data/formats/json/mixed_types" />
 
-SereneDB finds the types from the first 20,480 records, across at most 32 files. A value after them that does not fit its column fails the query. A key that is `null` in all of them gets the type `NULL`, and its later values read as `NULL`: raise `sample_size`, or set the columns yourself. Here `sample_size = 2` leaves out the third record:
+SereneDB finds the types from the first 20,480 records, across at most 32 files. A key that is `null` in all of them gets the type `JSON`, which takes any value, or the type `NULL` when there are no other records. A later value that does not fit its column fails the query: raise `sample_size`, or set the columns yourself. Here `sample_size = 2` leaves out the third record:
 
 <SqlLogicTest id="data/formats/json/sample_size" />
 

@@ -393,7 +393,7 @@ bool PerfectAggregateHashTable::FindStates(DataChunk& groups,
 bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
                                         DataChunk& groups, DataChunk& payload) {
   const auto count = groups.size();
-  if (count < ValidityMask::BITS_PER_VALUE ||
+  if (count <= ValidityMask::BITS_PER_VALUE ||
       !runs.Find(groups, count / ClusteredAggr::RUNLENGTH_THRESHOLD)) {
     return false;
   }

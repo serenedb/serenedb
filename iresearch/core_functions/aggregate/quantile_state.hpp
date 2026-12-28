@@ -190,7 +190,7 @@ void SelectQuantiles(AggregateFinalizeData& finalize_data,
   }
 }
 
-inline idx_t FrameWidth(const SubFrames& frames) {
+inline idx_t FrameWidth(std::span<const FrameBounds> frames) {
   idx_t width = 0;
   for (const auto& frame : frames) {
     width += frame.end - frame.start;
@@ -198,7 +198,8 @@ inline idx_t FrameWidth(const SubFrames& frames) {
   return width;
 }
 
-inline idx_t FrameDifference(const SubFrames& lhs, const SubFrames& rhs) {
+inline idx_t FrameDifference(std::span<const FrameBounds> lhs,
+                             std::span<const FrameBounds> rhs) {
   D_ASSERT(lhs.size() == rhs.size());
   const auto distance = [](idx_t a, idx_t b) { return a < b ? b - a : a - b; };
   idx_t difference = 0;
@@ -223,7 +224,8 @@ struct QuantileWindowCosts {
   static constexpr idx_t kTreeSelect = kString ? 24 : 4;
   static constexpr idx_t kTreeBuild = 12;
 
-  static bool Refills(const SubFrames& prevs, const SubFrames& frames) {
+  static bool Refills(std::span<const FrameBounds> prevs,
+                      std::span<const FrameBounds> frames) {
     return prevs.empty() || FrameDifference(prevs, frames) * kUpdate >
                               FrameWidth(frames) * kFill + kFillBase;
   }

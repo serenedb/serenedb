@@ -96,9 +96,9 @@ class ClusteredSortGlobalSourceState : public GlobalSourceState {
 
 ClusteredSort::ClusteredSort(
   ClientContext& client,
-  const std::vector<std::unique_ptr<Expression>>& partition_bys,
-  const Orders& order_bys, const Types& input_types,
-  const std::vector<std::unique_ptr<BaseStatistics>>& partition_stats,
+  std::span<const std::unique_ptr<Expression>> partition_bys,
+  std::span<const BoundOrderByNode> order_bys, const Types& input_types,
+  std::span<const std::unique_ptr<BaseStatistics>> partition_stats,
   const idx_t estimated_cardinality)
   : SortStrategy(input_types),
     hashed(client, partition_bys, order_bys, input_types, partition_stats,

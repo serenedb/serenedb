@@ -501,7 +501,7 @@ bool CheckRequiredOptions(Rule& rule, std::string& error) {
   return true;
 }
 
-bool ParseAddress(const std::vector<AuthField>& fields, size_t& index,
+bool ParseAddress(std::span<const AuthField> fields, size_t& index,
                   AddrMatcher& address, std::string& error) {
   const auto& token = fields[index][0];
   for (const auto& [name, kind] : kAddressKeywords) {

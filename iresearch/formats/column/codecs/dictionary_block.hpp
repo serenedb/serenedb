@@ -51,7 +51,7 @@ struct DictionaryBlock : SegmentScanState {
   virtual duckdb::idx_t DropRejected(std::span<uint32_t> counts) const = 0;
   virtual void ReadEntries(const duckdb::SelectionVector& entries,
                            duckdb::idx_t count, duckdb::Vector& result) = 0;
-  virtual void FindEntries(std::span<const duckdb::string_t> keys,
+  virtual void FindEntries(std::span<const duckdb::string_t> sorted_keys,
                            std::span<const uint8_t> counts, uint8_t most,
                            uint32_t* entries) = 0;
 };

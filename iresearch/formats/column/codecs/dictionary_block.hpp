@@ -34,8 +34,10 @@
 
 namespace irs::codecs {
 
-constexpr bool IsTextDictionary(duckdb::CompressionType type) noexcept {
-  return IsText(type) && ShapeOf(type) == Shape::Dictionary;
+constexpr bool CountsTexts(duckdb::CompressionType type,
+                           uint64_t rows) noexcept {
+  return rows > STANDARD_VECTOR_SIZE && IsText(type) &&
+         ShapeOf(type) == Shape::Dictionary;
 }
 
 struct DictionaryBlock : SegmentScanState {

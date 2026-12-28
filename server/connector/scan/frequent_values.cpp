@@ -75,20 +75,35 @@ void FrequentValues::Reserve(uint64_t slots) {
     return;
   }
   _shift = shift;
-  _slots = std::make_unique<std::atomic<CountedValue*>[]>(slots);
+  _pages = std::make_unique<std::atomic<Page*>[]>(slots / kSlotsPerPage);
   for (auto& worker : _workers) {
     for (auto* value : worker.values) {
-      auto& slot = _slots[value->hash >> _shift];
+      auto& slot = Slot(worker, value->hash);
       value->next = slot.load(std::memory_order_relaxed);
       slot.store(value, std::memory_order_relaxed);
     }
   }
 }
 
+std::atomic<CountedValue*>& FrequentValues::Slot(Worker& worker,
+                                                 duckdb::hash_t hash) {
+  const auto at = hash >> _shift;
+  auto& page = _pages[at / kSlotsPerPage];
+  auto* slots = page.load(std::memory_order_acquire);
+  if (!slots) {
+    auto* fresh = worker.arena.Make<Page>();
+    if (page.compare_exchange_strong(slots, fresh, std::memory_order_acq_rel,
+                                     std::memory_order_acquire)) {
+      slots = fresh;
+    }
+  }
+  return (*slots)[at % kSlotsPerPage];
+}
+
 void FrequentValues::Add(Worker& worker, duckdb::string_t value,
                          uint64_t count) {
   const auto hash = duckdb::Hash(value);
-  auto& slot = _slots[hash >> _shift];
+  auto& slot = Slot(worker, hash);
   auto* first = slot.load(std::memory_order_acquire);
   const CountedValue* searched = nullptr;
   CountedValue* added = nullptr;

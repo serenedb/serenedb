@@ -58,8 +58,8 @@ duckdb::Vector& Counts(const ScanGlobalState& g, duckdb::DataChunk& chunk) {
 
 bool CountsBlock(const irs::ColumnReader& column, size_t block) noexcept {
   const auto& meta = column.DataBlocks()[block];
-  return !column.Patched() && meta.tuple_count > STANDARD_VECTOR_SIZE &&
-         irs::codecs::IsTextDictionary(meta.codec->type);
+  return !column.Patched() &&
+         irs::codecs::CountsTexts(meta.codec->type, meta.tuple_count);
 }
 
 bool HasPlainRows(const irs::ColumnReader& column, size_t block) noexcept {
@@ -436,6 +436,29 @@ std::vector<PlainRows> ListPlainRows(const ScanGlobalState& g) {
   return shared;
 }
 
+bool Chooses(const ScanGlobalState& g, uint64_t counted_rows) {
+  const auto& spec = g.Bind().value_counts;
+  if (spec.limit == 0) {
+    return spec.minimum > 1;
+  }
+  const auto can_choose = [&](uint64_t rows) {
+    return FrequentValues::ChosenAtOnce(spec.limit, rows / 2) != 0;
+  };
+  if (can_choose(STANDARD_VECTOR_SIZE)) {
+    return true;
+  }
+  uint64_t chosen_from = 0;
+  for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
+    const auto* column = CountedColumn(g, seg);
+    const auto blocks = column ? column->DataBlocks().size() : 0;
+    for (size_t block = 0; block != blocks; ++block) {
+      const auto rows = column->DataBlocks()[block].tuple_count;
+      chosen_from += CountsBlock(*column, block) && can_choose(rows) ? rows : 0;
+    }
+  }
+  return 2 * chosen_from >= counted_rows;
+}
+
 void PlanParts(TopValues& top) {
   top.block_parts = top.finds ? 0 : top.frequent->Blocks().size();
   top.parts = top.block_parts + 1 +
@@ -563,40 +586,34 @@ void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
   SDB_ASSERT(!g.Bind().partitions_to_scan);
   uint64_t rows = 0;
   uint64_t plain = 0;
-  uint64_t blocks = 0;
-  uint64_t counted = 0;
-  uint64_t chosen_from = 0;
+  bool shares_rows = false;
+  irs::TextBlocks counted;
   for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
     const auto* column = CountedColumn(g, seg);
     if (!column) {
       continue;
     }
     rows += g.reader[seg].Docs();
-    plain += g.reader[seg].Docs();
-    for (size_t block = 0; block != column->DataBlocks().size(); ++block) {
-      const auto block_rows = column->DataBlocks()[block].tuple_count;
-      if (CountsBlock(*column, block)) {
-        ++blocks;
-        counted += block_rows;
-        if (FrequentValues::ChosenAtOnce(spec.limit, block_rows / 2) != 0) {
-          chosen_from += block_rows;
-        }
-      }
-      if (!HasPlainRows(*column, block)) {
-        plain -= block_rows;
-      }
+    const auto& texts = column->CountedTexts();
+    plain += g.reader[seg].Docs() - texts.constant_rows;
+    if (!column->Patched()) {
+      counted.count += texts.count;
+      counted.rows += texts.rows;
+      plain -= texts.rows;
     }
+    shares_rows |= column->Patched() || texts.other_rows != 0;
   }
   if (16 * plain >= rows) {
     return;
   }
-  g.plain_rows = ListPlainRows(g);
-  const bool chooses =
-    spec.limit == 0 ? spec.minimum > 1 : 2 * chosen_from >= counted;
-  if (chooses && blocks != 0) {
+  if (shares_rows) {
+    g.plain_rows = ListPlainRows(g);
+  }
+  if (counted.count != 0 && Chooses(g, counted.rows)) {
     g.top_values = std::make_unique<TopValues>();
     g.top_values->frequent.emplace(context, spec.limit, spec.minimum, rows,
-                                   blocks, counted, plain, g.workers);
+                                   counted.count, counted.rows, plain,
+                                   g.workers);
   }
 }
 

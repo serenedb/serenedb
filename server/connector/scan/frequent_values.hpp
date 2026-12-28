@@ -22,6 +22,7 @@
 
 #include <absl/base/optimization.h>
 
+#include <array>
 #include <atomic>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
@@ -149,6 +150,10 @@ class FrequentValues {
     std::vector<CountedValue*> listed;
   };
 
+  static constexpr size_t kSlotsPerPage = 512;
+  using Page = std::array<std::atomic<CountedValue*>, kSlotsPerPage>;
+
+  std::atomic<CountedValue*>& Slot(Worker& worker, duckdb::hash_t hash);
   void Add(Worker& worker, duckdb::string_t value, uint64_t count);
   void CheckRoom(const Worker& worker, uint64_t added) noexcept;
   Way FindWay(uint64_t rows, uint64_t rows_seen, uint64_t texts) noexcept;
@@ -168,7 +173,7 @@ class FrequentValues {
   const std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
   const uint64_t _room;
   std::vector<Worker> _workers;
-  std::unique_ptr<std::atomic<CountedValue*>[]> _slots;
+  std::unique_ptr<std::atomic<Page*>[]> _pages;
   uint32_t _shift = 64;
   std::vector<CountedBlock> _blocks;
   std::vector<CountedValue*> _candidates;

@@ -47,6 +47,7 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/formats/column/codecs/dictionary_block.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
@@ -244,6 +245,14 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
     _frame_point_reads |= text && codecs::IsText(codec) &&
                           codecs::ShapeOf(codec) == codecs::Shape::Plain &&
                           !codecs::Sorted(codecs::LeafOf(codec));
+    if (codecs::CountsTexts(codec, m.tuple_count)) {
+      ++_text_blocks.count;
+      _text_blocks.rows += m.tuple_count;
+    } else if (codec == duckdb::CompressionType::COMPRESSION_CONSTANT) {
+      _text_blocks.constant_rows += m.tuple_count;
+    } else if (m.tuple_count > STANDARD_VECTOR_SIZE) {
+      _text_blocks.other_rows += m.tuple_count;
+    }
   }
   FinishStats(std::move(stats));
 }

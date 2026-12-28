@@ -12,6 +12,7 @@
 #include "iresearch/markdown/markdown_utils.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -23,7 +24,9 @@
 #include <array>
 #include <cctype>
 #include <memory>
+#include <optional>
 #include <span>
+#include <utility>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/json_document.hpp"
@@ -2729,46 +2732,101 @@ std::vector<MarkdownWikilink> ExtractWikilinks(
   return wikilinks;
 }
 
-// Blank out inline code spans (`...`) so '#' inside them doesn't produce tags.
-// Equivalent to std::regex_replace on `[^`]*` : each backtick-delimited span
-// becomes a single space.
-static void ScrubInlineCode(std::string_view line, std::string& scrubbed) {
-  scrubbed.clear();
-  size_t k = 0;
-  while (k < line.size()) {
-    const size_t open = line.find('`', k);
-    const size_t close =
-      open == std::string_view::npos ? open : line.find('`', open + 1);
-    if (close == std::string_view::npos) {
-      scrubbed += line.substr(k);
-      return;
-    }
-    scrubbed += line.substr(k, open - k);
-    scrubbed += ' ';  // replace `...` span with a single space
-    k = close + 1;
+struct CodeSpan {
+  const char* begin;
+  const char* end;
+};
+
+using CodeSpans = absl::InlinedVector<CodeSpan, 8>;
+
+static CodeSpans FindCodeSpans(std::string_view text) {
+  struct Run {
+    size_t begin;
+    size_t length;
+  };
+  absl::InlinedVector<Run, 16> runs;
+  for (auto begin = text.find('`'); begin < text.size();) {
+    const auto end = std::min(text.find_first_not_of('`', begin), text.size());
+    runs.push_back({begin, end - begin});
+    begin = text.find('`', end);
   }
+  CodeSpans spans;
+  size_t span_end = 0;
+  uint64_t lengths_left_open = 0;
+  for (size_t i = 0; i < runs.size(); ++i) {
+    const auto before = text.substr(span_end, runs[i].begin - span_end);
+    const auto backslashes = before.size() - before.find_last_not_of('\\') - 1;
+    const auto escaped = backslashes % 2;
+    const auto length = runs[i].length - escaped;
+    const auto mask = length < 64 ? uint64_t{1} << length : 0;
+    if (length == 0 || (lengths_left_open & mask) != 0) {
+      continue;
+    }
+    auto close = i + 1;
+    while (close < runs.size() && runs[close].length != length) {
+      ++close;
+    }
+    if (close == runs.size()) {
+      lengths_left_open |= mask;
+      continue;
+    }
+    span_end = runs[close].begin + length;
+    spans.push_back(
+      {text.data() + runs[i].begin + escaped, text.data() + span_end});
+    i = close;
+  }
+  return spans;
 }
 
-static bool IsTagCharacter(uint32_t c, bool first) {
+static size_t TagCharacterSize(std::string_view text, bool first) {
+  const auto c = static_cast<unsigned char>(text.front());
   if (c < 0x80) {
     return absl::ascii_isalpha(c) || c == '_' ||
            (!first && (absl::ascii_isdigit(c) || c == '/' || c == '-'));
   }
-  const char category = irs::utf8_utils::CharPrimaryCategory(c);
-  return category == 'L' || (!first && (category == 'M' || category == 'N'));
+  const auto* begin = reinterpret_cast<const irs::byte_type*>(text.data());
+  const auto* at = begin;
+  const char category = irs::utf8_utils::CharPrimaryCategory(
+    irs::utf8_utils::ToChar32(at, begin + text.size()));
+  const bool in_tag =
+    category == 'L' || (!first && (category == 'M' || category == 'N'));
+  return in_tag ? static_cast<size_t>(at - begin) : 0;
 }
 
 static size_t TagLength(std::string_view text) {
-  const auto* begin = reinterpret_cast<const irs::byte_type*>(text.data());
-  const auto* end = begin + text.size();
-  const auto* at = begin;
-  for (const auto* character = at; at != end; character = at) {
-    if (!IsTagCharacter(irs::utf8_utils::ToChar32(at, end),
-                        character == begin)) {
-      return static_cast<size_t>(character - begin);
+  size_t length = 0;
+  while (length < text.size()) {
+    const auto size = TagCharacterSize(text.substr(length), length == 0);
+    if (size == 0) {
+      break;
     }
+    length += size;
   }
-  return text.size();
+  return length;
+}
+
+static bool StartsTag(std::string_view text) {
+  return !text.empty() && TagCharacterSize(text, true) != 0;
+}
+
+static size_t FindTag(std::string_view text, size_t at = 0) {
+  at = text.find('#', at);
+  while (at != std::string_view::npos && !StartsTag(text.substr(at + 1))) {
+    at = text.find('#', at + 1);
+  }
+  return at;
+}
+
+static size_t FindLastTag(std::string_view text) {
+  auto at = text.rfind('#');
+  while (at != std::string_view::npos && !StartsTag(text.substr(at + 1))) {
+    at = text.substr(0, at).rfind('#');
+  }
+  return at;
+}
+
+static bool IsBlank(std::string_view line) {
+  return line.find_first_not_of(" \t") == std::string_view::npos;
 }
 
 struct LineRange {
@@ -2779,16 +2837,30 @@ struct LineRange {
 enum class LineKind : uint8_t {
   Text,
   Code,
+  MayBeCode,
   NeedsParser,
 };
 
+static std::string_view FenceRun(std::string_view text) {
+  if (!text.starts_with('`') && !text.starts_with('~')) {
+    return {};
+  }
+  return text.substr(0, text.find_first_not_of(text[0]));
+}
+
+static std::string_view BlockMargin(std::string_view line) {
+  return line.substr(0, line.find_first_not_of(" \t>-+*.)0123456789"));
+}
+
 class CodeLineScan {
  public:
+  bool InList() const { return in_list; }
+
   LineKind Next(std::string_view line) {
     if (lost) {
       return LineKind::NeedsParser;
     }
-    const bool blank = line.find_first_not_of(" \t") == std::string_view::npos;
+    const bool blank = IsBlank(line);
     if (!fence.empty()) {
       return blank ? LineKind::Code : InFence(line);
     }
@@ -2840,8 +2912,12 @@ class CodeLineScan {
   }
 
   LineKind OutOfFence(std::string_view line) {
-    const auto margin =
-      line.substr(0, line.find_first_not_of(" \t>-+*.)0123456789"));
+    if (absl::ascii_isalpha(static_cast<unsigned char>(line.front()))) {
+      in_list = in_list && paragraph != Paragraph::Closed;
+      paragraph = html == Html::None ? Paragraph::Open : Paragraph::Unknown;
+      return LineKind::Text;
+    }
+    const auto margin = BlockMargin(line);
     const auto text = line.substr(margin.size());
     const auto indentation = margin.substr(0, margin.find_first_not_of(" \t"));
     const auto markers = margin.substr(indentation.size());
@@ -2875,14 +2951,7 @@ class CodeLineScan {
     paragraph = !may_be_code && html == Html::None && StartsParagraph(text)
                   ? Paragraph::Open
                   : Paragraph::Unknown;
-    return may_be_code ? LineKind::NeedsParser : LineKind::Text;
-  }
-
-  static std::string_view FenceRun(std::string_view text) {
-    if (!text.starts_with('`') && !text.starts_with('~')) {
-      return {};
-    }
-    return text.substr(0, text.find_first_not_of(text[0]));
+    return may_be_code ? LineKind::MayBeCode : LineKind::Text;
   }
 
   static bool HasCodeIndent(std::string_view margin) {
@@ -2913,10 +2982,39 @@ class CodeLineScan {
   bool lost = false;
 };
 
-static std::vector<LineRange> CodeBlockLines(std::string_view markdown_str) {
+class CodeBlocks {
+ public:
+  explicit CodeBlocks(std::string_view markdown) : _markdown{markdown} {}
+
+  bool Contain(idx_t line, std::string_view text) {
+    if (!_blocks) {
+      _blocks = Parse(_markdown);
+    }
+    while (_next < _blocks->size() && (*_blocks)[_next].end <= line) {
+      ++_next;
+    }
+    return (_next < _blocks->size() && (*_blocks)[_next].begin <= line) ||
+           (_next > 0 && (*_blocks)[_next - 1].end == line && IsFence(text));
+  }
+
+ private:
+  static bool IsFence(std::string_view line) {
+    const auto text = line.substr(BlockMargin(line).size());
+    const auto run = FenceRun(text);
+    return run.size() >= 3 && IsBlank(text.substr(run.size()));
+  }
+
+  static std::vector<LineRange> Parse(std::string_view markdown);
+
+  std::string_view _markdown;
+  std::optional<std::vector<LineRange>> _blocks;
+  size_t _next = 0;
+};
+
+std::vector<LineRange> CodeBlocks::Parse(std::string_view markdown) {
   std::vector<LineRange> blocks;
   const CmarkArenaScope arena;
-  cmark_iter* iter = cmark_iter_new(ParseCmark(arena, markdown_str));
+  cmark_iter* iter = cmark_iter_new(ParseCmark(arena, markdown));
   for (auto event = cmark_iter_next(iter); event != CMARK_EVENT_DONE;
        event = cmark_iter_next(iter)) {
     cmark_node* node = cmark_iter_get_node(iter);
@@ -2941,6 +3039,112 @@ static std::vector<LineRange> CodeBlockLines(std::string_view markdown_str) {
   return blocks;
 }
 
+class BlockStarts {
+ public:
+  bool Next(std::string_view line, bool in_list) {
+    if (line.empty()) {
+      _quotes = 0;
+      _ended = true;
+      return true;
+    }
+    if (absl::ascii_isalpha(static_cast<unsigned char>(line.front()))) {
+      _quotes = _ended ? 0 : _quotes;
+      return std::exchange(_ended, false);
+    }
+    size_t quotes = 0;
+    auto begin = line.find_first_not_of(" \t");
+    while (begin < line.size() && line[begin] == '>') {
+      quotes++;
+      begin = line.find_first_not_of(" \t", begin + 1);
+    }
+    const auto text = line.substr(std::min(begin, line.size()));
+    const bool alone = StandsAlone(text);
+    const auto mark = ItemMark(text);
+    const bool is_item = mark > 0 && (in_list || !IsBlank(text.substr(mark)));
+    const bool starts = _ended || alone || quotes > _quotes || is_item;
+    _ended = alone;
+    if (starts) {
+      _quotes = quotes;
+    }
+    return starts;
+  }
+
+  void End() { _ended = true; }
+
+ private:
+  static constexpr size_t LONGEST_HEADING_MARK = 6;
+  static constexpr size_t LONGEST_ITEM_NUMBER = 9;
+
+  static bool EndsMark(std::string_view text, size_t mark) {
+    return text.size() == mark || text[mark] == ' ' || text[mark] == '\t';
+  }
+
+  static bool StandsAlone(std::string_view text) {
+    if (text.starts_with('|') ||
+        text.find_first_not_of("-=*_ \t") == std::string_view::npos) {
+      return true;
+    }
+    const auto mark = std::min(text.find_first_not_of('#'), text.size());
+    return mark > 0 && mark <= LONGEST_HEADING_MARK && EndsMark(text, mark);
+  }
+
+  static size_t ItemMark(std::string_view text) {
+    size_t mark = 0;
+    if (text.starts_with('-') || text.starts_with('+') ||
+        text.starts_with('*')) {
+      mark = 1;
+    } else if (const auto digits = text.find_first_not_of("0123456789");
+               digits > 0 && digits <= LONGEST_ITEM_NUMBER &&
+               (text[digits] == '.' || text[digits] == ')')) {
+      mark = digits + 1;
+    }
+    return mark > 0 && EndsMark(text, mark) ? mark : 0;
+  }
+
+  size_t _quotes = 0;
+  bool _ended = true;
+};
+
+struct TaggedLine {
+  std::string_view text;
+  idx_t number;
+  size_t first_tag;
+};
+
+struct CodeCursor {
+  const CodeSpan* Covering(const char* at) {
+    for (; !ahead.empty() && ahead.front().end <= at;
+         ahead = ahead.subspan(1)) {
+      behind = ahead.front().end;
+    }
+    return ahead.empty() || at < ahead.front().begin ? nullptr : &ahead.front();
+  }
+
+  std::span<const CodeSpan> ahead;
+  const char* behind = nullptr;
+};
+
+static void AppendTags(const TaggedLine& line, CodeCursor& code,
+                       std::vector<MarkdownTag>& tags) {
+  const auto text = line.text;
+  for (auto k = line.first_tag; k < text.size(); k = FindTag(text, k + 1)) {
+    const auto* at = text.data() + k;
+    if (const auto* span = code.Covering(at)) {
+      k = span->end - text.data() - 1;
+      continue;
+    }
+    // '#' must be at start-of-line or preceded by whitespace.
+    if (k > 0 && at != code.behind &&
+        !absl::ascii_isspace(static_cast<unsigned char>(text[k - 1]))) {
+      continue;
+    }
+    const auto length = TagLength(text.substr(k + 1));
+    tags.push_back({.tag = std::string{text.substr(k + 1, length)},
+                    .line_number = line.number});
+    k += length;
+  }
+}
+
 std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
   std::vector<MarkdownTag> tags;
   if (!absl::StrContains(markdown_str_in, '#')) {
@@ -2963,52 +3167,78 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
   // tag is '#' preceded by start-of-line or whitespace, then a letter/_ and tag
   // chars (allowing nested '/'), excluding pure-numeric (#123) to avoid
   // issue/anchor false positives.
+  auto end = FindLastTag(markdown_str);
+  if (end == std::string_view::npos) {
+    return tags;
+  }
   std::string_view line;
-  std::string scrubbed;
-  size_t line_position = 0;
-  idx_t line_number = body.LineOffset();
+  while (NextLine(markdown_str, end, line) && !IsBlank(line)) {
+  }
+  const auto text = markdown_str.substr(0, end);
+  const auto first_tick = text.find('`');
+  const bool has_ticks = first_tick != std::string_view::npos;
   CodeLineScan scan;
-  size_t parsed_until = 0;
-  while (NextLine(markdown_str, line_position, line)) {
-    line_number++;
+  CodeBlocks code_blocks{text};
+  BlockStarts starts;
+  std::string_view paragraph;
+  absl::InlinedVector<TaggedLine, 8> tagged;
+  const auto finish_paragraph = [&] {
+    if (!tagged.empty()) {
+      const auto spans = FindCodeSpans(paragraph);
+      CodeCursor code{.ahead = spans};
+      for (const auto& line : tagged) {
+        AppendTags(line, code, tags);
+      }
+      tagged.clear();
+    }
+    paragraph = {};
+  };
+  idx_t line_number = 0;
+  size_t next_tag = FindTag(text);
+  size_t next_tick = first_tick;
+  size_t position = 0;
+  for (size_t begin = 0; NextLine(text, position, line); begin = position) {
+    ++line_number;
+    const auto line_end = begin + line.size();
+    if (next_tag < begin) {
+      next_tag = FindTag(text, begin);
+    }
+    if (next_tick < begin) {
+      next_tick = text.find('`', begin);
+    }
+    const bool has_tag = next_tag < line_end;
+    const bool is_marked = has_tag || next_tick < line_end;
+    const bool in_list = scan.InList();
     const auto kind = scan.Next(line);
-    if (kind == LineKind::Code || !absl::StrContains(line, '#')) {
+    if (kind == LineKind::Code ||
+        ((kind == LineKind::NeedsParser ||
+          (kind == LineKind::MayBeCode && is_marked)) &&
+         code_blocks.Contain(line_number, line))) {
+      finish_paragraph();
+      starts.End();
       continue;
     }
-    const auto known_tags = tags.size();
-    ScrubInlineCode(line, scrubbed);
-    for (size_t k = scrubbed.find('#'); k < scrubbed.size();
-         k = scrubbed.find('#', k + 1)) {
-      // '#' must be at start-of-line or preceded by whitespace.
-      if (k > 0 && !std::isspace(static_cast<unsigned char>(scrubbed[k - 1]))) {
-        continue;
+    const TaggedLine tagged_line{line, body.LineOffset() + line_number,
+                                 next_tag - begin};
+    if (!has_ticks) {
+      if (has_tag) {
+        CodeCursor no_code;
+        AppendTags(tagged_line, no_code, tags);
       }
-      const auto length = TagLength(std::string_view(scrubbed).substr(k + 1));
-      if (length == 0) {
-        continue;  // first tag char must be a letter or underscore
-      }
-      MarkdownTag tag;
-      tag.tag = scrubbed.substr(k + 1, length);
-      tag.line_number = line_number;
-      tags.push_back(std::move(tag));
-      k += length;
+      continue;
     }
-    if (kind == LineKind::NeedsParser && tags.size() > known_tags) {
-      parsed_until = line_position;
+    if (starts.Next(line, in_list)) {
+      finish_paragraph();
+    }
+    if (is_marked) {
+      const auto* first = paragraph.empty() ? line.data() : paragraph.data();
+      paragraph = {first, line.data() + line.size()};
+    }
+    if (has_tag) {
+      tagged.push_back(tagged_line);
     }
   }
-  if (parsed_until > 0) {
-    const auto code_blocks =
-      CodeBlockLines(markdown_str.substr(0, parsed_until));
-    auto code = code_blocks.begin();
-    std::erase_if(tags, [&](const MarkdownTag& tag) {
-      const auto body_line = tag.line_number - body.LineOffset();
-      while (code != code_blocks.end() && code->end <= body_line) {
-        ++code;
-      }
-      return code != code_blocks.end() && code->begin <= body_line;
-    });
-  }
+  finish_paragraph();
   return tags;
 }
 

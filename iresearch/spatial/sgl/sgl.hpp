@@ -645,6 +645,12 @@ double get_perimeter(const geometry& geom);
 // Get the total number of vertices in all parts of the geometry
 uint32_t get_total_vertex_count(const geometry& geom);
 
+// Whether no part of the geometry has a vertex
+bool is_empty(const geometry& geom);
+
+// Whether one of the parts of a multi geometry is empty
+bool has_empty_part(const geometry& geom);
+
 // Get the max surface dimension of the geometry, ignoring empty parts
 // Empty geometries are not counted, and if the whole geometry is empty, -1 is
 // returned

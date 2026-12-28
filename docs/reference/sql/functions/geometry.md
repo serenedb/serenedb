@@ -27,8 +27,9 @@ The table below lists the operators that can be used with `GEOMETRY` values.
 | Name | Description |
 | :--- | :---------- |
 | [`ST_Point(x, y)`](#st_point-function) | Creates a point from an X and a Y coordinate |
-| [`ST_MakeLine(start, end)`](#st_makeline-function) | Creates a line between two points |
-| [`ST_MakeLine(geoms)`](#st_makeline-list-function) | Creates a line through a list of points |
+| [`ST_MakePoint(x, y[, z[, m]])`](#st_makepoint-function) | Creates a point from two, three or four coordinates |
+| [`ST_MakeLine(start, end)`](#st_makeline-function) | Creates a line from two points or lines |
+| [`ST_MakeLine(geoms)`](#st_makeline-list-function) | Creates a line through a list of points and lines |
 | [`ST_MakePolygon(shell[, holes])`](#st_makepolygon-function) | Creates a polygon from a closed ring, optionally with holes |
 | [`ST_MakeEnvelope(min_x, min_y, max_x, max_y)`](#st_makeenvelope-function) | Creates a rectangular polygon from minimum and maximum bounds |
 | [`ST_Collect(geoms)`](#st_collect-function) | Collects a list of geometries into a multi-geometry |
@@ -41,15 +42,19 @@ Creates a point from an X and a Y coordinate.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_point" />
 
+#### `ST_MakePoint(x, y[, z[, m]])` {#st_makepoint-function}
+
+Creates a point like `ST_Point`, with Z from three coordinates, and with Z and M from four. The point is `NULL` when one of the coordinates is.
+
 #### `ST_MakeLine(start, end)` {#st_makeline-function}
 
-Creates a line from the point `start` to the point `end`.
+Creates a line from the point `start` to the point `end`. Either can be a line too, whose points are then all part of the result.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_makeline" />
 
 #### `ST_MakeLine(geoms)` {#st_makeline-list-function}
 
-Creates a line through a list of points, in list order.
+Creates a line through a list of points, multipoints and lines, in list order. Where a line starts at the point before it, that point isn't repeated. `NULL` and other geometries in the list are skipped, and a list without any point, multipoint or line gives `NULL`.
 
 #### `ST_MakePolygon(shell[, holes])` {#st_makepolygon-function}
 
@@ -65,7 +70,7 @@ Creates a rectangular polygon from `min_x`, `min_y`, `max_x` and `max_y`.
 
 #### `ST_Collect(geoms)` {#st_collect-function}
 
-Collects an array of geometries into one geometry. Geometries of one type become the matching multi-geometry, mixed types become a `GEOMETRYCOLLECTION`. `NULL` elements are skipped, and an empty array or an array of only `NULL`s yields `NULL`, as in PostGIS.
+Collects an array of geometries into one geometry. Geometries of one type become the matching multi-geometry, mixed types become a `GEOMETRYCOLLECTION`. `NULL` elements are skipped, and an empty array or an array of only `NULL`s yields `NULL`, as in PostGIS. Empty geometries are kept.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_collect" />
 
@@ -77,7 +82,7 @@ Collects every vertex of a geometry into a `MULTIPOINT`.
 
 #### `ST_Multi(geom)` {#st_multi-function}
 
-Wraps a single geometry in the matching multi-geometry. A geometry that is already a multi-geometry is returned unchanged.
+Wraps a single geometry in the matching multi-geometry. A geometry that is already a multi-geometry is returned unchanged. An empty geometry gives an empty multi-geometry.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_multi" />
 
@@ -248,7 +253,7 @@ Returns the number of vertices of a line, and `NULL` for any other geometry. For
 
 #### `ST_NumGeometries(geom)` {#st_numgeometries-function}
 
-Returns the number of geometries in a collection. A single geometry counts as one.
+Returns the number of geometries in a collection. A single geometry counts as one. An empty geometry has none, and neither has a collection in which every member is empty.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_numgeometries" />
 
@@ -288,13 +293,13 @@ Returns the last vertex of a line, and `NULL` for any other geometry. See the `S
 
 #### `ST_Dump(geom)` {#st_dump-function}
 
-Expands a collection into a list of its parts, each with the path that locates it. There is no `ST_GeometryN` in SereneDB, so this is how an individual part is reached.
+Expands a collection into a list of its parts, each with the path that locates it. There is no `ST_GeometryN` in SereneDB, so this is how an individual part is reached. An empty geometry gives an empty list.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_dump" />
 
 #### `ST_CollectionExtract(geom[, type])` {#st_collectionextract-function}
 
-Extracts the elements of one dimension from a collection, as a multi-geometry: `1` for points, `2` for lines, `3` for polygons. Without `type`, the highest dimension present is used.
+Extracts the elements of one dimension from a collection, as a multi-geometry: `1` for points, `2` for lines, `3` for polygons. Without `type`, the highest dimension present is used. Empty elements are left out of the result.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_collectionextract" />
 
@@ -647,7 +652,7 @@ Rotates the geometry around the Y axis. See the `ST_RotateX` example.
 
 #### `ST_Expand(geom, distance)` {#st_expand-function}
 
-Returns the bounding box of the geometry grown by `distance` in every direction.
+Returns the bounding box of the geometry grown by `distance` in every direction, Z and M included. An empty geometry is returned as it is.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_expand" />
 

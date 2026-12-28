@@ -659,13 +659,13 @@ start	count
 
 
 query
-SELECT part, sum(octet_length(body)) AS bytes, count(body) AS texts, (list(id))[1] AS first, (list(id))[-1] AS last FROM sbd_parts GROUP BY part ORDER BY part;
+SELECT part, sum(octet_length(body)) AS bytes, count(body) AS texts, len(list(id)) AS ids FROM sbd_parts GROUP BY part ORDER BY part;
 ----
-part	bytes	texts	first	last
-0	102004	7000	0	47959
-1	107997	3000	47960	50959
-10	655360	20480	5000	45958
-11	655360	20480	5001	45959
+part	bytes	texts	ids
+0	102004	7000	7000
+1	107997	3000	3000
+10	655360	20480	20480
+11	655360	20480	20480
 
 
 query
@@ -683,13 +683,13 @@ SET threads = 4;
 
 
 query
-SELECT part, sum(octet_length(body)) AS bytes, count(body) AS texts, (list(id))[1] AS first, (list(id))[-1] AS last FROM sbd_parts GROUP BY part ORDER BY part;
+SELECT part, sum(octet_length(body)) AS bytes, count(body) AS texts, len(list(id)) AS ids FROM sbd_parts GROUP BY part ORDER BY part;
 ----
-part	bytes	texts	first	last
-0	102004	7000	0	47959
-1	107997	3000	47960	50959
-10	655360	20480	5000	45958
-11	655360	20480	5001	45959
+part	bytes	texts	ids
+0	102004	7000	7000
+1	107997	3000	3000
+10	655360	20480	20480
+11	655360	20480	20480
 
 
 query

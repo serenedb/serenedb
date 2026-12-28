@@ -129,6 +129,26 @@ SELECT count(*) FROM every_id LEFT JOIN even_id USING (id) WHERE a * 2 + coalesc
 ----
 0
 
+query
+EXPLAIN SELECT * FROM (SELECT * FROM guarded) q WHERE b > 0 AND __internal_barrier(c::INT = 1) AND __internal_barrier(__internal_barrier(c::INT < 5)) AND __internal_barrier(__internal_barrier(a::INT = 42))
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*CAST\(a AS INTEGER\)[\s\S]*IRESEARCH_SCAN[\s\S]*CAST\(c AS INTEGER\)[\s\S]*
+
+query
+SELECT * FROM (SELECT * FROM guarded) q WHERE b > 0 AND __internal_barrier(c::INT = 1) AND __internal_barrier(__internal_barrier(c::INT < 5)) AND __internal_barrier(__internal_barrier(a::INT = 42))
+----
+42	2	1
+
+query
+EXPLAIN SELECT * FROM (SELECT * FROM guarded) q WHERE a <> 'x' AND __internal_barrier(c::INT = 1) AND __internal_barrier(__internal_barrier(a::INT = 42))
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*CAST\(a AS INTEGER\)[\s\S]*IRESEARCH_SCAN[\s\S]*CAST\(c AS INTEGER\)[\s\S]*
+
+query
+SELECT * FROM (SELECT * FROM guarded) q WHERE a <> 'x' AND __internal_barrier(c::INT = 1) AND __internal_barrier(__internal_barrier(a::INT = 42))
+----
+42	2	1
+
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)

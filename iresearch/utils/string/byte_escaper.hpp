@@ -36,7 +36,7 @@ class ByteSet {
   ByteSet() = default;
   explicit ByteSet(std::string_view bytes);
 
-  void Add(char byte);
+  void Add(char byte) { AddRange(byte, byte); }
   void AddRange(char first, char last);
 
   uint64_t operator()(const CsvVector& block) const {

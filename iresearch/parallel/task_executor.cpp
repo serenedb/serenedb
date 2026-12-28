@@ -18,6 +18,7 @@
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
@@ -118,7 +119,7 @@ TaskExecutor::TaskExecutor(TaskScheduler& scheduler,
     type(type_p) {}
 
 TaskExecutor::TaskExecutor(ClientContext& context_p, TaskSchedulerType type_p)
-  : scheduler(TaskScheduler::GetScheduler(context_p)),
+  : scheduler(irs::Runtime::Get().Scheduler()),
     token(scheduler.CreateProducer(context_p.GetSchedulerAccount())),
     type(type_p == TaskSchedulerType::ASYNC
            ? TaskScheduler::QueryAsyncPool(context_p)
@@ -262,16 +263,6 @@ void TaskExecutor::DrainTasks(idx_t limit) {
   }
 }
 
-void TaskExecutor::WorkOnTasks() {
-  DrainTasks();
-
-  // check if we ran into any errors while executing the tasks
-  if (HasError()) {
-    // throw the error
-    ThrowError();
-  }
-}
-
 bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
   InterruptFlag interrupted(interrupts, token->producer_lock);
   std::shared_ptr<Task> task;
@@ -306,17 +297,6 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
 }
 
 void TaskExecutor::Join() { DrainTasks(); }
-
-void TaskExecutor::CancelAndDrain() {
-  // make tasks that have not started yet bail out instead of executing their
-  // work
-  cancelled = true;
-  DrainTasks();
-}
-
-bool TaskExecutor::GetTask(std::shared_ptr<Task>& task) {
-  return scheduler.GetTaskFromProducer(*token, task);
-}
 
 TaskExecutor::JoinGuard::JoinGuard(TaskExecutor& executor)
   : executor(executor) {}

@@ -24,7 +24,7 @@
 
 #include <utility>
 
-#include "catalog/transaction.h"
+#include "catalog/transaction.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement.hpp"
@@ -162,9 +162,8 @@ std::shared_ptr<PlanningReads> PreparedStatementData::TakeReads(
 
 void PreparedStatementData::Bind(
   ClientContext& context, const identifier_map_t<BoundParameterData>& values) {
-  D_ASSERT(!unbound_statement ||
-           unbound_statement->named_param_map.size() ==
-             properties.parameter_count);
+  D_ASSERT(!unbound_statement || unbound_statement->named_param_map.size() ==
+                                   properties.parameter_count);
   if (unbound_statement || !value_map.empty()) {
     VerifyParameters(*this, context, values);
   }

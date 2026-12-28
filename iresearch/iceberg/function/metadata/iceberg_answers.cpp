@@ -26,8 +26,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
-#include "catalog/source.h"
+#include "catalog/oid.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"

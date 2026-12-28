@@ -61,8 +61,7 @@ constexpr VectorQuantization CodesOf(VectorQuantization q) noexcept {
   return IsNibble(q) ? SQ4 : q;
 }
 
-using ScalarQuantAxis =
-  ArrayAxis<std::array{SQ8, SQ4, USQ8, USQ4, FP16, BF16}>;
+using ScalarQuantAxis = ArrayAxis<std::array{SQ8, SQ4, USQ8, USQ4, FP16, BF16}>;
 
 constexpr size_t kJointQueries = 4;
 constexpr size_t kTileCodes = 8;
@@ -131,8 +130,8 @@ IRS_FORCE_INLINE F LoadCodes(const uint8_t* code, size_t i) noexcept {
     }
     return __builtin_convertvector(lanes, F);
   } else if constexpr (IsByte(Q)) {
-    return __builtin_convertvector(
-      simd::Load<simd::Vec<uint8_t, kN>>(code + i), F);
+    return __builtin_convertvector(simd::Load<simd::Vec<uint8_t, kN>>(code + i),
+                                   F);
   } else if constexpr (IsNibble(Q)) {
     return __builtin_convertvector(UnpackNibbles<kN>(code + i / 2), F);
   } else if constexpr (Q == FP16) {
@@ -316,8 +315,8 @@ IRS_FORCE_INLINE void ScoreRows(std::span<const ScalarWeights* const> queries,
         codes[k] = row(k < m ? i + k : i);
       }
       for (size_t q = 0; q < joint; q += kJointQueries) {
-        ScoreQueries<Q, L2, F, kJointQueries>(
-          queries.data() + q, codes, d, m, out + q * stride + i, stride);
+        ScoreQueries<Q, L2, F, kJointQueries>(queries.data() + q, codes, d, m,
+                                              out + q * stride + i, stride);
       }
       if constexpr (Rest != 0) {
         ScoreQueries<Q, L2, F, Rest>(queries.data() + joint, codes, d, m,

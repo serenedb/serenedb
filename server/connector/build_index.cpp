@@ -34,13 +34,13 @@
 #include <string>
 #include <utility>
 
-#include "catalog/transaction.h"
-#include "catalog/view.h"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
 #include "connector/search_sink_writer.hpp"
-#include "pg/connection_context.h"
-#include "search/layout.h"
-#include "search/store.h"
-#include "search/writes.h"
+#include "pg/connection_context.hpp"
+#include "search/layout.hpp"
+#include "search/store.hpp"
+#include "search/writes.hpp"
 
 namespace sdb::connector {
 namespace {

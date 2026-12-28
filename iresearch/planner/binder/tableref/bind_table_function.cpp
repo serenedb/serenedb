@@ -29,10 +29,10 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/kind.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
+#include "catalog/builtin.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
 #include "connector/relation_column.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -241,11 +241,10 @@ Identifier OrdinalityName(std::span<const Identifier> names,
   return name;
 }
 
-ShownColumns Binder::ColumnsOfCall(const TableFunctionRef& ref, uint32_t node,
-                                   std::vector<Identifier>& names,
-                                   std::span<const LogicalType> types,
-                                   std::span<const Oid> oids,
-                                   const virtual_column_map_t& virtual_columns) {
+ShownColumns Binder::ColumnsOfCall(
+  const TableFunctionRef& ref, uint32_t node, std::vector<Identifier>& names,
+  std::span<const LogicalType> types, std::span<const Oid> oids,
+  const virtual_column_map_t& virtual_columns) {
   for (idx_t i = 0; i < names.size(); ++i) {
     if (names[i].empty()) {
       names[i] = Identifier{absl::StrCat("C", i)};
@@ -278,16 +277,18 @@ ShownColumns Binder::ColumnsOfCall(const TableFunctionRef& ref, uint32_t node,
     ListColumns(seen, columns);
     recorder->Found(node, {}, std::move(seen));
   }
-  return is_listed ? ListedColumns(ref.seen, std::move(columns),
-                                   virtual_columns, false)
-                   : ColumnsOfNow(std::move(columns));
+  return is_listed
+           ? ListedColumns(ref.seen, std::move(columns), virtual_columns, false)
+           : ColumnsOfNow(std::move(columns));
 }
 
-BoundStatement Binder::BindCall(
-  BoundTableFunction function, const TableFunctionRef& ref,
-  std::vector<Value> parameters, named_argument_map_t named_parameters,
-  std::vector<LogicalType> input_types, std::vector<Identifier> input_names,
-  std::unique_ptr<LogicalOperator>& input_plan) {
+BoundStatement Binder::BindCall(BoundTableFunction function,
+                                const TableFunctionRef& ref,
+                                std::vector<Value> parameters,
+                                named_argument_map_t named_parameters,
+                                std::vector<LogicalType> input_types,
+                                std::vector<Identifier> input_names,
+                                std::unique_ptr<LogicalOperator>& input_plan) {
   const auto index = GenerateTableIndex();
   const auto& alias =
     ref.alias.empty() ? ref.function->Cast<FunctionExpression>().FunctionName()
@@ -332,8 +333,7 @@ BoundStatement Binder::BindCall(
     NotePositions(added, std::min(aliases.size(), result.names.size()));
   };
   if (function.bind_operator) {
-    if (auto plan =
-          function.bind_operator(context, input, index, own_names)) {
+    if (auto plan = function.bind_operator(context, input, index, own_names)) {
       if (!SupportsCache(*plan)) {
         SetAlwaysRequireRebind();
       }
@@ -380,10 +380,10 @@ BoundStatement Binder::BindCall(
     }
   }
   if (!function.bind) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("function ", function.GetName(),
-                            "() is for internal use only"),
-                    CURSOR_POS(ref.query_location.CursorPosition()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("function ", function.GetName(), "() is for internal use only"),
+      CURSOR_POS(ref.query_location.CursorPosition()));
   }
   if (const auto* created = global_binder_state->created;
       GetRecorder() && ref.node != 0 &&
@@ -396,11 +396,10 @@ BoundStatement Binder::BindCall(
            !given->second.GetValue<bool>())) {
         continue;
       }
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG(option, " is not allowed in a stored definition"),
-        ERR_DETAIL("It creates tables in pg_temp."),
-        CURSOR_POS(ref.query_location.CursorPosition()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(option, " is not allowed in a stored definition"),
+                      ERR_DETAIL("It creates tables in pg_temp."),
+                      CURSOR_POS(ref.query_location.CursorPosition()));
     }
   }
   auto bind_data = function.bind(context, input, result.types, own_names);
@@ -681,9 +680,9 @@ BoundStatement Binder::Bind(TableFunctionRef& ref) {
   auto& call = ref.function->Cast<FunctionExpression>();
   const auto found = FindFunctions(call);
   if (!found) {
-    GetLookup().GetFunctions({.name = call.GetQualifiedName(),
-                              .location = call.GetQueryLocation()},
-                             WrittenArguments{call.GetArguments()});
+    GetLookup().GetFunctions(
+      {.name = call.GetQualifiedName(), .location = call.GetQueryLocation()},
+      WrittenArguments{call.GetArguments()});
   }
   SpellCall(call, found);
   const auto* builtin =

@@ -22,7 +22,7 @@
 
 #include <utility>
 
-#include "catalog/builtin.h"
+#include "catalog/builtin.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 
 namespace duckdb {

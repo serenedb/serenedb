@@ -42,10 +42,10 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/remote_files.h"
-#include "catalog/source.h"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/remote_files.hpp"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 
@@ -165,8 +165,7 @@ class IcebergSession final : public catalog::RemoteSession {
               const catalog::RemotePath& target)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_changing) ABSL_LOCKS_EXCLUDED(_mutex);
   void CreateSchema(catalog::RemoteCall& call,
-                    const duckdb::CreateSchemaInfo& info,
-                    std::string_view name)
+                    const duckdb::CreateSchemaInfo& info, std::string_view name)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_changing) ABSL_LOCKS_EXCLUDED(_mutex);
   void CreateTable(catalog::RemoteCall& call,
                    const duckdb::CreateTableInfo& info,
@@ -186,8 +185,8 @@ class IcebergSession final : public catalog::RemoteSession {
     ABSL_LOCKS_EXCLUDED(_changing, _mutex);
   void Rename(catalog::RemoteCall& call, const catalog::RemoteObject& table,
               catalog::RemotePath to) ABSL_LOCKS_EXCLUDED(_changing, _mutex);
-  IcebergOutcome Send(catalog::RemoteCall& call, bool& sent)
-    ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  IcebergOutcome Send(catalog::RemoteCall& call,
+                      bool& sent) ABSL_NO_THREAD_SAFETY_ANALYSIS;
 
   std::optional<catalog::RemoteKeys> KnownKeys(std::string_view type,
                                                std::string_view path) const

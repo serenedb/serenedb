@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/kind.h"
+#include "catalog/kind.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 

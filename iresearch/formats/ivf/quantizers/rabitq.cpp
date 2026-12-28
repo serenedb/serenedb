@@ -1065,8 +1065,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
   void StartBlocks(std::span<QuantizerReader* const> readers) final {
     SDB_ASSERT(!_lay.row_major);
     _joint.Start(
-      readers,
-      [](const QuantizerReader& reader) -> const FastScanLut& {
+      readers, [](const QuantizerReader& reader) -> const FastScanLut& {
         return static_cast<const RaBitQuantizerReader&>(reader)._cur->Lut();
       });
   }

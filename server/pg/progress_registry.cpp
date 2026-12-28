@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/progress_registry.h"
+#include "pg/progress_registry.hpp"
 
 #include <absl/algorithm/container.h>
 

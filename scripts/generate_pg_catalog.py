@@ -45,7 +45,7 @@ object is, on which level SereneDB keeps it, and what each predefined role
 allows).
 Those outputs live in third_party/postgres-cmake, at the paths that the code
 including them spells: server/pg/catalog/generated/*.gen.inc,
-iresearch/pg/catalog/generated/*.gen.inc, server/catalog/privileges.h and
+iresearch/pg/catalog/generated/*.gen.inc, server/catalog/privileges.hpp and
 iresearch/common/enums/role_capability.hpp.
 
 Three outputs come from this repository alone and stay in

@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
+#include "catalog/builtin.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
 #include "iresearch/iceberg/catalog/iceberg_names.hpp"
@@ -56,10 +56,9 @@ std::unique_ptr<FunctionData> Bind(ClientContext& context,
     const auto files =
       IcebergMultiFileReader{nullptr}.ParseFileList(input.inputs.front());
     if (files.size() != 1 || files.front().extended_info) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("'", sdb::remote::kIcebergScan,
-                "' only supports single path as input"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("'", sdb::remote::kIcebergScan,
+                              "' only supports single path as input"));
     }
     info = sdb::remote::NamedScan(context, input, files.front().path,
                                   IcebergOptions{input.named_parameters});

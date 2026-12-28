@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/math.h"
+#include "connector/functions/math.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
@@ -49,7 +49,7 @@
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/function/scalar/date_bucket_rewrite.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/icu/icu-datefunc.hpp>
+#include <iresearch/icu/icu_datefunc.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/optimizer/expression_rewriter.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>

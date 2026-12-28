@@ -33,7 +33,7 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/oid.h"
+#include "catalog/oid.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/store/storage.hpp"

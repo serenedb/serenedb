@@ -24,7 +24,7 @@
 #include <string>
 #include <utility>
 
-#include "search/index_form.h"
+#include "search/index_form.hpp"
 
 namespace sdb::search {
 namespace {

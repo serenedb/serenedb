@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_ann_join.h"
+#include "connector/scan/scan_ann_join.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -44,10 +44,10 @@
 #include <span>
 #include <vector>
 
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
-#include "connector/scan/vector_query.h"
+#include "connector/scan/scan_function.hpp"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
+#include "connector/scan/vector_query.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -144,8 +144,8 @@ class NaturalSide final {
           scope.GetUsingBinding(bound, table->GetBindingAlias());
         const auto& name =
           merged ? merged->name : table->GetColumnDisplayNames()[i];
-        Add({name, table->IsRepeated(i) ? bound : name, table.get(), i,
-             merged});
+        Add(
+          {name, table->IsRepeated(i) ? bound : name, table.get(), i, merged});
       }
     }
   }

@@ -38,11 +38,11 @@
 #include <memory>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/functions/vector.h"
+#include "connector/column_id.hpp"
+#include "connector/functions/vector.hpp"
 #include "connector/optimizer/iresearch_plan_common.hpp"
-#include "connector/scan/scan_ann_join.h"
-#include "connector/scan/scan_function.h"
+#include "connector/scan/scan_ann_join.hpp"
+#include "connector/scan/scan_function.hpp"
 
 namespace sdb::optimizer {
 namespace {
@@ -239,8 +239,8 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
     return nullptr;
   }
   const auto& scan = get.bind_data->Cast<connector::ScanBindData>();
-  if (scan.score.text || scan.score.vector ||
-      scan.ts_dict.Active() || scan.offsets.Active() || scan.search.filter) {
+  if (scan.score.text || scan.score.vector || scan.ts_dict.Active() ||
+      scan.offsets.Active() || scan.search.filter) {
     return nullptr;
   }
   const auto sides = SplitDistance(func, get.table_index);

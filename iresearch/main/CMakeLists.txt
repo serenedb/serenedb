@@ -5,10 +5,10 @@ add_subdirectory(buffered_data)
 
 add_library(duckdb_main_builtins OBJECT builtins.cpp)
 target_compile_definitions(
-  duckdb_main_builtins
-  PRIVATE $<$<BOOL:${SDB_TPC_EXTENSIONS}>:SDB_TPC_EXTENSIONS>)
-set(ALL_OBJECT_FILES ${ALL_OBJECT_FILES}
-                     $<TARGET_OBJECTS:duckdb_main_builtins>)
+    duckdb_main_builtins
+    PRIVATE $<$<BOOL:${SDB_TPC_EXTENSIONS}>:SDB_TPC_EXTENSIONS>
+)
+set(ALL_OBJECT_FILES ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_main_builtins>)
 
 add_library_unity(
   duckdb_main
@@ -30,7 +30,10 @@ add_library_unity(
   result_format.cpp
   result_unit.cpp
   retained_result_collection.cpp
-  user_settings.cpp)
+  user_settings.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_main>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_main>
+    PARENT_SCOPE
+)

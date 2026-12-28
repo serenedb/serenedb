@@ -31,7 +31,7 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 

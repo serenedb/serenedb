@@ -27,8 +27,8 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
 #include "iresearch/common/enums/on_create_conflict.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"

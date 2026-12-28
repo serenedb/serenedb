@@ -40,9 +40,9 @@
 #include <optional>
 #include <utility>
 
-#include "connector/functions/ts_query_codec.h"
+#include "connector/functions/ts_query_codec.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "search.h"
+#include "search.hpp"
 #include "ts_common.hpp"
 
 namespace sdb::connector {

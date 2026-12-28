@@ -25,7 +25,7 @@
 #include <string_view>
 #include <vector>
 
-#include "network/proxy_protocol.h"
+#include "network/proxy_protocol.hpp"
 
 using namespace sdb::network;
 

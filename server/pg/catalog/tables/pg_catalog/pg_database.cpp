@@ -20,7 +20,7 @@
 
 #include <string_view>
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 using sdb::catalog::DatabaseDefinition;
 using sdb::catalog::Object;

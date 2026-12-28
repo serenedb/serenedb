@@ -27,12 +27,12 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/names.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/views/system_views.h"
-#include "search/store.h"
+#include "catalog/names.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/views/system_views.hpp"
+#include "search/store.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::NameSet;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_options.h"
+#include "connector/index_options.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -43,9 +43,9 @@
 #include <string>
 #include <vector>
 
-#include "catalog/statement/table.h"
-#include "connector/functions/vector.h"
-#include "pg/connection_context.h"
+#include "catalog/statement/table.hpp"
+#include "connector/functions/vector.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -499,15 +499,13 @@ irs::ColumnOptions ReadVectorOptions(duckdb::ClientContext& context,
                                      const catalog::Options& options) {
   const auto dimension = VectorDimension(type);
   if (dimension == 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("Column '", column,
-              "' must be FLOAT[N] or FLOAT[N][] to use the '", method,
-              "' opclass, not ", type.ToString()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Column '", column,
+                            "' must be FLOAT[N] or FLOAT[N][] to use the '",
+                            method, "' opclass, not ", type.ToString()));
   }
-  VectorReader reader{{.method = method, .column = column},
-                      dimension,
-                      IsMultiVector(type)};
+  VectorReader reader{
+    {.method = method, .column = column}, dimension, IsMultiVector(type)};
   return method == catalog::kIvfKeyMethod
            ? std::move(reader).Ivf(context, options)
            : std::move(reader).Hnsw(options);

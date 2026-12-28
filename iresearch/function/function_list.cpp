@@ -112,8 +112,8 @@ FunctionDescription Describe(const StaticFunction& function,
                            : RuntimeConfig::ParseLogicalType(parts.second));
   }
   result.description = PartOf(SplitParts(function.description, '\1'), variant);
-  result.examples = ExamplesOf(
-    function, PartOf(SplitParts(function.example, '\1'), variant));
+  result.examples =
+    ExamplesOf(function, PartOf(SplitParts(function.example, '\1'), variant));
   for (const auto category : SplitParts(
          PartOf(SplitParts(function.categories, '\1'), variant), ',')) {
     result.categories.emplace_back(category);

@@ -20,9 +20,9 @@
 
 #include "iresearch/parser/keyword_reference.hpp"
 
-#include "catalog/builtin.h"
-#include "catalog/kind.h"
-#include "catalog/oid.h"
+#include "catalog/builtin.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/oid.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 
 namespace duckdb {

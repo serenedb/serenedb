@@ -27,15 +27,15 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/definition.h"
-#include "catalog/remote_plan.h"
-#include "catalog/statement/change.h"
-#include "catalog/statement/create.h"
-#include "catalog/transaction.h"
-#include "connector/search_sink_rows.h"
-#include "connector/table_write.h"
-#include "search/layout.h"
-#include "search/store.h"
+#include "catalog/definition.hpp"
+#include "catalog/remote_plan.hpp"
+#include "catalog/statement/change.hpp"
+#include "catalog/statement/create.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/search_sink_rows.hpp"
+#include "connector/table_write.hpp"
+#include "search/layout.hpp"
+#include "search/store.hpp"
 
 namespace sdb::connector {
 namespace {

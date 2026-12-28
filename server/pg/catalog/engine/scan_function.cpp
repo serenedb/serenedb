@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/scan_function.h"
+#include "pg/catalog/engine/scan_function.hpp"
 
 #include <algorithm>
 #include <iresearch/common/serializer/serializer.hpp>
@@ -33,7 +33,7 @@
 #include <string>
 #include <utility>
 
-#include "connector/column_id.h"
+#include "connector/column_id.hpp"
 
 namespace sdb::pg {
 namespace {

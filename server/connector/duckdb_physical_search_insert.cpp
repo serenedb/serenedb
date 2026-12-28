@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_physical_search_insert.h"
+#include "connector/duckdb_physical_search_insert.hpp"
 
 #include <bitset>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -27,12 +27,12 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/transaction.h"
-#include "catalog/view.h"
-#include "connector/row_position.h"
-#include "search/search_table_changes.h"
-#include "search/store.h"
-#include "search/table_keys.h"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
+#include "connector/row_position.hpp"
+#include "search/search_table_changes.hpp"
+#include "search/store.hpp"
+#include "search/table_keys.hpp"
 
 namespace sdb::connector {
 namespace {

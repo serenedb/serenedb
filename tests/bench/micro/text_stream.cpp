@@ -27,7 +27,7 @@
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <random>
 
-#include "bench_token_sink.h"
+#include "bench_token_sink.hpp"
 #include "test_resources.hpp"
 
 namespace {

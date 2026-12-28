@@ -1,0 +1,110 @@
+[
+  {
+    "class": "interval_t",
+    "includes": [
+      "iresearch/types/interval.hpp"
+    ],
+    "members": [
+      {
+        "id": 1,
+        "name": "months",
+        "type": "int32_t"
+      },
+      {
+        "id": 2,
+        "name": "days",
+        "type": "int32_t"
+      },
+      {
+        "id": 3,
+        "name": "micros",
+        "type": "int64_t"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ColumnIndex",
+    "write_only": true,
+    "includes": [
+      "iresearch/types/column_index.hpp"
+    ],
+    "members": [
+      {
+        "id": 1,
+        "name": "index",
+        "type": "idx_t"
+      },
+      {
+        "id": 2,
+        "name": "child_indexes",
+        "type": "std::vector<ColumnIndex>"
+      },
+      {
+        "id": 3,
+        "name": "index_type",
+        "type": "ColumnIndexType",
+        "default": "ColumnIndexType::FULL_READ"
+      },
+      {
+        "id": 4,
+        "name": "type",
+        "type": "LogicalType",
+        "default": "LogicalType::INVALID"
+      },
+      {
+        "id": 5,
+        "name": "field",
+        "type": "std::string",
+        "default": "\"\""
+      },
+      {
+        "id": 6,
+        "name": "has_index",
+        "type": "bool",
+        "default": "true"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "StorageIndex",
+    "write_only": true,
+    "includes": [
+      "iresearch/types/storage_index.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "has_index",
+        "type": "bool"
+      },
+      {
+        "id": 101,
+        "name": "index",
+        "type": "idx_t"
+      },
+      {
+        "id": 102,
+        "name": "field",
+        "type": "std::string"
+      },
+      {
+        "id": 103,
+        "name": "type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 104,
+        "name": "index_type",
+        "type": "StorageIndexType"
+      },
+      {
+        "id": 105,
+        "name": "child_indexes",
+        "type": "std::vector<StorageIndex>"
+      }
+    ],
+    "pointer_type": "none"
+  }
+]

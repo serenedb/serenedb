@@ -32,13 +32,6 @@
 #include <cerrno>
 #include <chrono>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/network/asio_awaitable.hpp>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/posix.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -48,6 +41,14 @@
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
+
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/posix.hpp"
+#include "server/network/io/asio_awaitable.hpp"
+#include "server/network/io/asio_ns.hpp"
+#include "server/network/io/thread_pool.hpp"
 
 namespace sdb::network {
 

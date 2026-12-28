@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/transactions.hpp"
+#include "server/catalog/transactions.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -26,25 +26,25 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/containers/sort_unique.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
 #include <utility>
 
-#include "catalog/record.hpp"
-#include "catalog/sequence.hpp"
-#include "search/task.hpp"
-#include "search/version_chain_impl.hpp"
-#include "search/wal_recovery.hpp"
-#include "server/utils/lifecycle.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/lifecycle.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/sequence.hpp"
+#include "server/storage/log/wal_recovery.hpp"
+#include "server/storage/maintenance/loop.hpp"
+#include "server/storage/version_chain_impl.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -360,7 +360,6 @@ SessionSlot& Transactions::JoinSession(const Login& login) {
   slot->client = login.client;
   slot->process = login.process;
   slot->session = _last_session.fetch_add(1, std::memory_order_relaxed) + 1;
-  _open_sessions.fetch_add(1, std::memory_order_relaxed);
   return Link(std::move(slot));
 }
 
@@ -372,10 +371,8 @@ void Transactions::Leave(SessionSlot& slot) noexcept {
     {
       absl::MutexLock lock{&_walk_mutex};
       objects = std::move(slot.objects);
-      slot.context.reset();
       slot.left.store(true, std::memory_order_release);
     }
-    _open_sessions.fetch_sub(1, std::memory_order_relaxed);
     PlaceLeft();
   } else {
     slot.left.store(true, std::memory_order_release);
@@ -385,12 +382,6 @@ void Transactions::Leave(SessionSlot& slot) noexcept {
   if (dead > std::max(kMinDeadSlots, live)) {
     RequestCollect();
   }
-}
-
-void Transactions::SetContext(SessionSlot& slot,
-                              duckdb::ClientContext& context) {
-  absl::MutexLock lock{&_walk_mutex};
-  slot.context = context.weak_from_this();
 }
 
 void Transactions::SetObjects(SessionSlot& slot,
@@ -408,7 +399,6 @@ std::vector<SessionInfo> Transactions::Sessions() {
         .number = slot.session,
         .login = slot.login.load(std::memory_order_relaxed),
         .place = slot.place.load(std::memory_order_relaxed),
-        .context = slot.context,
         .objects = slot.objects,
       });
     }

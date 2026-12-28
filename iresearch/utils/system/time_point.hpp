@@ -1,0 +1,54 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/base/internal/cycleclock.h>
+
+#include <chrono>
+#include <vector>
+
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+
+namespace duckdb {
+
+//! Monotonic clock time point, which is used to measure intervals.
+class TimePoint {
+ public:
+  TimePoint() = default;
+
+  static TimePoint Tick() { return TimePoint(Now()); }
+  static int64_t Now() { return absl::base_internal::CycleClock::Now(); }
+  static int64_t FromNanos(int64_t nanos);
+  static int64_t ToNanos(int64_t ticks);
+
+  // Get current monotonic clock time in milliseconds.
+  static int64_t GetTickMs();
+  // Get two timepoints difference in different units
+  static double ElapsedSeconds(const TimePoint& start, const TimePoint& end);
+  static int64_t ElapsedMillis(const TimePoint& start, const TimePoint& end);
+  static int64_t ElapsedMicros(const TimePoint& start, const TimePoint& end);
+  static int64_t ElapsedNanos(const TimePoint& start, const TimePoint& end);
+
+  // Get the elapsed time since the start timepoint in different units
+  double ElapsedSeconds() const;
+  int64_t ElapsedMillis() const;
+  int64_t ElapsedMicros() const;
+  int64_t ElapsedNanos() const;
+
+ private:
+  explicit TimePoint(int64_t ticks_p) : ticks(ticks_p) {}
+
+  int64_t ticks = 0;
+};
+
+}  // namespace duckdb

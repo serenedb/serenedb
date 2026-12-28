@@ -13,13 +13,14 @@
 #include <absl/strings/ascii.h>
 
 #include <algorithm>
+#include <memory>
 #include <span>
 #include <utility>
 
 #include "catalog/builtin.hpp"
+#include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/aggregate/aggregate_runs.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -60,33 +61,25 @@ class ElementUpdate {
   }
 
   void Update(const UnifiedVectorFormat& lists, const data_ptr_t* states,
-              idx_t count, const Vector& elements, AggregateInputData& input) {
+              idx_t count, const Vector& elements, AggregateInputData& input,
+              ValidityMask& result_validity) {
     DataChunk arguments;
     arguments.InitializeEmpty(_types);
     if (_takes_runs) {
-      UpdateRuns(lists, states, count, elements, arguments, input);
+      UpdateRuns(lists, states, count, elements, arguments, input,
+                 result_validity);
     } else {
-      UpdateRows(lists, states, count, elements, arguments, input);
+      UpdateRows(lists, states, count, elements, arguments, input,
+                 result_validity);
     }
   }
 
  private:
-  template<typename Visit>
-  static void VisitLists(const UnifiedVectorFormat& lists,
-                         const data_ptr_t* states, idx_t count, Visit&& visit) {
-    const auto* const entries =
-      UnifiedVectorFormat::GetData<list_entry_t>(lists);
-    for (idx_t i = 0; i < count; ++i) {
-      const auto list = lists.sel->get_index(i);
-      if (lists.validity.RowIsValid(list)) {
-        visit(entries[list], states[i]);
-      }
-    }
-  }
+  using Run = ClusteredAggr::GroupRun;
 
   void UpdateRuns(const UnifiedVectorFormat& lists, const data_ptr_t* states,
                   idx_t count, const Vector& elements, DataChunk& arguments,
-                  AggregateInputData& input) {
+                  AggregateInputData& input, ValidityMask& result_validity) {
     const auto& children = _aggregate.GetChildren();
     arguments.data[0].Reference(elements);
     for (idx_t i = 1; i < children.size(); ++i) {
@@ -95,43 +88,71 @@ class ElementUpdate {
         count_t(elements.size()));
     }
     arguments.SetCardinalityUnsafe(elements.size());
-    const auto flush = [&] {
-      _runs.Update(_aggregate.Function(), arguments, input);
+    const auto update = [&](std::span<Run> runs) {
       _state.InterruptCheck();
+      const ClusteredAggr clustered{runs, _clustering};
+      _aggregate.Function().GetStateClusterUpdateCallback()(
+        arguments.data.data(), input, arguments.ColumnCount(), clustered,
+        elements.size());
     };
-    VisitLists(lists, states, count, [&](list_entry_t list, data_ptr_t state) {
-      while (list.length != 0) {
-        const auto rows = std::min<idx_t>(list.length, STANDARD_VECTOR_SIZE);
-        _runs.Add(list.offset, rows, state);
-        list.offset += rows;
-        list.length -= rows;
-        if (_runs.Size() == STANDARD_VECTOR_SIZE) {
-          flush();
+    const auto* const entries =
+      UnifiedVectorFormat::GetData<list_entry_t>(lists);
+    auto* const runs = _runs.get();
+    idx_t size = 0;
+    idx_t longest = 0;
+    for (idx_t i = 0; i < count; ++i) {
+      const auto list = lists.sel->get_index(i);
+      if (!lists.validity.RowIsValid(list)) {
+        result_validity.SetInvalid(i);
+        continue;
+      }
+      const auto [offset, rows] = entries[list];
+      runs[size] = {states[i], nullptr, 0, rows, offset};
+      size += rows != 0;
+      longest = std::max<idx_t>(longest, rows);
+    }
+    if (size == 0) {
+      return;
+    }
+    const std::span lists_with_rows{runs, size};
+    if (longest > STANDARD_VECTOR_SIZE) {
+      for (auto& run : lists_with_rows) {
+        while (run.count > STANDARD_VECTOR_SIZE) {
+          auto part = run;
+          part.count = STANDARD_VECTOR_SIZE;
+          update({&part, 1});
+          run.begin += STANDARD_VECTOR_SIZE;
+          run.count -= STANDARD_VECTOR_SIZE;
         }
       }
-    });
-    if (_runs.Size() != 0) {
-      flush();
     }
+    update(lists_with_rows);
   }
 
   void UpdateRows(const UnifiedVectorFormat& lists, const data_ptr_t* states,
                   idx_t count, const Vector& elements, DataChunk& arguments,
-                  AggregateInputData& input) {
+                  AggregateInputData& input, ValidityMask& result_validity) {
     auto* const rows = _rows.data();
     auto* const row_states =
       FlatVector::GetDataMutable<data_ptr_t>(_row_states);
+    const auto* const entries =
+      UnifiedVectorFormat::GetData<list_entry_t>(lists);
     idx_t size = 0;
-    VisitLists(lists, states, count, [&](list_entry_t list, data_ptr_t state) {
-      const auto end = list.offset + list.length;
-      for (auto row = list.offset; row < end; ++row) {
+    for (idx_t i = 0; i < count; ++i) {
+      const auto list = lists.sel->get_index(i);
+      if (!lists.validity.RowIsValid(list)) {
+        result_validity.SetInvalid(i);
+        continue;
+      }
+      const auto end = entries[list].offset + entries[list].length;
+      for (auto row = entries[list].offset; row < end; ++row) {
         if (size == STANDARD_VECTOR_SIZE) {
           UpdateBatch(std::exchange(size, 0), elements, arguments, input);
         }
         rows[size] = UnsafeNumericCast<sel_t>(row);
-        row_states[size++] = state;
+        row_states[size++] = states[i];
       }
-    });
+    }
     if (size != 0) {
       UpdateBatch(size, elements, arguments, input);
     }
@@ -167,7 +188,9 @@ class ElementUpdate {
   const BoundAggregateExpression& _aggregate;
   std::vector<LogicalType> _types;
   bool _takes_runs;
-  AggregateRuns _runs;
+  std::unique_ptr<Run[]> _runs =
+    std::make_unique_for_overwrite<Run[]>(STANDARD_VECTOR_SIZE);
+  ClusteredAggrState _clustering;
   SelectionVector _rows{STANDARD_VECTOR_SIZE};
   Vector _row_states{LogicalType::POINTER};
   std::unique_ptr<ExpressionExecutor> _executor;
@@ -303,7 +326,6 @@ void ListAggregateFunction(DataChunk& args, ExpressionState& state,
 
   UnifiedVectorFormat lists_data;
   lists.ToUnifiedFormat(lists_data);
-  result_validity.CopySel(lists_data.validity, *lists_data.sel, 0, 0, count);
 
   // state_buffer holds the state for each list of this chunk
   const idx_t size = aggr.Function().GetStateSize(aggr.BindInfo().get());
@@ -316,7 +338,8 @@ void ListAggregateFunction(DataChunk& args, ExpressionState& state,
                                      state_vector, count, allocator);
   local_state.elements.Update(lists_data,
                               FlatVector::GetData<data_ptr_t>(state_vector),
-                              count, elements, aggr_input_data);
+                              count, elements, aggr_input_data,
+                              result_validity);
 
   // finalize all the aggregate states
   aggr.Function().GetStateFinalizeCallback()(state_vector, aggr_input_data,

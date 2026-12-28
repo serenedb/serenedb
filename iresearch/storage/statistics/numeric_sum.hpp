@@ -69,23 +69,41 @@ struct ValueSum<hugeint_t> {
 };
 
 template<typename T>
+IRS_FORCE_INLINE T ValueOrZero(T value, bool is_valid) {
+  if constexpr (std::is_same_v<T, hugeint_t>) {
+    return hugeint_t(is_valid ? value.upper : 0, is_valid ? value.lower : 0);
+  } else {
+    return is_valid ? value : T(0);
+  }
+}
+
+template<typename T>
 std::optional<hugeint_t> SumOfValues(const T* values,
                                      const ValidityMask& validity, idx_t from,
                                      idx_t to) {
   using Sum = std::optional<hugeint_t>;
   return irs::WithAvx512([&]() IRS_FORCE_INLINE -> Sum {
     ValueSum<T> sum;
-    if (validity.CannotHaveNull()) {
-      for (idx_t row = from; row < to; ++row) {
+    const auto add_valid = [&](idx_t row, idx_t end) IRS_FORCE_INLINE {
+      for (; row < end; ++row) {
         sum.Add(values[row]);
       }
+    };
+    if (validity.CannotHaveNull()) {
+      add_valid(from, to);
       return sum.Total();
     }
     for (const auto [row, rows, valid] : ValidityWords(validity, from, to)) {
-      for (idx_t i = 0; i < rows; ++i) {
-        sum.Add((valid >> i) & 1 ? values[row + i] : T(0));
+      if (valid == ValidityMask::EntryWithValidBits(rows)) {
+        continue;
       }
+      add_valid(from, row);
+      for (idx_t i = 0; i < rows; ++i) {
+        sum.Add(ValueOrZero(values[row + i], (valid >> i) & 1));
+      }
+      from = row + rows;
     }
+    add_valid(from, to);
     return sum.Total();
   });
 }

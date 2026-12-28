@@ -27,6 +27,11 @@ struct ClusteredStateCopy {
     if (first == rows.count) {
       return;
     }
+    if (rows.count == 1) {
+      OP::template Operation<INPUT_TYPE, STATE, OP>(state, values[rows[0]],
+                                                    input);
+      return;
+    }
     STATE local = state;
     const auto update = [&](idx_t row) {
       OP::template Operation<INPUT_TYPE, STATE, OP>(local, values[row], input);

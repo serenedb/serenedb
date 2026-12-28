@@ -507,7 +507,25 @@ static std::unique_ptr<LogicalOperator> ExtractJoinRelation(
   throw InternalException("Could not find relation in parent node (?)");
 }
 
-void QueryGraphManager::ClearExtractedExpressions() {
+static void KeepColumnsOfMovedFilters(
+  LogicalOperator& op,
+  const reference_set_t<const LogicalOperator>& moved_filters) {
+  StackDepth::Check();
+  if (op.children.size() != 1) {
+    return;
+  }
+  LogicalOperatorVisitor::RewriteChild(
+    op, 0, [&](std::unique_ptr<LogicalOperator>& child) {
+      KeepColumnsOfMovedFilters(*child, moved_filters);
+    });
+  if (moved_filters.contains(op)) {
+    downCast<LogicalFilter>(op).projection_map.clear();
+  }
+}
+
+reference_set_t<const LogicalOperator>
+QueryGraphManager::ClearExtractedExpressions() {
+  reference_set_t<const LogicalOperator> moved_filters;
   for (auto& operator_ref : filter_operators) {
     auto& op = operator_ref.get();
     if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
@@ -521,10 +539,13 @@ void QueryGraphManager::ClearExtractedExpressions() {
       relation_manager.ExtractBindings(*expression, bindings);
       if (bindings.empty()) {
         remaining_expressions.push_back(std::move(expression));
+      } else {
+        moved_filters.insert(op);
       }
     }
     op.expressions = std::move(remaining_expressions);
   }
+  return moved_filters;
 }
 
 std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
@@ -538,7 +559,7 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
     return plan;
   }
   // now we have to rewrite the plan
-  ClearExtractedExpressions();
+  const auto moved_filters = ClearExtractedExpressions();
 
   auto& total_relation = GetTotalRelation();
 
@@ -546,6 +567,9 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
   std::vector<std::unique_ptr<LogicalOperator>> extracted_relations;
   extracted_relations.reserve(relation_manager.NumRelations());
   for (auto& relation : relation_manager.GetRelations()) {
+    if (!moved_filters.empty()) {
+      KeepColumnsOfMovedFilters(relation->op, moved_filters);
+    }
     extracted_relations.push_back(ExtractJoinRelation(relation));
   }
 
@@ -737,6 +761,8 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
         join->children.push_back(std::move(left.op));
         join->children.push_back(std::move(right.op));
         join->conditions = std::move(descriptor->conditions);
+        join->selects_outer_rows = descriptor->selects_outer_rows;
+        join->looks_up_outer_rows = descriptor->looks_up_outer_rows;
         if (descriptor->type == JoinOrderOperatorType::INNER) {
           OrientInnerConditions(relation_manager, set_manager, join->conditions,
                                 *left.set, *right.set);

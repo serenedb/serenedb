@@ -819,11 +819,18 @@ std::optional<catalog::RecordBuffer> Store::SnapshotRecord(
   const StoreVersion& state, irs::Parallel parallel) const {
   const auto& stored = state.layout->CommittedConfig()->table_columns;
   StoreDelta delta;
+  if (state.insertion_order) {
+    delta.insertion_order = 0;
+    delta.first_place = state.first_place;
+  }
   for (const auto& entry : state.entries) {
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
       delta.add.push_back(entry->segment->Entry());
+      if (state.insertion_order) {
+        delta.runs.push_back(entry->runs);
+      }
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
           SegmentDelta{.segment = entry->Id(), .deleted = deleted});
@@ -981,8 +988,15 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
         _claim = {};
         return;
       }
-      _views.push_back(*segment);
       _entries.push_back(entry);
+    }
+    if (_cold->insertion_order) {
+      absl::c_sort(_entries, [](const auto& lhs, const auto& rhs) {
+        return lhs->runs->front().place < rhs->runs->front().place;
+      });
+    }
+    for (const auto& entry : _entries) {
+      _views.push_back(entry->View());
     }
     _id = irs::NextSegmentId(catalog::SegmentIds());
     _merger.emplace(store._writes,
@@ -1320,10 +1334,7 @@ bool Store::FinishReplay() {
   }
   try {
     const bool replayed = _replay.Replayed();
-    const auto memory_end = _replay.MemoryEnd();
-    auto manifest = _replay.Manifest();
-    Recover(std::move(_replay).Entries(*this, *CurrentLayout()), memory_end,
-            std::move(manifest));
+    Recover(std::move(_replay));
     _replay = StoreReplay{};
     return replayed;
   } catch (const std::exception& e) {

@@ -12,7 +12,7 @@ statement ok
 VACUUM (FLUSH_TABLE) bss;
 
 statement ok
-SET threads = 4;
+SET threads = 3;
 
 statement ok
 DELETE FROM bss WHERE id % 7 = 0 OR id BETWEEN 10000 AND 19999;
@@ -30,7 +30,7 @@ query
 SELECT value AS segments FROM sdb_metrics WHERE metric = 'num_segments' AND relation_id = 'bss'::regclass;
 ----
 segments
-4
+3
 
 query
 SELECT count(*), sum(id) FROM bss;

@@ -44,7 +44,7 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 
@@ -119,7 +119,7 @@ class IcebergChange final {
   template<typename Edit>
   void Change(Edit&& edit);
   template<typename T>
-  T& Add(std::optional<T> Update::*kind, std::string_view action);
+  T& Add(std::optional<T> Update::* kind, std::string_view action);
   std::shared_ptr<IcebergPending> NextPending(duckdb::ClientContext& context);
   void AddRows(std::shared_ptr<IcebergPending> pending,
                duckdb::IcebergSnapshotOperationType operation,

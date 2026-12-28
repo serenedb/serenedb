@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/equality_deletes.h"
+#include "connector/equality_deletes.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

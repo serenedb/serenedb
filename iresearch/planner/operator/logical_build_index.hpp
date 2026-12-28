@@ -26,8 +26,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
-#include "connector/column_id.h"
+#include "catalog/oid.hpp"
+#include "connector/column_id.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_command.hpp"

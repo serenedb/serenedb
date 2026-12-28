@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/record.h"
+#include "catalog/record.hpp"
 
 #include <algorithm>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
@@ -30,10 +30,10 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/definition_io.h"
-#include "catalog/operation.h"
-#include "search/log_entry.h"
+#include "catalog/definition.hpp"
+#include "catalog/definition_io.hpp"
+#include "catalog/operation.hpp"
+#include "search/log_entry.hpp"
 
 namespace sdb::catalog {
 namespace {

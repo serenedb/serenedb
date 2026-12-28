@@ -1,3 +1,14 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
@@ -9,67 +20,74 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(std::unique_ptr<LogicalOperator> op,
-                                                              irs::containers::NodeHashSet<TableIndex> &left_bindings,
-                                                              irs::containers::NodeHashSet<TableIndex> &right_bindings) {
-	auto &join = op->Cast<LogicalJoin>();
-	D_ASSERT(join.join_type == JoinType::INNER);
-	if (op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
-		op = PushFiltersIntoDelimJoin(std::move(op));
-		return FinishPushdown(std::move(op));
-	}
-	// inner join: gather all the conditions of the inner join and add to the filter list
-	if (op->type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
-		auto &any_join = join.Cast<LogicalAnyJoin>();
-		// any join: only one filter to add
-		if (AddFilter(std::move(any_join.condition)) == FilterResult::UNSATISFIABLE) {
-			// filter statically evaluates to false, strip tree
-			return std::make_unique<LogicalEmptyResult>(std::move(op));
-		}
-	} else {
-		// comparison join
-		D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
-		auto &comp_join = join.Cast<LogicalComparisonJoin>();
-		// turn the conditions into filters
-		for (auto &i : comp_join.conditions) {
-			auto condition = JoinCondition::CreateExpression(std::move(i));
-			if (AddFilter(std::move(condition)) == FilterResult::UNSATISFIABLE) {
-				// filter statically evaluates to false, strip tree
-				return std::make_unique<LogicalEmptyResult>(std::move(op));
-			}
-		}
-	}
-	GenerateFilters();
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(
+  std::unique_ptr<LogicalOperator> op,
+  irs::containers::NodeHashSet<TableIndex>& left_bindings,
+  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  auto& join = op->Cast<LogicalJoin>();
+  D_ASSERT(join.join_type == JoinType::INNER);
+  if (op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
+    op = PushFiltersIntoDelimJoin(std::move(op));
+    return FinishPushdown(std::move(op));
+  }
+  // inner join: gather all the conditions of the inner join and add to the
+  // filter list
+  if (op->type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
+    auto& any_join = join.Cast<LogicalAnyJoin>();
+    // any join: only one filter to add
+    if (AddFilter(std::move(any_join.condition)) ==
+        FilterResult::UNSATISFIABLE) {
+      // filter statically evaluates to false, strip tree
+      return std::make_unique<LogicalEmptyResult>(std::move(op));
+    }
+  } else {
+    // comparison join
+    D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
+    auto& comp_join = join.Cast<LogicalComparisonJoin>();
+    // turn the conditions into filters
+    for (auto& i : comp_join.conditions) {
+      auto condition = JoinCondition::CreateExpression(std::move(i));
+      if (AddFilter(std::move(condition)) == FilterResult::UNSATISFIABLE) {
+        // filter statically evaluates to false, strip tree
+        return std::make_unique<LogicalEmptyResult>(std::move(op));
+      }
+    }
+  }
+  GenerateFilters();
 
-	const auto has_projection_map = join.HasProjectionMap();
-	std::vector<ColumnBinding> left_before;
-	std::vector<ColumnBinding> right_before;
-	if (has_projection_map) {
-		left_before = op->children[0]->GetColumnBindings();
-		right_before = op->children[1]->GetColumnBindings();
-	}
+  const auto has_projection_map = join.HasProjectionMap();
+  std::vector<ColumnBinding> left_before;
+  std::vector<ColumnBinding> right_before;
+  if (has_projection_map) {
+    left_before = op->children[0]->GetColumnBindings();
+    right_before = op->children[1]->GetColumnBindings();
+  }
 
-	// turn the inner join into a cross product
-	auto cross_product = std::make_unique<LogicalCrossProduct>(std::move(op->children[0]), std::move(op->children[1]));
+  // turn the inner join into a cross product
+  auto cross_product = std::make_unique<LogicalCrossProduct>(
+    std::move(op->children[0]), std::move(op->children[1]));
 
-	// preserve the estimated cardinality of the operator
-	if (op->has_estimated_cardinality) {
-		cross_product->SetEstimatedCardinality(op->estimated_cardinality);
-	}
+  // preserve the estimated cardinality of the operator
+  if (op->has_estimated_cardinality) {
+    cross_product->SetEstimatedCardinality(op->estimated_cardinality);
+  }
 
-	// then push down cross product
-	auto result = PushdownCrossProduct(std::move(cross_product));
-	if (has_projection_map && (result->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-	                           result->type == LogicalOperatorType::LOGICAL_ANY_JOIN)) {
-		auto &result_join = result->Cast<LogicalJoin>();
-		result_join.left_projection_map = std::move(join.left_projection_map);
-		result_join.right_projection_map = std::move(join.right_projection_map);
-		LogicalOperatorVisitor::RemapProjectionMap(result_join.left_projection_map, left_before,
-		                                           result_join.children[0]->GetColumnBindings());
-		LogicalOperatorVisitor::RemapProjectionMap(result_join.right_projection_map, right_before,
-		                                           result_join.children[1]->GetColumnBindings());
-	}
-	return result;
+  // then push down cross product
+  auto result = PushdownCrossProduct(std::move(cross_product));
+  if (has_projection_map &&
+      (result->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+       result->type == LogicalOperatorType::LOGICAL_ANY_JOIN)) {
+    auto& result_join = result->Cast<LogicalJoin>();
+    result_join.left_projection_map = std::move(join.left_projection_map);
+    result_join.right_projection_map = std::move(join.right_projection_map);
+    LogicalOperatorVisitor::RemapProjectionMap(
+      result_join.left_projection_map, left_before,
+      result_join.children[0]->GetColumnBindings());
+    LogicalOperatorVisitor::RemapProjectionMap(
+      result_join.right_projection_map, right_before,
+      result_join.children[1]->GetColumnBindings());
+  }
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

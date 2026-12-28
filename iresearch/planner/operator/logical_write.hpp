@@ -25,8 +25,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/relation.h"
-#include "catalog/scope.h"
+#include "catalog/relation.hpp"
+#include "catalog/scope.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 

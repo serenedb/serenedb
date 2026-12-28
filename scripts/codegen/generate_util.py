@@ -477,7 +477,7 @@ def generate_member_const_children_appends(member, expr_var):
     if const_via:
         access = f'{expr_var}.{const_via}'
         if is_parsed_expression_ptr(type_str):
-            # If nullable, the accessor returns a unique_ptr ref that may be null — check and deref
+            # If nullable, the accessor returns a unique_ptr ref that may be null -- check and deref
             if member.get('nullable'):
                 return [
                     f'\t\tif ({access}) {{',

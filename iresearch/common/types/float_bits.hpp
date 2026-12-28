@@ -29,23 +29,21 @@
 
 namespace duckdb {
 
-template <typename T>
+template<typename T>
 struct FloatBits {
-	static_assert(std::is_floating_point_v<T>);
+  static_assert(std::is_floating_point_v<T>);
 
-	std::conditional_t<sizeof(T) == sizeof(uint32_t), uint32_t, uint64_t> bits;
+  std::conditional_t<sizeof(T) == sizeof(uint32_t), uint32_t, uint64_t> bits;
 
-	explicit operator T() const {
-		return std::bit_cast<T>(bits);
-	}
-	bool operator==(const FloatBits &other) const = default;
-	template <typename H>
-	friend H AbslHashValue(H state, const FloatBits &value) {
-		return H::combine(std::move(state), value.bits);
-	}
+  explicit operator T() const { return std::bit_cast<T>(bits); }
+  bool operator==(const FloatBits& other) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const FloatBits& value) {
+    return H::combine(std::move(state), value.bits);
+  }
 };
 
-template <typename T>
+template<typename T>
 struct NumericLimits<FloatBits<T>> : NumericLimits<T> {};
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -26,8 +26,8 @@
 #include <memory>
 #include <string_view>
 
-#include "engine_context.h"
-#include "pg/tsdictionary.h"
+#include "engine_context.hpp"
+#include "pg/tsdictionary.hpp"
 
 namespace sdb::pg {
 namespace {

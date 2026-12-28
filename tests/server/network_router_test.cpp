@@ -31,8 +31,8 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "network/http/router.h"
-#include "network/http/routes.h"
+#include "network/http/router.hpp"
+#include "network/http/routes.hpp"
 
 using namespace sdb;
 using namespace sdb::network;

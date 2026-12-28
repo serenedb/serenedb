@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/role_graph.h"
+#include "catalog/role_graph.hpp"
 #include "iresearch/common/enums/function_errors.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/identifier.hpp"

@@ -71,10 +71,10 @@ struct WindowPartitionInput {
 
 class BindAggregateFunctionInput : public BindFunctionInput {
  public:
-  BindAggregateFunctionInput(ClientContext& context,
-                             BoundAggregateFunction& bound_function,
-                             std::vector<std::unique_ptr<Expression>>& arguments,
-                             optional_ptr<Binder> binder = nullptr);
+  BindAggregateFunctionInput(
+    ClientContext& context, BoundAggregateFunction& bound_function,
+    std::vector<std::unique_ptr<Expression>>& arguments,
+    optional_ptr<Binder> binder = nullptr);
 
   BoundAggregateFunction& GetBoundFunction() const noexcept {
     return _bound_function;
@@ -99,8 +99,8 @@ struct AggregateImportInputData {
   ArenaAllocator& allocator;
 };
 
-using aggregate_function_unbind_t = std::unique_ptr<FunctionExpression> (*)(
-  AggregateFunctionUnbindInput& input);
+using aggregate_function_unbind_t =
+  std::unique_ptr<FunctionExpression> (*)(AggregateFunctionUnbindInput& input);
 using aggregate_size_t = idx_t (*)(AggregateStateInput& input);
 using aggregate_initialize_t = void (*)(AggregateStateInput& input,
                                         data_ptr_t* states, idx_t count);
@@ -126,20 +126,24 @@ using bind_aggregate_function_t =
 using aggregate_destructor_t = void (*)(Vector& state,
                                         AggregateInputData& aggr_input_data,
                                         idx_t count);
-using aggregate_cluster_update_t =
-  void (*)(Vector inputs[], AggregateInputData& aggr_input_data,
-           idx_t input_count, const ClusteredAggr& clustered, idx_t count);
+using aggregate_cluster_update_t = void (*)(Vector inputs[],
+                                            AggregateInputData& aggr_input_data,
+                                            idx_t input_count,
+                                            const ClusteredAggr& clustered,
+                                            idx_t count);
 using aggregate_window_t = void (*)(AggregateInputData& aggr_input_data,
                                     const WindowPartitionInput& partition,
                                     const_data_ptr_t g_state,
                                     data_ptr_t l_state,
                                     const SubFrames& subframes, Vector& result,
                                     idx_t rid);
-using aggregate_window_batch_t =
-  void (*)(AggregateInputData& aggr_input_data,
-           const WindowPartitionInput& partition, const_data_ptr_t g_state,
-           data_ptr_t l_state, const SubFrames* subframes_per_row, idx_t count,
-           Vector& result, idx_t row_idx);
+using aggregate_window_batch_t = void (*)(AggregateInputData& aggr_input_data,
+                                          const WindowPartitionInput& partition,
+                                          const_data_ptr_t g_state,
+                                          data_ptr_t l_state,
+                                          const SubFrames* subframes_per_row,
+                                          idx_t count, Vector& result,
+                                          idx_t row_idx);
 using aggregate_wininit_t = void (*)(AggregateInputData& aggr_input_data,
                                      const WindowPartitionInput& partition,
                                      data_ptr_t g_state);
@@ -315,10 +319,10 @@ class AggregateFunctionCallbacks {
   aggregate_rewrite_cost_t GetRewriteCostCallback() const noexcept {
     return rewrite_cost;
   }
-  void SetRewriteCallback(
-    aggregate_rewrite_t callback, AggregateRewritePolicy policy,
-    OptimizerType optimizer_type = OptimizerType::INVALID,
-    aggregate_rewrite_cost_t cost = nullptr) noexcept {
+  void SetRewriteCallback(aggregate_rewrite_t callback,
+                          AggregateRewritePolicy policy,
+                          OptimizerType optimizer_type = OptimizerType::INVALID,
+                          aggregate_rewrite_cost_t cost = nullptr) noexcept {
     SDB_ASSERT(callback);
     SDB_ASSERT((policy == AggregateRewritePolicy::MANDATORY) ==
                (optimizer_type == OptimizerType::INVALID));
@@ -600,9 +604,9 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
     return result;
   }
 
-  template<typename State, typename Input, typename Result, typename Op,
-           AggregateDestructorType Destructor =
-             AggregateDestructorType::STANDARD>
+  template<
+    typename State, typename Input, typename Result, typename Op,
+    AggregateDestructorType Destructor = AggregateDestructorType::STANDARD>
   static AggregateFunction UnaryAggregate(
     const LogicalType& input_type, const LogicalType& return_type,
     FunctionNullHandling null_handling =
@@ -631,9 +635,9 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
     return result;
   }
 
-  template<typename State, typename A, typename B, typename Result, typename Op,
-           AggregateDestructorType Destructor =
-             AggregateDestructorType::STANDARD>
+  template<
+    typename State, typename A, typename B, typename Result, typename Op,
+    AggregateDestructorType Destructor = AggregateDestructorType::STANDARD>
   static AggregateFunction BinaryAggregate(const LogicalType& a_type,
                                            const LogicalType& b_type,
                                            const LogicalType& return_type) {
@@ -670,9 +674,9 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
     return sizeof(State);
   }
 
-  template<typename State, typename Op,
-           AggregateDestructorType Destructor =
-             AggregateDestructorType::STANDARD>
+  template<
+    typename State, typename Op,
+    AggregateDestructorType Destructor = AggregateDestructorType::STANDARD>
   static void StateInitialize(AggregateStateInput&, data_ptr_t* states,
                               idx_t count) {
     static_assert(std::is_trivially_move_constructible_v<State> ||
@@ -727,8 +731,8 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
                                   [[maybe_unused]] idx_t input_count,
                                   Vector& states, idx_t count) {
     SDB_ASSERT(input_count >= 2);
-    AggregateExecutor::BinaryScatter<State, A, B, Op>(
-      data, inputs[0], inputs[1], states, count);
+    AggregateExecutor::BinaryScatter<State, A, B, Op>(data, inputs[0],
+                                                      inputs[1], states, count);
   }
 
   template<typename State, typename Op>
@@ -776,7 +780,8 @@ class BoundAggregateFunction : public BaseAggregateFunction,
     return _definition;
   }
 
-  AggregateStateLayout GetStateType(optional_ptr<FunctionData> bind_data) const {
+  AggregateStateLayout GetStateType(
+    optional_ptr<FunctionData> bind_data) const {
     SDB_ASSERT(get_state_type);
     AggregateLayoutInput input(*this, bind_data);
     return get_state_type(input);

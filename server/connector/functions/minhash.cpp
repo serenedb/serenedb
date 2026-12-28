@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/minhash.h"
+#include "connector/functions/minhash.hpp"
 
 #include <absl/base/internal/endian.h>
 

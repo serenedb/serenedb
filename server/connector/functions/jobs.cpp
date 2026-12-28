@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/jobs.h"
+#include "connector/functions/jobs.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -34,12 +34,12 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/print.h"
-#include "catalog/rights.h"
-#include "catalog/view.h"
-#include "jobs/scheduler.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/print.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/view.hpp"
+#include "jobs/scheduler.hpp"
 
 namespace sdb::connector {
 namespace {

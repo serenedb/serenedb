@@ -22,7 +22,7 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/scope.h"
+#include "catalog/scope.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"

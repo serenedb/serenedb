@@ -41,15 +41,15 @@
 #include <utility>
 #include <vector>
 
-#include "network/cancel_registry.h"
-#include "network/pg/login.h"
-#include "network/tls_context.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
-#include "pg/version.h"
-#include "server/utils/build.h"
+#include "network/cancel_registry.hpp"
+#include "network/pg/login.hpp"
+#include "network/tls_context.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/connection_context.hpp"
+#include "pg/progress_registry.hpp"
+#include "pg/version.hpp"
+#include "server/utils/build.hpp"
 
 namespace sdb::pg {
 namespace {

@@ -34,8 +34,8 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/session.h"
-#include "test_source.h"
+#include "catalog/session.hpp"
+#include "test_source.hpp"
 
 namespace sdb::catalog {
 namespace {

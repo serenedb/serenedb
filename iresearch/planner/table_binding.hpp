@@ -28,11 +28,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/relation.h"
-#include "catalog/role_graph.h"
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/role_graph.hpp"
 #include "connector/relation_column.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/common.hpp"
@@ -148,8 +148,7 @@ struct Binding {
   void SetNullExtended() { null_extended = true; }
   bool IsNullExtended() const { return null_extended; }
   void Initialize();
-  void SetBoundColumnAlias(ColumnRefExpression& colref,
-                           column_t column) const;
+  void SetBoundColumnAlias(ColumnRefExpression& colref, column_t column) const;
 
   template<typename Target>
   Target& Cast() {

@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "catalog/oid.h"
+#include "catalog/oid.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"

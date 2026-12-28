@@ -24,8 +24,8 @@
 #include <string_view>
 #include <vector>
 
-#include "network/pg/ident_map.h"
-#include "pg/catalog/tables/tables.h"
+#include "network/pg/ident_map.hpp"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {

@@ -30,7 +30,7 @@
 #include <thread>
 #include <tuple>
 
-#include "utils/drain_gate.h"
+#include "utils/drain_gate.hpp"
 
 namespace sdb::utils {
 namespace {

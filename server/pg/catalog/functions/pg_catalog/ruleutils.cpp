@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/pg_catalog/ruleutils.h"
+#include "pg/catalog/functions/pg_catalog/ruleutils.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -30,12 +30,12 @@
 #include <variant>
 #include <vector>
 
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/sql_utils.h"
+#include "pg/catalog/engine/builtin_functions.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/sql_utils.hpp"
 
 using irs::pg::RegKind;
 using sdb::catalog::Kind;

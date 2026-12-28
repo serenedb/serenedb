@@ -25,7 +25,10 @@ add_library_unity(
   role_spec.cpp
   text_form.cpp
   token_iterator.cpp
-  tableref.cpp)
+  tableref.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_parser>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_parser>
+    PARENT_SCOPE
+)

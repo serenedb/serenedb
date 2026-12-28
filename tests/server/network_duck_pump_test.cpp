@@ -32,7 +32,7 @@
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/future.hpp>
 
-#include "network/cpu_resumer.h"
+#include "network/cpu_resumer.hpp"
 
 using namespace sdb;
 

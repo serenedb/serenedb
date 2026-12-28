@@ -28,11 +28,11 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/functions/pg_catalog/ruleutils.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/engine/builtin_functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/functions/pg_catalog/ruleutils.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using irs::pg::CatalogTypeOid;
 using sdb::catalog::FunctionDefinition;

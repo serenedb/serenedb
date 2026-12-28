@@ -6,7 +6,10 @@ add_library_unity(
   csv_rejects_table.cpp
   physical_batch_copy_to_file.cpp
   physical_copy_to_file.cpp
-  physical_merge_into.cpp)
+  physical_merge_into.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_operator_persistent>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_operator_persistent>
+    PARENT_SCOPE
+)

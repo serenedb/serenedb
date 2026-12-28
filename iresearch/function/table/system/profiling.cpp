@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/lookup.h"
+#include "catalog/lookup.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/function/table/system_functions.hpp"

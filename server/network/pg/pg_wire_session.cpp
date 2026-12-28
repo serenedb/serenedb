@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/pg_wire_session.h"
+#include "network/pg/pg_wire_session.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -60,25 +60,25 @@
 #include <iresearch/utils/system_compiler.hpp>
 #include <magic_enum/magic_enum.hpp>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/relation.h"
-#include "catalog/search_path.h"
-#include "catalog/session.h"
-#include "network/pg/bind_decoder.h"
-#include "network/pg/hba.h"
-#include "network/pg/ident_map.h"
-#include "network/pg/ldap_client.h"
-#include "network/pg/login.h"
-#include "network/pg/oauth.h"
-#include "network/pg/radius_client.h"
-#include "network/pg/scram_messages.h"
-#include "network/pg/startup_request.h"
-#include "network/pg/tls_peer.h"
-#include "pg/catalog/utils/types.h"
-#include "query/config.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/metrics.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/session.hpp"
+#include "network/pg/bind_decoder.hpp"
+#include "network/pg/hba.hpp"
+#include "network/pg/ident_map.hpp"
+#include "network/pg/ldap_client.hpp"
+#include "network/pg/login.hpp"
+#include "network/pg/oauth.hpp"
+#include "network/pg/radius_client.hpp"
+#include "network/pg/scram_messages.hpp"
+#include "network/pg/startup_request.hpp"
+#include "network/pg/tls_peer.hpp"
+#include "pg/catalog/utils/types.hpp"
+#include "query/config.hpp"
+#include "server/utils/lifecycle.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::network::pg {
 

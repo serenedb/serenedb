@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression/bound_reference_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,39 +17,32 @@ namespace duckdb {
 
 //! A BoundReferenceExpression represents a physical index into a DataChunk
 class BoundReferenceExpression : public Expression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_REF;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_REF;
 
-public:
-	BoundReferenceExpression(Identifier alias, LogicalType type, idx_t index);
-	BoundReferenceExpression(LogicalType type, storage_t index);
+ public:
+  BoundReferenceExpression(Identifier alias, LogicalType type, idx_t index);
+  BoundReferenceExpression(LogicalType type, storage_t index);
 
-public:
-	idx_t Index() const {
-		return index;
-	}
-	idx_t &IndexMutable() {
-		return index;
-	}
-	bool IsScalar() const override {
-		return false;
-	}
-	bool IsFoldable() const override {
-		return false;
-	}
+ public:
+  idx_t Index() const { return index; }
+  idx_t& IndexMutable() { return index; }
+  bool IsScalar() const override { return false; }
+  bool IsFoldable() const override { return false; }
 
-	std::string ToString() const override;
+  std::string ToString() const override;
 
-	bool Equals(const BaseExpression &other) const override;
-	absl::HashState HashNode(absl::HashState state) const override;
+  bool Equals(const BaseExpression& other) const override;
+  absl::HashState HashNode(absl::HashState state) const override;
 
-	std::unique_ptr<Expression> Copy() const override;
+  std::unique_ptr<Expression> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
 
-private:
-	//! Index used to access data in the chunks
-	storage_t index;
+ private:
+  //! Index used to access data in the chunks
+  storage_t index;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

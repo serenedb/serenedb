@@ -25,7 +25,7 @@
 #include <string>
 #include <string_view>
 
-#include "query/prepared_cache.h"
+#include "query/prepared_cache.hpp"
 
 using namespace sdb;
 

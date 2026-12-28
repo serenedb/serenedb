@@ -20,18 +20,18 @@
 
 #include "iresearch/main/builtins.hpp"
 
-#include "catalog/builtin.h"
-#include "catalog/register_sources.h"
-#include "connector/functions/functions.h"
-#include "docs/docs_functions.h"
+#include "catalog/builtin.hpp"
+#include "catalog/register_sources.hpp"
+#include "connector/functions/functions.hpp"
+#include "docs/docs_functions.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/secret/default_secrets.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/registry.hpp"
-#include "pg/catalog/engine/registry.h"
-#include "query/server_engine.h"
-#include "replication/functions.h"
-#include "replication/repl_source.h"
+#include "pg/catalog/engine/registry.hpp"
+#include "query/server_engine.hpp"
+#include "replication/functions.hpp"
+#include "replication/repl_source.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/search_path.h"
+#include "catalog/search_path.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -31,7 +31,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
 
-#include "pg/sql_utils.h"
+#include "pg/sql_utils.hpp"
 
 namespace sdb::catalog {
 namespace {

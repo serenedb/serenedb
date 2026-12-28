@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/aclitem.h"
+#include "pg/types/aclitem.hpp"
 
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
@@ -29,9 +29,9 @@
 #include <optional>
 #include <string>
 
-#include "catalog/object.h"
-#include "catalog/view.h"
-#include "pg/catalog/utils/acl.h"
+#include "catalog/object.hpp"
+#include "catalog/view.hpp"
+#include "pg/catalog/utils/acl.hpp"
 
 namespace sdb::pg {
 namespace {

@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/view.h"
+#include "catalog/view.hpp"
 
 #include <utility>
 #include <variant>
 
-#include "catalog/search_path.h"
+#include "catalog/search_path.hpp"
 
 namespace sdb::catalog {
 

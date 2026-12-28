@@ -28,31 +28,35 @@
 namespace duckdb {
 
 struct DateTruncFast {
-	template <class TA, class TR, class OP>
-	struct FiniteOperator {
-		template <class INPUT_TYPE, class RESULT_TYPE>
-		static inline RESULT_TYPE Operation(INPUT_TYPE input) {
-			if constexpr (std::is_same_v<INPUT_TYPE, timestamp_t>) {
-				if (DateTrunc::IsFiniteAfterFirstDay(input)) [[likely]] {
-					return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
-				}
-			}
-			if (!Value::IsFinite(input)) [[unlikely]] {
-				return Cast::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
-			}
-			return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
-		}
-	};
+  template<typename TA, typename TR, typename OP>
+  struct FiniteOperator {
+    template<typename INPUT_TYPE, typename RESULT_TYPE>
+    static inline RESULT_TYPE Operation(INPUT_TYPE input) {
+      if constexpr (std::is_same_v<INPUT_TYPE, timestamp_t>) {
+        if (DateTrunc::IsFiniteAfterFirstDay(input)) [[likely]] {
+          return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
+        }
+      }
+      if (!Value::IsFinite(input)) [[unlikely]] {
+        return Cast::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
+      }
+      return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
+    }
+  };
 
-	template <class TA, class TR, class OP>
-	static void Function(DataChunk &args, ExpressionState &state, Vector &result) {
-		UnaryExecutor::Execute<TA, TR, FiniteOperator<TA, TR, OP>>(args.data[1], result, args.size());
-	}
+  template<typename TA, typename TR, typename OP>
+  static void Function(DataChunk& args, ExpressionState& state,
+                       Vector& result) {
+    UnaryExecutor::Execute<TA, TR, FiniteOperator<TA, TR, OP>>(
+      args.data[1], result, args.size());
+  }
 
-	template <class TA, class TR>
-	static scalar_function_t Callback(DatePartSpecifier part) {
-		return DateTrunc::Dispatch(part, [](auto op) -> scalar_function_t { return Function<TA, TR, decltype(op)>; });
-	}
+  template<typename TA, typename TR>
+  static scalar_function_t Callback(DatePartSpecifier part) {
+    return DateTrunc::Dispatch(part, [](auto op) -> scalar_function_t {
+      return Function<TA, TR, decltype(op)>;
+    });
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

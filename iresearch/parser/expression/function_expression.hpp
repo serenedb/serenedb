@@ -22,7 +22,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/optional_ptr.hpp"
 #include <memory>
 #include <span>
 #include <string>
@@ -31,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/parser/reference.hpp"

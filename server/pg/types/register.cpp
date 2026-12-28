@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/register.h"
+#include "pg/types/register.hpp"
 
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/char.hpp>
@@ -35,9 +35,9 @@
 #include <iresearch/pg/types/xml.hpp>
 #include <utility>
 
-#include "pg/types/aclitem.h"
-#include "pg/types/domain.h"
-#include "pg/types/reg.h"
+#include "pg/types/aclitem.hpp"
+#include "pg/types/domain.hpp"
+#include "pg/types/reg.hpp"
 
 namespace sdb::pg {
 

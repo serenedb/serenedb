@@ -1,4 +1,6 @@
 add_library_unity(duckdb_main_settings OBJECT custom_settings.cpp settings.cpp)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_main_settings>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_main_settings>
+    PARENT_SCOPE
+)

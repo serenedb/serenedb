@@ -22,7 +22,7 @@
 
 #include <memory>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 #include "iresearch/postgres/postgres_source.hpp"
 
 namespace sdb::remote {

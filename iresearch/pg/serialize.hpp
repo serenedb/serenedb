@@ -46,7 +46,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
 
 namespace irs::pg {
 

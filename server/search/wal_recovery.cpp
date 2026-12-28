@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/wal_recovery.h"
+#include "search/wal_recovery.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
@@ -38,8 +38,8 @@
 #include <string>
 #include <utility>
 
-#include "search/engine.h"
-#include "server/utils/lifecycle.h"
+#include "search/engine.hpp"
+#include "server/utils/lifecycle.hpp"
 
 namespace sdb::search {
 namespace {

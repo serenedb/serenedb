@@ -24,11 +24,11 @@
 #include <span>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/references.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/names.hpp"
+#include "catalog/references.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::Constraint;
 using sdb::catalog::Kind;

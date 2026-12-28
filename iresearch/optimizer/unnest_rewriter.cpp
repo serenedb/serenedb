@@ -317,7 +317,8 @@ static bool JoinsEachRowWithItself(
   const std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>>&
     path,
   const std::vector<ColumnBinding>& dedup_bindings,
-  const std::vector<ColumnBinding>& domain_columns, LogicalOperator& domain) {
+  const std::vector<ColumnBinding>& domain_columns, LogicalOperator& domain,
+  bool can_repeat) {
   auto& condition = join.conditions[0];
   if (!condition.IsComparison() ||
       condition.GetComparisonType() !=
@@ -354,7 +355,7 @@ static bool JoinsEachRowWithItself(
       domain_bindings[column.GetIndex()] != domain_columns[key.GetIndex()]) {
     return false;
   }
-  return CountUniqueBindings(domain_columns) == 1 ||
+  return (can_repeat && CountUniqueBindings(domain_columns) == 1) ||
          KeysAreUnique(domain, {domain_columns[key.GetIndex()]});
 }
 
@@ -433,11 +434,19 @@ void UnnestRewriter::RewriteCandidate(
                              candidate_domain_columns)) {
     return;
   }
+  // the join checks a condition on the elements once for every distinct list,
+  // so lists that can repeat stay there
+  bool has_condition = false;
+  for (optional_ptr<LogicalOperator> op = join.children[other_side];
+       op != &unnest; op = op->children[0]) {
+    has_condition =
+      has_condition || op->type == LogicalOperatorType::LOGICAL_FILTER;
+  }
   auto dedup_bindings = unnest.children[0]->GetColumnBindings();
   if (dedup_bindings.size() != candidate_domain_columns.size() ||
       !JoinsEachRowWithItself(join, domain_side.GetIndex(), path_to_unnest,
                               dedup_bindings, candidate_domain_columns,
-                              *domain_cte.children[0])) {
+                              *domain_cte.children[0], !has_condition)) {
     return;
   }
 

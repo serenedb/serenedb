@@ -35,11 +35,15 @@ namespace duckdb {
 struct SubqueryValue {
   using table_set_t = irs::containers::FlatHashSet<TableIndex>;
 
+  static constexpr const char* NAME = "__internal_subquery_value";
+
   static bool IsValue(const Expression& expr);
   static std::unique_ptr<Expression> Wrap(std::unique_ptr<Expression> expr);
   static std::unique_ptr<Expression> Unwrap(Expression& expr);
   static void Visit(const Expression& expr,
                     absl::FunctionRef<void(const Expression& value)> callback);
+  //! Whether the expression or the computation of a value in it can fail
+  static bool CanThrow(const Expression& expr);
   //! Whether the expression reads several tables if a value counts as a column
   //! of its subquery
   static bool ReadsSeveralTables(const Expression& expr,

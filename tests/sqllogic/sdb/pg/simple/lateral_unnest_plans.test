@@ -322,3 +322,57 @@ SELECT count(*) FROM lup t, unnest(t.l) u(x) WHERE x = 3;
 ----
 count
 5001
+
+
+# A condition on the elements that was pushed below the join doesn't keep that join.
+
+statement ok
+CREATE TABLE lup_guarded AS SELECT i AS id, CASE WHEN i % 2 = 0 THEN 5 ELSE 0 END AS z, CASE WHEN i % 2 = 0 THEN [i % 4, 3] ELSE [] END AS l FROM range(5000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(u.x) FROM lup_guarded t, unnest(t.l) u(x) WHERE u.x > 1;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
+  PROJECTION (est=1000) Projections: #1
+    FILTER (est=1000) Expression: (x > 1)
+      UNNEST
+        IRESEARCH_SCAN (est=5000) Table: lup_guarded; Projections: l
+
+
+query
+SELECT count(*), sum(u.x) FROM lup_guarded t, unnest(t.l) u(x) WHERE u.x > 1;
+----
+count	sum
+3750	10000
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(q.y::INT) FROM (SELECT t.id, t.z, u.x::TEXT AS y FROM lup_guarded t, unnest(t.l) u(x)) q WHERE q.y > '2' AND 10 / q.z > 1;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
+  PROJECTION (est=1000) Projections: CAST(y AS INTEGER)
+    PROJECTION (est=1000) Projections: y
+      PROJECTION (est=1000) Projections: #1
+        FILTER (est=1000) Expression: ((10 // z) > 1)
+          PROJECTION (est=5000) Projections: #1, #2
+            FILTER (est=5000) Expression: (CAST(x AS VARCHAR) > '2')
+              UNNEST
+                IRESEARCH_SCAN (est=5000) Table: lup_guarded; Projections: l, z
+
+
+query
+SELECT count(*), sum(q.y::INT) FROM (SELECT t.id, t.z, u.x::TEXT AS y FROM lup_guarded t, unnest(t.l) u(x)) q WHERE q.y > '2' AND 10 / q.z > 1;
+----
+count	sum
+2500	7500
+
+
+query
+SELECT count(*), sum(q.x), sum(q.b) FROM (SELECT t.z, u.x, b.id AS b FROM lup_guarded t CROSS JOIN LATERAL unnest(t.l) u(x) LEFT JOIN lup b ON b.id = u.x AND 10 / t.z > 1
+  AND (SELECT count(*) FROM lup e WHERE e.id = t.id) >= 0) q WHERE q.x > 1;
+----
+count	sum	sum
+3750	10000	10000

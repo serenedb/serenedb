@@ -31,14 +31,6 @@
         "type": "scalar_function"
     },
     {
-        "name": "__internal_subquery_value",
-        "struct": "SubqueryValueFun",
-        "parameters": "arg",
-        "description": "Returns arg unchanged, and marks it as the value of a subquery that is computed above the join with it: the optimizer treats it like a column",
-        "example": "__internal_subquery_value(s::INTEGER)",
-        "type": "scalar_function"
-    },
-    {
         "name": "__internal_barrier",
         "struct": "BarrierFun",
         "parameters": "arg",

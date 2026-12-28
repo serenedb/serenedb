@@ -18,6 +18,7 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
@@ -212,6 +213,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
            (!f.has_barrier && !crosses_distinct &&
             BoundCastExpression::CanThrowBesidesAnnotations(*f.filter));
   };
+  // a subquery computes its value outside of a TRY around the column
+  auto catches_value_error = [&](const Filter& f) {
+    return ExpressionIterator::CapturesErrors(*f.filter) &&
+           ReferencesExpression(proj, *f.filter, SubqueryValue::CanThrow);
+  };
   auto splits_off = [&](const Filter& f) {
     const bool splits_throwing =
       !f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter);
@@ -229,8 +235,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
   // otherwise be evaluated after them
   bool hold_back_barriers = false;
   for (auto& filter : filters) {
-    if (!filter->has_barrier &&
-        (stays_on_top(*filter) || splits_off(*filter))) {
+    if (!filter->has_barrier && (stays_on_top(*filter) || splits_off(*filter) ||
+                                 catches_value_error(*filter))) {
       hold_back_barriers = true;
     }
   }
@@ -247,8 +253,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
     }
     const bool splits = splits_off(f);
     auto result = FilterResult::UNSUPPORTED;
-    if (!splits || options.projection_mode ==
-                     ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS) {
+    if (!catches_value_error(f) &&
+        (!splits || options.projection_mode ==
+                      ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS)) {
       bool composes_expression =
         options.projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
         ReferencesComputedExpression(proj, *f.filter);

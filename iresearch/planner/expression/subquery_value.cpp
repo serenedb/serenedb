@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -37,12 +36,6 @@ void ReturnValue(DataChunk& args, ExpressionState&, Vector& result) {
   result.Reference(args.data[0]);
 }
 
-std::unique_ptr<FunctionData> BindValue(BindScalarFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  function.SetReturnType(input.GetArguments()[0]->GetReturnType());
-  return std::make_unique<VariableReturnBindData>(function.GetReturnType());
-}
-
 std::unique_ptr<BaseStatistics> KeepStatistics(ClientContext&,
                                                FunctionStatisticsInput& input) {
   return input.child_stats[0].ToUnique();
@@ -53,9 +46,8 @@ std::string PrintValue(FunctionToStringInput& input) {
 }
 
 ScalarFunction CreateFunction(const LogicalType& type) {
-  ScalarFunction function(SubqueryValueFun::Name, {}, type, ReturnValue);
+  ScalarFunction function(SubqueryValue::NAME, {}, type, ReturnValue);
   function.GetSignature().AddParameter("arg", type);
-  function.SetBindCallback(BindValue);
   function.SetStatisticsCallback(KeepStatistics);
   function.SetToStringCallback(PrintValue);
   function.SetErrorMode(FunctionErrors::HIDES_ARGUMENT_ERRORS);
@@ -94,10 +86,6 @@ void CollectTables(const Expression& expr,
 
 }  // namespace
 
-ScalarFunction SubqueryValueFun::GetFunction() {
-  return CreateFunction(LogicalType::ANY);
-}
-
 bool SubqueryValue::IsValue(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
          downCast<BoundFunctionExpression>(expr).Function().GetErrorMode() ==
@@ -128,6 +116,17 @@ void SubqueryValue::Visit(
   }
   ExpressionIterator::EnumerateChildren(
     expr, [&](const Expression& child) { Visit(child, callback); });
+}
+
+bool SubqueryValue::CanThrow(const Expression& expr) {
+  bool can_throw = expr.CanThrow();
+  Visit(expr, [&](const Expression& value) {
+    can_throw = can_throw || ExpressionIterator::AnyChild(
+                               value, [](const Expression& computation) {
+                                 return computation.CanThrow();
+                               });
+  });
+  return can_throw;
 }
 
 bool SubqueryValue::ReadsSeveralTables(const Expression& expr,

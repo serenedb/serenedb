@@ -600,15 +600,21 @@ PulledUpValue PullUpValue(ClientContext& context,
   }
   OuterColumnCollector outer;
   outer.VisitOperator(*plan.children[0]);
+  const bool has_rows =
+    plan.children[0]->type != LogicalOperatorType::LOGICAL_DUMMY_SCAN;
   bool frees_keys = false;
+  bool reads_rows = false;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     projected, [&](const BoundColumnRefExpression& colref) {
+      reads_rows |= colref.Depth() == 0;
       frees_keys |=
         colref.Depth() > 0 && !outer.columns.contains(colref.Binding());
     });
+  // a value that reads only outer columns could be computed before the join,
+  // for rows that never reach the subquery
   if (!frees_keys || !outer.is_complete ||
-      (outer.columns.empty() &&
-       plan.children[0]->type != LogicalOperatorType::LOGICAL_DUMMY_SCAN)) {
+      (has_rows &&
+       (outer.columns.empty() || (!reads_rows && projected.CanThrow())))) {
     return {};
   }
   CorrelatedColumns keys;

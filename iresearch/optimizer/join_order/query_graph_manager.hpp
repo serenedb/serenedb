@@ -89,7 +89,8 @@ class QueryGraphManager {
   //! bindings are populated.
   void BuildPredicateModel();
   void BuildInnerCompanionSets();
-  void ClearExtractedExpressions();
+  //! Returns the filters whose conditions are placed above their relation
+  reference_set_t<const LogicalOperator> ClearExtractedExpressions();
   idx_t FindGraphComponent(RelationIndex relation);
   idx_t GetGraphComponent(RelationIndex relation) const;
   void ConnectGraphComponents(const JoinRelationSet& left,

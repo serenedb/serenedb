@@ -1258,6 +1258,45 @@ id	pid	qty
 39	NULL	3
 
 
+# IN over an aggregate without rows: NULL if the aggregate is the operand, but an item of the list can still be equal.
+
+query
+SELECT o.id, (SELECT max(m.v) IN (o.qty, 3) FROM sv_move m WHERE m.pid = o.id - 3) AS operand, (SELECT o.qty IN (max(m.v), 3) FROM sv_move m WHERE m.pid = o.id - 3) AS item,
+  (SELECT o.qty NOT IN (max(m.v), min(m.v)) FROM sv_move m WHERE m.pid = o.id - 3) AS items FROM sv_order o WHERE o.id < 9 ORDER BY o.id;
+----
+id	operand	item	items
+0	NULL	NULL	NULL
+1	NULL	NULL	NULL
+2	NULL	NULL	NULL
+3	f	f	t
+4	f	f	t
+5	f	f	t
+6	f	f	t
+7	f	t	t
+8	NULL	NULL	NULL
+
+
+query
+SELECT o.id FROM sv_order o WHERE (SELECT max(m.v) NOT IN (o.qty, 3) FROM sv_move m WHERE m.pid = o.id - 3) ORDER BY o.id;
+----
+id
+3
+4
+5
+6
+7
+
+
+query
+SELECT o.id FROM sv_order o WHERE (SELECT o.qty IN (max(m.v), 3) FROM sv_move m WHERE m.pid = o.id - 3) AND o.id < 30 ORDER BY o.id;
+----
+id
+7
+11
+19
+23
+
+
 statement ok
 DROP TABLE sv_order;
 

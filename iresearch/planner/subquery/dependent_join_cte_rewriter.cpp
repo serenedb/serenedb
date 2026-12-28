@@ -1170,7 +1170,8 @@ static bool CapturesThrowingReplacement(
         return;
       }
       auto index = FindBindingIndex(bindings, colref.Binding());
-      captures = index.IsValid() && expressions[index.GetIndex()]->CanThrow();
+      captures = index.IsValid() &&
+                 SubqueryValue::CanThrow(*expressions[index.GetIndex()]);
     });
   return captures;
 }

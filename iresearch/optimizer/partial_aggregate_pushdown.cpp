@@ -27,6 +27,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
@@ -1216,7 +1217,7 @@ bool PartialAggregatePushdown::FuseInterveningProjections(LogicalOperator& op) {
     input_can_throw =
       input_can_throw ||
       absl::c_any_of(expressions, [](const std::unique_ptr<Expression>& expr) {
-        return expr->CanThrow();
+        return SubqueryValue::CanThrow(*expr);
       });
   }
   auto& aggr = downCast<LogicalAggregate>(op);

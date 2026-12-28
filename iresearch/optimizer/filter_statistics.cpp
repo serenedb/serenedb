@@ -79,12 +79,6 @@ static bool IsAggregateResult(const LogicalOperator& op,
   }
 }
 
-static bool ComputationCanThrow(const Expression& value) {
-  return ExpressionIterator::AnyChild(value, [](const Expression& computation) {
-    return computation.CanThrow();
-  });
-}
-
 static bool SelectsAggregates(const LogicalOperator& op,
                               const SubqueryValue::table_set_t& subqueries) {
   auto& input =
@@ -104,7 +98,7 @@ static bool SelectsAggregates(const LogicalOperator& op,
     SubqueryValue::Visit(condition, [&](const Expression& value) {
       result =
         result ||
-        (!ComputationCanThrow(value) &&
+        (!SubqueryValue::CanThrow(value) &&
          ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
            value, [&](const BoundColumnRefExpression& column) {
              return IsAggregateResult(*join.children[1], column.Binding());
@@ -196,7 +190,7 @@ void FilterStatisticsOptimizer::UnwrapJoinConditions(LogicalOperator& op) {
       SubqueryValue::Visit(
         condition.GetJoinExpression(), [&](const Expression& value) {
           has_value = true;
-          can_throw = can_throw || ComputationCanThrow(value);
+          can_throw = can_throw || SubqueryValue::CanThrow(value);
         });
     }
     if (!has_value || can_throw) {

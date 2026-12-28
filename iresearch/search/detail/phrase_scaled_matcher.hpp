@@ -41,6 +41,7 @@ struct MatchResult {
   double weight = 0.0;
   score_t boost = 0.f;
   bool any = false;
+  bool collided = false;
 };
 
 inline void CountMatch(MatchResult& res, int64_t extra,

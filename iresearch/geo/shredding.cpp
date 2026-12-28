@@ -746,6 +746,18 @@ ShreddedRows Shred(const ShreddedRows& rows, idx_t count,
   return ShredRows(ArrayRows{rows}, rows.others, count, layout);
 }
 
+void ShredVector(duckdb::Vector& rows, idx_t count) {
+  ShapeCensus census;
+  census.Add(rows, count);
+  if (census.codes == 0) {
+    return;
+  }
+  auto shredded = Shred(rows, count, census.Layout());
+  const auto type = ShreddedType(rows.GetType(), shredded.shapes.GetType());
+  auto data = std::move(shredded).Assemble(type, count);
+  rows.Shred(data, count);
+}
+
 void Unshred(const ShreddedRows& shredded, idx_t count, duckdb::Vector& blobs,
              idx_t at) {
   const ArrayRows rows{shredded};

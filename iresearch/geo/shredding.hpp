@@ -116,6 +116,8 @@ ShreddedRows Shred(const duckdb::Vector& blobs, duckdb::idx_t count,
 ShreddedRows Shred(const ShreddedRows& rows, duckdb::idx_t count,
                    duckdb::GeometryLayout layout);
 
+void ShredVector(duckdb::Vector& rows, duckdb::idx_t count);
+
 void Unshred(const ShreddedRows& rows, duckdb::idx_t count,
              duckdb::Vector& blobs, duckdb::idx_t at);
 

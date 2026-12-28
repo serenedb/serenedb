@@ -25,6 +25,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
+#include "iresearch/geo/shredding.hpp"
 #include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
@@ -445,6 +446,12 @@ void ExpressionExecutor::Verify(const Expression& expr, Vector& vector,
     if (vector.GetType().id() == LogicalTypeId::VARIANT &&
         vector.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       VariantShredding::DebugShred(vector, count);
+      vector.Verify();
+    }
+    if (vector.GetType().id() == LogicalTypeId::GEOMETRY &&
+        vector.GetVectorType() != VectorType::CONSTANT_VECTOR &&
+        vector.GetVectorType() != VectorType::SHREDDED_VECTOR && count != 0) {
+      irs::geo::ShredVector(vector, count);
       vector.Verify();
     }
   }

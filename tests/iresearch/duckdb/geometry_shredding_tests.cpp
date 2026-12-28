@@ -413,6 +413,20 @@ TEST(GeometryShreddingTests, VectorOperationsSeeTheSameRows) {
   }
 }
 
+TEST(GeometryShreddingTests, VectorsShredInPlaceUnlessNothingFits) {
+  auto rows = EveryShape();
+  auto vector = Blobs(rows);
+  irs::geo::ShredVector(vector, rows.size());
+  EXPECT_EQ(vector.GetVectorType(), duckdb::VectorType::SHREDDED_VECTOR);
+  ExpectRows(vector, rows);
+
+  const Rows collections = {Wkb(kCollections[0]), std::nullopt};
+  auto blobs = Blobs(collections);
+  irs::geo::ShredVector(blobs, collections.size());
+  EXPECT_EQ(blobs.GetVectorType(), duckdb::VectorType::FLAT_VECTOR);
+  ExpectRows(blobs, collections);
+}
+
 TEST(GeometryShreddingTests, ReferencesShareTheBlobsBuiltOnce) {
   const Rows rows = {Wkb("LINESTRING (1 2, 3 4)"), std::nullopt};
   const auto vector = Shredded(rows, LayoutFor(rows));

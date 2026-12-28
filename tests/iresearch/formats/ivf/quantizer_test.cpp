@@ -3697,7 +3697,26 @@ TEST(half_quantizer_test, scores_track_exact) {
   }
 }
 
-TEST(scalar_quantizer_test, every_path_scores_the_decoded_rows) {
+class scalar_quantizer_isa_test : public ::testing::TestWithParam<bool> {
+ protected:
+  void SetUp() final {
+    if (!GetParam()) {
+      gCpuFeatures = {};
+    }
+  }
+
+  void TearDown() final { gCpuFeatures = _features; }
+
+ private:
+  const CpuFeatures _features = gCpuFeatures;
+};
+
+INSTANTIATE_TEST_SUITE_P(simd, scalar_quantizer_isa_test, ::testing::Bool(),
+                         [](const auto& info) {
+                           return info.param ? "detected" : "baseline";
+                         });
+
+TEST_P(scalar_quantizer_isa_test, every_path_scores_the_decoded_rows) {
   constexpr size_t n = 37;
   constexpr size_t nq = 6;
   for (const auto quant :
@@ -3710,7 +3729,9 @@ TEST(scalar_quantizer_test, every_path_scores_the_decoded_rows) {
         const auto points = MakeSpread(d, n, 7 + d);
         const std::vector<float> centroid(d, 0.f);
         const auto f = BuildCodes(quant, d, 0, metric, points, n, centroid);
-        const auto queries = MakeSpread(d, nq, 300 + d);
+        auto queries = MakeSpread(d, nq, 300 + d);
+        std::fill_n(queries.begin() + 2 * d, d, 0.5f);
+        std::fill_n(queries.begin() + 4 * d, d, 0.f);
         std::vector<std::unique_ptr<QuantizerReader>> readers;
         std::vector<QuantizerReader*> peers;
         std::vector<score_t> single(nq * n);

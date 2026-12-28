@@ -43,6 +43,11 @@ bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression& col_ref) {
   return !col_ref.IsQualified() && IsLambdaParameter(col_ref.GetColumnName());
 }
 
+static bool GivesText(const BindResult& result) {
+  return !result.HasError() &&
+         result.expression->GetReturnType().id() == LogicalTypeId::VARCHAR;
+}
+
 BindResult ExpressionBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr, idx_t depth, bool root_expression) {
   static constexpr idx_t INTERRUPT_INTERVAL = 256;
@@ -55,14 +60,30 @@ BindResult ExpressionBinder::BindExpression(
     context.InterruptCheck();
   }
 
+  const auto forgets_texts = [&](auto&& bind) {
+    const auto texts = binder.CountTexts();
+    auto result = bind();
+    if (GivesText(result)) {
+      binder.ForgetTextsAfter(texts);
+    }
+    return result;
+  };
   auto& expr_ref = *expr;
   switch (expr_ref.GetExpressionClass()) {
     case ExpressionClass::BETWEEN:
       return BindExpression(downCast<BetweenExpression>(expr_ref), depth);
     case ExpressionClass::CASE:
-      return BindExpression(downCast<CaseExpression>(expr_ref), depth);
-    case ExpressionClass::CAST:
-      return BindExpression(downCast<CastExpression>(expr_ref), depth);
+      return forgets_texts([&] {
+        return BindExpression(downCast<CaseExpression>(expr_ref), depth);
+      });
+    case ExpressionClass::CAST: {
+      const auto texts = binder.CountTexts();
+      auto result = BindExpression(downCast<CastExpression>(expr_ref), depth);
+      if (GivesText(result)) {
+        binder.CastTextsAfter(texts);
+      }
+      return result;
+    }
     case ExpressionClass::COLLATE:
       return BindExpression(downCast<CollateExpression>(expr_ref), depth);
     case ExpressionClass::COLUMN_REF:
@@ -93,13 +114,8 @@ BindResult ExpressionBinder::BindExpression(
                                        "RUNNING and FINAL are only meaningful "
                                        "in the MEASURES of a MATCH_RECOGNIZE"));
       }
-      const auto texts = binder.CountTexts();
-      auto result = BindExpression(function, depth, expr);
-      if (!result.HasError() &&
-          result.expression->GetReturnType().id() == LogicalTypeId::VARCHAR) {
-        binder.ForgetTextsAfter(texts);
-      }
-      return result;
+      return forgets_texts(
+        [&] { return BindExpression(function, depth, expr); });
     }
     case ExpressionClass::LAMBDA: {
       const std::vector<LogicalType> function_child_types;
@@ -114,7 +130,9 @@ BindResult ExpressionBinder::BindExpression(
         "A row pattern is only meaningful in the PATTERN "
         "clause of MATCH_RECOGNIZE"));
     case ExpressionClass::OPERATOR:
-      return BindExpression(downCast<OperatorExpression>(expr_ref), depth);
+      return forgets_texts([&] {
+        return BindExpression(downCast<OperatorExpression>(expr_ref), depth);
+      });
     case ExpressionClass::SUBQUERY:
       return BindExpression(downCast<SubqueryExpression>(expr_ref), depth);
     case ExpressionClass::PARAMETER:

@@ -1,0 +1,44 @@
+# A constant that can't be computed is an error only for a row that needs it,
+# wherever the optimizer looks at it.
+
+statement ok
+CREATE TABLE cfr (s text, ts timestamp, l int[], i int);
+
+query
+SELECT s LIKE ('a' || (1/0)::text), contains(s, (1/0)::text), date_trunc('month', ts) = (CASE WHEN 1/0 = 1 THEN TIMESTAMP '2020-01-01' END),
+       (ARRAY[i, 2])[1/0], i::float8 = (1/0)::float8, ts::date = (CASE WHEN 1/0 = 1 THEN DATE '2020-01-01' END) FROM cfr;
+----
+?column?	contains	?column?	array	?column?	?column?
+
+query
+SELECT count(*) AS n FROM cfr WHERE i::float8 = (1/0)::float8;
+----
+n
+0
+
+statement ok
+INSERT INTO cfr VALUES ('a', TIMESTAMP '2020-01-01', ARRAY[1], 1);
+
+statement error (?i)division by zero
+SELECT s LIKE ('a' || (1/0)::text) FROM cfr;
+
+statement error (?i)division by zero
+SELECT contains(s, (1/0)::text) FROM cfr;
+
+statement error (?i)division by zero
+SELECT date_trunc('month', ts) = (CASE WHEN 1/0 = 1 THEN TIMESTAMP '2020-01-01' END) FROM cfr;
+
+statement error (?i)division by zero
+SELECT (ARRAY[i, 2])[1/0] FROM cfr;
+
+statement error (?i)division by zero
+SELECT i::float8 = (1/0)::float8 FROM cfr;
+
+statement error (?i)division by zero
+SELECT ts::date = (CASE WHEN 1/0 = 1 THEN DATE '2020-01-01' END) FROM cfr;
+
+query
+SELECT (ARRAY[i, 2])[NULL] AS nothing, (ARRAY[i, 2])[2] AS second, (ARRAY[i, 2])['1'] AS first FROM cfr;
+----
+nothing	second	first
+NULL	2	1

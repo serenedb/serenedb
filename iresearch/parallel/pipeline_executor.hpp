@@ -202,9 +202,6 @@ class PipelineExecutor {
   bool next_batch_blocked = false;
   PendingBatchAdvanceState pending_batch_advance_state =
     PendingBatchAdvanceState::NONE;
-
-  //! Current operator being flushed
-  idx_t flushing_idx;
   //! Whether the current flushing_idx should be flushed: this needs to be
   //! stored to make flushing code re-entrant
   bool should_flush_current_idx = true;
@@ -212,6 +209,8 @@ class PipelineExecutor {
   bool has_executed = false;
   //! Whether an externally-fed sink has observed its initial batch
   bool external_batch_initialized = false;
+  //! Current operator being flushed
+  idx_t flushing_idx;
   //! Rows of the last source chunk that have not been reported to the progress
   //! verifier yet
   idx_t unsampled_progress_rows = 0;

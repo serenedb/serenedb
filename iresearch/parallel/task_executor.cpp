@@ -109,21 +109,21 @@ class TaskExecutorTask : public Task {
 };
 
 TaskExecutor::TaskExecutor(TaskScheduler& scheduler, TaskSchedulerType type_p)
-  : scheduler(scheduler), type(type_p), token(scheduler.CreateProducer()) {}
+  : scheduler(scheduler), token(scheduler.CreateProducer()), type(type_p) {}
 
 TaskExecutor::TaskExecutor(TaskScheduler& scheduler,
                            std::shared_ptr<SchedulerAccount> account,
                            TaskSchedulerType type_p)
   : scheduler(scheduler),
-    type(type_p),
-    token(scheduler.CreateProducer(std::move(account))) {}
+    token(scheduler.CreateProducer(std::move(account))),
+    type(type_p) {}
 
 TaskExecutor::TaskExecutor(ClientContext& context_p, TaskSchedulerType type_p)
   : scheduler(TaskScheduler::GetScheduler(context_p)),
+    token(scheduler.CreateProducer(context_p.GetSchedulerAccount())),
     type(type_p == TaskSchedulerType::ASYNC
            ? TaskScheduler::QueryAsyncPool(context_p)
-           : type_p),
-    token(scheduler.CreateProducer(context_p.GetSchedulerAccount())) {
+           : type_p) {
   context = context_p;
   if (context_p.uses) {
     context_p.uses->ReadsElsewhere();

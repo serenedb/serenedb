@@ -572,8 +572,8 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _id{id},
     _type{std::move(type)},
     _options{options},
-    _row_start{first_row},
-    _deferred{deferred} {
+    _deferred{deferred},
+    _row_start{first_row} {
   if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
     const auto& config = Runtime::Get().Config();
     _variant_min_shred_size =

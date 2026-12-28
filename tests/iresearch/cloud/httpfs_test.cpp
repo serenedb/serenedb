@@ -18,10 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -573,6 +576,51 @@ TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
     EXPECT_FALSE(absl::StrContains(requests[i].head, "\r\nRange: "))
       << requests[i].head;
   }
+}
+
+TEST(HttpfsTest, KeepsDataAsLongAsTheHeadersOfItsResponseAllow) {
+  Objects store;
+  auto connection = std::make_unique<duckdb::Connection>();
+  const auto now = absl::Now();
+  const auto date = [&](std::string_view name, absl::Duration offset) {
+    return absl::StrCat(name, ": ",
+                        absl::FormatTime("%a, %d %b %Y %H:%M:%S GMT",
+                                         now + offset, absl::UTCTimeZone()),
+                        "\r\n");
+  };
+  size_t files = 0;
+  const auto kept = [&](std::string headers) {
+    const auto path = absl::StrCat("/files/", ++files, ".csv");
+    store.Add(path, "x\n1\n2\n", std::move(headers));
+    const auto reads = [&] {
+      const auto output = Execute(
+        *connection,
+        absl::StrCat("SELECT sum(x) FROM read_csv('", store.Url(path), "')"));
+      EXPECT_EQ(output, "3\t\n");
+      return absl::c_count_if(store.Requests(), [&](const Seen& seen) {
+        return seen.method == "GET" && seen.target == path;
+      });
+    };
+    const auto first = reads();
+    EXPECT_NE(first, 0);
+    return reads() == first;
+  };
+  constexpr auto kHour = absl::Hours(1);
+  EXPECT_TRUE(kept(""));
+  EXPECT_TRUE(kept("Cache-Control: max-age=3600\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=0\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=soon\r\n"));
+  EXPECT_TRUE(kept("Cache-Control: max-age=0, s-maxage=3600\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=3600, s-maxage=0\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=3600\r\nAge: 3600\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=3600\r\n" + date("Date", -kHour)));
+  EXPECT_TRUE(kept("Cache-Control: max-age=7200\r\n" + date("Date", -kHour)));
+  EXPECT_TRUE(kept(date("Expires", kHour)));
+  EXPECT_FALSE(kept(date("Expires", -kHour)));
+  EXPECT_TRUE(kept(date("Date", -kHour) + date("Expires", kHour)));
+  EXPECT_FALSE(kept("Cache-Control: max-age=0\r\n" + date("Expires", kHour)));
+  EXPECT_FALSE(kept("Expires: 0\r\n"));
+  EXPECT_FALSE(kept("Expires: Sat, 31 Feb 2099 00:00:00 GMT\r\n"));
 }
 
 TEST(HttpfsTest, ReadsWithoutAnOpener) {

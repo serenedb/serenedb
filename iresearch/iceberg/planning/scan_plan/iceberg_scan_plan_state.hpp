@@ -15,6 +15,7 @@
 
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_scan_info.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -58,7 +59,7 @@ struct IcebergScanPlanState {
   mutable absl::Mutex lock;
   //! FIXME: these are only used by deletes, we should find a better way to do
   //! this
-  mutable irs::containers::NodeHashMap<std::string, IcebergPartition>
+  mutable irs::containers::FlatHashMap<std::string, IcebergPartition>
     data_file_partitions ABSL_GUARDED_BY(lock);
 
  private:

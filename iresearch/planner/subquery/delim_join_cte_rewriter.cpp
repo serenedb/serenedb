@@ -33,6 +33,8 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -2196,10 +2198,10 @@ class GeneratedDomainJoinEliminator {
     bool allow_projection = false) const;
   bool CTEHasSelection(
     TableIndex cte_index,
-    irs::containers::NodeHashSet<TableIndex>& seen_ctes) const;
+    irs::containers::FlatHashSet<TableIndex>& seen_ctes) const;
   bool OperatorHasSelection(
     LogicalOperator& op,
-    irs::containers::NodeHashSet<TableIndex>& seen_ctes) const;
+    irs::containers::FlatHashSet<TableIndex>& seen_ctes) const;
   bool GeneratedDedupRefHasSelection(const GeneratedDedupRef& dedup_ref) const;
 
   optional_idx FindOutputBinding(
@@ -2217,9 +2219,9 @@ class GeneratedDomainJoinEliminator {
  private:
   ClientContext& context;
   std::unique_ptr<LogicalOperator>& rewrite_root;
-  irs::containers::NodeHashSet<TableIndex> generated_dedup_ctes;
+  irs::containers::FlatHashSet<TableIndex> generated_dedup_ctes;
   const std::set<TableIndex>& preserve_marker_indexes;
-  irs::containers::NodeHashMap<TableIndex, std::reference_wrapper<LogicalCTE>>
+  irs::containers::FlatHashMap<TableIndex, std::reference_wrapper<LogicalCTE>>
     ctes;
   bool has_recursive_cte = false;
 };
@@ -2263,7 +2265,7 @@ bool GeneratedDomainJoinEliminator::IsGeneratedDedupCTE(
 
 bool GeneratedDomainJoinEliminator::CTEHasSelection(
   TableIndex cte_index,
-  irs::containers::NodeHashSet<TableIndex>& seen_ctes) const {
+  irs::containers::FlatHashSet<TableIndex>& seen_ctes) const {
   if (!seen_ctes.insert(cte_index).second) {
     return false;
   }
@@ -2276,7 +2278,7 @@ bool GeneratedDomainJoinEliminator::CTEHasSelection(
 
 bool GeneratedDomainJoinEliminator::OperatorHasSelection(
   LogicalOperator& op,
-  irs::containers::NodeHashSet<TableIndex>& seen_ctes) const {
+  irs::containers::FlatHashSet<TableIndex>& seen_ctes) const {
   if (NodeHasSelection(op)) {
     return true;
   }
@@ -2296,7 +2298,7 @@ bool GeneratedDomainJoinEliminator::GeneratedDedupRefHasSelection(
   if (!dedup_ref.cte_ref) {
     return false;
   }
-  irs::containers::NodeHashSet<TableIndex> seen_ctes;
+  irs::containers::FlatHashSet<TableIndex> seen_ctes;
   return CTEHasSelection(dedup_ref.cte_ref->cte_index, seen_ctes);
 }
 
@@ -2465,7 +2467,7 @@ GeneratedDomainJoinEliminator::GetGeneratedDomainRef(
 
     result->cte_ref = cteref;
     result->output_bindings = cteref.GetColumnBindings();
-    irs::containers::NodeHashSet<TableIndex> seen_ctes;
+    irs::containers::FlatHashSet<TableIndex> seen_ctes;
     result->has_selection = CTEHasSelection(cteref.cte_index, seen_ctes);
     return result;
   }
@@ -3036,7 +3038,7 @@ static bool HasPartitionedRecursiveKeys(LogicalRecursiveCTE& cte) {
 // Decorrelation partitions the RHS by its domain. Only retain this fact for
 // repeatable, locally owned inputs.
 static bool CanRestrictCorrelationDomain(
-  LogicalOperator& op, irs::containers::NodeHashSet<TableIndex>& local_ctes) {
+  LogicalOperator& op, irs::containers::FlatHashSet<TableIndex>& local_ctes) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET:
       if (!downCast<LogicalGet>(op).GetTable()) {
@@ -3138,7 +3140,7 @@ BindingReplacementGraph DelimJoinCTERewriter::MaterializeDelimJoinAsCTE(
     return {};
   }
   generated_dedup_cte_indexes.push_back(dedup_cte_index);
-  irs::containers::NodeHashSet<TableIndex> local_ctes{dedup_cte_index};
+  irs::containers::FlatHashSet<TableIndex> local_ctes{dedup_cte_index};
   const bool requires_left_row =
     join.join_type == JoinType::INNER || join.join_type == JoinType::LEFT ||
     join.join_type == JoinType::SEMI || join.join_type == JoinType::ANTI ||

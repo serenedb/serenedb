@@ -70,9 +70,8 @@ class DelimitedTokenizer final : public TypedTokenizer<DelimitedTokenizer>,
   template<TokenLayout Layout>
   void QuotedFillValue(TokenSink& sink, const duckdb::string_t& value,
                        size_t from);
-
-  bstring _delim;
   Mode _mode;
+  bstring _delim;
 };
 
 extern template class TypedTokenizer<DelimitedTokenizer>;

@@ -411,8 +411,8 @@ class Builder {
           subject = {
             .field = reader->meta().id,
             .dict = reader->meta().dict,
-            .phrase = std::move(words),
             .slop = phrase.slop,
+            .phrase = std::move(words),
           };
         } else {
           subject = SubjectOf(stats, reader);

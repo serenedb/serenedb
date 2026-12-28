@@ -116,9 +116,9 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
     *out++ = {static_cast<uint32_t>(begin), static_cast<uint32_t>(end)};
   }
 
+  bool _generic{false};
   Options _options;
   size_t _window{2};
-  bool _generic{false};
   std::vector<HashAndPos> _stack;
   std::vector<EmitKSlot> _pending;
   std::vector<uint32_t> _hashes;

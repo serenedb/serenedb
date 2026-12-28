@@ -247,10 +247,9 @@ query
 EXPLAIN (FORMAT compact) SELECT ts_dict_agg(Brand) FROM vlog_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=1) Projections: sdb_inverted_index_term$brand, (sdb_inverted_index_term$brand IS NOT NULL)
-    HASH_GROUP_BY (est=1) Groups: #0
-      IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=1) Groups: #0
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand
 
 query TI
 SELECT t AS term, c AS docs

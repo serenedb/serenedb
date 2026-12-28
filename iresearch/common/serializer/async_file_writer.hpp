@@ -167,6 +167,11 @@ class AsyncFileWriter : public WriteStream,
   FileSystem& fs;
   std::string path;
   bool local_in_place;
+  //! Set once the handle has been closed or detached.
+  bool finished = false;
+  //! Result of the underlying file handle's close attempt.
+  FileWritePublicationState publication_state =
+    FileWritePublicationState::NOT_ATTEMPTED;
   std::unique_ptr<FileHandle> handle;
   //! Managed queue that owns stream scheduling, backpressure, and write
   //! coalescing.
@@ -180,11 +185,6 @@ class AsyncFileWriter : public WriteStream,
   //! Logical stream position, including copied/staged/pending bytes. Updated by
   //! the registering thread.
   idx_t total_written = 0;
-  //! Set once the handle has been closed or detached.
-  bool finished = false;
-  //! Result of the underlying file handle's close attempt.
-  FileWritePublicationState publication_state =
-    FileWritePublicationState::NOT_ATTEMPTED;
   //! First exception escaping a public write or close operation.
   std::exception_ptr first_error;
 };

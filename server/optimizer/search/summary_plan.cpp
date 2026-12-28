@@ -68,7 +68,7 @@ class Inputs {
     _hides_errors |= sdb::optimizer::HidesErrors(expr);
     duckdb::ExpressionIterator::VisitExpression<ColumnRef>(
       expr, [&](const ColumnRef& ref) {
-        const auto [binding, computed] = _plan.Walk(ref.Binding());
+        const auto [binding, computed, _] = _plan.Walk(ref.Binding());
         if (!_seen.insert(binding).second) {
           return;
         }
@@ -124,7 +124,7 @@ const duckdb::Expression& InputOf(const PlanIndex& plan,
                                   SkipsCast skips) {
   const auto* input = &WithoutCasts(expr, skips);
   while (input->GetExpressionClass() == ColumnRef::TYPE) {
-    const auto [binding, computed] =
+    const auto [binding, computed, _] =
       plan.Walk(irs::utils::downCast<ColumnRef>(*input).Binding());
     const auto* below = computed ? &WithoutCasts(*computed, skips) : nullptr;
     if (below == computed) {
@@ -205,7 +205,7 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
     if (input.GetExpressionClass() != ColumnRef::TYPE) {
       return none;
     }
-    const auto [binding, computed] =
+    const auto [binding, computed, _] =
       plan.Walk(irs::utils::downCast<ColumnRef>(input).Binding());
     return computed ? none : stored(binding);
   };

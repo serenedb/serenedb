@@ -18,6 +18,7 @@
 #include "iresearch/planner/bound_query_node.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -42,7 +43,7 @@ struct BoundUnnestNode {
   std::vector<Call> calls;
 };
 
-using BoundUnnestMap = irs::containers::NodeHashMap<idx_t, BoundUnnestNode>;
+using BoundUnnestMap = irs::containers::FlatHashMap<idx_t, BoundUnnestNode>;
 
 class BoundUnnestCollection {
  public:
@@ -111,9 +112,8 @@ class BoundSelectNode : public BoundQueryNode {
   //! Index of pruned node
   TableIndex prune_index;
   bool need_prune = false;
-
-  TableIndex lateral_index;
   bool lateral_aliases_by_value = false;
+  TableIndex lateral_index;
 
  public:
   TableIndex GetRootIndex() override {

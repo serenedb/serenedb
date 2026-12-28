@@ -276,8 +276,7 @@ uint32_t ParseUintParam(std::string_view value, std::string_view key,
   return parsed;
 }
 
-std::vector<ListenSpec> ParseListenSpecs(
-  const std::vector<std::string>& urls_in) {
+std::vector<ListenSpec> ParseListenSpecs(std::span<const std::string> urls_in) {
   std::vector<std::string> urls;
   for (const auto& u : urls_in) {
     for (std::string_view part : absl::StrSplit(u, ',', absl::SkipEmpty())) {

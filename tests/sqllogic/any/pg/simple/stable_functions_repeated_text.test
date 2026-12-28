@@ -1,0 +1,256 @@
+statement ok
+CREATE TABLE stable_text (i int, day text, moment text, amount text);
+
+
+statement ok
+INSERT INTO stable_text
+SELECT i,
+       (ARRAY['2024-01-29', '2024-02-29', NULL, 'never', '2024-03-10'])[i % 5 + 1],
+       (ARRAY['2024-03-10 01:30', '2024-03-10 03:30', '2024-07-01 12:00', NULL])[i % 4 + 1],
+       (ARRAY['1,234', '-567', '89'])[i % 3 + 1]
+FROM generate_series(0, 5999) AS i;
+
+
+skipif postgres
+statement ok
+VACUUM (FLUSH_TABLE) stable_text;
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+query
+SELECT to_date(day, 'YYYY-MM-DD') AS d, count(*) AS n, min(i) AS first, max(i) AS last
+FROM stable_text
+WHERE day <> 'never' OR day IS NULL
+GROUP BY 1
+ORDER BY 1;
+----
+d	n	first	last
+2024-01-29	1200	0	5995
+2024-02-29	1200	1	5996
+2024-03-10	1200	4	5999
+NULL	1200	2	5997
+
+
+query
+SELECT day, to_date(day, 'YYYY-MM-DD') + 1 AS next, count(*) AS n
+FROM stable_text
+WHERE day <> 'never'
+GROUP BY day, to_date(day, 'YYYY-MM-DD')
+ORDER BY day;
+----
+day	next	n
+2024-01-29	2024-01-30	1200
+2024-02-29	2024-03-01	1200
+2024-03-10	2024-03-11	1200
+
+
+query
+SELECT i, day, to_date(day, 'YYYY-MM-DD') AS d, to_char(to_date(day, 'YYYY-MM-DD'), 'FMDay') AS name
+FROM stable_text
+WHERE i BETWEEN 2990 AND 3000 AND day <> 'never'
+ORDER BY i;
+----
+i	day	d	name
+2990	2024-01-29	2024-01-29	Monday
+2991	2024-02-29	2024-02-29	Thursday
+2994	2024-03-10	2024-03-10	Sunday
+2995	2024-01-29	2024-01-29	Monday
+2996	2024-02-29	2024-02-29	Thursday
+2999	2024-03-10	2024-03-10	Sunday
+3000	2024-01-29	2024-01-29	Monday
+
+
+statement error db error: ERROR: invalid value "neve" for "YYYY"
+SELECT count(to_date(day, 'YYYY-MM-DD')) FROM stable_text;
+
+
+query
+SELECT to_number(amount, '9,999') AS a, count(*) AS n, sum(to_number(amount, '9,999')) AS total
+FROM stable_text
+GROUP BY 1
+ORDER BY 1;
+----
+a	n	total
+-567	2000	-1134000
+89	2000	178000
+1234	2000	2468000
+
+
+query
+SELECT count(*) AS n, min(i) AS first, max(i) AS last
+FROM stable_text
+WHERE to_number(amount, '9,999') > 0 AND to_timestamp(moment, 'YYYY-MM-DD HH24:MI') < '2024-07-01 12:00';
+----
+n	first	last
+2000	0	5997
+
+
+query
+SELECT i, day, amount
+FROM stable_text
+WHERE day <> 'never' AND to_date(day, 'YYYY-MM-DD') = date '2024-02-29' AND i > 5970
+ORDER BY i;
+----
+i	day	amount
+5971	2024-02-29	-567
+5976	2024-02-29	1,234
+5981	2024-02-29	89
+5986	2024-02-29	-567
+5991	2024-02-29	1,234
+5996	2024-02-29	89
+
+
+query
+SELECT count(*) AS n, count(DISTINCT day) AS days, sum(i) AS total
+FROM stable_text
+WHERE i % 5 <> 3 AND to_date(day, 'YYYY-MM-DD') >= date '2024-02-01';
+----
+n	days	total
+2400	2	7200000
+
+
+query
+SELECT count(*) AS n
+FROM stable_text
+WHERE i < 3 AND to_date(day, 'YYYY-MM-DD') IS NOT NULL;
+----
+n
+2
+
+
+statement error db error: ERROR: invalid value "neve" for "YYYY"
+SELECT count(*) FROM stable_text WHERE to_date(day, 'YYYY-MM-DD') = date '2024-02-29';
+
+
+statement ok
+PREPARE stable_moments AS
+SELECT extract(epoch FROM to_timestamp(moment, 'YYYY-MM-DD HH24:MI'))::bigint AS written,
+       extract(epoch FROM moment::timestamptz)::bigint AS read,
+       count(*) AS n
+FROM stable_text
+GROUP BY 1, 2;
+
+
+query rowsort
+EXECUTE stable_moments;
+----
+written	read	n
+1710034200	1710034200	1500
+1710041400	1710041400	1500
+1719835200	1719835200	1500
+NULL	NULL	1500
+
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+query rowsort
+EXECUTE stable_moments;
+----
+written	read	n
+1710052200	1710052200	1500
+1710055800	1710055800	1500
+1719849600	1719849600	1500
+NULL	NULL	1500
+
+
+query
+SELECT to_char(to_timestamp(moment, 'YYYY-MM-DD HH24:MI'), 'YYYY-MM-DD HH24:MI OF') AS local, count(*) AS n
+FROM stable_text
+GROUP BY 1
+ORDER BY 1;
+----
+local	n
+2024-03-10 01:30 -05	1500
+2024-03-10 03:30 -04	1500
+2024-07-01 12:00 -04	1500
+NULL	1500
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+query rowsort
+EXECUTE stable_moments;
+----
+written	read	n
+1710034200	1710034200	1500
+1710041400	1710041400	1500
+1719835200	1719835200	1500
+NULL	NULL	1500
+
+
+query
+SELECT count(DISTINCT to_date(day, 'YYYY-MM-DD') + random() * interval '1 day') > 1000 AS per_row
+FROM stable_text
+WHERE day <> 'never';
+----
+per_row
+t
+
+
+statement ok
+CREATE TABLE whole_windows AS
+SELECT i, day, CASE WHEN i % 5 <> 0 THEN day END AS gaps
+FROM (SELECT i, CASE i WHEN 100 THEN '2024-03-01' WHEN 2048 THEN '2024-03-02' WHEN 4096 THEN '2024-03-03' ELSE (date '2023-01-01' + i % 300)::text END AS day
+      FROM generate_series(0, 8191) AS i) AS days;
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT i, day, to_date(day, 'YYYY-MM-DD') AS date
+FROM whole_windows
+WHERE to_date(day, 'YYYY-MM-DD') >= date '2024-03-01'
+ORDER BY i;
+----
+i	day	date
+100	2024-03-01	2024-03-01
+2048	2024-03-02	2024-03-02
+4096	2024-03-03	2024-03-03
+
+
+query
+SELECT count(*) AS rows, min(i) AS first, max(i) AS last, sum(i) AS total
+FROM whole_windows
+WHERE to_date(day, 'YYYY-MM-DD') BETWEEN date '2023-01-05' AND date '2023-01-06' AND i % 7 <> 3;
+----
+rows	first	last	total
+48	4	8105	198216
+
+
+query
+SELECT count(*) AS rows, count(day) AS days, count(gaps) AS gaps, sum(i) AS total
+FROM whole_windows
+WHERE to_date(gaps, 'YYYY-MM-DD') IS NULL;
+----
+rows	days	gaps	total
+1639	1639	0	6711705
+
+
+query
+SELECT count(*) AS rows, count(day) AS days, count(gaps) AS gaps, sum(i) AS total
+FROM whole_windows
+WHERE to_date(gaps, 'YYYY-MM-DD') < date '2023-01-08' AND i > 1000;
+----
+rows	days	gaps	total
+120	120	120	558384
+
+
+statement ok
+DROP TABLE whole_windows;
+
+
+statement ok
+DEALLOCATE stable_moments;
+
+
+statement ok
+DROP TABLE stable_text;

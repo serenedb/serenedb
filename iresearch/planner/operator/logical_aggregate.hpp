@@ -35,6 +35,8 @@ class LogicalAggregate : public LogicalOperator {
   LogicalAggregate(TableIndex group_index, TableIndex aggregate_index,
                    std::vector<std::unique_ptr<Expression>> select_list);
 
+  //! Whether the inputs to all expression are non-NULL
+  TupleDataValidityType distinct_validity;
   //! The table index for the groups of the LogicalAggregate
   TableIndex group_index;
   //! The table index for the aggregates of the LogicalAggregate
@@ -49,8 +51,6 @@ class LogicalAggregate : public LogicalOperator {
   std::vector<std::vector<ProjectionIndex>> grouping_functions;
   //! Group statistics (optional)
   std::vector<std::unique_ptr<BaseStatistics>> group_stats;
-  //! Whether the inputs to all expression are non-NULL
-  TupleDataValidityType distinct_validity;
   GroupLimit group_limit;
 
  public:

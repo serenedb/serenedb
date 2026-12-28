@@ -23,7 +23,7 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/function/table_function.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -36,10 +36,10 @@ struct ArrowInterval {
 };
 
 struct ArrowProjectedColumns {
-  irs::containers::NodeHashMap<idx_t, std::string> projection_map;
+  irs::containers::FlatHashMap<idx_t, std::string> projection_map;
   std::vector<std::string> columns;
   // Map from filter index to column index
-  irs::containers::NodeHashMap<idx_t, idx_t> filter_to_col;
+  irs::containers::FlatHashMap<idx_t, idx_t> filter_to_col;
 };
 
 struct ArrowStreamParameters {
@@ -95,7 +95,7 @@ struct ArrowArrayScanState {
  public:
   // Hold ownership over the Arrow Arrays owned by DuckDB to allow for zero-copy
   std::shared_ptr<ArrowArrayWrapper> owned_data;
-  irs::containers::NodeHashMap<idx_t, std::unique_ptr<ArrowArrayScanState>>
+  irs::containers::FlatHashMap<idx_t, std::unique_ptr<ArrowArrayScanState>>
     children;
   // Optionally holds the pointer that was used to create the cached dictionary
   optional_ptr<ArrowArray> arrow_dictionary = nullptr;
@@ -146,7 +146,7 @@ struct ArrowScanLocalState : public LocalTableFunctionState {
   idx_t batch_index = 0;
   idx_t row_number = 0;
   std::vector<column_t> column_ids;
-  irs::containers::NodeHashMap<idx_t, std::unique_ptr<ArrowArrayScanState>>
+  irs::containers::FlatHashMap<idx_t, std::unique_ptr<ArrowArrayScanState>>
     array_states;
   TableFilterSet* filters = nullptr;
   //! The DataChunk containing all read columns (even filter columns that are
@@ -155,7 +155,7 @@ struct ArrowScanLocalState : public LocalTableFunctionState {
   std::vector<idx_t> arrow_columns;
   PushedFilters scan_filters;
   std::vector<bool> filtered_columns;
-  irs::containers::NodeHashMap<idx_t, std::unique_ptr<ArrowScanExpression>>
+  irs::containers::FlatHashMap<idx_t, std::unique_ptr<ArrowScanExpression>>
     column_expressions;
   std::vector<SelectionVector> filter_rows;
   ClientContext& context;

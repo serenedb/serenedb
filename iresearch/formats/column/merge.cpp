@@ -405,6 +405,7 @@ struct ColumnMerger::OrderedInput {
   ColumnReader::VectorScratch scratch;
   std::optional<duckdb::Vector> owned;
   bool fresh;
+  bool masked = false;
   uint32_t step;
   const duckdb::Vector* batch = nullptr;
   const duckdb::sel_t* rows = nullptr;
@@ -419,7 +420,6 @@ struct ColumnMerger::OrderedInput {
   uint32_t size = 0;
   uint32_t pending = 0;
   uint32_t base = 0;
-  bool masked = false;
 };
 
 void ColumnMerger::OpenOrdered(OrderedInput& in, size_t si, field_id column,

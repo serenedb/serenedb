@@ -322,13 +322,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
       Vector source_slice(source_cc, child_sel, child_count);
       Vector payload_vector(result_cc.GetType(), child_count);
 
-      bool ok = cast_data.child_cast_info.Cast(source_slice, payload_vector,
+      all_ok &= cast_data.child_cast_info.Cast(source_slice, payload_vector,
                                                child_count, child_parameters);
-      if (all_ok && !ok) {
-        all_ok = false;
-        HandleCastError::AssignError(*child_parameters.error_message,
-                                     parameters);
-      }
       // The slice already put the entries in list order, so this is a straight
       // copy
       VectorOperations::Copy(payload_vector, result_cc, child_count, 0, 0);
@@ -357,13 +352,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
                                list_entry.offset + array_size,
                                list_entry.offset, 0);
 
-        bool ok = cast_data.child_cast_info.Cast(
+        all_ok &= cast_data.child_cast_info.Cast(
           list_cast_input, list_cast_output, array_size, child_parameters);
-        if (all_ok && !ok) {
-          all_ok = false;
-          HandleCastError::AssignError(*child_parameters.error_message,
-                                       parameters);
-        }
         VectorOperations::Copy(list_cast_output, result_cc, array_size, 0,
                                i * array_size);
 

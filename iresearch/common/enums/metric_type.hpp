@@ -14,11 +14,12 @@
 #include <absl/strings/match.h>
 
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
-typedef irs::containers::NodeHashMap<std::string, Value> profiler_metrics_t;
+typedef irs::containers::FlatHashMap<std::string, Value> profiler_metrics_t;
 
 class MetricsUtils {
  public:

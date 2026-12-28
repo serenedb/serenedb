@@ -13,6 +13,7 @@
 
 #include "iresearch/common/render_tree.hpp"
 #include "iresearch/common/tree_renderer.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -46,7 +47,7 @@ class CompactTreeRenderer : public TreeRenderer {
   //! "deterministic": every timing prints as zero and the bytes read/written
   //! are left out, as in the text renderer
   void Configure(
-    const irs::containers::NodeHashMap<std::string, Value>& settings) override;
+    const irs::containers::FlatHashMap<std::string, Value>& settings) override;
 
  private:
   void RenderRecursive(RenderTree& node, BaseTreeRenderer& ss, idx_t depth,

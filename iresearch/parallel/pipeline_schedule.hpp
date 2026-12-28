@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/reference_map.hpp"
@@ -85,7 +87,7 @@ struct PipelineSchedule {
 };
 
 std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   PipelineScheduleMode mode = PipelineScheduleMode::COMPLETE);
 void AddRuntimeFilterDependencies(PipelineSchedule& schedule);
 void ScheduleRuntimeFilters(PipelineSchedule& schedule);

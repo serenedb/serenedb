@@ -1,0 +1,119 @@
+# a backslash that ends the data escapes nothing and is dropped, with the values that PostgreSQL 18 loads
+
+control substitution on
+
+
+statement ok
+CREATE TABLE coe_text (id INT, v TEXT DEFAULT 'filled');
+
+
+statement ok
+COPY (SELECT convert_to(E'1\tabc\\', 'UTF8')) TO '${__TEST_DIR__}/coe_open.txt' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT convert_to(E'2\t\\', 'UTF8')) TO '${__TEST_DIR__}/coe_only.txt' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT convert_to(E'3\t\\N\\', 'UTF8')) TO '${__TEST_DIR__}/coe_null.txt' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT convert_to(E'4\tabc\\\\', 'UTF8')) TO '${__TEST_DIR__}/coe_pair.txt' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT convert_to(E'5\t\\\\\\', 'UTF8')) TO '${__TEST_DIR__}/coe_three.txt' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT convert_to(E'6\ta\\tb\\', 'UTF8')) TO '${__TEST_DIR__}/coe_escaped.txt' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT convert_to(E'7\t\\D\\', 'UTF8')) TO '${__TEST_DIR__}/coe_default.txt' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT convert_to(E'1\t2\n3\t4\\', 'UTF8')) TO '${__TEST_DIR__}/coe_rows.txt' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT convert_to(E'\\', 'UTF8')) TO '${__TEST_DIR__}/coe_alone.txt' (FORMAT blob);
+
+
+statement ok
+COPY coe_text FROM '${__TEST_DIR__}/coe_open.txt' (FORMAT text);
+
+
+statement ok
+COPY coe_text FROM '${__TEST_DIR__}/coe_only.txt' (FORMAT text);
+
+
+statement ok
+COPY coe_text FROM '${__TEST_DIR__}/coe_null.txt' (FORMAT text);
+
+
+statement ok
+COPY coe_text FROM '${__TEST_DIR__}/coe_pair.txt' (FORMAT text);
+
+
+statement ok
+COPY coe_text FROM '${__TEST_DIR__}/coe_three.txt' (FORMAT text);
+
+
+statement ok
+COPY coe_text FROM '${__TEST_DIR__}/coe_escaped.txt' (FORMAT text);
+
+
+statement ok
+COPY coe_text FROM '${__TEST_DIR__}/coe_default.txt' (FORMAT text, DEFAULT '\D');
+
+
+query
+SELECT id, v, length(v) AS size FROM coe_text ORDER BY id;
+----
+id	v	size
+1	abc	3
+2	(empty)	0
+3	NULL	NULL
+4	abc\\	4
+5	\\	1
+6	a\tb	3
+7	filled	6
+
+
+statement ok
+CREATE TABLE coe_rows (a INT, b INT);
+
+
+statement ok
+COPY coe_rows FROM '${__TEST_DIR__}/coe_rows.txt' (FORMAT text);
+
+
+query
+SELECT * FROM coe_rows ORDER BY a;
+----
+a	b
+1	2
+3	4
+
+
+statement ok
+CREATE TABLE coe_alone (v TEXT);
+
+
+statement ok
+COPY coe_alone FROM '${__TEST_DIR__}/coe_alone.txt' (FORMAT text);
+
+
+query
+SELECT v, length(v) AS size FROM coe_alone;
+----
+v	size
+(empty)	0
+
+
+statement ok
+DROP TABLE coe_text, coe_rows, coe_alone;

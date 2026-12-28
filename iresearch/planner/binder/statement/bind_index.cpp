@@ -101,10 +101,10 @@ constexpr std::array kBuiltinMethods{sdb::catalog::kIncludedKeyMethod,
 
 struct IndexableColumn {
   Oid oid = 0;
-  std::string_view name;
-  const LogicalType* type = nullptr;
   bool is_virtual = false;
   bool seen = false;
+  std::string_view name;
+  const LogicalType* type = nullptr;
 };
 
 std::vector<IndexableColumn> ColumnsOf(const Object& relation) {
@@ -114,9 +114,9 @@ std::vector<IndexableColumn> ColumnsOf(const Object& relation) {
     for (const auto& column : table->columns) {
       result.push_back({
         .oid = column.oid,
+        .is_virtual = column.content == Column::Content::Virtual,
         .name = column.name,
         .type = &column.type,
-        .is_virtual = column.content == Column::Content::Virtual,
       });
     }
     return result;
@@ -271,10 +271,10 @@ class IndexBuilder final {
  private:
   struct Element {
     Oid column = 0;
+    bool is_virtual = false;
     StoredExpression expression;
     LogicalType type;
     std::string label;
-    bool is_virtual = false;
   };
 
   static bool IsIncluded(const ParsedIndexKey& parsed) {
@@ -646,9 +646,9 @@ BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info) {
   const ObjectName name{info.relation};
   auto found = FindTarget(binder, {
                                     .type = ObjectType::Table,
+                                    .any_relation = true,
                                     .name = name,
                                     .use = AclMode::Own,
-                                    .any_relation = true,
                                   });
   if (found.server) {
     return SendToServer(binder, kCreateIndex, *found.server,

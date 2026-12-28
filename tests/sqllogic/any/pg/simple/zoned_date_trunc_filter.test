@@ -1,0 +1,113 @@
+# a filter on date_trunc(unit, instant, zone) around the clock changes of that zone
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE zdf_athens AS SELECT ts FROM generate_series('1916-07-27 19:00:30+00'::TIMESTAMPTZ, '1916-07-28 02:00:00+00', INTERVAL '1 minute') g(ts);
+
+statement ok
+CREATE TABLE zdf_berlin AS SELECT ts FROM generate_series('2026-10-24 20:00:00+00'::TIMESTAMPTZ, '2026-10-25 04:00:00+00', INTERVAL '10 minutes') g(ts);
+
+query
+SELECT date_trunc('hour', ts, 'Europe/Athens') AS hour, count(*) AS n FROM zdf_athens GROUP BY 1 ORDER BY 1;
+----
+hour	n
+1916-07-27 18:25:08+00	25
+1916-07-27 19:25:08+00	60
+1916-07-27 20:25:08+00	60
+1916-07-27 21:25:08+00	60
+1916-07-27 22:00:00+00	34
+1916-07-27 22:25:08+00	1
+1916-07-27 23:00:00+00	60
+1916-07-28 00:00:00+00	60
+1916-07-28 01:00:00+00	60
+
+query
+SELECT min(ts) AS first, max(ts) AS last, count(*) AS n FROM zdf_athens WHERE date_trunc('hour', ts, 'Europe/Athens') = '1916-07-27 22:00:00+00';
+----
+first	last	n
+1916-07-27 22:26:30+00	1916-07-27 22:59:30+00	34
+
+query
+SELECT min(ts) AS first, max(ts) AS last, count(*) AS n FROM zdf_athens WHERE date_trunc('hour', ts, 'Europe/Athens') < '1916-07-27 22:25:08+00';
+----
+first	last	n
+1916-07-27 19:00:30+00	1916-07-27 22:59:30+00	239
+
+query
+SELECT count(*) AS n FROM zdf_athens WHERE date_trunc('hour', ts, 'Europe/Athens') >= '1916-07-27 22:25:08+00';
+----
+n
+181
+
+query
+SELECT count(*) AS n FROM zdf_athens WHERE date_trunc('hour', ts, 'Europe/Athens') BETWEEN '1916-07-27 22:00:00+00' AND '1916-07-27 22:20:00+00';
+----
+n
+34
+
+query
+SELECT count(*) AS n FROM zdf_athens WHERE date_trunc('hour', ts, 'Europe/Athens') IN ('1916-07-27 21:25:08+00', '1916-07-27 22:00:00+00');
+----
+n
+94
+
+query
+SELECT count(*) AS n FROM zdf_athens WHERE date_trunc('hour', ts, 'Europe/Athens') <> '1916-07-27 22:00:00+00';
+----
+n
+386
+
+query
+SELECT min(ts) AS first, max(ts) AS last, count(*) AS n FROM zdf_athens WHERE date_trunc('day', ts, 'Europe/Athens') = '1916-07-27 22:25:08+00';
+----
+first	last	n
+1916-07-27 22:25:30+00	1916-07-28 01:59:30+00	215
+
+query
+SELECT count(*) AS n FROM zdf_athens WHERE date_trunc('minute', date_trunc('hour', ts, 'Europe/Athens'), 'Africa/Monrovia') = '1916-07-27 21:59:08+00';
+----
+n
+34
+
+query
+SELECT min(ts) AS first, max(ts) AS last, count(*) AS n FROM zdf_berlin WHERE date_trunc('hour', ts, 'Europe/Berlin') = '2026-10-25 01:00:00+00';
+----
+first	last	n
+2026-10-25 01:00:00+00	2026-10-25 01:50:00+00	6
+
+query
+SELECT min(ts) AS first, max(ts) AS last, count(*) AS n FROM zdf_berlin WHERE date_trunc('day', ts, 'Europe/Berlin') = '2026-10-24 22:00:00+00';
+----
+first	last	n
+2026-10-24 22:00:00+00	2026-10-25 04:00:00+00	37
+
+statement ok
+SET TimeZone = 'Europe/Athens';
+
+query
+SELECT count(*) AS n FROM zdf_athens WHERE date_trunc('hour', ts, 'UTC') = '1916-07-27 22:00:00+00';
+----
+n
+60
+
+query
+SELECT count(*) AS n FROM zdf_athens WHERE date_trunc('hour', ts) = '1916-07-27 22:00:00+00';
+----
+n
+34
+
+query
+SELECT count(*) AS n FROM zdf_athens WHERE date_trunc('hour', ts, 'Asia/Kathmandu')::DATE = '1916-07-27';
+----
+n
+259
+
+statement ok
+RESET TimeZone;
+
+statement ok
+DROP TABLE zdf_athens;
+
+statement ok
+DROP TABLE zdf_berlin;

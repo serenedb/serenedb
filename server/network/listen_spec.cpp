@@ -34,6 +34,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/network/listen_protocol.hpp"
 
@@ -41,13 +42,11 @@ namespace sdb::network {
 namespace {
 
 uint16_t ParsePort(std::string_view port_str, std::string_view url) {
-  uint16_t port = 0;
-  const auto* end = port_str.data() + port_str.size();
-  const auto [ptr, ec] = fast_float::from_chars(port_str.data(), end, port);
-  if (ec != std::errc{} || ptr != end || port == 0) {
+  const auto port = irs::ParsePort(port_str);
+  if (!port) {
     SDB_FATAL(GENERAL, "missing or invalid port in endpoint '", url, "'");
   }
-  return port;
+  return *port;
 }
 
 void ApplyParam(ListenSpec& spec, std::string_view key, std::string_view value,
@@ -260,15 +259,12 @@ bool ParseBoolParam(std::string_view value, std::string_view key,
 
 uint32_t ParseUintParam(std::string_view value, std::string_view key,
                         std::string_view url, int base) {
-  uint32_t parsed = 0;
-  const auto* end = value.data() + value.size();
-  const auto [ptr, ec] =
-    fast_float::from_chars(value.data(), end, parsed, base);
-  if (ec != std::errc{} || ptr != end) {
+  const auto parsed = irs::ParseNumber<uint32_t>(value, base);
+  if (!parsed) {
     SDB_FATAL(GENERAL, "invalid number for '", key, "' in endpoint '", url,
               "': '", value, "'");
   }
-  return parsed;
+  return *parsed;
 }
 
 std::vector<ListenSpec> ParseListenSpecs(std::span<const std::string> urls_in) {

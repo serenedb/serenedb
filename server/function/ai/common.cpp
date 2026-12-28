@@ -126,31 +126,6 @@ bool IsBatchRejection(uint16_t status) {
   return status == 400 || status == 413 || status == 422;
 }
 
-std::string_view UrlHost(std::string_view url) {
-  if (const auto pos = url.find("://"); pos != std::string_view::npos) {
-    url.remove_prefix(pos + 3);
-  }
-  url = url.substr(0, url.find_first_of("/?#"));
-  if (const auto at = url.rfind('@'); at != std::string_view::npos) {
-    url.remove_prefix(at + 1);
-  }
-  if (url.starts_with('[')) {
-    return url.substr(0, url.find(']') + 1);
-  }
-  return url.substr(0, url.find(':'));
-}
-
-bool IsLoopbackHost(std::string_view host) {
-  return absl::EqualsIgnoreCase(host, "localhost") || host == "[::1]" ||
-         (host.starts_with("127.") &&
-          host.find_first_not_of("0123456789.") == std::string_view::npos);
-}
-
-bool IsInsecureEndpoint(std::string_view base_url) {
-  return !absl::StartsWithIgnoreCase(base_url, "https://") &&
-         !IsLoopbackHost(UrlHost(base_url));
-}
-
 std::string JoinUrl(std::string url, std::string_view path) {
   url.resize(irs::url::WithoutSlashes(url).size());
   if (url.ends_with(absl::StrCat("/", path.substr(path.rfind('/') + 1)))) {
@@ -273,7 +248,7 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
     return std::string{fallback};
   };
   auto base_url = get("base_url", api.base_url);
-  if (IsInsecureEndpoint(base_url) &&
+  if (!irs::http::SecureUrl(base_url) &&
       !duckdb::Settings::Get<"sdb_ai_allow_insecure_endpoint", bool>(context)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

@@ -59,6 +59,7 @@ struct Header {
 };
 
 std::string BasicCredentials(std::string_view user, std::string_view password);
+bool SecureUrl(std::string_view url);
 
 struct Stats {
   std::atomic<uint64_t> requests[kMethods] = {};

@@ -37,8 +37,10 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/network/io/asio_ns.hpp"
 #include "server/remote/cloud/gcp/credentials.hpp"
 #include "server/remote/files/settings.hpp"
 
@@ -69,80 +71,25 @@ bool ValidScheme(std::string_view scheme) {
   });
 }
 
-bool ValidIpv4(std::string_view address) {
-  std::vector<std::string_view> parts = absl::StrSplit(address, '.');
-  if (parts.size() != 4) {
-    return false;
-  }
-  return absl::c_all_of(parts, [](std::string_view part) {
-    uint32_t value = 0;
-    return !part.empty() && part.size() <= 3 &&
-           absl::c_all_of(
-             part,
-             [](char c) {
-               return absl::ascii_isdigit(static_cast<unsigned char>(c));
-             }) &&
-           absl::SimpleAtoi(part, &value) && value <= 255;
-  });
+bool IsIpv4(std::string_view text) {
+  asio_ns::error_code ec;
+  asio_ns::ip::make_address_v4(text, ec);
+  return !ec;
 }
 
-bool ValidIpv6Groups(std::string_view section, bool ipv4, size_t& groups) {
-  if (section.empty()) {
-    return true;
-  }
-  std::vector<std::string_view> parts = absl::StrSplit(section, ':');
-  for (size_t i = 0; i != parts.size(); ++i) {
-    const auto part = parts[i];
-    if (part.empty()) {
-      return false;
-    }
-    if (part.find('.') != std::string_view::npos) {
-      if (!ipv4 || i + 1 != parts.size() || !ValidIpv4(part)) {
-        return false;
-      }
-      groups += 2;
-      continue;
-    }
-    if (part.size() > 4 || !absl::c_all_of(part, [](char c) {
-          return absl::ascii_isxdigit(static_cast<unsigned char>(c));
-        })) {
-      return false;
-    }
-    ++groups;
-  }
-  return true;
+bool IsIpv6(std::string_view text) {
+  asio_ns::error_code ec;
+  asio_ns::ip::make_address_v6(text, ec);
+  return !ec && !text.contains('%');
 }
 
-bool ValidIpv6(std::string_view address) {
-  if (address.empty() || address.find('%') != std::string_view::npos) {
-    return false;
-  }
-  const auto compressed = address.find("::");
-  size_t groups = 0;
-  if (compressed == std::string_view::npos) {
-    return ValidIpv6Groups(address, true, groups) && groups == 8;
-  }
-  if (address.find("::", compressed + 2) != std::string_view::npos) {
-    return false;
-  }
-  return ValidIpv6Groups(address.substr(0, compressed), false, groups) &&
-         ValidIpv6Groups(address.substr(compressed + 2), true, groups) &&
-         groups < 8;
-}
-
-uint16_t ParsePort(std::string_view text) {
-  uint32_t port = 0;
-  if (text.empty() ||
-      !absl::c_all_of(text,
-                      [](char c) {
-                        return absl::ascii_isdigit(
-                          static_cast<unsigned char>(c));
-                      }) ||
-      !absl::SimpleAtoi(text, &port) || port == 0 || port > 65535) {
+uint16_t PortOf(std::string_view text) {
+  const auto port = ParsePort(text);
+  if (!port) {
     throw duckdb::InvalidInputException("Invalid S3 endpoint port '%s'",
                                         std::string{text});
   }
-  return static_cast<uint16_t>(port);
+  return *port;
 }
 
 bool R2Endpoint(const Endpoint& endpoint) {
@@ -656,7 +603,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
   if (authority[0] == '[') {
     const auto bracket = authority.find(']');
     if (bracket == std::string_view::npos || bracket == 1 ||
-        !ValidIpv6(authority.substr(1, bracket - 1))) {
+        !IsIpv6(authority.substr(1, bracket - 1))) {
       throw duckdb::InvalidInputException("Invalid bracketed IPv6 S3 endpoint");
     }
     result.host = absl::AsciiStrToLower(authority.substr(1, bracket - 1));
@@ -666,7 +613,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
         throw duckdb::InvalidInputException(
           "Invalid bracketed IPv6 S3 endpoint authority");
       }
-      result.port = ParsePort(authority.substr(bracket + 2));
+      result.port = PortOf(authority.substr(bracket + 2));
     }
   } else {
     const auto colon = authority.find(':');
@@ -687,7 +634,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
     }
     result.host = absl::AsciiStrToLower(host);
     if (colon != std::string_view::npos) {
-      result.port = ParsePort(authority.substr(colon + 1));
+      result.port = PortOf(authority.substr(colon + 1));
     }
   }
   if (path != std::string_view::npos) {
@@ -716,7 +663,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
   return result;
 }
 
-bool Endpoint::Address() const noexcept { return ipv6 || ValidIpv4(host); }
+bool Endpoint::Address() const { return ipv6 || IsIpv4(host); }
 
 std::string Endpoint::Authority() const {
   auto result = ipv6 ? absl::StrCat("[", host, "]") : host;

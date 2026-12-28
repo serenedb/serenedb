@@ -38,21 +38,14 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/system/cgroup.hpp"
 #include "iresearch/utils/system/whole_file.hpp"
 
 namespace {
 
-template<typename T>
-std::optional<T> ParseNumber(std::string_view sv) {
-  sv = absl::StripAsciiWhitespace(sv);
-  T value;
-  const auto res =
-    fast_float::from_chars(sv.data(), sv.data() + sv.size(), value);
-  if (res.ec != std::errc{}) {
-    return std::nullopt;
-  }
-  return value;
+std::optional<int64_t> NumberOf(std::string_view text) {
+  return irs::ParseNumber<int64_t>(absl::StripAsciiWhitespace(text));
 }
 
 int64_t OnlineCores() {
@@ -63,8 +56,7 @@ int64_t OnlineCores() {
 int64_t CpuQuota() {
   const int64_t cgroup = irs::CgroupCpuQuota();
   const char* allotted = std::getenv("SLURM_CPUS_ON_NODE");
-  const int64_t slurm =
-    allotted ? ParseNumber<int64_t>(allotted).value_or(0) : int64_t{0};
+  const int64_t slurm = allotted ? NumberOf(allotted).value_or(0) : int64_t{0};
   if (slurm <= 0) {
     return cgroup;
   }
@@ -103,15 +95,15 @@ CpuCoreMap() {
     const std::string_view key = sv.substr(0, colon);
     const std::string_view val = sv.substr(colon + 1);
     if (key.find("processor") != std::string_view::npos) {
-      if (const auto v = ParseNumber<int64_t>(val)) {
+      if (const auto v = NumberOf(val)) {
         cpu = *v;
       }
     } else if (key.find("physical id") != std::string_view::npos) {
-      if (const auto v = ParseNumber<int64_t>(val)) {
+      if (const auto v = NumberOf(val)) {
         physical_id = *v;
       }
     } else if (key.find("core id") != std::string_view::npos && cpu >= 0) {
-      if (const auto v = ParseNumber<int64_t>(val)) {
+      if (const auto v = NumberOf(val)) {
         map[cpu] = {physical_id, *v};
       }
     }

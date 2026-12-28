@@ -45,6 +45,7 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/static_strings.hpp"
 
@@ -137,17 +138,6 @@ const Entry* Find(const Entry (&table)[N], std::string_view name) {
   return found == std::end(table) ? nullptr : found;
 }
 
-template<typename T>
-bool ParseNumber(std::string_view text, T& value) {
-  const auto* end = text.data() + text.size();
-  const auto [last, ec] = fast_float::from_chars(text.data(), end, value);
-  return ec == std::errc{} && last == end;
-}
-
-bool ParsePort(std::string_view text, uint16_t& port) {
-  return ParseNumber(text, port) && port != 0;
-}
-
 ip::address PrefixMask(bool v4, uint32_t prefix) {
   ip::address_v6::bytes_type bytes{};
   for (uint32_t bit = 0; bit < prefix; ++bit) {
@@ -193,8 +183,12 @@ bool ParseLdapUrl(std::string_view url, LdapOptions& ldap, std::string& error) {
     error = absl::StrCat("unsupported LDAP URL scheme: ", scheme);
     return false;
   }
-  if (parsed->has_port() && !ParsePort(parsed->get_port(), ldap.port)) {
-    return fail();
+  if (parsed->has_port()) {
+    const auto port = irs::ParsePort(parsed->get_port());
+    if (!port) {
+      return fail();
+    }
+    ldap.port = *port;
   }
   ldap.scheme = scheme;
   if (std::string_view host = parsed->get_hostname(); !host.empty()) {
@@ -256,10 +250,12 @@ bool ParseLdapOption(LdapOptions& ldap, std::string_view name,
     return true;
   }
   if (name == "ldapport") {
-    if (!ParsePort(value, ldap.port)) {
+    const auto port = irs::ParsePort(value);
+    if (!port) {
       error = absl::StrCat("invalid LDAP port number: \"", value, "\"");
       return false;
     }
+    ldap.port = *port;
     return true;
   }
   ldap.*(Find(kLdapStrings, name)->field) = std::move(value);
@@ -301,10 +297,12 @@ bool ParseRadiusOption(RadiusOptions& radius, std::string_view name,
   }
   radius.ports.resize(items.size());
   for (size_t i = 0; i < items.size(); ++i) {
-    if (!ParsePort(items[i], radius.ports[i])) {
+    const auto port = irs::ParsePort(items[i]);
+    if (!port) {
       error = absl::StrCat("invalid RADIUS port number: \"", value, "\"");
       return false;
     }
+    radius.ports[i] = *port;
   }
   return true;
 }
@@ -921,12 +919,13 @@ std::optional<Subnet> ParseSubnet(std::string_view text) {
     return std::nullopt;
   }
   const uint32_t width = address.is_v4() ? 32 : 128;
-  uint32_t prefix = width;
-  if (slash != std::string_view::npos &&
-      (!ParseNumber(text.substr(slash + 1), prefix) || prefix > width)) {
+  const auto prefix = slash == std::string_view::npos
+                        ? width
+                        : irs::ParseNumber<uint32_t>(text.substr(slash + 1));
+  if (!prefix || *prefix > width) {
     return std::nullopt;
   }
-  return Subnet{address, PrefixMask(address.is_v4(), prefix)};
+  return Subnet{address, PrefixMask(address.is_v4(), *prefix)};
 }
 
 bool Contains(const Subnet& subnet, const ip::address& address) {

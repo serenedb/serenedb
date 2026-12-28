@@ -78,6 +78,7 @@
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "server/catalog/tokenizer/config.hpp"
 #include "server/catalog/tokenizer/filter_tokens_tokenizer.hpp"
 #include "server/catalog/tokenizer/option_help.hpp"
@@ -100,12 +101,7 @@ void VisitValues(auto&& callback) {
 uint32_t ParseKeepMark(std::string_view item) {
   uint32_t mark = 0;
   if (item.size() > 2 && (item[0] == 'U' || item[0] == 'u') && item[1] == '+') {
-    const auto* begin = item.data() + 2;
-    const auto* end = item.data() + item.size();
-    const auto [ptr, ec] = fast_float::from_chars(begin, end, mark, 16);
-    if (ec != std::errc{} || ptr != end) {
-      mark = 0;
-    }
+    mark = irs::ParseNumber<uint32_t>(item.substr(2), 16).value_or(0);
   } else {
     std::vector<uint32_t> chars;
     irs::utf8_utils::DecodeReplacing(item, chars);

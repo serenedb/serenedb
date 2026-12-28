@@ -31,6 +31,7 @@
 #include <absl/strings/str_format.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
+#include <ada.h>
 #include <llhttp.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -49,11 +50,13 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "iresearch/utils/system/timeout.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/network/http/status.hpp"
+#include "server/network/io/asio_ns.hpp"
 #include "server/network/stream.hpp"
 #include "server/session/log_types.hpp"
 
@@ -137,12 +140,9 @@ bool ParseUrl(std::string_view url, Url& out) {
     out.port = out.tls ? 443 : 80;
     return true;
   }
-  uint32_t value = 0;
-  if (!absl::SimpleAtoi(port, &value) || value == 0 || value > 65535) {
-    return false;
-  }
-  out.port = static_cast<uint16_t>(value);
-  return true;
+  const auto parsed = ParsePort(port);
+  out.port = parsed.value_or(0);
+  return parsed.has_value();
 }
 
 std::string ResolveLocation(std::string_view base, const Url& url,
@@ -310,6 +310,21 @@ Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
 std::string BasicCredentials(std::string_view user, std::string_view password) {
   return absl::StrCat("Basic ",
                       absl::Base64Escape(absl::StrCat(user, ":", password)));
+}
+
+bool SecureUrl(std::string_view url) {
+  const auto parsed = ada::parse<ada::url_aggregator>(url);
+  if (!parsed || parsed->get_protocol() == "https:") {
+    return parsed.has_value();
+  }
+  std::string_view host = parsed->get_hostname();
+  if (host.starts_with('[')) {
+    host = host.substr(1, host.size() - 2);
+  }
+  asio_ns::error_code ec;
+  const auto address = asio_ns::ip::make_address(host, ec);
+  return parsed->get_protocol() == "http:" &&
+         (host == "localhost" || (!ec && address.is_loopback()));
 }
 
 bool RetryBudget::Allows(bool throttled) const noexcept {

@@ -56,6 +56,7 @@
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
@@ -1494,11 +1495,10 @@ std::optional<EsDate> EsDateFromEpochMs(int64_t ms) {
 
 std::optional<EsDate> EsDateFromText(std::string_view text) {
   constexpr std::string_view kYear = "0000";
-  const auto* const end = text.data() + text.size();
-  int64_t ms = 0;
-  const auto [ptr, ec] = fast_float::from_chars(text.data(), end, ms);
-  if (ec == std::errc{} && ptr == end && text.size() != kYear.size()) {
-    return EsDateFromEpochMs(ms);
+  if (text.size() != kYear.size()) {
+    if (const auto ms = irs::ParseNumber<int64_t>(text)) {
+      return EsDateFromEpochMs(*ms);
+    }
   }
   const auto given = DateShapeSize(text);
   const auto rest = text.substr(given);

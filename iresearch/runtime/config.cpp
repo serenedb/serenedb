@@ -47,6 +47,7 @@
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/build_info.hpp"
 #include "iresearch/utils/system/cgroup.hpp"
@@ -275,13 +276,11 @@ optional_idx RuntimeConfig::ParseMemoryLimitSlurm(std::string_view text) {
   if (unit != 0) {
     text.remove_suffix(1);
   }
-  double number = 0;
-  const auto* const end = text.data() + text.size();
-  const auto parsed = fast_float::from_chars(text.data(), end, number);
-  if (parsed.ec != std::errc{} || parsed.ptr != end || std::isnan(number)) {
+  const auto number = irs::ParseNumber<double>(text);
+  if (!number || std::isnan(*number)) {
     return {};
   }
-  const auto bytes = number * (unit != 0 ? unit : kDefaultUnit);
+  const auto bytes = *number * (unit != 0 ? unit : kDefaultUnit);
   if (bytes < 0 || bytes >= 0x1p64) {
     return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
   }

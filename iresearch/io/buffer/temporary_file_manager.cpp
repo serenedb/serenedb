@@ -24,6 +24,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/system/process_util.hpp"
 
 namespace duckdb {
@@ -762,23 +763,6 @@ std::string TemporaryOwnerMarkerName(std::string_view file_prefix,
   return absl::StrCat(file_prefix, owner.pid, "_", owner.instance, "_owner");
 }
 
-//! Only unsigned decimal, so nothing a version naming its files differently
-//! wrote can parse
-static bool TryParseDecimal(const std::string& text, uint64_t& result) {
-  if (text.empty() || text.size() > 19) {
-    return false;
-  }
-  uint64_t value = 0;
-  for (const auto c : text) {
-    if (c < '0' || c > '9') {
-      return false;
-    }
-    value = value * 10 + static_cast<uint64_t>(c - '0');
-  }
-  result = value;
-  return true;
-}
-
 bool TryParseTemporaryFileOwner(const std::string& file_prefix,
                                 const std::string& file_name,
                                 TemporaryFileOwner& owner) {
@@ -793,18 +777,16 @@ bool TryParseTemporaryFileOwner(const std::string& file_prefix,
   if (instance_end == std::string::npos) {
     return false;
   }
-  uint64_t pid, instance;
-  if (!TryParseDecimal(
-        file_name.substr(file_prefix.size(), pid_end - file_prefix.size()),
-        pid) ||
-      !TryParseDecimal(
-        file_name.substr(pid_end + 1, instance_end - pid_end - 1), instance)) {
-    // written by a version that did not name its files after their owner - a
-    // UUID carries '-', which is not a decimal digit, so those land here too
+  const std::string_view name = file_name;
+  const auto pid = irs::ParseNumber<uint32_t>(
+    name.substr(file_prefix.size(), pid_end - file_prefix.size()));
+  const auto instance = irs::ParseNumber<idx_t>(
+    name.substr(pid_end + 1, instance_end - pid_end - 1));
+  if (!pid || !instance) {
     return false;
   }
-  owner.pid = NumericCast<int64_t>(pid);
-  owner.instance = NumericCast<idx_t>(instance);
+  owner.pid = *pid;
+  owner.instance = *instance;
   return true;
 }
 

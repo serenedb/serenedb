@@ -32,6 +32,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
+#include "server/network/http/header.hpp"
 #include "server/network/http/status.hpp"
 #include "server/remote/files/http_exception.hpp"
 
@@ -39,14 +40,6 @@ namespace irs::httpfs {
 namespace {
 
 constexpr int64_t kMicrosPerSecond = duckdb::Interval::MICROS_PER_SEC;
-
-bool ParseSeconds(std::string_view text, int64_t& result) {
-  text = absl::StripAsciiWhitespace(text);
-  if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
-    text = text.substr(1, text.size() - 2);
-  }
-  return absl::SimpleAtoi(text, &result) && result >= 0;
-}
 
 template<typename Visit>
 void ForEachDirective(const http::Headers& headers, std::string_view header,
@@ -56,13 +49,7 @@ void ForEachDirective(const http::Headers& headers, std::string_view header,
     if (!absl::EqualsIgnoreCase(entry.name, header)) {
       continue;
     }
-    for (auto directive : absl::StrSplit(entry.value, ',')) {
-      directive = absl::StripAsciiWhitespace(directive);
-      const auto equals = directive.find('=');
-      visit(absl::StripAsciiWhitespace(directive.substr(0, equals)),
-            equals == std::string_view::npos ? std::string_view{}
-                                             : directive.substr(equals + 1));
-    }
+    sdb::network::ForEachDirective(entry.value, visit);
   }
 }
 
@@ -263,11 +250,8 @@ std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,
   std::optional<int64_t> shared_max_age;
   std::optional<int64_t> max_age;
   auto read_age = [&](std::optional<int64_t>& target, std::string_view value) {
-    int64_t seconds = 0;
-    if (target || !ParseSeconds(value, seconds)) {
-      invalid = true;
-      return;
-    }
+    const auto seconds = sdb::network::DeltaSeconds(value);
+    invalid = invalid || target || !seconds;
     target = seconds;
   };
   ForEachDirective(headers, "Cache-Control",
@@ -311,14 +295,8 @@ std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,
     const auto reference = date ? *date : received;
     lifetime = (until.value - reference.value) / kMicrosPerSecond;
   }
-  int64_t age = 0;
-  if (auto value = headers.Find("Age"); !value || !ParseSeconds(*value, age)) {
-    age = 0;
-  }
-  if (age > INT64_MAX / kMicrosPerSecond ||
-      *lifetime > INT64_MAX / kMicrosPerSecond) {
-    return never;
-  }
+  const int64_t age =
+    sdb::network::DeltaSeconds(headers.Find("Age").value_or("")).value_or(0);
   int64_t current_age = age * kMicrosPerSecond +
                         std::max<int64_t>(0, received.value - requested.value);
   if (date) {

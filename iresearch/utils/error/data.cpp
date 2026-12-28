@@ -20,23 +20,11 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stacktrace.hpp"
 
 namespace duckdb {
-namespace {
-
-bool ParseLocationNumber(std::string_view text, idx_t& result) {
-  idx_t parsed = 0;
-  if (fast_float::from_chars(text.data(), text.data() + text.size(), parsed)
-        .ec != std::errc{}) {
-    return false;
-  }
-  result = parsed;
-  return true;
-}
-
-}  // namespace
 
 ErrorData::ErrorData(const std::exception& ex, const std::exception_ptr& ptr)
   : ErrorData(ex.what()) {
@@ -164,13 +152,12 @@ void ErrorData::AddErrorLocation(std::string_view query) {
           if (!length_str.empty() && length_str.back() == ']') {
             length_str.remove_suffix(1);
           }
-          ParseLocationNumber(length_str, error_length);
+          error_length = irs::ParseNumber<idx_t>(length_str).value_or(0);
         }
         extra_info.erase(location_entry);
       }
-      idx_t position = 0;
-      if (ParseLocationNumber(entry->second, position)) {
-        raw_message = MessageAt(query, raw_message, position, error_length);
+      if (const auto position = irs::ParseNumber<idx_t>(entry->second)) {
+        raw_message = MessageAt(query, raw_message, *position, error_length);
       }
       extra_info.erase(entry);
     }

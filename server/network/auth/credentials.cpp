@@ -29,6 +29,7 @@
 #include <cstring>
 
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 
 namespace sdb::network {
 
@@ -76,11 +77,10 @@ std::optional<irs::pg::ScramVerifier> ParseScramVerifier(
     return std::nullopt;
   }
   irs::pg::ScramVerifier result;
-  const auto iters = verifier.substr(0, colon);
-  if (fast_float::from_chars(iters.data(), iters.data() + iters.size(),
-                             result.iterations)
-          .ec != std::errc{} ||
-      result.iterations <= 0) {
+  result.iterations =
+    irs::ParseNumber<decltype(result.iterations)>(verifier.substr(0, colon))
+      .value_or(0);
+  if (result.iterations <= 0) {
     return std::nullopt;
   }
   verifier.remove_prefix(colon + 1);

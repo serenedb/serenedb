@@ -69,7 +69,7 @@ rest_api_objects::Schema IcebergTableSchema::ToRESTObject() const {
 
 void IcebergTableSchema::PopulateSourceIdMap(
   irs::containers::NodeHashMap<uint64_t, ColumnIndex>& source_to_column_id,
-  const std::vector<std::unique_ptr<IcebergColumnDefinition>>& columns,
+  std::span<const std::unique_ptr<IcebergColumnDefinition>> columns,
   optional_ptr<ColumnIndex> parent) {
   for (idx_t i = 0; i < columns.size(); i++) {
     auto& column = columns[i];
@@ -91,7 +91,7 @@ void IcebergTableSchema::PopulateSourceIdMap(
 }
 
 const IcebergColumnDefinition& IcebergTableSchema::GetFromColumnIndex(
-  const std::vector<std::unique_ptr<IcebergColumnDefinition>>& columns,
+  std::span<const std::unique_ptr<IcebergColumnDefinition>> columns,
   const ColumnIndex& column_index, idx_t depth) {
   auto& child_indexes = column_index.GetChildIndexes();
   auto& selected_index = depth ? child_indexes[depth - 1] : column_index;
@@ -155,7 +155,7 @@ const IcebergColumnDefinition& IcebergTableSchema::GetColumnByFieldId(
 }
 
 optional_ptr<const IcebergColumnDefinition> IcebergTableSchema::GetFromPath(
-  const std::vector<Identifier>& path,
+  std::span<const Identifier> path,
   optional_ptr<optional_idx> name_offset) const {
   D_ASSERT(!path.empty());
 
@@ -193,8 +193,7 @@ optional_ptr<const IcebergColumnDefinition> IcebergTableSchema::GetFromPath(
 }
 
 optional_ptr<IcebergColumnDefinition> IcebergTableSchema::GetMutableFromPath(
-  const std::vector<Identifier>& path,
-  optional_ptr<optional_idx> names_offset) {
+  std::span<const Identifier> path, optional_ptr<optional_idx> names_offset) {
   auto res = GetFromPath(path, names_offset);
   if (!res) {
     return nullptr;

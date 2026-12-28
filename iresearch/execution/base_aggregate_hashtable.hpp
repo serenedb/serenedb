@@ -12,6 +12,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
@@ -26,7 +27,7 @@ class BufferManager;
 class BaseAggregateHashTable {
  public:
   BaseAggregateHashTable(ClientContext& context, Allocator& allocator,
-                         const std::vector<AggregateObject>& aggregates,
+                         std::span<const AggregateObject> aggregates,
                          std::vector<LogicalType> payload_types);
   virtual ~BaseAggregateHashTable() = default;
 
@@ -34,9 +35,9 @@ class BaseAggregateHashTable {
   static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
 
   static bool AllAggregatesClustered(
-    const std::vector<AggregateObject>& aggregates);
+    std::span<const AggregateObject> aggregates);
   static idx_t CountAggregatesClustered(
-    const std::vector<AggregateObject>& aggregates);
+    std::span<const AggregateObject> aggregates);
   void UpdateOneGroup(RowOperationsState& row_state, uintptr_t address,
                       idx_t count, DataChunk& payload,
                       const std::vector<idx_t>* filter, bool all_clustered);

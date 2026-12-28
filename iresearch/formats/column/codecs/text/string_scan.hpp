@@ -447,7 +447,8 @@ using EntryRanges = std::vector<EntryRange>;
 
 EntryRanges Normalize(EntryRanges ranges);
 
-EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b);
+EntryRanges Intersect(std::span<const EntryRange> a,
+                      std::span<const EntryRange> b);
 
 bool HoldsString(const duckdb::Value& value) noexcept;
 

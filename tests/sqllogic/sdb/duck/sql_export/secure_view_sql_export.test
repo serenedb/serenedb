@@ -85,3 +85,17 @@ query
 EXPLAIN (SQL) SELECT right_value,left_value FROM secure_data WHERE right_value >= 20 ORDER BY right_value;
 ----
 sql	<REGEX>:.*FROM.*secure_data.*
+
+statement ok
+CREATE SECURE VIEW repeated_data(w, x, y, z) AS SELECT a,a,b,a FROM source_data;
+
+query
+EXPLAIN (SQL) SELECT z,x,w FROM repeated_data WHERE y >= 20;
+----
+sql	<REGEX>:SELECT r0[.]c3 AS z, r0[.]c1 AS x, r0[.]c0 AS w FROM .*repeated_data AS r0[(]c0, c1, c2, c3[)] WHERE [(]r0[.]c2 >= .*
+
+query
+SELECT z,x,w FROM repeated_data WHERE y >= 20 ORDER BY w;
+----
+2	2	2
+3	3	3

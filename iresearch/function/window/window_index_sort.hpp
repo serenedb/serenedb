@@ -54,7 +54,7 @@ class WindowIndexSort {
   };
 
   WindowIndexSort(ClientContext& client,
-                  const std::vector<BoundOrderByNode>& orders,
+                  std::span<const BoundOrderByNode> orders,
                   std::vector<column_t> order_idx, idx_t count,
                   bool unique = false);
   virtual ~WindowIndexSort() = default;

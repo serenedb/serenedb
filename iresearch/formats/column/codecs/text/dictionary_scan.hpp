@@ -275,7 +275,7 @@ class FilterVerdicts {
     _accepted_bits = entries <= kBitEntries ? _mask[0] : 0;
   }
 
-  void Accept(const EntryRanges& ranges, uint32_t entries) {
+  void Accept(std::span<const EntryRange> ranges, uint32_t entries) {
     _lazy = false;
     _hole = kNoHole;
     _ranged = ranges.size() <= 1 ||

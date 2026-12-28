@@ -26,6 +26,7 @@ WORKERS = 4
 WARMUP_SECONDS = 2.0
 TAIL_SECONDS = 1.0
 SEARCH_ID_STRIDE = 1_000_000
+PLANNED_CRASH_EXIT = 75
 
 
 def _have_binary() -> bool:
@@ -687,6 +688,50 @@ def test_a_backup_is_not_restored_over_the_log_its_server_needs(tmp_path: Path) 
     with pytest.raises(RuntimeError, match="belongs to the server"):
         source.start()
     source.stop()
+
+
+@pytest.mark.faults
+def test_a_restore_into_an_empty_wal_directory_resumes_after_a_crash(
+        tmp_path: Path) -> None:
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    crashed = None
+    restored = None
+    try:
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("CREATE TABLE kept (x INT)")
+            conn.execute("INSERT INTO kept VALUES (1)")
+        copy = tmp_path / "copy"
+        with _connect(source) as backup:
+            backup.execute("SELECT pg_backup_start('resumed')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = backup.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+        source.stop()
+
+        (copy / "backup_label").write_text(label)
+        wal = tmp_path / "restored_wal"
+        crashed = Serened(SERENED_BIN, datadir=str(copy),
+                          extra_args=[f"--wal_directory={wal}"],
+                          log_path=str(tmp_path / "crashed.log"),
+                          env={**os.environ,
+                               "SDB_FAULTS": "crash_in_restore_after_log"})
+        with pytest.raises(RuntimeError, match=f"exited {PLANNED_CRASH_EXIT} "):
+            crashed.start()
+        assert (copy / "backup_label").is_file()
+
+        restored = Serened(SERENED_BIN, datadir=str(copy),
+                           extra_args=[f"--wal_directory={wal}"],
+                           log_path=str(tmp_path / "restored.log"))
+        restored.start()
+        with _connect(restored) as conn:
+            assert conn.execute("SELECT count(*) FROM kept").fetchone() == (1,)
+        assert len((wal / "OWNER").read_bytes()) == 32
+    finally:
+        source.stop()
+        for started in (crashed, restored):
+            if started is not None:
+                started.stop()
 
 
 def _failed_checkpoint_state(server: Serened) -> tuple[Counter, Counter, int]:

@@ -240,7 +240,7 @@ struct ProjectionEntry {
 
 std::string ProjectionDisplayName(const ScanBindData& bind,
                                   const duckdb::ColumnIndex& column_index,
-                                  const std::vector<std::string>& names) {
+                                  std::span<const std::string> names) {
   const auto col_id = column_index.GetPrimaryIndex();
   if (col_id < names.size()) {
     if (bind.columns.Output(col_id).Derived()) {
@@ -348,7 +348,7 @@ std::vector<ProjectionEntry> BuildProjectionEntries(
   return entries;
 }
 
-std::string FormatProjections(const std::vector<ProjectionEntry>& entries,
+std::string FormatProjections(std::span<const ProjectionEntry> entries,
                               bool annotate) {
   std::string out;
   for (const auto& e : entries) {

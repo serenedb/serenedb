@@ -33,7 +33,7 @@ constexpr idx_t kFlags = 64;
 
 PerfectAggregateHashTable::PerfectAggregateHashTable(
   ClientContext& context, Allocator& allocator,
-  const std::vector<LogicalType>& group_types_p,
+  std::span<const LogicalType> group_types_p,
   std::vector<LogicalType> payload_types_p,
   std::vector<AggregateObject> aggregate_objects_p,
   std::vector<Value> group_minima_p, std::vector<idx_t> required_bits_p)

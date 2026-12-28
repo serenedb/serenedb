@@ -24,17 +24,17 @@
 #include <s2/s2latlng.h>
 #include <s2/s2loop.h>
 #include <s2/s2point.h>
-#include <s2/s2point_array.h>
 #include <s2/s2point_region.h>
 #include <s2/s2pointutil.h>
 #include <s2/s2polygon.h>
 #include <s2/s2polyline.h>
 
-#include <algorithm>
-#include <limits>
+#include <cmath>
 #include <memory>
 #include <numbers>
+#include <span>
 #include <utility>
+#include <vector>
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -67,6 +67,65 @@ enum class WkbType : uint32_t {
 
   Min = Point,
   Max = GeometryCollection,
+};
+
+struct Position {
+  S2Point Point() const {
+    return S2LatLng::FromDegrees(lat, lng).Normalized().ToPoint();
+  }
+
+  double lng;
+  double lat;
+};
+
+constexpr double kMaxDistance = 1.5e-7;
+constexpr double kMaxProduct =
+  16 * kMaxDistance * (180 / std::numbers::pi) * (180 / std::numbers::pi);
+
+class PlanarPath {
+ public:
+  void Clear() noexcept {
+    _points.clear();
+    _doubled_area = 0;
+  }
+
+  void Reserve(size_t count) { _points.reserve(count); }
+
+  void Add(const Position& to) {
+    if (_points.empty()) {
+      _start = to;
+    } else {
+      const double x = to.lng - _last.lng;
+      const double y = to.lat - _last.lat;
+      _doubled_area +=
+        (_last.lng - _start.lng) * y - (_last.lat - _start.lat) * x;
+      const double product = std::abs(x) * (std::abs(x) + 4 * std::abs(y));
+      if (product > kMaxProduct) [[unlikely]] {
+        const auto steps = std::ceil(std::sqrt(product / kMaxProduct));
+        for (double step = 1; step < steps; ++step) {
+          Push({_last.lng + x * step / steps, _last.lat + y * step / steps});
+        }
+      }
+    }
+    Push(to);
+    _last = to;
+  }
+
+  std::span<const S2Point> Points() const noexcept { return _points; }
+  bool IsClockwise() const noexcept { return _doubled_area < 0; }
+
+ private:
+  void Push(const Position& position) {
+    const auto point = position.Point();
+    if (_points.empty() || _points.back() != point) {
+      _points.push_back(point);
+    }
+  }
+
+  std::vector<S2Point> _points;
+  Position _start;
+  Position _last;
+  double _doubled_area = 0;
 };
 
 // Byte-oriented cursor with typed little-/big-endian fixed-size readers.
@@ -180,14 +239,9 @@ class WkbReader {
   }
 
   // WKB coordinate order is (lng, lat).
-  bool ReadLatLng(S2LatLng& out) noexcept {
-    double lng, lat;
-    if (!ReadDouble(lng) || !ReadDouble(lat) ||
-        !_cursor->Skip(_point_size - kWkbPointSize)) {
-      return false;
-    }
-    out = S2LatLng::FromDegrees(lat, lng).Normalized();
-    return true;
+  bool ReadPosition(Position& out) noexcept {
+    return ReadDouble(out.lng) && ReadDouble(out.lat) &&
+           _cursor->Skip(_point_size - kWkbPointSize);
   }
 
   WkbCursor& cursor() noexcept { return *_cursor; }
@@ -257,30 +311,30 @@ void ReadHeader(R& r, WkbType& type) {
 }
 
 template<typename R>
-void ReadPoint(R& r, S2LatLng& out) {
-  if (!r.ReadLatLng(out)) {
+S2Point ReadPoint(R& r) {
+  Position position;
+  if (!r.ReadPosition(position)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated Point coordinates"));
   }
+  return position.Point();
 }
 
 template<typename R>
-void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
+void ReadLineString(R& r, PlanarPath& path) {
   uint32_t count;
   if (!r.ReadCount(count, r.PointSize())) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex count"));
   }
-  cache.clear();
-  cache.reserve(count);
+  path.Clear();
+  path.Reserve(count);
   for (uint32_t i = 0; i < count; ++i) {
-    S2LatLng ll;
-    if (!r.ReadLatLng(ll)) {
+    Position position;
+    if (!r.ReadPosition(position)) {
       THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex ", i));
     }
-    if (cache.empty() || cache.back() != ll) {
-      cache.push_back(ll);
-    }
+    path.Add(position);
   }
-  if (count > 1 && cache.size() == 1) {
+  if (count > 1 && path.Points().size() == 1) {
     THROW_SQL_ERROR(ERR_MSG("WKB: LineString has identical vertices only"));
   }
 }
@@ -296,6 +350,7 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated Polygon ring count"));
   }
   irs::containers::ReserveMore(out, ring_count);
+  PlanarPath path;
   S2Loop* first = nullptr;
   for (uint32_t i = 0; i < ring_count; ++i) {
     uint32_t vcount;
@@ -309,47 +364,36 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
         ERR_MSG("WKB: Polygon ring must have >= 4 vertices (closed); ring ", i,
                 " has ", vcount));
     }
-    auto pts =
-      s2internal::MakeS2PointArrayForOverwrite(static_cast<int32_t>(vcount));
-    int32_t count = 0;
-    double west = std::numeric_limits<double>::infinity();
-    double east = -west;
-    S2LatLng ll;
+    path.Clear();
+    path.Reserve(vcount);
     for (uint32_t v = 0; v < vcount; ++v) {
-      if (!r.ReadLatLng(ll)) {
+      Position position;
+      if (!r.ReadPosition(position)) {
         THROW_SQL_ERROR(
           ERR_MSG("WKB: truncated Polygon ring-", i, " vertex ", v));
       }
-      west = std::min(west, ll.lng().radians());
-      east = std::max(east, ll.lng().radians());
-      if (const auto point = ll.ToPoint();
-          count == 0 || pts[count - 1] != point) {
-        pts[count++] = point;
-      }
+      path.Add(position);
     }
-    auto loop =
-      std::make_unique<S2Loop>(count - 1, std::move(pts), S2Debug::DISABLE);
+    const auto points = path.Points();
+    auto loop = std::make_unique<S2Loop>(points.first(points.size() - 1),
+                                         S2Debug::DISABLE);
     if (r.cursor().NeedsValidation() &&
         (loop->is_empty_or_full() || !loop->IsValid())) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: Polygon ring-", i, " is not a valid ", "S2 loop"));
     }
+    if (path.IsClockwise()) {
+      loop->Invert();
+    }
     auto* current = loop.get();
     out.push_back(std::move(loop));
     if (!first) {
-      const bool less_than_half_the_globe = east - west < std::numbers::pi;
-      if (less_than_half_the_globe) {
-        current->Normalize();
-      }
       first = current;
       continue;
     }
-    if (!first->Contains(*current)) {
-      current->Invert();
-      if (r.cursor().NeedsValidation() && !first->Contains(*current)) {
-        THROW_SQL_ERROR(
-          ERR_MSG("WKB: Polygon ring-", i, " is not a hole in the outer ring"));
-      }
+    if (r.cursor().NeedsValidation() && !first->Contains(*current)) {
+      THROW_SQL_ERROR(
+        ERR_MSG("WKB: Polygon ring-", i, " is not a hole in the outer ring"));
     }
   }
 }
@@ -359,21 +403,14 @@ void ParseGeometry(R& r, ShapeContainer& region);
 
 template<typename R>
 void ParsePoint(R& r, ShapeContainer& region) {
-  S2LatLng ll;
-  ReadPoint(r, ll);
-  region.reset(ll.ToPoint());
+  region.reset(ReadPoint(r));
 }
 
 template<typename R>
 void ParseLineString(R& r, ShapeContainer& region) {
-  std::vector<S2LatLng> verts;
-  ReadLineStringVertices(r, verts);
-  std::vector<S2Point> pts;
-  pts.reserve(verts.size());
-  for (const auto& ll : verts) {
-    pts.push_back(ll.ToPoint());
-  }
-  auto line = std::make_unique<S2Polyline>(pts, S2Debug::DISABLE);
+  PlanarPath path;
+  ReadLineString(r, path);
+  auto line = std::make_unique<S2Polyline>(path.Points(), S2Debug::DISABLE);
   if (r.cursor().NeedsValidation() && !line->IsValid()) {
     THROW_SQL_ERROR(ERR_MSG("WKB: LineString is not a valid S2Polyline"));
   }
@@ -423,9 +460,7 @@ void ParseMultiPoint(R& r, ShapeContainer& region) {
         THROW_SQL_ERROR(
           ERR_MSG("WKB: MultiPoint member ", i, " is not a Point"));
       }
-      S2LatLng ll;
-      ReadPoint(sub, ll);
-      multi->Impl().push_back(ll.ToPoint());
+      multi->Impl().push_back(ReadPoint(sub));
     });
   }
   region.reset(std::move(multi), ShapeContainer::Type::S2Multipoint);
@@ -441,7 +476,7 @@ void ParseMultiLineString(R& r, ShapeContainer& region) {
   multi->Impl().reserve(count);
   // Reused across sub-iterations so per-line scratch allocations don't
   // hit the allocator inside the loop.
-  std::vector<S2LatLng> verts;
+  PlanarPath path;
   for (uint32_t i = 0; i < count; ++i) {
     WithGeometryReader(r.cursor(), [&]<typename Sub>(Sub& sub) {
       WkbType sub_type;
@@ -450,13 +485,8 @@ void ParseMultiLineString(R& r, ShapeContainer& region) {
         THROW_SQL_ERROR(
           ERR_MSG("WKB: MultiLineString member ", i, " is not a LineString"));
       }
-      ReadLineStringVertices(sub, verts);
-      std::vector<S2Point> pts;
-      pts.reserve(verts.size());
-      for (const auto& ll : verts) {
-        pts.push_back(ll.ToPoint());
-      }
-      S2Polyline line{pts, S2Debug::DISABLE};
+      ReadLineString(sub, path);
+      S2Polyline line{path.Points(), S2Debug::DISABLE};
       if (sub.cursor().NeedsValidation() && !line.IsValid()) {
         THROW_SQL_ERROR(ERR_MSG("WKB: MultiLineString member ", i,
                                 " is not a valid S2Polyline"));

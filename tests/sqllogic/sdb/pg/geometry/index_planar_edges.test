@@ -1,0 +1,76 @@
+control substitution on
+
+# The edges of a GEOMETRY are straight lines of longitude and latitude, also in the index: it finds the rows that the same query finds without it, for a shape of any width and direction.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ipe_shapes AS encode_geojson();
+
+
+statement ok
+CREATE TABLE ipe_p AS SELECT row_number() OVER (ORDER BY x, y)::INTEGER AS id, format('POINT(%s %s)', x + 0.3, y + 0.7)::GEOMETRY('OGC:CRS84') AS geo FROM range(-175, 180, 10) a(x), range(-85, 88, 5) b(y);
+
+
+statement ok
+CREATE TABLE ipe_p_indexed (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+CREATE INDEX ipe_p_i ON ipe_p_indexed USING inverted (id, geo ipe_shapes);
+
+
+statement ok
+INSERT INTO ipe_p_indexed SELECT * FROM ipe_p;
+
+
+foreach shape POLYGON((0+40,20+40,20+50,0+50,0+40)) POLYGON((0+40,0+50,20+50,20+40,0+40)) POLYGON((-60+-45,60+-45,60+45,-60+45,-60+-45)) POLYGON((-60+-45,-60+45,60+45,60+-45,-60+-45)) POLYGON((-110+-50,110+-50,110+50,-110+50,-110+-50)) POLYGON((-110+-50,-110+50,110+50,110+-50,-110+-50)) POLYGON((-170+-70,175+-70,175+72,-170+72,-170+-70)) POLYGON((-170+-70,-170+72,175+72,175+-70,-170+-70)) POLYGON((-100+60,100+60,100+85,-100+85,-100+60)) POLYGON((-100+60,-100+85,100+85,100+60,-100+60)) POLYGON((30+-85,150+-85,150+-20,30+-20,30+-85)) POLYGON((30+-85,30+-20,150+-20,150+-85,30+-85)) POLYGON((-179+-3,179+-3,179+2,-179+2,-179+-3)) POLYGON((-179+-3,-179+2,179+2,179+-3,-179+-3)) POLYGON((-120+-60,130+-20,10+80,-120+-60)) POLYGON((-120+-60,10+80,130+-20,-120+-60)) POLYGON((-150+10,-20+-70,150+30,40+75,-150+10)) POLYGON((0+0,100+1,100+60,0+0)) POLYGON((-100+-40,100+-40,100+40,-100+40,-100+-40),(-50+-20,50+-20,50+20,-50+20,-50+-20)) MULTIPOLYGON(((-110+-50,-110+50,0+50,0+-50,-110+-50)),((20+-50,20+50,110+50,110+-50,20+-50)))
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ipe_p_i WHERE ST_Intersects(geo, replace('${shape}', '+', ' ')::GEOMETRY('OGC:CRS84'))) = (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ipe_p WHERE ST_Intersects(geo, replace('${shape}', '+', ' ')::GEOMETRY('OGC:CRS84'))) AS same;
+----
+same
+t
+
+
+endloop
+
+
+statement ok
+CREATE TABLE ipe_s (id INTEGER, geo GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+INSERT INTO ipe_s SELECT row_number() OVER (), replace(shape, '+', ' ')::GEOMETRY('OGC:CRS84') FROM (SELECT unnest(string_split('POLYGON((0+40,20+40,20+50,0+50,0+40)) POLYGON((0+40,0+50,20+50,20+40,0+40)) POLYGON((-60+-45,60+-45,60+45,-60+45,-60+-45)) POLYGON((-60+-45,-60+45,60+45,60+-45,-60+-45)) POLYGON((-110+-50,110+-50,110+50,-110+50,-110+-50)) POLYGON((-110+-50,-110+50,110+50,110+-50,-110+-50)) POLYGON((-170+-70,175+-70,175+72,-170+72,-170+-70)) POLYGON((-170+-70,-170+72,175+72,175+-70,-170+-70)) POLYGON((-100+60,100+60,100+85,-100+85,-100+60)) POLYGON((-100+60,-100+85,100+85,100+60,-100+60)) POLYGON((30+-85,150+-85,150+-20,30+-20,30+-85)) POLYGON((30+-85,30+-20,150+-20,150+-85,30+-85)) POLYGON((-179+-3,179+-3,179+2,-179+2,-179+-3)) POLYGON((-179+-3,-179+2,179+2,179+-3,-179+-3)) POLYGON((-120+-60,130+-20,10+80,-120+-60)) POLYGON((-120+-60,10+80,130+-20,-120+-60)) POLYGON((-150+10,-20+-70,150+30,40+75,-150+10)) POLYGON((0+0,100+1,100+60,0+0)) POLYGON((-100+-40,100+-40,100+40,-100+40,-100+-40),(-50+-20,50+-20,50+20,-50+20,-50+-20)) MULTIPOLYGON(((-110+-50,-110+50,0+50,0+-50,-110+-50)),((20+-50,20+50,110+50,110+-50,20+-50)))', ' ')) AS shape);
+
+
+statement ok
+CREATE TABLE ipe_s_indexed (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+CREATE INDEX ipe_s_i ON ipe_s_indexed USING inverted (id, geo ipe_shapes);
+
+
+statement ok
+INSERT INTO ipe_s_indexed SELECT * FROM ipe_s;
+
+
+foreach shape POINT(10+50.3) POINT(10+40.2) POINT(1+48) POINT(1+65) POINT(99+49) POINT(-99+-49) POINT(170+1) POINT(1+84.5) POINT(120+-52) POINT(-55+44) POLYGON((5+41,12+41,12+44,5+44,5+41)) POLYGON((-80+-52,-80+-49.5,-70+-49.5,-70+-52,-80+-52)) POLYGON((-1+79,1+79,0+81,-1+79)) LINESTRING(-101+42,101+42) LINESTRING(-101+43,100+39,120+-30) LINESTRING(100+-60,-150+70) MULTILINESTRING((1+61,170+61),(-10+-5,-170+-60))
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ipe_s_i WHERE ST_Intersects(geo, replace('${shape}', '+', ' ')::GEOMETRY('OGC:CRS84'))) IS NOT DISTINCT FROM (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ipe_s WHERE ST_Intersects(geo, replace('${shape}', '+', ' ')::GEOMETRY('OGC:CRS84'))) AS same;
+----
+same
+t
+
+
+endloop
+
+
+statement ok
+DROP TABLE ipe_p, ipe_p_indexed, ipe_s, ipe_s_indexed;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ipe_shapes;

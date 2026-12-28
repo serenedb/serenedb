@@ -63,6 +63,7 @@ struct CpuFeatures {
   bool avx512_bitalg = false;
   bool avx512_vnni = false;
   bool avx512_vaes = false;
+  bool avx512_ifma = false;
   bool dotprod = false;
   bool i8mm = false;
   bool sve = false;
@@ -97,6 +98,8 @@ inline bool HasAvx512Vpopcntdq() noexcept {
 inline bool HasAvx512Vnni() noexcept { return gCpuFeatures.avx512_vnni; }
 
 inline bool HasAvx512Vaes() noexcept { return gCpuFeatures.avx512_vaes; }
+
+inline bool HasAvx512Ifma() noexcept { return gCpuFeatures.avx512_ifma; }
 
 inline bool HasDotprod() noexcept { return gCpuFeatures.dotprod; }
 

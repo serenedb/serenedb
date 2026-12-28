@@ -24,6 +24,7 @@ LONGEST_PASS = 40
 NEWS = 120
 BOOT = 300
 BENCH_BOOT = 900
+IDLE = 180
 LONGEST_JOB = 12 * 3600
 DAY = 24 * 3600
 LATEST_NIGHTLY = 3 * 3600
@@ -97,6 +98,11 @@ def serve(config, cloud, now, everywhere=False):
             need[kind].append(job)
         elif "lan" not in job["labels"] or not lend(job):
             left += 1
+    for vm in vms:
+        runner = runners.get(vm["runner"])
+        if coming[vm["kind"]] and now - vm["since"] > IDLE and runner and runner["online"] and not runner["busy"]:
+            coming[vm["kind"]] -= 1
+            cloud.retire(vm, runner)
 
     on_demand = config["on_demand_vms"] - sum(vm["on_demand"] and not is_bench(vm["kind"]) for vm in vms)
     wanted = {kind: max(0, min(len(waiting), config["vms"][kind].get("max", len(waiting))
@@ -126,7 +132,7 @@ def serve(config, cloud, now, everywhere=False):
             cloud.label(box, labels)
     cloud.forget([r for r in runners.values() if r["name"].startswith("aws-") and not r["online"] and not r["busy"]],
                  {vm["runner"] for vm in vms}, now)
-    cloud.settled = not lent
+    cloud.settled = not lent and not any(coming.values())
     print(json.dumps({"waiting": len(jobs), "vms": len(vms), "lent": sorted(lent), "without a machine": left,
                       "GitHub calls left": cloud.calls_left()}))
     return left
@@ -350,6 +356,16 @@ class Cloud:
         self.ec2.terminate_instances(InstanceIds=instances)
         for instance in instances:
             self.recent.pop(instance, None)
+
+    def retire(self, vm, runner):
+        try:
+            self.github.call("DELETE", f"{self.org}/{runner['id']}")
+        except RuntimeError as e:
+            if ": HTTP 4" not in str(e):
+                raise
+            print(json.dumps({"kept": vm["id"], "why": str(e)}))
+        else:
+            self.terminate([vm["id"]])
 
     def label(self, box, labels):
         print(json.dumps({"box": box["name"], "labels": sorted(labels)}))

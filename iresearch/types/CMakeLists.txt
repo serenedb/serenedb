@@ -2,39 +2,6 @@ target_sources(iresearch PRIVATE cast/vector_operations.cpp name/lookup.cpp)
 
 sdb_unity_sources(
     iresearch
-    types
-    bignum.cpp
-    bignum_t.cpp
-    bit.cpp
-    blob.cpp
-    column_index.cpp
-    date.cpp
-    date_part_specifier.cpp
-    decimal.cpp
-    expression_type.cpp
-    geometry.cpp
-    geometry_crs.cpp
-    hugeint.cpp
-    interval.cpp
-    logical_type.cpp
-    logical_type_info.cpp
-    name/quoting.cpp
-    storage_index.cpp
-    string_heap.cpp
-    string_type.cpp
-    text/number.cpp
-    text/timestamp.cpp
-    text/to_string.cpp
-    time.cpp
-    timestamp.cpp
-    uhugeint.cpp
-    uuid.cpp
-    value.cpp
-    value_operations.cpp
-)
-
-sdb_unity_sources(
-    iresearch
     types_cast
     cast/array.cpp
     cast/bignum.cpp
@@ -107,5 +74,4 @@ sdb_unity_sources(
     variant/unshredding.cpp
     variant/utils.cpp
     variant/value_convert.cpp
-    variant/variant.cpp
 )

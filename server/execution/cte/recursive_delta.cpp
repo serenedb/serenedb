@@ -120,7 +120,7 @@ bool RecursiveCTEGroupAddressSet::Insert(data_ptr_t address) {
   if (entries.empty() || occupied_slots.size() + 1 > entries.size() / 2) {
     Resize(entries.empty() ? 8 : entries.size() * 2);
   }
-  auto entry = absl::TableHash(address) & (entries.size() - 1);
+  auto entry = absl::HashOf(address) & (entries.size() - 1);
   while (entries[entry]) {
     if (entries[entry] == address) {
       return false;
@@ -136,7 +136,7 @@ bool RecursiveCTEGroupAddressSet::Contains(data_ptr_t address) const {
   if (occupied_slots.empty()) {
     return false;
   }
-  auto entry = absl::TableHash(address) & (entries.size() - 1);
+  auto entry = absl::HashOf(address) & (entries.size() - 1);
   while (entries[entry]) {
     if (entries[entry] == address) {
       return true;

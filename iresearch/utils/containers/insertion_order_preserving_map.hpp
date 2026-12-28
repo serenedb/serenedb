@@ -146,7 +146,7 @@ class InsertionOrderPreservingMap {
 
   struct Probe {
     Probe(const std::vector<value_type>& entries, std::string_view key)
-      : entries{entries}, key{key}, hash{absl::Hash<std::string_view>{}(key)} {}
+      : entries{entries}, key{key}, hash{absl::HashOf(key)} {}
 
     const std::vector<value_type>& entries;
     std::string_view key;

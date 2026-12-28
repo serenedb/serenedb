@@ -11,11 +11,11 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
 #include <absl/strings/match.h>
 
 #include <map>
 #include <string>
+#include <string_view>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -76,22 +76,5 @@ using case_insensitive_map_view_t =
   irs::containers::FlatHashMap<std::string_view, T,
                                CaseInsensitiveStringHashFunction,
                                CaseInsensitiveStringEquality>;
-
-struct CaseInsensitivePairHash {
-  uint64_t operator()(
-    const std::pair<std::string_view, std::string_view>& key) const {
-    return absl::TableHash(
-      std::pair(StringUtil::CIHash(key.first), StringUtil::CIHash(key.second)));
-  }
-};
-
-struct CaseInsensitivePairEquality {
-  bool operator()(
-    const std::pair<std::string_view, std::string_view>& a,
-    const std::pair<std::string_view, std::string_view>& b) const {
-    return absl::EqualsIgnoreCase(a.first, b.first) &&
-           absl::EqualsIgnoreCase(a.second, b.second);
-  }
-};
 
 }  // namespace duckdb

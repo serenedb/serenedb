@@ -79,7 +79,7 @@ SELECT count(*), sum(n), sum(hash(c)) FROM (
     )
 )
 ----
-43543	195811	380679807607950117195841
+43543	195811	114217414345083269762662
 
 statement ok
 SET threads=1;

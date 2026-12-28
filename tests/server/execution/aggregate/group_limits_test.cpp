@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -1540,8 +1541,7 @@ TEST(RowSampleTest, RowsPerGroupLeaveFrequentGroupsOut) {
             std::array<duckdb::hash_t, kChunk> hashes;
             absl::c_generate(hashes, [&] {
               const bool is_rare = rng() % 10 < rare_of_ten;
-              return duckdb::Hash<uint64_t>(is_rare ? 100 + rng() % groups
-                                                    : rng() % 8);
+              return absl::HashOf(is_rare ? 100 + rng() % groups : rng() % 8);
             });
             sample.Add(hashes, hashes.size());
             sampled += hashes.size();
@@ -1561,7 +1561,7 @@ TEST(RowSampleTest, RowsPerGroupLeaveFrequentGroupsOut) {
   }
   Rng rng{17};
   std::array<duckdb::hash_t, STANDARD_VECTOR_SIZE> few;
-  absl::c_generate(few, [&] { return duckdb::Hash<uint64_t>(rng() % 20); });
+  absl::c_generate(few, [&] { return absl::HashOf(rng() % 20); });
   irs::RowSample sample{kInputRows, 1};
   sample.Add(few, few.size());
   EXPECT_EQ(0, sample.RarePart());
@@ -1580,7 +1580,7 @@ TEST(RowSampleTest, KeysWithALongTailAreNotTakenForFew) {
     while (!sample.KnowsEnough()) {
       std::array<duckdb::hash_t, STANDARD_VECTOR_SIZE> hashes;
       absl::c_generate(hashes, [&] {
-        return duckdb::Hash(static_cast<uint64_t>(std::pow(kKeys, part(rng))));
+        return absl::HashOf(static_cast<uint64_t>(std::pow(kKeys, part(rng))));
       });
       sample.Add(hashes, hashes.size());
     }
@@ -1596,7 +1596,7 @@ TEST(RowSampleTest, AChunkGivesOnlyTheShareOfItsThread) {
   constexpr size_t kShare = 64;
   std::array<duckdb::hash_t, STANDARD_VECTOR_SIZE> hashes;
   for (size_t i = 0; i != hashes.size(); ++i) {
-    hashes[i] = duckdb::Hash<uint64_t>(i < kShare / 2 ? i : 1000 + i % 7);
+    hashes[i] = absl::HashOf(i < kShare / 2 ? i : 1000 + i % 7);
   }
   irs::RowSample sample{10'000, kThreads};
   sample.Add(hashes, hashes.size());
@@ -1607,7 +1607,7 @@ TEST(RowSampleTest, AChunkGivesOnlyTheShareOfItsThread) {
   EXPECT_TRUE(sample.KnowsEnough());
   EXPECT_EQ(0, sample.RarePart());
   EXPECT_TRUE(sample.IsFrequent(hashes[0]));
-  EXPECT_FALSE(sample.IsFrequent(duckdb::Hash<uint64_t>(12345)));
+  EXPECT_FALSE(sample.IsFrequent(absl::HashOf(uint64_t{12345})));
 }
 
 TEST(RowSampleTest, FrequentGroupsLieWithinTheBoundOrBeyondIt) {

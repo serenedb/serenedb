@@ -54,7 +54,7 @@ class LiteralKey {
 
   bool operator==(const LiteralKey& other) const = default;
 
-  size_t Hash() const { return absl::TableHash(ends); }
+  size_t Hash() const { return absl::HashOf(ends); }
 
  private:
   std::array<uint64_t, 2> ends;

@@ -9,13 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 #include <bit>
 #include <cmath>
 
 #include "iresearch/io/buffer/manager.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
@@ -469,7 +469,7 @@ static FilterPropagateResult TemplatedBloomFilterPrune(
   T val = min;
   idx_t hits = 0;
   for (idx_t i = 0; i <= range; i++) {
-    hits += bf.LookupOne(Hash(val));
+    hits += bf.LookupOne(absl::HashOf(val));
     val += i < range;
   }
 

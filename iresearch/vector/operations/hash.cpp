@@ -11,10 +11,9 @@
 
 // This file contains the vectorized hash implementations
 
-#include "iresearch/types/hash.hpp"
-
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/hash/hash.h>
 #include <absl/hash/stable_hash.h>
 
 #include <algorithm>
@@ -69,7 +68,7 @@ void HashWords(const hash_t* __restrict words, idx_t count,
 void HashBlocks(const uint64_t* __restrict blocks, idx_t count,
                 hash_t* __restrict out) {
   for (idx_t i = 0; i < count; ++i) {
-    out[i] = stable::HashBlock(blocks[2 * i], blocks[2 * i + 1]);
+    out[i] = stable::HashBlock(stable::LoadBlock(blocks + 2 * i));
   }
 }
 
@@ -141,7 +140,7 @@ IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE U64x8 ScrambleX4(U64x8 lanes,
 IRS_TARGET_AVX512_VAES void HashBlocksAvx512(const uint64_t* __restrict blocks,
                                              idx_t count,
                                              hash_t* __restrict out) {
-  const auto key = KeyX4(stable::kWideKey);
+  const auto key = KeyX4(stable::kBlockKey);
   idx_t i = 0;
   for (; i + 8 <= count; i += 8) {
     const auto first = ScrambleX4(key ^ LoadX4(blocks + 2 * i), U64x8{});
@@ -235,7 +234,7 @@ void PatchNulls(const Column& column, const sel_t* rows, idx_t begin,
   }
   for (idx_t i = 0; i < count; ++i) {
     if (!IsValid(column.validity, RowAt(column.sel, RowAt(rows, begin + i)))) {
-      out[i] = kNullHash;
+      out[i] = VectorOperations::kNullHash;
     }
   }
 }
@@ -276,7 +275,8 @@ const hash_t* LoadWords(const Column& column, const sel_t* rows, idx_t begin,
   }
   ForEachRow<T>(column, rows, begin, count,
                 [&](idx_t i, T value, bool valid) IRS_FORCE_INLINE {
-                  out[i] = valid ? WordOf(value) : kNullHash;
+                  out[i] =
+                    valid ? stable::WordOf(value) : VectorOperations::kNullHash;
                 });
   return out;
 }
@@ -296,7 +296,8 @@ const hash_t* LoadHashes(const Column& column, const sel_t* rows, idx_t begin,
                          idx_t count, hash_t* out) {
   ForEachRow<T>(column, rows, begin, count,
                 [&](idx_t i, const T& value, bool valid) IRS_FORCE_INLINE {
-                  out[i] = valid ? Hash<T>(value) : kNullHash;
+                  out[i] =
+                    valid ? absl::HashOf(value) : VectorOperations::kNullHash;
                 });
   return out;
 }
@@ -346,8 +347,7 @@ void HashChunk(std::span<const Column> columns, const sel_t* rows, idx_t begin,
 const hash_t* StructHashes(const Column& column, const sel_t* rows, idx_t begin,
                            idx_t count, hash_t* out) {
   if (column.children.empty()) {
-    std::fill_n(out, count,
-                stable::HashBlock<stable::kInlineKey>(stable::Zero()));
+    std::fill_n(out, count, stable::HashBytes(nullptr, 0));
   } else {
     HashChunk(column.children, rows, begin, count, out);
   }
@@ -361,7 +361,7 @@ const hash_t* ElementHashes(const Column& column, const sel_t* rows,
   for (idx_t i = 0; i < count; ++i) {
     const idx_t idx = RowAt(column.sel, RowAt(rows, begin + i));
     if (column.validity && !IsValid(column.validity, idx)) {
-      out[i] = kNullHash;
+      out[i] = VectorOperations::kNullHash;
       continue;
     }
     const auto [offset, length] = [&] -> std::pair<idx_t, idx_t> {

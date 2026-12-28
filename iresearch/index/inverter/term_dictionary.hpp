@@ -20,11 +20,12 @@
 
 #pragma once
 
+#include <absl/hash/hash.h>
+
 #include <algorithm>
 #include <cstring>
 #include <span>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -99,9 +100,9 @@ class TermDictionary : util::Noncopyable {
   struct RefHashEq {
     using is_transparent = void;
 
-    size_t operator()(Ref ref) const noexcept { return TableHash(ref.hash); }
+    size_t operator()(Ref ref) const noexcept { return Widened(ref.hash); }
     size_t operator()(const HashedTerm& key) const noexcept {
-      return TableHash(key.hash);
+      return Widened(key.hash);
     }
 
     bool operator()(Ref lhs, Ref rhs) const noexcept {
@@ -117,12 +118,12 @@ class TermDictionary : util::Noncopyable {
     const std::vector<duckdb::string_t>* entries;
   };
 
-  static size_t TableHash(uint32_t hash) noexcept {
+  static size_t Widened(uint32_t hash) noexcept {
     return static_cast<size_t>(hash) << 32 | hash;
   }
 
   static uint32_t TermHash(const duckdb::string_t& term) noexcept {
-    return static_cast<uint32_t>(duckdb::Hash(term));
+    return static_cast<uint32_t>(absl::HashOf(term));
   }
 
   IRS_FORCE_INLINE uint32_t InsertHashed(const HashedTerm& key) {

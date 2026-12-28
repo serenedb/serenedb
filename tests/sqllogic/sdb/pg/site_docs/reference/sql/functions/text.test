@@ -373,7 +373,7 @@ query
 SELECT hash('🌊') AS result;
 ----
 result
-2782454402030747465
+14323661040534681516
 
 # DOCS_TEST: hex
 # DOCS_TEST_BODY

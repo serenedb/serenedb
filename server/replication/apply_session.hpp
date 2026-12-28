@@ -244,7 +244,7 @@ class PgReplicationClient final : public SyncSession {
 
   struct StmtKeyHash {
     using is_transparent = void;
-    size_t operator()(StmtKeyView key) const { return absl::TableHash(key); }
+    size_t operator()(StmtKeyView key) const { return absl::HashOf(key); }
   };
 
   struct StmtKeyEq {

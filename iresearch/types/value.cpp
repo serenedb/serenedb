@@ -29,7 +29,6 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/geometry.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/limits.hpp"
@@ -1714,9 +1713,9 @@ absl::HashState Value::HashDataTo(absl::HashState state) const {
     case PhysicalType::UINT128:
       return absl::HashState::combine(std::move(state), value_.uhugeint);
     case PhysicalType::FLOAT:
-      return absl::HashState::combine(std::move(state), WordOf(value_.float_));
+      return absl::HashState::combine(std::move(state), value_.float_);
     case PhysicalType::DOUBLE:
-      return absl::HashState::combine(std::move(state), WordOf(value_.double_));
+      return absl::HashState::combine(std::move(state), value_.double_);
     case PhysicalType::INTERVAL:
       return absl::HashState::combine(std::move(state), value_.interval);
     case PhysicalType::VARCHAR:

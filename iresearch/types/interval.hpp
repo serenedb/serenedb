@@ -13,6 +13,7 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <array>
 #include <limits>
 #include <utility>
 
@@ -352,7 +353,9 @@ H AbslHashValue(H state, const interval_t& value) {
   int64_t days;
   int64_t micros;
   value.Normalize(months, days, micros);
-  return H::combine(std::move(state), months, days, micros);
+  return H::combine(
+    std::move(state),
+    std::array{months, days * Interval::MICROS_PER_DAY + micros});
 }
 
 }  // namespace duckdb

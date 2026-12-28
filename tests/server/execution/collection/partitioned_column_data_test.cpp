@@ -19,12 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <array>
 #include <cstdint>
 #include <vector>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -79,7 +79,7 @@ TEST(PartitionedColumnData, EveryRowGoesIntoThePartitionOfItsHash) {
       local->InitializeAppendState(state);
       for (const auto count : kChunkSizes) {
         fill(count, [&](duckdb::idx_t row) {
-          return duckdb::Hash(row) % partition_count;
+          return absl::HashOf(row) % partition_count;
         });
         local->Append(state, chunk);
         fill(count, [](duckdb::idx_t row) { return row % 2; });

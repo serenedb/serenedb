@@ -23,7 +23,6 @@
 #include <limits>
 #include <vector>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 

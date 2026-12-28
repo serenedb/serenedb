@@ -10,12 +10,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <bit>
 #include <optional>
 #include <span>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -244,7 +244,7 @@ struct ApproxTopKOperation {
       }
       state.Initialize(UnsafeNumericCast<idx_t>(kval));
     }
-    ApproxTopKString topk_string(key, Hash(key));
+    ApproxTopKString topk_string(key, absl::HashOf(key));
     auto entry = state.lookup_map.find(topk_string);
     if (entry != state.lookup_map.end()) {
       // the input is monitored - increment the count
@@ -621,7 +621,7 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
       target.values.push_back(val);
 
       const auto key = values.Key(idx);
-      val.Assign(ApproxTopKString(key, Hash(key)), values.Value(idx),
+      val.Assign(ApproxTopKString(key, absl::HashOf(key)), values.Value(idx),
                  allocator);
       if (!target.lookup_map.emplace(val.Key(), val).second) {
         throw InvalidInputException(

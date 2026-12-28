@@ -43,7 +43,7 @@ struct HashedKey {
 inline HashedKey MakeHashedKey(std::string_view key) {
   return {
     .key = duckdb::string_t{key},
-    .hash = absl::TableHash(key),
+    .hash = absl::HashOf(key),
   };
 }
 

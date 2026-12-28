@@ -84,7 +84,7 @@ class Values final : public State {
     using is_transparent = void;
 
     size_t operator()(const duckdb::string_t& value) const noexcept {
-      return absl::TableHash(value);
+      return absl::HashOf(value);
     }
 
     size_t operator()(uint32_t code) const noexcept {

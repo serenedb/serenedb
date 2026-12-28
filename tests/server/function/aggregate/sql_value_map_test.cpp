@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/hash/hash.h>
 #include <gtest/gtest.h>
 
 #include <limits>
@@ -28,11 +29,12 @@
 #include "iresearch/types/string_type.hpp"
 #include "server/function/aggregate/sql_value_map.hpp"
 
-TEST(SqlValueMap, HashersFollowTheirEquality) {
+TEST(SqlValueMap, FindsEveryEqualKey) {
   const auto alike = []<typename T>(const T& a, const T& b) {
-    ASSERT_TRUE(duckdb::SQLValueEquality<T>{}(a, b));
-    EXPECT_EQ(duckdb::SQLValueHashFunction<T>{}(a),
-              duckdb::SQLValueHashFunction<T>{}(b));
+    duckdb::sql_value_map_t<T, int> map;
+    map.try_emplace(a);
+    EXPECT_TRUE(map.contains(b));
+    EXPECT_EQ(absl::HashOf(a), absl::HashOf(b));
   };
   const auto nan = std::numeric_limits<double>::quiet_NaN();
   alike(0.0, -0.0);

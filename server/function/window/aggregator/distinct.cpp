@@ -12,6 +12,7 @@
 #include "server/function/window/aggregator/distinct.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
@@ -19,7 +20,6 @@
 #include <type_traits>
 
 #include "iresearch/parallel/shared_steps.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"

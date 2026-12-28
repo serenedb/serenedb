@@ -198,7 +198,7 @@ struct ListKeys::Range {
 
 IRS_FORCE_INLINE uint64_t ListKeys::Hash(uint64_t offset,
                                          uint64_t length) const {
-  return absl::TableHash(Range{_chunks[kSource], offset, length});
+  return absl::HashOf(Range{_chunks[kSource], offset, length});
 }
 
 IRS_FORCE_INLINE bool ListKeys::Equal(size_t chunk, uint64_t offset,

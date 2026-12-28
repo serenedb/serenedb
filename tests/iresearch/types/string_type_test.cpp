@@ -19,13 +19,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <cstring>
 #include <string>
 #include <string_view>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -258,8 +258,6 @@ TEST(string_type_test, shrinks_to_what_was_written) {
 TEST(string_type_test, hashes_like_its_bytes) {
   for (uint32_t size = 0; size <= kMaxSize; ++size) {
     const auto text = kText.substr(0, size);
-    ASSERT_EQ(duckdb::Hash(text.data(), text.size()),
-              duckdb::Hash(duckdb::string_t{text}))
-      << size;
+    ASSERT_EQ(absl::HashOf(text), absl::HashOf(duckdb::string_t{text})) << size;
   }
 }

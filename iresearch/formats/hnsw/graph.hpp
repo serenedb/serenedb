@@ -148,9 +148,7 @@ class HnswVisited {
  private:
   size_t Words() const noexcept { return (_n + 63) / 64; }
 
-  size_t Slot(uint32_t id) const noexcept {
-    return absl::TableHash(id) >> _shift;
-  }
+  size_t Slot(uint32_t id) const noexcept { return absl::HashOf(id) >> _shift; }
 
   void Clear() noexcept {
     for (const auto w : _dirty) {

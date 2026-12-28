@@ -25,7 +25,7 @@ namespace duckdb {
 template<typename T>
 struct ReferenceHashFunction {
   uint64_t operator()(const std::reference_wrapper<T>& ref) const {
-    return absl::TableHash(&ref.get());
+    return absl::HashOf(&ref.get());
   }
 };
 

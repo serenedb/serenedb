@@ -18,17 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
-#include <absl/hash/stable_hash.h>
 
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/type_map.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/value_map.hpp"
@@ -81,28 +82,22 @@ class Rows {
 
   std::span<const duckdb::Vector> Columns() const { return _columns; }
 
-  uint64_t Word(size_t column, duckdb::idx_t row) {
+  template<typename H>
+  H Combine(H state, size_t column, duckdb::idx_t row) {
     switch (column % kKinds) {
       case 0:
-        return duckdb::WordOf(U16()[row]);
+        return H::combine(std::move(state), U16()[row]);
       case 1:
-        return duckdb::Hash(Strings()[row]);
+        return H::combine(std::move(state), Strings()[row]);
       case 2:
-        return duckdb::WordOf(U32()[row]);
+        return H::combine(std::move(state), U32()[row]);
       case 3:
-        return duckdb::Hash(U128()[row]);
+        return H::combine(std::move(state), U128()[row]);
       case 4:
-        return duckdb::WordOf(F64()[row]);
+        return H::combine(std::move(state), F64()[row]);
       default:
-        return duckdb::WordOf(U64()[row]);
+        return H::combine(std::move(state), U64()[row]);
     }
-  }
-
-  duckdb::hash_t Single(size_t column, duckdb::idx_t row) {
-    const auto kind = column % kKinds;
-    return kind == 1 || kind == 3
-             ? Word(column, row)
-             : absl::stable_hash::HashWord(Word(column, row));
   }
 
  private:
@@ -120,6 +115,22 @@ class Rows {
   std::vector<duckdb::Vector> _columns;
 };
 
+struct RowValues {
+  Rows& rows;
+  size_t first;
+  size_t count;
+  duckdb::idx_t row;
+
+  template<typename H>
+  friend H AbslHashValue(H state, const RowValues& values) {
+    for (size_t i = 0; i < values.count; ++i) {
+      state =
+        values.rows.Combine(std::move(state), values.first + i, values.row);
+    }
+    return state;
+  }
+};
+
 duckdb::hash_t HashOne(const duckdb::Vector& vector) {
   duckdb::Vector hashes{duckdb::LogicalType::HASH, 1};
   duckdb::VectorOperations::Hash(vector, hashes, 1);
@@ -134,26 +145,69 @@ std::vector<duckdb::hash_t> HashAll(std::span<const duckdb::Vector> columns,
   return {data, data + count};
 }
 
+template<typename T>
+void ExpectHashedLikeTheirColumn(const duckdb::LogicalType& type,
+                                 const std::vector<T>& values) {
+  duckdb::Vector column{type, values.size()};
+  duckdb::FlatVector::SetSize(column, values.size());
+  absl::c_copy(values, duckdb::FlatVector::GetDataMutable<T>(column));
+  std::vector<duckdb::hash_t> expected;
+  absl::c_transform(values, std::back_inserter(expected),
+                    [](const T& value) { return absl::HashOf(value); });
+  EXPECT_EQ(HashAll({&column, 1}, values.size()), expected) << type.ToString();
+}
+
+template<typename T>
+void ExpectNumbersHashedLikeTheirColumn(const duckdb::LogicalType& type) {
+  using Limits = std::numeric_limits<T>;
+  ExpectHashedLikeTheirColumn<T>(
+    type, {T{0}, T{1}, T{100}, static_cast<T>(-T{1}), Limits::lowest(),
+           Limits::max(), static_cast<T>(-T{0}), Limits::quiet_NaN(),
+           static_cast<T>(-Limits::quiet_NaN())});
+}
+
 }  // namespace
 
 TEST(Hash, StringsArePinned) {
-  EXPECT_EQ(duckdb::Hash(static_cast<const char*>(nullptr), 0),
-            duckdb::Hash(duckdb::string_t{kBytes.data(), 0}));
+  EXPECT_EQ(absl::HashOf(std::string_view{}),
+            absl::HashOf(duckdb::string_t{kBytes.data(), 0}));
   uint64_t digest = 0;
   for (uint32_t size = 0; size <= kLongest; ++size) {
     for (uint32_t at = 0; at < 64; at += 7) {
       const char* data = kBytes.data() + at;
-      const auto hash = duckdb::Hash(duckdb::string_t{data, size});
-      ASSERT_EQ(hash, duckdb::Hash(data, size)) << size << " " << at;
-      ASSERT_EQ(hash, duckdb::Hash(std::string_view{data, size}))
+      const auto hash = absl::HashOf(duckdb::string_t{data, size});
+      ASSERT_EQ(hash, absl::HashOf(std::string_view{data, size}))
         << size << " " << at;
       digest = digest * 31 + hash;
     }
   }
-  EXPECT_EQ(digest, 0xcabb6b846e602f97ULL);
+  EXPECT_EQ(digest, 0x296b53a44745d0f0ULL);
 }
 
-TEST(Hash, RowsArePinnedAndMatchTheScalarDefinition) {
+TEST(Hash, ValuesHashLikeTheirColumn) {
+  using duckdb::LogicalType;
+  ExpectHashedLikeTheirColumn<bool>(LogicalType::BOOLEAN, {false, true});
+  ExpectNumbersHashedLikeTheirColumn<int8_t>(LogicalType::TINYINT);
+  ExpectNumbersHashedLikeTheirColumn<int16_t>(LogicalType::SMALLINT);
+  ExpectNumbersHashedLikeTheirColumn<int32_t>(LogicalType::INTEGER);
+  ExpectNumbersHashedLikeTheirColumn<int64_t>(LogicalType::BIGINT);
+  ExpectNumbersHashedLikeTheirColumn<uint8_t>(LogicalType::UTINYINT);
+  ExpectNumbersHashedLikeTheirColumn<uint16_t>(LogicalType::USMALLINT);
+  ExpectNumbersHashedLikeTheirColumn<uint32_t>(LogicalType::UINTEGER);
+  ExpectNumbersHashedLikeTheirColumn<uint64_t>(LogicalType::UBIGINT);
+  ExpectNumbersHashedLikeTheirColumn<float>(LogicalType::FLOAT);
+  ExpectNumbersHashedLikeTheirColumn<double>(LogicalType::DOUBLE);
+  ExpectHashedLikeTheirColumn<duckdb::hugeint_t>(
+    LogicalType::HUGEINT, {duckdb::hugeint_t{0}, duckdb::hugeint_t{-1},
+                           std::numeric_limits<duckdb::hugeint_t>::max()});
+  ExpectHashedLikeTheirColumn<duckdb::uhugeint_t>(
+    LogicalType::UHUGEINT, {duckdb::uhugeint_t{0}, duckdb::uhugeint_t{7},
+                            std::numeric_limits<duckdb::uhugeint_t>::max()});
+  ExpectHashedLikeTheirColumn<duckdb::interval_t>(
+    LogicalType::INTERVAL, {{0, 0, 0}, {1, 2, 3}, {0, 0, -1}, {0, 30, 0}});
+}
+
+TEST(Hash, RowsArePinnedAndHashLikeTheirValues) {
   Rows rows;
   const auto columns = rows.Columns();
   uint64_t digest = 0;
@@ -161,12 +215,7 @@ TEST(Hash, RowsArePinnedAndMatchTheScalarDefinition) {
     for (size_t count = 1; first + count <= columns.size(); ++count) {
       const auto hashes = HashAll(columns.subspan(first, count), kRows);
       for (duckdb::idx_t row = 0; row < kRows; ++row) {
-        const auto expected =
-          count == 1 ? rows.Single(first, row)
-                     : absl::stable_hash::HashWords(count, [&](size_t c) {
-                         return rows.Word(first + c, row);
-                       });
-        ASSERT_EQ(hashes[row], expected)
+        ASSERT_EQ(hashes[row], absl::HashOf(RowValues{rows, first, count, row}))
           << "first " << first << " count " << count << " row " << row;
         digest = digest * 31 + hashes[row];
       }
@@ -206,7 +255,7 @@ TEST(Hash, EqualWhateverTheVectorShape) {
     const auto expected = HashAll(keys, kRows);
     if (width == 1) {
       for (duckdb::idx_t i = 0; i < kRows; i += 5) {
-        EXPECT_EQ(expected[i], duckdb::kNullHash);
+        EXPECT_EQ(expected[i], duckdb::VectorOperations::kNullHash);
       }
     }
 
@@ -263,11 +312,7 @@ TEST(Hash, ConstantsBesideLongFlatVectors) {
   }
   const auto hashes = HashAll(columns, kLong);
   for (duckdb::idx_t i = 0; i < kLong; ++i) {
-    const std::array<uint64_t, 2> words{duckdb::WordOf(int32_t{-7}),
-                                        duckdb::WordOf(bigints[i])};
-    ASSERT_EQ(hashes[i], absl::stable_hash::HashWords(
-                           words.size(), [&](size_t c) { return words[c]; }))
-      << i;
+    ASSERT_EQ(hashes[i], absl::HashOf(int32_t{-7}, bigints[i])) << i;
   }
 }
 
@@ -348,7 +393,7 @@ TEST(Hash, NestedValuesKeepEmptyAndNullApart) {
     duckdb::Value::LIST(duckdb::LogicalType::INTEGER,
                         {duckdb::Value::INTEGER(2), duckdb::Value::INTEGER(1)}),
     duckdb::count_t{1}});
-  EXPECT_EQ(null, duckdb::kNullHash);
+  EXPECT_EQ(null, duckdb::VectorOperations::kNullHash);
   EXPECT_NE(empty, null);
   EXPECT_NE(empty, one);
   EXPECT_NE(one, two);

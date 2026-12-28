@@ -188,6 +188,8 @@ struct VectorOperations {
   //===--------------------------------------------------------------------===//
   // Hash functions
   //===--------------------------------------------------------------------===//
+  static constexpr hash_t kNullHash = 0xbf58476d1ce4e5b9;
+
   static void Hash(std::span<const Vector> columns, Vector& hashes,
                    idx_t count);
   static void Hash(std::span<const Vector> columns, Vector& hashes,

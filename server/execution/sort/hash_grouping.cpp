@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
@@ -231,7 +232,7 @@ bool HashGrouping::SortsFaster() const {
 
   std::array<idx_t, SAMPLED> sampled;
   for (idx_t i = 0; i < SAMPLED; ++i) {
-    sampled[i] = Hash<uint64_t>(i) % (count - 1);
+    sampled[i] = absl::HashOf(i) % (count - 1);
     __builtin_prefetch(locations[sampled[i]] + hash_offset);
     __builtin_prefetch(locations[sampled[i] + 1] + hash_offset);
   }

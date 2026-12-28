@@ -44,7 +44,7 @@ constexpr uint32_t kAnchorMinSeparators = 2;
 constexpr uint32_t kRootAnchor = kNoNode - 1;
 
 IRS_FORCE_INLINE uint64_t AnchorHash(uint64_t hash, uint64_t chunk) noexcept {
-  return absl::TableHash(std::pair{hash, chunk});
+  return absl::HashOf(hash ^ chunk);
 }
 
 IRS_FORCE_INLINE uint64_t AnchorChunk(const byte_type* key,

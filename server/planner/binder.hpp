@@ -756,9 +756,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     explicit CTEChain(Binder& root) : root{root} {}
 
     std::reference_wrapper<Binder> root;
-    irs::containers::FlatHashMap<Identifier, absl::InlinedVector<Link, 1>,
-                                 IdentifierHashFunction, IdentifierEquality>
-      bindings;
+    identifier_map_t<absl::InlinedVector<Link, 1>> bindings;
   };
 
   Binder(ClientContext& context, std::shared_ptr<Binder> parent,

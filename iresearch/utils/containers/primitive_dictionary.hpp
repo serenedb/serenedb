@@ -181,7 +181,7 @@ class PrimitiveDictionary {
   }
   //! Look up a value in the dictionary using linear probing
   primitive_dictionary_entry_t& Lookup(const SRC& value) const {
-    auto offset = absl::TableHash(value) & capacity_mask;
+    auto offset = absl::HashOf(value) & capacity_mask;
     while (!dictionary[offset].IsEmpty() && dictionary[offset].value != value) {
       ++offset &= capacity_mask;
     }
@@ -205,7 +205,7 @@ class PrimitiveDictionary {
       if (entry.IsEmpty()) {
         continue;
       }
-      auto offset = absl::TableHash(entry.value) & grown_mask;
+      auto offset = absl::HashOf(entry.value) & grown_mask;
       while (!grown_dictionary[offset].IsEmpty()) {
         ++offset &= grown_mask;
       }

@@ -23,18 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/function/scalar/like_matcher.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/storage/buffer/buffer_handle.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,16 +33,26 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
+#include "iresearch/formats/column/codecs/text/function.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
-#include "iresearch/formats/column/codecs/text/text_function.hpp"
 #include "iresearch/formats/column/codecs/via_strings.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "re2/literal_finder.h"
 
 namespace irs::codecs::text {
 
@@ -199,7 +197,7 @@ struct EntryFrames {
   }
 
   template<typename Visit>
-  void ForEachContaining(const duckdb::LikeSegment& needle, Visit&& visit) {
+  void ForEachContaining(const duckdb::TextNeedle& needle, Visit&& visit) {
     const char* const end = heap + frame_off.back() + frames.back().raw_len;
     uint32_t e = 0;
     const char* value = nullptr;
@@ -211,7 +209,7 @@ struct EntryFrames {
     };
     uint32_t f = 0;
     enter(f);
-    while (const char* hit = needle.finder.Find(needle.pattern, value, end)) {
+    while (const char* hit = needle.finder.Find(needle.text, value, end)) {
       if (hit >= frame_end) {
         while (f + 1 < frames.size() && hit >= heap + frame_off[f + 1]) {
           enter(++f);
@@ -228,7 +226,7 @@ struct EntryFrames {
         size = values[++e].GetSize();
       }
       value += size;
-      if (hit + needle.pattern.size() <= value) {
+      if (hit + needle.text.size() <= value) {
         visit(e);
       }
       ++e;
@@ -595,10 +593,9 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
 template<typename Scan>
 void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, duckdb::SelectionVector& sel,
-            idx_t& sel_count, const duckdb::TableFilter& filter,
-            duckdb::TableFilterState& filter_state) {
+            idx_t& sel_count, duckdb::TableFilterState& filter_state) {
   utils::downCast<Scan>(*state.scan_state)
-    .Filter(state, result, vector_count, sel, sel_count, filter, filter_state);
+    .Filter(state, result, vector_count, sel, sel_count, filter_state);
 }
 
 template<typename Scan>

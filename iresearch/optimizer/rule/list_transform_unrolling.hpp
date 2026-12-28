@@ -26,8 +26,7 @@ class ListTransformUnrollingRule final : public Rule {
                                     bool is_root) const final;
 
  private:
-  static constexpr std::string_view kFunctions[] = {
-    "list_transform", "array_transform", "list_apply", "array_apply", "apply"};
+  static constexpr std::string_view kFunctions[] = {"list_transform"};
   static constexpr ExpressionPattern kPattern{
     .classes = Classes(ExpressionClass::BOUND_FUNCTION),
     .functions = kFunctions,

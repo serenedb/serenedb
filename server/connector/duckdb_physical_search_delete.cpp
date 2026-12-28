@@ -59,9 +59,9 @@ SereneDBSearchDelete::SereneDBSearchDelete(duckdb::PhysicalPlan& plan,
                                            duckdb::PhysicalOperator& child)
   : TableWrite{plan, table.header.oid, std::move(del.types),
                del.estimated_cardinality, del.return_chunk},
+    _row_id_handling{del.row_id_handling},
     _name{table.header.name},
-    _row_id{InputOf(*del.expressions.front())},
-    _row_id_handling{del.row_id_handling} {
+    _row_id{InputOf(*del.expressions.front())} {
   if (_return_chunk) {
     _returned.reserve(GetTypes().size());
     for (const auto column : del.return_columns) {

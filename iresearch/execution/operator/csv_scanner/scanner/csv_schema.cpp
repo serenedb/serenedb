@@ -18,6 +18,7 @@
 #include <array>
 
 #include "iresearch/common/name_lookup.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -136,16 +137,16 @@ void CSVSchema::MergeSchemas(CSVSchema& other, bool null_padding) {
   }
 }
 
-CSVSchema::CSVSchema(const std::vector<Identifier>& names,
-                     const std::vector<LogicalType>& types,
+CSVSchema::CSVSchema(std::span<const Identifier> names,
+                     std::span<const LogicalType> types,
                      const std::string& file_path, idx_t rows_read_p,
                      const bool empty_p)
   : rows_read(rows_read_p), empty(empty_p) {
   Initialize(names, types, file_path);
 }
 
-void CSVSchema::Initialize(const std::vector<Identifier>& names,
-                           const std::vector<LogicalType>& types,
+void CSVSchema::Initialize(std::span<const Identifier> names,
+                           std::span<const LogicalType> types,
                            const std::string& file_path_p) {
   if (!columns.empty()) {
     throw InternalException(
@@ -197,7 +198,7 @@ bool CSVSchema::SchemasMatch(std::string& error_message,
   D_ASSERT(sniffer_result.names.size() == sniffer_result.return_types.size());
   sniffer_result.names = SpellLike(StringsToIdentifiers(GetNames()),
                                    std::move(sniffer_result.names));
-  irs::containers::NodeHashMap<std::string, TypeIdxPair> current_schema;
+  irs::containers::FlatHashMap<std::string, TypeIdxPair> current_schema;
 
   for (idx_t i = 0; i < sniffer_result.names.size(); i++) {
     // Populate our little schema

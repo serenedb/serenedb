@@ -76,7 +76,7 @@ static void ThrowJSONCopyTypeException(const JSONCopyToFormat format,
 
 static const Value& GetSingleJSONCopyValue(const JSONCopyToFormat format,
                                            const Identifier& option_name,
-                                           const std::vector<Value>& values) {
+                                           std::span<const Value> values) {
   if (values.size() != 1) {
     ThrowJSONCopyParameterException(format, option_name);
   }
@@ -88,7 +88,7 @@ static const Value& GetSingleJSONCopyValue(const JSONCopyToFormat format,
 
 static std::string GetSingleJSONCopyString(const JSONCopyToFormat format,
                                            const Identifier& option_name,
-                                           const std::vector<Value>& values) {
+                                           std::span<const Value> values) {
   auto& value = GetSingleJSONCopyValue(format, option_name, values);
   if (value.type().id() != LogicalTypeId::VARCHAR) {
     ThrowJSONCopyTypeException(format, option_name, value, "VARCHAR");
@@ -401,12 +401,12 @@ class JSONCopyEncoder final : public CopyRowsEncoder {
 };
 
 struct JSONCopyBindData final : public CopyRowsBindData {
-  bool geojson = false;
   std::unique_ptr<FunctionData> formats;
-  bool array = false;
   FileCompressionType compression = FileCompressionType::AUTO_DETECT;
   std::optional<int64_t> compression_level;
   std::optional<TextEncoding> encoding;
+  bool geojson = false;
+  bool array = false;
 
   std::unique_ptr<CopyRowsEncoder> MakeEncoder(
     ClientContext& context) const final {
@@ -444,7 +444,7 @@ struct JSONCopyBindData final : public CopyRowsBindData {
 
 std::unique_ptr<FunctionData> JSONCopyBindInternal(
   ClientContext& context, CopyFunctionBindInput& input,
-  const std::vector<LogicalType>& sql_types, bool geojson) {
+  std::span<const LogicalType> sql_types, bool geojson) {
   if (sql_types.size() != 1 || sql_types[0].id() != LogicalTypeId::STRUCT) {
     throw InternalException(
       "COPY (FORMAT %s) expects one STRUCT payload column",

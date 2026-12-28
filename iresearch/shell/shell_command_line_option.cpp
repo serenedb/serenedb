@@ -31,7 +31,7 @@ namespace duckdb_shell {
 //! switches detected agent mode off (see DetectAgentMode). Runs in the first
 //! pass, before the mode itself is applied
 MetadataResult MarkOutputModeFlag(ShellState& state,
-                                  const std::vector<std::string>& args) {
+                                  std::span<const std::string> args) {
   state.output_mode_flag = true;
   return MetadataResult::SUCCESS;
 }
@@ -46,13 +46,13 @@ struct OutputModeName {
 
 template<OutputModeName NAME>
 MetadataResult ToggleOutputMode(ShellState& state,
-                                const std::vector<std::string>& args) {
+                                std::span<const std::string> args) {
   state.cMode = state.mode = ShellState::FindOutputMode(NAME.text)->mode;
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult ToggleASCIIMode(ShellState& state,
-                               const std::vector<std::string>& args) {
+                               std::span<const std::string> args) {
   state.cMode = state.mode = RenderMode::ASCII;
   state.colSeparator = SEP_Unit;
   state.rowSeparator = SEP_Record;
@@ -60,118 +60,118 @@ MetadataResult ToggleASCIIMode(ShellState& state,
 }
 
 MetadataResult ToggleCSVMode(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   state.cMode = state.mode = RenderMode::CSV;
   state.colSeparator = ",";
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult EnableBail(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   state.bail = BailOnError::BAIL_ON_ERROR;
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult EnableBatch(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   state.stdin_is_interactive = false;
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult DisableBatch(ShellState& state,
-                            const std::vector<std::string>& args) {
+                            std::span<const std::string> args) {
   state.stdin_is_interactive = true;
   return MetadataResult::SUCCESS;
 }
 
 template<OptionType AGENT_MODE>
 MetadataResult SetAgentMode(ShellState& state,
-                            const std::vector<std::string>& args) {
+                            std::span<const std::string> args) {
   state.agent_mode = AGENT_MODE;
   return MetadataResult::SUCCESS;
 }
 
 template<bool HEADER>
 MetadataResult ToggleHeader(ShellState& state,
-                            const std::vector<std::string>& args) {
+                            std::span<const std::string> args) {
   state.showHeader = HEADER;
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult DisableStdin(ShellState& state,
-                            const std::vector<std::string>& args) {
+                            std::span<const std::string> args) {
   state.readStdin = false;
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult EnableEcho(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   state.ShellSetFlag(ShellFlags::SHFLG_Echo);
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult AllowUnredacted(ShellState& state,
-                               const std::vector<std::string>& args) {
+                               std::span<const std::string> args) {
   state.unredacted_secrets = true;
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult ShowVersionAndExit(ShellState& state,
-                                  const std::vector<std::string>& args) {
+                                  std::span<const std::string> args) {
   fputs(absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n").c_str(),
         stdout);
   return MetadataResult::EXIT;
 }
 
 MetadataResult SetPsqlHost(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   state.psql_host = args[1];
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult SetPsqlPort(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   state.psql_port = args[1];
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult SetPsqlDbname(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   state.psql_dbname = args[1];
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult SetPsqlUser(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   state.psql_user = args[1];
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult PsqlPasswordNoOp(ShellState& state,
-                                const std::vector<std::string>& args) {
+                                std::span<const std::string> args) {
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult PsqlTuplesOnly(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   state.SetPrintOption("tuples_only", "on", true, "-t");
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult PsqlNoAlign(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   state.SetPrintOption("format", "unaligned", true, "-A");
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult PsqlExpandedOutput(ShellState& state,
-                                  const std::vector<std::string>& args) {
+                                  std::span<const std::string> args) {
   state.SetPrintOption("expanded", "on", true, "-x");
   return MetadataResult::SUCCESS;
 }
 
 MetadataResult PsqlCsvOutput(ShellState& state,
-                             const std::vector<std::string>& args) {
+                             std::span<const std::string> args) {
   state.SetPrintOption("format", "csv", true, "--csv");
   return MetadataResult::SUCCESS;
 }
@@ -179,7 +179,7 @@ MetadataResult PsqlCsvOutput(ShellState& state,
 // psql -o FILE / --output=FILE: send query output to FILE. Same effect
 // as ".output FILE" but runs as a pre-init option.
 MetadataResult PsqlOutputFile(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   const auto& file = args[1];
   return state.SetOutputFile(
            {args[0], absl::StrCat(file.starts_with('-') ? "./" : "", file)},
@@ -191,7 +191,7 @@ MetadataResult PsqlOutputFile(ShellState& state,
 // psql -l / --list: list available databases and exit. The shell's
 // post-init phase honours MetadataResult::EXIT, so queue it there.
 MetadataResult PsqlListDatabases(ShellState& state,
-                                 const std::vector<std::string>& args) {
+                                 std::span<const std::string> args) {
   state.readStdin = false;
   auto rc = state.RunInitialCommand("SHOW DATABASES;", /*bail=*/true);
   if (rc != 0) {
@@ -201,15 +201,14 @@ MetadataResult PsqlListDatabases(ShellState& state,
 }
 
 MetadataResult PrintHelpAndExit(ShellState& state,
-                                const std::vector<std::string>& args) {
+                                std::span<const std::string> args) {
   state.PrintUsage();
   return MetadataResult::EXIT;
 }
 
 // psql -q / --quiet: suppress the startup banner and the messages of the
 // backslash commands (\x, \pset, \timing, ...).
-MetadataResult PsqlQuiet(ShellState& state,
-                         const std::vector<std::string>& args) {
+MetadataResult PsqlQuiet(ShellState& state, std::span<const std::string> args) {
   state.startup_text = StartupText::NONE;
   state.quiet = true;
   return MetadataResult::SUCCESS;
@@ -217,21 +216,21 @@ MetadataResult PsqlQuiet(ShellState& state,
 
 // psql -n / --no-readline: switch the line editor to the dumb fallback.
 MetadataResult PsqlNoReadline(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   state.rl_version = ReadLineVersion::FALLBACK;
   return MetadataResult::SUCCESS;
 }
 
 // psql -z / --field-separator-zero: column separator = single NUL byte.
 MetadataResult PsqlFieldSepZero(ShellState& state,
-                                const std::vector<std::string>& args) {
+                                std::span<const std::string> args) {
   state.colSeparator.assign(1, '\0');
   return MarkOutputModeFlag(state, args);
 }
 
 // psql -0 / --record-separator-zero: row separator = single NUL byte.
 MetadataResult PsqlRecordSepZero(ShellState& state,
-                                 const std::vector<std::string>& args) {
+                                 std::span<const std::string> args) {
   state.rowSeparator.assign(1, '\0');
   return MarkOutputModeFlag(state, args);
 }
@@ -240,7 +239,7 @@ MetadataResult PsqlRecordSepZero(ShellState& state,
 // wraps the whole batch in BEGIN/COMMIT (done in the main loop after
 // parsing, not here).
 MetadataResult PsqlSingleTransaction(ShellState& state,
-                                     const std::vector<std::string>& args) {
+                                     std::span<const std::string> args) {
   state.psql_single_transaction = true;
   return MetadataResult::SUCCESS;
 }
@@ -250,12 +249,11 @@ MetadataResult PsqlSingleTransaction(ShellState& state,
 // Accepted so psql-shaped scripts don't fail at argv parsing; behaviour
 // is documented in the per-entry description.
 MetadataResult PsqlAcceptIgnore(ShellState& state,
-                                const std::vector<std::string>& args) {
+                                std::span<const std::string> args) {
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult PsqlPset(ShellState& state,
-                        const std::vector<std::string>& args) {
+MetadataResult PsqlPset(ShellState& state, std::span<const std::string> args) {
   MarkOutputModeFlag(state, args);
   auto& setting = args[1];
   auto separator = setting.find('=');
@@ -270,27 +268,27 @@ MetadataResult PsqlPset(ShellState& state,
 }
 
 MetadataResult PsqlHelpCommands(ShellState& state,
-                                const std::vector<std::string>& args) {
+                                std::span<const std::string> args) {
   state.PrintBackslashHelp();
   return MetadataResult::EXIT;
 }
 
 // psql --help=interactive: list dot-commands and exit.
 MetadataResult PsqlHelpInteractive(ShellState& state,
-                                   const std::vector<std::string>& args) {
+                                   std::span<const std::string> args) {
   state.DoMetaCommand(".help");
   return MetadataResult::EXIT;
 }
 
 // psql --help=interactive-all: list all dot-commands (verbose) and exit.
 MetadataResult PsqlHelpInteractiveAll(ShellState& state,
-                                      const std::vector<std::string>& args) {
+                                      std::span<const std::string> args) {
   state.DoMetaCommand(".help --all");
   return MetadataResult::EXIT;
 }
 
 MetadataResult SetNewlineSeparator(ShellState& state,
-                                   const std::vector<std::string>& args) {
+                                   std::span<const std::string> args) {
   // run the UI command
   state.rowSeparator = args[1];
   return MetadataResult::SUCCESS;
@@ -298,7 +296,7 @@ MetadataResult SetNewlineSeparator(ShellState& state,
 
 template<HighlightMode mode>
 MetadataResult SetColorScheme(ShellState& state,
-                              const std::vector<std::string>& args) {
+                              std::span<const std::string> args) {
   state.highlight_mode = mode;
   ShellHighlight highlight(state);
   highlight.ToggleMode(mode);
@@ -306,7 +304,7 @@ MetadataResult SetColorScheme(ShellState& state,
 }
 
 MetadataResult ProcessFile(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   state.readStdin = false;
   auto& file = args[1];
   if (!state.ProcessFile(file)) {
@@ -316,20 +314,19 @@ MetadataResult ProcessFile(ShellState& state,
 }
 
 MetadataResult SetInitFile(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   state.initFile = args[1];
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult SkipInit(ShellState& state,
-                        const std::vector<std::string>& args) {
+MetadataResult SkipInit(ShellState& state, std::span<const std::string> args) {
   state.run_init = false;
   return MetadataResult::SUCCESS;
 }
 
 template<bool EXIT>
 MetadataResult RunCommand(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   if (EXIT) {
     state.readStdin = false;
   }
@@ -346,8 +343,7 @@ MetadataResult RunCommand(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult RunManual(ShellState& state,
-                         const std::vector<std::string>& args) {
+MetadataResult RunManual(ShellState& state, std::span<const std::string> args) {
   // show the manual page and exit; unlike -c we keep interactive detection so
   // the output stays colored
   state.readStdin = false;
@@ -358,7 +354,7 @@ MetadataResult RunManual(ShellState& state,
 }
 
 MetadataResult FormatStdin(ShellState& state,
-                           const std::vector<std::string>& args) {
+                           std::span<const std::string> args) {
   state.readStdin = false;
 
   if (duckdb::Terminal::IsAtty()) {
@@ -386,7 +382,7 @@ MetadataResult FormatStdin(ShellState& state,
 }
 
 MetadataResult FormatFile(ShellState& state,
-                          const std::vector<std::string>& args) {
+                          std::span<const std::string> args) {
   state.readStdin = false;
   const std::string& filename = args[1];
 

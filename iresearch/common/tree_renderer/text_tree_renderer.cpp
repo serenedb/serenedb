@@ -27,6 +27,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
@@ -107,7 +108,7 @@ struct ExplainBlock {
   optional_idx output_rows;
 };
 
-static idx_t LineWidth(const ExplainLine& line) {
+static idx_t LineWidth(std::span<const ExplainSpan> line) {
   idx_t width = 0;
   for (auto& span : line) {
     width += span.Width();
@@ -122,7 +123,7 @@ static void OffsetLine(ExplainLine& line, idx_t offset) {
   line.insert(line.begin(), ExplainSpan::Spaces(offset));
 }
 
-static idx_t LeadingSpaces(const ExplainLine& line) {
+static idx_t LeadingSpaces(std::span<const ExplainSpan> line) {
   idx_t count = 0;
   for (auto& span : line) {
     count += span.LeadingSpaces();
@@ -135,8 +136,8 @@ static idx_t LeadingSpaces(const ExplainLine& line) {
 
 //! Append `src` to `dst` so that the first non-space character of `src` lands
 //! at render column `content_col`.
-static idx_t AppendAt(ExplainLine& dst, idx_t dst_width, ExplainLine& src,
-                      idx_t content_col) {
+static idx_t AppendAt(ExplainLine& dst, idx_t dst_width,
+                      std::span<ExplainSpan> src, idx_t content_col) {
   if (dst_width < content_col) {
     dst.push_back(ExplainSpan::Spaces(content_col - dst_width));
     dst_width = content_col;
@@ -196,7 +197,7 @@ static idx_t PlaceAt(ExplainLine& line, idx_t line_width, idx_t content_col) {
 
 //! Returns true if the codepoint at render column "col" equals the given
 //! (single-width) UTF8 character.
-static bool RenderCharEquals(const ExplainLine& line, idx_t col,
+static bool RenderCharEquals(std::span<const ExplainSpan> line, idx_t col,
                              const char* expected) {
   idx_t col_offset = 0;
   for (auto& span : line) {
@@ -229,7 +230,7 @@ static bool RenderCharEquals(const ExplainLine& line, idx_t col,
 
 //! Replace the (single-width) character at render column "col" with the given
 //! UTF8 character.
-static void SetLayoutChar(ExplainLine& line, idx_t col,
+static void SetLayoutChar(std::span<ExplainSpan> line, idx_t col,
                           const char* replacement) {
   idx_t col_offset = 0;
   for (auto& span : line) {
@@ -258,33 +259,6 @@ static void SetLayoutChar(ExplainLine& line, idx_t col,
                               view.substr(byte_end)));
     return;
   }
-}
-
-//! Map a light routing glyph to the variant with a heavy DOWNWARD stroke, used
-//! where a heavier edge drops off the (light) horizontal bus into a child while
-//! still connecting along the bus: e.g. ┬ -> ┰ (heavy drop), ╮ -> ┒ (heavy
-//! drop, arm from the left), ├ -> ┟ (heavy drop, arm to the right).
-static const char* ThickDownVariant(const char* glyph) {
-  std::string_view g(glyph);
-  if (g == "┬") {
-    return "┰";
-  }
-  if (g == "╮") {
-    return "┒";
-  }
-  if (g == "╭") {
-    return "┎";
-  }
-  if (g == "├") {
-    return "┟";
-  }
-  if (g == "┤") {
-    return "┧";
-  }
-  if (g == "┼") {
-    return "╁";
-  }
-  return glyph;
 }
 
 //! The cap glyph where a tier-`tier` connector meets a *free* box border.
@@ -319,12 +293,12 @@ struct ExplainDetail {
   std::vector<std::string> values;
   bool timing = false;
   bool section = false;
+  mutable bool subtree_rendered = false;
   std::unique_ptr<ExplainTreeNode> subtree;
   //! subtree lines are rendered lazily by the box renderer and cached here
   //! (width incl.)
   mutable std::vector<ExplainLine> subtree_lines;
   mutable idx_t subtree_width = 0;
-  mutable bool subtree_rendered = false;
 };
 
 struct ExplainTreeNode {
@@ -736,8 +710,8 @@ static std::vector<std::string> WordWrap(const std::string& text,
 }
 
 //! Wrap a list of values across up to max_lines lines of the given budget.
-static std::vector<std::string> WrapValues(
-  const std::vector<std::string>& values, idx_t budget, idx_t max_lines) {
+static std::vector<std::string> WrapValues(std::span<const std::string> values,
+                                           idx_t budget, idx_t max_lines) {
   if (budget < 2) {
     budget = 2;
   }
@@ -792,12 +766,6 @@ static std::vector<std::string> WrapValues(
 //===--------------------------------------------------------------------===//
 // Box layout
 //===--------------------------------------------------------------------===//
-//! How the query plan tree is laid out horizontally
-enum class ExplainAlignment {
-  LEFT,
-  CENTER,
-};
-
 class ExplainBoxRenderer {
  public:
   static constexpr idx_t HORIZONTAL_GAP = 2;
@@ -819,14 +787,13 @@ class ExplainBoxRenderer {
   static constexpr double TIER2_FRACTION = 0.66;  // wide (2-column) pipe
 
   ExplainBoxRenderer(idx_t max_width, char thousand_separator,
-                     double total_time, ExplainAlignment alignment,
-                     bool flatten, bool merge, bool upper_case, bool expand_all)
+                     double total_time, bool flatten, bool merge,
+                     bool upper_case, bool expand_all)
     : max_width(std::max<idx_t>(max_width, MINIMUM_RENDER_WIDTH)),
-      thousand_separator(thousand_separator),
       total_time(total_time),
-      alignment(alignment),
       layout_width(std::max<idx_t>(
         std::max<idx_t>(max_width, MINIMUM_RENDER_WIDTH), MAX_TREE_WIDTH)),
+      thousand_separator(thousand_separator),
       flatten(flatten),
       merge(merge),
       upper_case(upper_case),
@@ -853,7 +820,6 @@ class ExplainBoxRenderer {
 
   std::vector<ExplainLine> Render(const ExplainTreeNode& root) {
     max_edge_rows = MaxNodeRows(root);
-    tree_content_width = std::max<idx_t>(TreeContentWidth(root), 6);
     auto block = RenderNode(root, ChainWidth(root));
     return std::move(block.lines);
   }
@@ -880,19 +846,11 @@ class ExplainBoxRenderer {
   //! widen to a 2-column pipe). Weight is expressed purely through width/glyph
   //! - connectors are never made longer.
   static idx_t TierWidth(idx_t tier) { return tier >= 2 ? 2 : 1; }
-  idx_t EdgeTierAtSpine(const std::vector<ExplainBlock>& children,
-                        const std::vector<idx_t>& spines, idx_t col) const {
-    for (idx_t i = 0; i < children.size() && i < spines.size(); i++) {
-      if (spines[i] == col) {
-        return EdgeTier(children[i].output_rows);
-      }
-    }
-    return 0;
-  }
 
   //! Stamp a connector cap (and its second column, for a wide pipe) onto a box
   //! border line at `col`.
-  static void DrawCap(ExplainLine& border, idx_t col, idx_t tier, bool top) {
+  static void DrawCap(std::span<ExplainSpan> border, idx_t col, idx_t tier,
+                      bool top) {
     if (RenderCharEquals(border, col, "─")) {
       SetLayoutChar(border, col, TierCap(tier, top, false));
     }
@@ -901,7 +859,7 @@ class ExplainBoxRenderer {
     }
   }
 
-  static idx_t LongestValue(const std::vector<std::string>& values) {
+  static idx_t LongestValue(std::span<const std::string> values) {
     idx_t longest = 0;
     for (auto& value : values) {
       longest = std::max<idx_t>(longest, RenderLength(value));
@@ -941,9 +899,8 @@ class ExplainBoxRenderer {
   const std::vector<ExplainLine>& SubtreeLines(const ExplainDetail& entry) {
     if (!entry.subtree_rendered) {
       idx_t sub_width = layout_width >= 4 ? layout_width - 4 : layout_width;
-      ExplainBoxRenderer sub_renderer(sub_width, thousand_separator, 0,
-                                      ExplainAlignment::LEFT, false, false,
-                                      upper_case, true);
+      ExplainBoxRenderer sub_renderer(sub_width, thousand_separator, 0, false,
+                                      false, upper_case, true);
       entry.subtree_lines = sub_renderer.Render(*entry.subtree);
       for (auto& line : entry.subtree_lines) {
         entry.subtree_width =
@@ -999,14 +956,6 @@ class ExplainBoxRenderer {
     return std::max<idx_t>(width, std::min<idx_t>(box_art_width, box_art_cap));
   }
 
-  idx_t TreeContentWidth(const ExplainTreeNode& node) {
-    idx_t width = BoxContentWidth(node);
-    for (auto& child : node.children) {
-      width = std::max<idx_t>(width, TreeContentWidth(*child));
-    }
-    return width;
-  }
-
   idx_t ChainWidth(const ExplainTreeNode& node) {
     idx_t width = 6;
     const ExplainTreeNode* current = &node;
@@ -1026,11 +975,6 @@ class ExplainBoxRenderer {
       current = current->children[0].get();
     }
     return width;
-  }
-
-  idx_t EffectiveWidth(idx_t chain_width) const {
-    return alignment == ExplainAlignment::LEFT ? chain_width
-                                               : tree_content_width;
   }
 
   bool IsCollapsible(const ExplainTreeNode& node) const {
@@ -1172,8 +1116,7 @@ class ExplainBoxRenderer {
     return line;
   }
 
-  ExplainBlock BuildBox(const ExplainTreeNode& node, idx_t chain_width) {
-    idx_t content_width = EffectiveWidth(chain_width);
+  ExplainBlock BuildBox(const ExplainTreeNode& node, idx_t content_width) {
     idx_t box_width = content_width + 4;
 
     std::vector<ExplainLine> content;
@@ -1353,9 +1296,8 @@ class ExplainBoxRenderer {
     block.lines.push_back(std::move(line));
   }
 
-  ExplainBlock BuildGroupedBox(const std::vector<const ExplainTreeNode*>& nodes,
-                               idx_t chain_width) {
-    idx_t content_width = EffectiveWidth(chain_width);
+  ExplainBlock BuildGroupedBox(std::span<const ExplainTreeNode* const> nodes,
+                               idx_t content_width) {
     idx_t box_width = content_width + 4;
 
     ExplainBlock block;
@@ -1417,36 +1359,20 @@ class ExplainBoxRenderer {
     return result;
   }
 
-  ExplainBlock AttachHorizontal(ExplainBlock box,
-                                std::vector<ExplainBlock>& children) {
-    if (alignment == ExplainAlignment::LEFT) {
-      return AttachHorizontalLeft(std::move(box), children);
-    }
-    return AttachHorizontalCentered(std::move(box), children);
-  }
-
-  void LayoutRow(std::vector<ExplainBlock>& children,
+  void LayoutRow(std::span<ExplainBlock> children,
                  std::vector<ExplainLine>& row_lines,
                  std::vector<idx_t>& spines, idx_t& row_width) {
-    bool compact = alignment == ExplainAlignment::LEFT;
     std::vector<idx_t> offsets(children.size(), 0);
     std::vector<std::vector<idx_t>> line_widths(children.size());
     std::vector<idx_t> profile;
-    idx_t cumulative = 0;
     for (idx_t i = 0; i < children.size(); i++) {
       auto& lines = children[i].lines;
-      idx_t offset = cumulative;
-      if (compact) {
-        offset = 0;
-        for (idx_t r = 0; r < lines.size() && r < profile.size(); r++) {
-          if (profile[r] == 0) {
-            continue;
-          }
-          idx_t need = profile[r] + HORIZONTAL_GAP;
-          idx_t left = LeadingSpaces(lines[r]);
-          if (need > left) {
-            offset = std::max<idx_t>(offset, need - left);
-          }
+      idx_t offset = 0;
+      for (idx_t r = 0; r < lines.size() && r < profile.size(); r++) {
+        idx_t need = profile[r] + HORIZONTAL_GAP;
+        idx_t left = LeadingSpaces(lines[r]);
+        if (need > left) {
+          offset = std::max<idx_t>(offset, need - left);
         }
       }
       offsets[i] = offset;
@@ -1459,7 +1385,6 @@ class ExplainBoxRenderer {
         line_widths[i].push_back(LineWidth(lines[r]));
         profile[r] = std::max<idx_t>(profile[r], offset + line_widths[i][r]);
       }
-      cumulative = offset + children[i].width + HORIZONTAL_GAP;
     }
     row_width = 0;
     for (auto width : profile) {
@@ -1487,8 +1412,8 @@ class ExplainBoxRenderer {
     }
   }
 
-  ExplainBlock AttachHorizontalLeft(ExplainBlock box,
-                                    std::vector<ExplainBlock>& children) {
+  ExplainBlock AttachHorizontal(ExplainBlock box,
+                                std::span<ExplainBlock> children) {
     for (auto& child : children) {
       DrawCap(child.lines.front(), child.spine, EdgeTier(child.output_rows),
               false);
@@ -1546,8 +1471,11 @@ class ExplainBoxRenderer {
         }
         continue;
       }
-      const char* base = first ? "├" : (last ? "╮" : "┬");
-      bus[s - front] = tier >= 1 ? ThickDownVariant(base) : base;
+      if (tier >= 1) {
+        bus[s - front] = first ? "┟" : (last ? "┒" : "┰");
+      } else {
+        bus[s - front] = first ? "├" : (last ? "╮" : "┬");
+      }
     }
     ExplainLine routing_line;
     routing_line.emplace_back(absl::StrJoin(bus, ""), TreeRenderType::LAYOUT);
@@ -1564,82 +1492,6 @@ class ExplainBoxRenderer {
     result.width =
       std::max<idx_t>(std::max<idx_t>(box.width, row_width), bus_end + 1);
     result.spine = box.spine;
-    return result;
-  }
-
-  ExplainBlock AttachHorizontalCentered(ExplainBlock box,
-                                        std::vector<ExplainBlock>& children) {
-    std::vector<ExplainLine> row_lines;
-    std::vector<idx_t> spines;
-    idx_t row_width = 0;
-    LayoutRow(children, row_lines, spines, row_width);
-
-    idx_t parent_spine = (spines.front() + spines.back()) / 2;
-    idx_t box_offset = 0;
-    idx_t row_offset = 0;
-    if (parent_spine > box.spine) {
-      box_offset = parent_spine - box.spine;
-    } else {
-      row_offset = box.spine - parent_spine;
-      for (auto& spine : spines) {
-        spine += row_offset;
-      }
-      parent_spine = box.spine;
-    }
-
-    bool direct = true;
-    for (auto spine : spines) {
-      if (spine <= box_offset || spine >= box_offset + box.width - 1) {
-        direct = false;
-        break;
-      }
-    }
-    ExplainBlock result;
-    if (direct) {
-      for (idx_t i = 0; i < spines.size(); i++) {
-        DrawCap(box.lines.back(), spines[i] - box_offset,
-                EdgeTier(children[i].output_rows), true);
-      }
-    } else {
-      SetLayoutChar(box.lines.back(), box.spine, "┬");
-    }
-    for (auto& line : box.lines) {
-      OffsetLine(line, box_offset);
-      result.lines.push_back(std::move(line));
-    }
-    if (!direct) {
-      std::string routing;
-      for (idx_t col = spines.front(); col <= spines.back(); col++) {
-        const char* c = "─";
-        bool is_child_spine = absl::c_linear_search(spines, col);
-        if (col == spines.front()) {
-          c = is_child_spine && col == parent_spine ? "├" : "╭";
-        } else if (col == spines.back()) {
-          c = is_child_spine && col == parent_spine ? "┤" : "╮";
-        } else if (is_child_spine) {
-          c = col == parent_spine ? "┼" : "┬";
-        } else if (col == parent_spine) {
-          c = "┴";
-        }
-        // thicken the drop into a child that passes a large share of the plan's
-        // rows
-        if (EdgeTierAtSpine(children, spines, col) >= 1) {
-          c = ThickDownVariant(c);
-        }
-        routing += c;
-      }
-      ExplainLine routing_line;
-      routing_line.emplace_back(std::move(routing), TreeRenderType::LAYOUT);
-      OffsetLine(routing_line, spines.front());
-      result.lines.push_back(std::move(routing_line));
-    }
-    for (auto& line : row_lines) {
-      OffsetLine(line, row_offset);
-      result.lines.push_back(std::move(line));
-    }
-    result.width =
-      std::max<idx_t>(box_offset + box.width, row_offset + row_width);
-    result.spine = box_offset + box.spine;
     return result;
   }
 
@@ -1685,18 +1537,16 @@ class ExplainBoxRenderer {
 
  private:
   idx_t max_width;
-  char thousand_separator;
   double total_time;
-  ExplainAlignment alignment;
   idx_t layout_width;
+  char thousand_separator;
   bool flatten;
   bool merge;
   bool upper_case;
   bool expand_all;
+  bool hid_content = false;
   double flatten_threshold;
   double significant_threshold;
-  idx_t tree_content_width = 0;
-  bool hid_content = false;
   //! The plan's peak operator row count, used to scale connector line weights
   idx_t max_edge_rows = 0;
 };
@@ -1747,10 +1597,9 @@ void TextTreeRenderer::ToStreamInternal(RenderTree& root,
   // every operator is rendered as a full box)
   bool flatten = !config.expand_all && total_time > 0;
   bool merge = flatten && plan->subtree_count >= MERGE_MIN_NODES;
-  ExplainBoxRenderer renderer(config.maximum_render_width,
-                              config.thousand_separator, total_time,
-                              ExplainAlignment::LEFT, flatten, merge,
-                              config.upper_case_operators, config.expand_all);
+  ExplainBoxRenderer renderer(
+    config.maximum_render_width, config.thousand_separator, total_time, flatten,
+    merge, config.upper_case_operators, config.expand_all);
   auto lines = renderer.Render(*plan);
   if (renderer.HidContent()) {
     ss.hidden_content = true;
@@ -1767,7 +1616,7 @@ void TextTreeRenderer::ToStreamInternal(RenderTree& root,
 }
 
 void TextTreeRenderer::Configure(
-  const irs::containers::NodeHashMap<std::string, Value>& settings) {
+  const irs::containers::FlatHashMap<std::string, Value>& settings) {
   for (auto& entry : settings) {
     auto name = absl::AsciiStrToLower(entry.first);
     auto& value = entry.second;

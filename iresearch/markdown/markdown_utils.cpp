@@ -227,10 +227,10 @@ using CmarkText = std::unique_ptr<char, CmarkTextFree>;
 // Result of locating a leading frontmatter block.
 struct FrontmatterMatch {
   bool found = false;
+  char delimiter = '-';    // '-' for YAML (---), '+' for TOML (+++)
   size_t body_start = 0;   // offset of first byte of the frontmatter body
   size_t body_len = 0;     // length of the body (delimiters excluded)
   size_t after_close = 0;  // offset just past the closing delimiter
-  char delimiter = '-';    // '-' for YAML (---), '+' for TOML (+++)
 };
 
 // A leading UTF-8 BOM (EF BB BF) is an encoding marker, not content. cmark
@@ -943,7 +943,7 @@ static std::vector<size_t> LineStarts(std::string_view text) {
 }
 
 static std::string_view SourceSpan(std::string_view text,
-                                   const std::vector<size_t>& line_starts,
+                                   std::span<const size_t> line_starts,
                                    cmark_node* first, cmark_node* last) {
   const auto begin_line = static_cast<size_t>(cmark_node_get_start_line(first));
   const auto end_line = static_cast<size_t>(cmark_node_get_end_line(last));
@@ -1426,7 +1426,7 @@ char* WriteTableCell(char* out, std::string_view value,
   });
 }
 
-void AppendTableRow(std::string& out, const std::vector<std::string>& cells,
+void AppendTableRow(std::string& out, std::span<const std::string> cells,
                     const ByteSet& specials) {
   out += '|';
   for (const auto& cell : cells) {
@@ -1443,7 +1443,7 @@ void AppendTableRow(std::string& out, const std::vector<std::string>& cells,
 }
 
 void AppendTableSeparator(std::string& out, idx_t columns,
-                          const std::vector<std::string>& alignments) {
+                          std::span<const std::string> alignments) {
   out += '|';
   for (idx_t i = 0; i < columns; i++) {
     const std::string_view alignment =

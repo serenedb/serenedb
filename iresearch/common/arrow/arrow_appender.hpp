@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/arrow/arrow.hpp"
 #include "iresearch/common/arrow/arrow_converter.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -26,7 +29,7 @@ class ArrowAppender {
  public:
   ArrowAppender(std::vector<LogicalType> types_p, const idx_t initial_capacity,
                 ClientProperties options,
-                irs::containers::NodeHashMap<
+                irs::containers::FlatHashMap<
                   idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
                   extension_type_cast);
   ~ArrowAppender();
@@ -40,7 +43,7 @@ class ArrowAppender {
   //! The bytes of each column's variable-size data, for an appender of the next
   //! batch to reserve
   std::vector<idx_t> AuxSizes() const;
-  void ReserveAux(const std::vector<idx_t>& sizes);
+  void ReserveAux(std::span<const idx_t> sizes);
   static void ReleaseArray(ArrowArray* array);
   static ArrowArray* FinalizeChild(
     const LogicalType& type, std::unique_ptr<ArrowAppendData> append_data_p);

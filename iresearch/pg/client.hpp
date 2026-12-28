@@ -224,6 +224,11 @@ class Connection {
   network::Stream _stream;
   duckdb::message::Buffer _out{1 << 10, 1 << 20};
   size_t _flushed = 0;
+  int _server_version = 0;
+  char _transaction = 0;
+  char _copy = 0;
+  bool _broken = false;
+  std::atomic<bool> _interrupted = false;
   duckdb::message::Buffer _in{1 << 16, 1 << 20};
   FrameReader _frames{_in};
   size_t _borrowed = 0;
@@ -240,11 +245,6 @@ class Connection {
   Deadline _give_up = kForever;
   SqlErrorData _error;
   std::string _text;
-  int _server_version = 0;
-  char _transaction = 0;
-  char _copy = 0;
-  bool _broken = false;
-  std::atomic<bool> _interrupted = false;
   absl::Mutex _socket_mutex;
   int _socket ABSL_GUARDED_BY(_socket_mutex) = -1;
 };

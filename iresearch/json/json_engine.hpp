@@ -22,6 +22,8 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <span>
+
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
@@ -56,11 +58,11 @@ struct JsonPathPredicate {
   bool text;
   JsonPathCheck check;
   ExpressionType compare = ExpressionType::INVALID;
-  std::vector<Value> constants;
   LogicalTypeId leaf = LogicalTypeId::INVALID;
+  bool never = false;
+  std::vector<Value> constants;
   int64_t lower = 0;
   int64_t upper = 0;
-  bool never = false;
   std::vector<int64_t> integers;
   std::vector<double> reals;
   std::vector<uint8_t> booleans;
@@ -188,7 +190,7 @@ class JsonScan {
   void HoldWindow(Vector& vector);
   void HoldBytes(const std::shared_ptr<RowBytes>& bytes);
   void CollectStringTargets(idx_t id);
-  void BindDirect(const std::vector<Vector*>& vectors);
+  void BindDirect(std::span<Vector* const> vectors);
   bool NextRecords();
   void SkipSpace(bool may_idle = false);
   bool FrameRecord(idx_t& record_end, bool may_idle);
@@ -203,43 +205,43 @@ class JsonScan {
                                          idx_t& len, idx_t& readable) const;
   JsonRecordResult DirectRecord(const char* json, idx_t len, idx_t readable,
                                 idx_t row, JsonDirectPass pass,
-                                const std::vector<Vector*>& vectors);
+                                std::span<Vector* const> vectors);
   JsonRecordResult ContainerValue(const char* json, idx_t len, idx_t readable,
                                   idx_t row, JsonDirectPass pass,
-                                  const std::vector<Vector*>& vectors);
+                                  std::span<Vector* const> vectors);
   [[gnu::noinline]] JsonRecordResult CheckedFields(
     simdjson::ondemand::document& document, simdjson::ondemand::object& object,
     const char* json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-    const std::vector<Vector*>& vectors);
+    std::span<Vector* const> vectors);
   template<bool CHECKS>
   [[gnu::always_inline]] JsonRecordResult DirectFields(
     simdjson::ondemand::document& document, simdjson::ondemand::object& object,
     const char* json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-    const std::vector<Vector*>& vectors);
+    std::span<Vector* const> vectors);
   JsonRecordResult DirectProperties(simdjson::ondemand::value& value, idx_t row,
                                     JsonDirectPass pass,
-                                    const std::vector<Vector*>& vectors,
+                                    std::span<Vector* const> vectors,
                                     uint8_t* found);
   JsonRecordResult NonObjectRecord(const char* json, idx_t len, idx_t readable,
                                    idx_t row, JsonDirectPass pass,
-                                   const std::vector<Vector*>& vectors);
+                                   std::span<Vector* const> vectors);
   JsonRecordResult DecodeStatus(JsonDecodeStatus status);
   JsonRecordResult Redecode(std::string_view text, idx_t row,
                             JsonDirectPass pass,
-                            const std::vector<Vector*>& vectors);
+                            std::span<Vector* const> vectors);
   JsonRecordResult Rewrite(const char* json, idx_t len, idx_t row,
                            JsonDirectPass pass,
-                           const std::vector<Vector*>& vectors,
+                           std::span<Vector* const> vectors,
                            JSONParseError& error, bool& parsed);
   JsonRecordResult DecodeOwned(std::shared_ptr<RowBytes> bytes, idx_t content,
                                idx_t row, JsonDirectPass pass,
-                               const std::vector<Vector*>& vectors);
+                               std::span<Vector* const> vectors);
   [[gnu::always_inline]] JsonRecordResult DecodeRecord(
     idx_t record, idx_t row, JsonDirectPass pass,
-    const std::vector<Vector*>& vectors);
+    std::span<Vector* const> vectors);
   [[gnu::noinline]] JsonRecordResult FailedRecord(
     idx_t record, idx_t row, JsonDirectPass pass,
-    const std::vector<Vector*>& vectors, JsonRecordResult result);
+    std::span<Vector* const> vectors, JsonRecordResult result);
   [[gnu::always_inline]] bool OpenRecord(const char* json, idx_t len,
                                          idx_t readable,
                                          simdjson::ondemand::document& document,
@@ -247,9 +249,9 @@ class JsonScan {
                                          JsonRecordResult& result);
   bool WalkRejects(idx_t column, simdjson::ondemand::document& document);
   void NullRow(idx_t row, JsonDirectPass pass,
-               const std::vector<Vector*>& vectors);
+               std::span<Vector* const> vectors);
   bool FinishDirect(idx_t rows, JsonDirectPass pass,
-                    const std::vector<Vector*>& vectors, bool remap);
+                    std::span<Vector* const> vectors, bool remap);
   bool IgnoreParseError(idx_t record, const JSONParseError& error);
   void ConversionError(idx_t record);
   idx_t Decode(DataChunk& output, idx_t count);
@@ -282,12 +284,12 @@ class JsonScan {
   idx_t unit_records = 0;
   bool claimed = false;
   bool loaded = false;
-  std::optional<RowIntake> intake;
   bool sampling = false;
   bool first = false;
   bool done = false;
   bool stopped = false;
   bool idle = false;
+  std::optional<RowIntake> intake;
   ArenaAllocator arena;
   JSONTreeParser parser;
   JSONStringWriter writer;

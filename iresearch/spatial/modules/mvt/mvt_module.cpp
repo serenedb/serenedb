@@ -24,6 +24,8 @@
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -218,25 +220,20 @@ class MVTValueSet {
     vec.clear();
   }
   uint32_t Insert(const MVTValue& val) {
-    const auto it =
-      map.insert(std::make_pair(val, static_cast<uint32_t>(map.size())));
-    if (it.second) {
-      // New entry, add it to the order vector
-      vec.emplace_back(it.first->first);
+    const auto [it, is_new] =
+      map.try_emplace(val, static_cast<uint32_t>(vec.size()));
+    if (is_new) {
+      vec.push_back(val);
     }
-    return it.first->second;
+    return it->second;
   }
 
-  std::vector<std::reference_wrapper<const MVTValue>>& GetOrderedValues() {
-    return vec;
-  }
+  const std::vector<MVTValue>& GetOrderedValues() const { return vec; }
 
  private:
-  // Unordered map is pointer-stable, so we can store references in the order
-  // vector
-  irs::containers::NodeHashMap<MVTValue, uint32_t, MVTValueHash, MVTValueEq>
+  irs::containers::FlatHashMap<MVTValue, uint32_t, MVTValueHash, MVTValueEq>
     map;
-  std::vector<std::reference_wrapper<const MVTValue>> vec;
+  std::vector<MVTValue> vec;
 };
 
 struct MVTFeature {
@@ -294,8 +291,7 @@ struct MVTLayer {
   }
 
   // Write the layer to the buffer
-  void Finalize(const uint32_t extent,
-                const std::vector<std::string>& tag_names,
+  void Finalize(const uint32_t extent, std::span<const std::string> tag_names,
                 const std::string& layer_name, std::vector<char>& buffer,
                 MVTValueSet& tag_dict) {
     ProtobufWriter<std::vector<char>> tile_writer{buffer};
@@ -354,8 +350,7 @@ struct MVTLayer {
       layer_writer.AddString(3, key);
     }
 
-    for (const auto& tag : tag_dict.GetOrderedValues()) {
-      auto& val = tag.get();
+    for (const auto& val : tag_dict.GetOrderedValues()) {
       ProtobufWriter<std::vector<char>> val_writer{layer_writer,
                                                    4};  // values = 4
       switch (val.type) {
@@ -984,7 +979,7 @@ struct ST_AsMVT {
       }
     }
 
-    irs::containers::NodeHashSet<LogicalTypeId> valid_property_types = {
+    irs::containers::FlatHashSet<LogicalTypeId> valid_property_types = {
       LogicalTypeId::VARCHAR, LogicalTypeId::FLOAT,  LogicalTypeId::DOUBLE,
       LogicalTypeId::INTEGER, LogicalTypeId::BIGINT, LogicalTypeId::BOOLEAN};
 

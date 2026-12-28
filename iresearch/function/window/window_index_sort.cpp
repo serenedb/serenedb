@@ -56,7 +56,7 @@ void WindowIndexSort::Local::Sink(ExecutionContext& context, DataChunk& chunk,
 }
 
 WindowIndexSort::WindowIndexSort(ClientContext& client,
-                                 const std::vector<BoundOrderByNode>& orders,
+                                 std::span<const BoundOrderByNode> orders,
                                  std::vector<column_t> order_idx_p,
                                  const idx_t count, const bool unique)
   : threads(TaskScheduler::QueryThreads(client)),

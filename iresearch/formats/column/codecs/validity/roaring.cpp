@@ -1812,13 +1812,13 @@ bool ContainersHaveNulls(const RoaringScanState& scan, idx_t start,
 void ScanValidity(const ColumnSegment&, ColumnScanState& state,
                   idx_t scan_count, duckdb::Vector& result, idx_t result_offset,
                   duckdb::ScanVectorType scan_type) {
-  if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
-    result.Flatten();
-  }
   auto& scan = utils::downCast<RoaringScanState>(*state.scan_state);
   const auto start = state.GetPositionInSegment();
   if (!ContainersHaveNulls(scan, start, scan_count)) {
     return;
+  }
+  if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
+    result.Flatten();
   }
   ScanPartial(scan, start, duckdb::FlatVector::ValidityMutable(result),
               result_offset, scan_count);

@@ -238,6 +238,18 @@ void FlattenVectorBuffer(data_ptr_t target, const_data_ptr_t source,
   }
 }
 
+void RepeatValue(data_ptr_t target, const_data_ptr_t value, idx_t count,
+                 idx_t type_size) {
+  if (count == 0) {
+    return;
+  }
+  memcpy(target, value, type_size);
+  for (idx_t filled = 1; filled < count; filled *= 2) {
+    memcpy(target + filled * type_size, target,
+           std::min(filled, count - filled) * type_size);
+  }
+}
+
 std::shared_ptr<VectorBuffer> StandardVectorBuffer::Flatten(
   const LogicalType& type) const {
   if (vector_type == VectorType::FLAT_VECTOR) {
@@ -253,6 +265,16 @@ std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(
   auto allocated_count = std::max<idx_t>(STANDARD_VECTOR_SIZE, count);
   auto target_byte_count = allocated_count * type_size;
   auto new_data = allocated_data.GetAllocator().Allocate(target_byte_count);
+  if (vector_type == VectorType::CONSTANT_VECTOR) {
+    RepeatValue(new_data.get(), data_ptr, count, type_size);
+    auto result = CreateBuffer(std::move(new_data), count_t(count));
+    auto& result_validity = result->GetValidityMask();
+    result_validity.Resize(allocated_count);
+    if (!validity.RowIsValid(0)) {
+      result_validity.SetAllInvalid(count);
+    }
+    return result;
+  }
   // copy data using sel
   FlattenVectorBuffer(new_data.get(), data_ptr, sel, count, type_size);
 

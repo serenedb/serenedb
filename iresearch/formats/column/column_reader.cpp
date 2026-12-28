@@ -1924,6 +1924,7 @@ class StructColumnReader final : public ColumnReader {
 
   duckdb::idx_t Scan(ScanState& s, duckdb::Vector& result,
                      duckdb::idx_t count) const final {
+    SDB_ASSERT(result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
     NewOutputVector(s);
     duckdb::idx_t scan_count = count;
     if (_validity) {

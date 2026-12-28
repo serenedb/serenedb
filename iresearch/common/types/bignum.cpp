@@ -20,6 +20,7 @@
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/bignum.hpp"
 
@@ -380,16 +381,77 @@ std::string Bignum::BignumToVarchar(const bignum_t& blob) {
   return decimal_string;
 }
 
-bool Bignum::TryVarcharToBignum(const string_t& value, std::string& result) {
+namespace {
+
+struct ScaledDigits {
+  std::string digits;
+  int64_t integral = 0;
+  bool negative = false;
+};
+
+struct ScaledDigitsScan {
+  template<typename S, bool NEGATIVE>
+  static bool HandleDigit(S& state, uint8_t digit) {
+    ++state.integral;
+    return HandleDecimal<S, NEGATIVE>(state, digit);
+  }
+
+  template<typename S, bool NEGATIVE>
+  static bool HandleDecimal(S& state, uint8_t digit) {
+    state.negative = NEGATIVE;
+    state.digits.push_back(static_cast<char>('0' + digit));
+    return true;
+  }
+
+  template<typename S, bool NEGATIVE>
+  static bool HandleExponent(S& state, int16_t exponent) {
+    state.integral += exponent;
+    return true;
+  }
+
+  template<typename S, bool NEGATIVE>
+  static bool Finalize(S&) {
+    return true;
+  }
+};
+
+bool EncodePlainBignum(const string_t& value, std::string& result) {
   idx_t start_pos, end_pos;
   bool is_negative, is_zero, should_round_up;
-  if (!VarcharFormatting(value, start_pos, end_pos, is_negative, is_zero,
-                         should_round_up)) {
+  if (!Bignum::VarcharFormatting(value, start_pos, end_pos, is_negative,
+                                 is_zero, should_round_up)) {
     return false;
   }
-  result = EncodeVarcharBignum(value, start_pos, end_pos, is_negative, is_zero,
-                               should_round_up);
+  result = Bignum::EncodeVarcharBignum(value, start_pos, end_pos, is_negative,
+                                       is_zero, should_round_up);
   return true;
+}
+
+}  // namespace
+
+bool Bignum::TryVarcharToBignum(const string_t& value, std::string& result) {
+  if (EncodePlainBignum(value, result)) {
+    return true;
+  }
+  ScaledDigits number;
+  if (!TextParse::ScanNumberText<ScaledDigitsScan>(
+        value.GetData(), value.GetSize(), '.', true, number)) {
+    return false;
+  }
+  auto& digits = number.digits;
+  if (number.integral < 0) {
+    digits.insert(0, -number.integral, '0');
+  }
+  const auto integral =
+    static_cast<size_t>(std::max<int64_t>(number.integral, 0));
+  if (digits.size() < integral) {
+    digits.resize(integral, '0');
+  }
+  digits.insert(integral, 1, '.');
+  if (number.negative) {
+    digits.insert(0, 1, '-');
+  }
+  return EncodePlainBignum(digits, result);
 }
 
 bool Bignum::TryVarcharToBignum(const string_t& value, Vector& result,

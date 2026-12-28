@@ -573,18 +573,35 @@ struct DictionaryScan final : DictionaryBlock {
   }
 
   FoundEntry Find(std::string_view key) {
-    if constexpr (requires { entries.leaf->Find(entries, key); }) {
+    return Find(key, kFirstEntry, entries.header.entry_count);
+  }
+
+  FoundEntry Find(std::string_view key, uint32_t first, uint32_t end) {
+    if constexpr (requires { entries.leaf->Find(entries, key, first, end); }) {
       if (!full) {
-        return entries.leaf->Find(entries, key);
+        return entries.leaf->Find(entries, key, first, end);
       }
     } else {
       EnsureDictionary();
     }
-    const auto n = entries.header.entry_count;
     const auto lower = static_cast<uint32_t>(PartitionIndex(
-      1, n, [&](size_t e) { return entries.values[e].AsView() < key; }));
+      first, end, [&](size_t e) { return entries.values[e].AsView() < key; }));
     return {.lower = lower,
-            .equal = lower < n && entries.values[lower].AsView() == key};
+            .equal = lower < end && entries.values[lower].AsView() == key};
+  }
+
+  void FindSorted(std::span<const string_t> keys, uint32_t first, uint32_t end,
+                  uint32_t* found) {
+    if (keys.empty()) {
+      return;
+    }
+    const auto middle = keys.size() / 2;
+    const auto entry = first == end ? FoundEntry{.lower = end}
+                                    : Find(keys[middle].AsView(), first, end);
+    found[middle] = entry.equal ? entry.lower : 0;
+    FindSorted(keys.first(middle), first, entry.lower, found);
+    FindSorted(keys.subspan(middle + 1), entry.Upper(), end,
+               found + middle + 1);
   }
 
   bool Resolve(const duckdb::Expression& expr, EntryRanges& out) {
@@ -1052,10 +1069,7 @@ struct DictionaryScan final : DictionaryBlock {
                    std::span<const uint8_t> counts, uint8_t most,
                    uint32_t* found) final {
     if (entries.header.sorted != 0) {
-      for (size_t i = 0; i < keys.size(); ++i) {
-        const auto entry = Find(keys[i].AsView());
-        found[i] = entry.equal ? entry.lower : 0;
-      }
+      FindSorted(keys, kFirstEntry, EntryCount(), found);
       return;
     }
     EnsureDictionary();

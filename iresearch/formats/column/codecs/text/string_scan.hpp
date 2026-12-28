@@ -246,11 +246,11 @@ struct EntryScan {
   }
 
   template<typename Self, typename Frames>
-  FoundEntry Find(this Self& self, Frames& s, std::string_view key) {
-    SDB_ASSERT(!s.frames.empty());
+  FoundEntry Find(this Self& self, Frames& s, std::string_view key,
+                  uint32_t first, uint32_t end) {
     bool equal = false;
-    const auto lower = static_cast<uint32_t>(PartitionIndex(
-      s.frames[0].first_entry, s.header.entry_count, [&](size_t i) {
+    const auto lower =
+      static_cast<uint32_t>(PartitionIndex(first, end, [&](size_t i) {
         const auto e = static_cast<uint32_t>(i);
         const auto f = s.FrameOf(e);
         const std::string_view value = s.decoded[f] || self.entry_decoded[e]

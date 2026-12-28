@@ -681,26 +681,40 @@ struct Scan {
 
   template<typename Frames>
   std::string_view Head(Frames& s, uint32_t f, uint32_t g) {
-    if (!s.decoded[f]) {
-      EnsureRows(s, f, g, 1);
+    const auto e = s.frames[f].first_entry + g * kChainRestart;
+    if (s.decoded[f] || group_decoded[groups.Base(f) + g]) {
+      return s.values[e].AsView();
     }
-    return s.values[s.frames[f].first_entry + g * kChainRestart].AsView();
+    const auto offset = groups.Offset(s.length_reader, s.frames[f], f, g);
+    const uint64_t enc = s.length_reader.At(e);
+    if (offset + enc > s.header.data_size) [[unlikely]] {
+      ThrowCorrupted("text", "front coding is inconsistent");
+    }
+    const auto size = DecodeSuffix(decoder, s.Data() + offset, enc, 0, probe);
+    return {probe.data(), size};
   }
 
   template<typename Frames>
-  FoundEntry Find(Frames& s, std::string_view key) {
-    SDB_ASSERT(!s.frames.empty());
-    const auto frames = PartitionIndex(0, s.frames.size(), [&](size_t f) {
-      return Head(s, static_cast<uint32_t>(f), 0) <= key;
-    });
-    if (frames == 0) {
-      return {.lower = s.frames[0].first_entry};
-    }
-    const auto f = static_cast<uint32_t>(frames - 1);
-    const auto end = PartitionIndex(1, groups.Groups(f), [&](size_t g) {
-      return Head(s, f, static_cast<uint32_t>(g)) <= key;
-    });
-    return FindInGroup(s, f, static_cast<uint32_t>(end - 1), key);
+  FoundEntry Find(Frames& s, std::string_view key, uint32_t first,
+                  uint32_t end) {
+    SDB_ASSERT(first < end);
+    const auto first_frame = s.FrameOf(first);
+    const auto last_frame = s.FrameOf(end - 1);
+    const auto f = static_cast<uint32_t>(
+      PartitionIndex(
+        first_frame + 1, last_frame + 1,
+        [&](size_t i) { return Head(s, static_cast<uint32_t>(i), 0) <= key; }) -
+      1);
+    const auto group_of = [&](uint32_t e) {
+      return (e - s.frames[f].first_entry) / kChainRestart;
+    };
+    const auto g = static_cast<uint32_t>(
+      PartitionIndex(
+        (f == first_frame ? group_of(first) : 0) + 1,
+        f == last_frame ? group_of(end - 1) + 1 : groups.Groups(f),
+        [&](size_t i) { return Head(s, f, static_cast<uint32_t>(i)) <= key; }) -
+      1);
+    return FindInGroup(s, f, g, key);
   }
 
   template<typename Frames>
@@ -709,8 +723,8 @@ struct Scan {
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
     const auto head = Head(s, f, g);
-    if (head == key) {
-      return {.lower = first, .equal = true};
+    if (head >= key) {
+      return {.lower = first, .equal = head == key};
     }
     uint64_t shared = absl::FindLongestCommonPrefix(head, key).size();
     auto offset = groups.Offset(s.length_reader, s.frames[f], f, g) +

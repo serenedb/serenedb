@@ -1395,6 +1395,7 @@ bool RadixPartitionedHashTable::HasManyRareGroups(
   const double rows) const {
   static constexpr double LEAST_NEW_PART = 0.2;
   static constexpr double MOST_GROUPS_PER_ROW = 100;
+  static constexpr idx_t LEAST_STORED_TABLES = 4;
   const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
   const auto& ht = *lstate.ht;
@@ -1403,8 +1404,12 @@ bool RadixPartitionedHashTable::HasManyRareGroups(
                                  ? 1.
                                  : static_cast<double>(ht.GetSinkCount()) /
                                      static_cast<double>(ht.GetLookupCount());
+  const auto least_stored = static_cast<double>(
+    LEAST_STORED_TABLES * GroupedAggregateHashTable::ResizeThreshold(
+                            RadixHTConfig::PARTITIONED_CAPACITY));
   if (!lstate.looks.Compares() ||
-      seen.distinct * rows_per_lookup < LEAST_NEW_PART * seen.draws) {
+      seen.distinct * rows_per_lookup < LEAST_NEW_PART * seen.draws ||
+      seen.distinct / seen.draws * rows < least_stored) {
     return false;
   }
   const auto values = lstate.looks.RareValues(seen, MOST_GROUPS_PER_ROW * rows);

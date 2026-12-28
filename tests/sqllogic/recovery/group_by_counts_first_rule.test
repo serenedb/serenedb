@@ -1,6 +1,6 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones: these are cheap to group and would be read twice
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones, which are cheap to group and would be read twice, where a selective WHERE leaves little to group, and where the table is small
 
 statement ok
 CREATE TABLE shapes AS
@@ -13,6 +13,9 @@ SELECT h1 % 1000000000 AS rare,
        CASE WHEN h2 % 100 < 90 THEN h3 % 100 ELSE h1 % 1000000000 END AS most_in_hundred,
        'group ' || h1 % 60000 AS many, 'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
 FROM (SELECT i, hash(i) AS h1, hash(i + 10000000) AS h2, hash(i + 20000000) AS h3 FROM range(2000000) r(i)) q;
+
+statement ok
+CREATE TABLE small_shapes AS SELECT rare FROM shapes LIMIT 80000;
 
 statement ok
 SET enable_profiling = 'json';
@@ -90,7 +93,7 @@ endloop
 
 endloop
 
-foreach threads,starts 1,true 2,false
+foreach threads,starts 1,true 4,false
 
 statement ok
 SET threads = ${threads};
@@ -99,7 +102,32 @@ statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';
 
 query
-SELECT count(*) AS rows FROM (SELECT rare, count(*) FROM shapes WHERE percent >= 96 GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
+SELECT count(*) AS rows FROM (SELECT rare, count(*) FROM shapes WHERE percent >= 95 GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
+----
+rows
+10
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/other.json';
+
+query
+SELECT regexp_extract(content, '"Counts First": *"(\w+)"', 1) = '${starts}' AS as_expected FROM read_text('${__TEST_DIR__}/counts_first.json');
+----
+as_expected
+t
+
+endloop
+
+statement ok
+SET threads = 1;
+
+foreach table,starts shapes,true small_shapes,false
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/counts_first.json';
+
+query
+SELECT count(*) AS rows FROM (SELECT rare, count(*) FROM ${table} GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
 ----
 rows
 10

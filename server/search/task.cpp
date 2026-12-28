@@ -84,9 +84,12 @@ bool ShouldStop() noexcept {
 irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings,
                                      uint32_t quiet_claims) {
   irs::index_utils::CompactionTier unbounded;
-  unbounded.max_segments = settings.compaction_max_segments;
-  unbounded.max_segments_bytes = settings.compaction_max_segments_bytes;
-  unbounded.floor_segment_bytes = settings.compaction_floor_segment_bytes;
+  unbounded.max_segments =
+    settings.compaction_max_segments.load(std::memory_order_relaxed);
+  unbounded.max_segments_bytes =
+    settings.compaction_max_segments_bytes.load(std::memory_order_relaxed);
+  unbounded.floor_segment_bytes =
+    settings.compaction_floor_segment_bytes.load(std::memory_order_relaxed);
   if (BuildWorkers().scheduler.NumberOfThreads() < kLargeMachineThreads) {
     unbounded.large_segment_share = kSmallMachineLargeSegmentShare;
   }
@@ -249,7 +252,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   SDB_IF_FAILURE("slow_search_task") { absl::SleepFor(absl::Seconds(5)); }
   SDB_WAIT_ON_FAILURE("pause_compaction_run");
   const auto& settings = store->GetTasksSettings();
-  if (settings.compaction_interval_msec == 0) {
+  if (settings.compaction_interval_msec.load(std::memory_order_relaxed) == 0) {
     return;
   }
   uint32_t quiet_claims = 0;
@@ -320,7 +323,8 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   const auto& settings = store->GetTasksSettings();
   const auto now = Clock::now();
   target->store = store;
-  target->compaction_interval = settings.compaction_interval_msec;
+  target->compaction_interval =
+    settings.compaction_interval_msec.load(std::memory_order_relaxed);
   target->compaction_at = now + ToDuration(target->compaction_interval);
   target->generation = store->CompactionGeneration();
   target->last_write = store->LastWrite();
@@ -368,7 +372,8 @@ Clock::time_point RunMaintenanceTurn(Targets& targets, Tick& settled_commit) {
         continue;
       }
       const auto& settings = store->GetTasksSettings();
-      const size_t compaction_interval = settings.compaction_interval_msec;
+      const size_t compaction_interval =
+        settings.compaction_interval_msec.load(std::memory_order_relaxed);
       if (compaction_interval != target->compaction_interval) {
         target->compaction_interval = compaction_interval;
         target->backoff = {};

@@ -308,7 +308,7 @@ bool SyncSession::FeedCopy(irs::pg::CopyInBatches& batches,
 bool SyncSession::RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
                                const SyncTable& table) {
   try {
-    _connection_ctx->copy_stdin_open_count = 0;
+    _connection_ctx->copy_stdin_open_count.store(0, std::memory_order_relaxed);
     UseRole(table.owner);
     auto prepared = _conn->Prepare(std::move(statement));
     if (prepared->HasError()) {

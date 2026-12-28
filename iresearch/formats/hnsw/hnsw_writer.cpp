@@ -596,13 +596,15 @@ struct HnswInsertJob {
   }
 
   void RunWorker(size_t worker) noexcept {
-    auto begin = _cursor.fetch_add(kHnswInsertGranule);
+    auto begin =
+      _cursor.fetch_add(kHnswInsertGranule, std::memory_order_relaxed);
     if (begin >= _nodes.size()) {
       return;
     }
     auto& slot = Slot(worker);
     for (; begin < _nodes.size();
-         begin = _cursor.fetch_add(kHnswInsertGranule)) {
+         begin =
+           _cursor.fetch_add(kHnswInsertGranule, std::memory_order_relaxed)) {
       const auto end = std::min(begin + kHnswInsertGranule, _nodes.size());
       for (auto i = begin; i < end; ++i) {
         const auto node = _nodes[i];

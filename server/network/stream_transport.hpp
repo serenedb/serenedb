@@ -462,14 +462,14 @@ class StreamTransport : public TransportBase {
 
   void SetDeadline(Clock::time_point at) {
     const auto ticks = at.time_since_epoch().count();
-    _deadline.store(ticks);
-    if (ticks < _timer_at.load()) {
+    _deadline.store(ticks, std::memory_order_seq_cst);
+    if (ticks < _timer_at.load(std::memory_order_seq_cst)) {
       asio_ns::post(_stream.Lowest().get_executor(),
                     [this, pin = Pin()] { ArmTimer(); });
     }
   }
 
-  void ClearDeadline() { _deadline.store(0); }
+  void ClearDeadline() { _deadline.store(0, std::memory_order_relaxed); }
 
   yaclib::Task<bool> ReadProxyPreface(
     ProxyMode mode, std::span<const pg::hba::Subnet> proxies) {
@@ -889,9 +889,9 @@ class StreamTransport : public TransportBase {
   void ArmTimer() {
     int64_t at = 0;
     do {
-      at = _deadline.load();
-      _timer_at.store(at == 0 ? kNoTimer : at);
-    } while (_deadline.load() != at);
+      at = _deadline.load(std::memory_order_relaxed);
+      _timer_at.store(at == 0 ? kNoTimer : at, std::memory_order_seq_cst);
+    } while (_deadline.load(std::memory_order_seq_cst) != at);
     if (at == 0 || SendBroken()) {
       return;
     }
@@ -900,9 +900,10 @@ class StreamTransport : public TransportBase {
       if (ec) {
         return;
       }
-      auto at = _deadline.load();
+      auto at = _deadline.load(std::memory_order_relaxed);
       if (at != 0 && Clock::now().time_since_epoch().count() >= at &&
-          _deadline.compare_exchange_strong(at, 0)) {
+          _deadline.compare_exchange_strong(at, 0, std::memory_order_acquire,
+                                            std::memory_order_relaxed)) {
         Self().OnDeadline();
       }
       ArmTimer();

@@ -90,12 +90,15 @@ class Progress : public Running {
   void Install(Tick commit, ProgressValue value)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
-  int32_t Holder() const noexcept { return _holder; }
+  int32_t Holder() const noexcept {
+    return _holder.load(std::memory_order_relaxed);
+  }
   bool Hold(int32_t pid) noexcept {
     int32_t nobody = 0;
-    return _holder.compare_exchange_strong(nobody, pid);
+    return _holder.compare_exchange_strong(
+      nobody, pid, std::memory_order_acquire, std::memory_order_relaxed);
   }
-  void LetGo() noexcept { _holder = 0; }
+  void LetGo() noexcept { _holder.store(0, std::memory_order_release); }
 
  private:
   static constexpr size_t kPruneAt = 16;

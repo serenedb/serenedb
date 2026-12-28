@@ -1,0 +1,61 @@
+control substitution on
+
+statement ok
+COPY (SELECT E'# Title\n\nSome text.\n\n## Sub\n\nMore text.\n' AS md)
+TO '${__TEST_DIR__}/null_options.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+
+query
+SELECT count(*) AS n
+FROM (
+  SELECT * FROM read_markdown_blocks('${__TEST_DIR__}/null_options.md', include_filepath := NULL)
+  EXCEPT ALL
+  SELECT * FROM read_markdown_blocks('${__TEST_DIR__}/null_options.md')
+);
+----
+n
+0
+
+
+query
+SELECT count(*) AS n
+FROM (
+  SELECT * FROM read_markdown_sections('${__TEST_DIR__}/null_options.md', content_mode := NULL, section_filter := NULL, min_level := NULL, max_level := NULL, max_depth := NULL, max_content_length := NULL, include_content := NULL, include_empty_sections := NULL, include_filepath := NULL)
+  EXCEPT ALL
+  SELECT * FROM read_markdown_sections('${__TEST_DIR__}/null_options.md')
+);
+----
+n
+0
+
+
+query
+SELECT title, level FROM read_markdown_sections('${__TEST_DIR__}/null_options.md', min_level := NULL) ORDER BY level;
+----
+title	level
+Title	1
+Sub	2
+
+
+query
+SELECT count(*) AS n
+FROM (
+  SELECT * FROM read_markdown('${__TEST_DIR__}/null_options.md', extract_metadata := NULL, include_stats := NULL, normalize_content := NULL, ignore_errors := NULL, content_as_varchar := NULL, extract_extensions := NULL)
+  EXCEPT ALL
+  SELECT * FROM read_markdown('${__TEST_DIR__}/null_options.md')
+);
+----
+n
+0
+
+
+statement error
+SELECT * FROM read_markdown(NULL);
+----
+db error: ERROR: <slt:ignore>cannot take NULL list as parameter<slt:ignore>
+
+
+statement error
+SELECT * FROM read_markdown_sections(NULL);
+----
+db error: ERROR: <slt:ignore>cannot take NULL list as parameter<slt:ignore>

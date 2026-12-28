@@ -1,0 +1,220 @@
+statement ok
+CREATE TABLE mio (id INT, ts TIMESTAMP);
+
+
+statement ok
+INSERT INTO mio VALUES (1, '2024-01-30 12:00'), (2, '2024-01-31 06:00');
+
+
+query
+SELECT id, ts + INTERVAL '1 month' AS t FROM mio ORDER BY id;
+----
+id	t
+1	2024-02-29 12:00:00
+2	2024-02-29 06:00:00
+
+
+query
+SELECT id, INTERVAL '1 month' + ts AS t FROM mio ORDER BY id;
+----
+id	t
+1	2024-02-29 12:00:00
+2	2024-02-29 06:00:00
+
+
+query
+SELECT id, ts - INTERVAL '11 months' AS t FROM mio ORDER BY id;
+----
+id	t
+1	2023-02-28 12:00:00
+2	2023-02-28 06:00:00
+
+
+query
+SELECT max(ts + INTERVAL '1 month') AS latest, min(ts + INTERVAL '1 month') AS earliest FROM mio;
+----
+latest	earliest
+2024-02-29 12:00:00	2024-02-29 06:00:00
+
+
+statement ok
+INSERT INTO mio VALUES (3, '2024-01-01'), (4, '2024-03-01'), (5, '2024-01-29 20:00');
+
+
+query
+SELECT id FROM mio WHERE ts + INTERVAL '1 month' > '2024-02-29 08:00' ORDER BY id;
+----
+id
+1
+4
+5
+
+
+query
+SELECT id FROM mio WHERE ts + INTERVAL '1 month' = '2024-02-29 06:00';
+----
+id
+2
+
+
+query
+SELECT id FROM mio WHERE ts + INTERVAL '1 month' <= '2024-02-29 07:00' ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM mio WHERE date_trunc('hour', ts + INTERVAL '1 month') = '2024-02-29 06:00';
+----
+id
+2
+
+
+query
+SELECT id FROM mio WHERE ts + INTERVAL '1 month 2 days' < '2024-03-02 07:00' ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM mio WHERE ts + INTERVAL '30 days' > '2024-02-29 08:00' ORDER BY id;
+----
+id
+1
+2
+4
+
+
+query
+SELECT id FROM mio WHERE ts - INTERVAL '36 hours' < '2024-01-29 18:01' ORDER BY id;
+----
+id
+1
+2
+3
+5
+
+
+statement ok
+CREATE TABLE mio_dates (id INT, d DATE);
+
+
+statement ok
+INSERT INTO mio_dates VALUES (1, '2024-01-30'), (2, '2024-01-31'), (3, '2024-02-01'), (4, NULL);
+
+
+query
+SELECT id FROM mio_dates WHERE d + INTERVAL '1 month' = '2024-02-29' ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM mio_dates WHERE INTERVAL '1 month' + d > '2024-02-29' ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM mio_dates WHERE date_trunc('hour', d) IS DISTINCT FROM TIMESTAMP '2024-01-31' ORDER BY id;
+----
+id
+1
+3
+4
+
+
+query
+SELECT id FROM mio_dates WHERE date_trunc('hour', d) IS NOT DISTINCT FROM TIMESTAMP '2024-01-31';
+----
+id
+2
+
+
+query
+SELECT id FROM mio_dates WHERE date_trunc('minute', d) IS NOT DISTINCT FROM TIMESTAMP '2024-01-31 05:00';
+----
+id
+
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+statement ok
+CREATE TABLE mio_zoned (id INT, tz TIMESTAMPTZ);
+
+
+statement ok
+INSERT INTO mio_zoned VALUES (1, '2024-11-02 12:00-04'), (2, '2024-11-03 12:00-05'), (3, '2024-10-31 12:00-04'), (4, '2024-10-30 23:00-04');
+
+
+query
+SELECT id FROM mio_zoned WHERE tz + INTERVAL '1 day' = '2024-11-03 12:00-05';
+----
+id
+1
+
+
+query
+SELECT id FROM mio_zoned WHERE tz + INTERVAL '24 hours' = '2024-11-03 11:00-05';
+----
+id
+1
+
+
+query
+SELECT id FROM mio_zoned WHERE tz + INTERVAL '1 month' <= '2024-11-30 13:00-05' ORDER BY id;
+----
+id
+3
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+CREATE TABLE mio_spans (id INT, i INTERVAL);
+
+
+statement ok
+INSERT INTO mio_spans VALUES (1, '1 month'), (2, '30 days'), (3, '40 days'), (4, '2 months');
+
+
+query
+SELECT id FROM mio_spans WHERE date_trunc('month', i) = INTERVAL '1 month';
+----
+id
+1
+
+
+query
+SELECT id FROM mio_spans WHERE date_trunc('month', i) >= INTERVAL '1 month' ORDER BY id;
+----
+id
+1
+4
+
+
+statement ok
+DROP TABLE mio_spans;
+
+
+statement ok
+DROP TABLE mio_zoned;
+
+
+statement ok
+DROP TABLE mio_dates;
+
+
+statement ok
+DROP TABLE mio;

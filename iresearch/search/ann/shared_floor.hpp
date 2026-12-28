@@ -28,8 +28,8 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/ordering/top_k.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/sort/top_k.hpp"
 
 namespace irs::ann {
 

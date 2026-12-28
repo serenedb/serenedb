@@ -1,3 +1,20 @@
+function(sdb_unity_sources target name)
+    set(unity ${CMAKE_CURRENT_BINARY_DIR}/ub_${name}.cpp)
+    set(content "")
+    foreach(source IN LISTS ARGN)
+        cmake_path(ABSOLUTE_PATH source OUTPUT_VARIABLE path)
+        file(RELATIVE_PATH path ${CMAKE_CURRENT_BINARY_DIR} ${path})
+        string(APPEND content "#include \"${path}\"\n")
+    endforeach()
+    file(CONFIGURE OUTPUT ${unity} CONTENT "${content}" @ONLY)
+    set_source_files_properties(
+        ${ARGN}
+        TARGET_DIRECTORY ${target}
+        PROPERTIES HEADER_FILE_ONLY TRUE
+    )
+    target_sources(${target} PRIVATE ${ARGN} ${unity})
+endfunction()
+
 function(sdb_dir_compile_options dir)
     get_property(targets DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS targets)

@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "token_attributes.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
 
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 namespace {

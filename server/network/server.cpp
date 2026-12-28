@@ -18,26 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/server.hpp"
+#include "server/network/server.hpp"
 
 #include <absl/flags/flag.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "backup/backup_session.hpp"
-#include "network/listen_protocol.hpp"
-#include "network/pg/login.hpp"
-#include "network/pg/oauth.hpp"
-#include "network/tls_context.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/network/auth/login.hpp"
+#include "server/network/auth/oauth.hpp"
+#include "server/network/listen_protocol.hpp"
+#include "server/network/tls_context.hpp"
+#include "server/storage/backup/session.hpp"
 
 ABSL_FLAG(
   std::vector<std::string>, listen, {"postgres://127.0.0.1:7890"},

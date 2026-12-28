@@ -10,10 +10,6 @@ add_library(
     line_source.cpp
 )
 target_link_libraries(search-benchmark-common PUBLIC iresearch simdjson)
-target_include_directories(
-    search-benchmark-common
-    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests/iresearch
-)
 
 if(NOT (IRESEARCH_BENCH OR SDB_BENCH_MICRO))
     return()

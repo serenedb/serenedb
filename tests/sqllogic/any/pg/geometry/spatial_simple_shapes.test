@@ -1,4 +1,8 @@
 # A polygon is simple when each of its rings is, and a ring is a line that is closed and simple, also with repeated points.
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
 
 query
 SELECT shape, ST_IsSimple(shape::geometry) AS simple FROM (VALUES
@@ -39,6 +43,7 @@ POLYGON((1 2,3 4,5 6,1 2))	f
 query
 SELECT shape, ST_IsRing(shape::geometry) AS ring, ST_IsClosed(shape::geometry) AS closed, ST_IsSimple(shape::geometry) AS simple FROM (VALUES
   ('LINESTRING(0 0,1 0,1 1,0 0)'),
+  ('LINESTRING(0 0,1 0,1 1,0 1e-17)'),
   ('LINESTRING(0 0,1 0,1 0,1 1,0 0)'),
   ('LINESTRING(0 0,0 0,1 0,1 1,0 0,0 0)'),
   ('LINESTRING(0 0,0 0,0 0)'),
@@ -55,6 +60,7 @@ LINESTRING(0 0,0 0,1 0,1 1,0 0,0 0)	t	t	t
 LINESTRING(0 0,1 0,0 0)	f	t	f
 LINESTRING(0 0,1 0,1 0,1 1,0 0)	t	t	t
 LINESTRING(0 0,1 0,1 1,0 0)	t	t	t
+LINESTRING(0 0,1 0,1 1,0 1e-17)	f	f	t
 LINESTRING(0 0,1 1)	f	f	t
 LINESTRING(0 0,1 1,1 0,0 1,0 0)	f	t	f
 LINESTRING(0 0,2 0,2 2,1 0,0 0)	f	t	f

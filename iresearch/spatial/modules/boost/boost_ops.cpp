@@ -26,6 +26,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <compare>
 #include <iterator>
 #include <limits>
 #include <numbers>
@@ -84,16 +85,25 @@ void Prune(BoostMultiLinestring& multi) {
   });
 }
 
+int ComparePoints(const BoostPoint& left, const BoostPoint& right) {
+  auto order = std::weak_order(left.x(), right.x());
+  if (order == 0) {
+    order = std::weak_order(left.y(), right.y());
+  }
+  return order < 0 ? -1 : order > 0;
+}
+
 void Prune(BoostMultiPoint& multi) {
-  absl::c_sort(multi, [](const BoostPoint& a, const BoostPoint& b) {
-    return a.x() != b.x() ? a.x() < b.x() : a.y() < b.y();
+  absl::c_sort(multi, [](const BoostPoint& left, const BoostPoint& right) {
+    return ComparePoints(left, right) < 0;
   });
-  multi.erase(std::ranges::unique(multi,
-                                  [](const BoostPoint& a, const BoostPoint& b) {
-                                    return a.x() == b.x() && a.y() == b.y();
-                                  })
-                .begin(),
-              multi.end());
+  multi.erase(
+    std::ranges::unique(multi,
+                        [](const BoostPoint& left, const BoostPoint& right) {
+                          return left.x() == right.x() && left.y() == right.y();
+                        })
+      .begin(),
+    multi.end());
 }
 
 template<typename MULTI>
@@ -245,16 +255,6 @@ BoostGeometry AsMulti(const BoostSingle& geom) {
       }
     },
     geom);
-}
-
-int ComparePoints(const BoostPoint& left, const BoostPoint& right) {
-  if (left.x() != right.x()) {
-    return left.x() < right.x() ? -1 : 1;
-  }
-  if (left.y() != right.y()) {
-    return left.y() < right.y() ? -1 : 1;
-  }
-  return 0;
 }
 
 template<typename POINTS>
@@ -1439,7 +1439,7 @@ bool IsRing(const BoostGeometry& geom) {
     return false;
   }
   const auto& line = boost::variant2::get<BoostLinestring>(single);
-  return !line.empty() && bg::equals(line.front(), line.back()) &&
+  return !line.empty() && ComparePoints(line.front(), line.back()) == 0 &&
          IsSimple(geom);
 }
 

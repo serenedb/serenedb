@@ -267,6 +267,23 @@ points	n
 MULTIPOINT 3 1 1 5 1 2	3
 
 query
+SELECT count(*) FILTER (WHERE x = 'NaN') AS nan, count(*) FILTER (WHERE x <> 'NaN') AS others, count(DISTINCT concat(x, ' ', y)) FILTER (WHERE x <> 'NaN') AS different
+FROM (SELECT ST_X(d.geom) AS x, ST_Y(d.geom) AS y FROM ST_Dump((
+  SELECT ST_RemoveRepeatedPoints(('MULTIPOINT(' || string_agg('(' || CASE WHEN i % 3 = 0 THEN 'NaN' ELSE (i % 7)::text END || ' ' || i % 5 || ')', ',' ORDER BY i) || ')')::geometry)
+  FROM generate_series(1, 2000) s(i))) d) p;
+----
+nan	others	different
+666	35	35
+
+query
+SELECT ST_NumGeometries(ST_Normalize(('MULTIPOINT((NaN 0),' || string_agg('(' || i || ' ' || i || ')', ',') || ')')::geometry)) AS points,
+  ST_NumGeometries(ST_Normalize(('MULTILINESTRING((NaN 0,1 1),' || string_agg('(' || i || ' ' || i || ',' || i + 1 || ' ' || i || ')', ',') || ')')::geometry)) AS lines
+FROM generate_series(1, 30) s(i);
+----
+points	lines
+31	31
+
+query
 SELECT ST_Equals(ST_LineInterpolatePoint('LINESTRING(0 0,4 0)'::geometry, 0.5), 'POINT(2 0)'::geometry) AS v;
 ----
 v

@@ -9,13 +9,18 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
+#include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -47,6 +52,7 @@ static std::unique_ptr<Expression> ReplaceProjectionBindings(
       }
       expr = std::move(copy);
     });
+  CMUtils::RemoveCompression(root_expr);
   return root_expr;
 }
 
@@ -161,6 +167,31 @@ std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(
   return op;
 }
 
+static bool CrossesDistinct(const LogicalProjection& proj,
+                            const Expression& filter) {
+  if (proj.children[0]->type !=
+      LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+    return false;
+  }
+  auto& aggregate = downCast<LogicalAggregate>(*proj.children[0]);
+  if (!aggregate.removes_duplicates) {
+    return false;
+  }
+  const bool values_cross = !filter.IsVolatile() && aggregate.KeepsAnyRow();
+  bool crosses = true;
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    filter, [&](const BoundColumnRefExpression& column) {
+      auto& source = *proj.expressions[column.Binding().column_index];
+      crosses =
+        crosses &&
+        source.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+        (values_cross ||
+         downCast<BoundColumnRefExpression>(source).Binding().table_index ==
+           aggregate.group_index);
+    });
+  return crosses;
+}
+
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
@@ -169,15 +200,22 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
   // all the BoundColumnRefExpressions in the filter should refer to the
   // LogicalProjection we can rewrite them by replacing those references with
   // the expression of the LogicalProjection node
-  FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+  FilterPushdown child_pushdown(optimizer, options);
   // There are some expressions can not be pushed down. We should keep them
   // and add an extra filter operator.
   std::vector<std::unique_ptr<Expression>> remain_expressions;
   std::vector<std::unique_ptr<Expression>> split_expressions;
+  const bool crosses_distinct = absl::c_all_of(
+    filters,
+    [&](const auto& filter) { return CrossesDistinct(proj, *filter->filter); });
   auto stays_on_top = [&](const Filter& f) {
     return ReferencesVolatileExpression(proj, *f.filter) ||
-           (!f.has_barrier &&
+           (!f.has_barrier && !crosses_distinct &&
             BoundCastExpression::CanThrowBesidesAnnotations(*f.filter));
+  };
+  auto catches_value_error = [&](const Filter& f) {
+    return ExpressionIterator::CapturesErrors(*f.filter) &&
+           ReferencesExpression(proj, *f.filter, SubqueryValue::CanThrow);
   };
   auto splits_off = [&](const Filter& f) {
     const bool splits_throwing =
@@ -185,7 +223,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
     return ReferencesExpression(
       proj, *f.filter, [&](const Expression& proj_expr) {
         return (splits_throwing && proj_expr.CanThrow()) ||
-               (projection_mode ==
+               (options.projection_mode ==
                   ProjectionMode::PRESERVE_COMPUTED_EXPRESSIONS &&
                 proj_expr.GetExpressionClass() !=
                   ExpressionClass::BOUND_COLUMN_REF);
@@ -196,8 +234,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
   // otherwise be evaluated after them
   bool hold_back_barriers = false;
   for (auto& filter : filters) {
-    if (!filter->has_barrier &&
-        (stays_on_top(*filter) || splits_off(*filter))) {
+    if (!filter->has_barrier && (stays_on_top(*filter) || splits_off(*filter) ||
+                                 catches_value_error(*filter))) {
       hold_back_barriers = true;
     }
   }
@@ -215,10 +253,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
     }
     const bool splits = splits_off(f);
     auto result = FilterResult::UNSUPPORTED;
-    if (!splits ||
-        projection_mode == ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS) {
+    if (!catches_value_error(f) &&
+        (!splits || options.projection_mode ==
+                      ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS)) {
       bool composes_expression =
-        projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
+        options.projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
         ReferencesComputedExpression(proj, *f.filter);
       // rewrite the bindings within this subquery
       auto composed = ReplaceProjectionBindings(

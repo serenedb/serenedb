@@ -11,6 +11,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include "connector/search_filter_builder.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/in_clause_rewriter.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -18,6 +19,7 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -76,6 +78,14 @@ void FilterPushdown::PushdownBarrierFilters(
   }
   idx_t pushed = 0;
   ProjectionIndex last;
+  for (const auto& filter : get.table_filters) {
+    if (ExpressionBarrier::Contains(
+          *ExpressionFilter::GetExpressionFilter(filter.Filter(),
+                                                 "PushdownBarrierFilters")
+             .expr)) {
+      last = filter.GetIndex();
+    }
+  }
   for (; pushed < barrier_filters.size(); ++pushed) {
     auto& expr = *barrier_filters[pushed]->filter;
     if (expr.IsVolatile()) {
@@ -92,7 +102,7 @@ void FilterPushdown::PushdownBarrierFilters(
       break;
     }
     const auto column = bindings[0].column_index;
-    if (pushed != 0 && column != last &&
+    if (last.IsValid() && column != last &&
         (column < last || get.table_filters.HasFilter(column))) {
       break;
     }
@@ -162,7 +172,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
     }
   };
   const bool assigns_ordinality = get.ordinality_idx.IsValid();
-  if (get.function.pushdown_complex_filter && !assigns_ordinality) {
+  if (options.offers_scan_filters && get.function.pushdown_complex_filter &&
+      !assigns_ordinality) {
     // for the remaining filters, check if we can push any of them into the scan
     // as well
     std::vector<std::unique_ptr<Expression>> expressions;
@@ -189,7 +200,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
       f->ExtractBindings();
       filters.push_back(std::move(f));
     }
-  } else {
+  } else if (options.offers_scan_filters) {
     require_rebind();
   }
   // Partial type-based filter pushdown is not implemented for table in-out
@@ -199,21 +210,31 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   // WITH ORDINALITY numbers the rows the function emits, so pushing a filter
   // into the function would renumber the surviving rows rather than report
   // their original positions
-  if (get.table_filters.HasFilters() || !get.function.filter_pushdown ||
+  const bool keeps_scan_filters =
+    get.table_filters.HasFilters() && !options.extends_scan_filters;
+  if (keeps_scan_filters || !get.function.filter_pushdown ||
       requires_partial_pushdown || assigns_ordinality) {
     // these filters cannot be pushed into the scan: push a LogicalFilter on top
     push_remaining_filters();
+    get.has_pending_filters |=
+      keeps_scan_filters && !options.implied_by_join && !filters.empty();
     return FinishPushdown(std::move(op));
+  }
+  if (!filters.empty()) {
+    get.filters_implied_by_join =
+      options.implied_by_join && !get.table_filters.HasMultiColumnFilters();
   }
   if (PushFilters() == FilterResult::UNSATISFIABLE) {
     return std::make_unique<LogicalEmptyResult>(std::move(op));
   }
 
   auto& column_ids = get.GetColumnIds();
+  const bool has_scan_filters =
+    get.table_filters.HasFilters() || get.table_filters.HasMultiColumnFilters();
   //! We generate the table filters that will be executed during the table scan
   std::vector<FilterPushdownResult> pushdown_results;
-  get.table_filters =
-    combiner.GenerateTableScanFilters(column_ids, pushdown_results);
+  combiner.GenerateTableScanFilters(get.table_filters, column_ids,
+                                    pushdown_results);
 
   GenerateFilters();
 
@@ -231,7 +252,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
       continue;
     }
     auto& expr = *filters[i]->filter;
-    if (expr.IsVolatile()) {
+    if (expr.IsVolatile() || sdb::connector::ContainsIndexOnlyPredicate(expr)) {
       continue;
     }
     // Keep expressions owned by InClauseRewriter in the logical plan so they
@@ -247,9 +268,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
           FilterPushdownResult::NO_PUSHDOWN) {
       continue;
     }
-    // Allow pushing down filters that can throw only if there is a single
-    // expression
-    if (!expr.CanThrow() || filters.size() == 1) {
+    // Allow pushing down filters that can throw only if there is no other
+    // filter that may guard them
+    if (!expr.CanThrow() || (filters.size() == 1 && !has_scan_filters)) {
       pushdown_result = combiner.TryPushdownGenericExpression(get, expr);
       if (pushdown_result == FilterPushdownResult::PUSHED_DOWN_FULLY) {
         filters.erase(filters.begin() + i);
@@ -264,6 +285,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   }
 
   PushdownBarrierFilters(get, barrier_filters);
+  if (has_scan_filters) {
+    get.table_filters.RemoveRepeatedConjuncts();
+  }
   push_remaining_filters();
 
   //! Now we try to pushdown the remaining filters to perform zonemap checking

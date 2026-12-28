@@ -625,6 +625,7 @@ duckdb::TableFunction ScanFunction(const SourceKind& kind,
                                    duckdb::FunctionSignature signature = {}) {
   auto function =
     Reading(absl::StrCat(kind.name, "_scan"), std::move(signature), BindScan);
+  function.stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY;
   function.filter_pushdown = true;
   function.filter_prune = true;
   function.supports_pushdown_filter = Pushes;

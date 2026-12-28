@@ -213,6 +213,15 @@ n
 
 connection esvo_r user=esvo_reader password=esvo_pw
 query
+WITH q AS MATERIALIZED (SELECT * FROM ${view} WHERE s::INT = 7)
+SELECT (SELECT count(*) FROM q WHERE id < 2) AS n, (SELECT count(*) FROM q WHERE id > 2) AS m;
+----
+n	m
+1	0
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
 SELECT id, s FROM ${view} WHERE s::INT > 0 AND s <> 'x' ORDER BY id;
 ----
 id	s

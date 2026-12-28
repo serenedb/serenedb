@@ -219,7 +219,7 @@ jobs:
   coverage:
     name: coverage dev (linux-amd64)
     needs: dev
-    if: ${{ !cancelled() && needs.dev.outputs.remote == 'true' }}
+    if: ${{ !cancelled() && needs.dev.outputs.runs != '' }}
     runs-on:
       - linux-amd64
       - test-s3

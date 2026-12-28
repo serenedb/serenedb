@@ -61,7 +61,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(
     op->SetEstimatedCardinality(
       op->children[0]->EstimateCardinality(optimizer.context));
   }
-  FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+  FilterPushdown child_pushdown(optimizer, options);
   absl::c_stable_partition(
     filters, [](const std::unique_ptr<Filter>& f) { return !f->has_barrier; });
   for (auto& f : filters) {

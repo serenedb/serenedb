@@ -23,7 +23,6 @@
 namespace duckdb {
 namespace {
 
-// The digits of a positive number: 0.DIGITS * 10^point
 class DecimalDigits {
  public:
   explicit DecimalDigits(std::string_view text) {
@@ -47,7 +46,6 @@ class DecimalDigits {
     }
   }
 
-  // Keeps this many digits; a number in the middle goes to the even digit
   void Round(int32_t keep) {
     if (keep < count) {
       const auto rest = keep < 0

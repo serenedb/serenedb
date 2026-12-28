@@ -18,28 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/otel/schema.hpp"
+#include "server/network/http/otel/schema.hpp"
 
 #include <absl/status/status.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/transactions.hpp"
-#include "connector/functions/otel.hpp"
-#include "network/http/common.hpp"
-#include "otel/schema_sql.hpp"
-#include "pg/connection_context.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/formats/otlp/schema_sql.hpp"
+#include "server/function/table/otel.hpp"
+#include "server/network/http/common.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::otel {
 namespace {

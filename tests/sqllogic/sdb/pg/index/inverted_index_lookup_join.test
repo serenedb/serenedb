@@ -356,7 +356,7 @@ EXPLAIN (FORMAT compact) SELECT title FROM lj_idx WHERE body @@ ts_phrase('cat')
 ----
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: rowid
-  STREAMING_LIMIT (est=0) Limit: 5
+  STREAMING_LIMIT (est=5) Limit: 5
     IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Projections: rowid
       Index Filter:
         Term {Field: body(string); Value: cat}
@@ -612,7 +612,7 @@ EXPLAIN (FORMAT compact) SELECT title, n FROM lj_v_glob_idx LIMIT 2500 OFFSET 7;
 QUERY PLAN
 LOOKUP_JOIN (est=2500) Key: file_index, file_row_number
   LOOKUP_JOIN (est=2500) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 2500; Offset: 7
+    STREAMING_LIMIT (est=2500) Limit: 2500; Offset: 7
       IRESEARCH_SCAN (est=3000) Index: lj_v_glob_idx; Projections: iresearch_pk
     IRESEARCH_SCAN (est=2500) Index: lj_v_glob_idx; Projections: n, pk
   INDEX_SOURCE (est=2500) Lookup: glob parquet; Projections: title

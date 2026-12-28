@@ -33,6 +33,7 @@
 
 #include "catalog/definition.hpp"
 #include "catalog/kind.hpp"
+#include "catalog/tree.hpp"
 #include "search/index_form.hpp"
 
 namespace duckdb {
@@ -59,7 +60,9 @@ void SerdeRead(Context ctx, std::shared_ptr<const T>& tree) {
   tree.reset();
   if (source.OnNullableBegin()) {
     source.OnObjectBegin();
-    tree = T::Deserialize(source);
+    auto read = T::Deserialize(source);
+    sdb::catalog::NumberCalls(*read);
+    tree = std::move(read);
     source.OnObjectEnd();
   }
   source.OnNullableEnd();

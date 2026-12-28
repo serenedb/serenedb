@@ -22,6 +22,7 @@
 
 #include <iresearch/common/stack_depth.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/expression/subquery_expression.hpp>
 #include <iresearch/parser/parsed_data/copy_info.hpp>
 #include <iresearch/parser/query_node/copy_query_node.hpp>
@@ -343,6 +344,23 @@ class Walk {
   const Visitor& _visitor;
 };
 
+template<typename Tree>
+void NumberCallsOf(Tree& tree) {
+  uint32_t calls = 0;
+  VisitTree(
+    tree,
+    TreeVisitor{
+      [&](duckdb::ParsedExpression& node) {
+        if (node.GetExpressionClass() == duckdb::ExpressionClass::FUNCTION) {
+          irs::utils::downCast<duckdb::FunctionExpression>(node).SetPlace(
+            ++calls);
+        }
+      },
+      [](std::unique_ptr<duckdb::TableRef>&) {},
+      [](duckdb::QueryNode&) {},
+    });
+}
+
 }  // namespace
 
 void VisitTree(duckdb::ParsedExpression& tree, const TreeVisitor& visitor) {
@@ -378,5 +396,9 @@ void VisitTree(const duckdb::ParsedExpression& tree,
 void VisitTree(const duckdb::QueryNode& tree, const ScopedTreeReader& reader) {
   Walk{reader}.Query(tree);
 }
+
+void NumberCalls(duckdb::ParsedExpression& tree) { NumberCallsOf(tree); }
+
+void NumberCalls(duckdb::QueryNode& tree) { NumberCallsOf(tree); }
 
 }  // namespace sdb::catalog

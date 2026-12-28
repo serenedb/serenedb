@@ -13,6 +13,7 @@
 
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/parser/parsed_data/sample_options.hpp"
@@ -68,7 +69,20 @@ struct SelectBindState {
   void AddRegularColumn();
   ProjectionIndex GetFinalIndex(idx_t index) const;
 
+  void AddWindowKeyTarget(const ParsedExpression& expr);
+  void MatchWindowKey(Binder& binder, ParsedExpression& key);
+
  private:
+  struct KnownCall {
+    QualifiedName name;
+    uint32_t arguments;
+    sdb::catalog::Kind builtin;
+    bool can_be_volatile;
+  };
+
+  bool CanBeVolatile(Binder& binder, const FunctionExpression& call);
+  bool CanBeVolatile(Binder& binder, const ParsedExpression& expr);
+
   NameMatch AliasOf(const Binder& binder,
                     const ColumnRefExpression& written) const;
   NameMatch TakeItem(Binder& binder, const ColumnRefExpression& written,
@@ -83,6 +97,8 @@ struct SelectBindState {
   //! Column indices after expansion of Expanded expressions (e.g.
   //! UNNEST(STRUCT) clauses)
   std::vector<ProjectionIndex> expanded_column_indices;
+  std::vector<std::unique_ptr<ParsedExpression>> window_key_targets;
+  std::vector<KnownCall> known_calls;
 };
 
 }  // namespace duckdb

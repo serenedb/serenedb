@@ -370,6 +370,13 @@
         "accessor": "IsFromKeyword()"
       },
       {
+        "name": "place",
+        "type": "uint32_t",
+        "serialize_skip": true,
+        "equals_skip": true,
+        "hash_skip": true
+      },
+      {
         "id": 202,
         "name": "reference",
         "type": "Reference",

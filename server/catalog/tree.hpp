@@ -60,4 +60,7 @@ void VisitTree(const duckdb::ParsedExpression& tree,
                const ScopedTreeReader& reader);
 void VisitTree(const duckdb::QueryNode& tree, const ScopedTreeReader& reader);
 
+void NumberCalls(duckdb::ParsedExpression& tree);
+void NumberCalls(duckdb::QueryNode& tree);
+
 }  // namespace sdb::catalog

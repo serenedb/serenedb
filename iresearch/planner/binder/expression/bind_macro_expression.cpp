@@ -14,8 +14,10 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <span>
+#include <tuple>
 
 #include "catalog/builtin.hpp"
 #include "catalog/definition.hpp"
@@ -23,6 +25,7 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/name_lookup.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
@@ -1853,6 +1856,27 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
     expr = use->body->Copy();
     expr->ClearAlias();
   }
+  auto& places = binder.global_binder_state->call_places;
+  const auto locate = [&](this const auto& self,
+                          ParsedExpression& child) -> void {
+    StackDepth::Check();
+    if (child.GetExpressionClass() == ExpressionClass::FUNCTION) {
+      auto& inner = downCast<FunctionExpression>(child);
+      const auto next = std::numeric_limits<uint32_t>::max() -
+                        static_cast<uint32_t>(places.size());
+      inner.SetPlace(
+        places
+          .try_emplace(
+            std::tuple{function.Place(), query_location.offset, inner.Place(),
+                       inner.GetQueryLocation().offset},
+            next)
+          .first->second);
+    }
+    for (auto& argument : child.ChildrenMutable()) {
+      self(*argument);
+    }
+  };
+  locate(*expr);
   ParsedExpressionIterator::VisitExpressionClassMutable(
     *expr, ExpressionClass::SUBQUERY, [](ParsedExpression& subquery) {
       downCast<SubqueryExpression>(subquery).SetOfBody();

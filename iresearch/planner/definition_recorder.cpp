@@ -113,6 +113,11 @@ template<typename Tree>
 void Forget(Tree& tree) {
   const auto expression = [](ParsedExpression& node) {
     node.node = 0;
+    if (node.HasQueryLocation() &&
+        node.GetExpressionClass() == ExpressionClass::FUNCTION) {
+      downCast<FunctionExpression>(node).SetPlace(
+        node.GetQueryLocation().offset + 1);
+    }
     node.SetQueryLocation(QueryLocation{});
   };
   const auto relation = [](std::unique_ptr<TableRef>& node) {

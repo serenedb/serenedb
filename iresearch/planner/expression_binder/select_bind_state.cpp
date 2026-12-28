@@ -11,13 +11,24 @@
 
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
+
 #include <limits>
 #include <span>
 
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/stack_depth.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -156,6 +167,119 @@ ProjectionIndex SelectBindState::GetFinalIndex(idx_t index) const {
     return ProjectionIndex(index);
   }
   return expanded_column_indices[index];
+}
+
+namespace {
+
+using Calls = absl::InlinedVector<FunctionExpression*, 4>;
+
+void FindCalls(ParsedExpression& expr, Calls& calls) {
+  StackDepth::Check();
+  if (expr.GetExpressionClass() == ExpressionClass::FUNCTION) {
+    calls.push_back(&downCast<FunctionExpression>(expr));
+  }
+  for (auto& child : expr.ChildrenMutable()) {
+    FindCalls(*child, calls);
+  }
+}
+
+}  // namespace
+
+void SelectBindState::AddWindowKeyTarget(const ParsedExpression& expr) {
+  window_key_targets.push_back(expr.Copy());
+}
+
+bool SelectBindState::CanBeVolatile(Binder& binder,
+                                    const FunctionExpression& call) {
+  const WrittenArguments written{call.GetArguments()};
+  if (call.reference.oid != 0 || !written.names.empty()) {
+    return true;
+  }
+  const auto& name = call.GetQualifiedName();
+  const auto known = absl::c_find_if(known_calls, [&](const KnownCall& other) {
+    return other.arguments == written.count &&
+           other.builtin == call.reference.builtin && other.name == name;
+  });
+  if (known != known_calls.end()) {
+    return known->can_be_volatile;
+  }
+  const auto found = binder.FindFunctions(call);
+  const auto has_volatile = [&]<typename D>() {
+    const auto* definition = found.function ? found.function->If<D>() : nullptr;
+    return !definition ||
+           absl::c_any_of(
+             definition->functions.functions, [](const auto& overload) {
+               return overload->GetStability() == FunctionStability::VOLATILE;
+             });
+  };
+  const bool can_be_volatile =
+    !found.routines.empty() ||
+    (has_volatile.operator()<sdb::catalog::ScalarFunctionDefinition>() &&
+     has_volatile.operator()<sdb::catalog::AggregateDefinition>());
+  known_calls.push_back({
+    .name = name,
+    .arguments = written.count,
+    .builtin = call.reference.builtin,
+    .can_be_volatile = can_be_volatile,
+  });
+  return can_be_volatile;
+}
+
+bool SelectBindState::CanBeVolatile(Binder& binder,
+                                    const ParsedExpression& expr) {
+  switch (expr.GetExpressionClass()) {
+    case ExpressionClass::COLUMN_REF:
+      return HasAlias(binder, downCast<ColumnRefExpression>(expr));
+    case ExpressionClass::FUNCTION:
+      if (CanBeVolatile(binder, downCast<FunctionExpression>(expr))) {
+        return true;
+      }
+      break;
+    case ExpressionClass::CONSTANT:
+    case ExpressionClass::CASE:
+    case ExpressionClass::CAST:
+    case ExpressionClass::COMPARISON:
+    case ExpressionClass::CONJUNCTION:
+    case ExpressionClass::OPERATOR:
+    case ExpressionClass::BETWEEN:
+      break;
+    default:
+      return true;
+  }
+  StackDepth::Check();
+  return absl::c_any_of(expr.Children(), [&](const auto& child) {
+    return CanBeVolatile(binder, child);
+  });
+}
+
+void SelectBindState::MatchWindowKey(Binder& binder, ParsedExpression& key) {
+  // Only volatile aggregates need the place of the call they repeat.
+  if (!CanBeVolatile(binder, key)) {
+    return;
+  }
+  Calls calls;
+  FindCalls(key, calls);
+  if (calls.empty()) {
+    return;
+  }
+  const auto matches = [&](const std::unique_ptr<ParsedExpression>& expr) {
+    return expr && expr->Equals(key);
+  };
+  auto target = absl::c_find_if(original_expressions, matches);
+  if (target == original_expressions.end()) {
+    target = absl::c_find_if(window_key_targets, matches);
+    if (target == window_key_targets.end()) {
+      AddWindowKeyTarget(key);
+      return;
+    }
+  }
+  Calls sources;
+  FindCalls(**target, sources);
+  SDB_ASSERT(calls.size() == sources.size());
+  for (size_t i = 0; i < calls.size(); ++i) {
+    calls[i]->SetPlace(sources[i]->Place());
+    calls[i]->SetQueryLocation(sources[i]->GetQueryLocation());
+  }
 }
 
 }  // namespace duckdb

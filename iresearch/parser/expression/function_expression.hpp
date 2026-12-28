@@ -131,6 +131,8 @@ class FunctionExpression : public ParsedExpression {
   bool& DistinctMutable() noexcept { return distinct; }
   bool ExportState() const noexcept { return export_state; }
   bool& ExportStateMutable() noexcept { return export_state; }
+  uint32_t Place() const noexcept { return place; }
+  void SetPlace(uint32_t new_place) noexcept { place = new_place; }
 
   const std::unique_ptr<ParsedExpression>& Filter() const noexcept {
     return filter;
@@ -168,6 +170,7 @@ class FunctionExpression : public ParsedExpression {
   bool from_keyword = false;
   bool distinct = false;
   bool export_state = false;
+  uint32_t place = 0;
 
  public:
   Reference reference;

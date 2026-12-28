@@ -1,0 +1,66 @@
+control substitution on
+
+statement ok
+CREATE SEQUENCE var_s;
+
+
+statement ok
+CREATE VIEW var_twice AS SELECT max(nextval('var_s')) <> max(nextval('var_s')) AS differ FROM generate_series(1, 3);
+
+
+statement ok
+CREATE VIEW var_once AS SELECT CASE max(nextval('var_s')) WHEN 0 THEN 'none' WHEN 1 THEN 'one' ELSE 'many' END AS c FROM generate_series(1, 3);
+
+
+statement ok
+CREATE MACRO var_sum() AS max(nextval('var_s')) + max(nextval('var_s'));
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT differ FROM var_twice;
+----
+differ
+t
+
+
+query
+SELECT currval('var_s') AS calls;
+----
+calls
+6
+
+
+query
+SELECT c FROM var_once;
+----
+c
+many
+
+
+query
+SELECT currval('var_s') AS calls;
+----
+calls
+9
+
+
+query
+SELECT var_sum() > 0 AS positive FROM generate_series(1, 3);
+----
+positive
+t
+
+
+query
+SELECT currval('var_s') AS calls;
+----
+calls
+15

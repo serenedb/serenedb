@@ -26,10 +26,10 @@
 #include <bit>
 
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::detail {
 namespace {

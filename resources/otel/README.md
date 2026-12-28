@@ -26,9 +26,9 @@ Attributes are promoted columns (`service_name`, `severity_text`, `span_kind`,
 OTLP/HTTP on a listener with `?api=otel`: `POST /v1/logs`, `/v1/traces`,
 `/v1/metrics`, in either `application/x-protobuf` or `application/json`.
 
-Both decoders fill the model in `server/otel/model.hpp`: `protobuf.cpp` reads
+Both decoders fill the model in `server/formats/otlp/model.hpp`: `protobuf.cpp` reads
 the wire format with the duckdb fork's `duckdb/formats/protobuf.hpp`, `protojson.cpp` reads ProtoJSON
-through the reflective serializer (`iresearch/utils/serializer.hpp` over
+through the reflective serializer (`iresearch/utils/serializer/serde.hpp` over
 simdjson), with overloads only for the ProtoJSON deviations.
 
 ## Fixtures

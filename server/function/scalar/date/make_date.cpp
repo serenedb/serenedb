@@ -1,0 +1,261 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <cmath>
+#include <utility>
+
+#include "absl/strings/str_format.h"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/executor/variadic.hpp"
+#include "server/function/scalar/date/functions.hpp"
+
+namespace duckdb {
+namespace {
+
+void MakeDateFromEpoch(DataChunk& input, ExpressionState& state,
+                       Vector& result) {
+  D_ASSERT(input.ColumnCount() == 1);
+  result.Reinterpret(input.data[0]);
+}
+
+template<typename T>
+[[noreturn]] IRS_NO_INLINE void ThrowDateOutOfRange(T year, T month, T day) {
+  for (const auto field : {year, month, day}) {
+    Cast::Operation<T, int32_t>(field);
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+    ERR_MSG(absl::StrFormat("date field value out of range: %d-%02d-%02d", year,
+                            month, day)));
+}
+
+template<typename T>
+date_t DateOf(T year, T month, T day) {
+  date_t result;
+  if (month < 1 || month > 12 || day < 1 || day > 31 ||
+      !std::in_range<int32_t>(year) ||
+      !Date::TryFromDate(Date::ToAstronomicalYear(static_cast<int32_t>(year)),
+                         static_cast<int32_t>(month), static_cast<int32_t>(day),
+                         result)) {
+    ThrowDateOutOfRange(year, month, day);
+  }
+  return result;
+}
+
+template<typename T>
+void ExecuteMakeDate(DataChunk& input, ExpressionState& state, Vector& result) {
+  D_ASSERT(input.ColumnCount() == 3);
+  TernaryExecutor::Execute<T, T, T, date_t>(
+    input.data[0], input.data[1], input.data[2], result,
+    [](T year, T month, T day) { return DateOf(year, month, day); });
+}
+
+template<typename T>
+void ExecuteStructMakeDate(DataChunk& input, ExpressionState& state,
+                           Vector& result) {
+  // this should be guaranteed by the binder
+  D_ASSERT(input.ColumnCount() == 1);
+  const auto& vec = input.data[0];
+  const auto count = input.size();
+
+  auto iter = vec.Values<VectorStructType<T, T, T>>();
+  auto writer = FlatVector::Writer<date_t>(result, count);
+  for (const auto entry : iter) {
+    const auto y = entry.template GetChildValue<0>();
+    const auto m = entry.template GetChildValue<1>();
+    const auto d = entry.template GetChildValue<2>();
+    if (!entry.IsValid() || !y.IsValid() || !m.IsValid() || !d.IsValid()) {
+      writer.WriteNull();
+      continue;
+    }
+    writer.WriteValue(
+      DateOf(y.GetValueUnsafe(), m.GetValueUnsafe(), d.GetValueUnsafe()));
+  }
+}
+
+template<typename T>
+[[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange(T hour, T minute,
+                                                    double seconds) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+    ERR_MSG(absl::StrFormat("time field value out of range: %d:%02d:%02g", hour,
+                            minute, seconds)));
+}
+
+template<typename T>
+dtime_t TimeOf(T hour, T minute, double seconds) {
+  const auto micros = std::rint(seconds * Interval::MICROS_PER_SEC);
+  if (hour < 0 || hour > 24 || minute < 0 || minute > 59 ||
+      !(micros >= 0 && micros <= Interval::MICROS_PER_MINUTE)) {
+    ThrowTimeOutOfRange(hour, minute, seconds);
+  }
+  const dtime_t time((hour * 60 + minute) * Interval::MICROS_PER_MINUTE +
+                     static_cast<int64_t>(micros));
+  if (time.value > Interval::MICROS_PER_DAY) {
+    ThrowTimeOutOfRange(hour, minute, seconds);
+  }
+  return time;
+}
+
+template<typename T>
+void ExecuteMakeTime(DataChunk& input, ExpressionState& state, Vector& result) {
+  D_ASSERT(input.ColumnCount() == 3);
+  TernaryExecutor::Execute<T, T, double, dtime_t>(
+    input.data[0], input.data[1], input.data[2], result,
+    [](T hour, T minute, double seconds) {
+      return TimeOf(hour, minute, seconds);
+    });
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowTimestampOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("timestamp out of range"));
+}
+
+struct MakeTimestampOperator {
+  template<typename T>
+  static timestamp_t Operation(T year, T month, T day, T hour, T minute,
+                               double seconds) {
+    const auto date = DateOf(year, month, day);
+    timestamp_t result;
+    if (!Timestamp::TryFromDatetime(date, TimeOf(hour, minute, seconds),
+                                    result)) {
+      ThrowTimestampOutOfRange();
+    }
+    return result;
+  }
+
+  template<typename T, typename RESULT_TYPE>
+  static RESULT_TYPE Operation(T value) {
+    const auto result = RESULT_TYPE(value);
+    if (!result.IsFinite()) {
+      throw ConversionException("Timestamp microseconds out of range: %ld",
+                                value);
+    }
+    return RESULT_TYPE(value);
+  }
+};
+
+template<typename T>
+void ExecuteMakeTimestamp(DataChunk& input, ExpressionState& state,
+                          Vector& result) {
+  if (input.ColumnCount() == 1) {
+    auto func = MakeTimestampOperator::Operation<T, timestamp_t>;
+    UnaryExecutor::Execute<T, timestamp_t>(input.data[0], result, func);
+    return;
+  }
+
+  D_ASSERT(input.ColumnCount() == 6);
+
+  VariadicExecutor::Execute<timestamp_t, T, T, T, T, T, double>(
+    input, result,
+    [](T year, T month, T day, T hour, T minute, double seconds) {
+      return MakeTimestampOperator::Operation(year, month, day, hour, minute,
+                                              seconds);
+    });
+}
+
+template<typename T>
+void ExecuteMakeTimestampNs(DataChunk& input, ExpressionState& state,
+                            Vector& result) {
+  D_ASSERT(input.ColumnCount() == 1);
+
+  auto func = MakeTimestampOperator::Operation<T, timestamp_ns_t>;
+  UnaryExecutor::Execute<T, timestamp_ns_t>(input.data[0], result, func);
+  return;
+}
+
+}  // namespace
+
+ScalarFunctionSet MakeDateFun::GetFunctions() {
+  ScalarFunctionSet make_date("make_date");
+  ScalarFunction epoch_fun({}, LogicalType::DATE, MakeDateFromEpoch);
+  epoch_fun.GetSignature().AddParameter("days", LogicalType::INTEGER);
+  make_date.AddFunction(epoch_fun);
+  ScalarFunction ymd_fun({}, LogicalType::DATE, ExecuteMakeDate<int64_t>);
+  ymd_fun.GetSignature()
+    .AddParameter("year", LogicalType::BIGINT)
+    .AddParameter("month", LogicalType::BIGINT)
+    .AddParameter("day", LogicalType::BIGINT);
+  make_date.AddFunction(ymd_fun);
+
+  child_list_t<LogicalType> make_date_children{{"year", LogicalType::BIGINT},
+                                               {"month", LogicalType::BIGINT},
+                                               {"day", LogicalType::BIGINT}};
+  ScalarFunction struct_fun({}, LogicalType::DATE,
+                            ExecuteStructMakeDate<int64_t>);
+  struct_fun.GetSignature().AddParameter(
+    "date-struct", LogicalType::STRUCT(make_date_children));
+  make_date.AddFunction(struct_fun);
+  make_date.ApplyToFunctions([](ScalarFunction& func) {
+    func.SetFallible();
+    func.SetUnaryArgProperties(ArgProperties().StrictlyIncreasing());
+  });
+  return make_date;
+}
+
+ScalarFunction MakeTimeFun::GetFunction() {
+  ScalarFunction function({}, LogicalType::TIME, ExecuteMakeTime<int64_t>);
+  function.GetSignature()
+    .AddParameter("hour", LogicalType::BIGINT)
+    .AddParameter("minute", LogicalType::BIGINT)
+    .AddParameter("seconds", LogicalType::DOUBLE);
+  function.SetFallible();
+  return function;
+}
+
+ScalarFunctionSet MakeTimestampFun::GetFunctions() {
+  ScalarFunctionSet operator_set("make_timestamp");
+  const auto add = [&](const LogicalType& type, scalar_function_t function) {
+    ScalarFunction full_fun({}, LogicalType::TIMESTAMP, std::move(function));
+    full_fun.GetSignature()
+      .AddParameter("year", type)
+      .AddParameter("month", type)
+      .AddParameter("day", type)
+      .AddParameter("hour", type)
+      .AddParameter("minute", type)
+      .AddParameter("seconds", LogicalType::DOUBLE);
+    operator_set.AddFunction(std::move(full_fun));
+  };
+  add(LogicalType::INTEGER, ExecuteMakeTimestamp<int32_t>);
+  add(LogicalType::BIGINT, ExecuteMakeTimestamp<int64_t>);
+  ScalarFunction micros_fun({}, LogicalType::TIMESTAMP,
+                            ExecuteMakeTimestamp<int64_t>);
+  micros_fun.GetSignature().AddParameter("micros", LogicalType::BIGINT);
+  operator_set.AddFunction(micros_fun);
+
+  operator_set.ApplyToFunctions([](ScalarFunction& func) {
+    func.SetFallible();
+    func.SetUnaryArgProperties(ArgProperties().StrictlyIncreasing());
+  });
+  return operator_set;
+}
+
+ScalarFunctionSet MakeTimestampNsFun::GetFunctions() {
+  ScalarFunctionSet operator_set("make_timestamp_ns");
+  ScalarFunction nanos_fun({}, LogicalType::TIMESTAMP_NS,
+                           ExecuteMakeTimestampNs<int64_t>);
+  nanos_fun.GetSignature().AddParameter("nanos", LogicalType::BIGINT);
+  operator_set.AddFunction(nanos_fun);
+  // throws if the microseconds are out of range for a timestamp
+  operator_set.SetFallible();
+  operator_set.SetUnaryArgProperties(ArgProperties().StrictlyIncreasing());
+  return operator_set;
+}
+
+}  // namespace duckdb

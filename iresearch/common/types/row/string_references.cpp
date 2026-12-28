@@ -66,13 +66,10 @@ static bool KeepsRows(const PhysicalOperator& sink) {
 static double RowsOfSource(Pipeline& pipeline) {
   static constexpr auto kUnknown = std::numeric_limits<double>::infinity();
   const auto source = pipeline.GetSource();
-  if (!source) {
-    return kUnknown;
-  }
-  if (source->type != PhysicalOperatorType::TABLE_SCAN) {
-    return source->estimated_cardinality == 0
-             ? kUnknown
-             : double(source->estimated_cardinality);
+  if (!source || source->type != PhysicalOperatorType::TABLE_SCAN) {
+    return source && source->estimated_cardinality != 0
+             ? double(source->estimated_cardinality)
+             : kUnknown;
   }
   const auto& scan = downCast<PhysicalTableScan>(*source);
   const auto cardinality = scan.function.cardinality;

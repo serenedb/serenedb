@@ -518,26 +518,37 @@ static bool NestedCastCanThrow(const LogicalType& source_type,
       }
       auto& source_children = StructType::GetChildTypes(source_type);
       auto& target_children = StructType::GetChildTypes(target_type);
-      if (source_children.size() != target_children.size()) {
+      if (source_children.size() != target_children.size() &&
+          (source_children.empty() || target_children.empty() ||
+           StructType::IsUnnamed(source_type) ||
+           StructType::IsUnnamed(target_type))) {
         return true;
       }
-      for (idx_t child_idx = 0; child_idx < source_children.size();
-           child_idx++) {
-        if (BoundCastExpression::CastCanThrow(source_children[child_idx].second,
-                                              target_children[child_idx].second,
-                                              false)) {
+      const auto matches = MatchFields(target_type, source_type);
+      bool matched = false;
+      for (size_t i = 0; i < matches.size(); ++i) {
+        if (!matches[i].IsValid()) {
+          continue;
+        }
+        matched = true;
+        if (BoundCastExpression::CastCanThrow(
+              source_children[i].second,
+              target_children[matches[i].GetIndex()].second, false)) {
           return true;
         }
       }
-      return false;
+      return !matched;
     }
     case LogicalTypeId::MAP:
       if (target_type.id() != LogicalTypeId::MAP) {
         return true;
       }
-      // Map keys cannot be NULL, so a failing key cast throws even when the
-      // value cast would default to NULL
-      return BoundCastExpression::CastCanThrow(MapType::KeyType(source_type),
+      // Map keys must stay unique and cannot be NULL, so a key cast that can
+      // make two keys equal or fail throws even when the value cast would
+      // default to NULL
+      return !BoundCastExpression::CastIsInvertible(
+               MapType::KeyType(source_type), MapType::KeyType(target_type)) ||
+             BoundCastExpression::CastCanThrow(MapType::KeyType(source_type),
                                                MapType::KeyType(target_type),
                                                false) ||
              BoundCastExpression::CastCanThrow(MapType::ValueType(source_type),

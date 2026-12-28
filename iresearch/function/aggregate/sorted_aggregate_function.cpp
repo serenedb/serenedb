@@ -41,6 +41,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/math_utils.hpp"
@@ -744,36 +745,40 @@ void FunctionBinder::BindSortedAggregate(
   auto& bound_function = expr.Function();
   auto& children = expr.GetChildrenMutable();
 
+  std::unique_ptr<SortedAggregateBindData> sorted_bind;
   if (state_export) {
+    auto& orders = expr.GetOrderBysMutable()->orders;
+    const auto& buffer = ListType::GetChildType(expr.GetReturnType());
+    const auto& fields = StructType::GetChildTypes(buffer);
+    const auto keys =
+      ExportAggregateFunction::GetSortedStateOrders(expr.GetReturnType());
+    const auto argument_count = children.size();
+    SDB_ENSURE(
+      argument_count <= fields.size() && keys.size() == orders.size(),
+      "the state of an ordered aggregate doesn't match its ORDER BY");
+    children.resize(fields.size());
+    for (size_t i = 0; i < keys.size(); ++i) {
+      if (keys[i].column >= argument_count) {
+        children[keys[i].column] = std::move(orders[i].expression);
+      }
+    }
     // the statistics optimizer may have narrowed the buffered column types
     // since the exported type was fixed at bind time (e.g. a small-range group
     // column INTEGER->TINYINT) - cast them back so the buffer matches its
-    // declared type. The widening preserves sort order; casting reused columns
-    // to the same type keeps matching.
-    LogicalType plan_struct;
-    std::vector<SortedAggregateStateOrder> order_columns;
-    idx_t argument_count;
-    GetSortedAggregateStateLayout(expr, plan_struct, order_columns,
-                                  argument_count);
-    auto& logical_fields =
-      StructType::GetChildTypes(ListType::GetChildType(expr.GetReturnType()));
-    auto cast_to = [&](std::unique_ptr<Expression>& e,
-                       const LogicalType& type) {
-      if (e->GetReturnType() != type) {
-        e = BoundCastExpression::AddCastToType(context, std::move(e), type);
+    // declared type. The widening preserves sort order.
+    for (size_t i = 0; i < children.size(); ++i) {
+      const auto& type = fields[i].second;
+      if (children[i]->GetReturnType() != type) {
+        children[i] = BoundCastExpression::AddCastToType(
+          context, std::move(children[i]), type);
       }
-    };
-    for (idx_t i = 0; i < children.size() && i < logical_fields.size(); i++) {
-      cast_to(children[i], logical_fields[i].second);
     }
-    auto& orders = expr.GetOrderBysMutable()->orders;
-    for (idx_t o = 0; o < orders.size() && o < order_columns.size(); o++) {
-      cast_to(orders[o].expression,
-              logical_fields[order_columns[o].column].second);
-    }
+    sorted_bind = std::make_unique<SortedAggregateBindData>(
+      context, bound_function, std::move(expr.BindInfoMutable()), buffer, keys,
+      argument_count);
+  } else {
+    sorted_bind = std::make_unique<SortedAggregateBindData>(context, expr);
   }
-
-  auto sorted_bind = std::make_unique<SortedAggregateBindData>(context, expr);
 
   std::vector<LogicalType> arguments;
   arguments.reserve(children.size());

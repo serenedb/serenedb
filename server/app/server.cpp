@@ -19,38 +19,39 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/server.hpp"
+#include "server/app/server.hpp"
 
 #include <absl/flags/flag.h>
 #include <absl/synchronization/notification.h>
 
 #include <cstdlib>
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/parser/peg/compiled_grammar.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/crash_handler.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/remap_executable.hpp>
 #include <memory>
 #include <stop_token>
 #include <thread>
 #include <utility>
 
-#include "app/command.hpp"
-#include "app/process.hpp"
-#include "connector/duckdb_copy_filesystem.hpp"
-#include "jobs/scheduler.hpp"
-#include "network/cancel_registry.hpp"
-#include "network/server.hpp"
-#include "query/server_engine.hpp"
-#include "replication/subscription_engine.hpp"
-#include "server/utils/build.hpp"
-#include "server/utils/init.hpp"
-#include "server/utils/signals.hpp"
-#include "storage/storage.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/crash_handler.hpp"
+#include "iresearch/utils/system/remap_executable.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/build.hpp"
+#include "server/app/command.hpp"
+#include "server/app/engine.hpp"
+#include "server/app/init.hpp"
+#include "server/app/job_scheduler.hpp"
+#include "server/app/process.hpp"
+#include "server/app/signals.hpp"
+#include "server/formats/copy/file_system.hpp"
+#include "server/function/builtin/modules.hpp"
+#include "server/network/cancel_registry.hpp"
+#include "server/network/server.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "server/replication/subscription_engine.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/storage/storage.hpp"
 
 ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
           "Move the machine code the server uses into anonymous huge-page "
@@ -101,7 +102,7 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   }};
   const std::jthread build_grammar{[] { duckdb::CompiledGrammar::Base(); }};
   duckdb::RegisterBuiltins(false);
-  irs::AsyncRuntime runtime{&server::query::ConfigureServer};
+  irs::AsyncRuntime runtime{ServerSettings(), &server::query::ConfigureServer};
   log_opened.Notify();
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);
   duckdb::SetupModules();

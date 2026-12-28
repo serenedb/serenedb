@@ -3,7 +3,7 @@
  * statements, dot commands, settings, types. A query that IS one of those
  * names ("date_trunc", "BIGINT", ".timer", "memory_limit", "CREATE INDEX")
  * goes to the section that documents it first, the way serened's embedded
- * docs search puts a known object first (server/docs/docs_search.cpp,
+ * docs search puts a known object first (server/app/docs/search.cpp,
  * KnownFirst). Lexical ranking alone can't: a name is one rare term, and
  * every page that merely uses the function competes on it.
  *

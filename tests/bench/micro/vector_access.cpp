@@ -30,11 +30,15 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/duckdb.hpp>
 #include <random>
 #include <string>
 #include <vector>
+
+#include "iresearch/vector/iterator.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 

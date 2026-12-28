@@ -173,6 +173,17 @@ def test_the_size_of_the_change_is_a_table():
     assert "| code | 2 | 1,201 | 2 |\n| tests | 0 | 0 | 0 |\n" in body and data["size"] == size
 
 
+def test_the_lists_of_precompiled_headers_are_in_the_report_only_when_they_should_change():
+    def body(outputs):
+        needs = {"dev": {"result": "success", "outputs": outputs}}
+        return report.build_report([shard("dev")], [unit("dev", "passed")], needs, "https://example.com/runs/1")[0]
+
+    line = "⚠ server/CMakeLists.txt: remove server/a.hpp: only 3% of its files include it"
+    assert f"\n\n**Precompiled headers**\n\n- {line}\n\n" in body({"precompiled_headers": f"{line}\n"})
+    for outputs in ({}, {"precompiled_headers": ""}):
+        assert "Precompiled headers" not in body(outputs)
+
+
 def test_a_run_of_main_has_no_size():
     unchanged = json.dumps({"code": {"files": 0, "added": 0, "removed": 0}})
     for outputs in ({}, {"size": unchanged}):

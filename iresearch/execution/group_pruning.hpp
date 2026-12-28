@@ -22,6 +22,7 @@
 
 #include <atomic>
 #include <optional>
+#include <span>
 
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/order_type.hpp"
@@ -276,7 +277,7 @@ struct PackedBins {
     return uint32_t(words[bin / BINS_PER_WORD] >> (bin % BINS_PER_WORD * 2)) &
            MAXIMUM;
   }
-  static idx_t KeptLoad(const std::vector<Word>& words, uint64_t low);
+  static idx_t KeptLoad(std::span<const Word> words, uint64_t low);
 };
 
 class RowBins {

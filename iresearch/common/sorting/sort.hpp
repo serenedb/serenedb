@@ -12,6 +12,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/sorting/keyed_rows.hpp"
@@ -36,12 +37,12 @@ struct SortTop {
 //! Class that sorts the data, follows the PhysicalOperator interface
 class Sort {
  public:
-  Sort(ClientContext& context, const std::vector<BoundOrderByNode>& orders,
-       const std::vector<LogicalType>& input_types,
-       const std::vector<idx_t>& projection_map);
-  Sort(ClientContext& context, const std::vector<BoundOrderByNode>& orders,
-       const std::vector<LogicalType>& input_types,
-       const std::vector<idx_t>& projection_map, std::optional<SortTop> top);
+  Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
+       std::span<const LogicalType> input_types,
+       std::span<const idx_t> projection_map);
+  Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
+       std::span<const LogicalType> input_types,
+       std::span<const idx_t> projection_map, std::optional<SortTop> top);
 
   Sort(const Sort&) = delete;
   Sort& operator=(const Sort&) = delete;

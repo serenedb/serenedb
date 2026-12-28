@@ -32,11 +32,13 @@ struct CMUtils {
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
   static CMExpressionType GetExpressionType(
     const BoundFunctionExpression& expression);
+  static CMExpressionType GetExpressionType(const Expression& expression);
   //! The input wrapped by a compressed materialization expression, or nullptr
   //! for any other expression
   static optional_ptr<const Expression> GetWrappedInput(
     const Expression& expression);
   static void MarkCast(BoundFunctionExpression& expression);
+  static void RemoveCompression(std::unique_ptr<Expression>& expr);
 
  private:
   static CMExpressionType GetIntegralType(const BoundScalarFunction& function);

@@ -116,7 +116,7 @@ bool IcebergFilePruner::FileMatchesFilter(const IcebergManifestFile &manifest_fi
 	D_ASSERT(table_filters.HasFilters());
 	irs::containers::NodeHashSet<int32_t> mapping_field_ids;
 	for (auto &mapping : metadata.mappings) {
-		if (mapping.field_id != NumericLimits<int32_t>::Maximum()) {
+		if (mapping.field_id != std::numeric_limits<int32_t>::max()) {
 			mapping_field_ids.insert(mapping.field_id);
 		}
 	}

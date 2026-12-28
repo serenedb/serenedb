@@ -115,7 +115,7 @@ void ExpressionExecutor::Execute(DataChunk *input, DataChunk &result) {
 		ExecuteExpression(i, result.data[i]);
 	}
 	result.SetChildCardinality(input ? input->size() : 1);
-	result.Verify(GetContextPtr());
+	result.Verify();
 }
 
 void ExpressionExecutor::ExecuteExpression(DataChunk &input, Vector &result) {

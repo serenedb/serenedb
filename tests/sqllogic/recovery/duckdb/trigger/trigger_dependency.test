@@ -204,16 +204,16 @@ statement ok
 CREATE TEMP TABLE log6(i INT);
 
 statement error
-CREATE TRIGGER tr6 AFTER INSERT ON t6 FOR EACH STATEMENT INSERT INTO temp.log6 VALUES (1);
+CREATE TRIGGER tr6 AFTER INSERT ON t6 FOR EACH STATEMENT INSERT INTO pg_temp.log6 VALUES (1);
 ----
-<REGEX>:.*cannot reference.*different catalog.*
+db error: ERROR: cannot use temporary table <slt:ignore>log6 in permanent trigger "tr6"
 
 
 statement ok
 DROP TABLE t6;
 
 statement ok
-DROP TABLE temp.log6;
+DROP TABLE pg_temp.log6;
 
 # --- Renaming the table a trigger is defined on is rejected ---
 statement ok
@@ -234,24 +234,21 @@ ALTER TABLE t7 RENAME TO t7b;
 statement error
 ALTER TABLE t7 ADD COLUMN j INT;
 ----
-db error: ERROR: Table with name t7 does not exist!
-Did you mean "t7b"?
+db error: ERROR: relation "t7" does not exist<slt:ignore>
 
 
 # t7 is now t7b
 statement error
 ALTER TABLE t7 RENAME COLUMN j TO k;
 ----
-db error: ERROR: Table with name t7 does not exist!
-Did you mean "t7b"?
+db error: ERROR: relation "t7" does not exist<slt:ignore>
 
 
 # t7 is now t7b
 statement error
 DROP TABLE t7 CASCADE;
 ----
-db error: ERROR: Table with name t7 does not exist!
-Did you mean "t7b"?
+db error: ERROR: table "t7" does not exist
 
 
 # t7b and its trigger, which writes to log7, are still there
@@ -281,8 +278,7 @@ ALTER TABLE t8 RENAME TO t8b;
 statement error
 DROP TABLE t8 CASCADE;
 ----
-db error: ERROR: Table with name t8 does not exist!
-Did you mean "t8b"?
+db error: ERROR: table "t8" does not exist
 
 
 # t8b and its trigger, which writes to log8, are still there

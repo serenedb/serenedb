@@ -296,35 +296,35 @@ solr	wordnet
 # --- fastText models: the model file is the option ---
 
 query
-SELECT classify_text('Which baking dish is best to bake a banana bread?', model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin', top_k := 2) AS t;
+SELECT classify_text('Which baking dish is best to bake a banana bread?', model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin', top_k := 2) AS t;
 ----
 t
 {__label__bananas,__label__baking}
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY fn_classify AS
-    classify_text(model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin');
+    classify_text(model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin');
 
 query
-SELECT classify_text('pasta coca-cola', model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin') = ts_lexize('fn_classify', 'pasta coca-cola') AS same;
+SELECT classify_text('pasta coca-cola', model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin') = ts_lexize('fn_classify', 'pasta coca-cola') AS same;
 ----
 same
 t
 
 query
-SELECT find_nearest_words('salt', model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin', top_k := 2) AS t;
+SELECT find_nearest_words('salt', model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin', top_k := 2) AS t;
 ----
 t
 {homogenized,teach}
 
 query
-SELECT find_nearest_words('saltpepper xyzzy salt', model_location := '${RESOURCES}/tests/iresearch/model_skipgram_tiny.bin', top_k := 2) AS t;
+SELECT find_nearest_words('saltpepper xyzzy salt', model_location := '${TEST_RESOURCES}/iresearch/model_skipgram_tiny.bin', top_k := 2) AS t;
 ----
 t
 {flour,pepper,crème,fry,honey,flour}
 
 statement error is not a supervised model
-SELECT classify_text('salt', model_location := '${RESOURCES}/tests/iresearch/model_skipgram_tiny.bin');
+SELECT classify_text('salt', model_location := '${TEST_RESOURCES}/iresearch/model_skipgram_tiny.bin');
 
 
 # --- Binary terms: collation keys and S2 cells ---
@@ -395,7 +395,7 @@ SELECT encode_geopoint('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
 db error: ERROR: No function matches the given name and argument types 'encode_geopoint(GEOMETRY('OGC:CRS84'))'. You might need to add explicit type casts.
 	Candidate functions:
-	encode_geopoint("value" JSON, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
+	encode_geopoint(value JSON, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
 	encode_geopoint(*, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> tokenizer
 
 

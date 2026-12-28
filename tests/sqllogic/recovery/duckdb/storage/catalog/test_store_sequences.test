@@ -33,17 +33,15 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# serened skips the values it reserved ahead after a clean restart: https://github.com/serenedb/serenedb/issues/3600
 query
 SELECT nextval('seq')
 ----
-34
+2
 
-# as above, around the cycle from 1 to 3
 query
 SELECT nextval('seq_cycle')
 ----
-2
+3
 
 # again
 statement ok
@@ -55,17 +53,15 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# as above
 query
 SELECT nextval('seq'), nextval('seq')
 ----
-67	68
+3	4
 
-# as above, around the cycle from 1 to 3
 query
 SELECT nextval('seq_cycle')
 ----
-2
+1
 
 # drop sequence
 statement ok

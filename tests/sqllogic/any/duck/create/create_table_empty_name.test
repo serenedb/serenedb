@@ -1,6 +1,6 @@
 show-column-names false
 
-statement error Empty table name not supported
+statement error (Empty table name not supported|zero-length delimited identifier)
 CREATE TABLE '' AS SELECT 42;
 
 statement ok

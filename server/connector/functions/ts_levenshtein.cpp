@@ -24,6 +24,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/string_distance/units.hpp>
 
 #include "ts_common.hpp"
 
@@ -55,7 +56,9 @@ LevenshteinArgs ParseLevenshteinArgs(
   const auto positional = PositionalArgumentCount(func);
   SDB_ASSERT(positional >= 1 && positional <= 4);
   LevenshteinArgs out;
-  out.bytes = ComparesBytes(column, func);
+  if (ComparesBytes(column, func)) {
+    out.unit = irs::TextUnit::Byte;
+  }
   GetVarcharArg(*children[0], out.text, {"ts_levenshtein text", kSyntaxHint});
   if (positional >= 2) {
     GetIntArg(*children[1], out.distance,
@@ -84,7 +87,9 @@ LevenshteinArgs ParseLevenshteinArgs(
         ThrowGivenTwice("prefix");
       }
       GetVarcharArg(*named, out.prefix, {"ts_levenshtein prefix", kSyntaxHint});
-      out.bytes = out.bytes || IsBlob(*named);
+      if (IsBlob(*named)) {
+        out.unit = irs::TextUnit::Byte;
+      }
     } else if (alias == "starts_with") {
       GetBoolArg(*named, out.starts_with,
                  {"ts_levenshtein starts_with", kSyntaxHint});
@@ -98,8 +103,7 @@ LevenshteinArgs ParseLevenshteinArgs(
   if (positional < 2) {
     // No explicit distance: pick by term length. Keeps short queries from
     // matching unrelated tokens that happen to be within 2 edits.
-    const auto n = irs::LevenshteinAcceptor::Length(
-      irs::ViewCast<irs::byte_type>(std::string_view{out.text}), out.bytes);
+    const auto n = irs::string_distance::CountUnits(out.unit, out.text);
     out.distance = (n <= 2) ? 0 : (n <= 5) ? 1 : 2;
   }
   if (out.distance < 0 || out.distance > 4) {
@@ -129,7 +133,7 @@ void FillByEditDistanceOptions(const LevenshteinArgs& args,
   out.max_distance = static_cast<uint8_t>(args.distance);
   out.with_transpositions = args.with_transpositions;
   out.starts_with = args.starts_with;
-  out.bytes = args.bytes;
+  out.unit = args.unit;
   out.max_terms = max_terms;
 }
 

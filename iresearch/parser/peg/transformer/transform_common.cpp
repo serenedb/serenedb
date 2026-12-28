@@ -1,561 +1,532 @@
-#include "iresearch/common/logical_type_info.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
+#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-Identifier PEGTransformerFactory::TransformAnalyzeKeyword(PEGTransformer &transformer) {
-	return Identifier("analyze");
+using Expressions = std::vector<std::unique_ptr<ParsedExpression>>;
+
+std::unique_ptr<ParsedExpression> TypeNamed(
+  std::string_view name, std::optional<Expressions> children = {}) {
+  auto type = std::make_unique<TypeExpression>(
+    QualifiedName{Identifier{name}},
+    children ? std::move(*children) : Expressions{});
+  type->reference.builtin = sdb::catalog::Kind::Type;
+  return type;
 }
 
-std::string PEGTransformerFactory::TransformIdentifierOrKeyword(PEGTransformer &transformer, ParseResult &parse_result) {
-	if (parse_result.type == ParseResultType::IDENTIFIER) {
-		return parse_result.Cast<IdentifierParseResult>().identifier.GetIdentifierName();
-	}
-	if (parse_result.type == ParseResultType::KEYWORD) {
-		return std::string(parse_result.Cast<KeywordParseResult>().keyword);
-	}
-	if (parse_result.type == ParseResultType::CHOICE) {
-		auto &choice_pr = parse_result.Cast<ChoiceParseResult>();
-		return TransformIdentifierOrKeyword(transformer, choice_pr.GetResult());
-	}
-	if (parse_result.type == ParseResultType::LIST) {
-		auto &list_pr = parse_result.Cast<ListParseResult>();
-		for (auto child : list_pr.GetChildren()) {
-			if (child.get().type == ParseResultType::LIST &&
-			    child.get().Cast<ListParseResult>().GetChildren().empty()) {
-				continue;
-			}
-			if (child.get().type == ParseResultType::CHOICE) {
-				auto &choice_result = child.get().Cast<ChoiceParseResult>().GetResult();
-				return TransformIdentifierOrKeyword(transformer, choice_result);
-			}
-			if (child.get().type == ParseResultType::LIST) {
-				return TransformIdentifierOrKeyword(transformer, child.get());
-			}
-			if (child.get().type == ParseResultType::IDENTIFIER) {
-				return child.get().Cast<IdentifierParseResult>().identifier.GetIdentifierName();
-			}
-			if (child.get().type == ParseResultType::KEYWORD) {
-				return std::string(child.get().Cast<KeywordParseResult>().keyword);
-			}
-			throw InternalException("Unexpected IdentifierOrKeyword type encountered %s.",
-			                        ParseResultToString(child.get().type));
-		}
-	}
-	throw ParserException("Unexpected ParseResult type in identifier transformation.");
+std::string_view TimestampWithPrecision(const ParsedExpression& modifier,
+                                        bool with_time_zone) {
+  const auto refuse = [](std::string_view reason) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("TIMESTAMP ", reason));
+  };
+  const auto& literal = modifier.Cast<ConstantExpression>().GetLiteral();
+  int64_t precision = 0;
+  if (literal.IsNull()) {
+    refuse("precision cannot be NULL");
+  }
+  if (!literal.TryGetInt64(precision)) {
+    refuse("precision must be an integral type");
+  }
+  if (precision > 10) {
+    refuse("only supports until nano-second precision (9)");
+  }
+  if (precision < 0) {
+    refuse("precision should be between 0 and 10 (inclusive)");
+  }
+  return with_time_zone   ? "timestamp with time zone"
+         : precision == 0 ? "timestamp_s"
+         : precision <= 3 ? "timestamp_ms"
+         : precision <= 6 ? "timestamp"
+                          : "timestamp_ns";
 }
 
-LogicalType PEGTransformerFactory::TransformType(PEGTransformer &transformer,
-                                                 std::unique_ptr<ParsedExpression> type_variations,
-                                                 const std::optional<std::vector<int64_t>> &array_bounds) {
-	transformer.AddDepth(array_bounds ? array_bounds->size() : 0);
-	auto type = std::move(type_variations);
-	if (array_bounds) {
-		for (auto array_size : *array_bounds) {
-			std::vector<std::unique_ptr<ParsedExpression>> children_types;
-			children_types.push_back(std::move(type));
-
-			if (array_size < 0) {
-				type = std::make_unique<TypeExpression>(Identifier("list"), std::move(children_types));
-			} else {
-				children_types.push_back(ConstantExpression::Integer(array_size));
-				type = std::make_unique<TypeExpression>(Identifier("array"), std::move(children_types));
-			}
-		}
-	}
-	if (!type->Cast<TypeExpression>().GetChildren().empty()) {
-		ExpressionDepthCheck check;
-		check.Verify(*type);
-	}
-	return LogicalType::UNBOUND(std::move(type));
+[[noreturn]] void ThrowIntervalRange(DatePartSpecifier from,
+                                     DatePartSpecifier to) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(magic_enum::enum_name(from), " TO ",
+                          magic_enum::enum_name(to), " is not supported"));
 }
 
-int64_t PEGTransformerFactory::TransformArrayKeyword(PEGTransformer &transformer) {
-	return -1;
+}  // namespace
+
+Identifier PEGTransformerFactory::TransformAnalyzeKeyword(
+  PEGTransformer& transformer) {
+  return Identifier{"analyze"};
 }
 
-int64_t PEGTransformerFactory::TransformArrayKeywordWithBounds(PEGTransformer &transformer,
-                                                               const int64_t &square_brackets_array) {
-	return square_brackets_array;
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformStatement(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  auto statement =
+    transformer.Transform<std::unique_ptr<SQLStatement>>(parse_result);
+  if (!transformer.named_parameter_map.empty()) {
+    statement->named_param_map = transformer.named_parameter_map;
+  }
+  statement->has_anonymous_parameters = transformer.has_anonymous_parameters;
+  return statement;
 }
 
-int64_t PEGTransformerFactory::TransformSquareBracketsArray(PEGTransformer &transformer,
-                                                            std::optional<std::unique_ptr<ParsedExpression>> expression) {
-	if (!expression) {
-		// Empty array so we return -1 to signify it's a list
-		return -1;
-	}
-	auto &array_size = *expression;
-	if (array_size->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw ParserException("Expected a constant number as array size");
-	}
-	auto &const_number = array_size->Cast<ConstantExpression>();
-	int64_t number_val;
-	if (!const_number.GetLiteral().TryGetInt64(number_val)) {
-		throw BinderException("Expected an integer as array bound instead of %s",
-		                      const_number.GetLiteral().ToValue().ToString());
-	}
-	if (number_val < 0) {
-		throw ParserException("Array size must be greater than 0");
-	}
-	return number_val;
+LogicalType PEGTransformerFactory::TransformType(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> type) {
+  if (!type->Cast<TypeExpression>().GetChildren().empty()) {
+    ExpressionDepthCheck check;
+    check.Verify(*type);
+  }
+  return LogicalType::UNBOUND(std::move(type));
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformTimeType(PEGTransformer &transformer, const LogicalTypeId &time_or_timestamp,
-                                         std::optional<std::vector<std::unique_ptr<ParsedExpression>>> type_modifiers,
-                                         const std::optional<bool> &time_zone) {
-	auto type = time_or_timestamp;
-	std::vector<std::unique_ptr<ParsedExpression>> modifiers;
-	if (type_modifiers) {
-		modifiers = std::move(*type_modifiers);
-	}
-	auto with_timezone = time_zone && *time_zone;
-	if (type == LogicalTypeId::TIME) {
-		if (!modifiers.empty()) {
-			throw ParserException("Type TIME does not allow any modifiers");
-		}
-		if (with_timezone) {
-			return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIME_TZ)),
-			                                 std::vector<std::unique_ptr<ParsedExpression>> {});
-		}
-		return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIME)),
-		                                 std::vector<std::unique_ptr<ParsedExpression>> {});
-	}
-	if (type == LogicalTypeId::TIMESTAMP) {
-		if (modifiers.empty()) {
-			if (with_timezone) {
-				return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_TZ)),
-				                                 std::vector<std::unique_ptr<ParsedExpression>> {});
-			}
-			return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP)),
-			                                 std::vector<std::unique_ptr<ParsedExpression>> {});
-		}
-		if (modifiers.size() > 1) {
-			throw ParserException("TIMESTAMP only supports a single modifier");
-		}
-		if (modifiers[0]->GetExpressionClass() != ExpressionClass::CONSTANT) {
-			throw ParserException("Expected a constant expression for timestamp precision");
-		}
-		auto &precision_literal = modifiers[0]->Cast<ConstantExpression>().GetLiteral();
-		if (precision_literal.IsNull()) {
-			throw ParserException("TIMESTAMP precision cannot be NULL");
-		}
-		int64_t timestamp_precision;
-		if (!precision_literal.TryGetInt64(timestamp_precision)) {
-			throw ParserException("TIMESTAMP precision must be an integral type");
-		}
-		if (timestamp_precision > 10) {
-			throw ParserException("TIMESTAMP only supports until nano-second precision (9)");
-		}
-		if (timestamp_precision < 0) {
-			throw ParserException("TIMESTAMP precision should be between 0 and 10 (inclusive)");
-		}
-		if (with_timezone) {
-			return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_TZ)),
-			                                 std::vector<std::unique_ptr<ParsedExpression>> {});
-		}
-		if (timestamp_precision == 0) {
-			return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_S)),
-			                                 std::vector<std::unique_ptr<ParsedExpression>> {});
-		}
-		if (timestamp_precision <= 3) {
-			return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_MS)),
-			                                 std::vector<std::unique_ptr<ParsedExpression>> {});
-		}
-		if (timestamp_precision <= 6) {
-			// Corresponds to microseconds, which is the default TIMESTAMP
-			return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP)),
-			                                 std::vector<std::unique_ptr<ParsedExpression>> {});
-		}
-		return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_NS)),
-		                                 std::vector<std::unique_ptr<ParsedExpression>> {});
-	}
-	throw ParserException("Unexpected time type encountered");
+PEGTransformerFactory::TransformTypeExpression(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> type,
+  const std::optional<std::vector<int64_t>>& bounds) {
+  if (bounds) {
+    transformer.AddDepth(bounds->size());
+    for (const auto size : *bounds) {
+      Expressions children;
+      children.push_back(std::move(type));
+      if (size >= 0) {
+        children.push_back(ConstantExpression::Integer(size));
+      }
+      type = TypeNamed(size < 0 ? "list" : "array", std::move(children));
+    }
+  }
+  return type;
 }
 
-bool PEGTransformerFactory::TransformTimeZone(PEGTransformer &transformer, const bool &with_or_without) {
-	return with_or_without;
+int64_t PEGTransformerFactory::TransformArrayKeyword(
+  PEGTransformer& transformer) {
+  return -1;
 }
 
-bool PEGTransformerFactory::TransformWithRule(PEGTransformer &transformer) {
-	return true;
+int64_t PEGTransformerFactory::TransformSquareBracketsArray(
+  PEGTransformer& transformer,
+  std::optional<std::unique_ptr<ParsedExpression>> size) {
+  if (!size) {
+    return -1;
+  }
+  const auto& expression = **size;
+  int64_t result = 0;
+  if (expression.GetExpressionClass() != ExpressionClass::CONSTANT ||
+      !expression.Cast<ConstantExpression>().GetLiteral().TryGetInt64(result)) {
+    const auto text = ConstantText(expression);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected an integer as array bound instead of ",
+                            text.empty() ? expression.ToString() : text));
+  }
+  if (result < 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Array size must be greater than 0"));
+  }
+  return result;
 }
 
-bool PEGTransformerFactory::TransformWithoutRule(PEGTransformer &transformer) {
-	return false;
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTimeType(
+  PEGTransformer& transformer, const LogicalTypeId& type,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers,
+  const std::optional<bool>& time_zone) {
+  const bool with_time_zone = time_zone.value_or(false);
+  const bool precise = modifiers && !modifiers->empty();
+  if (type == LogicalTypeId::TIME) {
+    if (precise) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Type TIME does not allow any modifiers"));
+    }
+    return TypeNamed(with_time_zone ? "time with time zone" : "time");
+  }
+  if (!precise) {
+    return TypeNamed(with_time_zone ? "timestamp with time zone" : "timestamp");
+  }
+  if (modifiers->size() > 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("TIMESTAMP only supports a single modifier"));
+  }
+  return TypeNamed(TimestampWithPrecision(*modifiers->front(), with_time_zone));
 }
 
-LogicalTypeId PEGTransformerFactory::TransformTimeTypeId(PEGTransformer &transformer) {
-	return LogicalTypeId::TIME;
+bool PEGTransformerFactory::TransformWithRule(PEGTransformer& transformer) {
+  return true;
 }
 
-LogicalTypeId PEGTransformerFactory::TransformTimestampTypeId(PEGTransformer &transformer) {
-	return LogicalTypeId::TIMESTAMP;
+bool PEGTransformerFactory::TransformWithoutRule(PEGTransformer& transformer) {
+  return false;
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformSimpleNumericType(PEGTransformer &transformer,
-                                                                               const LogicalTypeId &child) {
-	return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(child)), std::vector<std::unique_ptr<ParsedExpression>> {});
+LogicalTypeId PEGTransformerFactory::TransformTimeTypeId(
+  PEGTransformer& transformer) {
+  return LogicalTypeId::TIME;
 }
 
-LogicalTypeId PEGTransformerFactory::TransformIntType(PEGTransformer &transformer) {
-	return LogicalTypeId::INTEGER;
-}
-
-LogicalTypeId PEGTransformerFactory::TransformIntegerType(PEGTransformer &transformer) {
-	return LogicalTypeId::INTEGER;
-}
-
-LogicalTypeId PEGTransformerFactory::TransformSmallintType(PEGTransformer &transformer) {
-	return LogicalTypeId::SMALLINT;
-}
-
-LogicalTypeId PEGTransformerFactory::TransformBigintType(PEGTransformer &transformer) {
-	return LogicalTypeId::BIGINT;
-}
-
-LogicalTypeId PEGTransformerFactory::TransformRealType(PEGTransformer &transformer) {
-	return LogicalTypeId::FLOAT;
-}
-
-LogicalTypeId PEGTransformerFactory::TransformBooleanType(PEGTransformer &transformer) {
-	return LogicalTypeId::BOOLEAN;
-}
-
-LogicalTypeId PEGTransformerFactory::TransformDoubleType(PEGTransformer &transformer) {
-	return LogicalTypeId::DOUBLE;
+LogicalTypeId PEGTransformerFactory::TransformTimestampTypeId(
+  PEGTransformer& transformer) {
+  return LogicalTypeId::TIMESTAMP;
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformFloatType(PEGTransformer &transformer,
-                                          std::optional<std::unique_ptr<ParsedExpression>> number_literal) {
-	if (!number_literal) {
-		return std::make_unique<TypeExpression>(Identifier("FLOAT"), std::vector<std::unique_ptr<ParsedExpression>> {});
-	}
-	std::vector<std::unique_ptr<ParsedExpression>> modifiers;
-	modifiers.push_back(std::move(number_literal.value()));
-	transformer.AddDepth(1);
-	return std::make_unique<TypeExpression>(Identifier("FLOAT"), std::move(modifiers));
+PEGTransformerFactory::TransformSimpleNumericType(PEGTransformer& transformer,
+                                                  std::string_view name) {
+  return TypeNamed(name);
+}
+
+std::string PEGTransformerFactory::TransformIntType(
+  PEGTransformer& transformer) {
+  return "integer";
+}
+
+std::string PEGTransformerFactory::TransformIntegerType(
+  PEGTransformer& transformer) {
+  return "integer";
+}
+
+std::string PEGTransformerFactory::TransformSmallintType(
+  PEGTransformer& transformer) {
+  return "smallint";
+}
+
+std::string PEGTransformerFactory::TransformBigintType(
+  PEGTransformer& transformer) {
+  return "bigint";
+}
+
+std::string PEGTransformerFactory::TransformRealType(
+  PEGTransformer& transformer) {
+  return "real";
+}
+
+std::string PEGTransformerFactory::TransformBooleanType(
+  PEGTransformer& transformer) {
+  return "boolean";
+}
+
+std::string PEGTransformerFactory::TransformDoubleType(
+  PEGTransformer& transformer) {
+  return "double";
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFloatType(
+  PEGTransformer& transformer,
+  std::optional<std::unique_ptr<ParsedExpression>> precision) {
+  Expressions modifiers;
+  if (precision) {
+    transformer.AddDepth(1);
+    modifiers.push_back(std::move(*precision));
+  }
+  return TypeNamed("float", std::move(modifiers));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDecimalType(
+  PEGTransformer& transformer,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return TypeNamed("decimal", std::move(modifiers));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDecType(
+  PEGTransformer& transformer,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return TypeNamed("decimal", std::move(modifiers));
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformDecimalType(PEGTransformer &transformer,
-                                            std::optional<std::vector<std::unique_ptr<ParsedExpression>>> type_modifiers) {
-	std::vector<std::unique_ptr<ParsedExpression>> modifiers;
-	if (type_modifiers) {
-		modifiers = std::move(*type_modifiers);
-	}
-	return std::make_unique<TypeExpression>(Identifier("DECIMAL"), std::move(modifiers));
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformDecType(PEGTransformer &transformer,
-                                        std::optional<std::vector<std::unique_ptr<ParsedExpression>>> type_modifiers) {
-	return TransformDecimalType(transformer, std::move(type_modifiers));
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformNumericModType(PEGTransformer &transformer,
-                                               std::optional<std::vector<std::unique_ptr<ParsedExpression>>> type_modifiers) {
-	return TransformDecimalType(transformer, std::move(type_modifiers));
+PEGTransformerFactory::TransformNumericModType(
+  PEGTransformer& transformer,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return TypeNamed("decimal", std::move(modifiers));
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformTypeModifiers(PEGTransformer &transformer,
-                                              std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression) {
-	if (!expression) {
-		return std::vector<std::unique_ptr<ParsedExpression>> {};
-	}
-	for (auto &expr : *expression) {
-		if (expr->GetExpressionClass() != ExpressionClass::CONSTANT) {
-			throw ParserException("Expected a constant as type modifier");
-		}
-	}
-	return std::move(*expression);
+PEGTransformerFactory::TransformTypeModifiers(
+  PEGTransformer& transformer,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  if (!modifiers) {
+    return {};
+  }
+  if (absl::c_any_of(*modifiers, [](const auto& modifier) {
+        return modifier->GetExpressionClass() != ExpressionClass::CONSTANT;
+      })) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected a constant as type modifier"));
+  }
+  return std::move(*modifiers);
+}
+
+std::string PEGTransformerFactory::TransformVaryingCharacterType(
+  PEGTransformer& transformer) {
+  return "varchar";
+}
+
+std::string PEGTransformerFactory::TransformFixedCharacterType(
+  PEGTransformer& transformer) {
+  return "bpchar";
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformCharacterSimpleType(PEGTransformer &transformer,
-                                                    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> type_modifiers) {
-	std::vector<std::unique_ptr<ParsedExpression>> modifiers;
-	if (type_modifiers) {
-		modifiers = std::move(*type_modifiers);
-	}
-	return std::make_unique<TypeExpression>(Identifier("VARCHAR"), std::move(modifiers));
+PEGTransformerFactory::TransformCharacterSimpleType(
+  PEGTransformer& transformer, std::string_view name,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return TypeNamed(name, std::move(modifiers));
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformQualifiedSimpleType(PEGTransformer &transformer,
-                                                    const QualifiedName &qualified_type_name,
-                                                    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> type_modifiers) {
-	std::vector<std::unique_ptr<ParsedExpression>> modifiers;
-	if (type_modifiers) {
-		modifiers = std::move(*type_modifiers);
-	}
-	return std::make_unique<TypeExpression>(qualified_type_name, std::move(modifiers));
+PEGTransformerFactory::TransformQualifiedSimpleType(
+  PEGTransformer& transformer, QualifiedName name,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return std::make_unique<TypeExpression>(
+    std::move(name), modifiers ? std::move(*modifiers) : Expressions{});
 }
 
-QualifiedName PEGTransformerFactory::TransformTypeNameAsQualifiedName(PEGTransformer &transformer,
-                                                                      const Identifier &type_name) {
-	QualifiedName result(type_name);
-	return result;
+QualifiedName PEGTransformerFactory::TransformTypeNameAsQualifiedName(
+  PEGTransformer& transformer, Identifier name) {
+  return name;
 }
 
-QualifiedName PEGTransformerFactory::TransformSchemaReservedTypeName(PEGTransformer &transformer,
-                                                                     const Identifier &schema_qualification,
-                                                                     const Identifier &reserved_type_name) {
-	QualifiedName result({schema_qualification}, reserved_type_name);
-	return result;
+QualifiedName PEGTransformerFactory::TransformSchemaReservedTypeName(
+  PEGTransformer& transformer, Identifier schema, Identifier name) {
+  return QualifiedName::FromParts({std::move(schema), std::move(name)});
 }
 
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaTypeName(
-    PEGTransformer &transformer, const Identifier &catalog_qualification,
-    const std::vector<Identifier> &reserved_schema_qualification, const Identifier &reserved_type_name) {
-	std::vector<Identifier> qualification;
-	qualification.push_back(catalog_qualification);
-	for (auto &schema : reserved_schema_qualification) {
-		qualification.push_back(schema);
-	}
-	return QualifiedName(std::move(qualification), reserved_type_name);
+  PEGTransformer& transformer, const Identifier& place,
+  const std::vector<Identifier>& schemas, const Identifier& name) {
+  return JoinParts(place, schemas, name);
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformMapType(PEGTransformer &transformer,
-                                                                     const std::optional<std::vector<LogicalType>> &type) {
-	std::vector<std::unique_ptr<ParsedExpression>> map_children;
-	if (type) {
-		for (auto &child_type : *type) {
-			map_children.push_back(UnboundType::GetTypeExpression(child_type)->Copy());
-		}
-	}
-	return std::make_unique<TypeExpression>(Identifier("MAP"), std::move(map_children));
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformMapType(
+  PEGTransformer& transformer,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> types) {
+  return TypeNamed("map", std::move(types));
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTupleType(PEGTransformer &transformer,
-                                                                       const std::vector<LogicalType> &type) {
-	std::vector<std::unique_ptr<ParsedExpression>> tuple_children;
-	for (auto &child : type) {
-		tuple_children.push_back(UnboundType::GetTypeExpression(child)->Copy());
-	}
-	return std::make_unique<TypeExpression>(Identifier("TUPLE"), std::move(tuple_children));
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTupleType(
+  PEGTransformer& transformer,
+  std::vector<std::unique_ptr<ParsedExpression>> types) {
+  return TypeNamed("tuple", std::move(types));
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformRowType(PEGTransformer &transformer,
-                                        const std::optional<child_list_t<LogicalType>> &col_id_type_list) {
-	std::vector<std::unique_ptr<ParsedExpression>> struct_children;
-	if (col_id_type_list) {
-		for (auto &child : *col_id_type_list) {
-			auto &type_expr = UnboundType::GetTypeExpression(child.second);
-			auto new_type_expr = type_expr->Copy();
-			new_type_expr->SetAlias(child.first);
-			struct_children.push_back(std::move(new_type_expr));
-		}
-	}
-	return std::make_unique<TypeExpression>(Identifier("STRUCT"), std::move(struct_children));
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::NestedType(
+  std::string_view name,
+  child_list_t<std::unique_ptr<ParsedExpression>> members) {
+  Expressions types;
+  types.reserve(members.size());
+  for (auto& [member, type] : members) {
+    type->SetAlias(std::move(member));
+    types.push_back(std::move(type));
+  }
+  return TypeNamed(name, std::move(types));
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformGeometryType(PEGTransformer &transformer,
-                                             std::optional<std::unique_ptr<ParsedExpression>> expression) {
-	if (!expression) {
-		return std::make_unique<TypeExpression>(Identifier("GEOMETRY"), std::vector<std::unique_ptr<ParsedExpression>> {});
-	}
-	auto geo_modifier = std::move(*expression);
-	std::vector<std::unique_ptr<ParsedExpression>> geo_children;
-	if (geo_modifier->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw ParserException("Expected a constant as type modifier");
-	}
-	geo_children.push_back(std::move(geo_modifier));
-	return std::make_unique<TypeExpression>(Identifier("GEOMETRY"), std::move(geo_children));
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformRowType(
+  PEGTransformer& transformer,
+  std::optional<child_list_t<std::unique_ptr<ParsedExpression>>> fields) {
+  return fields ? NestedType("struct", std::move(*fields))
+                : TypeNamed("struct");
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformVariantType(PEGTransformer &transformer) {
-	return std::make_unique<TypeExpression>(Identifier("VARIANT"), std::vector<std::unique_ptr<ParsedExpression>> {});
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformUnionType(
+  PEGTransformer& transformer,
+  child_list_t<std::unique_ptr<ParsedExpression>> members) {
+  return NestedType("union", std::move(members));
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformUnionType(PEGTransformer &transformer,
-                                          const child_list_t<LogicalType> &col_id_type_list) {
-	identifier_set_t union_names;
-	std::vector<std::unique_ptr<ParsedExpression>> union_children;
-	for (auto &colid : col_id_type_list) {
-		union_names.insert(colid.first);
-		auto &type_expr = UnboundType::GetTypeExpression(colid.second);
-		auto new_type_expr = type_expr->Copy();
-		new_type_expr->SetAlias(colid.first);
-		union_children.push_back(std::move(new_type_expr));
-	}
-	return std::make_unique<TypeExpression>(Identifier("UNION"), std::move(union_children));
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformGeometryType(
+  PEGTransformer& transformer,
+  std::optional<std::unique_ptr<ParsedExpression>> crs) {
+  Expressions modifiers;
+  if (crs) {
+    if ((*crs)->GetExpressionClass() != ExpressionClass::CONSTANT) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Expected a constant as type modifier"));
+    }
+    modifiers.push_back(std::move(*crs));
+  }
+  return TypeNamed("geometry", std::move(modifiers));
 }
 
-child_list_t<LogicalType>
-PEGTransformerFactory::TransformColIdTypeList(PEGTransformer &transformer,
-                                              const std::vector<std::pair<Identifier, LogicalType>> &col_id_type) {
-	return col_id_type;
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformVariantType(
+  PEGTransformer& transformer) {
+  return TypeNamed("variant");
 }
 
-std::pair<Identifier, LogicalType> PEGTransformerFactory::TransformColIdType(PEGTransformer &transformer,
-                                                                        const Identifier &col_id,
-                                                                        const LogicalType &type) {
-	return std::make_pair(Identifier(col_id), type);
+std::pair<Identifier, std::unique_ptr<ParsedExpression>>
+PEGTransformerFactory::TransformColIdType(
+  PEGTransformer& transformer, Identifier name,
+  std::unique_ptr<ParsedExpression> type) {
+  return {std::move(name), std::move(type)};
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBitType(
-    PEGTransformer &transformer, const bool &has_result,
-    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression) { // NOLINT(performance-unnecessary-value-param)
-	std::vector<std::unique_ptr<ParsedExpression>> modifiers;
-	if (expression) {
-		modifiers = std::move(*expression);
-	}
-	return std::make_unique<TypeExpression>(Identifier("BIT"), std::move(modifiers));
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIntervalWithoutSpecifier(PEGTransformer &transformer) {
-	return std::make_unique<TypeExpression>(Identifier("INTERVAL"), std::vector<std::unique_ptr<ParsedExpression>> {});
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformIntervalToIntervalAsType(PEGTransformer &transformer,
-                                                                           ParseResult &parse_result) {
-	return DatePartSpecifier::INVALID;
+  PEGTransformer& transformer, const bool& varying,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return TypeNamed(!varying ? "bit" : modifiers ? "bitstring" : "varbit",
+                   std::move(modifiers));
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformIntervalWithRangeSpecifier(PEGTransformer &transformer,
-                                                           const DatePartSpecifier &interval_to_interval_as_type) {
-	return std::make_unique<TypeExpression>(Identifier("INTERVAL"), std::vector<std::unique_ptr<ParsedExpression>> {});
+PEGTransformerFactory::TransformIntervalWithoutSpecifier(
+  PEGTransformer& transformer) {
+  return TypeNamed("interval");
+}
+
+DatePartSpecifier PEGTransformerFactory::TransformIntervalToIntervalAsType(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return DatePartSpecifier::INVALID;
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformIntervalWithSimpleSpecifier(PEGTransformer &transformer,
-                                                            const DatePartSpecifier &interval) {
-	return std::make_unique<TypeExpression>(Identifier("INTERVAL"), std::vector<std::unique_ptr<ParsedExpression>> {});
+PEGTransformerFactory::TransformIntervalWithRangeSpecifier(
+  PEGTransformer& transformer, const DatePartSpecifier& range) {
+  return TypeNamed("interval");
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformYearKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::YEAR;
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformIntervalWithSimpleSpecifier(
+  PEGTransformer& transformer, const DatePartSpecifier& unit) {
+  return TypeNamed("interval");
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformMonthKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::MONTH;
+DatePartSpecifier PEGTransformerFactory::TransformYearKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::YEAR;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformDayKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::DAY;
+DatePartSpecifier PEGTransformerFactory::TransformMonthKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::MONTH;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformHourKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::HOUR;
+DatePartSpecifier PEGTransformerFactory::TransformDayKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::DAY;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformMinuteKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::MINUTE;
+DatePartSpecifier PEGTransformerFactory::TransformHourKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::HOUR;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformSecondKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::SECOND;
+DatePartSpecifier PEGTransformerFactory::TransformMinuteKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::MINUTE;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformMillisecondKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::MILLISECONDS;
+DatePartSpecifier PEGTransformerFactory::TransformSecondKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::SECOND;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformMicrosecondKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::MICROSECONDS;
+DatePartSpecifier PEGTransformerFactory::TransformMillisecondKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::MILLISECONDS;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformWeekKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::WEEK;
+DatePartSpecifier PEGTransformerFactory::TransformMicrosecondKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::MICROSECONDS;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformQuarterKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::QUARTER;
+DatePartSpecifier PEGTransformerFactory::TransformWeekKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::WEEK;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformDecadeKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::DECADE;
+DatePartSpecifier PEGTransformerFactory::TransformQuarterKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::QUARTER;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformCenturyKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::CENTURY;
+DatePartSpecifier PEGTransformerFactory::TransformDecadeKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::DECADE;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformMillenniumKeyword(PEGTransformer &transformer) {
-	return DatePartSpecifier::MILLENNIUM;
+DatePartSpecifier PEGTransformerFactory::TransformCenturyKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::CENTURY;
 }
 
-static DatePartSpecifier UnsupportedIntervalRange(DatePartSpecifier first_interval, DatePartSpecifier second_interval) {
-	throw ParserException("%s TO %s is not supported", magic_enum::enum_name(first_interval),
-	                      magic_enum::enum_name(second_interval));
+DatePartSpecifier PEGTransformerFactory::TransformMillenniumKeyword(
+  PEGTransformer& transformer) {
+  return DatePartSpecifier::MILLENNIUM;
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformYearToMonth(PEGTransformer &transformer,
-                                                              const DatePartSpecifier &year_keyword,
-                                                              const DatePartSpecifier &month_keyword) {
-	return UnsupportedIntervalRange(year_keyword, month_keyword);
+DatePartSpecifier PEGTransformerFactory::TransformYearToMonth(
+  PEGTransformer& transformer, const DatePartSpecifier& from,
+  const DatePartSpecifier& to) {
+  ThrowIntervalRange(from, to);
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformDayToHour(PEGTransformer &transformer,
-                                                            const DatePartSpecifier &day_keyword,
-                                                            const DatePartSpecifier &hour_keyword) {
-	return UnsupportedIntervalRange(day_keyword, hour_keyword);
+DatePartSpecifier PEGTransformerFactory::TransformDayToHour(
+  PEGTransformer& transformer, const DatePartSpecifier& from,
+  const DatePartSpecifier& to) {
+  ThrowIntervalRange(from, to);
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformDayToMinute(PEGTransformer &transformer,
-                                                              const DatePartSpecifier &day_keyword,
-                                                              const DatePartSpecifier &minute_keyword) {
-	return UnsupportedIntervalRange(day_keyword, minute_keyword);
+DatePartSpecifier PEGTransformerFactory::TransformDayToMinute(
+  PEGTransformer& transformer, const DatePartSpecifier& from,
+  const DatePartSpecifier& to) {
+  ThrowIntervalRange(from, to);
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformDayToSecond(PEGTransformer &transformer,
-                                                              const DatePartSpecifier &day_keyword,
-                                                              const DatePartSpecifier &second_keyword) {
-	return UnsupportedIntervalRange(day_keyword, second_keyword);
+DatePartSpecifier PEGTransformerFactory::TransformDayToSecond(
+  PEGTransformer& transformer, const DatePartSpecifier& from,
+  const DatePartSpecifier& to) {
+  ThrowIntervalRange(from, to);
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformHourToMinute(PEGTransformer &transformer,
-                                                               const DatePartSpecifier &hour_keyword,
-                                                               const DatePartSpecifier &minute_keyword) {
-	return UnsupportedIntervalRange(hour_keyword, minute_keyword);
+DatePartSpecifier PEGTransformerFactory::TransformHourToMinute(
+  PEGTransformer& transformer, const DatePartSpecifier& from,
+  const DatePartSpecifier& to) {
+  ThrowIntervalRange(from, to);
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformHourToSecond(PEGTransformer &transformer,
-                                                               const DatePartSpecifier &hour_keyword,
-                                                               const DatePartSpecifier &second_keyword) {
-	return UnsupportedIntervalRange(hour_keyword, second_keyword);
+DatePartSpecifier PEGTransformerFactory::TransformHourToSecond(
+  PEGTransformer& transformer, const DatePartSpecifier& from,
+  const DatePartSpecifier& to) {
+  ThrowIntervalRange(from, to);
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformMinuteToSecond(PEGTransformer &transformer,
-                                                                 const DatePartSpecifier &minute_keyword,
-                                                                 const DatePartSpecifier &second_keyword) {
-	return UnsupportedIntervalRange(minute_keyword, second_keyword);
+DatePartSpecifier PEGTransformerFactory::TransformMinuteToSecond(
+  PEGTransformer& transformer, const DatePartSpecifier& from,
+  const DatePartSpecifier& to) {
+  ThrowIntervalRange(from, to);
 }
 
-// NumberLiteral <- < [+-]?[0-9]*([.][0-9]*)? >
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberLiteral(PEGTransformer &transformer,
-                                                                           ParseResult &parse_result) {
-	auto &literal_pr = parse_result.Cast<NumberParseResult>();
-	return ConstantExpression::Number(literal_pr.number);
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberLiteral(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ConstantExpression::Number(
+    parse_result.Cast<NumberParseResult>().number);
 }
 
-LogicalType PEGTransformerFactory::TransformSetofType(PEGTransformer &transformer, const LogicalType &type) {
-	return type;
+std::string PEGTransformerFactory::TransformStringLiteral(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return std::string{parse_result.Cast<StringLiteralParseResult>().result};
 }
 
-// StringLiteral <- '\'' [^\']* '\''
-std::string PEGTransformerFactory::TransformStringLiteral(PEGTransformer &transformer, ParseResult &parse_result) {
-	auto &string_literal_pr = parse_result.Cast<StringLiteralParseResult>();
-	return std::string(string_literal_pr.result);
-}
-
-Identifier PEGTransformerFactory::TransformConstraintName(PEGTransformer &transformer,
-                                                          const Identifier &col_id_or_string) {
-	return Identifier(col_id_or_string);
-}
-} // namespace duckdb
+}  // namespace duckdb

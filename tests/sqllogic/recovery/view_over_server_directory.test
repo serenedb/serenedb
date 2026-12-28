@@ -1,0 +1,158 @@
+control substitution on
+
+# A view over a table of another instance's directory finds its columns by their
+# names, so it works after a restart, and when the server gets another directory.
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TABLE vosd_t (id INTEGER, name TEXT, price NUMERIC(10, 2));
+
+statement ok
+INSERT INTO vosd_t VALUES (1, 'one', 1.5);
+
+connection holder
+query
+SELECT pg_backup_start('vosd') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/vosd_one && mkdir -p $__TEST_DIR__/vosd_one && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/vosd_one/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+# The second directory has the columns in another order, one in another case, one with another type, and a new one.
+statement ok
+CREATE OR REPLACE TABLE vosd_t (extra BOOLEAN, price NUMERIC(10, 2), "Name" TEXT, id TEXT);
+
+statement ok
+INSERT INTO vosd_t VALUES (true, 2.5, 'two', '2');
+
+connection holder
+query
+SELECT pg_backup_start('vosd') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/vosd_two && mkdir -p $__TEST_DIR__/vosd_two && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/vosd_two/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+# The third one has lost a column.
+statement ok
+ALTER TABLE vosd_t DROP COLUMN "Name";
+
+connection holder
+query
+SELECT pg_backup_start('vosd') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/vosd_three && mkdir -p $__TEST_DIR__/vosd_three && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/vosd_three/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+# The directory's objects get other numbers after the restart than the ones they have now.
+statement ok
+CREATE TEMP TABLE vosd_temporary (a INTEGER);
+
+statement ok
+CREATE SERVER vosd FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/vosd_one', database '${__DATABASE__}');
+
+statement ok
+CREATE VIEW vosd_star AS SELECT * FROM vosd.public.vosd_t;
+
+statement ok
+CREATE VIEW vosd_list AS SELECT t.name AS called, t.price * 2 AS twice FROM vosd.public.vosd_t t WHERE t.id > 0;
+
+query
+SELECT * FROM vosd_star;
+----
+id	name	price
+1	one	1.50
+
+query
+SELECT * FROM vosd_list;
+----
+called	twice
+one	3.00
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT * FROM vosd_star;
+----
+id	name	price
+1	one	1.50
+
+connection after
+query
+SELECT * FROM vosd_list;
+----
+called	twice
+one	3.00
+
+connection after
+query
+SELECT pg_get_viewdef('vosd_star'::regclass) AS star, pg_get_viewdef('vosd_list'::regclass) AS list;
+----
+star	list
+SELECT * FROM (SELECT id, name, price FROM vosd.public.vosd_t) AS vosd_t;	SELECT t.name AS called, (t.price * 2) AS twice FROM vosd.public.vosd_t AS t WHERE (t.id > 0);
+
+connection after
+statement ok
+ALTER SERVER vosd OPTIONS (SET path '${__TEST_DIR__}/vosd_two');
+
+connection after
+query
+SELECT *, pg_typeof(id) AS type FROM vosd_star;
+----
+id	name	price	type
+2	two	2.50	integer
+
+connection after
+query
+SELECT * FROM vosd_list;
+----
+called	twice
+two	5.00
+
+connection after
+statement ok
+ALTER SERVER vosd OPTIONS (SET path '${__TEST_DIR__}/vosd_three');
+
+connection after
+statement error
+SELECT id FROM vosd_star;
+----
+db error: ERROR: column "name" of relation "vosd_t" does not exist
+
+
+connection after
+query
+SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'vosd_star' ORDER BY ordinal_position;
+----
+column_name	data_type
+id	integer
+name	text
+price	numeric
+
+connection after
+statement ok
+DROP SERVER vosd CASCADE;

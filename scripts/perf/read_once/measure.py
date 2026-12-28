@@ -24,6 +24,7 @@ HEADER = struct.Struct("<II")
 U32 = struct.Struct("<I")
 SNAPSHOT_HEADER = struct.Struct("<6Q16s32s")
 WAL_HEADER = struct.Struct("<Q")
+ROWS_FIELD = struct.pack("<H", 106)
 SEGMENT_SUFFIXES = (".col", ".idx", ".doc", ".pos", ".pay", ".nrm")
 FOOTER_SUFFIXES = (".col", ".idx")
 SIZE_BUCKETS = [
@@ -38,7 +39,7 @@ LOG_METRICS = (
     "catalog_wal_appended_bytes",
     "catalog_wal_size_on_disk",
     "catalog_wal_since_snapshot_bytes",
-    "catalog_history_bytes",
+    "catalog_snapshot_bytes",
 )
 HITS_INDEXED = ("URL", "Title", "SearchPhrase", "Referer", "UserID", "CounterID")
 LOGGED_AT = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?)\+00")
@@ -297,38 +298,35 @@ class Blobs:
             index.write(json.dumps({"name": name, "offset": offset, "size": len(data)}) + "\n")
 
 
+def part_of(payload):
+    return "search" if payload[:len(ROWS_FIELD)] == ROWS_FIELD else "catalog"
+
+
 class PayloadStats:
     def __init__(self):
         self.records = 0
         self.framed_bytes = 0
-        self.catalog_bytes = 0
-        self.search_bytes = 0
+        self.part_bytes = {"catalog": 0, "search": 0}
         self.max_payload_bytes = 0
         self.by_size = {label: {"records": 0, "bytes": 0} for _, label in SIZE_BUCKETS}
 
     def add(self, payload):
-        catalog = U32.unpack_from(payload)[0]
-        search = len(payload) - U32.size - catalog
-        if search < 0:
-            raise RuntimeError(f"record of {len(payload)} bytes claims a catalog part of {catalog}")
         self.records += 1
         self.framed_bytes += HEADER.size + len(payload)
-        self.catalog_bytes += catalog
-        self.search_bytes += search
+        self.part_bytes[part_of(payload)] += len(payload)
         self.max_payload_bytes = max(self.max_payload_bytes, len(payload))
         for limit, label in SIZE_BUCKETS:
             if limit is None or len(payload) < limit:
                 self.by_size[label]["records"] += 1
                 self.by_size[label]["bytes"] += len(payload)
                 break
-        return catalog, search
 
     def result(self):
         return {
             "records": self.records,
             "framed_bytes": self.framed_bytes,
-            "catalog_bytes": self.catalog_bytes,
-            "search_bytes": self.search_bytes,
+            "catalog_bytes": self.part_bytes["catalog"],
+            "search_bytes": self.part_bytes["search"],
             "max_payload_bytes": self.max_payload_bytes,
             "by_size": self.by_size,
         }
@@ -348,13 +346,8 @@ def parse_records(buf, start=0):
 
 
 def dump_payload(blobs, region, name, payload):
-    if blobs is None:
-        return
-    catalog = U32.unpack_from(payload)[0]
-    if catalog:
-        blobs.add(f"{region}_catalog", name, bytes(payload[U32.size : U32.size + catalog]))
-    if len(payload) > U32.size + catalog:
-        blobs.add(f"{region}_search", name, bytes(payload[U32.size + catalog :]))
+    if blobs is not None:
+        blobs.add(f"{region}_{part_of(payload)}", name, bytes(payload))
 
 
 def parse_wal(datadir, blobs, tag):
@@ -368,18 +361,16 @@ def parse_wal(datadir, blobs, tag):
         if not payloads or len(payloads[0]) != SNAPSHOT_HEADER.size:
             raise RuntimeError(f"{snapshot_path} does not start with a snapshot header")
         _, covered, number, begin, *_ = SNAPSHOT_HEADER.unpack_from(payloads[0])
-        history = PayloadStats()
-        tables = PayloadStats()
+        parts = {"catalog": PayloadStats(), "search": PayloadStats()}
         for i, payload in enumerate(payloads[2:]):
-            catalog = U32.unpack_from(payload)[0]
-            (history if catalog else tables).add(payload)
+            parts[part_of(payload)].add(payload)
             dump_payload(blobs, f"{tag}_snapshot", f"record_{i:06d}", payload)
         result["snapshot"] = {
             "file_bytes": len(buf),
             "parsed_bytes": end,
             "covered_lsn": covered,
-            "history": history.result(),
-            "tables": tables.result(),
+            "catalog": parts["catalog"].result(),
+            "tables": parts["search"].result(),
         }
     stats = PayloadStats()
     chunks = 0
@@ -746,7 +737,7 @@ SUMMARY = [
     ("checkpoint: cpu s", "log.checkpoint.cpu_s"),
     ("snapshot: file bytes", "log.wal_after_checkpoint.snapshot.file_bytes"),
     ("snapshot: table record bytes", "log.wal_after_checkpoint.snapshot.tables.framed_bytes"),
-    ("snapshot: history bytes", "log.wal_after_checkpoint.snapshot.history.framed_bytes"),
+    ("snapshot: catalog record bytes", "log.wal_after_checkpoint.snapshot.catalog.framed_bytes"),
     ("snapshot start: ready s", "log.snapshot_start.ready_s"),
     ("snapshot start: server ready s", "log.snapshot_start.server_ready_s"),
     ("snapshot start: cpu s", "log.snapshot_start.cpu_s"),

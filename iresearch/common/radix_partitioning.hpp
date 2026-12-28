@@ -8,9 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/types/column/partitioned_column_data.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
+
+#include <bit>
 
 namespace duckdb {
 
@@ -30,14 +31,13 @@ public:
 		return idx_t(1) << radix_bits;
 	}
 
-	template <class T>
-	static inline idx_t RadixBits(T n) {
-		return sizeof(T) * 8 - CountZeros<T>::Leading(n);
+	static inline idx_t RadixBits(idx_t n) {
+		return std::bit_width(n);
 	}
 
 	//! Inverse of NumberOfPartitions, given a number of partitions, get the number of radix bits
 	static inline idx_t RadixBitsOfPowerOfTwo(idx_t n_partitions) {
-		D_ASSERT(IsPowerOfTwo(n_partitions));
+		D_ASSERT(std::has_single_bit(n_partitions));
 		return RadixBits(n_partitions) - 1;
 	}
 

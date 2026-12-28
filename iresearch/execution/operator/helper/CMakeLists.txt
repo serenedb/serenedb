@@ -1,21 +1,12 @@
 add_library_unity(
   duckdb_operator_helper
   OBJECT
-  physical_checkpoint.cpp
-  physical_connect.cpp
-  physical_external_resource.cpp
-  physical_create_secret.cpp
-  physical_discard.cpp
-  physical_disconnect.cpp
   physical_execute.cpp
-  physical_execute_job.cpp
   physical_explain_analyze.cpp
-  launch_external_resource.cpp
   physical_limit.cpp
   physical_limit_percent.cpp
   physical_pragma.cpp
   physical_prepare.cpp
-  physical_reindex.cpp
   physical_reservoir_sample.cpp
   physical_result_collector.cpp
   physical_result_sink.cpp
@@ -25,8 +16,6 @@ add_library_unity(
   physical_secure_view.cpp
   physical_streaming_limit.cpp
   physical_streaming_sample.cpp
-  physical_transaction.cpp
-  physical_vacuum.cpp
   physical_verify_vector.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_operator_helper>

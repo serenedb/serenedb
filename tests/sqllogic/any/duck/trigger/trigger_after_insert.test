@@ -384,7 +384,7 @@ INSERT INTO t_returning VALUES (1) RETURNING id;
 ----
 1
 
-# MERGE INTO is not supported on tables with triggers
+# MERGE INTO is not supported on tables with triggers in DuckDB, serened fires them as PostgreSQL does
 statement ok
 CREATE TABLE t_merge_target (id INTEGER PRIMARY KEY, val INTEGER);
 
@@ -401,6 +401,18 @@ statement ok
 CREATE TRIGGER trg_merge AFTER INSERT ON t_merge_target FOR EACH STATEMENT
     INSERT INTO t_merge_log VALUES ('fired');
 
+onlyif duckdb
 statement error MERGE INTO is not supported on tables with triggers
 MERGE INTO t_merge_target t USING t_merge_source s ON t.id = s.id
     WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.val);
+
+skipif duckdb
+statement ok
+MERGE INTO t_merge_target t USING t_merge_source s ON t.id = s.id
+    WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.val);
+
+skipif duckdb
+query
+SELECT (SELECT count(*) FROM t_merge_target) AS target, (SELECT count(*) FROM t_merge_log) AS log;
+----
+1	1

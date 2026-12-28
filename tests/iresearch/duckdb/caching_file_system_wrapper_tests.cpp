@@ -31,11 +31,10 @@
 #include <cstring>
 #include <filesystem>
 #include <future>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/exception.hpp>
-#include <iresearch/common/opener_file_system.hpp>
 #include <iresearch/formats/row_remote.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/caching_file_system.hpp>
 #include <iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp>
 #include <memory>
@@ -48,6 +47,7 @@
 #include <yaclib/algo/wait_group.hpp>
 
 #include "caching_test_utils.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -71,7 +71,17 @@ using tests::CachingTestFile;
 constexpr idx_t kBlock = duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE;
 constexpr idx_t kBufferSize = 200;
 
-class CachingFileSystemWrapperTest : public TestBase {};
+class CachingFileSystemWrapperTest : public TestBase {
+ private:
+  const tests::ScopedSetting _cache_local{"cache_local_files",
+                                          duckdb::Value::BOOLEAN(true)};
+};
+
+std::vector<duckdb::CachedFileInformation> CachedBlocks(std::string_view path) {
+  auto blocks = irs::Runtime::Get().FileCache().GetCachedFileInformation();
+  std::erase_if(blocks, [&](const auto& block) { return block.path != path; });
+  return blocks;
+}
 
 class ObservedFileSystem : public CacheLocalFileSystem {
  public:
@@ -209,9 +219,8 @@ struct Cache {
   explicit Cache(const std::filesystem::path& directory) : source{directory} {}
 
   Source source;
-  duckdb::DuckDB db = tests::NewCachingInstance();
   std::shared_ptr<CachingFileSystemWrapper> wrapper =
-    std::make_shared<CachingFileSystemWrapper>(source, *db.instance,
+    std::make_shared<CachingFileSystemWrapper>(source,
                                                CachingMode::ALWAYS_CACHE);
 };
 
@@ -330,9 +339,9 @@ TEST_F(CachingFileSystemWrapperTest, RemoteRowSourceReusesBatches) {
   const auto info = file.WithoutValidation();
   const auto scan = [&] {
     auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
-    auto& db = *cache.db.instance;
-    duckdb::RemoteRowSource source{*handle, kSize, duckdb::Allocator::Get(db),
-                                   duckdb::TaskScheduler::GetScheduler(db)};
+    duckdb::RemoteRowSource source{*handle, kSize,
+                                   duckdb::Allocator::DefaultAllocator(),
+                                   irs::Runtime::Get().Scheduler()};
     ASSERT_TRUE(source.cached);
     auto cursor = source.Cursor();
     auto bytes = std::make_unique_for_overwrite<char[]>(kSize);
@@ -498,47 +507,45 @@ TEST_F(CachingFileSystemWrapperTest, ParallelReadsShareOneHandle) {
   });
 }
 
-duckdb::OpenerFileSystem& RegisterTrackingFileSystem(
-  duckdb::DatabaseInstance& db, const std::filesystem::path& directory) {
-  auto& opener = db.GetFileSystem().Cast<duckdb::OpenerFileSystem>();
-  opener.GetFileSystem().RegisterSubSystem(
-    std::make_unique<TrackingFileSystem>(directory));
-  return opener;
-}
+class RegisteredTracking {
+ public:
+  explicit RegisteredTracking(const std::filesystem::path& directory) {
+    files.RegisterSubSystem(std::make_unique<TrackingFileSystem>(directory));
+  }
+  ~RegisteredTracking() { files.UnregisterSubSystem("TrackingFileSystem"); }
+
+  FileSystem& files = irs::Runtime::Get().Files();
+};
 
 TEST_F(CachingFileSystemWrapperTest, OpenerHonorsCacheModes) {
   constexpr std::string_view kContent = "File used for caching enabled testing";
-  // Catch sections each had a fresh cache. An enabled read must not populate
-  // the database used to test disabled caching.
+  const RegisteredTracking tracking{test_dir()};
   for (const auto mode : {CachingMode::ALWAYS_CACHE, CachingMode::NO_CACHING}) {
-    SCOPED_TRACE(mode == CachingMode::ALWAYS_CACHE ? "enabled" : "disabled");
-    const CachingTestFile file{test_dir() / "test_caching_parallel.txt",
-                               kContent};
-    auto db = tests::NewCachingInstance();
-    auto& opener = RegisterTrackingFileSystem(*db.instance, test_dir());
+    const std::string_view name =
+      mode == CachingMode::ALWAYS_CACHE ? "enabled" : "disabled";
+    SCOPED_TRACE(name);
+    const CachingTestFile file{test_dir() / name, kContent};
     FileOpenFlags flags{FileFlags::FILE_FLAGS_READ};
     flags.SetCachingMode(mode);
     {
-      auto handle = opener.OpenFile(file.Path(), flags);
+      auto handle = tracking.files.OpenFile(file.Path(), flags);
       char buffer[kBufferSize];
       handle->Read(QueryContext{}, buffer, kContent.size(), 0);
       EXPECT_EQ(std::string_view(buffer, kContent.size()), kContent);
       EXPECT_TRUE(handle->CanSeek());
     }
-    const auto cached =
-      db.instance->GetExternalFileCache().GetCachedFileInformation();
-    EXPECT_EQ(cached.empty(), mode == CachingMode::NO_CACHING);
+    EXPECT_EQ(CachedBlocks(file.Path()).empty(),
+              mode == CachingMode::NO_CACHING);
   }
 }
 
 TEST_F(CachingFileSystemWrapperTest, OversizedRangeReturnsAvailableBytes) {
   constexpr std::string_view kContent = "File used for over-sized read testing";
   const CachingTestFile file{test_dir() / "test_oversized_read.txt", kContent};
-  auto db = tests::NewCachingInstance();
-  auto& opener = RegisterTrackingFileSystem(*db.instance, test_dir());
+  const RegisteredTracking tracking{test_dir()};
   FileOpenFlags flags{FileFlags::FILE_FLAGS_READ};
   flags.SetCachingMode(CachingMode::ALWAYS_CACHE);
-  auto handle = opener.OpenFile(file.Path(), flags);
+  auto handle = tracking.files.OpenFile(file.Path(), flags);
   char buffer[kBufferSize];
   const auto count = handle->Read(QueryContext{}, buffer, kContent.size() + 1);
   ASSERT_EQ(count, kContent.size());
@@ -638,12 +645,11 @@ void CheckCopy(const duckdb::FileBufferHandleGroup& group,
 
 TEST_F(CachingFileSystemWrapperTest, BufferGroupsCoverEachRequestedRange) {
   TrackingFileSystem source{test_dir()};
-  auto db = tests::NewCachingInstance();
   constexpr idx_t kExtra = 100;
   constexpr idx_t kSize = kBlock + kExtra;
   const auto content = Pattern(kSize, 'A', 1);
   const CachingTestFile file{test_dir() / "test_multi_block.bin", content};
-  CachingFileSystem fs{source, *db.instance};
+  CachingFileSystem fs{source};
   auto handle =
     fs.OpenFile(file.WithoutValidation(), FileFlags::FILE_FLAGS_READ);
 
@@ -666,7 +672,7 @@ TEST_F(CachingFileSystemWrapperTest, BufferGroupsCoverEachRequestedRange) {
   };
 
   check(0, kSize, std::array<idx_t, 2>{kBlock, kExtra});
-  auto cached = db.instance->GetExternalFileCache().GetCachedFileInformation();
+  auto cached = CachedBlocks(file.Path());
   ASSERT_EQ(cached.size(), 2);
   absl::c_sort(cached, [](const auto& a, const auto& b) {
     return a.location < b.location;
@@ -692,7 +698,7 @@ TEST_F(CachingFileSystemWrapperTest, BufferGroupsStopAtEndOfFile) {
   FileOpenFlags flags{FileFlags::FILE_FLAGS_READ};
   flags.SetCachingMode(CachingMode::ALWAYS_CACHE);
   {
-    CachingFileSystem fs{cache.source, *cache.db.instance};
+    CachingFileSystem fs{cache.source};
     auto handle = fs.OpenFile(info, flags);
     const auto group = handle->Read(100, kContent.size() - 10);
     const auto& pins = group.GetHandles();
@@ -716,10 +722,9 @@ TEST_F(CachingFileSystemWrapperTest, BufferGroupsStopAtEndOfFile) {
 
 TEST_F(CachingFileSystemWrapperTest, FullyCachedReadAvoidsReopening) {
   CountingFileSystem source{test_dir()};
-  auto db = tests::NewCachingInstance();
   const std::string content(kBlock, 'X');
   const CachingTestFile file{test_dir() / "test_skip_open.bin", content};
-  CachingFileSystem fs{source, *db.instance};
+  CachingFileSystem fs{source};
   const auto read = [&] {
     auto handle =
       fs.OpenFile(file.WithoutValidation(), FileFlags::FILE_FLAGS_READ);
@@ -736,24 +741,17 @@ TEST_F(CachingFileSystemWrapperTest, HandleOutlivesItsFileSystem) {
   const CachingTestFile file{test_dir() / "handle_outlives_file_system.txt",
                              "payload"};
   LocalFileSystem local;
-  auto opened_in = tests::NewInstance();
-  auto other = tests::NewInstance();
+  FailingFileSystem other{test_dir()};
+  other.FailReads(true);
   std::optional<CachingFileSystem> fs;
-  fs.emplace(local, *opened_in.instance);
+  fs.emplace(local);
   auto handle = fs->OpenFile(file.Path(), FileFlags::FILE_FLAGS_READ);
   fs.reset();
-  fs.emplace(local, *other.instance);
+  fs.emplace(other);
 
-  auto& opened_in_buffers =
-    duckdb::BufferManager::GetBufferManager(*opened_in.instance);
-  auto& other_buffers =
-    duckdb::BufferManager::GetBufferManager(*other.instance);
-  const auto used_by_opened_in = opened_in_buffers.GetUsedMemory();
-  const auto used_by_other = other_buffers.GetUsedMemory();
   const auto group = handle->Read(7, 0);
   CheckCopy(group, "payload");
-  EXPECT_GT(opened_in_buffers.GetUsedMemory(), used_by_opened_in);
-  EXPECT_EQ(other_buffers.GetUsedMemory(), used_by_other);
+  EXPECT_EQ(CachedBlocks(file.Path()).size(), 1);
 }
 
 }  // namespace

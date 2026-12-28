@@ -204,7 +204,7 @@ SELECT * FROM t ORDER BY b;
 7
 
 # reference to CTE before its actually defined, can't with ALTERNATIVE_VERIFY because everything gets materialized
-statement error Table with name cte1 does not exist!
+statement error (Table with name cte1 does not exist!|relation "cte1" does not exist)
 with cte3 as (select ref2.j as i from cte1 as ref2), cte1 as (Select i as j from a), cte2 as (select ref.j+1 as k from cte1 as ref) select * from cte2 union all select * FROM cte3;
 
 statement error

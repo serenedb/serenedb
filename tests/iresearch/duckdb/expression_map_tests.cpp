@@ -195,7 +195,8 @@ TEST(ParsedExpressionMap, FindsEveryNodeThatEqualsAKey) {
     ASSERT_EQ(static_cast<bool>(entry), expected != keys.end())
       << node.ToString();
     if (entry) {
-      EXPECT_EQ(keys[*entry].get(), expected->get()) << node.ToString();
+      EXPECT_EQ(&entry->first.Get(), expected->get()) << node.ToString();
+      EXPECT_EQ(keys[entry->second].get(), expected->get()) << node.ToString();
       ++found;
     }
   });
@@ -206,8 +207,8 @@ TEST(ParsedExpressionMap, FindsEveryNodeThatEqualsAKey) {
   }
   const auto again = Parse("A + 1");
   map[*again] = 7;
-  EXPECT_EQ(map.Entries().size(), keys.size());
-  EXPECT_EQ(*map.Find(*keys[1]), 7);
+  EXPECT_EQ(map.size(), keys.size());
+  EXPECT_EQ(map.Find(*keys[1])->second, 7);
 }
 
 TEST(ParsedExpressionMap, KeysCompareTheirHashFirst) {

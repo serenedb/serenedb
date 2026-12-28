@@ -8,8 +8,7 @@ namespace duckdb {
 BoundResultModifier::BoundResultModifier(ResultModifierType type) : type(type) {
 }
 
-BoundResultModifier::~BoundResultModifier() {
-}
+BoundResultModifier::~BoundResultModifier() = default;
 
 BoundOrderByNode::BoundOrderByNode(OrderType type, OrderByNullType null_order, std::unique_ptr<Expression> expression)
     : type(type), null_order(null_order), expression(std::move(expression)) {

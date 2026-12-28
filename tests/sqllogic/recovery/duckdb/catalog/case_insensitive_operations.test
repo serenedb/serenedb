@@ -22,16 +22,14 @@ NULL
 2
 3
 
-# serened matches a quoted column name exactly, as PostgreSQL does
-statement error
+query
 SELECT integers.i AS i FROM integers GROUP BY I ORDER BY "integers"."I";
 ----
-db error: ERROR: Table "integers" does not have a column named "I"
-Candidate bindings: "i"
+NULL
+1
+2
+3
 
-
-# serened matches the quoted "zzz" and "INTEGERS" to names of another case, where PostgreSQL refuses them, so the
-# record gives DuckDB's rows: https://github.com/serenedb/serenedb/issues/3729
 query
 SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz" ORDER BY "INTEGERS"."i";
 ----
@@ -40,7 +38,6 @@ NULL
 2
 3
 
-# as above
 query
 WITH "CTE"("ZZZ") AS (
 	SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz"
@@ -119,21 +116,15 @@ CREATE TABLE STRUCTS(S ROW(I ROW(K INTEGER)));
 statement ok
 INSERT INTO structs VALUES ({'i': {'k': 42}});
 
-# serened matches a quoted column name exactly, as PostgreSQL does, and the column is s
-statement error
+query
 SELECT structs.S.i.K, "STRUCTS"."S"."I"."K", "structs"."s"."i"."k" FROM structs
 ----
-db error: ERROR: Table "structs" does not have a column named "S"
-Candidate bindings: "s"
+42	42	42
 
-
-# as above
-statement error
+query
 SELECT "STRUCTS"."S"."I"."K" FROM structs GROUP BY "STRUCTS"."S"."I"."K"
 ----
-db error: ERROR: Table "structs" does not have a column named "S"
-Candidate bindings: "s"
-
+42
 
 query
 SELECT structs.S.i.K FROM structs GROUP BY structs.S.i.K
@@ -142,8 +133,5 @@ SELECT structs.S.i.K FROM structs GROUP BY structs.S.i.K
 
 statement ok
 DROP TABLE structs;
-
-statement ok
-PRAGMA preserve_identifier_case='lowercase';
 
 endloop

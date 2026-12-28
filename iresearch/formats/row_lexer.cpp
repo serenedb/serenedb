@@ -1180,7 +1180,7 @@ bool RowLexer::FeedBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 			if (!c.settled && c.quoted_newline == DConstants::INVALID_INDEX) {
 				const uint64_t quoted_newlines = (line_feed | carriage_return) & in & valid;
 				const idx_t limit =
-				    quoted_newlines ? c.pos + std::countr_zero(quoted_newlines) : NumericLimits<idx_t>::Maximum();
+				    quoted_newlines ? c.pos + std::countr_zero(quoted_newlines) : std::numeric_limits<idx_t>::max();
 				const uint64_t broken = ((openers << 1) | c.after_opener) & ~follow & ~spaces & valid;
 				if (settle_strict && broken && c.pos + std::countr_zero(broken) < limit) {
 					c.settled = true;
@@ -1746,7 +1746,7 @@ RowDialect RowLineBreakSearch::CarriageTerms(RowDialect dialect) {
 }
 
 RowLineBreakSearch::RowLineBreakSearch(RowDialect dialect, bool merge_carriage_p)
-    : lexer(CarriageTerms(std::move(dialect)), 1, NumericLimits<idx_t>::Maximum(), false),
+    : lexer(CarriageTerms(std::move(dialect)), 1, std::numeric_limits<idx_t>::max(), false),
       merge_carriage(merge_carriage_p) {
 	lexer.Start(cursor, 0, true, false);
 	cursor.file_start = true;
@@ -1782,7 +1782,7 @@ bool RowLineBreakSearch::Feed(const char *data, idx_t end, bool last) {
 }
 
 RowSkip::RowSkip(const RowDialect &dialect, idx_t rows_p, idx_t start_p)
-    : lexer(dialect, 1, NumericLimits<idx_t>::Maximum(), false), window_start(start_p), rows(rows_p) {
+    : lexer(dialect, 1, std::numeric_limits<idx_t>::max(), false), window_start(start_p), rows(rows_p) {
 	lexer.Start(cursor, start_p, true, false);
 	cursor.ok = true;
 	cursor.file_start = true;

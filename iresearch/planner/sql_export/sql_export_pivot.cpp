@@ -4,7 +4,6 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/parser/common_table_expression_info.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
@@ -21,8 +20,7 @@
 namespace duckdb {
 
 static LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
-ExportPivotDefault(ClientContext &context, const BoundAggregateExpression &aggregate,
-                   const LogicalPlanVerificationPath &path) {
+ExportPivotDefault(const BoundAggregateExpression &aggregate, const LogicalPlanVerificationPath &path) {
 	if (aggregate.Function().GetStability() == FunctionStability::VOLATILE ||
 	    aggregate.Function().GetErrorMode() == FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
 		return LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>::Failure(
@@ -55,7 +53,7 @@ ExportPivotDefault(ClientContext &context, const BoundAggregateExpression &aggre
 		        path, "pivot_empty_aggregate", "The PIVOT default contains an unresolved outer reference")});
 	}
 	auto result = BoundExpressionSQLExporter::ExportAggregateCallAtPath(
-	    copy->Cast<BoundAggregateExpression>(), LogicalPlanSQLExportHelpers::CreateBindingContext(context, {}), path);
+	    copy->Cast<BoundAggregateExpression>(), LogicalPlanSQLExportHelpers::CreateBindingContext({}), path);
 	if (result.HasError()) {
 		return LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>::Failure(result);
 	}
@@ -66,8 +64,7 @@ static inline bool HasConsistentPivotLayout(const LogicalPivot &pivot) {
 	auto &info = pivot.bound_pivot;
 	auto aggregate_count = info.aggregates.size();
 	if (aggregate_count == 0 || info.group_count > pivot.types.size() || info.types != pivot.types ||
-	    info.pivot_values.size() != pivot.types.size() - info.group_count ||
-	    info.pivot_values.size() % aggregate_count != 0) {
+	    (info.types.size() - info.group_count) % aggregate_count != 0) {
 		return false;
 	}
 	auto &child_types = pivot.children[0]->types;
@@ -87,16 +84,13 @@ static inline bool HasConsistentPivotLayout(const LogicalPivot &pivot) {
 		    !ListType::GetChildType(list_type).EqualsIncludingCollation(aggregate->GetReturnType())) {
 			return false;
 		}
-		for (idx_t target_idx = 0; target_idx < info.pivot_values.size(); target_idx += aggregate_count) {
-			if (info.pivot_values[target_idx + aggregate_idx] != info.pivot_values[target_idx] ||
-			    !info.types[info.group_count + target_idx + aggregate_idx].EqualsIncludingCollation(
-			        aggregate->GetReturnType())) {
+		for (idx_t column = info.group_count + aggregate_idx; column < info.types.size(); column += aggregate_count) {
+			if (!info.types[column].EqualsIncludingCollation(aggregate->GetReturnType())) {
 				return false;
 			}
 		}
 	}
-	auto &key_type = child_types.back();
-	return key_type.id() == LogicalTypeId::LIST && ListType::GetChildType(key_type).id() == LogicalTypeId::VARCHAR;
+	return child_types.back() == LogicalType::LIST(LogicalType::INTEGER);
 }
 
 LogicalPlanSQLExportResult LogicalPivot::ToSQL(LogicalPlanSQLExportContext &export_context,
@@ -123,8 +117,8 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(LogicalPlanSQLExportContext &expo
 	for (idx_t aggregate_idx = 0; aggregate_idx < aggregate_count; aggregate_idx++) {
 		auto &expression = info.aggregates[aggregate_idx];
 		auto &aggregate = expression->Cast<BoundAggregateExpression>();
-		auto value = ExportPivotDefault(export_context.GetClientContext(), aggregate,
-		                                LogicalPlanSQLExportHelpers::PlanExpressionPath(path, aggregate_idx));
+		auto value =
+		    ExportPivotDefault(aggregate, LogicalPlanSQLExportHelpers::PlanExpressionPath(path, aggregate_idx));
 		if (value.HasError()) {
 			return LogicalPlanSQLExportResult::Failure(value);
 		}
@@ -142,58 +136,35 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(LogicalPlanSQLExportContext &expo
 		if (second) {
 			arguments.push_back(std::move(second));
 		}
-		return SQLExportHelpers::SystemFunction(name, std::move(arguments));
+		return FunctionExpression::Builtin(name, std::move(arguments));
 	};
-	auto key_name = export_context.NextRelationAlias();
-	auto encoded_keys =
-	    call("list_transform",
-	         LogicalPlanSQLExportHelpers::ChildColumn(child.GetValue(), info.group_count + aggregate_count),
-	         std::make_unique<LambdaExpression>(std::vector<std::string> {key_name.GetIdentifierName()},
-	                                     call("encode", std::make_unique<ColumnRefExpression>(key_name))));
-	auto reversed_keys = call("list_reverse", std::move(encoded_keys));
-	auto length =
-	    call("len", LogicalPlanSQLExportHelpers::ChildColumn(child.GetValue(), info.group_count + aggregate_count));
 	auto select = std::make_unique<SelectNode>();
 	for (idx_t group_idx = 0; group_idx < info.group_count; group_idx++) {
 		auto expression = LogicalPlanSQLExportHelpers::ChildColumn(child.GetValue(), group_idx);
 		expression->SetAlias(LogicalPlanSQLExportHelpers::FieldIdentifier(group_idx));
 		select->select_list.push_back(std::move(expression));
 	}
-	irs::containers::NodeHashSet<std::string> seen_keys;
 	for (idx_t target_idx = 0; target_idx < target_count; target_idx++) {
-		auto &key = info.pivot_values[target_idx * aggregate_count];
-		std::unique_ptr<ParsedExpression> position = ConstantExpression::FromValue(Value(LogicalType::BIGINT));
-		auto first_target = seen_keys.insert(key).second;
-		if (first_target) {
-			position =
-			    call("list_position", reversed_keys->Copy(), call("encode", ConstantExpression::FromValue(Value(key))));
-		}
-		auto index =
-		    call("-", call("+", length->Copy(), ConstantExpression::FromValue(Value::BIGINT(1))), position->Copy());
+		const auto position =
+		    call("list_position",
+		         LogicalPlanSQLExportHelpers::ChildColumn(child.GetValue(), info.group_count + aggregate_count),
+		         ConstantExpression::FromValue(Value::INTEGER(NumericCast<int32_t>(target_idx))));
 		for (idx_t aggregate_idx = 0; aggregate_idx < aggregate_count; aggregate_idx++) {
-			auto expression =
+			CaseCheck check;
+			check.when_expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL, position->Copy());
+			check.then_expr = std::make_unique<ColumnRefExpression>(
+			    LogicalPlanSQLExportHelpers::FieldIdentifier(aggregate_idx), defaults_name);
+			auto expression = std::make_unique<CaseExpression>();
+			expression->CaseChecksMutable().push_back(std::move(check));
+			expression->ElseMutable() =
 			    call("list_extract",
 			         LogicalPlanSQLExportHelpers::ChildColumn(child.GetValue(), info.group_count + aggregate_idx),
-			         index->Copy());
-			auto fallback = std::make_unique<ColumnRefExpression>(LogicalPlanSQLExportHelpers::FieldIdentifier(aggregate_idx),
-			                                               defaults_name);
-			if (!first_target) {
-				expression = std::move(fallback);
-			} else {
-				auto result = std::make_unique<CaseExpression>();
-				CaseCheck check;
-				check.when_expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL, position->Copy());
-				check.then_expr = std::move(fallback);
-				result->CaseChecksMutable().push_back(std::move(check));
-				result->ElseMutable() = std::move(expression);
-				expression = std::move(result);
-			}
+			         position->Copy());
 			expression->SetAlias(LogicalPlanSQLExportHelpers::FieldIdentifier(select->select_list.size()));
 			select->select_list.push_back(std::move(expression));
 		}
 	}
-	auto source = std::make_unique<BaseTableRef>();
-	source->SetTable(defaults_name);
+	auto source = std::make_unique<BaseTableRef>(defaults_name);
 	source->alias = defaults_name;
 	auto join = std::make_unique<JoinRef>(JoinRefType::CROSS);
 	join->left = LogicalPlanSQLExportHelpers::CreateSubquery(std::move(child.GetValue()));
@@ -207,7 +178,7 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(LogicalPlanSQLExportContext &expo
 	for (idx_t i = 0; i < select->select_list.size(); i++) {
 		row.emplace_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i), std::move(select->select_list[i]));
 	}
-	auto packed_row = SQLExportHelpers::SystemFunction("struct_pack", std::move(row));
+	auto packed_row = FunctionExpression::Builtin("struct_pack", std::move(row));
 	select->select_list.clear();
 	return export_context.ExportRow(std::move(select), std::move(packed_row), std::move(fields.GetValue()));
 }

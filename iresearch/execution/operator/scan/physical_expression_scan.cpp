@@ -57,7 +57,7 @@ OperatorResultType PhysicalExpressionScan::Execute(ExecutionContext &context, Da
 		if (!executor) {
 			executor = std::make_unique<ExpressionExecutor>(context.client, expressions[state.expression_index]);
 		}
-		input.Verify(context.client.db);
+		input.Verify();
 		executor->Execute(input, state.temp_chunk);
 		chunk.Append(state.temp_chunk);
 	}
@@ -86,7 +86,7 @@ void PhysicalExpressionScan::EvaluateExpressionInternal(ClientContext &context, 
                                                         DataChunk &temp_chunk) const {
 	ExpressionExecutor executor(context, expressions[expression_idx]);
 	if (child_chunk) {
-		child_chunk->Verify(context.db);
+		child_chunk->Verify();
 		executor.Execute(*child_chunk, temp_chunk);
 	} else {
 		executor.Execute(temp_chunk);

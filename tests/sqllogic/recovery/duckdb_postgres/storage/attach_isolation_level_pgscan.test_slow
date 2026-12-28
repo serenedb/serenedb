@@ -18,7 +18,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, ISOLATION_LEVEL 'READ COMMITTED')
 
 query I
-SELECT count(*) FROM s.pg_giant_numeric
+SELECT count(*) FROM s.public.pg_giant_numeric
 ----
 3
 
@@ -29,7 +29,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, ISOLATION_LEVEL 'SERIALIZABLE')
 
 query I
-SELECT count(*) FROM s.pg_giant_numeric
+SELECT count(*) FROM s.public.pg_giant_numeric
 ----
 3
 

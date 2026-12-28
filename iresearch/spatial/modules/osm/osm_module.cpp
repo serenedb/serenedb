@@ -3,32 +3,21 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/spatial/modules/osm/osm_module.hpp"
 
-#include "iresearch/function/replacement_scan.hpp"
+#include "iresearch/common/file_system.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <iresearch/spatial/util/function_builder.hpp>
 
 namespace duckdb {
 
 namespace {
-//------------------------------------------------------------------------------
-// Utils
-//------------------------------------------------------------------------------
-
-
-int32_t ReadInt32BigEndian(data_ptr_t ptr) {
-	return (ptr[0] << 24) | (ptr[1] << 16) | (ptr[2] << 8) | ptr[3];
-}
-
 //------------------------------------------------------------------------------
 // OSM Table Function
 //------------------------------------------------------------------------------
@@ -189,7 +178,7 @@ public:
 		handle->Read(header_length_be, sizeof(int32_t), offset);
 		offset += sizeof(int32_t);
 
-		const auto header_length = ReadInt32BigEndian(data_ptr_cast(header_length_be));
+		const auto header_length = static_cast<int32_t>(absl::big_endian::Load32(header_length_be));
 
 		// Sanity check
 		if (offset + header_length > file_size) {
@@ -844,24 +833,9 @@ OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetP
 	return OperatorPartitionData(state.block->block_idx);
 }
 
-std::unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-	const auto &table_name = input.name.Name();
-	if (!table_name.EndsWith(".osm.pbf")) {
-		return nullptr;
-	}
-
-	auto table_function = std::make_unique<TableFunctionRef>();
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::FromValue(Value(table_name.GetIdentifierName())));
-	table_function->function = std::make_unique<FunctionExpression>("ST_ReadOSM", std::move(children));
-	return std::move(table_function);
-}
-
 //------------------------------------------------------------------------------
 // Documentation
 //------------------------------------------------------------------------------
-
-// static constexpr DocTag DOC_TAGS[] = {{"ext", "spatial"}};
 
 constexpr const char *DOC_DESCRIPTION = R"(
     The `ST_ReadOsm()` table function enables reading compressed OpenStreetMap data directly from a `.osm.pbf` file.
@@ -894,10 +868,6 @@ constexpr const char *DOC_EXAMPLE = R"(
 
 } // namespace
 
-std::unique_ptr<TableRef> ReadOsmReplacement(ClientContext &context, ReplacementScanInput &input) {
-	return ReadOsmPBFReplacementScan(context, input);
-}
-
 //------------------------------------------------------------------------------
 //  Register
 //------------------------------------------------------------------------------
@@ -908,11 +878,7 @@ void RegisterOSMModule(BuiltinFunctions &loader) {
 	read.get_partition_data = GetPartitionData;
 	read.table_scan_progress = Progress;
 
-	loader.AddFunction(read);
-
-	InsertionOrderPreservingMap<std::string> tags;
-	tags.insert("ext", "spatial");
-	FunctionBuilder::AddTableFunctionDocs(loader, "ST_ReadOSM", DOC_DESCRIPTION, DOC_EXAMPLE, tags);
+	FunctionBuilder::RegisterTable(loader, TableFunctionSet(std::move(read)), DOC_DESCRIPTION, DOC_EXAMPLE);
 }
 
 } // namespace duckdb

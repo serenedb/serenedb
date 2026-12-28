@@ -7,6 +7,7 @@
 #include <absl/numeric/int128.h>
 #include <bit>
 #include <utility>
+#include <compare>
 
 #if defined(_MSC_VER)
 #define DUCKDB_UHUGEINT_OUT_OF_LINE __declspec(noinline)
@@ -103,20 +104,8 @@ public:
 	bool operator==(const uhugeint_t &rhs) const {
 		return ToUint128() == rhs.ToUint128();
 	}
-	bool operator!=(const uhugeint_t &rhs) const {
-		return ToUint128() != rhs.ToUint128();
-	}
-	bool operator<=(const uhugeint_t &rhs) const {
-		return ToUint128() <= rhs.ToUint128();
-	}
-	bool operator<(const uhugeint_t &rhs) const {
-		return ToUint128() < rhs.ToUint128();
-	}
-	bool operator>(const uhugeint_t &rhs) const {
-		return ToUint128() > rhs.ToUint128();
-	}
-	bool operator>=(const uhugeint_t &rhs) const {
-		return ToUint128() >= rhs.ToUint128();
+	auto operator<=>(const uhugeint_t &rhs) const {
+		return ToUint128() <=> rhs.ToUint128();
 	}
 
 	// arithmetic operators

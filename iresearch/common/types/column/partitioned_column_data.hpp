@@ -13,6 +13,7 @@
 
 #include <span>
 #include <vector>
+#include <bit>
 
 namespace duckdb {
 
@@ -95,7 +96,7 @@ protected:
 
 	//! If the buffer is half full, we append to the partition
 	inline idx_t HalfBufferSize() const {
-		D_ASSERT(IsPowerOfTwo(BufferSize()));
+		D_ASSERT(std::has_single_bit(BufferSize()));
 		return BufferSize() / 2;
 	}
 	//! Create a new shared allocator

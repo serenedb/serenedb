@@ -1,0 +1,35 @@
+# A query finds the names of another server in any case, when it has none with the
+# exact name.
+
+control substitution on
+
+statement ok
+ATTACH '' AS nac_${__DATABASE__} (TYPE clickhouse, host '${CHHOST}', port '${CHPORT}');
+
+statement ok
+CREATE SCHEMA nac_${__DATABASE__}."Shop_${__DATABASE__}";
+
+statement ok
+CREATE TABLE nac_${__DATABASE__}."Shop_${__DATABASE__}"."Orders" ("Id" INT PRIMARY KEY, "userName" TEXT);
+
+statement ok
+INSERT INTO nac_${__DATABASE__}.shop_${__DATABASE__}.orders VALUES (1, 'anna'), (2, 'bert');
+
+query
+SELECT orders.id, username FROM nac_${__DATABASE__}.shop_${__DATABASE__}.ORDERS ORDER BY id;
+----
+Id	userName
+1	anna
+2	bert
+
+statement error
+SELECT * FROM nac_${__DATABASE__}.shop_${__DATABASE__}.nosuch;
+----
+db error: ERROR: relation "nac_<slt:ignore>.shop_<slt:ignore>.nosuch" does not exist<slt:ignore>
+
+
+statement ok
+DROP SCHEMA nac_${__DATABASE__}."Shop_${__DATABASE__}" CASCADE;
+
+statement ok
+DETACH nac_${__DATABASE__};

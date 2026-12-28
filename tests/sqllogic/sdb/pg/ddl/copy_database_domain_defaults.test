@@ -1,0 +1,100 @@
+# COPY FROM DATABASE keeps the default each domain has, including none, for a domain over a domain that has one.
+
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS cdd_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS cdd_dst_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdd_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdd_dst_${__DATABASE__};
+
+
+statement ok
+USE cdd_src_${__DATABASE__};
+
+
+statement ok
+CREATE DOMAIN cdd_base AS INT DEFAULT 5;
+
+
+statement ok
+CREATE DOMAIN cdd_inherited AS cdd_base;
+
+
+statement ok
+CREATE DOMAIN cdd_dropped AS cdd_base;
+
+
+statement ok
+ALTER DOMAIN cdd_dropped DROP DEFAULT;
+
+
+statement ok
+CREATE DOMAIN cdd_own AS cdd_base DEFAULT 6;
+
+
+statement ok
+CREATE DOMAIN cdd_plain AS INT;
+
+
+statement ok
+CREATE DOMAIN cdd_later AS cdd_plain;
+
+
+statement ok
+ALTER DOMAIN cdd_plain SET DEFAULT 7;
+
+
+statement ok
+CREATE TABLE cdd_t (id INT, inherited cdd_inherited, dropped cdd_dropped, own cdd_own, later cdd_later);
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE cdd_src_${__DATABASE__} TO cdd_dst_${__DATABASE__};
+
+
+foreach side src dst
+
+
+statement ok
+USE cdd_${side}_${__DATABASE__};
+
+
+statement count 1
+INSERT INTO cdd_t (id) VALUES (1);
+
+
+query
+SELECT id, inherited::INT AS inherited, dropped::INT AS dropped, own::INT AS own, later::INT AS later FROM cdd_t;
+----
+id	inherited	dropped	own	later
+1	5	NULL	6	NULL
+
+
+endloop
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cdd_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cdd_dst_${__DATABASE__};

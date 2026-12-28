@@ -63,15 +63,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(std::uniqu
 		result = LogicalComparisonJoin::CreateJoin(join_type, join_ref_type, std::move(op->children[0]),
 		                                           std::move(op->children[1]), std::move(conditions));
 
-		// possible cases are: AnyJoin, ComparisonJoin, or Filter + ComparisonJoin
 		if (op->has_estimated_cardinality) {
 			// set the estimated cardinality of the new operator
 			result->SetEstimatedCardinality(op->estimated_cardinality);
-			if (result->type == LogicalOperatorType::LOGICAL_FILTER) {
-				// if the new operators are Filter + ComparisonJoin, also set the estimated cardinality for the join
-				D_ASSERT(result->children[0]->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
-				result->children[0]->SetEstimatedCardinality(op->estimated_cardinality);
-			}
 		}
 	} else {
 		// no join conditions found: keep as cross product

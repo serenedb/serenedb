@@ -84,6 +84,25 @@ statement ok
 explain CHECKPOINT
 
 statement ok
+explain TRUNCATE integers
+
+onlyif duckdb
+statement ok
+explain INSTALL json
+
+onlyif duckdb
+statement ok
+explain FORCE INSTALL json
+
+onlyif duckdb
+statement ok
+explain UPDATE EXTENSIONS
+
+onlyif duckdb
+statement ok
+explain UPDATE EXTENSIONS (json)
+
+statement ok
 explain BEGIN TRANSACTION
 
 statement ok

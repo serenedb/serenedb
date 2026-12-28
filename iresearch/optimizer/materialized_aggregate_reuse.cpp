@@ -31,13 +31,13 @@ struct RelationGraph {
 	std::vector<RelationEdge> edges;
 };
 
-static bool ContainsSource(const RelationGraph &graph, TableCatalogEntry &table) {
+static optional_ptr<LogicalGet> FindSource(const RelationGraph &graph, const sdb::catalog::TableDefinition *table) {
 	for (auto &source : graph.sources) {
-		if (source.get().GetTable().get() == &table) {
-			return true;
+		if (source.get().GetTable() == table) {
+			return source.get();
 		}
 	}
-	return false;
+	return nullptr;
 }
 
 static std::optional<TableColumnOrigin> FindBindingOrigin(LogicalOperator &op, const ColumnBinding &binding) {
@@ -123,7 +123,7 @@ static bool CollectInnerGraph(LogicalOperator &op, optional_ptr<LogicalCompariso
 	}
 	auto &get = op.Cast<LogicalGet>();
 	auto table = get.GetTable();
-	if (!table || !get.children.empty() || ContainsSource(graph, *table)) {
+	if (!table || !get.children.empty() || FindSource(graph, table)) {
 		return false;
 	}
 	graph.sources.push_back(get);
@@ -238,15 +238,6 @@ static std::optional<DomainSemiInfo> FindDomainSemi(LogicalOperator &op) {
 	return result;
 }
 
-static optional_ptr<LogicalGet> FindSource(const RelationGraph &graph, TableCatalogEntry &table) {
-	for (auto &source : graph.sources) {
-		if (source.get().GetTable().get() == &table) {
-			return source.get();
-		}
-	}
-	return nullptr;
-}
-
 static optional_ptr<const TableFilter> FindSourceFilter(LogicalGet &get, const ColumnIndex &column) {
 	for (auto &entry : get.table_filters) {
 		if (get.GetColumnIndex(entry.GetIndex()) == column) {
@@ -312,7 +303,7 @@ static bool SourceFiltersMatch(const RelationGraph &core, const RelationGraph &p
 	for (auto &core_source_ref : core.sources) {
 		auto &core_source = core_source_ref.get();
 		auto table = core_source.GetTable();
-		auto producer_source = table ? FindSource(producer, *table) : optional_ptr<LogicalGet>();
+		auto producer_source = table ? FindSource(producer, table) : optional_ptr<LogicalGet>();
 		if (!producer_source) {
 			return false;
 		}
@@ -329,7 +320,7 @@ static bool SourceFiltersMatch(const RelationGraph &core, const RelationGraph &p
 			if (producer_filter && SameSourceFilter(entry.Filter(), *producer_filter)) {
 				continue;
 			}
-			TableColumnOrigin subject {*table, column};
+			TableColumnOrigin subject {table, column};
 			bool is_core_key =
 			    absl::c_any_of(core_keys, [&](const TableColumnOrigin &key) { return SameOrigin(subject, key); });
 			if (!is_core_key ||
@@ -449,14 +440,14 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(std::unique_ptr<Logi
 	}
 	for (auto &source : core_graph.sources) {
 		auto table = source.get().GetTable();
-		if (!table || !ContainsSource(producer_graph, *table)) {
+		if (!table || !FindSource(producer_graph, table)) {
 			return false;
 		}
 	}
 	optional_ptr<LogicalGet> extra_source;
 	for (auto &source : producer_graph.sources) {
 		auto table = source.get().GetTable();
-		if (table && !ContainsSource(core_graph, *table)) {
+		if (table && !FindSource(core_graph, table)) {
 			extra_source = source.get();
 		}
 	}
@@ -467,8 +458,8 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(std::unique_ptr<Logi
 	std::vector<bool> matched_core_edges(core_graph.edges.size(), false);
 	std::vector<RelationEdge> cross_edges;
 	for (auto &edge : producer_graph.edges) {
-		const auto left_core = ContainsSource(core_graph, edge.left.table);
-		const auto right_core = ContainsSource(core_graph, edge.right.table);
+		const bool left_core = FindSource(core_graph, edge.left.table);
+		const bool right_core = FindSource(core_graph, edge.right.table);
 		if (left_core && right_core) {
 			bool matched = false;
 			for (idx_t idx = 0; idx < core_graph.edges.size(); idx++) {
@@ -502,7 +493,7 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(std::unique_ptr<Logi
 		auto domain_key = GetTableColumnOrigin(producer_op, domain->cte_columns[key_idx], true);
 		auto group_key = GetTableColumnOrigin(*aggregate.children[0], *aggregate.groups[key_idx], true);
 		if (!domain_key || !group_key || !SameOrigin(*group_key, domain->core_keys[key_idx]) ||
-		    &domain_key->table.get() != extra_source->GetTable().get()) {
+		    domain_key->table != extra_source->GetTable()) {
 			return false;
 		}
 		bool matched_cross = false;

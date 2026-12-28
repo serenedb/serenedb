@@ -179,7 +179,7 @@ static std::unique_ptr<ParsedExpression> GeometryExpression(const Value &value) 
 }
 
 static bool HasUnsupportedVariantKeys(const VariantNode &node) {
-	// Struct literals require nonempty, case-insensitively unique keys; inspect before the lossy STRUCT conversion.
+	// Struct literals require nonempty, unique keys; inspect before the lossy STRUCT conversion.
 	if (node.GetTypeId() == VariantLogicalType::OBJECT) {
 		identifier_set_t names;
 		for (auto &child : node.GetObjectChildren()) {
@@ -235,7 +235,7 @@ static std::unique_ptr<ParsedExpression> NestedValueExpression(const LogicalType
 		arguments.push_back(ConstantExpression::FromValue(Value::LIST(MapType::KeyType(type), std::move(keys))));
 		arguments.push_back(ConstantExpression::FromValue(Value::LIST(MapType::ValueType(type), std::move(values))));
 		auto result = ValueFunction("map", std::move(arguments));
-		return type.HasAlias() ? CastTo(type, std::move(result)) : std::move(result);
+		return type.IsNamed() ? CastTo(type, std::move(result)) : std::move(result);
 	}
 	std::vector<FunctionArgument> arguments;
 	child_list_t<LogicalType> child_types;
@@ -274,14 +274,14 @@ static std::unique_ptr<ParsedExpression> NestedValueExpression(const LogicalType
 		arguments.emplace_back(name, std::move(child));
 	}
 	std::unique_ptr<ParsedExpression> result = FunctionExpression::Builtin(Identifier(function), std::move(arguments));
-	return type.HasAlias() ? CastTo(type, std::move(result)) : std::move(result);
+	return type.IsNamed() ? CastTo(type, std::move(result)) : std::move(result);
 }
 
 std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &value) {
 	StackDepth::Check();
 	auto &type = value.type();
 	if (type.IsAggregateState()) {
-		auto storage_type = type.WithAlias("").WithExtensionInfo(nullptr);
+		auto storage_type = type.WithoutName().WithExtensionInfo(nullptr);
 		Vector source(value, count_t(1));
 		Vector storage(storage_type, 1);
 		storage.Reinterpret(source);
@@ -293,7 +293,7 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 	}
 	if (type.id() == LogicalTypeId::VARCHAR && !StringType::GetCollation(type).empty()) {
 		auto result = FromValue(value.WithType(LogicalType::VARCHAR));
-		if (type.HasAlias()) {
+		if (type.IsNamed()) {
 			result = CastTo(type, std::move(result));
 		}
 		return std::make_unique<CollateExpression>(std::string(StringType::GetCollation(type)), std::move(result));
@@ -308,7 +308,7 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 	}
 	if (type.id() == LogicalTypeId::GEOMETRY) {
 		auto result = GeometryExpression(value);
-		return type.HasAlias() ? CastTo(type, std::move(result)) : std::move(result);
+		return type.IsNamed() ? CastTo(type, std::move(result)) : std::move(result);
 	}
 	if (TypeVisitor::Contains(type, [](const LogicalType &child) {
 		    return child.id() == LogicalTypeId::ENUM && EnumType::GetSize(child) == 0;
@@ -320,7 +320,7 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 	}
 	if (!value.IsNull() && type.id() == LogicalTypeId::INTERVAL) {
 		auto result = IntervalExpression(IntervalValue::Get(value));
-		return type.HasAlias() ? CastTo(type, std::move(result)) : std::move(result);
+		return type.IsNamed() ? CastTo(type, std::move(result)) : std::move(result);
 	}
 	if (value.IsNull()) {
 		if (type.id() == LogicalTypeId::SQLNULL) {
@@ -342,7 +342,7 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 		if (Value::IsNan(dbl)) {
 			return StringCast(value);
 		}
-		if (!Value::DoubleIsFinite(dbl)) {
+		if (!std::isfinite(dbl)) {
 			// an out-of-range number literal is the SQL spelling of infinity
 			return LiteralOrCast(Literal::Number(dbl < 0 ? "-1e1000" : "1e1000"), value);
 		}

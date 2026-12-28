@@ -112,10 +112,9 @@ bool SetArrowExtension(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child,
 
 void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, const LogicalType &type,
                     ClientProperties &options, ClientContext &context) {
-	if (type.HasAlias()) {
+	if (type.Base().IsNamed()) {
 		// If it is a json type, we only export it as json if arrow_lossless_conversion = True
 		if (!(type.IsJSONType() && !options.arrow_lossless_conversion)) {
-			// If the type has an alias, we check if it is an Arrow-Type extension
 			if (SetArrowExtension(root_holder, child, type, context)) {
 				return;
 			}

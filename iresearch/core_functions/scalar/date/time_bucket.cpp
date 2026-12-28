@@ -1,6 +1,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -10,6 +11,7 @@
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/core_functions/scalar/date_functions.hpp"
+#include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
 
 namespace duckdb {
 
@@ -100,17 +102,16 @@ struct TimeBucket {
 
 	static inline timestamp_t WidthConvertibleToMicrosCommon(int64_t bucket_width_micros, int64_t ts_micros,
 	                                                         int64_t origin_micros) {
-		origin_micros %= bucket_width_micros;
-		ts_micros = SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(ts_micros, origin_micros);
-
-		int64_t result_micros = (ts_micros / bucket_width_micros) * bucket_width_micros;
-		if (ts_micros < 0 && ts_micros % bucket_width_micros != 0) {
-			result_micros =
-			    SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(result_micros, bucket_width_micros);
+		int64_t past = DateTrunc::FloorMod(ts_micros, bucket_width_micros) -
+		               DateTrunc::FloorMod(origin_micros, bucket_width_micros);
+		if (past < 0) {
+			past += bucket_width_micros;
 		}
-		result_micros = AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(result_micros, origin_micros);
-
-		return Timestamp::FromEpochMicroSeconds(result_micros);
+		timestamp_t result;
+		if (!TrySubtractOperator::Operation(ts_micros, past, result.value) || !result.IsFinite()) {
+			DateTrunc::ThrowOutOfRange();
+		}
+		return result;
 	}
 
 	static inline date_t WidthConvertibleToMonthsCommon(int32_t bucket_width_months, int32_t ts_months,
@@ -406,6 +407,10 @@ static ScalarFunction NameBucketWidthTimestampOriginArguments(ScalarFunction fun
 	    .AddParameter("timestamp", type)
 	    .AddParameter("origin", type);
 	return fun;
+}
+
+timestamp_tz_t ZonedTimeBucket::FixedWidth(int64_t width, timestamp_tz_t instant, timestamp_tz_t origin) {
+	return timestamp_tz_t(TimeBucket::WidthConvertibleToMicrosCommon(width, instant.value, origin.value));
 }
 
 ScalarFunctionSet TimeBucketFun::GetFunctions() {

@@ -26,7 +26,7 @@ public:
 	}
 	//! Throws if 'snapshot_timestamp' lies beyond the current time
 	static IcebergSnapshotLookup FromTimestamp(timestamp_ms_t snapshot_timestamp);
-	static IcebergSnapshotLookup FromAtClause(optional_ptr<BoundAtClause> at);
+	static IcebergSnapshotLookup FromAtClause(const BoundAtClause *at);
 
 public:
 	SnapshotSource GetSource() const {
@@ -60,7 +60,7 @@ private:
 	}
 
 private:
-	const variant_t snapshot_source;
+	variant_t snapshot_source;
 };
 
 } // namespace duckdb

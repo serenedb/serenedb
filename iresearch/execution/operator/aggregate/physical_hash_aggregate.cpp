@@ -1,6 +1,5 @@
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -532,7 +531,7 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext &context, DataChunk 
 	}
 
 	aggregate_input_chunk.SetChildCardinality(chunk.size());
-	aggregate_input_chunk.Verify(context.client.db);
+	aggregate_input_chunk.Verify();
 
 	// For every grouping set there is one radix_table
 	for (idx_t i = 0; i < groupings.size(); i++) {

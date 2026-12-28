@@ -19,13 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
-#include <absl/strings/str_cat.h>
 
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/storage/standard_buffer_manager.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
-#include <string>
-#include <string_view>
+#include <memory>
 
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
@@ -34,26 +33,18 @@ namespace {
 
 constexpr duckdb::idx_t kMiB = 1024ULL * 1024ULL;
 
-class TemporaryMemoryManagerTest : public TestBase {};
-
-void Execute(duckdb::Connection& connection, std::string_view sql) {
-  auto result = connection.Query(std::string{sql});
-  EXPECT_FALSE(result->HasError()) << sql << ": " << result->GetError();
-}
+class TemporaryMemoryManagerTest : public TestBase {
+ private:
+  const tests::ScopedSetting _limit{"memory_limit", duckdb::Value{"64MiB"}};
+};
 
 }  // namespace
 
 TEST_F(TemporaryMemoryManagerTest, PreservesMinimumReservations) {
   for (const bool force_external : {false, true}) {
     SCOPED_TRACE(force_external);
-    auto db = tests::NewInstance();
-    duckdb::Connection connection{db};
+    duckdb::Connection connection;
     auto& context = *connection.context;
-    Execute(connection, "SET memory_limit='64MiB'");
-    Execute(
-      connection,
-      absl::StrCat("SET temp_directory='",
-                   (test_dir() / "temporary_memory_minimum").string(), "'"));
     absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
     if (force_external && !TestEnv::ArmFaultPoint("force_external")) {
       GTEST_SKIP() << "built without fault injection";
@@ -80,11 +71,9 @@ TEST_F(TemporaryMemoryManagerTest, PreservesMinimumReservations) {
 }
 
 TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {
-  auto db = tests::NewInstance();
-  duckdb::Connection connection{db};
+  duckdb::Connection connection;
   auto& context = *connection.context;
-  Execute(connection, "SET memory_limit='64MiB'");
-  Execute(connection, "SET temp_directory=''");
+  context.buffer_manager = std::make_unique<duckdb::StandardBufferManager>("");
 
   auto state = duckdb::TemporaryMemoryManager::Get(context).Register(context);
   state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);

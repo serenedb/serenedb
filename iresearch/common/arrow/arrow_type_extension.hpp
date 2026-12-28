@@ -17,15 +17,13 @@ namespace duckdb {
 class ArrowSchemaMetadata;
 struct DuckDBArrowSchemaHolder;
 
-struct DBConfig;
+struct RuntimeConfig;
 struct ArrowExtensionMetadata {
 public:
 	ArrowExtensionMetadata() {
 	}
 
 	ArrowExtensionMetadata(std::string extension_name, std::string vendor_name, std::string type_name, std::string arrow_format);
-
-	std::string ToString() const;
 
 	std::string GetExtensionName() const;
 
@@ -95,8 +93,6 @@ public:
 
 	LogicalType GetLogicalType() const;
 
-	bool HasType() const;
-
 	static void PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child,
 	                                const LogicalType &duckdb_type, ClientContext &context,
 	                                const ArrowTypeExtension &extension);
@@ -111,18 +107,6 @@ private:
 	ArrowExtensionMetadata extension_metadata;
 	//! Arrow Extension Type
 	std::shared_ptr<ArrowTypeExtensionData> type_extension;
-};
-
-struct TypeInfo {
-	explicit TypeInfo(const LogicalType &type);
-	explicit TypeInfo(std::string alias);
-	std::string alias;
-	LogicalTypeId type;
-	bool operator==(const TypeInfo &other) const;
-	template <typename H>
-	friend H AbslHashValue(H state, const TypeInfo &info) {
-		return H::combine(std::move(state), info.type, info.alias);
-	}
 };
 
 DUCKDB_API ArrowTypeExtension GetArrowExtension(ArrowExtensionMetadata info);

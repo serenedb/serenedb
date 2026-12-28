@@ -38,20 +38,6 @@ struct BaseCSVData : public TableFunctionData {
 	static void Validate(CSVReaderOptions &options);
 };
 
-struct ColumnInfo {
-	ColumnInfo() {
-	}
-	ColumnInfo(std::vector<std::string> names_p, std::vector<LogicalType> types_p) {
-		names = std::move(names_p);
-		types = std::move(types_p);
-	}
-	void Serialize(Serializer &serializer) const;
-	static ColumnInfo Deserialize(Deserializer &deserializer);
-
-	std::vector<std::string> names;
-	std::vector<LogicalType> types;
-};
-
 struct ReadCSVData : public BaseCSVData {
 	ReadCSVData();
 	//! If the sql types from the file were manually set
@@ -61,32 +47,6 @@ struct ReadCSVData : public BaseCSVData {
 	std::shared_ptr<CSVBufferManager> buffer_manager;
 	//! The CSV schema, in case there is a unified schema that all files must read
 	CSVSchema csv_schema;
-};
-
-struct SerializedCSVReaderOptions {
-	SerializedCSVReaderOptions() = default;
-	SerializedCSVReaderOptions(CSVOption<char> single_byte_delimiter, const CSVOption<std::string> &multi_byte_delimiter);
-
-	CSVReaderOptions options;
-	MultiFileOptions file_options;
-
-	void Serialize(Serializer &serializer) const;
-	static SerializedCSVReaderOptions Deserialize(Deserializer &deserializer);
-};
-
-struct SerializedReadCSVData {
-	std::vector<std::string> files;
-	std::vector<LogicalType> csv_types;
-	std::vector<std::string> csv_names;
-	std::vector<LogicalType> return_types;
-	std::vector<std::string> return_names;
-	idx_t filename_col_idx;
-	SerializedCSVReaderOptions options;
-	MultiFileReaderBindData reader_bind;
-	std::vector<ColumnInfo> column_info;
-
-	void Serialize(Serializer &serializer) const;
-	static SerializedReadCSVData Deserialize(Deserializer &deserializer);
 };
 
 struct CSVCopyFunction {

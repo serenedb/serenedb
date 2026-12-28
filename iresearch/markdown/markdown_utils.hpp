@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
+#include "iresearch/common/common.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 

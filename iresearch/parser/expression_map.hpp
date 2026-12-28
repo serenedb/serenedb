@@ -72,6 +72,8 @@ using parsed_expression_map_t = irs::containers::NodeHashMap<ExpressionKey<Parse
 
 template <typename T, typename V>
 class SubexpressionMap {
+	using Entries = irs::containers::NodeHashMap<ExpressionKey<T>, V>;
+
 public:
 	V &operator[](const T &expr) {
 		const auto nodes = expr.CountNodes();
@@ -83,25 +85,28 @@ public:
 		return entries[ExpressionKey<T>(expr)];
 	}
 
-	optional_ptr<V> Find(const T &expr) {
+	const Entries::value_type *Find(const T &expr) const {
 		const auto nodes = expr.CountNodes(largest_key);
 		if (nodes > largest_key || !key_sizes[nodes]) {
 			return nullptr;
 		}
 		const auto entry = entries.find(ExpressionKey<T>(expr));
-		return entry == entries.end() ? nullptr : &entry->second;
+		return entry == entries.end() ? nullptr : &*entry;
 	}
 
 	bool IsLargerThanKeys(const T &expr) const {
 		return expr.CountNodes(largest_key) > largest_key;
 	}
 
-	const auto &Entries() const {
-		return entries;
+	bool empty() const {
+		return entries.empty();
+	}
+	size_t size() const {
+		return entries.size();
 	}
 
 private:
-	irs::containers::NodeHashMap<ExpressionKey<T>, V> entries;
+	Entries entries;
 	idx_t largest_key = 0;
 	std::vector<bool> key_sizes;
 };

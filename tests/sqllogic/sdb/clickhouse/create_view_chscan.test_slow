@@ -7,19 +7,16 @@ control substitution on
 #
 # Supported: single-table views (projection / filter / aggregate, incl. COUNT(*)
 # which DuckDB renders as count_star() and we rewrite to count()), subquery
-# predicates, CREATE OR REPLACE, CREATE VIEW IF NOT EXISTS. Multi-table JOIN views
-# are NOT supported: DuckDB renders a parenthesized join (FROM (a JOIN b)) that the
-# ClickHouse SQL dialect rejects -- such a CREATE VIEW returns a clean CH error.
+# predicates, CREATE OR REPLACE, CREATE VIEW IF NOT EXISTS.
 #
-# The connector surfaces a ClickHouse view as a scannable TABLE entry (a scan
-# connector must not expand a remote view's query locally), so a created view is
-# read like a table and dropped with DROP TABLE, not DROP VIEW.
+# A view of ClickHouse is read there like a table (its query is never expanded
+# here), and it is a view for DDL: DROP VIEW drops it.
 
 statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chv (TYPE clickhouse);
 
 statement ok
-DROP TABLE IF EXISTS chv.default.cv_filter;
+DROP VIEW IF EXISTS chv.default.cv_filter;
 
 statement ok
 DROP TABLE IF EXISTS chv.default.cv_src;
@@ -95,14 +92,21 @@ CREATE VIEW chv.default.cv_cross AS SELECT id FROM chv2.default.cv_src;
 statement ok
 DETACH chv2;
 
-statement ok
+statement error
 DROP TABLE chv.default.cv_filter;
+----
+db error: ERROR: "cv_filter" is not a table
+HINT: Use DROP VIEW to remove a view.
+
 
 statement ok
-DROP TABLE chv.default.cv_agg;
+DROP VIEW chv.default.cv_filter;
 
 statement ok
-DROP TABLE chv.default.cv_sub;
+DROP VIEW chv.default.cv_agg;
+
+statement ok
+DROP VIEW chv.default.cv_sub;
 
 statement ok
 DROP TABLE chv.default.cv_src;

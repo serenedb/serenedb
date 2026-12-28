@@ -13,7 +13,10 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <string_view>
 
 namespace duckdb {
 
@@ -23,10 +26,10 @@ std::unique_ptr<FunctionData> TableFilterFunctions::Bind(BindScalarFunctionInput
 }
 
 bool TableFilterFunctions::IsTableFilterFunction(const Identifier &name) {
-	static const case_insensitive_set_view_t table_filter_functions {
-	    BloomFilterScalarFun::NAME, DynamicFilterScalarFun::NAME, OptionalFilterScalarFun::NAME,
-	    PrefixRangeScalarFun::NAME, SelectivityOptionalFilterScalarFun::NAME};
-	return table_filter_functions.contains(name.GetIdentifierName());
+	static constexpr std::string_view kFunctions[] {BloomFilterScalarFun::NAME, DynamicFilterScalarFun::NAME,
+	                                                OptionalFilterScalarFun::NAME, PrefixRangeScalarFun::NAME,
+	                                                SelectivityOptionalFilterScalarFun::NAME};
+	return absl::c_linear_search(kFunctions, std::string_view {name});
 }
 // LCOV_EXCL_STOP
 
@@ -124,21 +127,6 @@ std::string TableFilterFunctionToString(FunctionToStringInput &input) {
 void TableFilterFunctionSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                   const BoundScalarFunction &function) {
 	// Runtime state cannot be serialized - write nothing
-}
-
-std::unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	auto key_type = function.GetArguments().empty() ? LogicalType::ANY : function.GetArguments()[0];
-	if (function.GetName() == BloomFilterScalarFun::NAME) {
-		return std::make_unique<BloomFilterFunctionData>(std::shared_ptr<const BloomFilter>(), false, std::string(), key_type, 0.0f,
-		                                          idx_t(0));
-	}
-	if (function.GetName() == PrefixRangeScalarFun::NAME) {
-		return std::make_unique<PrefixRangeFunctionData>(nullptr, true, std::string(), key_type, 0.0f, idx_t(0));
-	}
-	if (function.GetName() == DynamicFilterScalarFun::NAME) {
-		return std::make_unique<DynamicFilterFunctionData>(nullptr);
-	}
-	throw InternalException("Unsupported table filter function %s during deserialization", function.GetName());
 }
 
 } // namespace duckdb

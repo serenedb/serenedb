@@ -24,7 +24,7 @@ BoundExpressionSQLExportState::CastToConstructedType(const LogicalType &type, st
 		    {BoundExpressionSQLExportState::UnsupportedFeature(path, "constant_type", ErrorData(ex).RawMessage())});
 	}
 	return BoundExpressionSQLExportResult::Success(
-	    SQLExportHelpers::SystemFunction("cast_to_type", std::move(arguments)));
+	    FunctionExpression::Builtin("cast_to_type", std::move(arguments)));
 }
 
 BoundExpressionSQLExportResult

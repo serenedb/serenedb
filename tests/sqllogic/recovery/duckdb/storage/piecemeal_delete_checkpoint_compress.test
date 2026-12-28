@@ -44,13 +44,16 @@ SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
 
 # an old snapshot must still block the compression: deletes that are not yet visible to all
 # transactions are not compressed
-# the import dropped immediate_transaction_mode, which serened has too (docs/reference/settings.md): con1's BEGIN takes its snapshot before con2's delete
-statement ok
-SET immediate_transaction_mode=true
-
 connection con1
 statement ok
 BEGIN
+
+# serened has no immediate_transaction_mode: con1 takes its snapshot with its first query, before con2's delete
+connection con1
+query
+SELECT COUNT(*) FROM tbl
+----
+61440
 
 connection con2
 statement count 38560

@@ -131,10 +131,8 @@ def test_shell_postgres_scanner_round_trip() -> None:
     k = conn_kwargs()
     table = f"shell_pgscan_{uuid.uuid4().hex[:10]}"
     sql = (
-        "SET pg_use_text_protocol = true; "
-        "SET pg_use_binary_copy = false; "
         f"ATTACH 'host={k['host']} port={k['port']} dbname={k['dbname']} "
-        f"user={k['user']}' AS sdb (TYPE postgres); "
+        f"user={k['user']}' AS sdb (TYPE postgres, use_text_protocol true, use_binary_copy false); "
         "USE sdb; "
         f"CREATE TABLE public.\"{table}\"(x INT, label VARCHAR); "
         f"INSERT INTO public.\"{table}\" "

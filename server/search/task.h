@@ -42,5 +42,6 @@ std::vector<std::shared_ptr<Store>> LiveStores();
 void PruneVersions(std::span<const Tick> running, Tick published,
                    std::span<const StoreSnapshots> stores);
 bool FreeVersions();
+void CloseStores();
 
 }  // namespace sdb::search

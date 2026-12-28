@@ -22,7 +22,6 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/acl.hpp>
 #include <iresearch/common/constants.hpp>
 #include <iresearch/pg/catalog/oids.hpp>
 #include <string_view>
@@ -34,8 +33,6 @@ inline constexpr int32_t kUtf8Encoding = 6;
 inline constexpr int32_t kLatin1Encoding = 8;
 
 #include "pg/catalog/generated/catalog_oids.gen.inc"
-
-inline constexpr duckdb::idx_t kRootUser = duckdb::BOOTSTRAP_ROLE_OID;
 
 inline constexpr duckdb::idx_t kPgAmInverted = irs::pg::kMinSystem + 300;
 inline constexpr duckdb::idx_t kPgAmIResearch = irs::pg::kMinSystem + 301;
@@ -88,7 +85,6 @@ inline constexpr std::array kSystemAccessMethods{
   SystemAccessMethod{kPgAmIResearch, "iresearch", 't', irs::pg::kInvalidOid},
 };
 
-inline constexpr duckdb::idx_t kFirstCollation = 32768;
 inline constexpr duckdb::idx_t kFirstBuiltinFunction = 65536;
 
 }  // namespace sdb::pg

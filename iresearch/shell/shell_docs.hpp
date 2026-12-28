@@ -14,10 +14,6 @@
 
 #include <functional>
 
-namespace duckdb {
-class DatabaseInstance;
-} // namespace duckdb
-
 namespace duckdb_shell {
 
 struct DocsRequest {
@@ -25,7 +21,6 @@ struct DocsRequest {
 	duckdb::idx_t width = 80;
 	bool color = false;
 	bool interactive = false;
-	duckdb::DatabaseInstance *instance = nullptr;
 };
 
 struct DocsCompletion {
@@ -36,8 +31,7 @@ struct DocsCompletion {
 
 struct DocsBackend {
 	std::function<bool(const DocsRequest &request, std::string &out)> run;
-	std::function<std::vector<DocsCompletion>(duckdb::DatabaseInstance *instance, const std::string &argument)>
-	    complete;
+	std::function<std::vector<DocsCompletion>(const std::string &argument)> complete;
 	std::function<bool()> offered;
 };
 

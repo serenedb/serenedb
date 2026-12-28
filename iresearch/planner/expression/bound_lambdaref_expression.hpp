@@ -59,7 +59,6 @@ public:
 	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 private:
 	//! Column index set by the binder, used to generate the final BoundReferenceExpression

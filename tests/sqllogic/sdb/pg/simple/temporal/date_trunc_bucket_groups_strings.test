@@ -54,9 +54,9 @@ query
 EXPLAIN (FORMAT compact) SELECT strftime(tstz, '%Y-%m-%d %H') AS h, count(*) AS c FROM tb GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=750) Projections: strftime(__internal_icu_date_trunc_unbucket('hour', #0), '%Y-%m-%d %H'), #1
+PROJECTION (est=750) Projections: strftime(__internal_icu_date_trunc_unbucket('local_hour', #0), '%Y-%m-%d %H'), #1
   PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
-    PROJECTION (est=1501) Projections: __internal_icu_date_trunc_bucket('hour', tstz)
+    PROJECTION (est=1501) Projections: __internal_icu_date_trunc_bucket('local_hour', tstz)
       IRESEARCH_SCAN (est=1501) Table: tb; Projections: tstz
 
 query

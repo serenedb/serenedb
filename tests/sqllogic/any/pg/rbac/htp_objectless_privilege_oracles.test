@@ -118,7 +118,7 @@ f	t	t
 statement error
 SELECT row_security_active('htp_nosuch_relation');
 ----
-db error: ERROR: relation "htp_nosuch_relation" does not exist
+db error: ERROR: relation "htp_nosuch_relation" does not exist<slt:ignore>
 
 
 

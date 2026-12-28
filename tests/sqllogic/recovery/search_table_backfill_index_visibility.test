@@ -38,6 +38,7 @@ statement error
 CREATE INDEX biv_id_idx ON biv USING inverted (tag, id);
 ----
 db error: ERROR: table "biv" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 

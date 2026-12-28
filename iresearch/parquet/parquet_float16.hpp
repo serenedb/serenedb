@@ -10,8 +10,6 @@
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
-
 namespace duckdb {
 
 float Float16ToFloat32(const uint16_t &float16_value);

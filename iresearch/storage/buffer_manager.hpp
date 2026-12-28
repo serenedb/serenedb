@@ -11,24 +11,24 @@
 #include "iresearch/common/enums/destroy_buffer_upon.hpp"
 #include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 
 namespace duckdb {
+
 class BlockMemory;
 class Allocator;
 class AsyncTask;
 class BufferPool;
 class TemporaryMemoryManager;
-class AttachedDatabase;
 class BlockManager;
-class DatabaseInstance;
 
 struct BlockLoad {
 	std::unique_ptr<FileBuffer> buffer;
-	TempBufferPoolReservation reservation;
+	BufferPoolReservation reservation;
 };
 
 class BufferManager {
@@ -39,11 +39,9 @@ class BufferManager {
 public:
 	BufferManager() {
 	}
-	virtual ~BufferManager() {
-	}
+	virtual ~BufferManager() = default;
 
 public:
-	DUCKDB_API static BufferManager &GetBufferManager(DatabaseInstance &db);
 	DUCKDB_API static BufferManager &GetBufferManager(ClientContext &context);
 	DUCKDB_API static const BufferManager &GetBufferManager(const ClientContext &context);
 	DUCKDB_API static idx_t GetAllocSize(const idx_t alloc_size);
@@ -113,10 +111,6 @@ public:
 
 	//! Get the buffer allocator.
 	virtual DUCKDB_API Allocator &GetBufferAllocator();
-	//! Reserve memory.
-	virtual DUCKDB_API void ReserveMemory(idx_t size);
-	//! Free reserved memory.
-	virtual DUCKDB_API void FreeReservedMemory(idx_t size);
 	//! GetMemoryUsageInfo returns MemoryInformation for each memory tag.
 	virtual std::vector<MemoryInformation> GetMemoryUsageInfo() const = 0;
 	//! Set a new memory limit.
@@ -130,7 +124,7 @@ public:
 	//! Get the temporary file information of each temporary file.
 	virtual std::vector<TemporaryFileInformation> GetTemporaryFiles();
 	//! Get the path to the temporary file directory.
-	virtual const std::string &GetTemporaryDirectory() const;
+	virtual std::string GetTemporaryDirectory() const = 0;
 	//! Set the path to the temporary file directory.
 	virtual void SetTemporaryDirectory(const std::string &new_dir);
 	//! Returns true, if the path to the temporary file directory is not empty.
@@ -142,10 +136,6 @@ public:
 	                                                      FileBufferType type = FileBufferType::MANAGED_BUFFER);
 	//! Get the buffer pool.
 	virtual BufferPool &GetBufferPool() const;
-	//! Get the const database.
-	virtual const DatabaseInstance &GetDatabase() const = 0;
-	//! Get the database.
-	virtual DatabaseInstance &GetDatabase() = 0;
 	//! Get the manager assigning reservations for temporary memory, e.g., for query intermediates.
 	virtual TemporaryMemoryManager &GetTemporaryMemoryManager();
 

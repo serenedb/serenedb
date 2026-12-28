@@ -150,7 +150,8 @@ std::string SignRs256(std::string_view private_key_pem,
     throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
                                                 OpenSslError());
   }
-  std::string signature(size, '\0');
+  std::string signature;
+  signature.resize_and_overwrite(size, [](char*, size_t n) { return n; });
   if (EVP_DigestSign(context.get(),
                      reinterpret_cast<unsigned char*>(signature.data()), &size,
                      data, message.size()) != 1) {

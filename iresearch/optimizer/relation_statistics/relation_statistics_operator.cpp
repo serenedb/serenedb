@@ -129,7 +129,7 @@ static std::optional<RelationStats> ExtractCrossProductStats(LogicalOperator &op
 	idx_t cardinality;
 	if (!TryMultiplyOperator::Operation(child_stats[0].get().cardinality, child_stats[1].get().cardinality,
 	                                    cardinality)) {
-		cardinality = NumericLimits<idx_t>::Maximum();
+		cardinality = std::numeric_limits<idx_t>::max();
 	}
 	return ProjectChildStats(op, child_stats, cardinality);
 }

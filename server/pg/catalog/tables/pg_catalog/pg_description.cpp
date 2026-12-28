@@ -18,31 +18,39 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <limits>
+#include <string_view>
 
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/comments.h"
+
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
 
-constexpr duckdb::CatalogType kTypes[] = {
-  duckdb::CatalogType::SCHEMA_ENTRY,    duckdb::CatalogType::TABLE_ENTRY,
-  duckdb::CatalogType::VIEW_ENTRY,      duckdb::CatalogType::INDEX_ENTRY,
-  duckdb::CatalogType::SEQUENCE_ENTRY,  duckdb::CatalogType::TYPE_ENTRY,
-  duckdb::CatalogType::MACRO_ENTRY,     duckdb::CatalogType::TABLE_MACRO_ENTRY,
-  duckdb::CatalogType::TOKENIZER_ENTRY,
+constexpr Kind kCommented[] = {
+  Kind::Schema, Kind::Table,    Kind::View,       Kind::Index,   Kind::Sequence,
+  Kind::Type,   Kind::Function, Kind::Dictionary, Kind::Trigger,
 };
+constexpr Kind kInPgClass[] = {Kind::Table, Kind::View, Kind::Index,
+                               Kind::Sequence};
+constexpr Kind kConstrained[] = {Kind::Table, Kind::Type};
+constexpr Kind kTriggers[] = {Kind::Trigger};
+constexpr Kind kServers[] = {Kind::Server};
 
-constexpr SystemKindTypes kClasses[] = {
-  {kPgNamespaceTable, kSchemaTypes},
-  {kPgClassTable, std::span{kSchemaObjectTypes}.first<4>()},
-  {kPgTypeTable, kTypeTypes},
-  {kPgProcTable, kFunctionTypes},
-  {kPgTsDictTable, kTokenizerTypes},
+constexpr SystemKinds kClasses[] = {
+  {kPgNamespaceTable, kSchemas},
+  {kPgClassTable, kInPgClass},
+  {kPgTypeTable, kTypes},
+  {kPgProcTable, kFunctions},
+  {kPgTsDictTable, kDictionaries},
+  {kPgTriggerTable, kTriggers},
+  {kPgConstraintTable, kConstrained},
+  {kPgForeignServerTable, kServers},
+  {kPgSubscriptionTable, kSubscriptions},
 };
 
 constexpr SystemIndex kIndexes[] = {
@@ -50,10 +58,23 @@ constexpr SystemIndex kIndexes[] = {
   {kPgDescriptionSql["classoid"], SystemLookup::Kind, kClasses},
 };
 
+SystemRows<BuiltinDescription> LoadBuiltinDescriptions(duckdb::ClientContext&) {
+  return BuiltinDescriptions();
+}
+
+constexpr ArrayKey<BuiltinDescription> kBuiltinKeys[] = {
+  {kPgDescriptionSql["classoid"],
+   SortedBy<BuiltinDescription, &BuiltinDescription::classid>},
+};
+
+constexpr SystemFact kBuiltinFacts[] = {
+  {kPgDescriptionSql["objoid"], 0, irs::pg::kMinSystem - 1},
+};
+
 struct Description {
-  duckdb::idx_t objoid;
-  duckdb::idx_t classoid;
-  int32_t objsubid;
+  Oid objoid = 0;
+  duckdb::idx_t classoid = 0;
+  int32_t objsubid = 0;
   std::string_view text;
 };
 
@@ -62,83 +83,92 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
   using SystemTableScan::SystemTableScan;
 
   static constexpr std::tuple kSources{
-    CatalogSource{kTypes, SystemSchemas::Skip, kIndexes}};
+    ArraySource<BuiltinDescription>{&LoadBuiltinDescriptions, kBuiltinKeys,
+                                    kBuiltinFacts},
+    CatalogSource{
+      .scope = SystemScope::Schemas,
+      .kinds = kCommented,
+      .indexes = kIndexes,
+    },
+    CatalogSource{
+      .scope = SystemScope::Place,
+      .kinds = kSubscriptions,
+      .indexes = kIndexes,
+    },
+    CatalogSource{
+      .scope = SystemScope::Instance,
+      .kinds = kServers,
+      .indexes = kIndexes,
+    }};
 
   static constexpr auto kDescription =
     Shape<kSql, const Description>(Col<"objoid">(&Description::objoid),
                                    Col<"classoid">(&Description::classoid),
                                    Col<"objsubid">(&Description::objsubid),
-                                   Col<"description">(&Description::text));
+                                   Col<"description">([](const auto& row) {
+                                     return SystemStableText{row.text};
+                                   }));
 
-  void Row(const duckdb::SchemaCatalogEntry& schema) {
-    Comment(kPgNamespaceTable, schema.oid, 0, schema.comment);
+  void Row(const BuiltinDescription& row) {
+    if (IsListed(row)) {
+      Emit<kDescription>({static_cast<Oid>(row.objid),
+                          static_cast<duckdb::idx_t>(row.classid), 0,
+                          row.text});
+    }
   }
 
-  void Row(const duckdb::IndexCatalogEntry& index) {
-    Comment(kPgClassTable, index.oid, 0, index.comment);
-  }
-
-  void Row(const duckdb::SequenceCatalogEntry& sequence) {
-    Comment(kPgClassTable, sequence.oid, 0, sequence.comment);
-  }
-
-  void Row(const duckdb::TypeCatalogEntry& type) {
-    Comment(kPgTypeTable, type.oid, 0, type.comment);
-  }
-
-  void Row(const duckdb::MacroCatalogEntry& macro) {
-    for (const auto& overload : macro.macros) {
-      if (ShowsOverload(macro, *overload)) {
-        Comment(kPgProcTable, macro.OverloadOid(*overload), 0,
-                macro.OverloadComment(*overload));
+  template<typename D>
+  void Row(const Object& object, const D& definition) {
+    const auto& header = object.header;
+    if (const auto comment = CommentOf(object); !comment.empty()) {
+      Emit<kDescription>({header.oid, ClassOf(header.kind), 0, comment});
+    }
+    if (header.parts.empty()) {
+      return;
+    }
+    if constexpr (std::is_same_v<D, catalog::TableDefinition>) {
+      Columns(object, definition.columns);
+      for (const auto& constraint : definition.constraints) {
+        OfPart(object, constraint.oid, kPgConstraintTable);
+        if (constraint.index != 0) {
+          OfPart(object, constraint.index, kPgClassTable);
+        }
       }
-    }
-  }
-
-  void Row(const catalog::TokenizerCatalogEntry& tokenizer) {
-    Comment(kPgTsDictTable, tokenizer.oid, 0, tokenizer.comment);
-  }
-
-  void Row(const duckdb::TableCatalogEntry& table) {
-    if (!Allows<"objoid">(table.oid)) {
-      return;
-    }
-    Comment(kPgClassTable, table.oid, 0, table.comment);
-    if (!Allows<"objsubid">(1, std::numeric_limits<int32_t>::max())) {
-      return;
-    }
-    for (const auto& column : table.GetColumns().Logical()) {
-      Comment(kPgClassTable, table.oid, Attnum(column), column.Comment());
-    }
-  }
-
-  void Row(duckdb::ViewCatalogEntry& view) {
-    if (!Allows<"objoid">(view.oid)) {
-      return;
-    }
-    Comment(kPgClassTable, view.oid, 0, view.comment);
-    if (!Allows<"objsubid">(1, std::numeric_limits<int32_t>::max())) {
-      return;
-    }
-    if (const auto columns = ViewColumns(Context(), view)) {
-      for (size_t i = 0; i < columns->names.size(); ++i) {
-        Comment(kPgClassTable, view.oid, static_cast<int32_t>(i + 1),
-                view.GetColumnComment(i));
+    } else if constexpr (std::is_same_v<D, catalog::ViewDefinition>) {
+      Columns(object, definition.columns);
+    } else if constexpr (std::is_same_v<D, catalog::TypeDefinition>) {
+      if (definition.domain) {
+        OfPart(object, definition.domain->not_null_oid, kPgConstraintTable);
+        for (const auto& check : definition.domain->checks) {
+          OfPart(object, check.oid, kPgConstraintTable);
+        }
       }
     }
   }
 
  private:
-  void Comment(duckdb::idx_t classoid, duckdb::idx_t objoid, int32_t objsubid,
-               const duckdb::Value& comment) {
-    if (const auto* text = CommentText(comment)) {
-      Emit<kDescription>({objoid, classoid, objsubid, *text});
+  template<typename C>
+  void Columns(const Object& relation, const C& columns) {
+    int32_t attnum = 0;
+    for (const auto& column : columns) {
+      ++attnum;
+      if (const auto comment = CommentOf(relation, column.oid);
+          !comment.empty()) {
+        Emit<kDescription>(
+          {relation.header.oid, kPgClassTable, attnum, comment});
+      }
+    }
+  }
+
+  void OfPart(const Object& owner, Oid oid, duckdb::idx_t classoid) {
+    if (const auto comment = CommentOf(owner, oid); !comment.empty()) {
+      Emit<kDescription>({oid, classoid, 0, comment});
     }
   }
 };
 
 }  // namespace
 
-SystemTable gPgDescription = SystemTableOf<PgDescription>();
+constinit const SystemTable gPgDescription = SystemTableOf<PgDescription>();
 
 }  // namespace sdb::pg

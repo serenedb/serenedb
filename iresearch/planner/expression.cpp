@@ -19,8 +19,7 @@ std::unique_ptr<Expression> Expression::PreserveReturnType(const LogicalType &ty
 	return replacement;
 }
 
-Expression::~Expression() {
-}
+Expression::~Expression() = default;
 
 bool Expression::IsAggregate() const {
 	return ExpressionIterator::AnyChild(*this, [](const Expression &child) { return child.IsAggregate(); });

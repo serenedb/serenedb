@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: MATCH_RECOGNIZE MEASURES - variable scoped references, aggregates, CLASSIFIER, MATCH_NUMBER
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 statement ok
 create table ev(i integer, v integer);

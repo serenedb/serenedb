@@ -1,0 +1,77 @@
+# A row that a macro is given is a value, whether the body reads it once or
+# twice.
+
+statement ok
+CREATE MACRO mra_equal(p, q) AS p = q;
+
+
+statement ok
+CREATE MACRO mra_equal_twice(p, q) AS (p = q) AND (p = q);
+
+
+statement ok
+CREATE MACRO mra_less(p, q) AS p < q;
+
+
+statement ok
+CREATE MACRO mra_less_twice(p, q) AS (p < q) AND (p < q);
+
+
+statement ok
+CREATE MACRO mra_between(p, q) AS p BETWEEN q AND q;
+
+
+statement ok
+CREATE MACRO mra_written(p) AS ROW(p, NULL::INT) = ROW(p, NULL::INT);
+
+
+statement ok
+CREATE MACRO mra_pass(p) AS p;
+
+
+query
+SELECT mra_equal(ROW(a, NULL::INT), ROW(a, NULL::INT)) AS equal, mra_equal_twice(ROW(a, NULL::INT), ROW(a, NULL::INT)) AS equal_twice,
+       mra_less(ROW(a, 2), ROW(a, NULL::INT)) AS less, mra_less_twice(ROW(a, 2), ROW(a, NULL::INT)) AS less_twice,
+       mra_between(ROW(a, NULL::INT), ROW(a, NULL::INT)) AS between
+FROM (VALUES (1), (2)) t(a);
+----
+equal	equal_twice	less	less_twice	between
+t	t	t	t	t
+t	t	t	t	t
+
+
+query
+SELECT mra_written(a) AS in_body, mra_pass(ROW(a, NULL::INT) = ROW(a, NULL::INT)) AS in_argument, mra_pass(ROW(a, NULL::INT) BETWEEN ROW(a, 1) AND ROW(a, 2)) AS between_in_argument
+FROM (VALUES (1), (2)) t(a);
+----
+in_body	in_argument	between_in_argument
+NULL	NULL	NULL
+NULL	NULL	NULL
+
+
+statement ok
+DROP MACRO mra_pass;
+
+
+statement ok
+DROP MACRO mra_written;
+
+
+statement ok
+DROP MACRO mra_between;
+
+
+statement ok
+DROP MACRO mra_less_twice;
+
+
+statement ok
+DROP MACRO mra_less;
+
+
+statement ok
+DROP MACRO mra_equal_twice;
+
+
+statement ok
+DROP MACRO mra_equal;

@@ -94,10 +94,6 @@ public:
 
 	std::string GetName() const override;
 
-	void SetDisabledFileSystems(const std::vector<std::string> &names) override;
-	bool SubSystemIsDisabled(const std::string &name) override;
-	bool IsDisabledForPath(const std::string &path) override;
-
 	std::string PathSeparator(const std::string &path) override;
 
 	std::string CanonicalizePath(const std::string &path_p, optional_ptr<FileOpener> opener) override;
@@ -125,7 +121,6 @@ protected:
 private:
 	struct SubSystem {
 		std::atomic<FileSystem *> file_system {nullptr};
-		std::atomic<bool> disabled {false};
 		std::string name;
 		std::unique_ptr<FileSystem> owner;
 	};
@@ -136,15 +131,8 @@ private:
 		std::unique_ptr<CompressedFileSystem> owner;
 	};
 
-	struct SubSystemMatch {
-		std::reference_wrapper<SubSystem> sub_system;
-		std::reference_wrapper<FileSystem> file_system;
-	};
-
 	FileSystem &FindFileSystem(const std::string &path);
-	SubSystemMatch FindSubSystem(const std::string &path);
 	optional_ptr<SubSystem> FindRegistered(const std::string &name);
-	optional_ptr<SubSystem> FindRemovable(const std::string &name) ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry_lock);
 	// Return nullptr if compression is not involved, throw exception if compression is requested but no usable
 	// filesystem gets registered.
 	optional_ptr<CompressedFileSystem> FindCompressionFileSystem(const FileCompressionType &compression,
@@ -152,8 +140,6 @@ private:
 
 private:
 	absl::Mutex registry_lock;
-	irs::containers::NodeHashSet<std::string> disabled_file_systems ABSL_GUARDED_BY(registry_lock);
-	std::atomic<bool> any_disabled {false};
 	SubSystem default_file_system;
 	std::array<SubSystem, MAX_SUB_SYSTEMS> sub_systems;
 	std::atomic<idx_t> sub_system_count {0};

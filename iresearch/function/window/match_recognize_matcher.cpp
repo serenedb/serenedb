@@ -5,20 +5,19 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <numeric>
+
 namespace duckdb {
 
 //! The fewest rows a pattern node can match, which bounds how often a repetition of it is reachable
 static idx_t MinConsumption(const MatchRecognizePattern &node) {
-	const auto saturating_add = [](idx_t left, idx_t right) {
-		return left > NumericLimits<idx_t>::Maximum() - right ? NumericLimits<idx_t>::Maximum() : left + right;
-	};
 	switch (node.type) {
 	case MatchRecognizePatternType::SYMBOL:
 		return 1;
 	case MatchRecognizePatternType::CONCATENATION: {
 		idx_t total = 0;
 		for (auto &child : node.children) {
-			total = saturating_add(total, MinConsumption(*child));
+			total = std::saturating_add(total, MinConsumption(*child));
 		}
 		return total;
 	}
@@ -28,10 +27,7 @@ static idx_t MinConsumption(const MatchRecognizePattern &node) {
 		if (!node.min_count.IsValid() || node.min_count.GetIndex() == 0) {
 			return 0;
 		}
-		const auto child = MinConsumption(*node.children[0]);
-		const auto count = node.min_count.GetIndex();
-		return child != 0 && count > NumericLimits<idx_t>::Maximum() / child ? NumericLimits<idx_t>::Maximum()
-		                                                                     : child * count;
+		return std::saturating_mul(MinConsumption(*node.children[0]), node.min_count.GetIndex());
 	}
 	default:
 		// an anchor takes no row
@@ -147,7 +143,7 @@ PatternMatcher::PatternMatcher(ClientContext &context_p, const PatternProgram &p
 		return;
 	}
 	const auto rows = row_count + 1;
-	if (program.code.size() > NumericLimits<idx_t>::Maximum() / rows) {
+	if (program.code.size() > std::numeric_limits<idx_t>::max() / rows) {
 		throw OutOfMemoryException("The MATCH_RECOGNIZE pattern needs a record per instruction per row, which does "
 		                           "not fit in memory for %llu instructions over %llu rows",
 		                           program.code.size(), row_count);
@@ -166,7 +162,7 @@ idx_t PatternMatcher::StateLimit(idx_t rows) const {
 		return 0;
 	}
 	const auto states_per_instruction = 2 * (rows + 1);
-	if (program.code.size() > NumericLimits<idx_t>::Maximum() / states_per_instruction) {
+	if (program.code.size() > std::numeric_limits<idx_t>::max() / states_per_instruction) {
 		return 0;
 	}
 	return std::max(max_states, program.code.size() * states_per_instruction);

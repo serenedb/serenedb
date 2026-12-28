@@ -11,6 +11,7 @@
 #include "iresearch/common/constants.hpp"
 
 #include <utility>
+#include <compare>
 
 namespace duckdb {
 
@@ -28,27 +29,9 @@ struct TypedIndex {
 		return index != DConstants::INVALID_INDEX;
 	}
 
-	friend bool operator==(const T &lhs, const T &rhs) {
-		return lhs.index == rhs.index;
-	}
-	friend bool operator!=(const T &lhs, const T &rhs) {
-		return lhs.index != rhs.index;
-	}
-	friend bool operator<(const T &lhs, const T &rhs) {
-		return lhs.index < rhs.index;
-	}
-	friend bool operator>(const T &lhs, const T &rhs) {
-		return lhs.index > rhs.index;
-	}
-	friend bool operator<=(const T &lhs, const T &rhs) {
-		return lhs.index <= rhs.index;
-	}
-	friend bool operator>=(const T &lhs, const T &rhs) {
-		return lhs.index >= rhs.index;
-	}
-
+	auto operator<=>(const TypedIndex &rhs) const = default;
 	template <typename H>
-	friend H AbslHashValue(H state, const T &value) {
+	friend H AbslHashValue(H state, const TypedIndex &value) {
 		return H::combine(std::move(state), value.index);
 	}
 };

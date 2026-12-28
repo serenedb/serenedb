@@ -1,33 +1,22 @@
 #include "iresearch/parser/peg/parser_packrat.hpp"
 
+#include "iresearch/parser/peg/matcher.hpp"
+
 namespace duckdb {
 
-ParserPackratCache::ParserPackratCache(ArenaAllocator &arena_p, idx_t first_token_p, idx_t slot_count_p)
-    : arena(arena_p), first_token(first_token_p), slot_count(slot_count_p) {
+ParserPackratCache::ParserPackratCache(ParseResultAllocator &allocator_p, idx_t first_token_p, idx_t slot_count_p)
+    : allocator(allocator_p), first_token(first_token_p), slot_count(slot_count_p) {
 }
 
-void ParserPackratCache::Store(idx_t slot, idx_t token_index, const ParserPackratEntry &entry) {
-	if (slot >= slot_count || token_index < first_token) {
-		return;
+void ParserPackratCache::AddBlock(idx_t index) {
+	if (index >= blocks.size()) {
+		const auto count = std::max((index / slot_count + 1) * slot_count, 2 * blocks.size());
+		auto grown = reinterpret_cast<ParserPackratEntry **>(allocator.Allocate(count * sizeof(ParserPackratEntry *)));
+		std::fill(std::uninitialized_copy(blocks.begin(), blocks.end(), grown), grown + count, nullptr);
+		blocks = {grown, count};
 	}
-	auto offset = token_index - first_token;
-	auto row = offset / BLOCK_TOKENS;
-	if (row >= row_count) {
-		row_count = row + 1;
-		blocks.resize(row_count * slot_count);
-	}
-	auto &block = blocks[row * slot_count + slot];
-	if (!block) {
-		block = reinterpret_cast<ParserPackratEntry *>(
-		    arena.AllocateAligned(BLOCK_TOKENS * (sizeof(ParserPackratEntry) + sizeof(bool))));
-		memset(CachedFlags(block), 0, BLOCK_TOKENS * sizeof(bool));
-	}
-	auto index = offset % BLOCK_TOKENS;
-	auto cached = CachedFlags(block);
-	if (!cached[index]) {
-		new (block + index) ParserPackratEntry(entry);
-		cached[index] = true;
-	}
+	blocks[index] = reinterpret_cast<ParserPackratEntry *>(allocator.Allocate(BLOCK_TOKENS * sizeof(ParserPackratEntry)));
+	std::uninitialized_value_construct_n(blocks[index], BLOCK_TOKENS);
 }
 
 } // namespace duckdb

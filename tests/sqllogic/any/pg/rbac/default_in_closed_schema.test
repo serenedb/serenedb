@@ -1,0 +1,92 @@
+# A default belongs to its table: a role that may write the table gets it, also when the default calls a function in a
+# schema the role can't use, and however the statement asks for it.
+
+statement ok
+CREATE SCHEMA dcs_util;
+
+
+statement ok
+CREATE FUNCTION dcs_util.tenant() RETURNS TEXT LANGUAGE sql AS 'SELECT ''acme''';
+
+
+statement ok
+CREATE TABLE dcs_items (id INT PRIMARY KEY, tenant TEXT DEFAULT dcs_util.tenant());
+
+
+statement ok
+CREATE ROLE dcs_loader;
+
+
+statement ok
+GRANT INSERT, SELECT, UPDATE ON dcs_items TO dcs_loader;
+
+
+statement ok
+SET ROLE dcs_loader;
+
+
+statement ok
+INSERT INTO dcs_items (id) VALUES (1);
+
+
+statement ok
+INSERT INTO dcs_items VALUES (2, DEFAULT), (3, 'own');
+
+
+query
+SELECT id, tenant FROM dcs_items ORDER BY id;
+----
+id	tenant
+1	acme
+2	acme
+3	own
+
+
+statement ok
+INSERT INTO dcs_items VALUES (3, 'other') ON CONFLICT (id) DO UPDATE SET tenant = DEFAULT;
+
+
+query
+SELECT id, tenant FROM dcs_items ORDER BY id;
+----
+id	tenant
+1	acme
+2	acme
+3	acme
+
+
+statement ok
+UPDATE dcs_items SET tenant = 'own';
+
+
+statement ok
+UPDATE dcs_items SET tenant = DEFAULT WHERE id = 1;
+
+
+query
+SELECT id, tenant FROM dcs_items ORDER BY id;
+----
+id	tenant
+1	acme
+2	own
+3	own
+
+
+statement error (permission denied for schema dcs_util|function "dcs_util.tenant" does not exist)
+SELECT dcs_util.tenant();
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP TABLE dcs_items;
+
+
+statement ok
+DROP SCHEMA dcs_util CASCADE;
+
+
+statement ok
+DROP ROLE dcs_loader;

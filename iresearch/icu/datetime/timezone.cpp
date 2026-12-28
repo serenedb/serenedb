@@ -1,8 +1,7 @@
 #include "iresearch/icu/datetime/timezone.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/string_util.hpp"
+#include <algorithm>
 #include "iresearch/icu/datetime/grego.hpp"
 
 #include <absl/strings/ascii.h>
@@ -379,7 +378,7 @@ void OlsonTimeZone::GetOffsetFromLocal(int64_t millis, LocalOption non_existing,
 }
 
 bool OlsonTimeZone::GetNextTransition(int64_t millis, bool inclusive, TimeZoneTransition &transition) const {
-	const auto final_start = final_zone ? final_start_millis : NumericLimits<int64_t>::Maximum();
+	const auto final_start = final_zone ? final_start_millis : std::numeric_limits<int64_t>::max();
 	const auto begin = data.transitions;
 	const auto end = data.transitions + data.transition_count;
 	auto next = std::partition_point(begin, end, [&](int64_t seconds) {
@@ -548,7 +547,7 @@ const std::vector<std::string> &TimeZone::GetAvailableIds() {
 		for (idx_t i = 0; i < tz.zone_count; i++) {
 			// Etc/Unknown is the placeholder for an unidentified zone, so it is not listed
 			// even though it can be looked up
-			if (StringUtil::Equals(tz.zones[i].name, "Etc/Unknown")) {
+			if (std::string_view {tz.zones[i].name} == "Etc/Unknown") {
 				continue;
 			}
 			result.emplace_back(tz.zones[i].name);
@@ -586,7 +585,7 @@ static std::unique_ptr<TimeZone> TryCreateFromWindowsName(const std::string &nam
 		if (region == entry.region) {
 			return TimeZone::TryCreate(entry.zone);
 		}
-		if (StringUtil::Equals(entry.region, "001")) {
+		if (std::string_view {entry.region} == "001") {
 			fallback = &entry;
 		}
 	}

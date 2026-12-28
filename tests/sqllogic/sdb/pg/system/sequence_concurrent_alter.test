@@ -40,6 +40,8 @@ n
 3
 
 
+# A restart counts for the others once it is committed, and until then nextval
+# goes on for them.
 connection s1
 statement ok
 BEGIN
@@ -51,10 +53,19 @@ ALTER SEQUENCE sca_seq RESTART WITH 100
 
 
 connection s2
-statement error
-SELECT nextval('sca_seq')
+query
+SELECT nextval('sca_seq') AS n
 ----
-db error: ERROR: Transaction conflict: sequence "sca_seq" was altered by another transaction
+n
+4
+
+
+connection s1
+query
+SELECT nextval('sca_seq') AS n
+----
+n
+100
 
 
 connection s1
@@ -67,9 +78,85 @@ query
 SELECT nextval('sca_seq') AS n
 ----
 n
-4
+5
 
 
+# Rows with values that the restarted sequence gives again can't be committed.
+statement ok
+CREATE TABLE sca_rows (id BIGINT DEFAULT nextval('sca_seq'), v INT)
+
+
+connection s2
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
+INSERT INTO sca_rows (v) VALUES (1)
+
+
+connection s1
+statement ok
+ALTER SEQUENCE sca_seq RESTART
+
+
+connection s2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "sca_seq"
+
+
+connection s2
+query
+SELECT nextval('sca_seq') AS n
+----
+n
+1
+
+
+# The same while the restart isn't committed yet.
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+ALTER SEQUENCE sca_seq RESTART
+
+
+connection s2
+statement error
+INSERT INTO sca_rows (v) VALUES (2)
+----
+db error: ERROR: could not serialize access due to concurrent update of "sca_seq"
+
+
+connection s1
+statement ok
+ROLLBACK
+
+
+connection s2
+statement ok
+INSERT INTO sca_rows (v) VALUES (3)
+
+
+connection s2
+query
+SELECT id, v FROM sca_rows
+----
+id	v
+3	3
+
+
+statement ok
+DROP TABLE sca_rows
+
+
+# A new name stops nobody.
 connection s1
 statement ok
 BEGIN
@@ -81,10 +168,11 @@ ALTER SEQUENCE sca_seq RENAME TO sca_seq2
 
 
 connection s2
-statement error
-SELECT nextval('sca_seq')
+query
+SELECT nextval('sca_seq') AS n
 ----
-db error: ERROR: Transaction conflict: sequence "sca_seq" was altered by another transaction
+n
+4
 
 
 connection s1

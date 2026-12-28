@@ -117,7 +117,7 @@ std::unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, std::
 		idx_t uncommon = 0;
 		ForEachTerm(*branches[i], [&](const Expression &term) {
 			const auto position = candidate_positions.Find(term);
-			auto *candidate = position ? &candidates[position->GetIndex()] : nullptr;
+			auto *candidate = position ? &candidates[position->second.GetIndex()] : nullptr;
 			if (!candidate || candidate->branches < branches_seen) {
 				uncommon++;
 			} else if (candidate->branches == branches_seen) {

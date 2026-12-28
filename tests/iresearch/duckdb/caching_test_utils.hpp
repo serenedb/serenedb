@@ -24,23 +24,11 @@
 #include <iresearch/common/local_file_system.hpp>
 #include <iresearch/common/open_file_info.hpp>
 #include <iresearch/common/query_context.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "test_resources.hpp"
-
 namespace tests {
-
-// Each cache needs its own database so a previous test cannot satisfy a read.
-// SereneDB creates isolated in-memory instances through the test engine.
-inline duckdb::DuckDB NewCachingInstance() {
-  duckdb::DBConfig config;
-  config.SetOptionByName("cache_local_files", duckdb::Value::BOOLEAN(true));
-  return NewInstance(config);
-}
 
 class CachingTestFile {
  public:

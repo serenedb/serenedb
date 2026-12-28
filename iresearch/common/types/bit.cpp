@@ -6,6 +6,7 @@
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/bytes_utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -323,14 +324,24 @@ idx_t Bit::OctetLength(bitstring_t bits) {
 }
 
 idx_t Bit::BitCount(bitstring_t bits) {
-	idx_t count = 0;
-	const char *buf = bits.GetData();
-	for (idx_t byte_idx = 1; byte_idx < OctetLength(bits) + 1; byte_idx++) {
-		for (idx_t bit_idx = 0; bit_idx < 8; bit_idx++) {
-			count += (buf[byte_idx] & (1 << bit_idx)) ? 1 : 0;
-		}
-	}
+	const auto count = irs::CountSetBits(
+	    OctetLength(bits), [](uint64_t word) { return word; }, const_data_ptr_cast(bits.GetData()) + 1);
 	return count - GetBitPadding(bits);
+}
+
+idx_t Bit::CountDifferent(bitstring_t left, bitstring_t right) {
+	D_ASSERT(BitLength(left) == BitLength(right));
+	return irs::CountSetBits(
+	    OctetLength(left), [](uint64_t l, uint64_t r) { return l ^ r; }, const_data_ptr_cast(left.GetData()) + 1,
+	    const_data_ptr_cast(right.GetData()) + 1);
+}
+
+idx_t Bit::CountCommon(bitstring_t left, bitstring_t right) {
+	D_ASSERT(BitLength(left) == BitLength(right));
+	const auto count = irs::CountSetBits(
+	    OctetLength(left), [](uint64_t l, uint64_t r) { return l & r; }, const_data_ptr_cast(left.GetData()) + 1,
+	    const_data_ptr_cast(right.GetData()) + 1);
+	return count - GetBitPadding(left);
 }
 
 idx_t Bit::BitPosition(bitstring_t substring, bitstring_t bits) {

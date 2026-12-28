@@ -140,7 +140,7 @@ optional_ptr<SchedulerAccount> TaskSchedulerQueue::Level::Top() {
 	if (position != SLOTS) {
 		return buckets[position].head;
 	}
-	int64_t lowest = NumericLimits<int64_t>::Maximum();
+	int64_t lowest = std::numeric_limits<int64_t>::max();
 	for (auto account = buckets[OVERFLOW_BUCKET].head; account; account = account->bucket_next) {
 		lowest = std::min(lowest, account->key);
 	}
@@ -487,7 +487,6 @@ ProducerToken::ProducerToken(TaskScheduler &scheduler_p, std::shared_ptr<Schedul
     : scheduler(scheduler_p), account(std::move(account_p)), tasks(std::make_unique<SchedulerProducerTasks>(*account->tasks)) {
 }
 
-ProducerToken::~ProducerToken() {
-}
+ProducerToken::~ProducerToken() = default;
 
 } // namespace duckdb

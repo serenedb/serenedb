@@ -1,10 +1,10 @@
 #include "iresearch/optimizer/remove_redundant_order_keys.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include "catalog/definition.h"
+#include "connector/relation_plan.hpp"
+#include "connector/table_columns.h"
+#include <algorithm>
 #include "iresearch/function/window/window_boundaries_state.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
@@ -47,8 +47,8 @@ private:
 void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
 	VisitOperatorChildren(get);
 
-	// the keys of any table its catalog enforces the unique constraints of - its scan produces each row once
-	auto table = get.GetTable();
+	// a table enforces its keys, and its scan produces each row once
+	const auto *table = get.GetTable();
 	if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
 		return;
 	}
@@ -60,40 +60,22 @@ void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
 		}
 		column_bindings.emplace(column_index.GetPrimaryIndex(), binding);
 	}
-	auto &columns = table->GetColumns();
-	auto &constraints = table->GetConstraints();
-	irs::containers::NodeHashSet<idx_t> not_null_columns;
-	for (auto &constraint : constraints) {
-		if (constraint->type == ConstraintType::NOT_NULL) {
-			not_null_columns.insert(constraint->Cast<NotNullConstraint>().index.index);
-		}
-	}
-	for (auto &constraint : constraints) {
-		if (constraint->type != ConstraintType::UNIQUE) {
+	const sdb::connector::NotNullColumns not_null {table->constraints};
+	for (const auto &key : sdb::connector::KeysOf(*get.relation)) {
+		if (key.deferred) {
 			continue;
 		}
-		auto &unique = constraint->Cast<UniqueConstraint>();
-		if (unique.IsDeferred()) {
-			continue;
-		}
-		auto &names = unique.GetColumnNames();
-		if (!unique.HasIndex() &&
-		    !absl::c_all_of(names, [&](const Identifier &name) { return columns.ColumnExists(name); })) {
-			continue;
-		}
-		column_binding_set_t key;
-		bool usable = true;
-		for (auto &column : unique.GetLogicalIndexes(columns)) {
-			auto entry = column_bindings.find(column.index);
-			if (entry == column_bindings.end() ||
-			    (!unique.IsPrimaryKey() && not_null_columns.find(column.index) == not_null_columns.end())) {
-				usable = false;
-				break;
+		column_binding_set_t bindings;
+		const bool usable = absl::c_all_of(key.columns, [&](uint32_t column) {
+			const auto entry = column_bindings.find(column);
+			if (entry == column_bindings.end() || (!key.primary && !not_null.Has(table->columns[column].oid))) {
+				return false;
 			}
-			key.insert(entry->second);
-		}
-		if (usable && !key.empty()) {
-			result.push_back(std::move(key));
+			bindings.insert(entry->second);
+			return true;
+		});
+		if (usable && !bindings.empty()) {
+			result.push_back(std::move(bindings));
 		}
 	}
 }

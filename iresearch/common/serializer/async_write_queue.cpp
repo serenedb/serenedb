@@ -1,6 +1,6 @@
 #include "iresearch/common/serializer/async_write_queue.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/helper.hpp"
@@ -8,6 +8,8 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+
+#include <absl/cleanup/cleanup.h>
 
 #include <cstring>
 #include <exception>
@@ -41,33 +43,6 @@ AsyncWriteQueue::PendingRequest::PendingRequest(AsyncWriteRequest request_p, idx
 idx_t AsyncWriteQueue::PendingRequest::Size() const {
 	return size;
 }
-
-class AsyncWriteQueueTaskGuard {
-public:
-	explicit AsyncWriteQueueTaskGuard(AsyncWriteQueue &queue_p) : queue(queue_p) {
-	}
-
-	~AsyncWriteQueueTaskGuard() {
-		Finish();
-	}
-
-	void SetRequestSize(idx_t request_size_p) {
-		D_ASSERT(!finished);
-		request_size = request_size_p;
-	}
-
-	void Finish() {
-		if (!finished) {
-			queue.FinishTask(request_size);
-			finished = true;
-		}
-	}
-
-private:
-	AsyncWriteQueue &queue;
-	idx_t request_size = 0;
-	bool finished = false;
-};
 
 class AsyncWriteQueueTask : public BaseExecutorTask {
 public:
@@ -296,13 +271,14 @@ void AsyncWriteQueue::CancelScheduledTasks(idx_t task_count) {
 
 void AsyncWriteQueue::DrainRequests() {
 	std::deque<PendingRequest> requests;
-	AsyncWriteQueueTaskGuard guard(*this);
-	auto task_size = TakeRequests(requests);
+	idx_t task_size = 0;
+	absl::Cleanup finish = [&] {
+		FinishTask(task_size);
+	};
+	task_size = TakeRequests(requests);
 	if (requests.empty()) {
-		guard.Finish();
 		return;
 	}
-	guard.SetRequestSize(task_size);
 	idx_t request_idx = 0;
 	try {
 		for (; request_idx < requests.size(); request_idx++) {
@@ -320,7 +296,7 @@ void AsyncWriteQueue::DrainRequests() {
 		}
 		std::rethrow_exception(error_ptr);
 	}
-	guard.Finish();
+	std::move(finish).Invoke();
 	ScheduleTasksInternal();
 }
 
@@ -635,11 +611,11 @@ idx_t ManagedAsyncWriteQueue::TotalPendingBytes() const {
 idx_t ManagedAsyncWriteQueue::SubmittedByteWindow() const {
 	auto task_budget = DrainTaskByteBudget();
 	if (task_budget == 0) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	auto max_tasks = std::max<idx_t>(max_active_drain_tasks, 1);
-	if (max_tasks > NumericLimits<idx_t>::Maximum() / task_budget) {
-		return NumericLimits<idx_t>::Maximum();
+	if (max_tasks > std::numeric_limits<idx_t>::max() / task_budget) {
+		return std::numeric_limits<idx_t>::max();
 	}
 	return max_tasks * task_budget;
 }
@@ -1248,11 +1224,11 @@ idx_t ManagedAsyncWriteStreamQueue::SelectPhysicalWriteEnd(idx_t start, idx_t &s
 idx_t ManagedAsyncWriteStreamQueue::SubmittedByteWindow() const {
 	auto task_budget = DrainTaskByteBudget();
 	if (task_budget == 0) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	auto max_tasks = std::max<idx_t>(max_active_drain_tasks, 1);
-	if (max_tasks > NumericLimits<idx_t>::Maximum() / task_budget) {
-		return NumericLimits<idx_t>::Maximum();
+	if (max_tasks > std::numeric_limits<idx_t>::max() / task_budget) {
+		return std::numeric_limits<idx_t>::max();
 	}
 	return max_tasks * task_budget;
 }
@@ -1678,7 +1654,7 @@ void ManagedAsyncWriteStreamQueue::VerifyContiguousWrite(const PendingWrite &wri
 }
 
 idx_t ManagedAsyncWriteStreamQueue::NextWriteOffset(idx_t offset, idx_t write_size) const {
-	if (write_size > NumericLimits<idx_t>::Maximum() - offset) {
+	if (write_size > std::numeric_limits<idx_t>::max() - offset) {
 		throw InternalException("ManagedAsyncWriteStreamQueue write offset overflow");
 	}
 	return offset + write_size;

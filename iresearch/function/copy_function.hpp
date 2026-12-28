@@ -1,283 +1,248 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/copy_function.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "catalog/relation.h"
+#include "iresearch/common/enums/copy_option_mode.hpp"
+#include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/common/enums/copy_option_mode.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
-struct BoundStatement;
-struct CopyFunctionFileStatistics;
 class BaseStatistics;
 class Binder;
 class ColumnDataCollection;
+class CopyFunction;
 class ExecutionContext;
-class PhysicalOperatorLogger;
+class PhysicalOperator;
+struct BoundStatement;
 
-struct CopyFunctionInfo {
-	virtual ~CopyFunctionInfo() = default;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+struct LocalFunctionData : Castable {
+  virtual ~LocalFunctionData() = default;
 };
 
-struct LocalFunctionData {
-	virtual ~LocalFunctionData() = default;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+struct GlobalFunctionData : Castable {
+  virtual ~GlobalFunctionData() = default;
 };
 
-struct GlobalFunctionData {
-	virtual ~GlobalFunctionData() = default;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-};
-
-struct PreparedBatchData {
-	virtual ~PreparedBatchData() = default;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+struct PreparedBatchData : Castable {
+  virtual ~PreparedBatchData() = default;
 };
 
 struct CopyFunctionBindInput {
-	explicit CopyFunctionBindInput(const CopyInfo &info_p, std::shared_ptr<CopyFunctionInfo> function_info = nullptr)
-	    : info(info_p), function_info(std::move(function_info)) {
-	}
-
-	const CopyInfo &info;
-	std::shared_ptr<CopyFunctionInfo> function_info;
-	std::string file_extension;
-	std::vector<Identifier> query_names;
+  const CopyInfo& info;
+  std::string file_extension;
+  std::vector<Identifier> query_names;
 };
 
 struct CopyFromFunctionBindInput {
-	CopyFromFunctionBindInput(const CopyInfo &info_p, TableFunction &tf_p, TableCatalogEntry &table_p)
-	    : info(info_p), tf(tf_p), table(table_p) {
-	}
-
-	const CopyInfo &info;
-	TableFunction &tf;
-	TableCatalogEntry &table;
+  const CopyInfo& info;
+  TableFunction& tf;
+  const sdb::catalog::Relation& relation;
+  Binder& binder;
 };
 
 struct CopyToSelectInput {
-	ClientContext &context;
-	identifier_map_t<std::vector<Value>> &options;
-	std::vector<std::unique_ptr<Expression>> select_list;
-	CopyToType copy_to_type;
+  ClientContext& context;
+  identifier_map_t<std::vector<Value>>& options;
+  std::vector<std::unique_ptr<Expression>> select_list;
+  CopyToType copy_to_type;
 };
 
 struct CopyOption {
-	CopyOption();
-	explicit CopyOption(LogicalType type_p, CopyOptionMode mode = CopyOptionMode::READ_WRITE);
-
-	LogicalType type;
-	CopyOptionMode mode;
+  LogicalType type = LogicalType::ANY;
+  CopyOptionMode mode = CopyOptionMode::READ_WRITE;
 };
 
 struct CopyOptionsInput {
-	explicit CopyOptionsInput(identifier_map_t<CopyOption> &options) : options(options) {
-	}
-
-	identifier_map_t<CopyOption> &options;
+  irs::containers::FlatHashMap<std::string, CopyOption>& options;
 };
 
 struct CopyToPropagateStatsInput {
-	ClientContext &context;
-	FunctionData &bind_data;
-	const std::vector<optional_ptr<BaseStatistics>> &column_stats;
+  ClientContext& context;
+  FunctionData& bind_data;
+  const std::vector<optional_ptr<BaseStatistics>>& column_stats;
 };
-
-enum class CopyFunctionExecutionMode { REGULAR_COPY_TO_FILE, PARALLEL_COPY_TO_FILE, BATCH_COPY_TO_FILE };
-
-typedef BoundStatement (*copy_to_plan_t)(Binder &binder, CopyStatement &stmt);
-typedef void (*copy_options_t)(ClientContext &context, CopyOptionsInput &input);
-typedef std::unique_ptr<FunctionData> (*copy_to_bind_t)(ClientContext &context, CopyFunctionBindInput &input,
-                                                   const std::vector<Identifier> &names,
-                                                   const std::vector<LogicalType> &sql_types);
-typedef std::unique_ptr<LocalFunctionData> (*copy_to_initialize_local_t)(ExecutionContext &context, FunctionData &bind_data);
-typedef std::unique_ptr<GlobalFunctionData> (*copy_to_initialize_global_t)(ClientContext &context, FunctionData &bind_data,
-                                                                      const std::string &file_path);
-typedef void (*copy_to_sink_t)(ExecutionContext &context, FunctionData &bind_data, GlobalFunctionData &gstate,
-                               LocalFunctionData &lstate, DataChunk &input);
-typedef void (*copy_to_combine_t)(ExecutionContext &context, FunctionData &bind_data, GlobalFunctionData &gstate,
-                                  LocalFunctionData &lstate);
-typedef void (*copy_to_finalize_t)(ClientContext &context, FunctionData &bind_data, GlobalFunctionData &gstate);
-
-typedef void (*copy_to_serialize_t)(Serializer &serializer, const FunctionData &bind_data,
-                                    const CopyFunction &function);
-
-typedef std::unique_ptr<FunctionData> (*copy_to_deserialize_t)(Deserializer &deserializer, CopyFunction &function);
-
-typedef std::unique_ptr<FunctionData> (*copy_from_bind_t)(ClientContext &context, CopyFromFunctionBindInput &info,
-                                                     std::vector<Identifier> &expected_names,
-                                                     std::vector<LogicalType> &expected_types);
-typedef CopyFunctionExecutionMode (*copy_to_execution_mode_t)(bool preserve_insertion_order, bool supports_batch_index,
-                                                              const FunctionData &bind_data);
-
-typedef std::unique_ptr<PreparedBatchData> (*copy_prepare_batch_t)(ClientContext &context, FunctionData &bind_data,
-                                                              GlobalFunctionData &gstate,
-                                                              std::unique_ptr<ColumnDataCollection> collection);
-typedef void (*copy_flush_batch_t)(ClientContext &context, FunctionData &bind_data, GlobalFunctionData &gstate,
-                                   PreparedBatchData &batch);
-
-typedef optional_idx (*copy_default_batch_size_t)();
-typedef optional_idx (*copy_default_batch_size_bytes_t)();
-typedef idx_t (*copy_file_size_bytes_t)(GlobalFunctionData &gstate);
-
-typedef optional_idx (*copy_desired_batch_size_t)(ClientContext &context, FunctionData &bind_data);
-
-typedef void (*copy_to_get_written_statistics_t)(ClientContext &context, FunctionData &bind_data,
-                                                 GlobalFunctionData &gstate, CopyFunctionFileStatistics &statistics);
-
-typedef std::vector<std::unique_ptr<Expression>> (*copy_to_select_t)(CopyToSelectInput &input);
-
-typedef void (*copy_to_initialize_operator_t)(GlobalFunctionData &gstate, const PhysicalOperator &op);
-
-typedef void (*copy_to_propagate_statistics_t)(CopyToPropagateStatsInput &input);
-
-enum class CopyFunctionReturnType : uint8_t {
-	CHANGED_ROWS = 0,
-	CHANGED_ROWS_AND_FILE_LIST = 1,
-	WRITTEN_FILE_STATISTICS = 2
-};
-std::vector<Identifier> GetCopyFunctionReturnNames(CopyFunctionReturnType return_type);
-std::vector<LogicalType> GetCopyFunctionReturnLogicalTypes(CopyFunctionReturnType return_type);
 
 struct CopyFunctionFileStatistics {
-	idx_t row_count = 0;
-	idx_t file_size_bytes = 0;
-	Value footer_size_bytes;
-	//! Format-specific statistics (e.g. row_group_count for Parquet)
-	InsertionOrderPreservingMap<Value> extra_info;
-	//! map of column name -> statistics name -> statistics value
-	case_insensitive_map_t<case_insensitive_map_t<Value>> column_statistics;
+  idx_t row_count = 0;
+  idx_t file_size_bytes = 0;
+  Value footer_size_bytes;
+  InsertionOrderPreservingMap<Value> extra_info;
+  irs::containers::FlatHashMap<std::string,
+                               irs::containers::FlatHashMap<std::string, Value>>
+    column_statistics;
 };
 
+enum class CopyFunctionExecutionMode : uint8_t {
+  REGULAR_COPY_TO_FILE,
+  PARALLEL_COPY_TO_FILE,
+  BATCH_COPY_TO_FILE,
+};
+
+enum class CopyFunctionReturnType : uint8_t {
+  CHANGED_ROWS,
+  CHANGED_ROWS_AND_FILE_LIST,
+  WRITTEN_FILE_STATISTICS,
+};
+
+std::vector<Identifier> GetCopyFunctionReturnNames(
+  CopyFunctionReturnType return_type);
+std::vector<LogicalType> GetCopyFunctionReturnLogicalTypes(
+  CopyFunctionReturnType return_type);
+
+using copy_to_plan_t = BoundStatement (*)(Binder& binder, CopyStatement& stmt);
+using copy_options_t = void (*)(ClientContext& context,
+                                CopyOptionsInput& input);
+using copy_to_bind_t = std::unique_ptr<FunctionData> (*)(
+  ClientContext& context, CopyFunctionBindInput& input,
+  const std::vector<Identifier>& names,
+  const std::vector<LogicalType>& sql_types);
+using copy_to_initialize_local_t = std::unique_ptr<LocalFunctionData> (*)(
+  ExecutionContext& context, FunctionData& bind_data);
+using copy_to_initialize_global_t = std::unique_ptr<GlobalFunctionData> (*)(
+  ClientContext& context, FunctionData& bind_data,
+  const std::string& file_path);
+using copy_to_sink_t = void (*)(ExecutionContext& context,
+                                FunctionData& bind_data,
+                                GlobalFunctionData& gstate,
+                                LocalFunctionData& lstate, DataChunk& input);
+using copy_to_combine_t = void (*)(ExecutionContext& context,
+                                   FunctionData& bind_data,
+                                   GlobalFunctionData& gstate,
+                                   LocalFunctionData& lstate);
+using copy_to_finalize_t = void (*)(ClientContext& context,
+                                    FunctionData& bind_data,
+                                    GlobalFunctionData& gstate);
+using copy_from_bind_t = std::unique_ptr<FunctionData> (*)(
+  ClientContext& context, CopyFromFunctionBindInput& info,
+  std::vector<Identifier>& expected_names,
+  std::vector<LogicalType>& expected_types);
+using copy_to_execution_mode_t = CopyFunctionExecutionMode (*)(
+  bool preserve_insertion_order, bool supports_batch_index,
+  const FunctionData& bind_data);
+using copy_prepare_batch_t = std::unique_ptr<PreparedBatchData> (*)(
+  ClientContext& context, FunctionData& bind_data, GlobalFunctionData& gstate,
+  std::unique_ptr<ColumnDataCollection> collection);
+using copy_flush_batch_t = void (*)(ClientContext& context,
+                                    FunctionData& bind_data,
+                                    GlobalFunctionData& gstate,
+                                    PreparedBatchData& batch);
+using copy_file_size_bytes_t = idx_t (*)(GlobalFunctionData& gstate);
+using copy_desired_batch_size_t = optional_idx (*)(ClientContext& context,
+                                                   FunctionData& bind_data);
+using copy_to_get_written_statistics_t =
+  void (*)(ClientContext& context, FunctionData& bind_data,
+           GlobalFunctionData& gstate, CopyFunctionFileStatistics& statistics);
+using copy_to_select_t =
+  std::vector<std::unique_ptr<Expression>> (*)(CopyToSelectInput& input);
+using copy_written_type_t = std::optional<LogicalType> (*)(
+  const LogicalType& type, CopyToType copy_to_type);
+using copy_to_initialize_operator_t = void (*)(GlobalFunctionData& gstate,
+                                               const PhysicalOperator& op);
+using copy_to_propagate_statistics_t =
+  void (*)(CopyToPropagateStatsInput& input);
+
 enum class CopyFunctionFlushBatchReason : uint8_t {
-	//! Flush because of current batch size
-	BATCH_SIZE,
-	//! Flush because of current batch size in bytes
-	BATCH_SIZE_BYTES,
-	//! Flush because it's the last batch
-	FORCED_FLUSH
+  BATCH_SIZE,
+  BATCH_SIZE_BYTES,
+  FORCED_FLUSH,
 };
 
 struct CopyFunctionBatchAnalyzer {
-public:
-	CopyFunctionBatchAnalyzer(const idx_t &current_batch_size, const idx_t &current_batch_size_bytes,
-	                          const optional_idx &batch_size, const optional_idx &batch_size_bytes);
-	CopyFunctionBatchAnalyzer(const ColumnDataCollection &batch, const optional_idx &batch_size,
-	                          const optional_idx &batch_size_bytes);
+  CopyFunctionBatchAnalyzer(idx_t current_batch_size,
+                            idx_t current_batch_size_bytes,
+                            optional_idx batch_size,
+                            optional_idx batch_size_bytes) noexcept
+    : current_batch_size{current_batch_size},
+      current_batch_size_bytes{current_batch_size_bytes},
+      batch_size{batch_size},
+      batch_size_bytes{batch_size_bytes} {}
+  CopyFunctionBatchAnalyzer(const ColumnDataCollection& batch,
+                            optional_idx batch_size,
+                            optional_idx batch_size_bytes);
 
-public:
-	bool MeetsFlushCriteria() const;
-	CopyFunctionFlushBatchReason ToReason() const;
-	bool IsAcceptable() const;
+  bool MeetsFlushCriteria() const;
+  CopyFunctionFlushBatchReason ToReason() const;
+  bool IsAcceptable() const;
 
-private:
-	bool AnyBatchQualifies() const;
-	bool ExceedsBatchSize() const;
-	bool ExceedsBatchSizeBytes() const;
-
-	int64_t BatchSizeVectorDiff() const;
-	int64_t BatchSizeBytesVectorDiff() const;
-
-public:
-	const idx_t current_batch_size;
-	const idx_t current_batch_size_bytes;
-
-	const optional_idx batch_size;
-	const optional_idx batch_size_bytes;
+  const idx_t current_batch_size;
+  const idx_t current_batch_size_bytes;
+  const optional_idx batch_size;
+  const optional_idx batch_size_bytes;
 };
 
-class CopyFunction : public Function { // NOLINT: work-around bug in clang-tidy
-public:
-	explicit CopyFunction(const Identifier &name);
+template<LogicalTypeId... Lost>
+std::optional<LogicalType> LostInExport(const LogicalType& type,
+                                        CopyToType copy_to_type) {
+  if (copy_to_type == CopyToType::EXPORT_DATABASE &&
+      ((type.id() == Lost) || ...)) {
+    return LogicalType{LogicalTypeId::INVALID};
+  }
+  return std::nullopt;
+}
 
-	DUCKDB_API static CopyFunctionExecutionMode
-	ParallelUnlessOrdered(bool preserve_insertion_order, bool supports_batch_index, const FunctionData &bind_data);
+class CopyFunction : public Function {
+ public:
+  using Function::Function;
 
-	//! Plan rewrite copy function
-	copy_to_plan_t plan;
-	copy_to_select_t copy_to_select;
-	copy_to_bind_t copy_to_bind;
-	copy_options_t copy_options;
-	copy_to_initialize_local_t copy_to_initialize_local;
-	copy_to_initialize_global_t copy_to_initialize_global;
-	copy_to_get_written_statistics_t copy_to_get_written_statistics;
-	copy_to_sink_t copy_to_sink;
-	copy_to_combine_t copy_to_combine;
-	copy_to_finalize_t copy_to_finalize;
-	copy_to_execution_mode_t execution_mode;
-	copy_to_initialize_operator_t initialize_operator;
-	copy_to_propagate_statistics_t copy_to_propagate_statistics = nullptr;
+  static CopyFunctionExecutionMode ParallelUnlessOrdered(
+    bool preserve_insertion_order, bool supports_batch_index,
+    const FunctionData& bind_data);
 
-	copy_prepare_batch_t prepare_batch;
-	copy_flush_batch_t flush_batch;
-	copy_file_size_bytes_t file_size_bytes;
-	copy_desired_batch_size_t desired_batch_size;
-
-	copy_to_serialize_t serialize;
-	copy_to_deserialize_t deserialize;
-
-	copy_from_bind_t copy_from_bind;
-	TableFunction copy_from_function;
-
-	std::string extension;
-	bool writes_typed_columns = false;
-	bool parallel_sink = false;
-
-	//! Additional function info, passed to the bind
-	std::shared_ptr<CopyFunctionInfo> function_info;
+  copy_to_plan_t plan = nullptr;
+  copy_written_type_t written_type = nullptr;
+  copy_to_select_t copy_to_select = nullptr;
+  copy_to_bind_t copy_to_bind = nullptr;
+  copy_options_t copy_options = nullptr;
+  copy_to_initialize_local_t copy_to_initialize_local = nullptr;
+  copy_to_initialize_global_t copy_to_initialize_global = nullptr;
+  copy_to_get_written_statistics_t copy_to_get_written_statistics = nullptr;
+  copy_to_sink_t copy_to_sink = nullptr;
+  copy_to_combine_t copy_to_combine = nullptr;
+  copy_to_finalize_t copy_to_finalize = nullptr;
+  copy_to_execution_mode_t execution_mode = nullptr;
+  copy_to_initialize_operator_t initialize_operator = nullptr;
+  copy_to_propagate_statistics_t copy_to_propagate_statistics = nullptr;
+  copy_prepare_batch_t prepare_batch = nullptr;
+  copy_flush_batch_t flush_batch = nullptr;
+  copy_file_size_bytes_t file_size_bytes = nullptr;
+  copy_desired_batch_size_t desired_batch_size = nullptr;
+  copy_from_bind_t copy_from_bind = nullptr;
+  TableFunction copy_from_function;
+  std::string extension;
+  bool parallel_sink = false;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

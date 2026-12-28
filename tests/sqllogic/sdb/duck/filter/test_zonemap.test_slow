@@ -4,7 +4,7 @@
 # should be re-enabled when validity segments are no longer limited to 80 vectors
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY;
+SET explain_output = PHYSICAL_ONLY;
 
 statement ok
 SET explain_output_format = 'CLI';

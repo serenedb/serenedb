@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -38,10 +38,17 @@ struct ZoneDay {
 	int32_t after = 0;
 };
 
+struct ZoneOffsets {
+	int64_t min = 0;
+	int64_t max = 0;
+	int64_t step = 0;
+	int64_t late_midnight = 0;
+};
+
 class ZoneLUT {
 public:
-	static constexpr int64_t NO_TRANSITION = NumericLimits<int64_t>::Maximum();
-	static constexpr int64_t MULTIPLE_TRANSITIONS = NumericLimits<int64_t>::Minimum();
+	static constexpr int64_t NO_TRANSITION = std::numeric_limits<int64_t>::max();
+	static constexpr int64_t MULTIPLE_TRANSITIONS = std::numeric_limits<int64_t>::min();
 	static inline const int64_t FIRST_ANNO_DOMINI = DateTrunc::FromDays(DateTrunc::YearStart(1)).value;
 
 	explicit ZoneLUT(const datetime::TimeZone &tz);
@@ -87,11 +94,6 @@ public:
 		return true;
 	}
 
-	[[gnu::always_inline]] inline bool TryShiftBack(int64_t wall, int64_t offset, int64_t &instant) const {
-		instant = wall - offset;
-		return !fixed || (wall >= resolve_min_wall && wall <= resolve_max_wall);
-	}
-
 	[[gnu::always_inline]] inline bool TryInstantDay(int64_t micros, int64_t &day, int64_t &offset) const {
 		if (fixed) {
 			offset = fixed_offset;
@@ -106,21 +108,33 @@ public:
 		return true;
 	}
 
-	[[gnu::always_inline]] inline bool TryResolveDay(int64_t day, int64_t wall, int64_t &instant) const {
+	[[gnu::always_inline]] inline bool TryDayStart(int64_t day, int64_t &instant) const {
 		if (fixed) {
-			instant = wall - fixed_offset;
-			return wall >= resolve_min_wall && wall <= resolve_max_wall;
+			if (day < fixed_min_day || day > fixed_max_day) {
+				return false;
+			}
+			instant = day * Interval::MICROS_PER_DAY - fixed_offset;
+			return true;
 		}
-		const auto entry = Entry(walls, day);
+		const auto entry = Entry(walls, day - DateTruncTable::FIRST_DAY);
 		if (!entry) {
 			return false;
 		}
-		instant = Resolve(*entry, wall);
+		instant = Resolve(*entry, day * Interval::MICROS_PER_DAY);
 		return true;
 	}
 
-	static inline int64_t DayStart(int64_t day) {
-		return (day + DateTruncTable::FIRST_DAY) * Interval::MICROS_PER_DAY;
+	bool TryFirstInstant(int64_t wall, int64_t &instant) const {
+		if (!TryResolve(wall, instant)) {
+			return false;
+		}
+		if (!fixed) {
+			const auto &day = *WallDay(wall);
+			if (Offset(day, instant) != wall - instant) {
+				instant = day.transition;
+			}
+		}
+		return true;
 	}
 
 	int64_t HourBucketFirstDay() const {
@@ -141,6 +155,7 @@ public:
 	}
 
 	static bool MidnightRepeats(const ZoneDay &entry, int64_t local_day);
+	ZoneOffsets Offsets(int64_t first, int64_t last) const;
 	bool OriginDaysSupported(int64_t origin_day, int64_t lo_day, int64_t hi_day) const;
 
 	[[gnu::always_inline]] inline const ZoneDay *InstantDay(int64_t micros) const {
@@ -179,6 +194,7 @@ private:
 
 	std::vector<ZoneDay> instants;
 	std::vector<ZoneDay> walls;
+	std::vector<ZoneDay> transitions;
 	bool valid = true;
 	bool fixed = false;
 	int64_t fixed_offset = 0;
@@ -186,6 +202,8 @@ private:
 	int64_t offset_max_input = 0;
 	int64_t resolve_min_wall = 0;
 	int64_t resolve_max_wall = 0;
+	int64_t fixed_min_day = 0;
+	int64_t fixed_max_day = 0;
 	int64_t hour_bucket_first_day = DateTruncTable::DAY_COUNT;
 	int64_t minute_bucket_first_day = DateTruncTable::DAY_COUNT;
 	int64_t day_bucket_first_day = DateTruncTable::DAY_COUNT;

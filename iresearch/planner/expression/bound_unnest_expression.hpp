@@ -35,7 +35,6 @@ public:
 	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 private:
 	std::unique_ptr<Expression> child;

@@ -12,7 +12,6 @@
 #include <algorithm>
 
 namespace duckdb_shell {
-
 namespace {
 
 DocsBackend &Backend() {
@@ -66,7 +65,7 @@ bool DocsCompletions(const char *line, duckdb::idx_t length, duckdb::idx_t &argu
 		}
 		argument_start = marker.size();
 		auto &state = ShellState::Get();
-		completions = Backend().complete(state.db ? state.db->instance.get() : nullptr, text.substr(marker.size()));
+		completions = Backend().complete(text.substr(marker.size()));
 		return true;
 	}
 	return false;
@@ -86,7 +85,6 @@ MetadataResult ShowDocumentation(ShellState &state, const std::vector<std::strin
 
 	request.color = ShellHighlight::IsEnabled() && state.stdout_is_console;
 	request.interactive = CanOfferList(state);
-	request.instance = state.db ? state.db->instance.get() : nullptr;
 	if (state.max_width > 0) {
 		request.width = state.max_width;
 	} else if (state.stdout_is_console) {

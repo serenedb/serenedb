@@ -1,21 +1,11 @@
 build_extension_library(
   clickhouse_scanner
   clickhouse_connection.cpp
-  clickhouse_extension.cpp
-  clickhouse_filter_pushdown.cpp
-  clickhouse_logging.cpp
-  clickhouse_scanner.cpp
-  clickhouse_secrets.cpp
+  clickhouse_dialect.cpp
+  clickhouse_session.cpp
+  clickhouse_source.cpp
   clickhouse_types.cpp
-  storage/clickhouse_catalog.cpp
-  storage/clickhouse_insert.cpp
-  storage/clickhouse_merge_into.cpp
-  storage/clickhouse_mutation.cpp
-  storage/clickhouse_optimizer.cpp
-  storage/clickhouse_schema_entry.cpp
-  storage/clickhouse_storage.cpp
-  storage/clickhouse_table_entry.cpp
-  storage/clickhouse_transaction.cpp
+  clickhouse_writer.cpp
 )
 target_link_libraries(
     clickhouse_scanner_extension

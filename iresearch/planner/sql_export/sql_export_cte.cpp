@@ -80,11 +80,7 @@ LogicalPlanSQLExportResult LogicalCTERef::ToSQL(LogicalPlanSQLExportContext &exp
 std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::CreateNamedSource(const Identifier &name,
                                                                       const std::vector<LogicalPlanSQLExportField> &fields,
                                                                       bool recurring) {
-	auto table = std::make_unique<BaseTableRef>();
-	table->SetTable(name);
-	if (recurring) {
-		table->SetQualifiedName(Identifier(), Identifier("recurring"), name);
-	}
+	auto table = std::make_unique<BaseTableRef>(recurring ? QualifiedName("recurring", name) : QualifiedName(name));
 	table->alias = NextRelationAlias();
 	auto select = std::make_unique<SelectNode>();
 	for (idx_t i = 0; i < fields.size(); i++) {
@@ -143,7 +139,6 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(LogicalPlanS
 		query->aliases.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
 	}
 	BoundExpressionSQLExportContext key_context;
-	key_context.client_context = &export_context.GetClientContext();
 	key_context.resolve_binding = [&](const ColumnBinding &binding) -> std::optional<ResolvedSQLColumnReference> {
 		if (binding.table_index != cte.table_index || binding.column_index.GetIndex() >= cte.internal_types.size()) {
 			return {};

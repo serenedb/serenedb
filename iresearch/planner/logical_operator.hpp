@@ -94,9 +94,8 @@ public:
 	void SetParamsEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result) const;
 
 	virtual void Serialize(Serializer &serializer) const;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
-	virtual std::unique_ptr<LogicalOperator> Copy(ClientContext &context) const;
+	virtual std::unique_ptr<LogicalOperator> Copy() const;
 
 	virtual bool RequireOptimizer() const {
 		return true;
@@ -120,6 +119,7 @@ protected:
 	virtual optional_ptr<LogicalOperator> GetBindingChild();
 	virtual void DeriveColumnBindings(std::vector<ColumnBinding> &bindings);
 	std::vector<ColumnBinding> GetDerivedColumnBindings();
+	std::unique_ptr<LogicalOperator> WithChildren(std::unique_ptr<LogicalOperator> copy) const;
 
 public:
 	template <class TARGET>

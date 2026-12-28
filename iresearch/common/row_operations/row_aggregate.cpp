@@ -1,4 +1,3 @@
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"

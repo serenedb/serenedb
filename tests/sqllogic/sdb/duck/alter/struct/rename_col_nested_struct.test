@@ -45,11 +45,10 @@ ALTER TABLE test_default RENAME s.s2.a TO c
 statement ok
 INSERT INTO test_default DEFAULT VALUES
 
-# the default still names field a, so the renamed field gets NULL: https://github.com/serenedb/serenedb/issues/3668
 query rowsort
 SELECT s FROM test_default
 ----
-("(,2)")
+("(1,2)")
 ("(1,2)")
 
 # rename updates intermediate struct default field names
@@ -59,12 +58,8 @@ CREATE TABLE test_default_parent(s STRUCT(s2 STRUCT(a INTEGER, b INTEGER)) DEFAU
 statement ok
 INSERT INTO test_default_parent DEFAULT VALUES
 
-# the default still names field s2, which no longer casts to the column's type: https://github.com/serenedb/serenedb/issues/3668
-statement error
+statement ok
 ALTER TABLE test_default_parent RENAME s.s2 TO x
-----
-db error: ERROR: STRUCT to STRUCT cast must have at least one matching member, inputs are (STRUCT(s2 STRUCT(a INTEGER, b INTEGER))) and (STRUCT(x STRUCT(a INTEGER, b INTEGER)))
-
 
 statement ok
 INSERT INTO test_default_parent DEFAULT VALUES

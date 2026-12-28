@@ -41,14 +41,14 @@ SELECT count(*) FROM sdb_triggers()
 ----
 0
 
-# a trigger on a temporary table is created in the temp catalog and fires
+# a trigger on a temporary table is created in pg_temp and fires
 statement ok
 CREATE TRIGGER trg AFTER INSERT ON tmp FOR EACH STATEMENT INSERT INTO tmp_audit VALUES ('fired')
 
 query
 SELECT database_name, trigger_name, temporary FROM sdb_triggers()
 ----
-temp	trg	t
+pg_temp	trg	t
 
 statement ok
 INSERT INTO tmp VALUES (1)

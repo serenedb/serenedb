@@ -9,7 +9,6 @@
 
 #include <string>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/storage/external_file_cache/cache_validation.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 #include "iresearch/storage/object_cache.hpp"
@@ -75,9 +74,8 @@ public:
 	idx_t footer_size;
 
 public:
-	static std::string ObjectType();
-	std::string GetObjectType() override;
-	optional_idx GetEstimatedCacheMemory() const override;
+	idx_t GetEstimatedCacheMemory() const override;
+	idx_t UnaccountedMemory() const override;
 
 	bool IsEncrypted() const;
 	bool CanUseMetadataStatistics(const std::shared_ptr<ParquetEncryptionConfig> &encryption_config,

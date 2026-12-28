@@ -42,6 +42,7 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
+#include <iresearch/utils/read_file.hpp>
 #include <utility>
 #include <vector>
 
@@ -139,7 +140,7 @@ class Certificate final : public cloud::TokenSource {
     : _tenant{std::move(tenant)},
       _client{std::move(client)},
       _proxy{std::move(proxy)} {
-    auto content = cloud::ReadFile(path);
+    auto content = ReadFile(path);
     if (!content) {
       throw duckdb::IOException("Could not read the client certificate '%s'",
                                 path);
@@ -180,9 +181,13 @@ class Certificate final : public cloud::TokenSource {
         path);
     }
     const auto size = i2d_X509(certificate.get(), nullptr);
-    std::string der(static_cast<size_t>(size), '\0');
-    auto* out = reinterpret_cast<unsigned char*>(der.data());
-    i2d_X509(certificate.get(), &out);
+    std::string der;
+    der.resize_and_overwrite(
+      static_cast<size_t>(size), [&](char* data, size_t n) {
+        auto* out = reinterpret_cast<unsigned char*>(data);
+        i2d_X509(certificate.get(), &out);
+        return n;
+      });
     Sha1 hash;
     hash.Update(der);
     _thumbprint = absl::WebSafeBase64Escape(AsChars(hash.Finish()));
@@ -234,7 +239,7 @@ class Workload final : public cloud::TokenSource {
                   "AZURE_TENANT_ID, AZURE_CLIENT_ID and "
                   "AZURE_FEDERATED_TOKEN_FILE must be set");
     }
-    auto assertion = cloud::ReadFile(file);
+    auto assertion = ReadFile(file);
     if (!assertion) {
       Unavailable("Workload identity",
                   absl::StrCat("cannot read the token file '", file, "'"));

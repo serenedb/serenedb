@@ -1,44 +1,58 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/qualified_name_set.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <cstdint>
+
 #include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
 struct QualifiedColumnEquality {
-	bool operator()(const QualifiedColumnName &a, const QualifiedColumnName &b) const {
-		// qualified column names follow a prefix comparison
-		// so "tbl.i"  and "i" are equivalent, as are "schema.tbl.i" and "i"
-		// but "tbl.i" and "tbl2.i" are not equivalent
-		if (!a.catalog.empty() && !b.catalog.empty() && a.catalog != b.catalog) {
-			return false;
-		}
-		if (!a.schema.empty() && !b.schema.empty() && a.schema != b.schema) {
-			return false;
-		}
-		if (!a.table.empty() && !b.table.empty() && a.table != b.table) {
-			return false;
-		}
-		return a.column == b.column;
-	}
+  bool operator()(const QualifiedColumnName& a,
+                  const QualifiedColumnName& b) const {
+    return a.column == b.column &&
+           (a.table.name.empty() || b.table.name.empty() ||
+            (a.table.name == b.table.name &&
+             (a.table.schema.empty() || b.table.schema.empty() ||
+              a.table.schema == b.table.schema) &&
+             (a.table.place.empty() || b.table.place.empty() ||
+              a.table.place == b.table.place)));
+  }
 };
 
 using qualified_column_set_t =
-    irs::containers::NodeHashSet<QualifiedColumnName, absl::Hash<QualifiedColumnName>, QualifiedColumnEquality>;
+  irs::containers::NodeHashSet<QualifiedColumnName,
+                               absl::Hash<QualifiedColumnName>,
+                               QualifiedColumnEquality>;
 
-template <class T>
+template<typename T>
 using qualified_name_map_t = irs::containers::NodeHashMap<QualifiedName, T>;
 
-template <class T>
+template<typename T>
 using qualified_column_map_t =
-    irs::containers::NodeHashMap<QualifiedColumnName, T, absl::Hash<QualifiedColumnName>, QualifiedColumnEquality>;
+  irs::containers::NodeHashMap<QualifiedColumnName, T,
+                               absl::Hash<QualifiedColumnName>,
+                               QualifiedColumnEquality>;
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -21,12 +21,16 @@
 #pragma once
 
 #include <atomic>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/interrupt.hpp>
 #include <iresearch/pg/serialize.hpp>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "network/cpu_resumer.h"
@@ -87,10 +91,6 @@ class WireSinkContext {
   // but before any task can emit DataRows (the session no longer has a
   // pre-bound PreparedStatement to describe from).
   bool announce_rowdesc = false;
-  bool discard_rows = false;
-  // Set by the hook when it takes this context; the session gates the wire
-  // drain on it (a non-QUERY_RESULT statement and discard_rows leave the
-  // context unused).
   bool engaged = false;
   std::vector<irs::pg::VarFormat> formats;
   irs::pg::SerializationContext proto;
@@ -110,6 +110,7 @@ class WireSinkContext {
   bool paged = false;
   std::atomic<uint64_t> row_budget{0};
   duckdb::idx_t page_offset = 0;
+  std::unique_ptr<duckdb::ColumnDataCollection> rest;
 
   // --- filled by the collector ---
   Mode mode = Mode::Direct;
@@ -130,7 +131,6 @@ class WireSinkContext {
   void Reset() {
     context.reset();
     announce_rowdesc = false;
-    discard_rows = false;
     engaged = false;
     proto = irs::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;
@@ -140,6 +140,7 @@ class WireSinkContext {
     paged = false;
     row_budget.store(0, std::memory_order_relaxed);
     page_offset = 0;
+    rest.reset();
     rows.store(0, std::memory_order_relaxed);
     direct_committed.store(0, std::memory_order_relaxed);
     std::lock_guard lock{_lock};
@@ -206,6 +207,41 @@ class WireSinkContext {
   // O(1), the session pops the whole thing.
   message::Chain _pending;
   std::vector<duckdb::InterruptState> _blocked;
+};
+
+class RowEncoder {
+ public:
+  RowEncoder(duckdb::ClientContext& context, const WireSinkContext& wire,
+             std::span<const duckdb::LogicalType> types);
+  RowEncoder(const RowEncoder&) = delete;
+  RowEncoder& operator=(const RowEncoder&) = delete;
+
+  duckdb::DataChunk& Render(duckdb::ClientContext& context,
+                            duckdb::DataChunk& rows);
+  irs::pg::ChunkSerializer& Serializer() noexcept { return *_serializer; }
+  irs::pg::SerializationContext& Settings() noexcept { return _settings; }
+
+ private:
+  irs::pg::SerializationContext _settings;
+  std::optional<irs::pg::ChunkSerializer> _serializer;
+  std::vector<bool> _rendered;
+  duckdb::DataChunk _text;
+};
+
+class KeptRows {
+ public:
+  KeptRows(duckdb::ClientContext& context, WireSinkContext& wire);
+
+  duckdb::idx_t Write(duckdb::ClientContext& context, message::Buffer& out,
+                      duckdb::idx_t limit);
+
+ private:
+  std::unique_ptr<duckdb::ColumnDataCollection> _rows;
+  duckdb::ColumnDataScanState _scan;
+  duckdb::DataChunk _chunk;
+  duckdb::DataChunk* _page = nullptr;
+  duckdb::idx_t _offset = 0;
+  RowEncoder _encoder;
 };
 
 // get_result_collector hook: returns the wire collector when a WireSinkContext

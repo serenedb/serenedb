@@ -23,7 +23,7 @@ std::vector<TableIndex> LogicalDummyScan::GetTableIndex() const {
 
 std::string LogicalDummyScan::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
 	}
 #endif

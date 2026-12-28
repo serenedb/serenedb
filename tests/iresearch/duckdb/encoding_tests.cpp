@@ -21,28 +21,24 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <iresearch/common/bit_utils.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/hugeint.hpp>
 #include <iresearch/common/limits.hpp>
 #include <iresearch/common/serializer/encoding_util.hpp>
 #include <iresearch/common/swar.hpp>
 #include <iresearch/common/types/decimal.hpp>
-#include <iresearch/common/uhugeint.hpp>
 #include <random>
 
 #include "tests_shared.hpp"
 
 namespace {
 
-using duckdb::CountZeros;
 using duckdb::Decimal;
 using duckdb::EncodingUtil;
 using duckdb::hugeint_t;
 using duckdb::idx_t;
 using duckdb::NumericLimits;
 using duckdb::SwarWord;
-using duckdb::uhugeint_t;
 
 TEST(encoding_test, zero_and_ascii_flags_for_every_byte_pair) {
   for (uint32_t a = 0; a < 256; ++a) {
@@ -129,10 +125,10 @@ TEST(encoding_test, zigzag_maps_signed_integers_to_unsigned_and_back) {
   ASSERT_EQ(1, EncodingUtil::ZigZagEncode(int64_t{-1}));
   ASSERT_EQ(2, EncodingUtil::ZigZagEncode(int64_t{1}));
   ASSERT_EQ(3, EncodingUtil::ZigZagEncode(int64_t{-2}));
-  ASSERT_EQ(NumericLimits<uint64_t>::Maximum() - 1,
-            EncodingUtil::ZigZagEncode(NumericLimits<int64_t>::Maximum()));
-  ASSERT_EQ(NumericLimits<uint64_t>::Maximum(),
-            EncodingUtil::ZigZagEncode(NumericLimits<int64_t>::Minimum()));
+  ASSERT_EQ(std::numeric_limits<uint64_t>::max() - 1,
+            EncodingUtil::ZigZagEncode(std::numeric_limits<int64_t>::max()));
+  ASSERT_EQ(std::numeric_limits<uint64_t>::max(),
+            EncodingUtil::ZigZagEncode(std::numeric_limits<int64_t>::min()));
 
   std::mt19937_64 random{11};
   for (idx_t i = 0; i < 100000; ++i) {
@@ -199,9 +195,9 @@ TEST(encoding_test,
   ASSERT_NO_FATAL_FAILURE(CheckDecimal<int16_t>(random));
   ASSERT_NO_FATAL_FAILURE(CheckDecimal<int32_t>(random));
   ASSERT_NO_FATAL_FAILURE(CheckDecimal<int64_t>(random));
-  constexpr hugeint_t kInt128Min{NumericLimits<int64_t>::Minimum(), 0};
-  constexpr hugeint_t kInt128Max{NumericLimits<int64_t>::Maximum(),
-                                 NumericLimits<uint64_t>::Maximum()};
+  constexpr hugeint_t kInt128Min{std::numeric_limits<int64_t>::min(), 0};
+  constexpr hugeint_t kInt128Max{std::numeric_limits<int64_t>::max(),
+                                 std::numeric_limits<uint64_t>::max()};
   ASSERT_NO_FATAL_FAILURE(
     CheckDecimal<hugeint_t>(random, kInt128Min, kInt128Max));
 
@@ -220,51 +216,6 @@ TEST(encoding_test,
   ASSERT_TRUE(Decimal::TryDecodeBigEndian(long_wrong_sign,
                                           sizeof(long_wrong_sign), wide));
   ASSERT_TRUE(wide == kInt128Min);
-}
-
-TEST(encoding_test, counts_leading_and_trailing_zeros_on_32_and_64_bits) {
-  ASSERT_EQ(64, CountZeros<uint64_t>::Leading(0));
-  ASSERT_EQ(64, CountZeros<uint64_t>::Trailing(0));
-  ASSERT_EQ(32, CountZeros<uint32_t>::Leading(0));
-  ASSERT_EQ(32, CountZeros<uint32_t>::Trailing(0));
-  ASSERT_EQ(0, CountZeros<uint64_t>::Leading(~uint64_t{0}));
-  ASSERT_EQ(0, CountZeros<uint32_t>::Trailing(~uint32_t{0}));
-  for (idx_t bit = 0; bit < 64; ++bit) {
-    const uint64_t one = uint64_t{1} << bit;
-    ASSERT_EQ(63 - bit, CountZeros<uint64_t>::Leading(one));
-    ASSERT_EQ(bit, CountZeros<uint64_t>::Trailing(one));
-    ASSERT_EQ(63 - bit, CountZeros<uint64_t>::Leading(one | 1));
-    ASSERT_EQ(bit, CountZeros<uint64_t>::Trailing(one | (uint64_t{1} << 63)));
-  }
-  for (idx_t bit = 0; bit < 32; ++bit) {
-    const uint32_t one = uint32_t{1} << bit;
-    ASSERT_EQ(31 - bit, CountZeros<uint32_t>::Leading(one));
-    ASSERT_EQ(bit, CountZeros<uint32_t>::Trailing(one));
-  }
-}
-
-TEST(encoding_test,
-     counts_leading_and_trailing_zeros_on_signed_and_unsigned_128_bits) {
-  ASSERT_EQ(128, CountZeros<hugeint_t>::Leading(hugeint_t{0}));
-  ASSERT_EQ(128, CountZeros<hugeint_t>::Trailing(hugeint_t{0}));
-  ASSERT_EQ(128, CountZeros<uhugeint_t>::Leading(uhugeint_t{0}));
-  ASSERT_EQ(128, CountZeros<uhugeint_t>::Trailing(uhugeint_t{0}));
-  ASSERT_EQ(0, CountZeros<hugeint_t>::Leading(hugeint_t{-1}));
-  ASSERT_EQ(0, CountZeros<hugeint_t>::Trailing(hugeint_t{-1}));
-  for (idx_t bit = 0; bit < 128; ++bit) {
-    const uint64_t upper = bit >= 64 ? uint64_t{1} << (bit - 64) : 0;
-    const uint64_t lower = bit < 64 ? uint64_t{1} << bit : 0;
-    const uhugeint_t unsigned_one{upper, lower};
-    const hugeint_t signed_one{static_cast<int64_t>(upper), lower};
-    ASSERT_EQ(127 - bit, CountZeros<uhugeint_t>::Leading(unsigned_one));
-    ASSERT_EQ(bit, CountZeros<uhugeint_t>::Trailing(unsigned_one));
-    ASSERT_EQ(127 - bit, CountZeros<hugeint_t>::Leading(signed_one));
-    ASSERT_EQ(bit, CountZeros<hugeint_t>::Trailing(signed_one));
-    ASSERT_EQ(127 - bit,
-              CountZeros<uhugeint_t>::Leading(uhugeint_t{upper, lower | 1}));
-    ASSERT_EQ(bit, CountZeros<uhugeint_t>::Trailing(
-                     uhugeint_t{upper | (uint64_t{1} << 63), lower}));
-  }
 }
 
 }  // namespace

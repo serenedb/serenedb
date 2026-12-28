@@ -8,58 +8,45 @@
 
 #pragma once
 
-#include <string>
+#include <limits>
+#include <string_view>
 #include "iresearch/parser/peg/token_type.hpp"
-#include "iresearch/parser/peg/grammar_literal_table.hpp"
+#include "iresearch/parser/peg/literal_info.hpp"
 
 namespace duckdb {
 
-struct MatcherTokenClass {
-	static constexpr uint8_t WORD = 1;
-	static constexpr uint8_t SINGLE_QUOTED = 2;
-	static constexpr uint8_t STRING = 4;
-	static constexpr uint8_t NUMBER = 8;
-	static constexpr uint8_t OPERATOR = 16;
+enum class TokenClass : uint8_t { OTHER, WORD, NUMBER, OPERATOR, PREFIXED_STRING, PLAIN_STRING, UNTERMINATED };
+
+struct TokenSymbol {
+	static constexpr uint16_t END_OF_INPUT = static_cast<uint16_t>(TokenClass::UNTERMINATED) + 1;
+	static constexpr uint16_t AUTOCOMPLETE_CURSOR = END_OF_INPUT + 1;
+	static constexpr uint16_t PAST_THE_END = AUTOCOMPLETE_CURSOR + 1;
+	static constexpr uint16_t MAX_LITERAL_ID = std::numeric_limits<uint16_t>::max() - PAST_THE_END;
+
+	static uint16_t FromLiteral(uint16_t literal_id) {
+		return PAST_THE_END + literal_id;
+	}
+	static uint16_t Of(LiteralInfo literal, TokenClass token_class) {
+		return literal.LiteralId() ? FromLiteral(literal.LiteralId()) : static_cast<uint16_t>(token_class);
+	}
 };
 
 struct MatcherToken {
-	// NOLINTNEXTLINE: allow implicit conversion from text
-	MatcherToken(std::string_view text_p, idx_t offset_p, TokenType type_p, bool unterminated_p = false)
-	    : text(text_p), offset(offset_p), type(type_p), unterminated(unterminated_p) {
-		token_classes = ComputeClasses();
+	MatcherToken(std::string_view text_p, idx_t offset_p, uint16_t symbol_p, TokenType type_p, TokenClass token_class_p)
+	    : text(text_p), offset(offset_p), symbol(symbol_p), type(type_p), token_class(token_class_p) {
+	}
+	MatcherToken(idx_t offset_p, TokenType sentinel)
+	    : offset(offset_p), symbol(sentinel == TokenType::END_OF_INPUT ? TokenSymbol::END_OF_INPUT
+	                                                                   : TokenSymbol::AUTOCOMPLETE_CURSOR),
+	      type(sentinel) {
 	}
 
 	std::string_view text;
-	idx_t offset = 0;
+	idx_t offset;
+	uint16_t symbol;
 	TokenType type;
-	bool unterminated = false;
-	bool preceded_by_newline = false;
-	bool preceded_by_block_comment = false;
-	uint8_t token_classes = 0;
-
-	LiteralInfo GetLiteralInfo(const GrammarLiteralTable &table) {
-		if (literal_table_id != table.CacheId()) {
-			CacheLiteralInfo(table);
-		}
-		return literal_info;
-	}
-
-	void SetLiteralInfo(const GrammarLiteralTable &table, LiteralInfo info) {
-		literal_info = info;
-		literal_table_id = table.CacheId();
-	}
-
-	void ResetLiteralInfo() {
-		literal_table_id = 0;
-	}
-
-private:
-	DUCKDB_API void CacheLiteralInfo(const GrammarLiteralTable &table);
-	DUCKDB_API uint8_t ComputeClasses() const;
-
-private:
-	LiteralInfo literal_info;
-	uint32_t literal_table_id = 0;
+	TokenClass token_class = TokenClass::OTHER;
+	bool continues_string = false;
 };
 
 } // namespace duckdb

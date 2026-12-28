@@ -20,13 +20,10 @@
 
 #pragma once
 
-namespace duckdb {
+#include <iresearch/function/built_in_functions.hpp>
 
-class DatabaseInstance;
-
-}  // namespace duckdb
 namespace sdb::replication {
 
-void RegisterReplicationFunctions(duckdb::DatabaseInstance& db);
+void RegisterReplicationFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::replication

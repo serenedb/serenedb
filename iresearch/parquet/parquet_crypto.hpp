@@ -14,17 +14,16 @@
 #include "parquet_types.h"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/storage/object_cache.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include <memory>
 #include "iresearch/common/typedefs.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/value.hpp"
 
 namespace duckdb {
 class ParquetAdditionalAuthenticatedData;
 class ClientContext;
-class Deserializer;
-class Serializer;
 struct FunctionParameters;
 
 class ThriftFileTransport;
@@ -33,24 +32,17 @@ using duckdb_parquet::PageType;
 class Allocator;
 class BufferedFileWriter;
 
-class ParquetKeys : public ObjectCacheEntry {
+class ParquetKeys {
 public:
-	static ParquetKeys &Get(ClientContext &context);
+	static std::shared_ptr<ParquetKeys> Get(ClientContext &context);
 
 public:
 	void AddKey(const std::string &key_name, const std::string &key);
-	bool HasKey(const std::string &key_name) const;
-	const std::string &GetKey(const std::string &key_name) const;
-
-public:
-	static std::string ObjectType();
-	std::string GetObjectType() override;
-	optional_idx GetEstimatedCacheMemory() const override {
-		return optional_idx {};
-	}
+	std::string GetKey(const std::string &key_name) const;
 
 private:
-	irs::containers::NodeHashMap<std::string, std::string> keys;
+	mutable absl::Mutex mutex;
+	irs::containers::NodeHashMap<std::string, std::string> keys ABSL_GUARDED_BY(mutex);
 };
 
 struct CryptoMetaData {
@@ -100,7 +92,6 @@ private:
 
 class ParquetEncryptionConfig {
 public:
-	explicit ParquetEncryptionConfig();
 	ParquetEncryptionConfig(ClientContext &context, const Value &arg);
 	ParquetEncryptionConfig(std::string footer_key);
 
@@ -108,15 +99,9 @@ public:
 	static std::shared_ptr<ParquetEncryptionConfig> Create(ClientContext &context, const Value &arg);
 	const std::string &GetFooterKey() const;
 
-public:
-	void Serialize(Serializer &serializer) const;
-	static std::shared_ptr<ParquetEncryptionConfig> Deserialize(Deserializer &deserializer);
-
 private:
 	//! The encryption key used for the footer
 	std::string footer_key;
-	//! Mapping from column name to key name
-	irs::containers::NodeHashMap<std::string, std::string> column_keys;
 };
 
 class ParquetCrypto {

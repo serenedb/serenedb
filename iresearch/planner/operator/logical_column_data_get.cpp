@@ -1,10 +1,10 @@
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/parser/tableref/column_data_ref.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -20,20 +20,8 @@ static std::vector<column_t> GenerateColumnDataColumnIds(idx_t column_count) {
 }
 
 LogicalColumnDataGet::LogicalColumnDataGet(TableIndex table_index, std::vector<LogicalType> types,
-                                           std::unique_ptr<ColumnDataCollection> collection_p)
-    : LogicalOperator(LogicalOperatorType::LOGICAL_CHUNK_GET), table_index(table_index),
-      collection(std::move(collection_p)) {
-	D_ASSERT(!types.empty());
-	chunk_types = std::move(types);
-	SetColumnIds(GenerateColumnDataColumnIds(chunk_types.size()));
-}
-
-LogicalColumnDataGet::LogicalColumnDataGet(TableIndex table_index, std::vector<LogicalType> types,
-                                           ColumnDataCollection &to_scan)
-    : LogicalOperator(LogicalOperatorType::LOGICAL_CHUNK_GET), table_index(table_index), collection(to_scan) {
-	D_ASSERT(!types.empty());
-	chunk_types = std::move(types);
-	SetColumnIds(GenerateColumnDataColumnIds(chunk_types.size()));
+                                           std::unique_ptr<ColumnDataCollection> collection)
+    : LogicalColumnDataGet(table_index, std::move(types), std::shared_ptr<ColumnDataCollection>(std::move(collection))) {
 }
 
 LogicalColumnDataGet::LogicalColumnDataGet(TableIndex table_index, std::vector<LogicalType> types,
@@ -70,7 +58,7 @@ std::vector<TableIndex> LogicalColumnDataGet::GetTableIndex() const {
 
 std::string LogicalColumnDataGet::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
 	}
 #endif
@@ -86,19 +74,10 @@ void LogicalColumnDataGet::Serialize(Serializer &serializer) const {
 	                                                      GenerateColumnDataColumnIds(chunk_types.size()));
 }
 
-std::unique_ptr<LogicalOperator> LogicalColumnDataGet::Deserialize(Deserializer &deserializer) {
-	auto table_index = deserializer.ReadPropertyWithDefault<TableIndex>(200, "table_index");
-	auto chunk_types = deserializer.ReadPropertyWithDefault<std::vector<LogicalType>>(201, "chunk_types");
-	auto collection =
-	    deserializer.ReadPropertyWithDefault<optionally_owned_ptr<ColumnDataCollection>>(202, "collection");
-	auto result = std::unique_ptr<LogicalColumnDataGet>(
-	    new LogicalColumnDataGet(table_index, std::move(chunk_types), std::move(collection)));
-	if (deserializer.CanDeserializeProperty(203, "column_ids")) {
-		std::vector<column_t> column_ids;
-		deserializer.ReadProperty(203, "column_ids", column_ids);
-		result->SetColumnIds(std::move(column_ids));
-	}
-	return std::move(result);
+std::unique_ptr<LogicalOperator> LogicalColumnDataGet::Copy() const {
+	auto copy = std::make_unique<LogicalColumnDataGet>(table_index, chunk_types, CopyCollection(collection));
+	copy->SetColumnIds(column_ids);
+	return copy;
 }
 
 } // namespace duckdb

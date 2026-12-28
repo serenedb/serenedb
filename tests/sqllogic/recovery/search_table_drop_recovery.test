@@ -59,7 +59,7 @@ connection after_crash
 statement error
 SELECT * FROM s_drop;
 ----
-db error: ERROR: Table with name s_drop does not exist!<slt:ignore>
+db error: ERROR: relation "s_drop" does not exist<slt:ignore>
 
 
 # Survivor intact, its rows still searchable.

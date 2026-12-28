@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/likely.hpp"
 
 #include <utility>
 
@@ -22,7 +21,7 @@ public:
 	optional_idx() : index(INVALID_INDEX) {
 	}
 	[[gnu::always_inline]] optional_idx(idx_t index) : index(index) { // NOLINT: allow implicit conversion from idx_t
-		if (DUCKDB_UNLIKELY(index == INVALID_INDEX)) {
+		if (index == INVALID_INDEX) [[unlikely]] {
 			ThrowInvalidInitialization();
 		}
 	}
@@ -40,19 +39,13 @@ public:
 	}
 
 	[[gnu::always_inline]] idx_t GetIndex() const {
-		if (DUCKDB_UNLIKELY(index == INVALID_INDEX)) {
+		if (index == INVALID_INDEX) [[unlikely]] {
 			ThrowNotSet();
 		}
 		return index;
 	}
 
-	inline bool operator==(const optional_idx &rhs) const {
-		return index == rhs.index;
-	}
-
-	inline bool operator!=(const optional_idx &rhs) const {
-		return index != rhs.index;
-	}
+	bool operator==(const optional_idx &rhs) const = default;
 
 	template <typename H>
 	friend H AbslHashValue(H state, const optional_idx &value) {

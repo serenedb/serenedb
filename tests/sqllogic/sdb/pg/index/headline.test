@@ -118,7 +118,7 @@ ts_highlight
 Lorem ipsum dolor sit amet consectetur
 
 
-# --- NULL document → NULL output ---
+# --- NULL document -> NULL output ---
 
 query
 SELECT ts_highlight(NULL, ARRAY[0::INTEGER, 5::INTEGER])
@@ -127,7 +127,7 @@ ts_highlight
 NULL
 
 
-# --- NULL offsets → NULL output ---
+# --- NULL offsets -> NULL output ---
 
 query
 SELECT ts_highlight('some text', NULL)
@@ -359,7 +359,7 @@ id	ts_highlight
 # Phrase match: only adjacent token sequence highlighted. Row 5 has both
 # 'quick' and 'fox' but they aren't adjacent, so it doesn't match the WHERE
 # filter and isn't returned. Also note that phrase queries emit a single
-# (start, end) offset pair covering the full phrase span — that's why
+# (start, end) offset pair covering the full phrase span -- that's why
 # `length(ts_offsets(...))` is 2 for these rows below, not 6.
 
 query
@@ -526,7 +526,7 @@ id	ts_highlight
 2	a quick red [fox] runs fast
 
 
-# Virtual-column form: phrase query → phrase span highlighted as unit.
+# Virtual-column form: phrase query -> phrase span highlighted as unit.
 
 query
 SELECT id, ts_highlight(body)
@@ -1166,7 +1166,7 @@ EXPLAIN (FORMAT compact) SELECT ts_highlight('hl_inplace_dict', doc, ts_phrase('
 FROM hl_dyn
 ----
 QUERY PLAN
-PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::TSQUERY))
+PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::tsquery))
   IRESEARCH_SCAN (est=2) Table: hl_dyn; Projections: doc
 
 # Standalone form with MaxOffsets in the options string. The limit
@@ -1179,7 +1179,7 @@ EXPLAIN (FORMAT compact) SELECT ts_highlight('hl_inplace_dict', doc,
 FROM hl_dyn
 ----
 QUERY PLAN
-PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::TSQUERY, 2), 'MaxOffsets=2')
+PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::tsquery, 2), 'MaxOffsets=2')
   IRESEARCH_SCAN (est=2) Table: hl_dyn; Projections: doc
 
 # Standalone MaxOffsets behaviour: 5-fox body, MaxOffsets=2 caps to

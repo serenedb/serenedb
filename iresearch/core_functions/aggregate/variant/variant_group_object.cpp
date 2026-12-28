@@ -1,4 +1,5 @@
 #include "iresearch/core_functions/aggregate/variant_functions.hpp"
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
@@ -12,7 +13,6 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 namespace duckdb {
 
@@ -68,9 +68,8 @@ void VariantObjUpdate(Vector inputs[], AggregateInputData &aggr_input_data, idx_
 
 class VariantObjSource {
 public:
-	VariantObjSource(const VectorIterator<VariantObjAggState *> &states, const ListSegmentFunctions &functions,
-	                 ArenaAllocator &allocator)
-	    : allocator(allocator), states(states), functions(functions) {
+	VariantObjSource(const VectorIterator<VariantObjAggState *> &states, const ListSegmentFunctions &functions)
+	    : states(states), functions(functions) {
 	}
 
 	// Invoked for each aggregate group in the result
@@ -112,9 +111,8 @@ public:
 	}
 
 private:
-	std::optional<std::string> HasDuplicateKeys(const Vector &keys) {
-		allocator.AlignNext();
-		PrimitiveDictionary<string_t> seen_keys(allocator.GetAllocator(), std::max(keys.size(), idx_t(1)), 1);
+	static std::optional<std::string> HasDuplicateKeys(const Vector &keys) {
+		PrimitiveDictionary<string_t> seen_keys(BufferAllocator::Get(), std::max(keys.size(), idx_t(1)), 1);
 		auto key_iterator = keys.Values<string_t>();
 
 		for (const auto &entry : key_iterator) {
@@ -132,12 +130,11 @@ private:
 	}
 
 private:
-	ArenaAllocator &allocator;
 	const VectorIterator<VariantObjAggState *> &states;
 	const ListSegmentFunctions &functions;
 };
 
-void VariantObjFinalize(Vector &vec, AggregateFinalizeInputData &data, Vector &result, idx_t count, idx_t offset) {
+void VariantObjFinalize(Vector &vec, AggregateFinalizeInputData &, Vector &result, idx_t count, idx_t offset) {
 	D_ASSERT(result.GetType().id() == LogicalTypeId::VARIANT);
 
 	ListSegmentFunctions functions;
@@ -146,7 +143,7 @@ void VariantObjFinalize(Vector &vec, AggregateFinalizeInputData &data, Vector &r
 	const auto states = vec.Values<VariantObjAggState *>();
 	Vector tmp(LogicalType::VARIANT(), count);
 
-	VariantObjSource source(states, functions, data.allocator);
+	VariantObjSource source(states, functions);
 	BuildVariant(source, count, tmp);
 
 	VectorOperations::Copy(tmp, result, count, 0, offset);

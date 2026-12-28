@@ -36,7 +36,7 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
     -   [`PIVOT`](../sql/statements/pivot.md) to turn long tables to wide tables.
     -   [`UNPIVOT`](../sql/statements/unpivot.md) to turn wide tables to long tables.
 -   Defining SQL-level variables:
-    -   [`SET VARIABLE`](../sql/statements/set-variable.md#set-variable)
+    -   [`SET VARIABLE`](../sql/statements/set-variable.md#set-variable) and its shorthand `$name := value`
     -   [`RESET VARIABLE`](../sql/statements/set-variable.md#reset-variable)
 
 ## Query Features
@@ -60,7 +60,6 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 
 ## Literals and Identifiers
 
--   [Output columns of subqueries, CTEs and views that match in any case](../sql/identifiers-and-keywords.md#case-sensitivity-of-identifiers)
 -   [Underscores as digit separators in numeric literals](../sql/types/index.md#underscores-in-numeric-literals)
 
 ## Data Types

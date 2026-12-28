@@ -11,6 +11,13 @@ SubqueryExpression::SubqueryExpression()
       comparison_type(ExpressionType::INVALID) {
 }
 
+std::unique_ptr<SubqueryExpression> SubqueryExpression::Scalar(std::unique_ptr<QueryNode> node) {
+	auto result = std::make_unique<SubqueryExpression>();
+	result->subquery_type = SubqueryType::SCALAR;
+	result->subquery = std::make_unique<SelectStatement>(std::move(node));
+	return result;
+}
+
 std::string SubqueryExpression::ToString() const {
 	switch (subquery_type) {
 	case SubqueryType::ANY:

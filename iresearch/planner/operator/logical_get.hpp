@@ -8,6 +8,11 @@
 
 #pragma once
 
+#include <optional>
+
+#include "catalog/definition.h"
+#include "catalog/oid.h"
+#include "catalog/relation.h"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/common/enums/ordinality_request_type.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -18,7 +23,6 @@
 #include "iresearch/storage/table/row_group_order_options.hpp"
 
 namespace duckdb {
-class TableCatalogEntry;
 class DynamicTableFilterSet;
 struct LogicalPlanSQLExportField;
 
@@ -35,6 +39,7 @@ public:
 	           std::vector<LogicalType> returned_types, std::vector<Identifier> returned_names,
 	           virtual_column_map_t virtual_columns = virtual_column_map_t());
 
+	std::optional<sdb::catalog::Relation> relation;
 	//! The table index in the current bind context
 	TableIndex table_index;
 	//! The function that is called, together with the argument types this call was bound with
@@ -73,7 +78,7 @@ public:
 	bool has_pushed_projection = false;
 	//! The effective AT clause the table was looked up with, retained for SQL reconstruction
 	std::unique_ptr<BoundAtClause> at_clause;
-	optional_idx bound_role;
+	std::shared_ptr<const sdb::catalog::RunScope> scope;
 	//! Contains a reference to dynamically generated table filters (through e.g. a join up in the tree)
 	std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
 	//! Information for WITH ORDINALITY
@@ -92,8 +97,7 @@ private:
 	void AddScanParams(MAP &result) const;
 
 public:
-	//! Returns the underlying table that is being scanned, or nullptr if there is none
-	optional_ptr<TableCatalogEntry> GetTable() const;
+	const sdb::catalog::TableDefinition *GetTable() const;
 	//! Returns any column to query - preferably the cheapest column
 	//! This is used when we are running e.g. a COUNT(*) and don't care about the contents of any columns in the table
 	column_t GetAnyColumn() const;
@@ -114,21 +118,15 @@ public:
 	bool TryGetStorageIndex(const ColumnIndex &column_index, StorageIndex &out_index) const;
 	void SetScanOrder(ClientContext &context, std::unique_ptr<RowGroupOrderOptions> options);
 	void SetPartitionsToScan(std::vector<idx_t> partition_indices);
+	bool FiltersBeforeLimit();
 
 	std::vector<TableIndex> GetTableIndex() const override;
-	//! Skips the serialization check in VerifyPlan
-	bool SupportSerialization() const override {
-		if (!function.verify_serialization) {
-			return false;
-		}
-		if (function.HasSerializationCallbacks()) {
-			return true;
-		}
-		return function.bind && (!bind_data || bind_data->SupportStatementCache());
+	bool SupportSerialization() const final {
+		return function.verify_serialization && !bind_info;
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 
 	const ColumnIndex &GetColumnIndex(ColumnBinding binding) const;
 	const ColumnIndex &GetColumnIndex(ProjectionIndex proj_index) const;
@@ -144,7 +142,6 @@ private:
 	LogicalPlanVerificationResult<LogicalPlanSQLExportRelation>
 	ExportSQLSource(LogicalPlanSQLExportContext &context, const LogicalPlanVerificationPath &path,
 	                optional_ptr<const LogicalPlanSQLExportField> ordinality = nullptr);
-	LogicalGet();
 
 private:
 	//! Bound column IDs

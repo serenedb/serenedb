@@ -7,7 +7,7 @@
 #     ranges: num_columns + sk_extra is lower
 #             (sk_extra=1 for secondary indexes, 0 for primary key)
 #   PK beats SK on a tie (no extra MultiGet needed).
-#   For SK vs SK range ties: wider index (more key columns) wins —
+#   For SK vs SK range ties: wider index (more key columns) wins --
 #     more filter predicates are pushed into the scan.
 
 
@@ -145,7 +145,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE pid IN (1, 2, 3) AND code = 200;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=3) Table: t_choice; Projections: pid, cat, code, score
+IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
   Index Filter:
     And
       Terms {Field: code(numeric); Values: 200}
@@ -179,9 +179,9 @@ IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
 # --- Case 7: For range lookups, wider SK beats narrower SK ---
 #
 # score = 150 AND cat > 5 is eligible for multiple SK range scans:
-#   t_choice_score_cat_idx (score, cat): uses both columns → {score=150, cat=(5, +inf)}
-#   t_choice_score_idx     (score):      uses one column  → {score=150}
-#   t_choice_cat_idx       (cat):        uses one column  → {cat=(5, +inf)}
+#   t_choice_score_cat_idx (score, cat): uses both columns -> {score=150, cat=(5, +inf)}
+#   t_choice_score_idx     (score):      uses one column  -> {score=150}
+#   t_choice_cat_idx       (cat):        uses one column  -> {cat=(5, +inf)}
 # All are SK range scans with the same effective_cols, so the wider index
 # (more key columns) wins: score_cat_idx (2 cols) beats both 1-col SKs.
 # The wider index pushes more filter predicates into the scan itself.

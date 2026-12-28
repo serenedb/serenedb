@@ -18,20 +18,6 @@ public:
 	ArenaLinkedList(const ArenaLinkedList &) = delete;
 	ArenaLinkedList &operator=(const ArenaLinkedList &) = delete;
 
-	ArenaLinkedList(ArenaLinkedList &&other) noexcept : head(other.head), tail(other.tail) {
-		other.head = nullptr;
-		other.tail = nullptr;
-	}
-	ArenaLinkedList &operator=(ArenaLinkedList &&other) noexcept {
-		if (this != &other) {
-			head = other.head;
-			tail = other.tail;
-			other.head = nullptr;
-			other.tail = nullptr;
-		}
-		return *this;
-	}
-
 public:
 	bool empty() const {
 		return head == nullptr;
@@ -120,9 +106,7 @@ struct ArenaLinkedList<T>::Iterator {
 		return *this;
 	}
 
-	bool operator!=(const Iterator &other) const {
-		return node != other.node;
-	}
+	bool operator==(const Iterator &other) const = default;
 };
 
 template <class T>
@@ -141,9 +125,7 @@ struct ArenaLinkedList<T>::ConstIterator {
 		return *this;
 	}
 
-	bool operator!=(const ConstIterator &other) const {
-		return node != other.node;
-	}
+	bool operator==(const ConstIterator &other) const = default;
 };
 
 template <class T>

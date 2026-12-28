@@ -1,4 +1,4 @@
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
@@ -407,7 +407,7 @@ void CSVSniffer::SetUserDefinedDateTimeFormat(CSVStateMachine &candidate) {
 }
 void CSVSniffer::DetectTypes() {
 	idx_t min_varchar_cols = max_columns_found + 1;
-	idx_t min_errors = NumericLimits<idx_t>::Maximum();
+	idx_t min_errors = std::numeric_limits<idx_t>::max();
 	std::vector<LogicalType> return_types;
 	// check which info candidate leads to the minimum number of non-varchar columns...
 	for (auto &candidate_cc : candidates) {

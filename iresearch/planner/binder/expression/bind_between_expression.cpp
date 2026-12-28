@@ -1,5 +1,3 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enums/sql_compatibility.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
@@ -15,12 +13,12 @@
 namespace duckdb {
 
 BindResult ExpressionBinder::BindExpression(BetweenExpression &expr, idx_t depth) {
-	if (Catalog::DefaultCompatibility(context) == SqlCompatibility::POSTGRES &&
-	    expr.Input().GetExpressionClass() == ExpressionClass::FUNCTION &&
+	if (expr.Input().GetExpressionClass() == ExpressionClass::FUNCTION &&
 	    expr.Input().Cast<FunctionExpression>().FunctionName() == "row") {
 		const auto compare = [&](ExpressionType type, const ParsedExpression &bound) {
 			auto comparison = std::make_unique<ComparisonExpression>(type, expr.Input().Copy(), bound.Copy());
 			comparison->SetQueryLocation(expr.GetQueryLocation());
+			comparison->scope = expr.scope;
 			return comparison;
 		};
 		std::unique_ptr<ParsedExpression> bounds = std::make_unique<ConjunctionExpression>(

@@ -254,8 +254,8 @@ public:
 				++pos;
 				return *this;
 			}
-			bool operator!=(const RangeIterator &other) const {
-				return pos != other.pos;
+			bool operator==(const RangeIterator &other) const {
+				return pos == other.pos;
 			}
 
 		private:

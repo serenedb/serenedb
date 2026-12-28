@@ -48,9 +48,8 @@ public:
 struct PEGParser {
 public:
 	void ParseRules(const char *grammar);
-	void AddRule(string_t rule_name, PEGRule &&rule);
 
-	case_insensitive_map_t<PEGRule> rules;
+	std::vector<std::pair<string_t, PEGRule>> rules;
 };
 
 inline bool IsPEGOperator(char c) {

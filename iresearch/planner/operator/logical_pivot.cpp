@@ -33,7 +33,7 @@ void LogicalPivot::ResolveTypes() {
 
 std::string LogicalPivot::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", pivot_index.index);
 	}
 #endif

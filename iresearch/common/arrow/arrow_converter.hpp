@@ -15,7 +15,7 @@
 
 namespace duckdb {
 class ArrowTypeExtensionData;
-struct DBConfig;
+struct RuntimeConfig;
 struct ArrowConverter {
 	DUCKDB_API static void ToArrowSchema(ArrowSchema *out_schema, const std::vector<LogicalType> &types,
 	                                     const std::vector<std::string> &names, ClientProperties &options);
@@ -39,5 +39,7 @@ struct DuckDBArrowSchemaHolder {
 	std::vector<std::unique_ptr<char[]>> metadata_info;
 	std::vector<std::unique_ptr<char[]>> extension_format;
 };
+
+std::unique_ptr<char[]> AddName(std::string_view name);
 
 } // namespace duckdb

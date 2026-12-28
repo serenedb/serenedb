@@ -47,8 +47,9 @@
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/filters/wildcard_filter.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/string_distance/units.hpp"
+#include "iresearch/utils/text_unit.hpp"
 #include "iresearch/utils/type_id.hpp"
 #include "iresearch/utils/type_limits.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -252,6 +253,10 @@ struct ParserContext {
     return irs::field_limits::valid(field.id) ? field.bytes : default_bytes;
   }
 
+  irs::TextUnit Unit() const noexcept {
+    return Bytes() ? irs::TextUnit::Byte : irs::TextUnit::Character;
+  }
+
   irs::analysis::Tokenizer* FieldTokenizer() const noexcept {
     const auto field = CurrentField();
     return irs::field_limits::valid(field.id) ? field.tokenizer : tokenizer;
@@ -274,6 +279,24 @@ struct ParserContext {
   }
 
   void SetGap(size_t min, size_t max) {
+    if (has_gap) {
+      const auto join = [](size_t before, size_t after) -> size_t {
+        if (irs::pos_limits::IsOpenGap(before) ||
+            irs::pos_limits::IsOpenGap(after)) {
+          return irs::pos_limits::kOpenGap;
+        }
+        const auto gap = std::max<size_t>(before + after, 1) - 1;
+        if (gap > irs::pos_limits::max()) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("phrase gaps around a word without tokens "
+                                  "add up to more than ",
+                                  irs::pos_limits::max()));
+        }
+        return gap;
+      };
+      min = join(offs_min, min);
+      max = join(offs_max, max);
+    }
     offs_min = min;
     offs_max = max;
     has_gap = true;
@@ -374,14 +397,14 @@ struct ParserContext {
 
   void AddPhrasePrefix(std::string_view word) {
     word.remove_suffix(1);
-    Emplace<irs::ByPrefixOptions>().term = Analyze(word);
+    Emplace<irs::ByPrefixOptions>().term = Normalize(word);
   }
 
   void AddPhraseWildcard(std::string_view word) {
     const auto wildcard = FindPattern(word);
     auto& part = Emplace<irs::ByWildcardOptions>();
     part.term =
-      Pattern(Analyze(word.substr(0, wildcard)), word.substr(wildcard));
+      Pattern(Normalize(word.substr(0, wildcard)), word.substr(wildcard));
     part.bytes = Bytes();
   }
 
@@ -399,12 +422,12 @@ struct ParserContext {
   irs::ByEditDistanceOptions& AddPhraseFuzzy(std::string_view word,
                                              bool has_value, float similarity) {
     auto& part = Emplace<irs::ByEditDistanceOptions>();
-    part.term = Analyze(word);
+    part.term = Normalize(word);
     part.max_distance =
       static_cast<uint8_t>(FuzzyDistance(part.term, has_value, similarity));
     part.max_terms = fuzzy_max_terms;
     part.with_transpositions = true;
-    part.bytes = Bytes();
+    part.unit = Unit();
     return part;
   }
 
@@ -773,8 +796,8 @@ struct ParserContext {
     if (similarity <= 0.F) {
       return 0;
     }
-    const auto length =
-      static_cast<float>(irs::LevenshteinAcceptor::Length(value, Bytes()));
+    const auto length = static_cast<float>(
+      irs::string_distance::CountUnits(Unit(), irs::ViewCast<char>(value)));
     return std::min(static_cast<int>((1.F - similarity) * length), kMaxEdits);
   }
 
@@ -786,7 +809,7 @@ struct ParserContext {
     f.mutable_options()->max_distance = static_cast<uint8_t>(distance);
     f.mutable_options()->max_terms = fuzzy_max_terms;
     f.mutable_options()->with_transpositions = true;
-    f.mutable_options()->bytes = Bytes();
+    f.mutable_options()->unit = Unit();
     return f;
   }
 

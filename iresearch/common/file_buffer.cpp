@@ -8,8 +8,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/block_manager.hpp"
 #include "iresearch/storage/storage_info.hpp"
-
-#include <cstring>
+#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
 
@@ -79,10 +78,7 @@ void FileBuffer::ReallocBuffer(idx_t new_size) {
 		new_buffer = allocator.AllocateData(new_size);
 	}
 
-	// FIXME: should we throw one of our exceptions here?
-	if (!new_buffer) {
-		throw std::bad_alloc();
-	}
+	SDB_ASSERT(new_buffer);
 
 	internal_buffer = new_buffer;
 	internal_size = new_size;
@@ -130,14 +126,6 @@ void FileBuffer::Write(QueryContext context, FileHandle &handle, const uint64_t 
 	D_ASSERT(type != FileBufferType::TINY_BUFFER);
 	D_ASSERT(owns_internal_buffer);
 	handle.Write(context, internal_buffer, internal_size, location);
-}
-
-void FileBuffer::Initialize(DebugInitialize initialize) {
-	if (initialize == DebugInitialize::NO_INITIALIZE) {
-		return;
-	}
-	uint8_t value = initialize == DebugInitialize::DEBUG_ZERO_INITIALIZE ? 0 : 0xFF;
-	memset(internal_buffer, value, internal_size);
 }
 
 } // namespace duckdb

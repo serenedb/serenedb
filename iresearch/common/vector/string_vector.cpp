@@ -44,8 +44,8 @@ VectorStringBuffer::VectorStringBuffer(AllocatedData &&data_p, count_t count, co
 }
 
 IRS_NO_INLINE StringHeap &VectorStringBuffer::AllocateHeap() {
-	auto allocator = GetAllocator();
-	auto data = std::make_unique<StringHeapHolder>(allocator ? *allocator : Allocator::DefaultAllocator());
+	auto allocator = allocated_data.GetAllocator();
+	auto data = std::make_unique<StringHeapHolder>(allocator);
 	auto &result = data->heap;
 	AddAuxiliaryData(std::move(data));
 	return result;
@@ -118,29 +118,29 @@ void VectorStringBuffer::VerifyInternal(const LogicalType &type, const Selection
 	}
 }
 
-buffer_ptr<VectorBuffer> VectorStringBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
+std::shared_ptr<VectorBuffer> VectorStringBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
 	auto type_size = GetTypeIdSize(type.InternalType());
 	auto offset_ptr = data_ptr + type_size * offset;
 	auto count = count_t(end - offset);
-	auto result = make_buffer<VectorStringBuffer>(offset_ptr, count);
+	auto result = std::make_shared<VectorStringBuffer>(offset_ptr, count);
 	result->GetValidityMask().Slice(validity, offset, count);
 	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
-buffer_ptr<VectorBuffer> VectorStringBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
-	auto result = make_buffer<VectorStringBuffer>(data_ptr, count);
+std::shared_ptr<VectorBuffer> VectorStringBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
+	auto result = std::make_shared<VectorStringBuffer>(data_ptr, count);
 	result->GetValidityMask().Set(0, validity.RowIsValid(0));
 	result->SetVectorType(VectorType::CONSTANT_VECTOR);
 	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
-buffer_ptr<VectorBuffer> VectorStringBuffer::CreateBuffer(AllocatedData &&new_data, count_t count) const {
-	return make_buffer<VectorStringBuffer>(std::move(new_data), count, *this);
+std::shared_ptr<VectorBuffer> VectorStringBuffer::CreateBuffer(AllocatedData &&new_data, count_t count) const {
+	return std::make_shared<VectorStringBuffer>(std::move(new_data), count, *this);
 }
 
-buffer_ptr<VectorBuffer> VectorStringBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> VectorStringBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                                   idx_t count) const {
 	auto result = StandardVectorBuffer::FlattenSliceInternal(type, sel, count);
 	if (!result) {
@@ -163,7 +163,7 @@ static IRS_NO_INLINE void InitializeStringBuffer(Vector &vector) {
 		throw InternalException(
 		    "StringVector::GetStringBuffer called on a vector - but that vector does NOT have a string buffer");
 	}
-	vector.SetBuffer(make_buffer<VectorStringBuffer>(nullptr, count_t(0)));
+	vector.SetBuffer(std::make_shared<VectorStringBuffer>(nullptr, count_t(0)));
 }
 
 VectorStringBuffer &StringVector::GetStringBuffer(Vector &vector) {

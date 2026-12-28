@@ -27,7 +27,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <thread>
 #include <vector>
 
@@ -37,11 +37,10 @@ namespace sdb::search {
 namespace {
 
 TEST(SearchEngineTest, SnapshotsRunOnAtMostTheCompactionThreads) {
-  auto& runtime = irs::Runtime::Get();
-  SearchEngine engine{runtime};
-  auto connection = irs::Runtime::Get().CreateConnection();
+  SearchEngine engine{irs::AsyncRuntime::Get()};
+  duckdb::Connection connection;
   absl::Cleanup reset = [&] {
-    connection->Query("RESET GLOBAL compaction_threads");
+    connection.Query("RESET GLOBAL compaction_threads");
   };
   const auto threads_of_snapshot = [&] {
     absl::Mutex mutex;
@@ -56,16 +55,15 @@ TEST(SearchEngineTest, SnapshotsRunOnAtMostTheCompactionThreads) {
   };
 
   ASSERT_FALSE(
-    connection->Query("SET GLOBAL compaction_threads = 1")->HasError());
+    connection.Query("SET GLOBAL compaction_threads = 1")->HasError());
   EXPECT_EQ(threads_of_snapshot(), 1);
   ASSERT_FALSE(
-    connection->Query("SET GLOBAL compaction_threads = 2")->HasError());
+    connection.Query("SET GLOBAL compaction_threads = 2")->HasError());
   EXPECT_LE(threads_of_snapshot(), 2);
 }
 
 TEST(SearchEngineTest, MergesAreRefusedOnceTheEngineStops) {
-  auto& runtime = irs::Runtime::Get();
-  SearchEngine engine{runtime};
+  SearchEngine engine{irs::AsyncRuntime::Get()};
   ASSERT_TRUE(engine.EnterMerge());
   engine.LeaveMerge();
   engine.Stop();
@@ -73,10 +71,9 @@ TEST(SearchEngineTest, MergesAreRefusedOnceTheEngineStops) {
 }
 
 TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
-  auto& runtime = irs::Runtime::Get();
+  auto& runtime = irs::AsyncRuntime::Get();
   SearchEngine engine{runtime};
-  auto& scheduler =
-    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
+  auto& scheduler = runtime.Scheduler();
   auto session = scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND);
   const duckdb::ClientContext* leased = nullptr;
   {
@@ -98,15 +95,14 @@ TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
 }
 
 TEST(SearchEngineTest, BackgroundMergesRunOnTheCompactionThreads) {
-  auto& runtime = irs::Runtime::Get();
+  auto& runtime = irs::AsyncRuntime::Get();
   SearchEngine engine{runtime};
-  auto& scheduler =
-    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
-  auto connection = irs::Runtime::Get().CreateConnection();
+  auto& scheduler = runtime.Scheduler();
+  duckdb::Connection connection;
   ASSERT_FALSE(
-    connection->Query("SET GLOBAL compaction_threads = 3")->HasError());
+    connection.Query("SET GLOBAL compaction_threads = 3")->HasError());
   absl::Cleanup reset = [&] {
-    connection->Query("RESET GLOBAL compaction_threads");
+    connection.Query("RESET GLOBAL compaction_threads");
   };
   const auto background = engine.BackgroundMerges();
   EXPECT_EQ(background.threads, 3U);

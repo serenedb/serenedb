@@ -49,10 +49,6 @@ public:
 	idx_t object_index = DConstants::INVALID_INDEX;
 	//! Cast parameters
 	CastParameters parameters;
-
-public:
-	void Serialize(Serializer &serializer) const;
-	static JSONTransformOptions Deserialize(Deserializer &deserializer);
 };
 
 struct TryParseDate {

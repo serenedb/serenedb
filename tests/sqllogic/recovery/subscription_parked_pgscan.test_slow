@@ -22,7 +22,8 @@ CALL postgres_execute('rpka_${__DATABASE__}', 'CREATE DATABASE rpkdb_${__DATABAS
 
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=rpkdb_${__DATABASE__} user=${PGUSER}' AS rpk_${__DATABASE__} (TYPE postgres);
+CREATE SERVER rpk_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'rpkdb_${__DATABASE__}', user '${PGUSER}');
 
 
 statement ok
@@ -183,7 +184,7 @@ COMMIT;
 
 connection default
 statement ok
-DETACH rpk_${__DATABASE__};
+DROP SERVER rpk_${__DATABASE__};
 
 
 statement ok

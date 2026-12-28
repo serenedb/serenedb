@@ -1,5 +1,6 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -12,17 +13,12 @@ ConstantBinder::ConstantBinder(Binder &binder, ClientContext &context, std::stri
 BindResult ConstantBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
-	case ExpressionClass::COLUMN_REF: {
-		auto &colref = expr.Cast<ColumnRefExpression>();
-		if (!colref.IsQualified()) {
-			auto value_function = GetSQLValueFunction(colref.GetColumnName());
-			if (value_function) {
-				expr_ptr = std::move(value_function);
-				return BindExpression(expr_ptr, depth, root_expression);
-			}
+	case ExpressionClass::COLUMN_REF:
+		if (auto keyword = KeywordFunction(expr.Cast<ColumnRefExpression>())) {
+			expr_ptr = std::move(keyword);
+			return BindExpression(expr_ptr, depth, root_expression);
 		}
 		throw BinderException::Unsupported(expr, absl::StrCat(clause, " cannot contain column names"));
-	}
 	case ExpressionClass::SUBQUERY:
 		throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
 	case ExpressionClass::DEFAULT:

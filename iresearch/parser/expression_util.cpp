@@ -1,31 +1,15 @@
 #include "iresearch/parser/expression_util.hpp"
+
+#include <absl/algorithm/container.h>
+
 #include "iresearch/planner/expression.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
-template <class T>
-bool ExpressionUtil::ExpressionListEquals(const std::vector<std::unique_ptr<T>> &a, const std::vector<std::unique_ptr<T>> &b) {
-	if (a.size() != b.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < a.size(); i++) {
-		if (!(*a[i] == *b[i])) {
-			return false;
-		}
-	}
-	return true;
-}
-
-bool ExpressionUtil::ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &a,
-                                const std::vector<std::unique_ptr<ParsedExpression>> &b) {
-	return ExpressionListEquals<ParsedExpression>(a, b);
-}
-
 bool ExpressionUtil::ListEquals(const std::vector<std::unique_ptr<Expression>> &a, const std::vector<std::unique_ptr<Expression>> &b) {
-	return ExpressionListEquals<Expression>(a, b);
+	return absl::c_equal(a, b, [](const auto &left, const auto &right) { return left->Equals(*right); });
 }
 
 bool ExpressionUtil::SetEquals(const std::vector<std::unique_ptr<Expression>> &a, const std::vector<std::unique_ptr<Expression>> &b) {

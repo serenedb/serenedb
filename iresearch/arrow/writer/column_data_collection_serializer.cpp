@@ -1,8 +1,9 @@
 #include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <cstring>
 #include <utility>
@@ -84,8 +85,8 @@ void ColumnDataCollectionSerializer::SerializeSchema(const ArrowSchema *schema, 
 		}
 		// Include padding in the message length to keep record batch offsets unchanged
 		message.resize(reserved_size, '\0');
-		const auto length = BSwapIfBE(NumericCast<int32_t>(reserved_size - 2 * sizeof(int32_t)));
-		memcpy(&message[sizeof(int32_t)], &length, sizeof(length));
+		absl::little_endian::Store(&message[sizeof(int32_t)],
+		                           NumericCast<int32_t>(reserved_size - 2 * sizeof(int32_t)));
 	}
 	SetHeader(message);
 }

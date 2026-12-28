@@ -1,0 +1,169 @@
+# The index of a key is a relation: its name is taken for every other one, and
+# it has the name of its constraint, whichever of the two is renamed.
+
+statement ok
+CREATE TABLE kin_m (id INT PRIMARY KEY);
+
+
+statement ok
+ALTER TABLE kin_m RENAME TO kin_old;
+
+
+statement ok
+CREATE TABLE kin_m (id INT PRIMARY KEY);
+
+
+query
+SELECT c.relname AS index, i.indrelid::regclass AS on_table, o.conname AS key
+FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid JOIN pg_constraint o ON o.conindid = c.oid
+WHERE c.relname LIKE 'kin\_m\_pkey%' ORDER BY 1;
+----
+index	on_table	key
+kin_m_pkey	kin_old	kin_m_pkey
+kin_m_pkey1	kin_m	kin_m_pkey1
+
+
+statement error
+INSERT INTO kin_m VALUES (1), (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "kin_m_pkey1"
+DETAIL: Key (id)=(1) already exists.
+
+
+statement ok
+CREATE TABLE kin_u (a INT CONSTRAINT kin_key UNIQUE);
+
+
+statement error
+CREATE INDEX kin_key ON kin_u (a);
+----
+db error: ERROR: relation "kin_key" already exists
+
+
+statement error
+CREATE TABLE kin_key (a INT);
+----
+db error: ERROR: relation "kin_key" already exists
+
+
+statement error
+CREATE SEQUENCE kin_key;
+----
+db error: ERROR: relation "kin_key" already exists
+
+
+statement error
+CREATE VIEW kin_key AS SELECT 1 AS a;
+----
+db error: ERROR: relation "kin_key" already exists
+
+
+statement error
+CREATE TABLE kin_other (a INT CONSTRAINT kin_key UNIQUE);
+----
+db error: ERROR: relation "kin_key" already exists
+
+
+statement ok
+CREATE TABLE kin_t (a INT);
+
+
+statement error
+ALTER TABLE kin_t ADD CONSTRAINT kin_u UNIQUE (a);
+----
+db error: ERROR: relation "kin_u" already exists
+
+
+statement ok
+ALTER INDEX kin_key RENAME TO kin_renamed;
+
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'kin_u'::regclass;
+----
+conname
+kin_renamed
+
+
+statement ok
+ALTER TABLE kin_u RENAME CONSTRAINT kin_renamed TO kin_again;
+
+
+query
+SELECT relname, relkind FROM pg_class WHERE relname IN ('kin_key', 'kin_renamed', 'kin_again');
+----
+relname	relkind
+kin_again	i
+
+
+statement error
+DROP INDEX kin_again;
+----
+db error: ERROR: cannot drop index kin_again because constraint kin_again on table kin_u requires it
+HINT: You can drop constraint kin_again on table kin_u instead.
+
+
+statement ok
+CREATE SEQUENCE kin_key;
+
+
+# A check has no index: its name is taken only on its own table.
+statement ok
+CREATE TABLE kin_c (a INT CONSTRAINT kin_same CHECK (a > 0), b INT);
+
+
+statement ok
+CREATE TABLE kin_c2 (a INT CONSTRAINT kin_same CHECK (a > 0));
+
+
+statement ok
+CREATE TABLE kin_same (a INT);
+
+
+statement error
+ALTER TABLE kin_c ADD CONSTRAINT kin_same CHECK (b > 0);
+----
+db error: ERROR: constraint "kin_same" for relation "kin_c" already exists
+
+
+statement ok
+ALTER TABLE kin_c RENAME CONSTRAINT kin_same TO kin_b;
+
+
+statement ok
+ALTER TABLE kin_c ADD CONSTRAINT kin_same CHECK (b > 0);
+
+
+statement error
+ALTER TABLE kin_c RENAME CONSTRAINT kin_same TO kin_b;
+----
+db error: ERROR: constraint "kin_b" for relation "kin_c" already exists
+
+
+statement error
+ALTER TABLE kin_c RENAME CONSTRAINT nope TO nope2;
+----
+db error: ERROR: constraint "nope" for table "kin_c" does not exist
+
+
+statement ok
+CREATE TABLE kin_two (a INT CHECK (a > 0) CHECK (a < 10), b INT CHECK (b > 0), CHECK (a < b), CHECK (a <> 5));
+
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'kin_two'::regclass ORDER BY conname;
+----
+conname
+kin_two_a_check
+kin_two_a_check1
+kin_two_a_check2
+kin_two_b_check
+kin_two_check
+
+
+statement ok
+DROP TABLE kin_m, kin_old, kin_u, kin_t, kin_c, kin_c2, kin_same, kin_two;
+
+
+statement ok
+DROP SEQUENCE kin_key;

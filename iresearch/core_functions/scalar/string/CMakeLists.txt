@@ -2,13 +2,10 @@ add_library_unity(
   duckdb_core_functions_string
   OBJECT
   starts_with.cpp
-  jaccard.cpp
-  levenshtein.cpp
-  damerau_levenshtein.cpp
+  string_distance.cpp
   bar.cpp
   printf.cpp
   replace.cpp
-  hamming.cpp
   instr.cpp
   ascii.cpp
   reverse.cpp
@@ -20,7 +17,6 @@ add_library_unity(
   fast_reverse.cpp
   fast_trim.cpp
   ascii_translate.cpp
-  bit_parallel_levenshtein.cpp
   simple_printf.cpp
   trim.cpp
   format_bytes.cpp
@@ -30,8 +26,7 @@ add_library_unity(
   repeat.cpp
   translate.cpp
   chr.cpp
-  unicode.cpp
-  jaro_winkler.cpp)
+  unicode.cpp)
 set(CORE_FUNCTION_FILES
     ${CORE_FUNCTION_FILES} $<TARGET_OBJECTS:duckdb_core_functions_string>
     PARENT_SCOPE)

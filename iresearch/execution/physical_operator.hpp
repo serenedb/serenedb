@@ -48,8 +48,7 @@ public:
 public:
 	PhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type, std::vector<LogicalType> types,
 	                 idx_t estimated_cardinality);
-	virtual ~PhysicalOperator() {
-	}
+	virtual ~PhysicalOperator() = default;
 
 	//! Deleted copy constructors.
 	PhysicalOperator(const PhysicalOperator &other) = delete;
@@ -292,15 +291,14 @@ private:
 
 //! Accumulator that lets a dictionary column survive the cache: pinned entry + concatenated per-chunk sels
 struct CachedDictColumn {
-	buffer_ptr<DictionaryEntry> entry;
+	std::shared_ptr<DictionaryEntry> entry;
 	SelectionVector accumulated_sel;
 };
 
 //! Contains state for the CachingPhysicalOperator
 class CachingOperatorState : public OperatorState {
 public:
-	~CachingOperatorState() override {
-	}
+	~CachingOperatorState() override = default;
 
 	void Finalize(const PhysicalOperator &op, ExecutionContext &context) override {
 	}

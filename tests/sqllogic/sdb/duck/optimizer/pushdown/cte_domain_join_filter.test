@@ -59,7 +59,7 @@ CREATE MACRO semi_joins() AS (
 );
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
 SET profiling_output='${__TEST_DIR__}/cte_domain_join_filter.json';
@@ -67,7 +67,7 @@ SET profiling_output='${__TEST_DIR__}/cte_domain_join_filter.json';
 # One outer key
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 query
 SELECT max(x) FROM nested_walk WHERE id=3;
@@ -77,16 +77,15 @@ SELECT max(x) FROM nested_walk WHERE id=3;
 statement ok
 PRAGMA disable_profiling;
 
-# serened's recursive CTE runs for every row of person: the outer key doesn't restrict the scan that builds the decorrelation CTE (https://github.com/serenedb/serenedb/issues/3634)
 query
 SELECT recursive_rows();
 ----
-3000
+3
 
 # Sparse multi-row key set
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 query
 SELECT count(*), sum(x), max(x) FROM nested_walk WHERE selected;
@@ -96,22 +95,20 @@ SELECT count(*), sum(x), max(x) FROM nested_walk WHERE selected;
 statement ok
 PRAGMA disable_profiling;
 
-# as above, for the three selected keys
 query
 SELECT recursive_rows();
 ----
-3000
+9
 
-# as above: no SEMI join restricts the recursive CTE's input
 query
 SELECT semi_joins();
 ----
-0
+1
 
 # An unselective source does not introduce a semijoin
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
 PRAGMA disable_profiling;
@@ -126,14 +123,14 @@ SELECT i.id,r.x FROM person i, LATERAL (
 ) r;
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
 PRAGMA disable_profiling;
 
 # An independently observed materialized result cannot be restricted for just one reader.
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
 PRAGMA disable_profiling;

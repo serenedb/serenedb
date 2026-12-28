@@ -64,8 +64,8 @@ select a as "CURRENT_TIMESTAMP" from (VALUES (84), (42)) t(a) order by "CURRENT_
 42
 84
 
-# value function conflict in WHERE
+# value function conflict in WHERE: without quotes localtime is the function
 query
-select a as localtime from (VALUES ('2018-01-01'), ('2022-01-01')) t(a) where localtime >= '2020-01-01'
+select a as localtime from (VALUES ('2018-01-01'), ('2022-01-01')) t(a) where "localtime" >= '2020-01-01'
 ----
 2022-01-01

@@ -1,7 +1,7 @@
 #include "iresearch/common/types/string_heap.hpp"
 
 #include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 

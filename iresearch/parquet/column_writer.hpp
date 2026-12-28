@@ -13,7 +13,6 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/duckdb.hpp"
 #include "parquet_types.h"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -72,8 +71,7 @@ public:
 
 class ColumnWriterPageState {
 public:
-	virtual ~ColumnWriterPageState() {
-	}
+	virtual ~ColumnWriterPageState() = default;
 
 public:
 	template <class TARGET>
@@ -92,8 +90,7 @@ struct ParquetAnalyzeSchemaState {
 public:
 	ParquetAnalyzeSchemaState() {
 	}
-	virtual ~ParquetAnalyzeSchemaState() {
-	}
+	virtual ~ParquetAnalyzeSchemaState() = default;
 
 public:
 	template <class TARGET>

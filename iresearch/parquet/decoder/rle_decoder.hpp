@@ -10,7 +10,6 @@
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include <memory>

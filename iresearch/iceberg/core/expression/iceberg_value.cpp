@@ -2,7 +2,6 @@
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/geometry.hpp"
@@ -161,12 +160,7 @@ static DeserializeResult DeserializeUUID(const string_t &blob, const LogicalType
 		return DeserializeError(blob, type);
 	}
 
-	// Convert from big-endian to host byte order
-	auto src = reinterpret_cast<const_data_ptr_t>(blob.GetData());
-	uhugeint_t ret;
-	ret.upper = BSwap(Load<uint64_t>(src));
-	ret.lower = BSwap(Load<uint64_t>(src + sizeof(uint64_t)));
-	return Value::UUID(UUID::FromUHugeint(ret));
+	return Value::UUID(UUID::FromBlob(const_data_ptr_cast(blob.GetData())));
 }
 
 //! FIXME: because of schema evolution, there are rules for inferring the correct type that we need to apply:

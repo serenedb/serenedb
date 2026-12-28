@@ -18,6 +18,9 @@ postgres=# \set VERBOSITY verbose
 postgres=# INSERT INTO accounts VALUES (1, 'alice');
 ERROR:  23505: duplicate key value violates unique constraint "accounts_pkey"
 DETAIL:  Key (id)=(1) already exists.
+SCHEMA NAME:  public
+TABLE NAME:  accounts
+CONSTRAINT NAME:  accounts_pkey
 ```
 
 `\errverbose` shows the last error again with its code, and `\set VERBOSITY sqlstate` shows the code alone. After each statement, the `psql` variable `SQLSTATE` holds its code, `00000` after a success, and `LAST_ERROR_SQLSTATE` the code of the last error, as `\echo :LAST_ERROR_SQLSTATE` prints.
@@ -25,6 +28,8 @@ DETAIL:  Key (id)=(1) already exists.
 `psql` shows no code when a login fails, as for a wrong password. The server sends the code all the same, and a driver reports it.
 
 Drivers report the code with the error they raise, such as psycopg in `sqlstate`, JDBC in `getSQLState()` and node-postgres in `code`.
+
+The error of a `NOT NULL` column or of a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint also carries the names of the schema, the table and the column or constraint. The table is the one that has the constraint, also when a foreign key refuses to delete a row of the table it refers to; a table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see) is not named. `\errverbose` shows them, and drivers have them beside the code, such as psycopg in `diag.table_name`, `diag.column_name` and `diag.constraint_name`.
 
 `pg_input_error_info` returns the message and the code that a text would fail with when cast to a type, without raising the error. A text that casts gives `NULL`:
 
@@ -59,7 +64,9 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `08000` | `connection_exception` | A read of a file over HTTP gets an error status, as in `HTTP GET error on 'http://host/x.csv' (HTTP 401 Unauthorized)` |
-| `08006` | `connection_failure` | A subscription cannot reach its publisher or loses the connection: `subscription "s" could not connect to the publisher` |
+| `08001` | `sqlclient_unable_to_establish_sqlconnection` | A [foreign server](./sql/statements/create-server.md) or an attached database cannot be reached or refuses the login: `could not connect to server "shop": connection refused` |
+| `08006` | `connection_failure` | A foreign server or an attached database closes the connection: `server "shop" closed the connection`. Also, a subscription cannot reach its publisher or loses the connection: `subscription "s" could not connect to the publisher` |
+| `08007` | `transaction_resolution_unknown` | A foreign server or an attached database does not answer a commit: `server "shop" did not confirm the commit`. The changes may be there or not, so check the data before you make them again |
 | `08P01` | `protocol_violation` | A client sends a message the protocol does not allow, such as `bind message supplies 0 parameters, but prepared statement "s1" requires 1` |
 
 ### Class 0A: Feature not supported
@@ -110,7 +117,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `22021` | `character_not_in_repertoire` | Bytes are not valid UTF-8: `invalid byte sequence for encoding "UTF8": 0xff` |
 | `22023` | `invalid_parameter_value` | An argument or a setting gets a value it does not take: `SETSEED accepts seed values between -1.0 and 1.0, inclusive` |
 | `22025` | `invalid_escape_sequence` | An `ESCAPE` has more than one character: `invalid escape string`. Also a `LIKE` pattern that ends in its escape character |
-| `2202E` | `array_subscript_error` | An array has the wrong shape for a function: `array must have even number of elements` from `json_object` |
+| `2202E` | `array_subscript_error` | An array has the wrong shape for a function: `array must have even number of elements` from `json_object`. Also a count that `trim_array` cannot take off the array: `number of elements to trim must be between 0 and 3` |
 | `22P02` | `invalid_text_representation` | A value does not convert to the type: `Could not convert string 'abc' to INT32` |
 | `22P03` | `invalid_binary_representation` | A parameter sent in binary format does not decode: `incorrect binary data format in bind parameter 1` |
 | `22P04` | `bad_copy_file_format` | A row of `COPY ... FROM` does not fit the table or the format: `extra data after last expected column` |
@@ -121,17 +128,17 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `23000` | `integrity_constraint_violation` | A `MERGE` with `THEN ERROR` meets a row: `Merge error condition WHEN MATCHED: found a match` |
-| `23502` | `not_null_violation` | A row has `NULL` in a `NOT NULL` column: `NOT NULL constraint failed: t.b` |
+| `23502` | `not_null_violation` | A row has `NULL` in a `NOT NULL` column: `null value in column "b" of relation "t" violates not-null constraint`. The detail shows the row to a role that may read the table |
 | `23503` | `foreign_key_violation` | A row refers to a key that does not exist: `insert or update on table "child" violates foreign key constraint "child_a_fkey"` |
 | `23505` | `unique_violation` | A row repeats a key: `duplicate key value violates unique constraint "t_pkey"` |
-| `23514` | `check_violation` | A row fails a `CHECK` constraint: `CHECK constraint failed on table "t" with expression CHECK((c > 0))` |
+| `23514` | `check_violation` | A row fails a `CHECK` constraint: `new row for relation "t" violates check constraint "t_c_check"`. The detail shows the row to a role that may read the table |
 
 ### Class 25: Invalid transaction state
 
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `25001` | `active_sql_transaction` | A statement that cannot run in a transaction block runs in one: `DROP DATABASE cannot run inside a transaction block`. As a warning, `BEGIN` inside a transaction: `there is already a transaction in progress` |
-| `25006` | `read_only_sql_transaction` | A read-only transaction writes: `Cannot write to database "shop" - transaction is launched in read-only mode` |
+| `25006` | `read_only_sql_transaction` | A read-only transaction writes: `cannot execute INSERT in a read-only transaction` |
 | `25P01` | `no_active_sql_transaction` | `COMMIT` or `ROLLBACK` runs outside a transaction, as a warning: `there is no transaction in progress` |
 | `25P02` | `in_failed_sql_transaction` | A statement follows an error in the same transaction: `current transaction is aborted, commands ignored until end of transaction block` |
 
@@ -182,13 +189,13 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `3F000` | `invalid_schema_name` | A statement names a schema that does not exist: `Schema with name s does not exist!` |
+| `3F000` | `invalid_schema_name` | A statement names a schema that does not exist: `schema "s" does not exist` |
 
 ### Class 40: Transaction rollback
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `40001` | `serialization_failure` | Two transactions change the same row, and the one that commits second fails at `COMMIT`: `could not serialize access due to concurrent update`. Run the transaction again |
+| `40001` | `serialization_failure` | Two transactions change the same row, or the same table, view, role or other object, and the one that commits second fails, at the latest at `COMMIT`: `could not serialize access due to concurrent update`. A statement that changes the columns, constraints or indexes of a table fails at once while another transaction does: `table "orders" is being changed by another transaction`. Run the transaction again |
 
 ### Class 42: Syntax error or access rule violation
 
@@ -202,21 +209,21 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42703` | `undefined_column` | A column does not exist: `Referenced column "x" not found in FROM clause!` |
 | `42704` | `undefined_object` | An object such as a role, a setting or a type does not exist: `role "r" does not exist`. Also an AI provider that answers with HTTP 404 |
 | `42710` | `duplicate_object` | An object such as a role or a secret exists already: `role "r" already exists` |
-| `42723` | `duplicate_function` | A function moves into a schema that has one of the same name: `function f(UNKNOWN) already exists in schema "s"` |
+| `42723` | `duplicate_function` | A function moves into a schema that has one of the same name: `function f(integer) already exists in schema "s"` |
 | `42725` | `ambiguous_function` | A function name matches several functions where it must name one, as in a `regproc` cast: `more than one function named "abs"` |
 | `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function.` |
 | `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed` |
 | `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view` |
-| `42883` | `undefined_function` | A function does not exist: `Scalar Function with name f does not exist!` |
+| `42883` | `undefined_function` | A function does not exist: `function "f" does not exist` |
 | `42939` | `reserved_name` | A name uses a reserved prefix: `unacceptable schema name "pg_mine"` |
-| `42P01` | `undefined_table` | A table, view or sequence does not exist, or the role cannot see it: `Table with name t does not exist!` |
+| `42P01` | `undefined_table` | A table, view or sequence does not exist, or the role cannot see it: `relation "t" does not exist` |
 | `42P02` | `undefined_parameter` | An operator signature in a `regoperator` cast leaves out an argument type: `missing argument` |
 | `42P03` | `duplicate_cursor` | A client binds a portal under a name in use: `portal "p" already exists` |
 | `42P04` | `duplicate_database` | `CREATE DATABASE` names a database that exists: `database "postgres" already exists` |
 | `42P05` | `duplicate_prepared_statement` | A prepared statement gets a name in use: `prepared statement "p" already exists` |
 | `42P06` | `duplicate_schema` | `CREATE SCHEMA` names a schema that exists: `schema "public" already exists` |
 | `42P07` | `duplicate_table` | `CREATE TABLE` names a table that exists: `relation "t" already exists` |
-| `42P10` | `invalid_column_reference` | The columns of `ON CONFLICT` have no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
+| `42P10` | `invalid_column_reference` | The target of `ON CONFLICT` has no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
 | `42P16` | `invalid_table_definition` | A change would break a table's definition, such as `DROP NOT NULL` on a key column: `column "a" is in a primary key` |
 | `42P17` | `invalid_object_definition` | The definition of an object is not valid: `tablespace location cannot be in memory` |
 | `42P18` | `indeterminate_datatype` | `list_reduce` gets an empty list: `Cannot perform list_reduce on an empty input list` |
@@ -252,6 +259,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `57014` | `query_canceled` | A statement is canceled: `canceling statement due to statement timeout`, or `canceling statement due to user request` after `pg_cancel_backend` |
+| `57P01` | `admin_shutdown` | A session is ended by `pg_terminate_backend`, or by the server when it shuts down: `terminating connection due to administrator command`. The connection closes after it |
 | `57P03` | `cannot_connect_now` | A login arrives while the server shuts down: `the database system is shutting down` |
 
 ### Class 58: System error
@@ -273,8 +281,9 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `HV00D` | `fdw_invalid_option_name` | `CREATE SERVER` gives `serenedb_fdw` an option it does not take: `invalid option "bogus"` |
-| `HV00J` | `fdw_option_name_not_found` | `CREATE SERVER` leaves out an option that `serenedb_fdw` needs: `option "path" is required for serenedb_fdw` |
+| `HV000` | `fdw_error` | ClickHouse refuses a statement with an error that has no other code in this list. The message starts with `ClickHouse error` and has the code ClickHouse gives it |
+| `HV00D` | `fdw_invalid_option_name` | `CREATE SERVER`, `ALTER SERVER` or `ATTACH` gives an option that the connector does not know: `invalid option "bogus"` |
+| `HV00J` | `fdw_option_name_not_found` | An option that the connector needs is missing: `option "path" is required for server "archive"` |
 
 ### Class XX: Internal error
 
@@ -301,7 +310,5 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 | A second primary key added with `ALTER TABLE` | `42P01` | `42P16` |
 | A foreign key to columns without a unique constraint | `42703` | `42830` |
 | A table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see), because it holds no privilege on it | `42P01`, as for a table that does not exist | `42501` |
-
-`DROP ... IF EXISTS` of an object that does not exist sends no notice, where PostgreSQL sends one with `00000`. A session that `pg_terminate_backend` ends gets no error: its connection closes, where PostgreSQL first sends `57P01`.
 
 The [compatibility overview](./postgresql-compatibility/index.md) and the pages it links describe the other differences from PostgreSQL.

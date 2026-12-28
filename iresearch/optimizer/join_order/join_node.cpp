@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/join_order/join_node.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/operator/list.hpp"
 

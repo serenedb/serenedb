@@ -6,7 +6,6 @@
 #include "iresearch/avro/read_avro.hpp"
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/json_document.hpp"
@@ -27,6 +26,7 @@
 #include "iresearch/formats/copy_rows_writer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -214,7 +214,7 @@ public:
 
 public:
 	void ParseFieldIds(const identifier_map_t<std::vector<Value>> &options) {
-		auto it = options.find("FIELD_IDS");
+		auto it = options.find("field_ids");
 		if (it == options.end()) {
 			return;
 		}
@@ -225,7 +225,7 @@ public:
 	}
 
 	void ParseRootName(const identifier_map_t<std::vector<Value>> &options) {
-		auto it = options.find("ROOT_NAME");
+		auto it = options.find("root_name");
 		if (it == options.end()) {
 			return;
 		}
@@ -241,7 +241,7 @@ public:
 	}
 
 	void ParseSanitizeFieldNames(const identifier_map_t<std::vector<Value>> &options) {
-		auto it = options.find("SANITIZE_FIELD_NAMES");
+		auto it = options.find("sanitize_field_names");
 		if (it == options.end()) {
 			return;
 		}
@@ -452,7 +452,7 @@ void VerifyFieldNames(const AvroWriteSchema &schema) {
 }
 
 std::vector<std::pair<std::string, std::string>> ParseMetadata(const identifier_map_t<std::vector<Value>> &options) {
-	auto it = options.find("METADATA");
+	auto it = options.find("metadata");
 	if (it == options.end()) {
 		return {};
 	}
@@ -546,9 +546,8 @@ struct AvroFloatOp {
 		return sizeof(T);
 	}
 	data_ptr_t Write(T value, data_ptr_t out) const {
-		const auto bytes = BSwapIfBE(value);
-		memcpy(out, &bytes, sizeof(bytes));
-		return out + sizeof(bytes);
+		absl::little_endian::Store(out, value);
+		return out + sizeof(value);
 	}
 };
 
@@ -1169,7 +1168,7 @@ std::unique_ptr<FunctionData> ReadAvroCopyBind(ClientContext &context, CopyFromF
                                           std::vector<Identifier> &expected_names, std::vector<LogicalType> &expected_types) {
 	auto info = input.info.Copy();
 	TakeBlockCompressionOptions(info->options, AVRO_BLOCK_CODECS, "Avro");
-	CopyFromFunctionBindInput read_input(*info, input.tf, input.table);
+	CopyFromFunctionBindInput read_input {*info, input.tf, input.relation, input.binder};
 	return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(context, read_input, expected_names, expected_types,
 	                                                            ReadAvro::GetSingleFileFunction(),
 	                                                            ReadAvro::GetMultiFileSettings());

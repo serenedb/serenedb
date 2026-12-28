@@ -14,14 +14,6 @@
 
 namespace duckdb {
 
-template <class FUNCTION>
-static bool IsOptimizerFunctionQualification(const FUNCTION &function) {
-	if (function.GetCatalogName().empty() && function.GetSchemaName().empty()) {
-		return true;
-	}
-	return function.GetCatalogName() == Identifier::SystemCatalog();
-}
-
 BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportLambda(const BoundLambdaExpression &lambda,
                                                                            const BoundFunctionExpression &function,
                                                                            idx_t logical_argument_count,
@@ -92,8 +84,7 @@ BoundExpressionSQLExportState::TryExportCompressedMaterialization(const BoundFun
 	if (!compress && !decompress) {
 		return {};
 	}
-	if (!IsOptimizerFunctionQualification(*definition) || !IsOptimizerFunctionQualification(function) ||
-	    expression.GetChildren().empty()) {
+	if (expression.GetChildren().empty()) {
 		return CompressedMaterializationFailure(expression, path,
 		                                        "The compressed materialization expression is malformed");
 	}
@@ -174,8 +165,7 @@ BoundExpressionSQLExportState::ExportScalarFunction(const BoundFunctionExpressio
 		return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFunction(
 		    path, std::move(identity), "The scalar function does not retain every SQL argument")});
 	}
-	auto name = BoundExpressionSQLExportState::RebindableFunctionName(*definition);
-	if (!name || !SQLExportHelpers::IsSQLValueType(expression.GetReturnType())) {
+	if (!SQLExportHelpers::IsSQLValueType(expression.GetReturnType())) {
 		return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFunction(
 		    path, std::move(identity), "The retained scalar function definition is not representable as SQL")});
 	}
@@ -227,9 +217,9 @@ BoundExpressionSQLExportState::ExportScalarFunction(const BoundFunctionExpressio
 		for (idx_t argument_index = 0; argument_index < children.size(); argument_index++) {
 			arguments.emplace_back(argument_names[argument_index], std::move(children[argument_index]));
 		}
-		result = SQLExportHelpers::Function(*name, std::move(arguments));
+		result = FunctionExpression::Builtin(definition->GetName(), std::move(arguments));
 	} else {
-		result = SQLExportHelpers::Function(*name, std::move(children));
+		result = FunctionExpression::Builtin(definition->GetName(), std::move(children));
 	}
 	// Restore result types when binding or optimization changed argument types.
 	const bool can_restore_result_type = SQLExportHelpers::IsSQLRepresentableType(expression.GetReturnType()) &&
@@ -256,12 +246,11 @@ BoundExpressionSQLExportState::BuildAggregateCall(const BoundAggregateExpression
 		return BoundAggregateSQLExportResult::Failure({BoundExpressionSQLExportState::InternalExpressionInvariant(
 		    path, expression, "Bound aggregate function identity is incomplete")});
 	}
-	auto name = BoundExpressionSQLExportState::RebindableFunctionName(*definition);
 	if (!definition->HasUnbindCallback() && expression.GetChildren().size() != function.GetLogicalArguments().size()) {
 		return BoundAggregateSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFunction(
 		    path, std::move(identity), "The aggregate does not retain every SQL argument")});
 	}
-	if (!name || !SQLExportHelpers::IsSQLValueType(expression.GetReturnType())) {
+	if (!SQLExportHelpers::IsSQLValueType(expression.GetReturnType())) {
 		return BoundAggregateSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFunction(
 		    path, std::move(identity), "The retained aggregate function definition is not representable as SQL")});
 	}
@@ -322,7 +311,8 @@ BoundExpressionSQLExportState::BuildAggregateCall(const BoundAggregateExpression
 			                         : Identifier();
 			arguments.emplace_back(std::move(argument_name), std::move(children[i]));
 		}
-		result = SQLExportHelpers::Function(*name, std::move(arguments));
+		result = FunctionExpression::Builtin(definition->GetName(), std::move(arguments),
+		                                     sdb::catalog::Kind::Aggregate);
 	}
 	idx_t child_index = expression.GetChildren().size();
 	std::unique_ptr<ParsedExpression> filter;

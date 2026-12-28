@@ -102,8 +102,9 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}}}',
         ]
     elif is_parsed_expression_list(type_str):
+        comparison = 'NamedListEquals' if member.get('named', False) else 'ListEquals'
         return [
-            f'{indent}if (!ParsedExpression::ListEquals({field_name}, other_p.{field_name})) {{',
+            f'{indent}if (!ParsedExpression::{comparison}({field_name}, other_p.{field_name})) {{',
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]
@@ -131,6 +132,12 @@ def generate_member_comparison(member, indent='\t'):
     elif type_str == 'Value':
         return [
             f'{indent}if ({field_name}.type() != other_p.{field_name}.type() || ValueOperations::DistinctFrom({field_name}, other_p.{field_name})) {{',
+            f'{indent}\treturn false;',
+            f'{indent}}}',
+        ]
+    elif type_str == 'std::vector<OrderByNode>':
+        return [
+            f'{indent}if (!OrderByNode::ListEquals({field_name}, other_p.{field_name})) {{',
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]

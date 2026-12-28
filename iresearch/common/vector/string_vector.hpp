@@ -53,12 +53,12 @@ public:
 	void SetValue(const LogicalType &type, idx_t index, const Value &val) override;
 
 protected:
-	buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
-	buffer_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count) override;
-	buffer_ptr<VectorBuffer> CreateBuffer(AllocatedData &&new_data, count_t count) const override;
+	std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
+	std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count) override;
+	std::shared_ptr<VectorBuffer> CreateBuffer(AllocatedData &&new_data, count_t count) const override;
 	void CopyInternal(const Vector &source, const SelectionVector &source_sel, idx_t source_count, idx_t source_offset,
 	                  idx_t target_offset, idx_t copy_count) override;
-	buffer_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+	std::shared_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
 	                                              idx_t count) const override;
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
@@ -112,7 +112,7 @@ struct StringVector {
 	static inline string_t FinalizeShrinkableBuffer(ArenaAllocator &allocator, data_ptr_t buffer, idx_t alloc_len,
 	                                                idx_t str_len) {
 		D_ASSERT(str_len <= alloc_len);
-		D_ASSERT(buffer == allocator.GetHead()->data.get() + allocator.GetHead()->current_position - alloc_len);
+		D_ASSERT(buffer + alloc_len == allocator.GetPosition());
 		bool is_not_inlined = str_len > string_t::INLINE_LENGTH;
 		idx_t shrink_count = alloc_len - (str_len * is_not_inlined);
 		allocator.ShrinkHead(shrink_count);

@@ -58,7 +58,7 @@ duckdb::ExplainValue Timing(uint64_t ticks) {
 }
 
 std::string Count(uint64_t count) {
-  return duckdb::StringFormat::Format("{:,}", {duckdb::FormatArgument{count}});
+  return duckdb::StringFormat::Printf("%,d", {duckdb::FormatArgument{count}});
 }
 
 uint64_t Minus(uint64_t total, uint64_t part) {

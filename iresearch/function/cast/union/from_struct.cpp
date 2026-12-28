@@ -1,3 +1,5 @@
+#include <absl/strings/match.h>
+
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
@@ -30,7 +32,7 @@ bool StructToUnionCast::AllowImplicitCastFromStruct(const LogicalType &source, c
 			}
 			continue;
 		}
-		if (target_field_name != field_name) {
+		if (!absl::EqualsIgnoreCase(target_field_name, field_name)) {
 			return false;
 		}
 		if (target_field != field && field != LogicalType::VARCHAR) {

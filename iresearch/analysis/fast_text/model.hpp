@@ -117,10 +117,6 @@ class Matrix {
 
 class Model final : public duckdb::ObjectCacheEntry {
  public:
-  static constexpr std::string_view ObjectType() {
-    return "sdb_fasttext_model";
-  }
-
   struct Scratch {
     std::vector<int32_t> ids;
     std::vector<int32_t> hashes;
@@ -132,8 +128,7 @@ class Model final : public duckdb::ObjectCacheEntry {
 
   explicit Model(const std::string& location);
 
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-  duckdb::optional_idx GetEstimatedCacheMemory() const final;
+  duckdb::idx_t GetEstimatedCacheMemory() const final;
 
   bool Supervised() const noexcept { return _kind == Kind::kSupervised; }
   void Predict(std::string_view text, int32_t k, float threshold,

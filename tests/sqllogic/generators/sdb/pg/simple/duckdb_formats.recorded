@@ -1011,7 +1011,7 @@ c5317ae7dfa7286b
 	VARCHAR	VARCHAR
 84ca3290787c5aee
 	v	a
-	STRUCT("text" VARCHAR, tokenizer VARCHAR, boost DOUBLE, slop BIGINT, scorer "NULL", "merge" BIGINT, min_match BIGINT)	STRUCT("text" VARCHAR, tokenizer VARCHAR, boost DOUBLE, slop BIGINT, scorer "NULL", "merge" BIGINT, min_match BIGINT)[]
+	STRUCT(text VARCHAR, tokenizer VARCHAR, boost DOUBLE, slop BIGINT, scorer "NULL", merge BIGINT, min_match BIGINT)	STRUCT(text VARCHAR, tokenizer VARCHAR, boost DOUBLE, slop BIGINT, scorer "NULL", merge BIGINT, min_match BIGINT)[]
 c2f002e319ae4564
 	id	v	a
 	1	pg_class	[pg_class, NULL]
@@ -1078,12 +1078,12 @@ a5934b46d1868a03
 	BIGINT	BIGINT[]
 f7dcf55e7fe72377
 	id	v	a
-	1	public	[public, NULL]
+	1	pg_catalog	[pg_catalog, NULL]
 	2	-	[-, NULL]
 	3	NULL	NULL
 8d1e7529006f5679
 	id	v	a
-	1	2200	[2200,null]
+	1	11	[11,null]
 	2	0	[0,null]
 	3	NULL	NULL
 972b0e0fc47de2ea
@@ -1099,7 +1099,7 @@ f7dcf55e7fe72377
 	3	NULL	NULL
 bdd50b409844943f
 	id	v	a
-	1	16384	[16384,null]
+	1	10	[10,null]
 	2	0	[0,null]
 	3	NULL	NULL
 d50423f745346738

@@ -20,71 +20,12 @@
 
 #include "pg/catalog/functions/functions.h"
 
-#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
-#include <iresearch/parser/parsed_data/create_table_function_info.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include <memory>
+#include <utility>
 
 namespace sdb::pg {
 namespace {
-
-void Create(duckdb::BuiltinFunctions& loader, std::string_view schema,
-            duckdb::FunctionStability stability, duckdb::ScalarFunctionSet set,
-            duckdb::OnCreateConflict on_conflict) {
-  set.ApplyToFunctions([&](duckdb::ScalarFunction& function) {
-    function.SetStability(stability);
-  });
-  duckdb::CreateScalarFunctionInfo info{std::move(set)};
-  info.SetSchema(duckdb::Identifier{schema});
-  info.on_conflict = on_conflict;
-  loader.AddFunction(std::move(info));
-}
-
-duckdb::ScalarFunctionSet MakeSet(
-  std::string_view name, duckdb::init_local_state_t init,
-  std::span<const duckdb::ScalarFunction> functions) {
-  duckdb::ScalarFunctionSet set{duckdb::Identifier{name}};
-  for (auto function : functions) {
-    if (init) {
-      function.SetInitStateCallback(init);
-    }
-    set.AddFunction(std::move(function));
-  }
-  return set;
-}
-
-}  // namespace
-
-void Register(duckdb::BuiltinFunctions& loader, std::string_view schema,
-              duckdb::FunctionStability stability,
-              duckdb::ScalarFunctionSet set) {
-  Create(loader, schema, stability, std::move(set),
-         duckdb::OnCreateConflict::REPLACE_ON_CONFLICT);
-}
-
-void RegisterScalar(duckdb::BuiltinFunctions& loader, std::string_view schema,
-                    std::string_view name, duckdb::FunctionStability stability,
-                    duckdb::init_local_state_t init,
-                    std::span<const duckdb::ScalarFunction> functions) {
-  Register(loader, schema, stability, MakeSet(name, init, functions));
-}
-
-void ExtendScalar(duckdb::BuiltinFunctions& loader, std::string_view name,
-                  duckdb::FunctionStability stability,
-                  duckdb::init_local_state_t init,
-                  std::span<const duckdb::ScalarFunction> functions) {
-  Create(loader, irs::StaticStrings::kPgCatalogSchema, stability,
-         MakeSet(name, init, functions),
-         duckdb::OnCreateConflict::ALTER_ON_CONFLICT);
-}
-
-void RegisterTable(duckdb::BuiltinFunctions& loader, std::string_view schema,
-                   duckdb::TableFunction function) {
-  duckdb::CreateTableFunctionInfo info{std::move(function)};
-  info.SetSchema(duckdb::Identifier{schema});
-  info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-  loader.AddFunction(std::move(info));
-}
 
 std::unique_ptr<duckdb::Expression> BindNull(
   duckdb::FunctionBindExpressionInput& input) {
@@ -92,9 +33,33 @@ std::unique_ptr<duckdb::Expression> BindNull(
     duckdb::Value{input.bound_function.GetReturnType()});
 }
 
-void RegisterFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+}  // namespace
+
+void RegisterScalars(duckdb::BuiltinFunctions& loader,
+                     std::span<const SystemScalar> functions) {
+  for (auto [name, function, stability, fallible] : functions) {
+    function.name = name;
+    function.SetStability(stability);
+    if (fallible) {
+      function.SetFallible();
+    }
+    loader.AddFunction(std::move(function));
+  }
+}
+
+duckdb::ScalarFunction NullScalar(std::vector<duckdb::LogicalType> arguments,
+                                  duckdb::LogicalType result) {
+  duckdb::ScalarFunction function{std::move(arguments), std::move(result),
+                                  nullptr};
+  function.SetBindExpressionCallback(BindNull);
+  return function;
+}
+
+void RegisterFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterMiscFunctions(loader);
+  RegisterSessionFunctions(loader);
+  RegisterStatisticsFunctions(loader);
+  RegisterDescriptionFunctions(loader);
   RegisterObjectAddressFunctions(loader);
   RegisterAclFunctions(loader);
   RegisterDbsizeFunctions(loader);
@@ -103,7 +68,11 @@ void RegisterFunctions(duckdb::DatabaseInstance& db) {
   RegisterRuleutilsFunctions(loader);
   RegisterSequenceFunctions(loader);
   RegisterSubscriptionFunctions(loader);
+  RegisterColumnSizeFunction(loader);
+  RegisterInputCheckFunctions(loader);
+  RegisterWidthBucketFunctions(loader);
   RegisterInformationSchemaFunctions(loader);
+  RegisterDependencyFunction(loader);
 }
 
 }  // namespace sdb::pg

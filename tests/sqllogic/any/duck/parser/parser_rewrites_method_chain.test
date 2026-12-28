@@ -190,7 +190,7 @@ statement error Wrong number of arguments provided to DATE function
 SELECT ('2020-01-01').date('extra');
 
 # an unknown name is still an ordinary catalog lookup through the chain
-statement error Scalar Function with name no_such_function_xyz does not exist
+statement error (Scalar Function with name no_such_function_xyz does not exist|function "no_such_function_xyz" does not exist)
 SELECT (1).no_such_function_xyz();
 
 # ---------------------------------------------------------------- coalesce written as a function call

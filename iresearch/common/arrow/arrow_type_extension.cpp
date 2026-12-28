@@ -11,7 +11,9 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
+#include "iresearch/utils/assert.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -30,23 +32,6 @@ ArrowExtensionMetadata::ArrowExtensionMetadata(std::string extension_name, std::
                                                std::string arrow_format)
     : extension_name(std::move(extension_name)), vendor_name(std::move(vendor_name)), type_name(std::move(type_name)),
       arrow_format(std::move(arrow_format)) {
-}
-
-TypeInfo::TypeInfo(const LogicalType &type_p) : alias(type_p.GetAlias()), type(type_p.id()) {
-}
-
-TypeInfo::TypeInfo(std::string alias) : alias(std::move(alias)), type(LogicalTypeId::ANY) {
-}
-
-bool TypeInfo::operator==(const TypeInfo &other) const {
-	return alias == other.alias && type == other.type;
-}
-
-std::string ArrowExtensionMetadata::ToString() const {
-	return absl::StrCat("Extension Name: ", extension_name, "\n", vendor_name.empty() ? "" : "Vendor: ", vendor_name,
-	                    vendor_name.empty() ? "" : "\n", type_name.empty() ? "" : "Type: ", type_name,
-	                    type_name.empty() ? "" : "\n", arrow_format.empty() ? "" : "Format: ", arrow_format,
-	                    arrow_format.empty() ? "" : "\n");
 }
 
 std::string ArrowExtensionMetadata::GetExtensionName() const {
@@ -125,10 +110,6 @@ LogicalType ArrowTypeExtension::GetLogicalType() const {
 	return type_extension->GetDuckDBType();
 }
 
-bool ArrowTypeExtension::HasType() const {
-	return type_extension.get() != nullptr;
-}
-
 void ArrowTypeExtension::PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child,
                                              const LogicalType &duckdb_type, ClientContext &context,
                                              const ArrowTypeExtension &extension) {
@@ -137,14 +118,8 @@ void ArrowTypeExtension::PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holde
 		return;
 	}
 
-	auto format = std::make_unique<char[]>(extension.extension_metadata.GetArrowFormat().size() + 1);
-	idx_t i = 0;
-	for (const auto &c : extension.extension_metadata.GetArrowFormat()) {
-		format[i++] = c;
-	}
-	format[i++] = '\0';
 	// We do the default way of populating the schema
-	root_holder.extension_format.emplace_back(std::move(format));
+	root_holder.extension_format.push_back(AddName(extension.extension_metadata.GetArrowFormat()));
 
 	child.format = root_holder.extension_format.back().get();
 	ArrowSchemaMetadata schema_metadata;
@@ -162,32 +137,18 @@ namespace {
 
 struct ArrowTypeExtensionSet {
 	irs::containers::NodeHashMap<ArrowExtensionMetadata, ArrowTypeExtension> type_extensions;
-	irs::containers::NodeHashMap<TypeInfo, std::vector<ArrowExtensionMetadata>> type_to_info;
 
 	void Add(const ArrowTypeExtension &extension) {
-		auto extension_info = extension.GetInfo();
-		if (type_extensions.find(extension_info) != type_extensions.end()) {
-			throw NotImplementedException("Arrow Extension with configuration %s is already registered",
-			                              extension_info.ToString());
-		}
-		type_extensions[extension_info] = extension;
-		if (extension.HasType()) {
-			type_to_info[TypeInfo(extension.GetLogicalType())].push_back(extension_info);
-			return;
-		}
-		type_to_info[TypeInfo(extension.GetInfo().GetExtensionName())].push_back(extension_info);
+		[[maybe_unused]] const auto added = type_extensions.try_emplace(extension.GetInfo(), extension).second;
+		SDB_ASSERT(added);
 	}
 
-	optional_ptr<const std::vector<ArrowExtensionMetadata>> FindInfos(TypeInfo type_info) const {
-		auto entry = type_to_info.find(type_info);
-		if (entry == type_to_info.end() || entry->second.empty()) {
-			type_info.type = LogicalTypeId::ANY;
-			entry = type_to_info.find(type_info);
-		}
-		if (entry == type_to_info.end() || entry->second.empty()) {
-			return nullptr;
-		}
-		return &entry->second;
+	const ArrowTypeExtension *Find(const LogicalType &type) const {
+		const auto entry = absl::c_find_if(type_extensions, [&](const auto &each) {
+			const auto known = each.second.GetLogicalType();
+			return known.id() == type.id() && known.Oid() == type.BaseOid();
+		});
+		return entry == type_extensions.end() ? nullptr : &entry->second;
 	}
 };
 
@@ -212,11 +173,11 @@ ArrowTypeExtension GetArrowExtension(ArrowExtensionMetadata info) {
 }
 
 ArrowTypeExtension GetArrowExtension(const LogicalType &type) {
-	return GetArrowExtension(ArrowExtensions().FindInfos(TypeInfo(type))->front());
+	return *ArrowExtensions().Find(type);
 }
 
 bool HasArrowExtension(const LogicalType &type) {
-	return ArrowExtensions().FindInfos(TypeInfo(type)) != nullptr;
+	return static_cast<bool>(ArrowExtensions().Find(type));
 }
 
 bool HasArrowExtension(ArrowExtensionMetadata info) {
@@ -375,10 +336,10 @@ struct ArrowGeometry {
 			// Pick out the CRS if present
 			auto crs = val.GetMember("crs");
 			if (crs.IsString()) {
-				duckdb_crs = CoordinateReferenceSystem::TryIdentify(context, crs.GetString());
+				duckdb_crs = CoordinateReferenceSystem::TryIdentify(crs.GetString());
 			} else if (crs.IsObject()) {
 				// Stringify the object
-				duckdb_crs = CoordinateReferenceSystem::TryIdentify(context, crs.ToString(JSONWriteFlags::NONE));
+				duckdb_crs = CoordinateReferenceSystem::TryIdentify(crs.ToString(JSONWriteFlags::NONE));
 			}
 		}
 
@@ -399,22 +360,8 @@ struct ArrowGeometry {
 		throw InvalidInputException("Arrow extension type \"%s\" not supported for geoarrow.wkb", format);
 	}
 
-	static void WriteCRS(JSONStringWriter &writer, const CoordinateReferenceSystem &crs, ClientContext &context) {
-		// Try to convert to preferred formats, in order
-		auto converted = CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::PROJJSON);
-		if (!converted) {
-			converted = CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::WKT2_2019);
-		}
-		if (!converted) {
-			converted = CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::AUTH_CODE);
-		}
-		if (!converted) {
-			converted = CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::SRID);
-		}
-		if (!converted) {
-			converted = nullptr;
-		}
-
+	static void WriteCRS(JSONStringWriter &writer, const CoordinateReferenceSystem &crs) {
+		const auto converted = CoordinateReferenceSystem::TryConvert(crs, CoordinateReferenceSystemType::PROJJSON);
 		const auto &crs_def = converted ? converted->GetDefinition() : crs.GetDefinition();
 		const auto &crs_type = converted ? converted->GetType() : crs.GetType();
 
@@ -465,7 +412,7 @@ struct ArrowGeometry {
 		JSONStringWriter writer(JSONWriteFlags::NONE);
 		writer.StartObject();
 		if (GeoType::HasCRS(type)) {
-			WriteCRS(writer, GeoType::GetCRS(type), context);
+			WriteCRS(writer, GeoType::GetCRS(type));
 		}
 		writer.EndObject();
 

@@ -156,19 +156,7 @@ jobs:
           MACHINE: ${{ matrix.machine }}
         run: |
           echo "### ${MACHINE}" >> "$GITHUB_STEP_SUMMARY"
-          cat out/test-*/bench/diff.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          for f in out/bench-cloud/bench/*/result.json; do
-            [[ -f "$f" ]] || continue
-            {
-              echo "<details><summary>$(basename "$(dirname "$f")") result</summary>"
-              echo
-              echo '```json'
-              head -c 200000 "$f"
-              echo
-              echo '```'
-              echo "</details>"
-            } >> "$GITHUB_STEP_SUMMARY"
-          done
+          cat out/test-*/bench/diff.md out/bench-cloud/bench/*/comparison.md out/bench-cloud/cost.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
       - name: Upload the results
         if: always()
@@ -184,3 +172,46 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
           retention-days: 90
+
+  report:
+    name: Report
+    needs: [plan, bench]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            scripts
+            tests/bench
+            tests/drivers/harness
+
+      - name: Fetch the results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: bench-cloud-*
+          path: results
+
+      - name: Table of the run
+        run: |
+          { python3 scripts/ci/bench_report.py table --dir results; echo; python3 scripts/ci/bench_report.py slower --dir results; } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send notification
+        if: ${{ !cancelled() }}
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TG_THREAD_ID_MAIN: "51"
+          TG_THREAD_ID_BUILD: "53"
+          TG_USER_MAP: ${{ secrets.TG_USER_MAP }}
+          BRANCH: ${{ needs.plan.outputs.pr && format('PR {0}', needs.plan.outputs.pr) || needs.plan.outputs.branch || needs.plan.outputs.sha }}
+          JOB_STATUS: ${{ needs.bench.result }}
+          ACTOR: ${{ github.triggering_actor }}
+          RUN_NAME: "serenedb | benchmarks on AWS"
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BENCH_MARKDOWN_FILE: report.md
+        run: ./scripts/send_notification.bash

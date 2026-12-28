@@ -19,43 +19,16 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
-#include <absl/strings/str_cat.h>
 
 #include <array>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
 #include <memory>
 
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
-
-using duckdb::Allocator;
-using duckdb::PrivateAllocatorData;
-
-TEST(AllocatorTest, AllocateAndFreeWithoutDebugInfo) {
-  Allocator allocator{Allocator::DefaultAllocate, Allocator::DefaultFree,
-                      Allocator::DefaultReallocate,
-                      std::make_unique<PrivateAllocatorData>()};
-  {
-    PrivateAllocatorData detached;
-    detached.debug_info.swap(allocator.GetPrivateData()->debug_info);
-  }
-  ASSERT_FALSE(allocator.GetPrivateData()->debug_info);
-  auto* data = allocator.AllocateData(64);
-  ASSERT_NE(data, nullptr);
-  allocator.FreeData(data, 64);
-
-  auto* existing = Allocator::DefaultAllocate(nullptr, 64);
-  ASSERT_NE(existing, nullptr);
-  auto* resized = allocator.ReallocateData(existing, 64, 128);
-  ASSERT_NE(resized, nullptr);
-  allocator.FreeData(resized, 128);
-}
 
 class MemoryReservationTest : public TestBase {};
 
@@ -63,13 +36,9 @@ TEST_F(MemoryReservationTest, UpdatesAfterEightyStatesAreForcedToSpill) {
   constexpr duckdb::idx_t kMiB = 1024 * 1024;
   constexpr auto kLimit = 1024 * kMiB;
   constexpr auto kMinimum = 10 * kMiB;
-  auto db = tests::NewInstance();
-  duckdb::Connection connection{db};
+  duckdb::Connection connection;
   auto& context = *connection.context;
-  const auto result = connection.Query(
-    absl::StrCat("SET temp_directory='", (test_dir() / "spill").string(), "'"));
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  auto& pool = duckdb::DatabaseInstance::GetDatabase(context).GetBufferPool();
+  auto& pool = duckdb::BufferPool::Get();
   pool.SetLimit(kLimit, "temporary memory manager test");
   auto& manager = duckdb::TemporaryMemoryManager::Get(context);
   std::array<std::unique_ptr<duckdb::TemporaryMemoryState>, 80> states;

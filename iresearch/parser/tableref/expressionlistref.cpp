@@ -1,12 +1,13 @@
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
 
 std::string ExpressionListRef::ToString() const {
-	return BaseToString(ValuesToString(), expected_names);
+	return BaseToString(absl::StrCat("(", ValuesToString(), ")"), expected_names);
 }
 
 std::string ExpressionListRef::ValuesToString() const {
@@ -14,7 +15,7 @@ std::string ExpressionListRef::ValuesToString() const {
 	const auto row_formatter = [](std::string *out, const std::vector<std::unique_ptr<ParsedExpression>> &row) {
 		absl::StrAppend(out, "(", absl::StrJoin(row, ", ", ToStringFormatter()), ")");
 	};
-	return absl::StrCat("(VALUES ", absl::StrJoin(values, ", ", row_formatter), ")");
+	return absl::StrCat("VALUES ", absl::StrJoin(values, ", ", row_formatter));
 }
 
 bool ExpressionListRef::Equals(const TableRef &other_p) const {
@@ -22,20 +23,8 @@ bool ExpressionListRef::Equals(const TableRef &other_p) const {
 		return false;
 	}
 	auto &other = other_p.Cast<ExpressionListRef>();
-	if (values.size() != other.values.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < values.size(); i++) {
-		if (values[i].size() != other.values[i].size()) {
-			return false;
-		}
-		for (idx_t j = 0; j < values[i].size(); j++) {
-			if (!values[i][j]->Equals(*other.values[i][j])) {
-				return false;
-			}
-		}
-	}
-	return true;
+	return expected_names == other.expected_names && expected_types == other.expected_types &&
+	       absl::c_equal(values, other.values, ParsedExpression::ListEquals);
 }
 
 std::unique_ptr<TableRef> ExpressionListRef::Copy() {

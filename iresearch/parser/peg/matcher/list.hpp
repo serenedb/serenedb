@@ -1,4 +1,3 @@
-#include "iresearch/parser/peg/matcher/arithmetic_operator_matcher.hpp"
 #include "iresearch/parser/peg/matcher/choice_matcher.hpp"
 #include "iresearch/parser/peg/matcher/end_of_input_matcher.hpp"
 #include "iresearch/parser/peg/matcher/identifier_matcher.hpp"

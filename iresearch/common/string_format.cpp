@@ -1,7 +1,6 @@
 #include "iresearch/common/string_format.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "fmt/format.h"
 #include "iresearch/utils/utf8_utils.hpp"
 
@@ -9,6 +8,7 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 #include <iterator>
+#include <limits>
 #include <locale>
 
 namespace duckdb {
@@ -393,7 +393,7 @@ private:
 };
 
 int32_t ParseFormatInt(std::string_view format, idx_t &pos) {
-	constexpr uint32_t max_int = static_cast<uint32_t>(NumericLimits<int32_t>::Maximum());
+	constexpr uint32_t max_int = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
 	uint32_t value = 0;
 	do {
 		if (value > max_int / 10) {
@@ -416,7 +416,7 @@ int32_t PrintfWidthValue(const FormatArgument &arg, PrintfSpecs &specs) {
 	auto value = IntegerArgumentValue(arg);
 	auto negative = value.is_signed && static_cast<native_int128_t>(value.bits) < 0;
 	auto abs_value = negative ? ~value.bits + 1 : value.bits;
-	if (abs_value > static_cast<native_uint128_t>(NumericLimits<int32_t>::Maximum())) {
+	if (abs_value > static_cast<native_uint128_t>(std::numeric_limits<int32_t>::max())) {
 		throw InvalidInputException("number is too big");
 	}
 	if (negative) {
@@ -432,12 +432,12 @@ int32_t PrintfPrecisionValue(const FormatArgument &arg) {
 	auto value = IntegerArgumentValue(arg);
 	if (value.is_signed) {
 		auto signed_value = static_cast<native_int128_t>(value.bits);
-		if (signed_value < NumericLimits<int32_t>::Minimum() || signed_value > NumericLimits<int32_t>::Maximum()) {
+		if (signed_value < std::numeric_limits<int32_t>::min() || signed_value > std::numeric_limits<int32_t>::max()) {
 			throw InvalidInputException("number is too big");
 		}
 		return signed_value < 0 ? 0 : static_cast<int32_t>(signed_value);
 	}
-	if (value.bits > static_cast<native_uint128_t>(NumericLimits<int32_t>::Maximum())) {
+	if (value.bits > static_cast<native_uint128_t>(std::numeric_limits<int32_t>::max())) {
 		throw InvalidInputException("number is too big");
 	}
 	return static_cast<int32_t>(value.bits);

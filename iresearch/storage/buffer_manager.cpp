@@ -1,9 +1,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/async_result.hpp"
 
@@ -14,18 +12,12 @@ class BlockManager;
 
 // Static functions.
 
-BufferManager &BufferManager::GetBufferManager(DatabaseInstance &db) {
-	return db.GetBufferManager();
-}
-
 BufferManager &BufferManager::GetBufferManager(ClientContext &context) {
-	auto &client_data = ClientData::Get(context);
-	return *client_data.client_buffer_manager;
+	return *context.buffer_manager;
 }
 
 const BufferManager &BufferManager::GetBufferManager(const ClientContext &context) {
-	auto &client_data = ClientData::Get(context);
-	return *client_data.client_buffer_manager;
+	return *context.buffer_manager;
 }
 
 idx_t BufferManager::GetAllocSize(const idx_t alloc_size) {
@@ -50,14 +42,6 @@ Allocator &BufferManager::GetBufferAllocator() {
 	throw NotImplementedException("This type of BufferManager does not have an Allocator");
 }
 
-void BufferManager::ReserveMemory(idx_t size) {
-	throw NotImplementedException("This type of BufferManager can not reserve memory");
-}
-
-void BufferManager::FreeReservedMemory(idx_t size) {
-	throw NotImplementedException("This type of BufferManager can not free reserved memory");
-}
-
 void BufferManager::SetMemoryLimit(idx_t limit) {
 	throw NotImplementedException("This type of BufferManager can not set a memory limit");
 }
@@ -68,10 +52,6 @@ void BufferManager::SetSwapLimit(optional_idx limit) {
 
 std::vector<TemporaryFileInformation> BufferManager::GetTemporaryFiles() {
 	throw InternalException("This type of BufferManager does not allow temporary files");
-}
-
-const std::string &BufferManager::GetTemporaryDirectory() const {
-	throw InternalException("This type of BufferManager does not allow a temporary directory");
 }
 
 void BufferManager::SetTemporaryDirectory(const std::string &new_dir) {

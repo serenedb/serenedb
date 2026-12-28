@@ -1,7 +1,8 @@
 #include "iresearch/function/scalar/crypto_hash.hpp"
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
+
+#include <absl/base/internal/endian.h>
 
 namespace duckdb {
 
@@ -13,7 +14,7 @@ void MD5NumberFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 		    uhugeint_t number;
 		    static_assert(sizeof(digest) == sizeof(number));
 		    memcpy(&number, digest.data(), sizeof(number));
-		    return BSwapIfBE(number);
+		    return absl::little_endian::ToHost(number);
 	    });
 }
 

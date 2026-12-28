@@ -23,9 +23,7 @@ struct ProbeColumn {
 	int32_t field_id;
 	LogicalType type;
 
-	bool operator==(const ProbeColumn &other) const {
-		return field_id == other.field_id && type == other.type;
-	}
+	bool operator==(const ProbeColumn &other) const = default;
 	template <typename H>
 	friend H AbslHashValue(H state, const ProbeColumn &value) {
 		return H::combine(std::move(state), value.field_id, value.type);
@@ -37,9 +35,7 @@ struct EqualityDeleteFastFilterKey {
 	std::vector<const IcebergEqualityDeleteFile *> delete_files;
 	std::vector<ProbeColumn> columns;
 
-	bool operator==(const EqualityDeleteFastFilterKey &other) const {
-		return delete_files == other.delete_files && columns == other.columns;
-	}
+	bool operator==(const EqualityDeleteFastFilterKey &other) const = default;
 	template <typename H>
 	friend H AbslHashValue(H state, const EqualityDeleteFastFilterKey &value) {
 		return H::combine(std::move(state), value.delete_files, value.columns);

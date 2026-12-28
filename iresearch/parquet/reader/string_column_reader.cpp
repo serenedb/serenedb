@@ -155,7 +155,7 @@ bool StringColumnReader::PlainFilters(const TableFilter &filter) {
 		raw_filter = &filter;
 		raw_predicates.clear();
 		auto &expression_filter = ExpressionFilter::GetExpressionFilter(filter, "read_parquet");
-		const bool string_column = string_column_type == StringColumnType::VARCHAR && !Type().HasAlias();
+		const bool string_column = string_column_type == StringColumnType::VARCHAR && !Type().IsNamed();
 		if (!expression_filter.column_indexes.empty() || fixed_width_string_length != 0 ||
 		    !CollectRawPredicates(*expression_filter.expr, string_column, raw_predicates)) {
 			raw_predicates.clear();

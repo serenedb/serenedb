@@ -3,7 +3,7 @@ show-column-names false
 # description: fix for issue #5675
 
 statement ok
-pragma threads=1
+SET threads=1
 
 statement ok
 CREATE TABLE TEST (col VARCHAR);

@@ -1,7 +1,6 @@
 #include "iresearch/optimizer/join_order/join_order_optimizer.hpp"
 
 #include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/limits.hpp"
 #include <utility>
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/optimizer/join_order/cardinality_estimator.hpp"

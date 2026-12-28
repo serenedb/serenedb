@@ -6,10 +6,10 @@ control substitution on
 # description: Test profiling all operator types.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profile_attach.json';
+SET profiling_output = '${__TEST_DIR__}/profile_attach.json';
 
 statement ok
 CREATE DATABASE my_db;
@@ -33,7 +33,8 @@ CREATE TABLE big AS FROM range(1000000);
 statement ok
 PRAGMA disable_profiling;
 
+# the three tables, and the call that turned the log on: a change of the log counts at once
 query
 SELECT count(*) FROM sdb_logs_parsed('Metrics') WHERE metric == 'query.cpu_time';
 ----
-3
+4

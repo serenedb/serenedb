@@ -60,6 +60,7 @@ class PhysicalCopyToFile : public PhysicalOperator {
                                CopyToFileInfo& written_file_info);
 
   bool Rotate() const;
+  bool EndsBatch(const CopyFunctionBatchAnalyzer& batch) const;
   bool DirectSink() const;
 
   void PrepareAndFlushBatch(

@@ -460,6 +460,15 @@ SinkFinalizeType PhysicalCTE::Finalize(Pipeline& pipeline, Event& event,
   return SinkFinalizeType::READY;
 }
 
+void PhysicalCTE::DropOrder() {
+  order = OrderPreservationType::NO_ORDER;
+  use_batch_index = false;
+  parallel = true;
+  if (exchange) {
+    exchange->DropOrder();
+  }
+}
+
 //===--------------------------------------------------------------------===//
 // Pipeline Construction
 //===--------------------------------------------------------------------===//

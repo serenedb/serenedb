@@ -620,9 +620,7 @@ bool PgWireSession::DrainWire(WireSinkContext& wire) {
   if (this->SendBroken()) {
     // The client is gone: discard the queue so blocked sinks can finish and the
     // query unwinds instead of wedging on backpressure.
-    while (wire.PopChain()) {
-    }
-    wire.UnblockSinks(true, true);
+    wire.Discard();
     return false;
   }
   if (wire.mode != WireSinkContext::Mode::Direct) {

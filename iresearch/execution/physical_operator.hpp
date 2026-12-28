@@ -305,6 +305,11 @@ class PhysicalOperator {
 
   virtual bool ResultDependsOnOrder() const { return SinkOrderDependent(); }
 
+  bool SinksInOrder() const {
+    return RequiredPartitionInfo().RequiresBatchIndex() ||
+           (SinkOrderDependent() && !ParallelSink());
+  }
+
  public:
   // Pipeline construction
   virtual std::vector<std::reference_wrapper<const PhysicalOperator>>

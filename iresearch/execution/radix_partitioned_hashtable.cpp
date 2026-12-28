@@ -1747,10 +1747,11 @@ static void KeepWithinLimit(ClientContext& context,
   // Check if we're approaching the memory limit
   const auto aggregate_allocator_size =
     ht.GetAggregateAllocator()->AllocationSize();
+  const auto& references = ht.GetStringReferences();
   const auto total_size =
     aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() +
     GenerationBytes(lstate) + ht.Capacity() * sizeof(ht_entry_t) +
-    ht.GetStringReferences().ReferredSize();
+    std::min(references.HeldSize(), references.ReferredSize());
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {
@@ -1765,7 +1766,7 @@ static void KeepWithinLimit(ClientContext& context,
     }
   }
 
-  const auto own_strings = !ht.GetStringReferences().Empty();
+  const auto own_strings = !references.Empty();
   if (total_size > gstate.GetThreadLimit() ||
       (gstate.external && own_strings)) {
     if (gstate.config.SetRadixBitsToExternal()) {

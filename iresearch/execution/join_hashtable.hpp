@@ -891,6 +891,8 @@ class JoinHashTable {
   static constexpr double DEFAULT_LOAD_FACTOR = 2.0;
   //! For a LOAD_FACTOR of 1.5, the HT is between 33% and 67% full
   static constexpr double EXTERNAL_LOAD_FACTOR = 1.5;
+  static constexpr idx_t MAXIMUM_POINTER_SIZE_PER_ROW =
+    idx_t(2 * DEFAULT_LOAD_FACTOR) * sizeof(data_ptr_t);
   //! Minimum capacity of the pointer table
   static constexpr idx_t MINIMUM_CAPACITY = 16384;
   //! Pointer tables above this capacity prefetch the entries the probe reads

@@ -1,4 +1,4 @@
-# description: every kind of join holds the cached texts of its build side while it probes, no longer than that, and their memory is counted; a join whose rows may not fit into memory holds none, and neither does one that needs only the short texts among long ones
+# description: with a memory_limit just large enough every kind of join holds the cached texts of its build side while it probes, no longer than that, and their memory is counted; with a smaller one a join holds none, and neither does one that needs only the short texts among long ones
 
 control substitution on
 
@@ -80,6 +80,10 @@ last
 fffe5699
 
 endloop
+
+
+statement ok
+SET GLOBAL memory_limit = '70MB';
 
 
 foreach kind inner left right full semi anti mark single keys long
@@ -165,7 +169,7 @@ foreach kind short inner
 
 onlyif kind=inner
 statement ok
-SET GLOBAL memory_limit = '60MB';
+SET GLOBAL memory_limit = '36MB';
 
 
 query

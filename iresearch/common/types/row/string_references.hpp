@@ -38,18 +38,27 @@ struct CachedTexts;
 struct SessionMemory;
 struct TupleDataChunkState;
 
+struct TextsSample {
+  idx_t scanned_rows = 0;
+  idx_t added_rows = 0;
+  idx_t texts_size = 0;
+  idx_t dictionaries_size = 0;
+};
+
 class StringReferenceLimits {
  public:
-  explicit StringReferenceLimits(TemporaryMemoryState& memory_state)
-    : memory_state(memory_state) {}
+  explicit StringReferenceLimits(TemporaryMemoryState& memory_state,
+                                 const idx_t lookup_size_per_row = 0)
+    : memory_state(memory_state), lookup_size_per_row(lookup_size_per_row) {}
 
-  bool AllRowsFit(Pipeline& pipeline, double rows_per_scanned_row,
-                  idx_t row_size);
+  bool AllRowsFit(Pipeline& pipeline, const TextsSample& sample,
+                  idx_t row_width);
 
  private:
   void Find(Pipeline& pipeline);
 
   TemporaryMemoryState& memory_state;
+  const idx_t lookup_size_per_row;
   std::once_flag once;
   idx_t memory = 0;
   idx_t table_rows = 0;
@@ -83,8 +92,7 @@ class StringReferences {
   optional_ptr<StringReferenceLimits> limits;
   optional_ptr<Pipeline> pipeline;
   idx_t row_width = 0;
-  idx_t scanned_rows = 0;
-  idx_t added_rows = 0;
+  TextsSample seen;
   const CachedTexts* current_block = nullptr;
   bool may_refer = false;
 };

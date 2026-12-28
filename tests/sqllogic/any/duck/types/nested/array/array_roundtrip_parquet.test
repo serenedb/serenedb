@@ -21,3 +21,28 @@ SELECT * FROM arrays2
 {0,1,2}
 {1,2,3}
 {2,3,4}
+
+statement ok
+CREATE TABLE nested_arrays AS
+SELECT i AS id,
+       CASE WHEN i % 5 <> 2 THEN [i, NULL, i + 2]::INTEGER[3] END AS a,
+       CASE WHEN i % 7 <> 1 THEN [CASE WHEN (i + k) % 4 <> 0 THEN [k, NULL]::BIGINT[2] END FOR k IN range(i % 4)] END AS l,
+       CASE WHEN i % 3 <> 1 THEN {'a': CASE WHEN i % 6 <> 0 THEN ['x' || i, NULL]::VARCHAR[2] END} END AS s
+FROM range(5000) t(i);
+
+foreach page_size 100 1000000
+
+statement ok
+COPY nested_arrays TO '${__TEST_DIR__}/nested_arrays_${page_size}.parquet'
+(FORMAT PARQUET, ROW_GROUP_SIZE 2048, DATA_PAGE_SIZE_LIMIT ${page_size});
+
+query
+SELECT count(*) FROM (
+    (SELECT * FROM read_parquet('${__TEST_DIR__}/nested_arrays_${page_size}.parquet') EXCEPT ALL TABLE nested_arrays)
+    UNION ALL
+    (TABLE nested_arrays EXCEPT ALL SELECT * FROM read_parquet('${__TEST_DIR__}/nested_arrays_${page_size}.parquet'))
+);
+----
+0
+
+endloop

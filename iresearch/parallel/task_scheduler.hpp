@@ -14,8 +14,10 @@
 #include <absl/synchronization/mutex.h>
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <span>
+#include <thread>
 #include <vector>
 
 #include "iresearch/parallel/task.hpp"
@@ -51,7 +53,7 @@ class TaskScheduler {
   //! which hold no slot.
   class BlockingScope {
    public:
-    BlockingScope();
+    BlockingScope() : BlockingScope(true) {}
     explicit BlockingScope(bool wake);
     ~BlockingScope();
     BlockingScope(const BlockingScope&) = delete;
@@ -91,10 +93,10 @@ class TaskScheduler {
   };
 
  public:
-  static TaskScheduler& GetScheduler(ClientContext& context);
-
   std::shared_ptr<SchedulerAccount> CreateAccount(
-    SchedulerClass scheduler_class);
+    SchedulerClass scheduler_class) {
+    return std::make_shared<SchedulerAccount>(queue, scheduler_class);
+  }
   std::unique_ptr<ProducerToken> CreateProducer();
   std::unique_ptr<ProducerToken> CreateProducer(
     std::shared_ptr<SchedulerAccount> account);
@@ -109,7 +111,10 @@ class TaskScheduler {
   //! Returns the number of async threads
   idx_t NumberOfAsyncThreads();
   static idx_t QueryAsyncThreads(ClientContext& context);
-  static TaskSchedulerType QueryAsyncPool(ClientContext& context);
+  static TaskSchedulerType QueryAsyncPool(ClientContext& context) {
+    return QueryAsyncThreads(context) == 0 ? TaskSchedulerType::REGULAR
+                                           : TaskSchedulerType::ASYNC;
+  }
 
   idx_t GetTaskCountForProducer(ProducerToken& token) const {
     return queue.GetTaskCountForProducer(token);
@@ -117,18 +122,23 @@ class TaskScheduler {
 
   //! Schedule a task to be executed by the task scheduler in the given pool
   void ScheduleTask(ProducerToken& producer, std::shared_ptr<Task> task,
-                    TaskSchedulerType pool_type);
+                    TaskSchedulerType pool_type = TaskSchedulerType::REGULAR) {
+    Enqueue(producer, &task, 1, pool_type, true);
+  }
   void ScheduleTasks(ProducerToken& producer,
                      std::span<std::shared_ptr<Task>> tasks,
-                     TaskSchedulerType pool_type);
-  //! Helpers for regular tasks
-  void ScheduleTask(ProducerToken& producer, std::shared_ptr<Task> task);
-  void ScheduleTasks(ProducerToken& producer,
-                     std::span<std::shared_ptr<Task>> tasks);
+                     TaskSchedulerType pool_type = TaskSchedulerType::REGULAR) {
+    Enqueue(producer, tasks.data(), tasks.size(), pool_type, true);
+  }
   void ScheduleConcurrentTask(ProducerToken& producer,
-                              std::shared_ptr<Task> task);
+                              std::shared_ptr<Task> task) {
+    Enqueue(producer, &task, 1, TaskSchedulerType::REGULAR, false);
+  }
   void ScheduleConcurrentTasks(ProducerToken& producer,
-                               std::span<std::shared_ptr<Task>> tasks);
+                               std::span<std::shared_ptr<Task>> tasks) {
+    Enqueue(producer, tasks.data(), tasks.size(), TaskSchedulerType::REGULAR,
+            false);
+  }
   //! Runs [task], which waits rather than computes, at once on a parked thread
   //! or a new spare, outside the CPU slots: a caller waiting for it then waits
   //! for no worker. False when no thread is parked and no spare may start
@@ -140,7 +150,9 @@ class TaskScheduler {
   //! and assigned to `task`.
   bool GetTaskFromProducerLocked(ProducerToken& token,
                                  std::shared_ptr<Task>& task)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(token.producer_lock);
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(token.producer_lock) {
+    return queue.DequeueFromProducer(token, task);
+  }
   //! Run tasks forever until "marker" is set to false, "marker" must remain
   //! valid until the thread is joined
   void ExecuteForever(std::atomic<bool>* marker);
@@ -164,7 +176,7 @@ class TaskScheduler {
   void Join();
 
   //! Yield to other threads
-  static void YieldThread();
+  static void YieldThread() { std::this_thread::yield(); }
   //! Get the number of the CPU on which the calling thread is currently
   //! executing. Fallback to calling thread id if CPU number is not available.
   //! Result do not need to be exact 'return 0' is a valid fallback strategy

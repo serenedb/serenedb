@@ -185,6 +185,7 @@ add_library(
     search/merge_consistency_test.cpp
     search/parser/lucene_parser_test.cpp
     search/plan/profile_test.cpp
+    search/probe/leaves_test.cpp
     search/queries/docs_mask_plan_test.cpp
     search/queries/vector_similarity_test.cpp
     search/scorers/block_scoring_test.cpp

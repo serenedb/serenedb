@@ -1,0 +1,217 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <iterator>
+#include <memory>
+#include <numeric>
+#include <random>
+#include <vector>
+
+#include "iresearch/search/probe/impl.hpp"
+#include "iresearch/search/probe/leaves.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+
+namespace {
+
+using irs::doc_id_t;
+using irs::score_t;
+using irs::ScoreFunction;
+using irs::ScoreMergeType;
+using irs::probe::Erased;
+
+struct Clause {
+  std::vector<doc_id_t> docs;
+  score_t score;
+};
+
+class ClauseNode : public irs::probe::Node {
+ public:
+  ClauseNode(const Clause& clause, doc_id_t slack, uint32_t& asked)
+    : _clause{clause}, _slack{slack}, _asked{asked} {}
+
+  doc_id_t Probe(doc_id_t target) final {
+    EXPECT_LE(_last, target);
+    _last = target;
+    ++_asked;
+    const auto next = absl::c_lower_bound(_clause.docs, target);
+    if (next == _clause.docs.end()) {
+      return irs::doc_limits::kEOF;
+    }
+    return *next == target ? target : std::min(*next, target + _slack);
+  }
+
+  void FetchScoreArgs(uint32_t) final {
+    EXPECT_TRUE(absl::c_binary_search(_clause.docs, _last));
+  }
+
+  ScoreFunction PrepareScore() final {
+    return ScoreFunction::Constant(_clause.score);
+  }
+
+ private:
+  const Clause& _clause;
+  doc_id_t _slack;
+  uint32_t& _asked;
+  doc_id_t _last = irs::doc_limits::kInvalid;
+};
+
+struct Clauses {
+  Clauses(std::mt19937& rng, size_t size, doc_id_t range) : asked(size) {
+    std::vector<doc_id_t> all(range);
+    std::iota(all.begin(), all.end(), irs::doc_limits::kMin);
+    for (size_t i = 0; i != size; ++i) {
+      auto& clause = clauses.emplace_back();
+      const auto len = range >> std::uniform_int_distribution{0, 10}(rng);
+      std::sample(all.begin(), all.end(), std::back_inserter(clause.docs), len,
+                  rng);
+      clause.score = static_cast<score_t>(1 + i % 7);
+    }
+    slack = std::uniform_int_distribution<doc_id_t>{1, 100}(rng);
+  }
+
+  auto Init() {
+    return [this](Erased& leaf, size_t i) {
+      leaf = Erased{std::make_unique<ClauseNode>(clauses[i], slack, asked[i])};
+    };
+  }
+
+  uint32_t Matches(doc_id_t doc) const {
+    return static_cast<uint32_t>(absl::c_count_if(
+      clauses,
+      [&](const Clause& c) { return absl::c_binary_search(c.docs, doc); }));
+  }
+
+  score_t Score(doc_id_t doc) const {
+    score_t sum = 0;
+    for (const auto& clause : clauses) {
+      if (absl::c_binary_search(clause.docs, doc)) {
+        sum += clause.score;
+      }
+    }
+    return sum;
+  }
+
+  std::vector<Clause> clauses;
+  std::vector<uint32_t> asked;
+  doc_id_t slack;
+};
+
+template<typename Leaves>
+void CheckDecides(Leaves& leaves, const Clauses& clauses, uint32_t min_match,
+                  doc_id_t range, doc_id_t step) {
+  constexpr bool kScored = requires { leaves.FetchScoreArgs(0); };
+  ScoreFunction score;
+  if constexpr (kScored) {
+    score = leaves.PrepareScore(ScoreMergeType::Sum, score_t{0});
+  }
+  for (doc_id_t doc = 0; doc < range;) {
+    const auto next = leaves.Probe(doc);
+    if (clauses.Matches(doc) >= min_match) {
+      ASSERT_EQ(doc, next);
+      if constexpr (kScored) {
+        leaves.FetchScoreArgs(0);
+        ASSERT_EQ(clauses.Score(doc), score.Score());
+      }
+      doc += step;
+      continue;
+    }
+    ASSERT_LT(doc, next);
+    for (auto skipped = doc; skipped < std::min(next, range); ++skipped) {
+      ASSERT_GT(min_match, clauses.Matches(skipped));
+    }
+    doc = next;
+  }
+}
+
+template<typename Check>
+void ForEachCase(Check&& check) {
+  std::mt19937 rng{20261223};
+  for (const size_t size : {2, 3, 7, 8, 9, 16, 33, 64, 200}) {
+    for (const doc_id_t range : {1, 64, 1000}) {
+      for (const doc_id_t step : {1, 3, 40}) {
+        SCOPED_TRACE(testing::Message{} << "size " << size << " range " << range
+                                        << " step " << step);
+        Clauses clauses{rng, size, range};
+        check(clauses, size, range, step);
+      }
+    }
+  }
+}
+
+}  // namespace
+
+TEST(ProbeLeavesTest, or_matches_what_any_clause_matches) {
+  ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
+    irs::probe::OrLeaves<Erased, 0, true> scored{size, clauses.Init()};
+    CheckDecides(scored, clauses, 1, range, step);
+    irs::probe::OrLeaves<Erased> leaves{size, clauses.Init()};
+    CheckDecides(leaves, clauses, 1, range, step);
+  });
+}
+
+TEST(ProbeLeavesTest, threshold_matches_what_enough_clauses_match) {
+  ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
+    for (const size_t min_match : {size_t{2}, size / 2 + 1, size}) {
+      irs::probe::ThresholdLeaves<Erased, 0, true> leaves{
+        size, clauses.Init(), static_cast<uint32_t>(min_match)};
+      CheckDecides(leaves, clauses, static_cast<uint32_t>(min_match), range,
+                   step);
+    }
+  });
+}
+
+TEST(ProbeLeavesTest, boost_adds_every_matching_clause) {
+  ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
+    irs::probe::BoostLeaves<Erased> leaves{size, clauses.Init()};
+    auto score = leaves.PrepareScore(ScoreMergeType::Sum);
+    for (doc_id_t doc = 0; doc < range; doc += step) {
+      ASSERT_EQ(doc, leaves.Probe(doc));
+      leaves.FetchScoreArgs(0);
+      ASSERT_EQ(clauses.Score(doc), score.Score());
+    }
+  });
+}
+
+TEST(ProbeLeavesTest, asks_a_clause_only_where_it_can_match) {
+  constexpr doc_id_t kRange = 1000;
+  std::mt19937 rng{7};
+  Clauses clauses{rng, 100, kRange};
+  clauses.slack = kRange;
+  irs::probe::BoostLeaves<Erased> leaves{100, clauses.Init()};
+  for (doc_id_t doc = 0; doc != kRange; ++doc) {
+    leaves.Probe(doc);
+    leaves.FetchScoreArgs(0);
+  }
+  for (size_t i = 0; i != clauses.clauses.size(); ++i) {
+    EXPECT_GE(2 * clauses.clauses[i].docs.size() + 1, clauses.asked[i]);
+  }
+}
+
+TEST(ProbeLeavesTest, nothing_matches_after_the_last_document) {
+  std::mt19937 rng{7};
+  for (const size_t size : {2, 9, 17, 100}) {
+    Clauses clauses{rng, size, 64};
+    irs::probe::OrLeaves<Erased> leaves{size, clauses.Init()};
+    EXPECT_TRUE(irs::doc_limits::eof(leaves.Probe(irs::doc_limits::kEOF)));
+  }
+}

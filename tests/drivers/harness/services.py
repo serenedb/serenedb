@@ -27,6 +27,7 @@ AZURITE_IMAGE = "mcr.microsoft.com/azure-storage/azurite:3.37.0"
 ICEBERG_REST_IMAGE = "apache/iceberg-rest-fixture:1.10.1"
 KEV_IMAGE = "serenedb/serenedb-test-kev:1.0-0.5b-1534a08c"
 CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:24.8"
+PUBLIC_IMAGES = (MINIO_IMAGE, POD_IMAGE, AZURITE_IMAGE, ICEBERG_REST_IMAGE, CLICKHOUSE_IMAGE)
 DOWNLOAD_SECONDS = 7200
 AZURITE_ACCOUNT = "devstoreaccount1"
 AZURITE_KEY = ("Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/"

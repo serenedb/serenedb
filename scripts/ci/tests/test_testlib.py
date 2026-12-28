@@ -853,6 +853,15 @@ def test_a_cancelled_unit_kills_the_server_its_test_started_in_its_own_session(t
     assert wait_until(lambda: not alive(server))
 
 
+def test_every_image_a_test_can_start_is_listed_once(capsys):
+    ci.main(["images"])
+    listed = capsys.readouterr().out.split()
+    named = {image for name, image in vars(services).items() if name.endswith("_IMAGE")}
+    assert named | {ci.image_name()} <= set(listed) and len(listed) == len(set(listed))
+    assert sorted(image.split(":")[0] for image in listed if "serenedb-test-" in image) == [
+        f"serenedb/serenedb-test-{fixture}" for fixture in ("kev", "ollama", "postgres")]
+
+
 def test_the_shard_count_follows_the_work_whatever_box_built_the_config():
     count = partial(ci.shard_count, target_seconds=900.0, max_shards=64)
     assert [count(work) for work in (25208.0, 125543.0, 170038.0, 213144.0)] == [1, 5, 6, 8]

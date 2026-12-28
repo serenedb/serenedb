@@ -11,10 +11,13 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <queue>
 
+#include "catalog/oid.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/optional_idx.hpp"

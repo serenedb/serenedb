@@ -42,6 +42,8 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/oid.hpp"
+
 namespace sdb::connector {
 namespace {
 

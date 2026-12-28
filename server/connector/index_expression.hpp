@@ -28,8 +28,6 @@
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 #include <span>
-#include <string>
-#include <string_view>
 #include <vector>
 
 #include "connector/column_id.hpp"

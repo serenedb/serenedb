@@ -1294,10 +1294,11 @@ void RegisterTSQueryOperators(duckdb::BuiltinFunctions& loader) {
     loader.AddFunction(std::move(set));
   }
 
-  loader.AddFunction(
-    duckdb::ScalarFunction(duckdb::Identifier{kTSQueryMatch},
-                           {duckdb::LogicalType::ANY, MakeTSQueryType()},
-                           duckdb::LogicalType::BOOLEAN, TSQueryStubFn));
+  duckdb::ScalarFunction match(duckdb::Identifier{kTSQueryMatch},
+                               {duckdb::LogicalType::ANY, MakeTSQueryType()},
+                               duckdb::LogicalType::BOOLEAN, TSQueryStubFn);
+  match.SetIndexOnly();
+  loader.AddFunction(std::move(match));
 }
 
 // Stub registrations for sugar predicates -- the filter builder
@@ -1308,8 +1309,7 @@ void RegisterPredicateFunctions(duckdb::BuiltinFunctions& loader) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{kPhraseMatches}};
     for (auto text :
          {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
-      duckdb::ScalarFunction fn({duckdb::LogicalType::ANY, text},
-                                duckdb::LogicalType::BOOLEAN, SearchStubFn);
+      auto fn = SearchPredicate({duckdb::LogicalType::ANY, text});
       fn.GetSignature()
         .AddArgs("args", duckdb::LogicalType::ANY)
         .AddKwargs("kwargs", duckdb::LogicalType::ANY);
@@ -1322,12 +1322,9 @@ void RegisterPredicateFunctions(duckdb::BuiltinFunctions& loader) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{kNGramMatches}};
     for (auto text :
          {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
-      set.AddFunction(duckdb::ScalarFunction({duckdb::LogicalType::ANY, text},
-                                             duckdb::LogicalType::BOOLEAN,
-                                             SearchStubFn));
-      set.AddFunction(duckdb::ScalarFunction(
-        {duckdb::LogicalType::ANY, text, duckdb::LogicalType::DOUBLE},
-        duckdb::LogicalType::BOOLEAN, SearchStubFn));
+      set.AddFunction(SearchPredicate({duckdb::LogicalType::ANY, text}));
+      set.AddFunction(SearchPredicate(
+        {duckdb::LogicalType::ANY, text, duckdb::LogicalType::DOUBLE}));
     }
     loader.AddFunction(std::move(set));
   }
@@ -1335,8 +1332,7 @@ void RegisterPredicateFunctions(duckdb::BuiltinFunctions& loader) {
   {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{kLevenshteinMatches}};
     const auto add = [&](std::vector<duckdb::LogicalType> args) {
-      duckdb::ScalarFunction fn(std::move(args), duckdb::LogicalType::BOOLEAN,
-                                SearchStubFn);
+      auto fn = SearchPredicate(std::move(args));
       fn.GetSignature().AddKwargs("kwargs", duckdb::LogicalType::ANY);
       set.AddFunction(std::move(fn));
     };
@@ -1355,9 +1351,8 @@ void RegisterPredicateFunctions(duckdb::BuiltinFunctions& loader) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{kHasAllTokens}};
     for (auto text :
          {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
-      set.AddFunction(duckdb::ScalarFunction(
-        {duckdb::LogicalType::ANY, duckdb::LogicalType::LIST(text)},
-        duckdb::LogicalType::BOOLEAN, SearchStubFn));
+      set.AddFunction(SearchPredicate(
+        {duckdb::LogicalType::ANY, duckdb::LogicalType::LIST(text)}));
     }
     loader.AddFunction(std::move(set));
   }
@@ -1366,19 +1361,14 @@ void RegisterPredicateFunctions(duckdb::BuiltinFunctions& loader) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{kHasAnyTokens}};
     for (auto text :
          {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
-      set.AddFunction(duckdb::ScalarFunction(
-        {duckdb::LogicalType::ANY, duckdb::LogicalType::LIST(text)},
-        duckdb::LogicalType::BOOLEAN, SearchStubFn));
-      set.AddFunction(duckdb::ScalarFunction(
-        {duckdb::LogicalType::ANY, duckdb::LogicalType::LIST(text),
-         duckdb::LogicalType::INTEGER},
-        duckdb::LogicalType::BOOLEAN, SearchStubFn));
-      set.AddFunction(duckdb::ScalarFunction({duckdb::LogicalType::ANY, text},
-                                             duckdb::LogicalType::BOOLEAN,
-                                             SearchStubFn));
-      set.AddFunction(duckdb::ScalarFunction(
-        {duckdb::LogicalType::ANY, text, duckdb::LogicalType::INTEGER},
-        duckdb::LogicalType::BOOLEAN, SearchStubFn));
+      set.AddFunction(SearchPredicate(
+        {duckdb::LogicalType::ANY, duckdb::LogicalType::LIST(text)}));
+      set.AddFunction(SearchPredicate({duckdb::LogicalType::ANY,
+                                       duckdb::LogicalType::LIST(text),
+                                       duckdb::LogicalType::INTEGER}));
+      set.AddFunction(SearchPredicate({duckdb::LogicalType::ANY, text}));
+      set.AddFunction(SearchPredicate(
+        {duckdb::LogicalType::ANY, text, duckdb::LogicalType::INTEGER}));
     }
     loader.AddFunction(std::move(set));
   }

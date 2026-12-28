@@ -189,6 +189,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   } else {
     require_rebind();
   }
+  for (auto& filter : filters) {
+    if (filter->is_index_condition) {
+      ExpressionBarrier::RejectIndexCondition(*filter->filter);
+    }
+  }
   // Partial type-based filter pushdown is not implemented for table in-out
   // functions.
   const bool requires_partial_pushdown =

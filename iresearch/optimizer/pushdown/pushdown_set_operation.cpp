@@ -74,7 +74,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
   const bool compares_sides = op->type != LogicalOperatorType::LOGICAL_UNION;
   if (compares_sides) {
     auto throwing_filters = ExtractFilters([](const Filter& f) {
-      return BoundCastExpression::CanThrowBesidesAnnotations(*f.filter);
+      return !f.is_index_condition &&
+             BoundCastExpression::CanThrowBesidesAnnotations(*f.filter);
     });
     if (!throwing_filters.empty()) {
       return AddLogicalFilter(PushdownSetOperation(std::move(op)),

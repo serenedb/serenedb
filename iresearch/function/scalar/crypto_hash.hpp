@@ -156,6 +156,7 @@ ScalarFunction HashFunction(Identifier name, const Identifier& parameter,
   ScalarFunction fun(std::move(name), {}, result_type, function, nullptr,
                      nullptr, InitLocalState<Hash>);
   fun.GetSignature().AddParameter(parameter, type);
+  fun.SetLeakproof();
   return fun;
 }
 

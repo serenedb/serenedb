@@ -143,6 +143,10 @@ const duckdb::LogicalType& MakeTSQueryType();
                                duckdb::ExpressionState& state,
                                duckdb::Vector& result);
 
+duckdb::ScalarFunction SearchPredicate(
+  std::vector<duckdb::LogicalType> args,
+  duckdb::LogicalType result = duckdb::LogicalType::BOOLEAN);
+
 bool IsSearchStub(const duckdb::BoundFunctionExpression& call);
 
 const catalog::Object* FindDictionary(duckdb::ClientContext& context,

@@ -23,29 +23,29 @@
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/containers/sort_unique.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <utility>
 #include <variant>
 
-#include "backup/commit_gate.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/dependents.hpp"
-#include "catalog/directory.hpp"
-#include "catalog/record.hpp"
-#include "catalog/references.hpp"
-#include "catalog/session.hpp"
-#include "catalog/transaction.hpp"
-#include "pg/progress_registry.hpp"
-#include "search/version_chain_impl.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/definition/dependents.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/session/progress/registry.hpp"
+#include "server/storage/backup/commit_gate.hpp"
+#include "server/storage/version_chain_impl.hpp"
 
 namespace sdb::catalog {
 namespace {

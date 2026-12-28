@@ -63,8 +63,6 @@ class JoinOrderOptimizer {
   //! = C}
   expression_map_t<std::vector<FilterInfo*>> equivalence_sets;
 
-  irs::containers::NodeHashSet<std::string> join_nodes_in_full_plan;
-
   //! Stats of Delim Scans of the Delim Join that is currently being optimized
   optional_ptr<RelationStats> delim_scan_stats;
 

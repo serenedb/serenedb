@@ -6,6 +6,7 @@
     "names": ["bulavka-1", "stiralka-1", "ranetka-1", "sushilka-1", "parilka-1"]
   },
   "on_demand_vms": 5,
+  "nightly": {"repository": "serenedb/serenedb", "workflow": "jobs-schedule.yml", "hour": 3, "inputs": {"PUBLISH": "true"}},
   "bench_vms_per_type": 2,
   "vms": {
     "test": {

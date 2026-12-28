@@ -25,16 +25,13 @@
 #include <openssl/ssl.h>
 
 #include <cstdint>
-#include <memory>
+#include <iresearch/network/ssl_context.hpp>
 #include <string>
 #include <vector>
 
 namespace sdb::network {
 
-struct SslContextFree {
-  void operator()(SSL_CTX* context) const noexcept { SSL_CTX_free(context); }
-};
-using SslContext = std::unique_ptr<SSL_CTX, SslContextFree>;
+using irs::network::SslContext;
 
 enum class TlsMinVersion : uint8_t {
   Tls12,

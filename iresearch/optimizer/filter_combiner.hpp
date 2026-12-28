@@ -79,8 +79,8 @@ class FilterCombiner {
   void GenerateEquivalentFilters(
     const Expression& filter,
     const std::function<void(std::unique_ptr<Expression> filter)>& callback);
-  TableFilterSet GenerateTableScanFilters(
-    const std::vector<ColumnIndex>& column_ids,
+  void GenerateTableScanFilters(
+    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
     std::vector<FilterPushdownResult>& pushdown_results);
 
   FilterPushdownResult TryPushdownGenericExpression(LogicalGet& get,
@@ -148,7 +148,10 @@ class FilterCombiner {
   std::vector<std::unique_ptr<Expression>> remaining_filters;
 
   expression_map_t<std::unique_ptr<Expression>> stored_expressions;
-  expression_map_t<WrittenConstants> written_constants;
+  irs::containers::NodeHashMap<
+    std::reference_wrapper<const Expression>, WrittenConstants,
+    ExpressionHashFunction<Expression>, ExpressionEquality<Expression>>
+    written_constants;
   expression_map_t<idx_t> equivalence_set_map;
   std::map<idx_t, std::vector<ExpressionValueInformation>> constant_values;
   std::map<idx_t, std::vector<std::reference_wrapper<Expression>>>

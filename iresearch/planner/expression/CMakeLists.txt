@@ -17,6 +17,7 @@ add_library_unity(
   bound_subquery_expression.cpp
   bound_unnest_expression.cpp
   bound_window_expression.cpp
+  subquery_value.cpp
   window_range_info.cpp
 )
 set(ALL_OBJECT_FILES

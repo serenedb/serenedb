@@ -432,11 +432,10 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
                 "Bitmap slots must leave the high bit available");
   static_assert(MAX_BYTES / sizeof(uint64_t) < MISS_BIT,
                 "Directory slots must leave the high bit available");
-
-  T min{};
-  T max{};
   bool has_bounds = false;
   bool range_too_large = false;
+  T min{};
+  T max{};
   idx_t domain_size = 0;
 };
 

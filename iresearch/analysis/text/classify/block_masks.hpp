@@ -117,8 +117,8 @@ struct NibbleClasses {
   alignas(16) std::array<byte_type, 16> hi{};
   std::array<byte_type, kClasses> masks{};
   std::array<std::array<byte_type, 16>, kClasses> row_bits{};
-  size_t rows = 0;
   bool overflow = false;
+  size_t rows = 0;
 };
 
 struct PairClasses {

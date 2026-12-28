@@ -2,10 +2,14 @@ control substitution on
 
 # description: Merging a string update over a NULL base row read from DICT_FSST storage
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # rows 0 and 2 are NULL
 # the rest are low-cardinality strings so DICT_FSST is used
 statement ok
-create table t as select case when i = 0 or i = 2 then NULL else 'value_' || (i % 50) end s from (select unnest(range(5000)) as i) t
+create table t as select case when i = 0 or i = 2 then NULL else 'value_' || (i % 50) end s from range(5000) t(i)
 
 statement ok
 checkpoint

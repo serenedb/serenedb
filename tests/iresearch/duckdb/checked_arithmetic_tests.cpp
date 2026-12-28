@@ -301,13 +301,13 @@ TEST(checked_arithmetic_test, timestamp_difference_stays_in_range) {
 
   ASSERT_THROW(duckdb::Interval::GetDifference(duckdb::timestamp_t{kMax - 1},
                                                duckdb::timestamp_t{-10}),
-               duckdb::ConversionException);
+               irs::SqlException);
   ASSERT_THROW(duckdb::Interval::GetDifference(duckdb::timestamp_t::infinity(),
                                                duckdb::timestamp_t{0}),
-               duckdb::InvalidInputException);
+               irs::SqlException);
   ASSERT_THROW(duckdb::Interval::GetDifference(
                  duckdb::timestamp_t{0}, duckdb::timestamp_t::ninfinity()),
-               duckdb::InvalidInputException);
+               irs::SqlException);
 }
 
 TEST(checked_arithmetic_test, timestamp_plus_interval_at_the_fast_path_bounds) {

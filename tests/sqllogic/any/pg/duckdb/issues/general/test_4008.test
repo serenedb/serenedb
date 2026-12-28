@@ -1,10 +1,9 @@
 # description: Issue 4008: ANY/ALL without comparison operators
 
-# serened words this error as DuckDB does
 statement error
 select 1 - any(select 1);
 ----
-<REGEX>:.*(row comparison operator must yield type boolean, not type integer|ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!).*
+db error: ERROR: row comparison operator must yield type boolean, not type integer
 
 
 query
@@ -13,11 +12,10 @@ select 1 = all(select 1);
 ?column?
 t
 
-# as above
 statement error
 select 1 where 2 + all(select 2);
 ----
-<REGEX>:.*(row comparison operator must yield type boolean, not type integer|ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!).*
+db error: ERROR: row comparison operator must yield type boolean, not type integer
 
 
 query

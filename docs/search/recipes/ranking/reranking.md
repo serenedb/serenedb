@@ -59,9 +59,9 @@ The fused rows become the candidates for the reranker:
 
 ## Pass the search text from an application
 
-`ai_rerank` takes the query as a constant, and a bound parameter raises an error. Store the text in a session setting and read it with `current_setting`. With `true` as its last argument, `set_config` keeps the value until the transaction ends:
+The text a user typed is a parameter of the statement, for the search and for `ai_rerank` alike:
 
-<SqlLogicTest id="search/recipes/ranking/reranking_ollama/setting" />
+<SqlLogicTest id="search/recipes/ranking/reranking_ollama/parameter" />
 
 The same search from Python with [psycopg](../../../integrations/drivers/python.md):
 
@@ -73,19 +73,17 @@ SELECT id, title
 FROM (
     SELECT id, title, body
     FROM articles
-    WHERE body @@ %s
+    WHERE body @@ %(text)s
     ORDER BY BM25(articles.tableoid) DESC
     LIMIT 20
 ) AS candidates
-ORDER BY ai_rerank(current_setting('app.search'), body, secret_name := 'local_chat') DESC
+ORDER BY ai_rerank(%(text)s, body, secret_name := 'local_chat') DESC
 LIMIT 3
 """
 
 
 def search(conn, text):
-    with conn.transaction():
-        conn.execute("SELECT set_config('app.search', %s, true)", (text,))
-        return conn.execute(SEARCH, (text,)).fetchall()
+    return conn.execute(SEARCH, {"text": text}).fetchall()
 
 
 with psycopg.connect("host=localhost port=7890 dbname=postgres user=postgres") as conn:

@@ -10,24 +10,15 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
-# serened stores the rows of a parallel CTAS in the order its threads finish (https://github.com/serenedb/serenedb/issues/2105): one thread stores them in the order of a, which the rowid and the scan then follow
-statement ok
-SET threads = 1;
-
 statement ok
 CREATE OR REPLACE TABLE foo AS SELECT range a FROM range(130000);
-
-statement ok
-RESET threads;
 
 # Check that row_number is not accessible
 statement error Referenced column "row_number" not found in FROM clause
 SELECT a, row_number FROM foo;
 
-# a scan on several threads can start with the table's second row group
-# (https://github.com/serenedb/serenedb/issues/2105): ORDER BY keeps the first three rows
 query rowsort
-SELECT a as row_number FROM foo order by a limit 3;
+SELECT a as row_number FROM foo limit 3;
 ----
 0
 1

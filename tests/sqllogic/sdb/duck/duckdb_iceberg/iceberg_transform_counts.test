@@ -1,0 +1,57 @@
+control substitution on
+
+foreach value 5 5::bigint 'a'::text '\x61'::bytea '2024-01-02'::date '2024-01-02'::timestamp '2024-01-02'::timestamptz '2024-01-02'::timestamp_ns '2024-01-02'::timestamptz_ns '12:00'::time '8f9e1b1e-0c1a-4b5e-9d3f-2a1b3c4d5e6f'::uuid 1.5::decimal(4,1) 1.5::decimal(9,1) 1.5::decimal(18,1) 1.5::decimal(38,1)
+
+
+query
+SELECT iceberg_bucket(n, ${value}) BETWEEN 0 AND 15 AS inside, iceberg_bucket(n, ${value}) = iceberg_bucket(16, ${value}) AS same FROM (VALUES (16)) t(n);
+----
+inside	same
+t	t
+
+
+statement error
+SELECT iceberg_bucket(n, ${value}) FROM (VALUES (0)) t(n);
+----
+db error: ERROR: iceberg_bucket: modulo must be a positive integer, got 0
+
+
+statement error
+SELECT iceberg_bucket(n, ${value}) FROM (VALUES (-1)) t(n);
+----
+db error: ERROR: iceberg_bucket: modulo must be a positive integer, got -1
+
+
+statement error
+SELECT iceberg_bucket(0, ${value});
+----
+db error: ERROR: iceberg_bucket: modulo must be a positive integer, got 0
+
+
+query
+SELECT TRY(iceberg_bucket(n, ${value})) AS bucket FROM (VALUES (0), (NULL)) t(n);
+----
+bucket
+NULL
+NULL
+
+
+endloop
+
+
+foreach value 5 5::bigint 'a'::text '\x61'::bytea 1.5::decimal(4,1) 1.5::decimal(38,1)
+
+
+statement error
+SELECT iceberg_truncate(n, ${value}) FROM (VALUES (0)) t(n);
+----
+db error: ERROR: iceberg_truncate: width must be a positive integer, got 0
+
+
+statement error
+SELECT iceberg_truncate(0, ${value});
+----
+db error: ERROR: iceberg_truncate: width must be a positive integer, got 0
+
+
+endloop

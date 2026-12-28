@@ -116,9 +116,9 @@ RegexpMatchesBindData::RegexpMatchesBindData(re2::RE2::Options options,
                                              std::string range_max_p,
                                              bool range_success)
   : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern),
+    range_success(range_success),
     range_min(std::move(range_min_p)),
-    range_max(std::move(range_max_p)),
-    range_success(range_success) {}
+    range_max(std::move(range_max_p)) {}
 
 std::unique_ptr<FunctionData> RegexpMatchesBindData::Copy() const {
   return std::make_unique<RegexpMatchesBindData>(options, constant_string,
@@ -658,6 +658,8 @@ static std::unique_ptr<FunctionData> RegexExtractBind(
   if (arguments.size() >= 3) {
     Value group_or_options = input.GetConstant(2);
     if (group_or_options.type().id() == LogicalTypeId::LIST) {
+      constant_pattern =
+        TryParseConstantPattern(input.GetConstant(1), constant_string);
       if (!constant_pattern) {
         throw BinderException(
           "%s with LIST of group names requires a constant pattern",
@@ -791,7 +793,7 @@ ScalarFunctionSet RegexpExtractFun::GetFunctions() {
     MakeRegexFunction({{"string", LogicalType::VARCHAR},
                        {"regex", LogicalType::VARCHAR},
                        {"name_list", LogicalType::LIST(LogicalType::VARCHAR)}},
-                      LogicalType::VARCHAR, RegexExtractStructFunction,
+                      LogicalType::ANY, RegexExtractStructFunction,
                       RegexExtractBind, RegexInitLocalState));
   // REGEXP_EXTRACT(<string>, <pattern>, [<group 1 name>[, <group n name>]...],
   // <options>)
@@ -800,7 +802,7 @@ ScalarFunctionSet RegexpExtractFun::GetFunctions() {
                        {"regex", LogicalType::VARCHAR},
                        {"name_list", LogicalType::LIST(LogicalType::VARCHAR)},
                        {"options", LogicalType::VARCHAR}},
-                      LogicalType::VARCHAR, RegexExtractStructFunction,
+                      LogicalType::ANY, RegexExtractStructFunction,
                       RegexExtractBind, RegexInitLocalState));
   // throws when \C splits a character
   regexp_extract.SetFallible();
@@ -827,19 +829,19 @@ ScalarFunctionSet RegexpExtractAllFun::GetFunctions() {
     LogicalType::LIST(LogicalType::VARCHAR), RegexpExtractAll::Execute,
     RegexpExtractAll::Bind, RegexpExtractAll::InitLocalState));
   // Struct multi-match variant(s): pattern must be constant due to bind-time
-  // struct shape inference return type is temporary, replaced in bind
+  // struct shape inference
   regexp_extract_all.AddFunction(MakeRegexFunction(
     {{"string", LogicalType::VARCHAR},
      {"regex", LogicalType::VARCHAR},
      {"name_list", LogicalType::LIST(LogicalType::VARCHAR)}},
-    LogicalType::LIST(LogicalType::VARCHAR), RegexpExtractAllStruct::Execute,
+    LogicalType::LIST(LogicalType::ANY), RegexpExtractAllStruct::Execute,
     RegexpExtractAllStruct::Bind, RegexpExtractAllStruct::InitLocalState));
   regexp_extract_all.AddFunction(MakeRegexFunction(
     {{"string", LogicalType::VARCHAR},
      {"regex", LogicalType::VARCHAR},
      {"name_list", LogicalType::LIST(LogicalType::VARCHAR)},
      {"options", LogicalType::VARCHAR}},
-    LogicalType::LIST(LogicalType::VARCHAR), RegexpExtractAllStruct::Execute,
+    LogicalType::LIST(LogicalType::ANY), RegexpExtractAllStruct::Execute,
     RegexpExtractAllStruct::Bind, RegexpExtractAllStruct::InitLocalState));
   // throws when accessing a group that the pattern does not have
   regexp_extract_all.SetFallible();

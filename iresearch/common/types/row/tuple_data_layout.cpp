@@ -11,16 +11,20 @@
 
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
 namespace duckdb {
 
 TupleDataLayout::TupleDataLayout()
-  : flag_width(0),
+  : all_constant(true),
+    validity_type(TupleDataValidityType::CAN_HAVE_NULL_VALUES),
+    flag_width(0),
     data_width(0),
     aggr_width(0),
     row_width(0),
-    all_constant(true),
-    heap_size_offset(0),
-    validity_type(TupleDataValidityType::CAN_HAVE_NULL_VALUES) {}
+    trailing_region_width(0),
+    trailing_region_offset(0),
+    heap_size_offset(0) {}
 
 TupleDataLayout TupleDataLayout::Copy() const {
   TupleDataLayout result;
@@ -28,7 +32,7 @@ TupleDataLayout TupleDataLayout::Copy() const {
   result.aggregates = this->aggregates;
   if (this->struct_layouts) {
     result.struct_layouts =
-      std::make_unique<irs::containers::NodeHashMap<idx_t, TupleDataLayout>>();
+      std::make_unique<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>();
     for (const auto& entry : *this->struct_layouts) {
       result.struct_layouts->emplace(entry.first, entry.second.Copy());
     }
@@ -37,6 +41,8 @@ TupleDataLayout TupleDataLayout::Copy() const {
   result.data_width = this->data_width;
   result.aggr_width = this->aggr_width;
   result.row_width = this->row_width;
+  result.trailing_region_width = this->trailing_region_width;
+  result.trailing_region_offset = this->trailing_region_offset;
   result.offsets = this->offsets;
   result.all_constant = this->all_constant;
   result.heap_size_offset = this->heap_size_offset;
@@ -48,7 +54,8 @@ TupleDataLayout TupleDataLayout::Copy() const {
 void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
                                  Aggregates aggregates_p,
                                  TupleDataValidityType validity_type_p,
-                                 TupleDataNestednessType nestedness_type) {
+                                 TupleDataNestednessType nestedness_type,
+                                 idx_t trailing_region_width_p) {
   offsets.clear();
   aggr_destructor_idxs.clear();
   types = std::move(types_p);
@@ -74,7 +81,7 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
       }
       if (!struct_layouts) {
         struct_layouts = std::make_unique<
-          irs::containers::NodeHashMap<idx_t, TupleDataLayout>>();
+          irs::containers::FlatHashMap<idx_t, TupleDataLayout>>();
       }
       auto struct_entry = struct_layouts->emplace(col_idx, TupleDataLayout());
       struct_entry.first->second.Initialize(
@@ -144,6 +151,12 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
     row_width = AlignValue(row_width);
   }
 #endif
+
+  // The owner-managed trailing region sits after the aggregate states and their
+  // padding.
+  trailing_region_width = AlignValue(trailing_region_width_p);
+  trailing_region_offset = row_width;
+  row_width += trailing_region_width;
 
   for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
     const auto& aggr = aggregates[aggr_idx];

@@ -23,7 +23,9 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
+#include <iresearch/function/aggregate/distributive_functions.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/planner/expression/bound_aggregate_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -157,10 +159,22 @@ class Origins final {
         case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
           const auto& aggregate =
             irs::utils::downCast<duckdb::LogicalAggregate>(op);
-          if (binding.table_index != aggregate.group_index) {
+          if (binding.table_index == aggregate.group_index) {
+            shown = aggregate.groups[column].get();
+            break;
+          }
+          if (binding.table_index != aggregate.aggregate_index ||
+              !aggregate.removes_duplicates) {
             return {};
           }
-          shown = aggregate.groups[column].get();
+          const auto& first =
+            irs::utils::downCast<duckdb::BoundAggregateExpression>(
+              *aggregate.expressions[column]);
+          if (first.Function().GetName() != duckdb::FirstFun::Name ||
+              first.GetChildren().size() != 1) {
+            return {};
+          }
+          shown = first.GetChildren()[0].get();
           break;
         }
         default:
@@ -194,7 +208,7 @@ class Origins final {
     }
     const auto& get = irs::utils::downCast<duckdb::LogicalGet>(*maker->second);
     return get.relation && get.GetColumnIndex(binding).GetPrimaryIndex() ==
-                             connector::kColumnIdentifierDocAddress
+                             connector::kColumnIdentifierRowId
              ? ReadFrom(*get.relation, duckdb::COLUMN_IDENTIFIER_CTID)
              : ColumnOrigin{};
   }

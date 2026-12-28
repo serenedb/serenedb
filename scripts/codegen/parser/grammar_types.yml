@@ -482,6 +482,7 @@ Expression:
     - InExpressionList
     - InSelectStatement
     - BetweenClause
+    - LikeAnyAllClause
     - LikeClause
     - EscapeClause
     - OtherOperatorExpression
@@ -1299,6 +1300,7 @@ String:
     - Identifier
     - ReservedKeyword
     - LikeVariations
+    - LikeAnyAllToken
     - LikeToken
     - ILikeToken
     - GlobToken
@@ -1368,6 +1370,7 @@ Bool:
     - WithData
     - WithDataOnly
     - WithNoData
+    - ChainClause
     - CommitAction
     - PreserveOrDelete
     - Generated
@@ -1941,7 +1944,7 @@ overrides:
   RenameEntry: "std::pair<QualifiedColumnName, std::string>"
   CastArguments: "CastArguments"
   TrimArguments: "TrimArguments"
-  WithStatement: "std::pair<Identifier, std::unique_ptr<CommonTableExpressionInfo>>"
+  WithStatement: "WithStatement"
   SampleProperties: "std::pair<SampleMethod, optional_idx>"
   SampleFunction: "SampleMethod"
 
@@ -2116,5 +2119,4 @@ excluded_rules:
   - SetData
   - ExcludeOrExcept
   - ShowSettingAlias
-  - ChainClause
   - NoChain

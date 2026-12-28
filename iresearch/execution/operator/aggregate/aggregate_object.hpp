@@ -77,6 +77,8 @@ struct AggregateFilterDataSet {
   void Initialize(ClientContext& context,
                   std::span<const AggregateObject> aggregates,
                   std::span<const LogicalType> payload_types);
+  void Add(ClientContext& context, optional_ptr<const Expression> filter,
+           std::span<const LogicalType> payload_types);
 
   AggregateFilterData& GetFilterData(idx_t aggr_idx);
 };

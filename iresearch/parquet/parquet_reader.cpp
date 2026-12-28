@@ -1933,25 +1933,24 @@ FilterPropagateResult ParquetReader::CheckRowGroupStatistics(
   return expr_filter.CheckStatistics(*stats, filter_state);
 }
 
-bool ParquetReader::DynamicFiltersExclude(ParquetReaderScanState& state) {
-  if (!filters || !state.lookup_rows.empty()) {
-    return false;
-  }
-  for (idx_t i = 0; i < column_ids.size(); i++) {
-    auto col_idx = MultiFileLocalIndex(i);
-    auto scan_filter = state.GetScanFilter(col_idx);
-    if (!scan_filter ||
-        !ExpressionFilter::GetOptionalDynamicFilterData(scan_filter->filter)) {
+static bool RulesOut(FilterPropagateResult result) {
+  return result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
+         result == FilterPropagateResult::FILTER_FALSE_OR_NULL;
+}
+
+bool ParquetReader::StatisticsExclude(ParquetReaderScanState& state,
+                                      RowGroupFilters which) {
+  for (auto& scan_filter : state.scan_filters) {
+    if (which == RowGroupFilters::DYNAMIC &&
+        !ExpressionFilter::GetOptionalDynamicFilterData(scan_filter.filter)) {
       continue;
     }
-    auto prune_result = CheckRowGroupStatistics(
-      state, state.GetColumnReader(col_idx), *scan_filter);
-    if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-        prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+    scan_filter.verdict = CheckRowGroupStatistics(
+      state, state.GetColumnReader(MultiFileLocalIndex(scan_filter.filter_idx)),
+      scan_filter);
+    if (RulesOut(scan_filter.verdict)) {
       return true;
     }
-    scan_filter->always_true =
-      prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
   }
   return false;
 }
@@ -1970,30 +1969,28 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
       GetFileName(), group.num_rows);
   }
   auto row_group_num_rows = NumericCast<idx_t>(group.num_rows);
+  if (row_group_num_rows != 0 && state.offset_in_group == row_group_num_rows) {
+    return;
+  }
 
   if (filters) {
     // filters contain output chunk index, not file col idx!
     auto scan_filter = state.GetScanFilter(col_idx);
-    if (scan_filter) {
+    if (scan_filter &&
+        scan_filter->verdict == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
       auto& filter = scan_filter->filter;
-      auto prune_result =
-        CheckRowGroupStatistics(state, column_reader, *scan_filter);
       // check the bloom filter if present
       auto bloom_source = TryGetBloomFilterSource(column_reader);
       if (bloom_source) {
         optional_ptr<ColumnReader> bloom_reader = bloom_source;
         optional_ptr<const TableFilter> bloom_filter = &filter;
         std::unique_ptr<TableFilter> leaf_filter;
-        auto check_bloom_filter =
-          prune_result == FilterPropagateResult::NO_PRUNING_POSSIBLE;
         if (bloom_source->Type().IsNested()) {
           if (!TryGetBloomFilterLeaf(*bloom_source, filter, bloom_reader,
                                      leaf_filter)) {
             bloom_reader = nullptr;
           } else {
             bloom_filter = leaf_filter.get();
-            check_bloom_filter =
-              prune_result != FilterPropagateResult::FILTER_ALWAYS_FALSE;
           }
         }
         auto hash_strategy =
@@ -2001,7 +1998,7 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
             ? ParquetStatisticsUtils::GetBloomFilterHashStrategy(
                 bloom_reader->Schema(), interval_bloom_filter_version)
             : std::nullopt;
-        if (check_bloom_filter && bloom_reader && bloom_filter &&
+        if (bloom_reader && bloom_filter &&
             bloom_reader->Schema().schema_type ==
               ParquetColumnSchemaType::COLUMN &&
             bloom_reader->ColumnIndex() < group.columns.size() &&
@@ -2011,20 +2008,13 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
               group.columns[bloom_reader->ColumnIndex()].meta_data,
               *state.transport, allocator, bloom_reader->Schema(),
               *hash_strategy, *this, group.ordinal)) {
-          prune_result = FilterPropagateResult::FILTER_ALWAYS_FALSE;
+          // this effectively will skip this chunk - count the skipped rows
+          // towards the progress
+          rows_read += row_group_num_rows - state.offset_in_group;
+          state.offset_in_group = group.num_rows;
+          return;
         }
       }
-
-      if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-          prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
-        // this effectively will skip this chunk - count the skipped rows
-        // towards the progress
-        rows_read += row_group_num_rows - state.offset_in_group;
-        state.offset_in_group = group.num_rows;
-        return;
-      }
-      scan_filter->always_true =
-        prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
     }
   }
 
@@ -2457,14 +2447,22 @@ ParquetPrefetchStrategy ParquetReader::RegisterRowGroupReads(
   // TODO: only need this if we have a deletion vector?
   state.group_offset = GetRowGroupOffset(*this, state.group_index);
 
-  uint64_t to_scan_compressed_bytes = 0;
+  auto& group = GetGroup(state);
+  if (group.num_rows > 0 && StatisticsExclude(state, RowGroupFilters::ALL)) {
+    rows_read += group.num_rows;
+    state.offset_in_group = group.num_rows;
+  }
+  irs::containers::FlatHashSet<idx_t> column_chunks;
   for (idx_t i = 0; i < column_ids.size(); i++) {
     auto col_idx = MultiFileLocalIndex(i);
     PrepareRowGroupBuffer(context, state, col_idx);
-    to_scan_compressed_bytes += state.GetColumnReader(i).TotalCompressedSize();
+    state.GetColumnReader(i).GatherColumnChunks(column_chunks);
   }
-
-  auto& group = GetGroup(state);
+  uint64_t to_scan_compressed_bytes = 0;
+  for (const auto column_chunk : column_chunks) {
+    to_scan_compressed_bytes += NumericCast<uint64_t>(
+      group.columns[column_chunk].meta_data.total_compressed_size);
+  }
   const bool row_group_skipped = state.offset_in_group == (idx_t)group.num_rows;
   if (row_group_skipped) {
     ++state.row_groups_skipped;
@@ -2627,7 +2625,7 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
 
     auto& result_vector = result.data[local_idx.GetIndex()];
     ColumnReaderInput reader_input(scan_count, define_ptr, repeat_ptr);
-    if (scan_filter.always_true) {
+    if (scan_filter.verdict == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
       child_reader.Select(reader_input, result_vector, state.sel, filter_count);
     } else {
       child_reader.Filter(reader_input, result_vector, scan_filter.filter,
@@ -2739,7 +2737,8 @@ AsyncResult ParquetReader::Process(ClientContext& context,
     !filters && !deletion_filter && state.lookup_rows.empty();
   if (state.offset_in_group == 0 && group_num_rows != 0 &&
       !state.resuming_payload) {
-    if (DynamicFiltersExclude(state)) {
+    if (state.lookup_rows.empty() &&
+        StatisticsExclude(state, RowGroupFilters::DYNAMIC)) {
       // count the skipped rows towards the progress, as PrepareRowGroupBuffer
       // does
       rows_read += group_num_rows;

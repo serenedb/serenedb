@@ -103,12 +103,11 @@ void ColumnReader::ValidateColumnMetadata(idx_t row_group_num_rows,
                                   IsRoot(), Reader().GetFileName().c_str());
 }
 
-uint64_t ColumnReader::TotalCompressedSize() {
-  if (IsSkipped()) {
-    return 0;
+void ColumnReader::GatherColumnChunks(
+  irs::containers::FlatHashSet<idx_t>& column_chunks) const {
+  if (!IsSkipped()) {
+    column_chunks.insert(ColumnIndex());
   }
-
-  return chunk->meta_data.total_compressed_size;
 }
 
 // Note: It's not trivial to determine where all Column data is stored.

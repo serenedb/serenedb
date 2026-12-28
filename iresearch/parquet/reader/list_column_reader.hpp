@@ -41,8 +41,9 @@ class ListColumnReader : public ColumnReader {
     return child_column_reader->GroupRowsAvailable() + overflow_child_count;
   }
 
-  uint64_t TotalCompressedSize() override {
-    return child_column_reader->TotalCompressedSize();
+  void GatherColumnChunks(
+    irs::containers::FlatHashSet<idx_t>& column_chunks) const override {
+    child_column_reader->GatherColumnChunks(column_chunks);
   }
 
   void RegisterPrefetch(ThriftFileTransport& transport,

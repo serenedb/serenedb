@@ -562,9 +562,13 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
     auto& child = plan->children[0];
     if (plan->type == LogicalOperatorType::LOGICAL_FILTER &&
         child->type == LogicalOperatorType::LOGICAL_FILTER &&
-        !child->HasProjectionMap()) {
-      plan->expressions.append_range(child->expressions |
-                                     std::views::as_rvalue);
+        !child->HasProjectionMap() &&
+        absl::c_any_of(child->expressions, [](const auto& filter) {
+          return ExpressionBarrier::Contains(*filter);
+        })) {
+      child->expressions.append_range(plan->expressions |
+                                      std::views::as_rvalue);
+      plan->expressions = std::move(child->expressions);
       child = std::move(child->children[0]);
       ExpressionBarrier::Sort(plan->expressions);
     }

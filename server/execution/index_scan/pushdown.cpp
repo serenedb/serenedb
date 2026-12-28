@@ -102,6 +102,10 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 bool HasLateFilter(const ScanBindData& bind, const duckdb::LogicalGet& get) {
   const auto& [filter, index_only, duals, deferred, filter_scorers,
                row_filters] = bind.search;
+  const bool has_index_filter_on_rows =
+    bind.plan_cache.deferred || absl::c_any_of(duals, [](const auto& dual) {
+      return dual.columns.size() > 1;
+    });
   const bool has_vector_range =
     bind.score.vector &&
     bind.score.vector->radius != std::numeric_limits<float>::max();
@@ -109,7 +113,8 @@ bool HasLateFilter(const ScanBindData& bind, const duckdb::LogicalGet& get) {
     absl::c_any_of(get.table_filters, [&](const auto& entry) {
       return !IsStoreServed(bind, get.GetColumnIds()[entry.GetIndex()]);
     });
-  return !row_filters.empty() || has_vector_range || has_unstored_column_filter;
+  return !row_filters.empty() || has_index_filter_on_rows || has_vector_range ||
+         has_unstored_column_filter;
 }
 
 }  // namespace

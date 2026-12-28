@@ -118,6 +118,17 @@ query
 SELECT * FROM guarded WHERE length(c) < b AND __internal_barrier(a::INT NOT IN (2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66))
 ----
 
+statement ok
+CREATE TABLE every_id AS SELECT i::INT AS id, i::INT AS a FROM range(1000) r(i)
+
+statement ok
+CREATE TABLE even_id AS SELECT i::INT AS id, i::INT AS c FROM range(0, 1000, 2) r(i)
+
+query
+SELECT count(*) FROM every_id LEFT JOIN even_id USING (id) WHERE a * 2 + coalesce(c, 0) * 2 = 3 AND 1 / (random() * 0)::INT > 0
+----
+0
+
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)

@@ -148,6 +148,18 @@ SELECT d.id, d.s FROM esvo_data d JOIN esvo_ids i ON d.id = i.id WHERE clock_tim
 
 
 statement ok
+CREATE TABLE esvo_keys (a INT, b INT, c INT, s TEXT, PRIMARY KEY (a, b, c));
+
+
+statement ok
+INSERT INTO esvo_keys VALUES (1, 1, 0, '7'), (2, 1, 0, 'esvo_hidden'), (3, 2, 0, '8');
+
+
+statement ok
+CREATE SECURE VIEW esvo_by_keys AS SELECT a, b, s FROM esvo_keys WHERE (a = 1 OR b = 2) AND s <> 'x';
+
+
+statement ok
 CREATE TABLE esvo_points (id INT, s TEXT, body TEXT, a INT, b INT, emb FLOAT[3]);
 
 
@@ -201,7 +213,11 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO esvo_reader;
 
 
 statement ok
-REVOKE SELECT ON esvo_data, esvo_plain, esvo_points, esvo_ids FROM esvo_reader;
+REVOKE SELECT ON esvo_data, esvo_plain, esvo_points, esvo_ids, esvo_keys FROM esvo_reader;
+
+
+statement ok
+GRANT UPDATE (c) ON esvo_keys TO esvo_reader;
 
 
 query
@@ -291,6 +307,42 @@ SELECT count(*) AS n FROM esvo_outer WHERE b::TEXT::INT > 0 AND s::INT > 0;
 ----
 n
 2
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+PREPARE esvo_by_key(INT) AS SELECT count(*) AS n FROM esvo_by_keys WHERE b <> $1 AND s::INT = 7;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+BEGIN;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+UPDATE esvo_keys SET c = 1;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM esvo_by_keys WHERE s::INT = 7;
+----
+n
+1
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+EXECUTE esvo_by_key(9);
+----
+n
+1
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+ROLLBACK;
 
 
 connection esvo_r user=esvo_reader password=esvo_pw
@@ -396,6 +448,10 @@ endloop
 
 statement ok
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM esvo_reader;
+
+
+statement ok
+REVOKE UPDATE (c) ON esvo_keys FROM esvo_reader;
 
 
 statement ok

@@ -743,20 +743,20 @@ query
 SELECT (SELECT sum(a) FROM df_u WHERE f > 'b') AS f, (SELECT sum(a) FROM df_u WHERE t > 'b') AS t,
        (SELECT sum(a) FROM df_u WHERE p > 'b') AS p, (SELECT sum(a) FROM df_u WHERE o > 'b') AS o,
        (SELECT sum(a) FROM df_u WHERE l > 'b') AS l, (SELECT sum(a) FROM df_u WHERE z > 'b') AS z,
-       (SELECT sum(a) FROM df_u WHERE f || '' > 'b') AS expected;
+       (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') > 'b') AS expected;
 ----
 f	t	p	o	l	z	expected
 9138386	9138386	9138386	9138386	9138386	9138386	9138386
 
 query
-SELECT (SELECT sum(a) FROM df_u WHERE f <> 'c9180') = (SELECT sum(a) FROM df_u WHERE f || '' <> 'c9180') AS other,
-       (SELECT sum(a) FROM df_u WHERE t < 'd') = (SELECT sum(a) FROM df_u WHERE t || '' < 'd') AS below,
-       (SELECT sum(a) FROM df_u WHERE p LIKE 'c%') = (SELECT sum(a) FROM df_u WHERE p || '' LIKE 'c%') AS prefix,
-       (SELECT sum(a) FROM df_u WHERE o BETWEEN 'b' AND 'd') = (SELECT sum(a) FROM df_u WHERE o || '' BETWEEN 'b' AND 'd') AS between_two,
-       (SELECT sum(a) FROM df_u WHERE f IN ('c9180', 'x')) = (SELECT sum(a) FROM df_u WHERE f || '' IN ('c9180', 'x')) AS listed,
-       (SELECT sum(a) FROM df_u WHERE f <> '') = (SELECT sum(a) FROM df_u WHERE f || '' <> '') AS filled,
-       (SELECT sum(a) FROM df_u WHERE length(o) > 4) = (SELECT sum(a) FROM df_u WHERE length(o || '') > 4) AS long,
-       (SELECT sum(a) FROM df_u WHERE f LIKE '%90%') = (SELECT sum(a) FROM df_u WHERE f || '' LIKE '%90%') AS contained;
+SELECT (SELECT sum(a) FROM df_u WHERE f <> 'c9180') = (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') <> 'c9180') AS other,
+       (SELECT sum(a) FROM df_u WHERE t < 'd') = (SELECT sum(a) FROM df_u WHERE replace(t, '~none~', '') < 'd') AS below,
+       (SELECT sum(a) FROM df_u WHERE p LIKE 'c%') = (SELECT sum(a) FROM df_u WHERE replace(p, '~none~', '') LIKE 'c%') AS prefix,
+       (SELECT sum(a) FROM df_u WHERE o BETWEEN 'b' AND 'd') = (SELECT sum(a) FROM df_u WHERE replace(o, '~none~', '') BETWEEN 'b' AND 'd') AS between_two,
+       (SELECT sum(a) FROM df_u WHERE f IN ('c9180', 'x')) = (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') IN ('c9180', 'x')) AS listed,
+       (SELECT sum(a) FROM df_u WHERE f <> '') = (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') <> '') AS filled,
+       (SELECT sum(a) FROM df_u WHERE length(o) > 4) = (SELECT sum(a) FROM df_u WHERE length(replace(o, '~none~', '')) > 4) AS long,
+       (SELECT sum(a) FROM df_u WHERE f LIKE '%90%') = (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') LIKE '%90%') AS contained;
 ----
 other	below	prefix	between_two	listed	filled	long	contained
 t	t	t	t	t	t	t	t

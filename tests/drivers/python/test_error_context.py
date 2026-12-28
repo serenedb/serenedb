@@ -53,6 +53,17 @@ def test_bodies_that_read_tables(conn: psycopg.Connection) -> None:
         'function "rows_of"\nfunction "is_empty"\nfunction "is_filled"')
 
 
+def test_bodies_that_run_a_query_text(conn: psycopg.Connection) -> None:
+    conn.execute("CREATE FUNCTION size(x) AS abs(x)")
+    conn.execute("CREATE FUNCTION run(text) AS (SELECT * FROM query(text))")
+    conn.execute("CREATE FUNCTION rerun(text) AS run(text)")
+    error = _error(conn, "SELECT rerun('SELECT size(ARRAY[1])')")
+    assert error.sqlstate == "42883"
+    assert error.diag.statement_position is None
+    assert error.diag.context == (
+        'function "size"\nfunction "run"\nfunction "rerun"')
+
+
 def test_endless_recursion_names_every_level(conn: psycopg.Connection) -> None:
     conn.execute("CREATE FUNCTION countdown(n) AS (SELECT 1)")
     conn.execute("CREATE OR REPLACE FUNCTION countdown(n) AS "

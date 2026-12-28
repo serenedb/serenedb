@@ -1557,6 +1557,7 @@ void PhysicalAsOfJoin::BuildPipelines(Pipeline& current,
   }
   op_state.reset();
   sink_state.reset();
+  child = 1;
 
   // becomes a source after both children fully sink their data
   meta_pipeline.GetState().SetPipelineSource(current, *this);

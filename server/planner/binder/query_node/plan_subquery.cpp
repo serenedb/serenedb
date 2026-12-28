@@ -65,8 +65,6 @@ namespace {
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;
 
-constexpr auto kBoolOr = "bool_or";
-
 enum class NullFields : uint8_t {
   Lowest,
   Highest,
@@ -249,9 +247,10 @@ std::unique_ptr<Expression> PlanRowExtremum(
   Expressions extrema;
   extrema.push_back(std::move(extremum));
   extrema.push_back(std::move(extremum_with_null));
-  auto not_false = compare(
-    against, BindBuiltinScalarFunction(context, is_max ? "greatest" : "least",
-                                       std::move(extrema)));
+  auto not_false =
+    compare(against, BindBuiltinScalarFunction(
+                       context, is_max ? GreatestFun::Name : LeastFun::Name,
+                       std::move(extrema)));
   if (expr.GetNullAnswer() == NullAnswer::ReadAsTrue) {
     return BoundComparisonExpression::Create(
       ExpressionType::COMPARE_NOT_DISTINCT_FROM, std::move(not_false),
@@ -280,7 +279,7 @@ std::unique_ptr<Expression> PlanRowInequality(
     Constant(Value::BIGINT(0))));
   null_beside_row.push_back(AnyIsNull(fields));
   Expressions maybe;
-  maybe.push_back(facts.Add(kBoolOr, AnyIsNull(columns)));
+  maybe.push_back(facts.Add(BoolOrFun::Name, AnyIsNull(columns)));
   maybe.push_back(
     Combine(ExpressionType::CONJUNCTION_AND, std::move(null_beside_row)));
 
@@ -401,9 +400,9 @@ void PlanRowEquality(Binder& binder, BoundSubqueryExpression& expr,
     return;
   }
   SubqueryFacts facts(binder);
-  auto is_null =
-    facts.Add(kBoolOr, NullTest(ExpressionType::OPERATOR_IS_NULL, *condition));
-  auto is_true = facts.Add(kBoolOr, std::move(condition));
+  auto is_null = facts.Add(
+    BoolOrFun::Name, NullTest(ExpressionType::OPERATOR_IS_NULL, *condition));
+  auto is_true = facts.Add(BoolOrFun::Name, std::move(condition));
   std::move(facts).AggregateOver(plan);
   Expressions value;
   value.push_back(

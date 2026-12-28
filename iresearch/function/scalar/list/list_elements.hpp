@@ -36,6 +36,7 @@
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
@@ -75,6 +76,11 @@ template<typename T>
 using ElementSet =
   irs::containers::FlatHashSet<T, SQLValueHashFunction<T>, SQLValueEquality<T>>;
 
+template<typename T>
+using ElementPositions =
+  irs::containers::FlatHashMap<T, idx_t, SQLValueHashFunction<T>,
+                               SQLValueEquality<T>>;
+
 template<typename Table>
 void EmptyFor(Table& table, size_t elements) {
   if (table.capacity() / 16 > elements) {
@@ -106,80 +112,136 @@ bool IsAmongFew(std::span<const T> elements, const T& wanted) {
 }
 
 template<typename T>
-bool HasElement(std::span<const T> elements, const T& wanted) {
+std::span<const T> FromBlockWith(std::span<const T> elements, const T& wanted) {
   constexpr size_t kBlock = 64;
   for (; elements.size() >= kBlock; elements = elements.subspan(kBlock)) {
     if (IsAmongFew(elements.first(kBlock), wanted)) {
-      return true;
+      return elements;
     }
   }
-  return IsAmongFew(elements, wanted);
+  return IsAmongFew(elements, wanted) ? elements : std::span<const T>{};
 }
 
 template<typename T>
+bool HasElement(std::span<const T> elements, const T& wanted) {
+  return !FromBlockWith(elements, wanted).empty();
+}
+
+template<typename T>
+idx_t FindElement(std::span<const T> elements, const T& wanted) {
+  auto rest = elements;
+  if constexpr (std::is_arithmetic_v<T>) {
+    rest = FromBlockWith(elements, wanted);
+  }
+  for (const T& element : rest) {
+    if (Equals::Operation(element, wanted)) {
+      return UnsafeNumericCast<idx_t>(&element - elements.data());
+    }
+  }
+  return DConstants::INVALID_INDEX;
+}
+
+template<typename T>
+class ComparedValues {
+ public:
+  ComparedValues(const Vector& values, idx_t count) {
+    if (NeedsKeys(values)) {
+      _keys.emplace(LogicalType::BLOB, count);
+      CreateSortKeyHelpers::CreateSortKeyWithValidity(values, *_keys,
+                                                      OrderModifiers(), count);
+    }
+    (_keys ? *_keys : values).ToUnifiedFormat(_format);
+    if (values.GetType().id() != LogicalTypeId::SQLNULL) {
+      _data = UnifiedVectorFormat::GetDataUnsafe<T>(_format);
+    }
+  }
+
+  static bool NeedsKeys(const Vector& values) {
+    return std::is_same_v<T, string_t> &&
+           values.GetType().InternalType() != PhysicalType::VARCHAR &&
+           values.GetType().id() != LogicalTypeId::SQLNULL;
+  }
+
+  bool AreKeys() const {
+    return std::is_same_v<T, string_t> && _keys.has_value();
+  }
+  bool AreFlat() const { return _data && !_format.sel->IsSet(); }
+  bool AreValid() const { return _data && _format.validity.CannotHaveNull(); }
+  const ValidityMask& Validity() const { return _format.validity; }
+  const T* Data() const { return _data; }
+
+  idx_t IndexOf(idx_t row) const { return _format.sel->get_index(row); }
+  bool IsValid(idx_t index) const {
+    return _data && _format.validity.RowIsValid(index);
+  }
+
+ private:
+  const T* _data = nullptr;
+  std::optional<Vector> _keys;
+  UnifiedVectorFormat _format;
+};
+
+template<typename T, bool KEEPS_ROWS = std::is_same_v<T, string_t>>
 class ListElements {
  public:
-  explicit ListElements(const Vector& lists) : _lists{&lists} {
-    const auto* elements = &ListVector::GetChild(lists);
-    if (elements->GetType().id() == LogicalTypeId::SQLNULL) {
-      return;
+  explicit ListElements(const Vector& lists)
+    : ListElements{lists, ListVector::GetChild(lists)} {}
+
+  ListElements(const Vector& lists, const Vector& elements)
+    : _lists{&lists}, _elements{&elements} {
+    if (ComparedValues<T>::NeedsKeys(elements)) {
+      KeepUsedElements();
     }
-    if (kIsText &&
-        elements->GetType().InternalType() != PhysicalType::VARCHAR) {
-      if (KeepUsedElements()) {
-        elements = &ListVector::GetChild(*_lists);
-      }
-      _keys.emplace(LogicalType::BLOB, elements->size());
-      CreateSortKeyHelpers::CreateSortKeyWithValidity(
-        *elements, *_keys, OrderModifiers(), elements->size());
-      elements = &*_keys;
-    }
-    elements->ToUnifiedFormat(_format);
-    _values = UnifiedVectorFormat::GetDataUnsafe<T>(_format);
-    _is_flat = !_format.sel->IsSet();
-    _is_plain = _is_flat && _format.validity.CannotHaveNull();
+    _values.emplace(*_elements, _elements->size());
+    _is_plain = _values->AreFlat() && _values->AreValid();
   }
 
   ListElements(const ListElements&) = delete;
   ListElements& operator=(const ListElements&) = delete;
 
   const Vector& Lists() const { return *_lists; }
-  bool ComparesKeys() const { return kIsText && _keys.has_value(); }
+  const Vector& Elements() const { return *_elements; }
+  bool ComparesKeys() const { return _values->AreKeys(); }
 
   std::span<const T> Of(const list_entry_t& list) {
     if (_is_plain) {
-      return {_values + list.offset, list.length};
+      return {_values->Data() + list.offset, list.length};
     }
     if (_list != list) {
       Load(list);
     }
-    return _elements;
+    return _current;
   }
 
   idx_t RowOf(const list_entry_t& list, idx_t position) const {
-    return _is_plain || _elements.data() != _gathered.data()
+    return _is_plain || _current.data() != _gathered.data()
              ? list.offset + position
              : _rows[position];
   }
 
- private:
-  static constexpr bool kIsText = std::is_same_v<T, string_t>;
+  idx_t FirstNull(const list_entry_t& list) const {
+    for (idx_t position = 0; !_is_plain && position < list.length; ++position) {
+      if (!_values->IsValid(_values->IndexOf(list.offset + position))) {
+        return position;
+      }
+    }
+    return DConstants::INVALID_INDEX;
+  }
 
-  bool KeepUsedElements() {
+ private:
+  void KeepUsedElements() {
     if (_lists->GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-      return false;
+      return;
     }
     auto lists = _lists->template Values<list_entry_t>();
-    idx_t count = 0;
-    for (const auto list : lists) {
-      count += list.IsValid() ? list.GetValueUnsafe().length : 0;
-    }
-    if (count > ListVector::GetListSize(*_lists) / 2) {
-      return false;
+    const auto count = ListVector::GetTotalEntryCount(*_lists);
+    if (count > _elements->size() / 2) {
+      return;
     }
     SelectionVector rows(count);
-    _used.emplace(_lists->GetType(), _lists->size());
-    auto writer = FlatVector::Writer<list_entry_t>(*_used, _lists->size());
+    _used_lists.emplace(_lists->GetType(), _lists->size());
+    auto writer =
+      FlatVector::Writer<list_entry_t>(*_used_lists, _lists->size());
     idx_t size = 0;
     for (const auto list : lists) {
       if (!list.IsValid()) {
@@ -192,52 +254,51 @@ class ListElements {
         rows.set_index(size++, offset + i);
       }
     }
-    ListVector::GetChildMutable(*_used).Slice(ListVector::GetChild(*_lists),
-                                              rows, size);
-    _lists = &*_used;
-    return true;
+    _used_elements.emplace(*_elements, rows, size);
+    _lists = &*_used_lists;
+    _elements = &*_used_elements;
   }
 
   IRS_NO_INLINE void Load(const list_entry_t& list) {
     _list = list;
     const auto begin = list.offset;
     const auto end = begin + list.length;
-    if (_is_flat && CountValid(_format.validity, begin, end) == list.length) {
-      _elements = {_values + begin, list.length};
+    if (_values->AreFlat() &&
+        CountValid(_values->Validity(), begin, end) == list.length) {
+      _current = {_values->Data() + begin, list.length};
       return;
     }
     if (_gathered.size() < list.length || _gathered.empty()) {
       _gathered.resize(std::max<size_t>(list.length, 1));
-      if (kIsText) {
+      if (KEEPS_ROWS) {
         _rows.resize(_gathered.size());
       }
     }
     T* const gathered = _gathered.data();
     idx_t* const rows = _rows.data();
-    const T* const values = _values;
+    const T* const values = _values->Data();
     size_t count = 0;
     for (idx_t row = begin; values && row < end; ++row) {
-      const auto at = _format.sel->get_index(row);
-      gathered[count] = values[at];
-      if (kIsText) {
+      const auto index = _values->IndexOf(row);
+      gathered[count] = values[index];
+      if (KEEPS_ROWS) {
         rows[count] = row;
       }
-      count += _format.validity.RowIsValid(at);
+      count += _values->IsValid(index);
     }
-    _elements = {gathered, count};
+    _current = {gathered, count};
   }
 
-  bool _is_flat = false;
   bool _is_plain = false;
   const Vector* _lists;
-  const T* _values = nullptr;
+  const Vector* _elements;
+  std::optional<Vector> _used_lists;
+  std::optional<Vector> _used_elements;
+  std::optional<ComparedValues<T>> _values;
   list_entry_t _list{};
-  std::span<const T> _elements;
+  std::span<const T> _current;
   irs::ScratchVector<T> _gathered;
   irs::ScratchVector<idx_t> _rows;
-  std::optional<Vector> _used;
-  std::optional<Vector> _keys;
-  UnifiedVectorFormat _format;
 };
 
 template<typename T>
@@ -245,12 +306,11 @@ class ListWriter {
  public:
   ListWriter(const ListElements<T>& elements, Vector& result)
     : _elements{elements},
-      _source{ListVector::GetChild(elements.Lists())},
       _result{result},
       _begin{ListVector::GetListSize(result)},
       _size{_begin} {
     if (elements.Lists().GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-      Reserve(_source.size());
+      Reserve(elements.Elements().size());
     }
   }
 
@@ -278,7 +338,7 @@ class ListWriter {
 
   void Finish() {
     if (_elements.ComparesKeys()) {
-      ListVector::Append(_result, _source,
+      ListVector::Append(_result, _elements.Elements(),
                          SelectionVector(_rows.data(), _rows.size()),
                          _rows.size());
       return;
@@ -286,7 +346,7 @@ class ListWriter {
     if constexpr (std::is_same_v<T, string_t>) {
       if (_size != _begin) {
         StringVector::AddHeapReference(ListVector::GetChildMutable(_result),
-                                       _source);
+                                       _elements.Elements());
       }
     }
     ListVector::SetListSize(_result, _size);
@@ -294,7 +354,6 @@ class ListWriter {
 
  private:
   const ListElements<T>& _elements;
-  const Vector& _source;
   Vector& _result;
   const idx_t _begin;
   idx_t _size;

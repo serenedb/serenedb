@@ -32,8 +32,7 @@ static void MapExtractValueFunc(DataChunk& args, ExpressionState& state,
 
   // Collect the matching positions
   Vector pos_vec(LogicalType::INTEGER, count);
-  ListSearchOp<int32_t>(map_vec, key_vec, arg_vec, pos_vec, args.size(),
-                        ListSearchState::Get(state));
+  ListSearchOp<int32_t>(map_vec, key_vec, arg_vec, pos_vec, args.size(), state);
 
   UnifiedVectorFormat pos_format;
   UnifiedVectorFormat lst_format;
@@ -84,8 +83,7 @@ static void MapExtractListFunc(DataChunk& args, ExpressionState& state,
 
   // Collect the matching positions
   Vector pos_vec(LogicalType::INTEGER, count);
-  ListSearchOp<int32_t>(map_vec, key_vec, arg_vec, pos_vec, args.size(),
-                        ListSearchState::Get(state));
+  ListSearchOp<int32_t>(map_vec, key_vec, arg_vec, pos_vec, args.size(), state);
 
   auto pos_entries = pos_vec.Values<int32_t>();
   auto map_entries = map_vec.Values<list_entry_t>();
@@ -138,7 +136,7 @@ ScalarFunction MapExtractValueFun::GetFunction() {
     .AddParameter("key", key_type);
   fun.SetStatisticsCallback(MapExtractValueStats);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetInitStateCallback(ListSearchState::Init);
+  fun.SetInitStateCallback(InitListSearch);
   return fun;
 }
 
@@ -151,7 +149,7 @@ ScalarFunction MapExtractFun::GetFunction() {
     .AddParameter("map", LogicalType::MAP(key_type, val_type))
     .AddParameter("key", key_type);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetInitStateCallback(ListSearchState::Init);
+  fun.SetInitStateCallback(InitListSearch);
   return fun;
 }
 

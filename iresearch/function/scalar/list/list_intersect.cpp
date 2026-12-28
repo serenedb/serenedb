@@ -18,15 +18,9 @@
 #include "iresearch/function/scalar/list/list_elements.hpp"
 #include "iresearch/function/scalar/list_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/interrupt_budget.hpp"
 
 namespace duckdb {
-
-template<typename T>
-using ElementPositions =
-  irs::containers::FlatHashMap<T, idx_t, SQLValueHashFunction<T>,
-                               SQLValueEquality<T>>;
 
 template<typename T, typename Emit>
 static void VisitFewCommonElements(std::span<const T> few,

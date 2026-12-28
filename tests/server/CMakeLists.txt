@@ -172,6 +172,7 @@ add_library(
     storage/row_batches_test.cpp
     storage/row_position_deduplicator_test.cpp
     storage/row_position_test.cpp
+    storage/space_filling_curve_test.cpp
     storage/store_version_test.cpp
     storage/table_changes_test.cpp
     test_functions.cpp

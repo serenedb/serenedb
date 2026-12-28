@@ -58,6 +58,7 @@
 #include "server/planner/index/options.hpp"
 #include "server/planner/index/view_fast_path.hpp"
 #include "server/session/settings/config_variable_names.hpp"
+#include "server/storage/curve_index.hpp"
 #include "server/storage/index_terms.hpp"
 
 namespace sdb::connector {
@@ -362,6 +363,7 @@ class FormBuilder final {
     irs::field_id number = irs::field_limits::invalid();
     irs::field_id column = irs::field_limits::invalid();
     bool bare = false;
+    uint32_t curve_code_size = 0;
   };
 
   irs::field_id NewNumber() {
@@ -403,6 +405,8 @@ class FormBuilder final {
 
   Added Add(Oid column, const catalog::StoredExpression& expression) {
     auto value = ValueOf(column, expression);
+    const auto* curve =
+      value.expression ? TryGetCurveSpec(*value.expression) : nullptr;
     const auto block =
       kFirstIndexFieldId + _form.keys.size() * kNumbersOfExpression;
     _last_number = block;
@@ -432,12 +436,24 @@ class FormBuilder final {
       .number = key.field,
       .column = key.column,
       .bare = !value.expression,
+      .curve_code_size = curve ? curve::CodeSize(curve->options.dimensions,
+                                                 curve->options.max_level)
+                               : 0,
     };
   }
 
   void AddKey(const catalog::IndexKey& key) {
     const auto added = Add(key.column, key.expression);
     auto& field = added.field;
+    if (added.curve_code_size) {
+      if (!key.method.empty() || key.dictionary != 0) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Expression '", added.label,
+                                "' is a sdb_curve() key and takes no opclass"));
+      }
+      field.curve_code_size = added.curve_code_size;
+      field.whole_value = true;
+    }
     if (IsVectorMethod(key.method)) {
       const auto options = ReadVectorOptions(_context, key.method, added.label,
                                              added.type, key.options);

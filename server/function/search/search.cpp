@@ -42,6 +42,7 @@
 #include "server/execution/index_scan/score_explanation.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
+#include "server/function/search/curve.hpp"
 #include "server/function/search/minhash.hpp"
 #include "server/function/search/tokenizer_functions.hpp"
 #include "server/function/search/ts_common.hpp"
@@ -345,6 +346,7 @@ void RegisterSearchFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterScorerFunctions(loader);
   RegisterPositionFunctions(loader);
   RegisterGeoFunctions(loader);
+  RegisterCurveFunctions(loader);
   RegisterTsLexize(loader);
   RegisterMinHash(loader);
   RegisterTsHighlight(loader);

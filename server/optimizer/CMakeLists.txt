@@ -1,6 +1,7 @@
 target_sources(
     sereneserver
     PRIVATE
+        search/curve_filter_builder.cpp
         search/filter_builder.cpp
         search/filter_printer.cpp
         search/geo_filter_builder.cpp

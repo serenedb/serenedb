@@ -90,6 +90,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/index/expression.hpp"
+#include "server/storage/curve_index.hpp"
 #include "server/storage/index_terms.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
 
@@ -315,8 +316,17 @@ bool IsComparisonExpr(const duckdb::Expression& expr) {
          GetComparisonOp(expr.GetExpressionType()) != ComparisonOp::None;
 }
 
+bool IsCurveField(const SearchColumnInfo& info) {
+  return info.tokenizer.analyzer &&
+         info.tokenizer.analyzer->type() == irs::Type<CurveTokenizer>::id();
+}
+
 absl::Status RequireKeywordAnalyzed(const SearchColumnInfo& info,
                                     std::string_view hint) {
+  if (IsCurveField(info)) {
+    return absl::InvalidArgumentError(
+      "Curve terms require an exact scalar recheck");
+  }
   if (!TermsAreValues(info)) {
     return absl::InvalidArgumentError(
       absl::StrCat("Field is not indexed by keyword analyzer. ", hint));
@@ -2461,6 +2471,13 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
       ERR_HINT("Use: <indexed_col> @@ <tsquery_expr>, or query through the "
                "index relation (FROM <index_name>). CREATE INDEX ... USING "
                "inverted(<col>) if none exists."));
+  }
+  if (IsCurveField(*column_info)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("sdb_curve() @@ is supported only as a top-level AND condition"),
+      ERR_HINT("Move it out of OR / NOT, or compare the coordinates "
+               "directly."));
   }
   auto query = (left_info ? rhs : lhs).Copy();
   FoldStructuredConstants(ctx.client_context, query);

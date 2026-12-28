@@ -7,6 +7,7 @@ target_sources(
         backup/pins.cpp
         backup/restore.cpp
         backup/session.cpp
+        curve_index.cpp
         engine.cpp
         file_manifest.cpp
         full_scanner.cpp

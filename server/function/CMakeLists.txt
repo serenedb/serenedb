@@ -74,6 +74,7 @@ target_sources(
         scalar/timestamptz/strptime.cpp
         scalar/timestamptz/time_bucket.cpp
         scalar/timestamptz/time_zone.cpp
+        search/curve.cpp
         search/highlight/memory_index.cpp
         search/highlight/options.cpp
         search/minhash.cpp

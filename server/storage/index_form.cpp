@@ -27,10 +27,12 @@
 #include <utility>
 
 #include "iresearch/analysis/tokenizers/keyword.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/tokenizer/features.hpp"
+#include "server/storage/curve_index.hpp"
 #include "server/storage/index_terms.hpp"
 
 namespace sdb::search {
@@ -79,7 +81,12 @@ IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields)
       _owners.try_emplace(field.synthetic_column, owner);
     }
     FieldTokenizer resolved;
-    if (field.HasTextDictionary()) {
+    if (field.curve_code_size) {
+      resolved.curve_code_size = field.curve_code_size;
+      if (curve::TermSize(field.curve_code_size) <= 2 * sizeof(uint64_t)) {
+        resolved.features = irs::IndexFeatures::Ranges;
+      }
+    } else if (field.HasTextDictionary()) {
       resolved.tokenizer = PoolOf(*field.tokenizer);
       resolved.features = field.features.GetIndexFeatures();
       if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
@@ -248,6 +255,15 @@ std::string_view IndexConfig::StoredExpression(
 ColumnTokenizer IndexConfig::Acquire(duckdb::ClientContext& context,
                                      irs::field_id field) const {
   const auto& resolved = TokenizerOf(field);
+  if (resolved.curve_code_size) {
+    return {
+      .analyzer =
+        irs::analysis::TokenizerPool::Lease{
+          std::make_unique<connector::CurveTokenizer>(resolved.curve_code_size)
+            .release()},
+      .features = resolved.features,
+    };
+  }
   if (!resolved.tokenizer) {
     return {.analyzer = irs::analysis::TokenizerPool::Lease{
               std::make_unique<irs::KeywordTokenizer>().release()}};

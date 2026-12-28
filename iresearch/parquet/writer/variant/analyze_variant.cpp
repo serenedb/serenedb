@@ -35,6 +35,8 @@
 
 namespace duckdb {
 
+static constexpr idx_t kMaxShreddingDepth = 32;
+
 std::unique_ptr<ParquetAnalyzeSchemaState>
 VariantColumnWriter::AnalyzeSchemaInit() {
   if (child_writers.size() == 2 && !is_analyzed) {
@@ -158,7 +160,7 @@ static void CheckPrimitive(const VariantAnalyzeData& state,
 }
 
 static bool ConstructShreddedType(const VariantAnalyzeData& state,
-                                  LogicalType& out) {
+                                  LogicalType& out, idx_t depth) {
   StackDepth::Check();
   ShredAnalysisState result;
 
@@ -220,9 +222,13 @@ static bool ConstructShreddedType(const VariantAnalyzeData& state,
     state.type_map[static_cast<uint8_t>(VariantLogicalType::OBJECT)];
   if (array_count > object_count) {
     if (array_count > result.highest_count) {
+      if (depth >= kMaxShreddingDepth) {
+        out = LogicalType::VARIANT();
+        return true;
+      }
       auto& array_data = *state.array_data;
       LogicalType child_type;
-      if (!ConstructShreddedType(array_data.child, child_type)) {
+      if (!ConstructShreddedType(array_data.child, child_type, depth + 1)) {
         return false;
       }
       out = LogicalType::LIST(child_type);
@@ -230,6 +236,10 @@ static bool ConstructShreddedType(const VariantAnalyzeData& state,
     }
   } else {
     if (object_count > result.highest_count) {
+      if (depth >= kMaxShreddingDepth) {
+        out = LogicalType::VARIANT();
+        return true;
+      }
       auto& object_data = *state.object_data;
 
       //! TODO: implement some logic to determine which fields are worth
@@ -237,8 +247,11 @@ static bool ConstructShreddedType(const VariantAnalyzeData& state,
       //! the field
       child_list_t<LogicalType> field_types;
       for (auto& field : object_data.fields) {
+        if (field.first.empty()) {
+          continue;
+        }
         LogicalType child_type;
-        if (!ConstructShreddedType(field.second, child_type)) {
+        if (!ConstructShreddedType(field.second, child_type, depth + 1)) {
           // cannot shred on this field - skip
           continue;
         }
@@ -263,7 +276,7 @@ void VariantColumnWriter::AnalyzeSchemaFinalize(
   const ParquetAnalyzeSchemaState& state_p) {
   auto& state = downCast<VariantAnalyzeSchemaState>(state_p);
   LogicalType shredded_type;
-  if (!ConstructShreddedType(state.analyze_data, shredded_type)) {
+  if (!ConstructShreddedType(state.analyze_data, shredded_type, 0)) {
     //! Can't shred, keep the original children
     //! Mark as analyzed to prevent re-analysis from modifying child_writers
     //! after InitializeSchemaElements has already locked in the schema

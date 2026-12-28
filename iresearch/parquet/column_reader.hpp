@@ -134,14 +134,6 @@ class ColumnReader {
   //! (according to its statistics)
   bool AllValuesAreNull() const;
 
-  void InitializeCryptoMetadata(
-    const duckdb_parquet::EncryptionAlgorithm& encryption_algorithm,
-    idx_t row_group_ordinal_p) {
-    aad_crypto_metadata.Initialize(
-      ParquetCrypto::UniqueFileIdentifier(encryption_algorithm),
-      row_group_ordinal_p, ColumnIndex());
-  }
-
   virtual idx_t FileOffset() const;
   virtual uint64_t TotalCompressedSize();
   virtual idx_t GroupRowsAvailable();
@@ -413,6 +405,8 @@ class ColumnReader {
   void PreparePage(PageHeader& page_hdr);
   void PrepareDataPage(PageHeader& page_hdr);
   void PreparePageV2(PageHeader& page_hdr);
+  uint32_t PageBodySize(const PageHeader& page_hdr) const;
+  uint32_t StoredPageSize(const PageHeader& page_hdr) const;
   void DecompressInternal(CompressionCodec::type codec, const_data_ptr_t src,
                           idx_t src_size, data_ptr_t dst, idx_t dst_size);
   BlockDecompressor decompressor;
@@ -426,6 +420,7 @@ class ColumnReader {
   idx_t page_rows_available;
   idx_t group_rows_available;
   idx_t chunk_read_offset;
+  uint16_t page_ordinal = 0;
 
   std::shared_ptr<ResizeableBuffer> block;
   std::unique_ptr<RleBpDecoder> defined_decoder;
@@ -436,6 +431,7 @@ class ColumnReader {
   DeltaLengthByteArrayDecoder delta_length_byte_array_decoder;
   DeltaByteArrayDecoder delta_byte_array_decoder;
   ByteStreamSplitDecoder byte_stream_split_decoder;
+  bool is_encrypted = false;
   CryptoMetaData aad_crypto_metadata;
 
   //! The page header views point into the prefetched bytes, or into these where

@@ -37,6 +37,8 @@ class EnumColumnWriter : public PrimitiveColumnWriter {
                    std::vector<Identifier> schema_path_p);
   ~EnumColumnWriter() override = default;
 
+  std::unique_ptr<ColumnWriterState> InitializeWriteState(
+    duckdb_parquet::RowGroup& row_group) override;
   std::unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
 
   void WriteVector(WriteStream& temp_writer, ColumnWriterStatistics* stats_p,
@@ -69,8 +71,6 @@ class EnumColumnWriter : public PrimitiveColumnWriter {
                          EnumWriterPageState& page_state);
 
   uint32_t bit_width;
-  //! Tracks which enum values have actually been written.
-  std::vector<bool> seen_enum;
 };
 
 }  // namespace duckdb

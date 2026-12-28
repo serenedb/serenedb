@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -264,7 +265,8 @@ class ParquetVariantIterator {
   VectorIterator<string_t> metadata;
 
   idx_t current_row = 0;
-  mutable std::unique_ptr<VariantMetadata> current_metadata;
+  mutable std::optional<VariantMetadata> current_metadata;
+  mutable bool metadata_is_current = false;
 };
 
 //! Convert a Parquet VARIANT (metadata + group) into DuckDB's SHREDDED VARIANT

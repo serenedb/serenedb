@@ -46,6 +46,7 @@ namespace duckdb {
 class Allocator;
 class TableFilter;
 class ThriftFileTransport;
+class ParquetReader;
 enum class LogicalTypeId : uint8_t;
 
 struct LogicalType;
@@ -98,7 +99,8 @@ struct ParquetStatisticsUtils {
     const duckdb_parquet::ColumnMetaData& column_meta_data,
     ThriftFileTransport& transport, Allocator& allocator,
     const ParquetColumnSchema& schema,
-    ParquetBloomFilterHashStrategy hash_strategy);
+    ParquetBloomFilterHashStrategy hash_strategy, const ParquetReader& reader,
+    int16_t row_group_ordinal);
 
   static std::unique_ptr<BaseStatistics> CreateNumericStats(
     const LogicalType& type, const ParquetColumnSchema& schema_ele,

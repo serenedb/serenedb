@@ -40,14 +40,15 @@ def blocks(reg, local):
         if own and getattr(own, "factor_scale", False):
             b.factor = f"{own.scales[own.default_scale]:g}"
         b.storages = [(f"{name}: {label}", entry) for entry, label in reg.get("storages", {}).get(name, {}).items()]
-        if own:
+        if own and own.versus_base:
             b.merge_base.append((f"{name}: vs merge base (our CI server)", ""))
             if own.large_scale and not b.factor:
                 b.merge_base.append((f"{name}: vs merge base, {own.large_scale} (our CI server)", "large"))
         note = ""
-        if own and getattr(own, "published_rows", False):
-            b.aws_scale = "large"
-            note = f" ({published.dataset(own, 'large')})"
+        if own and own.published_datasets:
+            b.aws_scale = own.aws_scale
+            size = published.dataset(own, own.aws_scale)
+            note = "" if size == "full" else f" ({size})"
         machines = reg["benchmarks"].get(name, [])
         if len(machines) > 1:
             b.aws_all.append((f"{name}: AWS, all {len(machines)} machines{note}", "all"))

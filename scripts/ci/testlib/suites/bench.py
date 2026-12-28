@@ -177,10 +177,14 @@ def bench_units(ctx, args, skips):
     found = discover(ctx.root)
     missing = unmatched(found, args.test)
     if missing:
-        raise SystemExit(f"{', '.join(missing)} selects no benchmark of tests/bench, where tpch and tpcds run only "
-                         "when named")
+        raise SystemExit(f"{', '.join(missing)} selects no benchmark of tests/bench, where those outside the default "
+                         "set, such as tpch and ssb, run only when named")
     if args.bench_published:
         return published_units(ctx, args, skips, found)
+    alone = [b.name for b in found if wanted(b, args.test) and not b.versus_base]
+    if alone:
+        raise SystemExit(f"{', '.join(alone)} runs only its published driver, without a merge base: add "
+                         "--bench-published")
     setup = Setup(ctx, args)
     units = []
     for bench in found:
@@ -216,7 +220,7 @@ def published_units(ctx, args, skips, found):
             ctx.skips.append((uid, skip))
             continue
         scale = ""
-        if bench.published_rows:
+        if bench.published_datasets:
             asked = requested_scale(args, bench, bench.default_scale)
             scale = published.dataset(bench, asked)
             if not scale:

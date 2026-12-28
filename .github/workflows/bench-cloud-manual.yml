@@ -19,13 +19,21 @@ on:
           - search-benchmark-game
           - tpch
           - tpcds
+          - ssb
+          - job
+          - jsonbench
+          - mgbench
+          - ontime
+          - uk
+          - taxi
+          - coffeeshop
       MACHINES:
         description: "Machine types of the benchmark in scripts/ci/bench_machines.json, separated by spaces, or all; blank: its first one"
         type: string
         required: false
         default: ""
       SCALE:
-        description: "Scales, separated by spaces: ci or large; for tpch and tpcds also a scale factor such as 10, for searchbench and vectorbench a dataset by its rows such as 1b; clickbench and search-benchmark-game run all of their data"
+        description: "Scales, separated by spaces: ci or large; for tpch and tpcds also a scale factor such as 10, for searchbench and vectorbench a dataset by its rows such as 1b, for ssb, jsonbench, taxi, ontime and coffeeshop a size such as sf30, 100m, 20 files or 2005-2010; the others run all of their data"
         type: string
         required: false
         default: "ci"
@@ -35,7 +43,7 @@ on:
         required: false
         default: "serenedb"
       BENCH_REF:
-        description: "clickbench, searchbench, vectorbench and search-benchmark-game: the branch of the benchmark's repository in serenedb; blank: its default branch"
+        description: "The branch of the benchmark's repository in serenedb, ClickBench, searchbench, vectorbench, search-benchmark-game or analyticsbench for the rest; blank: its default branch"
         type: string
         required: false
         default: ""

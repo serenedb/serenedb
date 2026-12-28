@@ -4,11 +4,9 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import api, our_format
+from . import analytics, api
 
 LIMIT = re.compile(r"\blimit\s+\d+", re.IGNORECASE)
-REPO = "serenedb/tpcbench"
-TIMEOUT = 600
 
 
 def case_id(path):
@@ -57,20 +55,13 @@ class TpcBenchmark(api.SqlBenchmark):
         return cases
 
     def published(self, run):
-        checkout = run.clone("tpcbench", "lib", "serenedb")
-        run.takes(checkout / "serenedb", "SERENED_BIN")
-        measured = run.work / "results.json"
-        measured.unlink(missing_ok=True)
-        run.sh(["./benchmark.sh"], checkout / "serenedb",
-               {"SERENED_BIN": run.binary(), "TPCBENCH_DATASET": f"{self.name}_sf{run.scale}",
-                "TPCBENCH_DATA_DIR": str(run.work / "data"), "TPCBENCH_RESULTS": str(measured)})
-        return run.load(measured)
+        return analytics.published(self, run, f"{self.name}_sf{run.scale}")
 
     def query_sources(self, checkout, entry=""):
-        return our_format.query_sources(checkout, f"serenedb/queries/{self.name}.sql")
+        return analytics.query_sources(self, checkout)
 
     def compare(self, result, machine, checkout):
-        return our_format.compare(REPO, result, checkout, self.name, TIMEOUT, lambda e: e.get("machine") == machine)
+        return analytics.compare(self, result, machine, checkout)
 
     def prepare(self, env):
         sf = env.params

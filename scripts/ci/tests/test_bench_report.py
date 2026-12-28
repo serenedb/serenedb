@@ -273,14 +273,15 @@ def tpc(system, hot, machine="c6a.metal", dataset="tpch_sf10"):
     return {**search(system, hot, timeout=600, dataset=dataset), "machine": machine}
 
 
-def test_tpc_compares_with_the_results_of_tpcbench_on_the_same_machine_and_dataset(tmp_path):
+def test_a_dataset_of_analyticsbench_compares_with_its_results_on_the_same_machine_and_dataset(tmp_path):
     files = {"duckdb/results/duckdb_tpch_sf10_c6a.metal.json": json.dumps(tpc("DuckDB", [1.0, 4.0])),
              "duckdb/results/duckdb_tpch_sf10_c6a.4xlarge.json": json.dumps(tpc("DuckDB", [0.1, 0.1], "c6a.4xlarge")),
              "duckdb/results/duckdb_tpch_sf1_c6a.metal.json": json.dumps(tpc("DuckDB", [0.1, 0.1], dataset="tpch_sf1")),
-             "serenedb/queries/tpch.sql": "-- Q0\nSELECT 1;\n-- Q1\nSELECT\n  2;\n"}
+             "serenedb/queries/tpch.sql": "-- Q0\nSELECT 1;\n-- Q1\nSELECT\n  2;\n",
+             "serenedb/queries/ssb.sql": "-- Q01 ssb=1.1\nSELECT 11;\n"}
     c, data = BENCHES["tpch"].compare(tpc("SereneDB", [2.0, 2.0]), "c6a.metal", checkout_of(tmp_path, files))
     assert (c["source"], c["score"], c["place"], c["systems"], c["leader"]) == (
-        "serenedb/tpcbench@abc1234 (2026-12-24)", "tpch hot (tpch_sf10)", 1, 2, "DuckDB")
+        "serenedb/analyticsbench@abc1234 (2026-12-24)", "tpch hot (tpch_sf10)", 1, 2, "DuckDB")
     assert "note" not in c
     assert [(q["query"], q["part"], q["best_system"]) for q in c["queries"] if q["ratio"] > 1] == [
         ("Q0", "hot", "DuckDB"), ("Q0", "cold", "DuckDB")]
@@ -288,9 +289,14 @@ def test_tpc_compares_with_the_results_of_tpcbench_on_the_same_machine_and_datas
     c, data = BENCHES["tpch"].compare(tpc("SereneDB", [2.0, 2.0], "c6a.large"), "c6a.large",
                                       checkout_of(tmp_path, files))
     assert c is None and list(data["systems"]) == ["SereneDB (this run)"]
-    assert BENCHES["tpch"].query_sources(tmp_path / "serenedb/tpcbench") == {
+    checkout = tmp_path / "serenedb/analyticsbench"
+    assert BENCHES["tpch"].query_sources(checkout) == {
         "Q0": {"path": "serenedb/queries/tpch.sql", "line": 1, "sql": "SELECT 1;"},
         "Q1": {"path": "serenedb/queries/tpch.sql", "line": 3, "sql": "SELECT 2;"}}
+    assert BENCHES["ssb"].query_sources(checkout) == {
+        "Q01": {"path": "serenedb/queries/ssb.sql", "line": 1, "sql": "SELECT 11;"}}
+    c, _ = BENCHES["ssb"].compare({**tpc("SereneDB", [2.0]), "dataset": "ssb_sf10"}, "c6a.metal", checkout_of(tmp_path, files))
+    assert c is None
 
 
 def job_cost(benchmark, label, machine, total):

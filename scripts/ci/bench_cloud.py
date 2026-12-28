@@ -62,7 +62,7 @@ def plan(reg, benchmark, machines, scales, storages=""):
     elif storages.split():
         raise SystemExit(f"{benchmark} has one storage")
     own = benchmarks().get(benchmark)
-    if own and own.published_rows:
+    if own and own.published_datasets:
         bad = [s for s in scales.split() if not published.dataset(own, s)]
         if bad:
             raise SystemExit(f"a scale of {benchmark} is {published.datasets_text(own)}, not {' '.join(bad)}")
@@ -87,8 +87,9 @@ def main(argv=None):
     ap.add_argument("--repo", required=True, help="owner/name of the repository")
     ap.add_argument("--benchmark", default="")
     ap.add_argument("--machines", default="", help="machine types of the benchmark, or all; none: its first one")
-    ap.add_argument("--scale", default="ci", help="ci, large, a scale factor of tpch and tpcds, "
-                    "or a dataset of searchbench or vectorbench by its rows such as 1b")
+    ap.add_argument("--scale", default="ci", help="ci, large, a scale factor of tpch and tpcds, a dataset of "
+                    "searchbench or vectorbench by its rows such as 1b, or a size of a serenedb/analyticsbench dataset "
+                    "such as sf30 of ssb")
     ap.add_argument("--storage", default="", help="the storages of the benchmark in bench_machines.json, its first by default")
     ap.add_argument("--runs", default="", help="instead of one benchmark, a JSON list of runs, each with a benchmark "
                     "and its machines, scale and storage, measured on one build")

@@ -48,7 +48,6 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder/insert.hpp"
 #include "server/planner/expression_binder/projection.hpp"
 #include "server/planner/operator/get.hpp"
@@ -386,20 +385,8 @@ void Binder::PlanMergeValues(MergeValues& values, const MergeRows& rows,
   for (auto& value : action.expressions) {
     PlanSubqueries(value, root);
   }
-  const auto below = GenerateTableIndex();
-  action.shared = TakeShared(row, below, action.expressions);
-  if (!action.shared.empty()) {
-    for (auto& value : action.expressions) {
-      ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-        value, [&](BoundColumnRefExpression& reference,
-                   std::unique_ptr<Expression>& used) {
-          SDB_ASSERT(reference.Binding().table_index == below);
-          used = std::make_unique<BoundReferenceExpression>(
-            reference.GetAlias(), reference.GetReturnType(),
-            reference.Binding().column_index.GetIndex());
-        });
-    }
-  }
+  action.shared_index = GenerateTableIndex();
+  action.shared = TakeShared(row, action.shared_index, action.expressions);
   for (auto& value :
        action.shared.empty() ? action.expressions : action.shared) {
     ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(

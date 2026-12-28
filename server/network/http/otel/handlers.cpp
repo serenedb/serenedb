@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/otel/handlers.hpp"
+#include "server/network/http/otel/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
@@ -28,15 +28,6 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/formats/protobuf.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,18 +36,27 @@
 #include <type_traits>
 #include <variant>
 
-#include "connector/functions/otel.hpp"
-#include "network/http/common.hpp"
-#include "network/http/handler.hpp"
-#include "network/http/otel/schema.hpp"
-#include "network/http/prepared_source.hpp"
-#include "network/pg/wire_frames.hpp"
-#include "otel/model.hpp"
-#include "otel/protobuf.hpp"
-#include "otel/protojson.hpp"
-#include "pg/connection_context.hpp"
-#include "pg/sql_utils.hpp"
-#include "utils/json_builder.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/json/builder.hpp"
+#include "server/formats/otlp/model.hpp"
+#include "server/formats/otlp/protobuf.hpp"
+#include "server/formats/otlp/protojson.hpp"
+#include "server/formats/protobuf.hpp"
+#include "server/function/table/otel.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/otel/schema.hpp"
+#include "server/network/http/prepared_source.hpp"
+#include "server/network/pg/wire_frames.hpp"
+#include "server/parser/sql_utils.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/session/result/query_result.hpp"
 
 // Endpoint paths, response shapes and status codes follow the OTLP/HTTP spec:
 // https://opentelemetry.io/docs/specs/otlp/#otlphttp

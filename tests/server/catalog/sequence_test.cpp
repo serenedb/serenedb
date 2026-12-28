@@ -22,15 +22,15 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
 #include <memory>
 #include <thread>
 #include <vector>
 
-#include "catalog/sequence.hpp"
-#include "objects.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/catalog/sequence.hpp"
+#include "tests/server/catalog/objects.hpp"
 
 namespace sdb::catalog {
 namespace {

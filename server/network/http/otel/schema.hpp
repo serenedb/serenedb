@@ -25,7 +25,7 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/session.hpp"
+#include "server/catalog/session.hpp"
 
 namespace sdb::otel {
 

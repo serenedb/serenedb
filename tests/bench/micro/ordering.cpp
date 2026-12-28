@@ -25,17 +25,18 @@
 #include <array>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/sorting/key_columns.hpp>
-#include <iresearch/utils/ordering/key_sorter.hpp>
-#include <iresearch/utils/ordering/loser_tree.hpp>
-#include <iresearch/utils/ordering/radix_sort.hpp>
-#include <iresearch/utils/ordering/select.hpp>
-#include <iresearch/utils/ordering/sort_keys.hpp>
-#include <iresearch/utils/ordering/unstable_sort.hpp>
 #include <random>
 #include <span>
 #include <string>
 #include <vector>
+
+#include "iresearch/utils/sort/key_columns.hpp"
+#include "iresearch/utils/sort/key_sorter.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/loser_tree.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/utils/sort/select.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace {
 

@@ -97,7 +97,7 @@ SELECT * FROM guarded WHERE rowid = 1 AND __internal_barrier(a::INT = 42)
 query
 EXPLAIN SELECT * FROM guarded WHERE length(c) < b AND __internal_barrier(a::INT IN (2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66))
 ----
-physical_plan	<!REGEX>:[\s\S]*HASH_JOIN[\s\S]*
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*HASH_JOIN[\s\S]*FILTER[\s\S]*length[\s\S]*
 
 query
 SELECT * FROM guarded WHERE length(c) < b AND __internal_barrier(a::INT IN (2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66))

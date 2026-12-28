@@ -44,6 +44,7 @@ class InClauseRewriter : public LogicalOperatorVisitor {
 
  private:
   bool guarded = false;
+  bool behind_barrier = false;
 };
 
 }  // namespace duckdb

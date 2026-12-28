@@ -11,6 +11,8 @@
 
 #include "server/optimizer/in_clause_rewriter.hpp"
 
+#include <utility>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/constant_in_list.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -60,11 +62,22 @@ bool InClauseRewriter::HasRewritableInClause(const Expression& expr) {
 std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(
   std::unique_ptr<LogicalOperator> op) {
   switch (op->type) {
-    case LogicalOperatorType::LOGICAL_PROJECTION:
-    case LogicalOperatorType::LOGICAL_FILTER: {
+    case LogicalOperatorType::LOGICAL_PROJECTION: {
       current_op = op.get();
       root = std::move(op->children[0]);
       VisitOperatorExpressions(*op);
+      op->children[0] = std::move(root);
+      break;
+    }
+    case LogicalOperatorType::LOGICAL_FILTER: {
+      current_op = op.get();
+      root = std::move(op->children[0]);
+      for (auto& filter : std::exchange(op->expressions, {})) {
+        behind_barrier = ExpressionBarrier::Contains(*filter);
+        VisitExpression(&filter);
+        op->expressions.push_back(std::move(filter));
+      }
+      behind_barrier = false;
       op->children[0] = std::move(root);
       break;
     }
@@ -79,9 +92,6 @@ std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(
 }
 
 void InClauseRewriter::VisitExpressionChildren(Expression& expression) {
-  if (ExpressionBarrier::IsBarrier(expression)) {
-    return;
-  }
   const bool outer_guarded = guarded;
   idx_t child_no = 0;
   ExpressionIterator::EnumerateChildren(
@@ -209,6 +219,12 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
   auto mark_index = optimizer.binder.GenerateTableIndex();
   auto join = std::make_unique<LogicalComparisonJoin>(JoinType::MARK);
   join->mark_index = mark_index;
+  if (behind_barrier && !current_op->expressions.empty()) {
+    auto earlier_filters = std::make_unique<LogicalFilter>();
+    earlier_filters->expressions = std::exchange(current_op->expressions, {});
+    earlier_filters->children.push_back(std::move(root));
+    root = std::move(earlier_filters);
+  }
   join->AddChild(std::move(root));
   join->AddChild(std::move(chunk_scan));
   // create the JOIN condition

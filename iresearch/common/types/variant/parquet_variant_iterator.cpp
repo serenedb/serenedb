@@ -469,8 +469,6 @@ ParquetVariantNode ParquetVariantIterator::ResolveGroup(
           }
         }
       }
-      //! LEAF or ARRAY - the binary 'value' is irrelevant (a leaf is never
-      //! partially shredded)
       return ParquetVariantNode::MakeShredded(view, index);
     }
   }

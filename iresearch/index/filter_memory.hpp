@@ -24,16 +24,16 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace irs {
 

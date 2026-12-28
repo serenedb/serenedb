@@ -26,15 +26,15 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
 #include <mutex>
 #include <utility>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 namespace irs {
 namespace {

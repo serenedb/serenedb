@@ -1,0 +1,295 @@
+# A condition that can fail is evaluated only for the rows that a subquery leaves, wherever in the query it stands above the
+# subquery. The outer rows without a match, and the inner rows that no outer row asks for, hold the values it fails for.
+
+statement ok
+CREATE TABLE cas_outer(k BIGINT PRIMARY KEY, z INT, w INT, l INT[]);
+
+
+statement ok
+INSERT INTO cas_outer SELECT i, CASE WHEN i % 2 = 0 THEN 5 ELSE 0 END, i % 2 * 9, CASE WHEN i % 2 = 0 THEN [1, 2] ELSE [] END FROM range(1000) r(i);
+
+
+statement ok
+CREATE TABLE cas_inner AS SELECT ((i % 500) * 2)::INT AS k, i AS v, i % 3 AS m FROM range(10000) r(i);
+
+
+statement ok
+CREATE TABLE cas_even(k BIGINT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO cas_even SELECT i * 2 FROM range(10000) r(i);
+
+
+statement ok
+CREATE TABLE cas_values AS SELECT i::INT AS k, CASE WHEN i = 501 THEN 0 ELSE 5 END AS v FROM range(1000) r(i);
+
+
+# In a HAVING.
+
+query
+SELECT o.z, count(*) AS n FROM cas_outer o WHERE EXISTS (SELECT 1 FROM cas_inner i WHERE i.k = o.k) GROUP BY o.z HAVING 100 / o.z > 3;
+----
+z	n
+5	500
+
+
+query
+SELECT o.z, count(*) AS n FROM cas_outer o WHERE NOT EXISTS (SELECT 1 FROM cas_inner i WHERE i.k + 1 = o.k) GROUP BY o.z HAVING 100 / o.z > 3;
+----
+z	n
+5	500
+
+
+query
+SELECT o.z, count(*) AS n FROM cas_outer o WHERE o.k IN (SELECT i.k FROM cas_inner i WHERE i.m < 5 + o.w) GROUP BY o.z HAVING 100 / o.z > 3;
+----
+z	n
+5	500
+
+
+query
+SELECT o.z, sum(s.v) AS total FROM cas_outer o, LATERAL (SELECT max(i.v) AS v FROM cas_inner i WHERE i.k = o.k GROUP BY i.k) s GROUP BY o.z HAVING 100 / o.z > 3;
+----
+z	total
+5	4874750
+
+
+query
+SELECT s.v, count(*) AS n FROM cas_even o, LATERAL (SELECT i.v FROM cas_values i WHERE i.k = o.k) s GROUP BY s.v HAVING 100 / s.v > 3;
+----
+v	n
+5	500
+
+
+# Behind another join, beside the condition of the join, and in a QUALIFY.
+
+query
+SELECT count(*) AS n FROM cas_outer o, LATERAL (SELECT i.v FROM cas_inner i WHERE i.k = o.k) s, cas_even t WHERE t.k = s.v AND 100 / o.z > 3;
+----
+n
+5000
+
+
+query
+SELECT count(*) AS n FROM cas_outer o JOIN LATERAL (SELECT i.m FROM cas_inner i WHERE i.k = o.k) s ON s.m > o.w WHERE 100 / s.m > 3;
+----
+n
+6666
+
+
+query
+SELECT o.z, o.k FROM cas_outer o WHERE EXISTS (SELECT 1 FROM cas_inner i WHERE i.k = o.k) QUALIFY row_number() OVER (PARTITION BY o.z ORDER BY o.k) = 1 AND 100 / o.z > 3;
+----
+z	k
+5	0
+
+
+# Above an unnest, of a column and of a computed list.
+
+query
+SELECT o.z, count(*) AS n FROM cas_outer o, unnest(o.l) u(x) GROUP BY o.z HAVING 100 / o.z > 3;
+----
+z	n
+5	1000
+
+
+query
+SELECT count(*) AS n FROM cas_outer o, unnest(range(9 - o.w)) u(x), cas_even t WHERE t.k = u.x AND 100 / o.z > 3;
+----
+n
+2500
+
+
+# In the ON of an outer join, beside another subquery, when a condition above makes it an inner join.
+
+statement ok
+CREATE TABLE cas_small AS SELECT i::INT AS x, i::INT AS v FROM range(10) r(i);
+
+
+query
+SELECT count(*) AS n FROM (SELECT s.v FROM cas_outer o CROSS JOIN LATERAL unnest(o.l) u(x)
+  LEFT JOIN cas_small s ON s.x = u.x AND 100 / o.z > 3 AND o.k <= (SELECT max(i.k) FROM cas_inner i)) q WHERE q.v > 0;
+----
+n
+1000
+
+
+query
+SELECT count(*) AS n FROM (SELECT s.v FROM cas_outer o CROSS JOIN LATERAL unnest(o.l) u(x)
+  LEFT JOIN cas_small s ON s.x = u.x AND 100 / o.z > 3 AND o.k IN (SELECT i.k FROM cas_inner i)) q WHERE q.v > 0;
+----
+n
+1000
+
+
+# Comparing the value with an outer column doesn't make its cast run for the other rows of the subquery.
+
+statement ok
+CREATE TABLE cas_texts AS SELECT i::INT AS k, CASE WHEN i % 2 = 0 THEN i::TEXT ELSE 'bad' END AS t FROM range(1000) r(i);
+
+
+query
+SELECT count(*) AS n FROM cas_even o WHERE (SELECT max(i.t) FROM cas_texts i WHERE i.k = o.k)::INT = o.k;
+----
+n
+500
+
+
+query
+SELECT count(*) AS n FROM cas_even o, LATERAL (SELECT i.t FROM cas_texts i WHERE i.k = o.k) s WHERE s.t::INT <> o.k + 1;
+----
+n
+500
+
+
+# The outer rows are looked up by the list of their keys then, and the condition stands above that join. One that can't fail goes on
+# into the outer rows.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.z, count(*) FROM cas_outer o WHERE EXISTS (SELECT 1 FROM cas_inner i WHERE i.k = o.k) GROUP BY o.z HAVING 100 / o.z > 3;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=5) Groups: #0; Aggregates: count_star()
+  CTE (est=200) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=1000) Table: cas_outer; Projections: k, z
+    FILTER (est=200) Expression: ((100 // z) > 3)
+      HASH_JOIN (est=200) Join Type: SEMI; Conditions: k IS NOT DISTINCT FROM k
+        CTE_SCAN (est=1000) CTE Index: 18
+        PROJECTION (est=5000) Projections: k
+          HASH_JOIN (est=5000) Join Type: INNER; Conditions: CAST(k AS BIGINT) = k
+            IRESEARCH_SCAN (est=10000) Table: cas_inner; Projections: k
+            PERFECT_HASH_GROUP_BY (est=500) Groups: #0
+              PROJECTION (est=1000) Projections: #[0.0]
+                CTE_SCAN (est=1000) CTE Index: 18
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.z, count(*) FROM cas_outer o WHERE EXISTS (SELECT 1 FROM cas_inner i WHERE i.k = o.k) GROUP BY o.z HAVING o.z > 3;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=5) Groups: #0; Aggregates: count_star()
+  HASH_JOIN (est=40) Join Type: RIGHT_SEMI; Conditions: k = k
+    PROJECTION (est=10000) Projections: CAST(k AS BIGINT)
+      IRESEARCH_SCAN (est=10000) Table: cas_inner; Projections: k
+    IRESEARCH_SCAN (est=200) Table: cas_outer; Projections: k, z; Column Filter: (z > 3)
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+# A subquery's value that is computed above its join doesn't change the order of the conditions.
+
+statement ok
+CREATE TABLE cas_lookup(id INT PRIMARY KEY, v INT);
+
+
+statement ok
+INSERT INTO cas_lookup SELECT i * 2, i % 9 FROM range(500) r(i);
+
+
+query
+SELECT count(*) AS n FROM (SELECT o.z, s.v FROM cas_outer o LEFT JOIN cas_small s ON 100 / o.z > 3 AND (SELECT max(i.v) + o.w FROM cas_inner i WHERE i.k = o.k) > 0) q WHERE q.v > 0;
+----
+n
+4500
+
+
+query
+SELECT count(*) AS n FROM cas_outer o RIGHT JOIN cas_small s ON o.w <= (SELECT p.v + o.w + 20 FROM cas_lookup p WHERE p.id = o.k)
+  AND NOT EXISTS (SELECT 1 FROM cas_inner e WHERE e.k = o.k + 100000) AND s.x >= o.w WHERE 100 / o.z > 3;
+----
+n
+5000
+
+
+query
+SELECT count(*) AS n FROM cas_outer o RIGHT JOIN cas_small s ON o.w <= (SELECT p.v + o.w + 20 FROM cas_lookup p WHERE p.id = o.k)
+  AND NOT EXISTS (SELECT 1 FROM cas_inner e WHERE e.k = o.k + 100000) AND s.x >= o.w WHERE o.z + random() * 0 >= 0;
+----
+n
+5000
+
+
+# A condition that the join order puts above its filter still finds the column that the filter drops. Another part of the query, which
+# compares columns of two tables above an outer join, makes the ranges of the joins known before the order is chosen.
+
+query
+SELECT count(*) AS n, (SELECT count(*) FROM cas_small a LEFT JOIN cas_small b ON b.x = a.v WHERE coalesce(b.v, 0) + a.v >= 0) AS m
+  FROM cas_outer o RIGHT JOIN cas_small s ON (SELECT max(i.v) FROM cas_inner i WHERE i.k = o.k) >= 0
+  AND NOT EXISTS (SELECT 1 FROM cas_inner e WHERE e.k = o.k + 100000) AND s.x >= o.w WHERE 100 / o.z > 3;
+----
+n	m
+5000	10
+
+
+# A value that reads only outer columns is computed only for the rows that reach the subquery, although every one of them gets a row.
+
+query
+SELECT count(*) AS n FROM cas_outer o JOIN cas_even e ON e.k = o.k WHERE (SELECT 100 / o.z FROM (SELECT max(i.v) FROM cas_inner i WHERE i.k = o.k) s) = 20;
+----
+n
+500
+
+
+query
+SELECT count(*) AS n FROM cas_outer o WHERE o.z <> 0 AND (SELECT 100 / o.z FROM (SELECT max(i.v) FROM cas_inner i WHERE i.k = o.k) s) = 20;
+----
+n
+500
+
+
+# The same if the ranges of the columns decide the part that reads the subquery.
+
+query
+SELECT count(*) AS n, (SELECT count(*) FROM cas_small a LEFT JOIN cas_small b ON b.x = a.v WHERE coalesce(b.v, 0) + a.v >= 0) AS m
+  FROM cas_outer o WHERE (SELECT CASE WHEN p.v >= 0 THEN 100 / o.z END FROM cas_lookup p WHERE p.id = o.k) = 20;
+----
+n	m
+500	10
+
+
+# TRY around a column of a derived table doesn't catch an error of the subquery that computes the column.
+
+query error
+SELECT count(*) AS n FROM (SELECT (SELECT max(i.v) / o.z FROM cas_inner i WHERE i.k + 1 = o.k) AS r FROM cas_outer o) q WHERE TRY(q.r) IS NULL;
+----
+db error: ERROR: Division by zero in expression (max(v) // CAST(z AS BIGINT)). Use TRY(...) to return NULL for this expression.
+
+
+query
+SELECT count(*) AS n FROM (SELECT (SELECT max(i.v) / o.z FROM cas_inner i WHERE i.k = o.k) AS r FROM cas_outer o) q WHERE TRY(q.r) IS NULL OR q.r > 1;
+----
+n
+1000
+
+
+# The values that IN compares are computed only for the rows of the subquery that an outer row asks for.
+
+statement ok
+CREATE TABLE cas_keys(id BIGINT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO cas_keys VALUES (1), (2), (4);
+
+
+statement ok
+CREATE TABLE cas_divided(k INT, v INT, w INT);
+
+
+statement ok
+INSERT INTO cas_divided VALUES (1, 1, 1), (2, 4, 2), (3, 1, 0);
+
+
+query
+SELECT id FROM cas_keys o WHERE id IN (SELECT i.v / i.w FROM cas_divided i WHERE i.k = o.id) ORDER BY id;
+----
+id
+1
+2

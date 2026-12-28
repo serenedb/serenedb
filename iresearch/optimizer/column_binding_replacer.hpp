@@ -50,6 +50,8 @@ class BindingReplacementGraph {
   void Add(const ReplacementBinding& replacement);
   void Merge(const BindingReplacementGraph& replacements);
   void AddTo(ColumnBindingReplacer& replacer) const;
+  BindingReplacementGraph ScopedToBoundary(
+    const std::vector<ColumnBinding>& boundary) const;
 
   bool Empty() const { return replacement_bindings.empty(); }
   std::vector<ReplacementBinding>::const_iterator begin() const {

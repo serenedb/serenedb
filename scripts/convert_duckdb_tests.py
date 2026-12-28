@@ -259,8 +259,7 @@ AREAS = [
     ("trigger/trigger_update_from_multi_match.test", "sdb",
      "serened's `UPDATE ... FROM` updates each row once, as PostgreSQL's does"),
     ("storage/compression/rle/rle_constant.test", "sdb",
-     "the file writes its rows out with serened's VACUUM (FLUSH_TABLE) and counts kinds of vectors, since serened's "
-     "scan keeps no insertion order (serenedb/serenedb#2105)"),
+     "the file writes its rows out with serened's VACUUM (FLUSH_TABLE)"),
     ("storage/compression/skip_explicit_compression_analyze.test", "drop",
      "DuckDB's Dictionary codec and the compression analysis it skips, which serened doesn't have"),
     ("storage/compression/storage_version_compatibility.test_slow", "drop",
@@ -328,7 +327,6 @@ AREAS = [
      "serened indexes a list column element by element"),
     ("index/art/issues/test_art_fuzzer.test", "sdb", "serened refuses an indexed expression that reads no column"),
     ("index/art/scan/test_art_null_bytes.test", "sdb", "serened reads a BLOB literal as PostgreSQL reads a bytea"),
-    ("index/art/test_art_tx_update_key.test", "sdb", "serened's rowid is the row's position in storage"),
     ("index/*", "pg duck", "our inverted index in place of DuckDB's ART"),
     ("keywords/keywords_in_expressions.test", "sdb", "serened matches a quoted type name exactly, as PostgreSQL does"),
     ("parallelism/interquery/concurrent_writes_during_constraint_index_creation.test_slow", "sdb",
@@ -985,6 +983,7 @@ SYSTEM_FUNCTIONS = re.compile(
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
 EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
+DELIMINATOR = re.compile(r"(disabled_optimizers\s*=?\s*'[^']*)\bdeliminator\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
@@ -2343,7 +2342,9 @@ class Converter:
         named = EXTENSION_OPTIMIZERS.sub(r"\1'spatial_join'", renamed)
         if named != renamed:
             self.change(line, "the spatial join is serened's spatial_join optimizer rule: it has no 'extension' rules")
-        renamed = named
+        renamed = DELIMINATOR.sub(r"\1domain_elimination", named)
+        if renamed != named:
+            self.change(line, "DuckDB's deliminator rule is serened's domain_elimination")
         own = ART_INDEX.sub(r"\1", renamed)
         if own != renamed:
             self.change(line, "an ART index is created as serened's own index")

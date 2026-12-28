@@ -158,13 +158,15 @@ bool Pipeline::ReadsInOrder() const {
          !sink->RequiredPartitionInfo().RequiresBatchIndex();
 }
 
+bool Pipeline::SupportsParallelism() const {
+  return sink->ParallelSink() && source->ParallelSource() &&
+         absl::c_all_of(operators, [](const PhysicalOperator& op) {
+           return op.ParallelOperator();
+         });
+}
+
 bool Pipeline::TryGetMaxThreads(idx_t& max_threads) {
-  // check if the sink, source and all intermediate operators support
-  // parallelism
-  if (!sink->ParallelSink()) {
-    return false;
-  }
-  if (!source->ParallelSource()) {
+  if (!SupportsParallelism()) {
     return false;
   }
   auto source_state = GetSourceState();
@@ -176,9 +178,6 @@ bool Pipeline::TryGetMaxThreads(idx_t& max_threads) {
 
   for (auto& op_ref : operators) {
     auto& op = op_ref.get();
-    if (!op.ParallelOperator()) {
-      return false;
-    }
     absl::MutexLock guard(op.lock);
     if (op.op_state) {
       max_threads =
@@ -264,6 +263,14 @@ bool Pipeline::IsOrderDependent() const {
     return true;
   }
   return false;
+}
+
+OperatorPartitionInfo Pipeline::SourcePartitionInfo() const {
+  auto result = sink ? sink->RequiredPartitionInfo()
+                     : OperatorPartitionInfo::NoPartitionInfo();
+  result.order_dependent =
+    !(sink && SupportsParallelism()) && IsOrderDependent();
+  return result;
 }
 
 void Pipeline::SetExternalInput(
@@ -445,6 +452,10 @@ void Pipeline::PrepareFinalize() {
 
 void Pipeline::ResetSinkAndOperators() {
   ResetSink();
+  InitializeOperatorState();
+}
+
+void Pipeline::InitializeOperatorState() {
   for (auto& op_ref : operators) {
     auto& op = op_ref.get();
     absl::MutexLock guard(op.lock);
@@ -460,22 +471,14 @@ void Pipeline::Reset() {
   initialized = true;
 }
 
-void Pipeline::ResetOperatorsForReschedule(
-  reference_set_t<PhysicalOperator>& reset_operators) {
-  auto& client = GetClientContext();
-  const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
-  for (auto& op_ref : operators) {
-    auto& op = op_ref.get();
-    if (!reset_operators.insert(op).second) {
-      continue;
-    }
-    absl::MutexLock guard(op.lock);
-    if (allow_reuse && op.op_state &&
-        op.ResetGlobalOperatorState(client, *op.op_state)) {
-      continue;
-    }
-    op.op_state = op.GetGlobalOperatorState(client);
+void Pipeline::InvalidateOperatorStateForReschedule(ClientContext& client,
+                                                    PhysicalOperator& op) {
+  absl::MutexLock guard(op.lock);
+  if (op.op_state && !SDB_FAILURE_ARMED("disable_caching_operators") &&
+      op.ResetGlobalOperatorState(client, *op.op_state)) {
+    return;
   }
+  op.op_state.reset();
 }
 
 void Pipeline::ResetSourceForReschedule() {
@@ -486,8 +489,7 @@ void Pipeline::ResetSourceForReschedule() {
     throw InternalException("Source of pipeline does not have IsSource set");
   }
   auto source_state = GetSourceState();
-  auto partition_info = sink ? sink->RequiredPartitionInfo()
-                             : OperatorPartitionInfo::NoPartitionInfo();
+  const auto partition_info = SourcePartitionInfo();
   if (allow_reuse && source_state && source_state->SupportsReuse()) {
     source_state->Reset(client);
   } else {
@@ -514,10 +516,8 @@ void Pipeline::ResetSource(bool force) {
   auto source_state = GetSourceState();
   if (force || !source_state) {
     NotifyProgressReset();
-    auto partition_info = sink ? sink->RequiredPartitionInfo()
-                               : OperatorPartitionInfo::NoPartitionInfo();
     SetSourceState(ToSharedSourceState(
-      source->GetGlobalSourceState(GetClientContext(), partition_info)));
+      source->GetGlobalSourceState(GetClientContext(), SourcePartitionInfo())));
   }
 }
 
@@ -1195,6 +1195,57 @@ void PipelineBuildState::AddBufferedConsumer(
                                         consumer_idx);
 }
 
+static std::vector<std::reference_wrapper<PipelineBufferedConsumerRecord>>
+FindBufferedConsumersBehindProducer(PipelineBuildStateData& data,
+                                    const PipelineSchedule& schedule) {
+  auto starts_after_producer = [&](const PipelineBufferedConsumerRecord& record,
+                                   idx_t execute_stage) {
+    std::vector<bool> visited(schedule.stages.size(), false);
+    std::vector<idx_t> pending{execute_stage};
+    visited[execute_stage] = true;
+    while (!pending.empty()) {
+      auto& stage = schedule.stages[pending.back()];
+      pending.pop_back();
+      for (auto dependency : stage.dependencies) {
+        auto& target = schedule.stages[dependency];
+        const bool waits_for_rows =
+          target.type == PipelineScheduleStageType::EXECUTE;
+        if (waits_for_rows &&
+            stage.type == PipelineScheduleStageType::EXECUTE &&
+            !stage.pipeline->IsExternalInput()) {
+          continue;
+        }
+        const auto sink = target.pipeline->GetSink();
+        if (waits_for_rows && sink &&
+            RefersToSameObject(*sink, record.cte.get())) {
+          return true;
+        }
+        if (!visited[dependency]) {
+          visited[dependency] = true;
+          pending.push_back(dependency);
+        }
+      }
+    }
+    return false;
+  };
+  std::vector<std::reference_wrapper<PipelineBufferedConsumerRecord>> result;
+  for (auto& record : data.buffered_consumers) {
+    if (record.demoted) {
+      continue;
+    }
+    for (idx_t stage_idx = 0; stage_idx < schedule.stages.size(); stage_idx++) {
+      auto& stage = schedule.stages[stage_idx];
+      if (stage.type == PipelineScheduleStageType::EXECUTE &&
+          RefersToSameObject(*stage.pipeline, record.pipeline.get()) &&
+          starts_after_producer(record, stage_idx)) {
+        result.push_back(record);
+        break;
+      }
+    }
+  }
+  return result;
+}
+
 static optional_ptr<PipelineBufferedConsumerRecord>
 FindExchangeStarvedBufferedConsumer(
   PipelineBuildStateData& data, const PipelineSchedule& schedule,
@@ -1591,6 +1642,12 @@ void PipelineBuildState::ResolveExternalInputs(
     auto schedule = build_schedule();
     auto cycle = schedule->GetCycle();
     if (cycle.empty()) {
+      const auto behind_producer =
+        FindBufferedConsumersBehindProducer(*data, *schedule);
+      if (!behind_producer.empty()) {
+        absl::c_for_each(behind_producer, demote_buffered_consumer);
+        continue;
+      }
       std::vector<std::pair<std::reference_wrapper<Pipeline>,
                             std::reference_wrapper<Pipeline>>>
         optional_candidates;

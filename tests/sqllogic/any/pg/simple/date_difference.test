@@ -1,0 +1,67 @@
+# Two infinite dates have no difference, also in a column that had only finite ones when the statement was prepared.
+statement ok
+CREATE TABLE ddf_t (id INT, a DATE, b DATE);
+
+
+statement ok
+INSERT INTO ddf_t VALUES (1, '2024-03-01', '2024-02-28'), (2, NULL, '2024-01-01'), (3, '4713-01-01 BC', '5874897-12-31'), (4, '1999-12-31', '2001-01-01');
+
+
+query
+SELECT id, a - b AS days FROM ddf_t ORDER BY id;
+----
+id	days
+1	2
+2	NULL
+3	-2147483455
+4	-367
+
+
+query
+SELECT a - b AS days, count(*) AS n FROM ddf_t WHERE a - b > -1000 GROUP BY a - b ORDER BY days;
+----
+days	n
+-367	1
+2	1
+
+
+statement ok
+PREPARE ddf_days AS SELECT sum(a - b) AS days FROM ddf_t WHERE id <> 3;
+
+
+query
+EXECUTE ddf_days;
+----
+days
+-365
+
+
+statement ok
+INSERT INTO ddf_t VALUES (5, 'infinity', '2024-01-01');
+
+
+statement error (22008)
+EXECUTE ddf_days;
+
+
+statement ok
+UPDATE ddf_t SET a = '-infinity' WHERE id = 5;
+
+
+statement error (22008)
+SELECT max(a - b) FROM ddf_t;
+
+
+query
+SELECT id, a - b AS days FROM ddf_t WHERE id = 4;
+----
+id	days
+4	-367
+
+
+statement ok
+DEALLOCATE ddf_days;
+
+
+statement ok
+DROP TABLE ddf_t;

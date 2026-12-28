@@ -82,8 +82,8 @@ static bool IsJoinFilterPushdownVariantIntegralCast(const LogicalType& src,
 struct JoinFilterExpressionPath {
   ColumnBinding binding;
   JoinFilterPushdownMode mode = JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION;
-  std::unique_ptr<Expression> input_expression;
   bool has_struct_extract = false;
+  std::unique_ptr<Expression> input_expression;
 };
 
 static void CopyJoinFilterExpression(const Expression& expr,
@@ -552,11 +552,13 @@ bool FilterTargetFinder::FilterTargetPreservesRightInput(JoinType type) {
 
 const filter_equality_graph_t& FilterTargetFinder::GetEqualities(
   const LogicalOperator& op) {
-  auto& graph = equality_graphs[op];
-  if (!graph) {
-    graph = std::make_shared<filter_equality_graph_t>();
-    CollectEqualities(op, graph);
+  if (const auto known = equality_graphs.find(op);
+      known != equality_graphs.end()) {
+    return *known->second;
   }
+  const auto graph = std::make_shared<filter_equality_graph_t>();
+  equality_graphs.emplace(op, graph);
+  CollectEqualities(op, graph);
   return *graph;
 }
 
@@ -1039,7 +1041,7 @@ static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn& column,
   column.input_expression =
     std::make_unique<BoundReferenceExpression>(column.storage_type, idx_t(0));
   if (target_type != column.storage_type) {
-    column.input_expression = BoundCastExpression::AddDefaultCastToType(
+    column.input_expression = BoundCastExpression::AddSessionFreeCastToType(
       std::move(column.input_expression), target_type, true);
   }
 }

@@ -21,7 +21,8 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/string_distance.hpp"
 
@@ -61,7 +62,7 @@ absl::InlinedVector<idx_t, 8> ExpressionBinder::SearchOrder(idx_t start) const {
 }
 
 static QueryLocation ExtractLocation(
-  const irs::containers::NodeHashMap<std::string, std::string>& info) {
+  const irs::containers::FlatHashMap<std::string, std::string>& info) {
   auto pos_entry = info.find("position");
   if (pos_entry == info.end()) {
     return QueryLocation();
@@ -138,7 +139,7 @@ static bool CombineMissingColumns(ErrorData& current, ErrorData new_error) {
                             new_candidates.end());
 
   // run the similarity ranking on both sets of candidates
-  irs::containers::NodeHashSet<std::string_view> candidates;
+  irs::containers::FlatHashSet<std::string_view> candidates;
   std::vector<std::pair<std::string, double>> scores;
   double best = 0;
   for (auto candidate : current_candidates) {

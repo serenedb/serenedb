@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -56,7 +57,7 @@ class CSVSequentialBufferManager : public CSVBufferManager {
   bool done = false;
   bool is_pipe;
   optional_idx known_end;
-  irs::containers::NodeHashSet<idx_t> reset_when_possible;
+  irs::containers::FlatHashSet<idx_t> reset_when_possible;
 };
 
 }  // namespace duckdb

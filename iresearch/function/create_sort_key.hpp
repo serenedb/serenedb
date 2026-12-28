@@ -60,7 +60,7 @@ struct OrderModifiers {
 
 struct CreateSortKeyHelpers {
   static void CreateSortKey(DataChunk& input,
-                            const std::vector<OrderModifiers>& modifiers,
+                            std::span<const OrderModifiers> modifiers,
                             Vector& result);
   static idx_t CreateSortKey(const LogicalType& type, const_data_ptr_t value,
                              OrderModifiers modifiers, data_ptr_t result);
@@ -79,7 +79,7 @@ struct CreateSortKeyHelpers {
                              Vector& result, OrderModifiers modifiers);
   static void DecodeSortKey(string_t sort_key, DataChunk& result,
                             idx_t result_idx,
-                            const std::vector<OrderModifiers>& modifiers);
+                            std::span<const OrderModifiers> modifiers);
   static void CreateSortKeyWithValidity(const Vector& input, Vector& result,
                                         const OrderModifiers& modifiers);
   static void CreateSortKeyWithValidity(const Vector& input, Vector& result,
@@ -90,7 +90,7 @@ struct CreateSortKeyHelpers {
   static void CreateExactSortKey(const Vector& input, idx_t count,
                                  OrderModifiers modifiers, Vector& result);
   static void CreateExactSortKey(DataChunk& input,
-                                 const std::vector<OrderModifiers>& modifiers,
+                                 std::span<const OrderModifiers> modifiers,
                                  Vector& result);
 };
 

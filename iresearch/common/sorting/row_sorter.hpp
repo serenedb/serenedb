@@ -160,6 +160,7 @@ class RowSorter {
   }
   size_t KeptBytes() const;
   size_t MergingBytes(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t WritingBytes() const ABSL_LOCKS_EXCLUDED(_mutex);
   size_t RunsPerThread() const;
   size_t MostRuns() const;
   size_t RowBytes() const;

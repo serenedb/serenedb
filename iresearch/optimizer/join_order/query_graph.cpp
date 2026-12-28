@@ -14,6 +14,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 
 namespace duckdb {
 
@@ -33,14 +34,10 @@ optional_ptr<QueryEdge> QueryGraphEdges::GetQueryEdge(JoinRelationSet& left) {
   // find the EdgeInfo corresponding to the left set
   optional_ptr<QueryEdge> info(&root);
   for (idx_t i = 0; i < left.count; i++) {
-    auto entry = info.get()->children.find(left.relations[i]);
-    if (entry == info.get()->children.end()) {
-      // node not found, create it
-      auto insert_it = info.get()->children.insert(
-        std::make_pair(left.relations[i], std::make_unique<QueryEdge>()));
-      entry = insert_it.first;
+    auto [entry, inserted] = info->children.try_emplace(left.relations[i]);
+    if (inserted) {
+      entry->second = std::make_unique<QueryEdge>();
     }
-    // move to the next node
     info = entry->second;
   }
   return info;
@@ -105,27 +102,17 @@ void QueryGraphEdges::EnumerateNeighbors(
   }
 }
 
-//! Returns true if a JoinRelationSet is banned by the list of exclusion_set,
-//! false otherwise
-static bool JoinRelationSetIsExcluded(
-  optional_ptr<JoinRelationSet> node,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) {
-  return exclusion_set.find(node->relations[0]) != exclusion_set.end();
-}
-
-const std::vector<RelationIndex> QueryGraphEdges::GetNeighbors(
-  JoinRelationSet& node,
-  irs::containers::NodeHashSet<RelationIndex>& exclusion_set) const {
-  irs::containers::NodeHashSet<RelationIndex> result;
+std::vector<RelationIndex> QueryGraphEdges::GetNeighbors(
+  JoinRelationSet& node, const irs::DynamicBitset& exclusion_set) const {
+  std::vector<RelationIndex> neighbors;
   EnumerateNeighbors(node, [&](NeighborInfo& info) -> bool {
-    if (!JoinRelationSetIsExcluded(info.neighbor, exclusion_set)) {
-      // add the smallest node of the neighbor to the set
-      result.insert(info.neighbor->relations[0]);
+    const auto relation = info.neighbor->relations[0];
+    if (!exclusion_set.test(relation.index)) {
+      neighbors.push_back(relation);
     }
     return false;
   });
-  std::vector<RelationIndex> neighbors;
-  neighbors.insert(neighbors.end(), result.begin(), result.end());
+  irs::containers::SortUnique(neighbors);
   return neighbors;
 }
 

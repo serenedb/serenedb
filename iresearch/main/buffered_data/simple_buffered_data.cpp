@@ -89,7 +89,7 @@ void SimpleBufferedData::CollectRestartableSinks(
 }
 
 void SimpleBufferedData::InvokeUnblocks(
-  const std::vector<BlockedSink>& to_unblock) {
+  std::span<const BlockedSink> to_unblock) {
   // Invoked outside glock. Callback() takes the executor lock. A throw here
   // terminates the query, and teardown reclaims the parked tasks
   for (auto& blocked : to_unblock) {

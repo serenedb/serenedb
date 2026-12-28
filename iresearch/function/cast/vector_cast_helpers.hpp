@@ -14,6 +14,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include <span>
+
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -58,8 +60,8 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
 template<typename OP>
 struct VectorTryCastOperator {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
-                               VectorTryCastData& data) {
+  static RESULT_TYPE Operation(const INPUT_TYPE& input, ValidityMask& mask,
+                               idx_t idx, VectorTryCastData& data) {
     RESULT_TYPE output;
     if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output))
       [[likely]] {
@@ -297,7 +299,7 @@ struct VectorCastHelpers {
     return input.vector_cast_data.all_converted;
   }
 
-  template<typename SRC, typename T>
+  template<typename SRC, typename T, typename OP>
   static bool NumericToDecimalCast(Vector& source, Vector& result, idx_t count,
                                    CastParameters& parameters, uint8_t width,
                                    uint8_t scale) {
@@ -320,12 +322,12 @@ struct VectorCastHelpers {
         source, result, count, input, parameters.error_message);
       return input.cast_data.vector_cast_data.all_converted;
     } else {
-      return TemplatedDecimalCast<SRC, T, TryCastToDecimal>(
-        source, result, count, parameters, width, scale);
+      return TemplatedDecimalCast<SRC, T, OP>(source, result, count, parameters,
+                                              width, scale);
     }
   }
 
-  template<typename T>
+  template<typename T, typename OP = TryCastToDecimal>
   static bool ToDecimalCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
     auto& result_type = result.GetType();
@@ -333,17 +335,17 @@ struct VectorCastHelpers {
     auto scale = DecimalType::GetScale(result_type);
     switch (result_type.InternalType()) {
       case PhysicalType::INT16:
-        return NumericToDecimalCast<T, int16_t>(source, result, count,
-                                                parameters, width, scale);
+        return NumericToDecimalCast<T, int16_t, OP>(source, result, count,
+                                                    parameters, width, scale);
       case PhysicalType::INT32:
-        return NumericToDecimalCast<T, int32_t>(source, result, count,
-                                                parameters, width, scale);
+        return NumericToDecimalCast<T, int32_t, OP>(source, result, count,
+                                                    parameters, width, scale);
       case PhysicalType::INT64:
-        return NumericToDecimalCast<T, int64_t>(source, result, count,
-                                                parameters, width, scale);
+        return NumericToDecimalCast<T, int64_t, OP>(source, result, count,
+                                                    parameters, width, scale);
       case PhysicalType::INT128:
-        return NumericToDecimalCast<T, hugeint_t>(source, result, count,
-                                                  parameters, width, scale);
+        return NumericToDecimalCast<T, hugeint_t, OP>(source, result, count,
+                                                      parameters, width, scale);
       default:
         throw InternalException("Unimplemented internal type for decimal");
     }
@@ -467,9 +469,9 @@ struct VectorStringToArray {
 
 struct VectorStringToStruct {
   static bool SplitStruct(
-    const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
+    const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
     string_map_t<idx_t>& child_names, Vector& key_strings,
-    std::vector<std::reference_wrapper<ValidityMask>>& child_masks);
+    std::span<const std::reference_wrapper<ValidityMask>> child_masks);
   static bool StringToNestedTypeCastLoop(
     const Vector& source, const string_t* source_data,
     ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,

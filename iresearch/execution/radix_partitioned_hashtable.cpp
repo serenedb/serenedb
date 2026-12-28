@@ -2318,10 +2318,10 @@ class RadixHTGlobalSourceState : public GlobalSourceState {
                               InterruptState& interrupt_state);
 
  public:
-  //! The client context
-  ClientContext& context;
   //! For synchronizing the source phase
   std::atomic<bool> finished;
+  //! The client context
+  ClientContext& context;
 
   //! Column ids for scanning
   std::vector<column_t> column_ids;
@@ -2475,8 +2475,8 @@ void RadixPartitionedHashTable::ResetGlobalSourceState(
 
 RadixHTGlobalSourceState::RadixHTGlobalSourceState(
   ClientContext& context_p, const RadixPartitionedHashTable& radix_ht)
-  : context(context_p),
-    finished(false),
+  : finished(false),
+    context(context_p),
     column_ids(GroupedAggregateHashTable::GroupColumns(radix_ht.GetLayout())),
     task_idx(0),
     task_done(0),

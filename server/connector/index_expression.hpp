@@ -55,6 +55,8 @@ class IndexedExpression final {
   duckdb::Vector& Evaluate(duckdb::DataChunk& chunk,
                            std::span<const ColumnId> slot_to_col_id);
 
+  void ForgetSlots() noexcept { _prepared.reset(); }
+
  private:
   struct Prepared {
     Prepared(duckdb::ClientContext& context,

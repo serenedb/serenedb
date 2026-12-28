@@ -47,6 +47,7 @@ target_sources(
         scan/scan_topk.cpp
         scan/scan_tsdict.cpp
         full_scanner.cpp
+        iceberg_files_reader.cpp
         index_source_factory.cpp
         index_source_view.cpp
         partial_index_scan.cpp

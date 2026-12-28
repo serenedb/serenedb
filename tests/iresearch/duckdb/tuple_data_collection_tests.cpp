@@ -20,13 +20,17 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
 #include <iresearch/common/allocator.hpp>
+#include <iresearch/common/enums/expression_type.hpp>
 #include <iresearch/common/radix_partitioning.hpp>
+#include <iresearch/common/row_operations/row_matcher.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/row/partitioned_tuple_data.hpp>
 #include <iresearch/common/types/row/tuple_data_collection.hpp>
 #include <iresearch/common/types/row/tuple_data_layout.hpp>
+#include <iresearch/common/types/row/tuple_data_states.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -78,6 +82,46 @@ void CheckPartitionedRows(duckdb::PartitionedTupleData& data,
   }
   absl::c_sort(seen);
   EXPECT_EQ(seen, expected);
+}
+
+duckdb::Value ValueOf(const duckdb::LogicalType& type, int64_t i) {
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::BOOLEAN:
+      return duckdb::Value::BOOLEAN(i % 3 == 0);
+    case duckdb::LogicalTypeId::INTERVAL:
+      return duckdb::Value::INTERVAL(static_cast<int32_t>(i),
+                                     static_cast<int32_t>(2 * i), 3 * i);
+    case duckdb::LogicalTypeId::VARCHAR:
+      return duckdb::Value{
+        (i % 2 == 0 ? "short " : "a string longer than twelve bytes ") +
+        std::to_string(i)};
+    default:
+      return duckdb::Value::BIGINT(i).DefaultCastAs(type);
+  }
+}
+
+void AppendRows(duckdb::TupleDataCollection& rows, duckdb::DataChunk& chunk,
+                duckdb::TupleDataScanState& scan_state) {
+  duckdb::TupleDataAppendState append_state;
+  rows.InitializeAppend(append_state);
+  rows.Append(append_state, chunk);
+  rows.FinishAppend(append_state);
+  rows.InitializeScan(scan_state,
+                      duckdb::TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
+  duckdb::DataChunk scanned;
+  rows.InitializeScanChunk(scan_state, scanned);
+  ASSERT_TRUE(rows.Scan(scan_state, scanned));
+  ASSERT_EQ(scanned.size(), chunk.size());
+}
+
+std::vector<duckdb::idx_t> Selected(const duckdb::SelectionVector& sel,
+                                    duckdb::idx_t count) {
+  std::vector<duckdb::idx_t> rows;
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    rows.push_back(sel.get_index(i));
+  }
+  absl::c_sort(rows);
+  return rows;
 }
 
 }  // namespace
@@ -257,6 +301,146 @@ TEST(TupleDataCollection,
                                                  repartition_bits, 2};
       data.Repartition(*connection.context, repartitioned);
       CheckPartitionedRows(repartitioned, repartition_bits, expected);
+    }
+  }
+}
+
+TEST(TupleDataCollection, GatherPutsTheChosenRowsIntoTheChosenSlots) {
+  const std::vector<duckdb::LogicalType> types{
+    duckdb::LogicalType::BOOLEAN,  duckdb::LogicalType::TINYINT,
+    duckdb::LogicalType::SMALLINT, duckdb::LogicalType::INTEGER,
+    duckdb::LogicalType::BIGINT,   duckdb::LogicalType::HUGEINT,
+    duckdb::LogicalType::UTINYINT, duckdb::LogicalType::USMALLINT,
+    duckdb::LogicalType::UINTEGER, duckdb::LogicalType::UBIGINT,
+    duckdb::LogicalType::UHUGEINT, duckdb::LogicalType::FLOAT,
+    duckdb::LogicalType::DOUBLE,   duckdb::LogicalType::INTERVAL,
+    duckdb::LogicalType::VARCHAR};
+  constexpr duckdb::idx_t kRows = 100;
+  constexpr duckdb::idx_t kChosen = kRows / 2;
+  const duckdb::SelectionVector in_order;
+  duckdb::SelectionVector from_the_end(kChosen);
+  duckdb::SelectionVector every_other(kChosen);
+  for (duckdb::idx_t i = 0; i < kChosen; ++i) {
+    from_the_end.set_index(i, kRows - 1 - i);
+    every_other.set_index(i, 2 * i);
+  }
+  const std::array<const duckdb::SelectionVector*, 2> sources{&in_order,
+                                                              &from_the_end};
+  const std::array<const duckdb::SelectionVector*, 2> targets{&in_order,
+                                                              &every_other};
+
+  for (const auto validity :
+       {duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES,
+        duckdb::TupleDataValidityType::CANNOT_HAVE_NULL_VALUES}) {
+    const auto value = [&](duckdb::idx_t column, duckdb::idx_t row) {
+      const bool null =
+        validity == duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES &&
+        (row + column) % 5 == 0;
+      return null ? duckdb::Value{types[column]}
+                  : ValueOf(types[column], static_cast<int64_t>(row));
+    };
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    for (duckdb::idx_t column = 0; column < types.size(); ++column) {
+      for (duckdb::idx_t row = 0; row < kRows; ++row) {
+        chunk.data[column].SetValue(row, value(column, row));
+      }
+    }
+    chunk.SetCardinalityUnsafe(kRows);
+    auto layout = std::make_shared<duckdb::TupleDataLayout>();
+    layout->Initialize(types, validity);
+    duckdb::TupleDataCollection rows{irs::Runtime::Get().Buffers(), layout,
+                                     duckdb::MemoryTag::HASH_TABLE};
+    duckdb::TupleDataScanState scan_state;
+    ASSERT_NO_FATAL_FAILURE(AppendRows(rows, chunk, scan_state));
+
+    for (const auto* source : sources) {
+      for (const auto* target : targets) {
+        duckdb::DataChunk result;
+        result.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+        result.SetCardinalityUnsafe(kRows);
+        for (duckdb::idx_t column = 0; column < types.size(); ++column) {
+          rows.Gather(scan_state.chunk_state.row_locations, *source, kChosen,
+                      column, result.data[column], *target, nullptr);
+          for (duckdb::idx_t i = 0; i < kChosen; ++i) {
+            const auto expected = value(column, source->get_index(i));
+            const auto actual = result.GetValue(column, target->get_index(i));
+            EXPECT_TRUE(duckdb::Value::NotDistinctFrom(actual, expected))
+              << types[column].ToString() << ": " << actual.ToString()
+              << " instead of " << expected.ToString();
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(RowMatcher, StructsMatchTheSameRowsWhetherOrNotTheOthersAreAskedFor) {
+  const std::vector<duckdb::LogicalType> types{
+    duckdb::LogicalType::STRUCT({{"number", duckdb::LogicalType::INTEGER},
+                                 {"text", duckdb::LogicalType::VARCHAR}})};
+  constexpr duckdb::idx_t kRows = 210;
+  const auto value = [&](duckdb::idx_t row, bool stored) {
+    if (row % (stored ? 10 : 5) == 0) {
+      return duckdb::Value{types[0]};
+    }
+    const auto number = static_cast<int64_t>(stored && row % 3 == 0 ? 0 : row);
+    return duckdb::Value::STRUCT(
+      types[0],
+      {row % 7 == 0 ? duckdb::Value{duckdb::LogicalType::INTEGER}
+                    : ValueOf(duckdb::LogicalType::INTEGER, number),
+       ValueOf(duckdb::LogicalType::VARCHAR, static_cast<int64_t>(row))});
+  };
+  duckdb::DataChunk probe;
+  duckdb::DataChunk stored;
+  for (auto* chunk : {&probe, &stored}) {
+    chunk->Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    for (duckdb::idx_t row = 0; row < kRows; ++row) {
+      chunk->data[0].SetValue(row, value(row, chunk == &stored));
+    }
+    chunk->SetCardinalityUnsafe(kRows);
+  }
+  auto layout = std::make_shared<duckdb::TupleDataLayout>();
+  layout->Initialize(types,
+                     duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
+  duckdb::TupleDataCollection rows{irs::Runtime::Get().Buffers(), layout,
+                                   duckdb::MemoryTag::HASH_TABLE};
+  duckdb::TupleDataScanState scan_state;
+  ASSERT_NO_FATAL_FAILURE(AppendRows(rows, stored, scan_state));
+  duckdb::TupleDataChunkState probe_state;
+  duckdb::TupleDataCollection::InitializeChunkState(probe_state, types);
+  duckdb::TupleDataCollection::ToUnifiedFormat(probe_state, probe);
+
+  for (const auto predicate :
+       {duckdb::ExpressionType::COMPARE_EQUAL,
+        duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM}) {
+    std::vector<duckdb::idx_t> same;
+    std::vector<duckdb::idx_t> different;
+    for (duckdb::idx_t row = 0; row < kRows; ++row) {
+      const auto lhs = value(row, false);
+      const bool matches =
+        duckdb::Value::NotDistinctFrom(lhs, value(row, true)) &&
+        (predicate == duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM ||
+         !lhs.IsNull());
+      (matches ? same : different).push_back(row);
+    }
+    for (const bool ask_for_others : {true, false}) {
+      duckdb::RowMatcher matcher;
+      matcher.Initialize(ask_for_others, *layout, {&predicate, 1});
+      duckdb::SelectionVector sel(kRows);
+      for (duckdb::idx_t row = 0; row < kRows; ++row) {
+        sel.set_index(row, row);
+      }
+      duckdb::SelectionVector others(kRows);
+      duckdb::idx_t other_count = 0;
+      const auto count =
+        matcher.Match(probe, probe_state.vector_data, sel, kRows,
+                      scan_state.chunk_state.row_locations,
+                      ask_for_others ? &others : nullptr, other_count);
+      EXPECT_EQ(Selected(sel, count), same);
+      if (ask_for_others) {
+        EXPECT_EQ(Selected(others, other_count), different);
+      }
     }
   }
 }

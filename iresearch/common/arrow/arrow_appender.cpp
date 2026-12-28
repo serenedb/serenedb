@@ -23,6 +23,7 @@
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -33,7 +34,7 @@ namespace duckdb {
 ArrowAppender::ArrowAppender(
   std::vector<LogicalType> types_p, const idx_t initial_capacity,
   ClientProperties options,
-  irs::containers::NodeHashMap<idx_t,
+  irs::containers::FlatHashMap<idx_t,
                                const std::shared_ptr<ArrowTypeExtensionData>>
     extension_type_cast)
   : types(std::move(types_p)), options(options) {
@@ -75,7 +76,7 @@ std::vector<idx_t> ArrowAppender::AuxSizes() const {
   return sizes;
 }
 
-void ArrowAppender::ReserveAux(const std::vector<idx_t>& sizes) {
+void ArrowAppender::ReserveAux(std::span<const idx_t> sizes) {
   for (idx_t i = 0; i < sizes.size() && i < root_data.size(); i++) {
     root_data[i]->GetAuxBuffer().reserve(sizes[i]);
   }

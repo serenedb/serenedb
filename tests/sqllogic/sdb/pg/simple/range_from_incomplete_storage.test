@@ -1,0 +1,28 @@
+query
+SELECT TRY_CAST('"x"'::JSON AS INT4RANGE) AS json, ROW(true, true, NULL, false, false, 5, false)::INT4RANGE AS no_lower, ROW(true, NULL, 1, false, false, 5, false)::INT4RANGE AS no_flag, ROW(NULL, true, 1, false, false, 5, false)::INT4RANGE AS no_empty_flag;
+----
+json	no_lower	no_flag	no_empty_flag
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT ROW(true, false, NULL, false, false, 5, false)::INT4RANGE AS lower_infinite, ROW(true, true, 1, false, true, NULL, false)::INT4RANGE AS upper_infinite, ROW(false, NULL, NULL, NULL, NULL, NULL, NULL)::INT4RANGE AS empty_range, ROW(true, true, 1, false, false, 5, false)::INT4RANGE AS whole;
+----
+lower_infinite	upper_infinite	empty_range	whole
+(,5)	[1,)	empty	[1,5)
+
+
+query
+SELECT ARRAY[NULL::INT4RANGE]::INT4MULTIRANGE AS null_range, ARRAY['[1,3)'::INT4RANGE, NULL]::INT4MULTIRANGE AS one_null, ARRAY['[1,3)'::INT4RANGE, '[2,5)']::INT4MULTIRANGE AS whole;
+----
+null_range	one_null	whole
+NULL	NULL	{[1,5)}
+
+
+query
+SELECT i, r::INT4RANGE AS r FROM (VALUES (1, ROW(true, true, 1, false, false, 5, false)), (2, NULL), (3, ROW(true, true, NULL, false, false, 5, false))) AS t (i, r) ORDER BY i;
+----
+i	r
+1	[1,5)
+2	NULL
+3	NULL

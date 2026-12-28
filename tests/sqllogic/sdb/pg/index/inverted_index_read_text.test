@@ -776,10 +776,9 @@ WHERE content LIKE '%gargantuanpixie%';
 count
 0
 
-# Phase 2 -- overwrite the same path with parquet bytes so read_text can no
-# longer decode it. count(*) via the index still works (no file open); any
-# query that projects content forces the lookup TF to read the file and the
-# UTF-8 validation step errors.
+# Phase 2 -- overwrite the same path with parquet bytes. count(*) via the index
+# still works (no file open); any query that projects content opens the file,
+# which is another one than the index was built from.
 statement ok
 COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/rt-vanish.txt' (FORMAT parquet);
 
@@ -789,12 +788,21 @@ SELECT count(*) FROM v_vanish_idx WHERE content @@ 'gargantuanpixie';
 count
 1
 
-statement error read_text: could not read content of file .* as valid UTF-8
+statement error
 SELECT ts_highlight(content, ts_offsets(content))
 FROM v_vanish_idx WHERE content @@ 'gargantuanpixie';
+----
+db error: ERROR: index "v_vanish_idx" is out of date: file "<slt:ignore>/rt-vanish.txt" changed
+HINT: Run REINDEX INDEX "v_vanish_idx".
 
-statement error read_text: could not read content of file .* as valid UTF-8
+
+statement error
 SELECT content FROM v_vanish_idx WHERE content @@ 'gargantuanpixie';
+----
+db error: ERROR: index "v_vanish_idx" is out of date: file "<slt:ignore>/rt-vanish.txt" changed
+HINT: Run REINDEX INDEX "v_vanish_idx".
+
+
 
 # A path that was never written surfaces as zero rows via the bare scan: the
 # MultiFileList resolves the literal to an empty set, ALLOW_EMPTY swallows it,

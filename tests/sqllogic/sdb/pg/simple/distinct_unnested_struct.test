@@ -1,0 +1,29 @@
+query
+SELECT DISTINCT unnest(s) FROM (VALUES ({'a': 1, 'b': NULL::text, 'c': 'x'}), ({'a': 1, 'b': NULL::text, 'c': 'y'}), ({'a': 1, 'b': NULL::text, 'c': 'y'})) AS t(s) ORDER BY 1, 2, 3;
+----
+a	b	c
+1	NULL	x
+1	NULL	y
+
+
+query
+SELECT DISTINCT unnest([{'a': 1, 'b': 2}, {'a': 1, 'b': 3}, {'a': 1, 'b': 3}], recursive := true) ORDER BY 1, 2;
+----
+a	b
+1	2
+1	3
+
+
+query
+SELECT DISTINCT (s).* FROM (VALUES (ROW(1, 2)), (ROW(1, 3)), (ROW(1, 3))) AS t(s) ORDER BY 1, 2;
+----
+element1	element2
+1	2
+1	3
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT DISTINCT (pg_identify_object(classid, objid, objsubid)).* FROM pg_depend) AS a) = (SELECT count(*) FROM (SELECT DISTINCT * FROM (SELECT (pg_identify_object(classid, objid, objsubid)).* FROM pg_depend) AS b) AS c) AS same_rows;
+----
+same_rows
+t

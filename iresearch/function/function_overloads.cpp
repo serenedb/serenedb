@@ -26,10 +26,7 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
-#include <limits>
-#include <ranges>
 #include <string>
-#include <utility>
 
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -182,87 +179,6 @@ optional_idx InferAndChoose(
     }
   }
   return OnlyCheapest(signatures, assumed);
-}
-
-ArgumentTypes WithoutConstants(std::span<const ArgumentType> arguments) {
-  static const LogicalType kUnknown{LogicalTypeId::UNKNOWN};
-  ArgumentTypes unknown{arguments.begin(), arguments.end()};
-  for (auto& argument : unknown) {
-    if (argument.untyped) {
-      argument.type = &kUnknown;
-    }
-  }
-  return unknown;
-}
-
-using Signatures = absl::InlinedVector<const FunctionSignature*, 8>;
-
-template<typename Keep>
-std::pair<Signatures, OverloadIndexes> Fitting(
-  std::span<const SimpleFunction* const> functions,
-  std::span<const ArgumentType> arguments, Keep&& keep) {
-  std::pair<Signatures, OverloadIndexes> fitting;
-  for (uint32_t i = 0; i < functions.size(); ++i) {
-    const auto& signature = functions[i]->GetSignature();
-    if (OverloadCost(signature, arguments) != kNoMatch && keep(signature)) {
-      fitting.first.push_back(&signature);
-      fitting.second.push_back(i);
-    }
-  }
-  return fitting;
-}
-
-template<typename Keep>
-void KeepOnly(Signatures& signatures, OverloadIndexes& indexes, Keep&& keep) {
-  size_t kept = 0;
-  for (size_t i = 0; i < signatures.size(); ++i) {
-    if (keep(*signatures[i])) {
-      signatures[kept] = signatures[i];
-      indexes[kept++] = indexes[i];
-    }
-  }
-  signatures.resize(kept);
-  indexes.resize(kept);
-}
-
-void KeepBestForTyped(std::span<const ArgumentType> arguments,
-                      Signatures& signatures, OverloadIndexes& indexes) {
-  const auto cost_of = [&](const FunctionSignature& signature) {
-    int64_t cost = 0;
-    for (idx_t i = 0; i < PositionalCount(arguments); ++i) {
-      if (!arguments[i].untyped && !arguments[i].type->IsUnknown()) {
-        cost += CastCost(arguments[i], TypeAt(signature, i));
-      }
-    }
-    return cost;
-  };
-  auto lowest = std::numeric_limits<int64_t>::max();
-  for (const auto* signature : signatures) {
-    lowest = std::min(lowest, cost_of(*signature));
-  }
-  KeepOnly(signatures, indexes, [&](const FunctionSignature& signature) {
-    return cost_of(signature) == lowest;
-  });
-}
-
-void KeepPreferred(std::span<const ArgumentType> arguments,
-                   Signatures& signatures, OverloadIndexes& indexes) {
-  for (idx_t i = 0; i < PositionalCount(arguments); ++i) {
-    const auto type_at = [i](const FunctionSignature* signature) {
-      return TypeAt(*signature, i).id();
-    };
-    if (arguments[i].untyped &&
-        absl::c_all_of(signatures,
-                       [&](const FunctionSignature* signature) {
-                         return TypeAt(*signature, i).IsNumeric();
-                       }) &&
-        absl::c_linear_search(signatures | std::views::transform(type_at),
-                              LogicalTypeId::DOUBLE)) {
-      KeepOnly(signatures, indexes, [&](const FunctionSignature& signature) {
-        return type_at(&signature) == LogicalTypeId::DOUBLE;
-      });
-    }
-  }
 }
 
 std::string ClosestParameter(std::span<const SimpleFunction* const> functions,
@@ -470,56 +386,96 @@ idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
   return chosen.GetIndex();
 }
 
-optional_idx ChooseSameType(ClientContext& context,
-                            std::span<const SimpleFunction* const> functions,
-                            std::span<const ArgumentType> arguments) {
-  const auto shared = SharedType(WithoutConstants(arguments));
-  if (!shared.IsValid() || shared.id() == LogicalTypeId::DECIMAL ||
-      HoldsNamedType(shared) ||
-      PositionalCount(arguments) != arguments.size()) {
-    return {};
-  }
-  for (uint32_t i = 0; i < functions.size(); ++i) {
-    const auto& signature = functions[i]->GetSignature();
-    if (OverloadCost(signature, arguments) != kNoMatch &&
-        absl::c_all_of(std::views::iota(size_t{0}, arguments.size()),
-                       [&](size_t position) {
-                         return TypeAt(signature, position) == shared;
-                       }) &&
-        ReadsConstants(context, signature, arguments)) {
-      return i;
+optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
+                                SignatureAt signature_at,
+                                std::span<const ArgumentType> arguments,
+                                std::span<const uint32_t> cheapest) {
+  static const LogicalType kUnknown{LogicalTypeId::UNKNOWN};
+  const auto positional = PositionalCount(arguments);
+  ArgumentTypes typed{arguments.begin(), arguments.end()};
+  OverloadIndexes constants;
+  for (uint32_t i = 0; i < positional; ++i) {
+    if (arguments[i].untyped) {
+      typed[i].type = &kUnknown;
+      constants.push_back(i);
     }
   }
-  return {};
-}
+  const auto shared = SharedType(std::span{typed}.first(positional));
+  const auto fits = [&](uint32_t version) {
+    const auto& signature = signature_at(version);
+    return OverloadCost(signature, arguments) != kNoMatch &&
+           ReadsConstants(context, signature, arguments);
+  };
 
-optional_idx ChooseForConstants(
-  ClientContext& context, std::span<const SimpleFunction* const> functions,
-  std::span<const ArgumentType> arguments) {
-  auto [readable, indexes] =
-    Fitting(functions, arguments, [&](const FunctionSignature& signature) {
-      return ReadsConstants(context, signature, arguments);
+  if (shared.IsValid() && shared.id() != LogicalTypeId::DECIMAL &&
+      !HoldsNamedType(shared) && positional == arguments.size()) {
+    for (uint32_t version = 0; version < count; ++version) {
+      idx_t i = 0;
+      while (i < positional && TypeAt(signature_at(version), i) == shared) {
+        ++i;
+      }
+      if (i == positional && fits(version)) {
+        return version;
+      }
+    }
+  }
+  if (cheapest.size() == 1 &&
+      ReadsConstants(context, signature_at(cheapest.front()), arguments)) {
+    return cheapest.front();
+  }
+
+  std::vector<uint32_t> left;
+  for (uint32_t version = 0; version < count; ++version) {
+    if (fits(version)) {
+      left.push_back(version);
+    }
+  }
+  const auto keep_lowest = [&](auto&& measure) {
+    std::vector<idx_t> measures;
+    for (const auto version : left) {
+      measures.push_back(measure(signature_at(version)));
+    }
+    const auto lowest = absl::c_min_element(measures);
+    std::erase_if(left, [&, i = size_t{0}](uint32_t) mutable {
+      return measures[i++] != *lowest;
     });
-  if (readable.empty()) {
-    return {};
+  };
+  keep_lowest([&](const FunctionSignature& signature) {
+    return OverloadCost(signature, arguments);
+  });
+  keep_lowest([&](const FunctionSignature& signature) {
+    idx_t cost = 0;
+    for (idx_t i = 0; i < positional; ++i) {
+      if (!typed[i].type->IsUnknown()) {
+        cost += static_cast<idx_t>(CastCost(typed[i], TypeAt(signature, i)));
+      }
+    }
+    return cost;
+  });
+  for (const auto i : constants) {
+    if (absl::c_all_of(left, [&](uint32_t version) {
+          return TypeAt(signature_at(version), i).IsNumeric();
+        })) {
+      keep_lowest([&](const FunctionSignature& signature) {
+        return TypeAt(signature, i).id() != LogicalTypeId::DOUBLE;
+      });
+    }
   }
-  auto chosen = OnlyCheapest(readable, arguments);
-  if (!chosen.IsValid()) {
-    KeepBestForTyped(arguments, readable, indexes);
-    KeepPreferred(arguments, readable, indexes);
-    chosen = readable.size() == 1
-               ? optional_idx{0}
-               : InferAndChoose(readable, WithoutConstants(arguments));
+  if (shared.IsValid()) {
+    for (const auto i : constants) {
+      typed[i].type = &shared;
+    }
+    keep_lowest([&](const FunctionSignature& signature) {
+      return OverloadCost(signature, typed);
+    });
   }
-  return chosen.IsValid() ? optional_idx{indexes[chosen.GetIndex()]} : chosen;
-}
-
-optional_idx ChoosePreferred(std::span<const SimpleFunction* const> functions,
-                             std::span<const ArgumentType> arguments) {
-  auto [signatures, indexes] = Fitting(
-    functions, arguments, [](const FunctionSignature&) { return true; });
-  KeepPreferred(arguments, signatures, indexes);
-  return indexes.size() == 1 ? optional_idx{indexes.front()} : optional_idx{};
+  for (const auto i : constants) {
+    keep_lowest([&](const FunctionSignature& signature) -> idx_t {
+      const auto& type = TypeAt(signature, i);
+      return type == LogicalType::VARCHAR ? 0 : IsTextOrList(type) ? 1 : 2;
+    });
+  }
+  return left.size() == 1 ? optional_idx{left.front()} : optional_idx{};
 }
 
 ErrorData OverloadError(const Identifier& name,

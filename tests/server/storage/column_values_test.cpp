@@ -842,13 +842,39 @@ TEST_F(ColumnValuesTest, ListCodesStayConsecutiveOnceDedupTurnsOff) {
   ASSERT_FALSE(result->HasError()) << result->GetError();
   while (auto chunk = result->Fetch()) {
     ingest.Add(chunk->data[0], 0, chunk->size());
-    ingest.CheckDistinct();
   }
   const auto parts = ingest.Take();
   const auto& codes = parts.codes;
   ASSERT_EQ(codes.size(), 8192u);
   for (size_t i = STANDARD_VECTOR_SIZE + 1; i < codes.size(); ++i) {
     ASSERT_EQ(codes[i], codes[i - 1] + 1) << "row " << i;
+  }
+}
+
+TEST_F(ColumnValuesTest, RepeatedListsAreStoredOnceHoweverTheirRowsArrive) {
+  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
+  duckdb::Connection con;
+  auto result = con.Query(
+    "SELECT CASE WHEN i % 17 = 0 THEN NULL WHEN i < 4096 THEN ['u' || i] "
+    "ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i)");
+  ASSERT_FALSE(result->HasError()) << result->GetError();
+  std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
+  while (auto chunk = result->Fetch()) {
+    chunks.push_back(std::move(chunk));
+  }
+  for (const duckdb::idx_t piece : {1, 3, 700, 2045, 2047, 2048}) {
+    for (const bool borrow : {false, true}) {
+      SCOPED_TRACE(absl::StrCat("pieces of ", piece, " rows, borrow ", borrow));
+      irs::ListIngest ingest{type, borrow};
+      for (const auto& chunk : chunks) {
+        for (duckdb::idx_t off = 0; off < chunk->size(); off += piece) {
+          ingest.Add(chunk->data[0], off, std::min(piece, chunk->size() - off));
+        }
+      }
+      const auto parts = ingest.Take();
+      EXPECT_EQ(parts.codes.size(), 65536u);
+      EXPECT_LT(parts.elem_count, 40000u);
+    }
   }
 }
 

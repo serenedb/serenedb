@@ -18,7 +18,7 @@ Modifications and new code added are licensed under corresponding [license](LICE
 
 This project includes [DuckDB](https://github.com/duckdb/duckdb) and DuckDB extensions in [iresearch](iresearch) and continues their development with ongoing modifications, improvements, and maintenance.
 
-The original work is licensed under the MIT license: [DuckDB's](iresearch/LICENSE.duckdb), and each extension's in its directory.
+The original work is licensed under the MIT license: [DuckDB's](resources/licenses/duckdb/LICENSE), and each extension's in its directory.
 
 Modifications and new code added are licensed under corresponding [license](LICENSE).
 

@@ -12,6 +12,7 @@
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
 
 #include "iresearch/iceberg/core/expression/iceberg_value.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -46,19 +47,19 @@ optional_ptr<const LogicalType> IcebergPartitionConstants::GetType(
   return source_type;
 }
 
-irs::containers::NodeHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
-  int32_t spec_id, const std::vector<IcebergPartitionInfo>& partition_values,
+irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
+  int32_t spec_id, std::span<const IcebergPartitionInfo> partition_values,
   const IcebergTableMetadata& metadata, const IcebergTableSchema& schema) {
   auto spec = metadata.partition_specs.find(spec_id);
   if (spec == metadata.partition_specs.end()) {
     throw InvalidConfigurationException(
       "'partition_spec_id' %d doesn't exist in the metadata", spec_id);
   }
-  irs::containers::NodeHashMap<int32_t, idx_t> field_indexes;
+  irs::containers::FlatHashMap<int32_t, idx_t> field_indexes;
   for (idx_t i = 0; i < spec->second.fields.size(); i++) {
     field_indexes[spec->second.fields[i].source_id] = i;
   }
-  irs::containers::NodeHashMap<int32_t, Value> constants;
+  irs::containers::FlatHashMap<int32_t, Value> constants;
   for (auto& item : field_indexes) {
     auto& field = spec->second.fields[item.second];
     if (field.transform != IcebergTransformType::IDENTITY) {

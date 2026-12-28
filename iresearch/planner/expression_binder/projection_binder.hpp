@@ -35,10 +35,10 @@ class ProjectionBinder : public ExpressionBinder {
                            idx_t depth, bool root_expression);
 
  private:
+  bool in_child_projection = false;
   TableIndex proj_index;
   std::vector<std::unique_ptr<Expression>>& proj_expressions;
   std::string clause;
-  bool in_child_projection = false;
 };
 
 }  // namespace duckdb

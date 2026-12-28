@@ -470,8 +470,8 @@ absl::InlinedVector<std::string_view, 4> ElementNamesOf(
   return names;
 }
 
-std::string ArrayTypeName(const CatalogVersion& version,
-                          const Object& element) {
+std::string ArrayTypeName(const CatalogVersion& version, const Object& element,
+                          ArrayNames& known) {
   const auto schema = version.SchemaOf(element);
   const auto find = [&](std::string_view name) {
     return version.Find(NameView{schema, NameSet::Types, name});
@@ -482,11 +482,22 @@ std::string ArrayTypeName(const CatalogVersion& version,
     while (find(front) > type) {
       front.insert(front.begin(), '_');
     }
+    const auto is_array_of = [&](std::string_view array,
+                                 std::string_view other) {
+      const auto oid = find(other);
+      if (oid == 0 || oid >= type) {
+        return false;
+      }
+      auto it = known.find(oid);
+      if (it == known.end()) {
+        it = known.emplace(oid, self(other, oid)).first;
+      }
+      return it->second == array;
+    };
     const auto is_taken = [&](std::string_view array) {
       return find(array) != 0 ||
              absl::c_any_of(ElementNamesOf(array), [&](std::string_view other) {
-               const auto oid = find(other);
-               return oid != 0 && oid < type && self(other, oid) == array;
+               return is_array_of(array, other);
              });
     };
     auto array = front;

@@ -38,13 +38,13 @@ class TableFunctionBinder : public ExpressionBinder {
   std::string UnsupportedAggregateMessage() override;
 
  private:
-  std::string table_function_name;
-  std::string clause;
   //! Whether sql_value_functions (GetSQLValueFunctionName) are considered when
   //! binding column refs
   bool accept_sql_value_functions = true;
   bool identifiers_are_strings = false;
   bool names_are_values = false;
+  std::string table_function_name;
+  std::string clause;
 };
 
 }  // namespace duckdb

@@ -16,7 +16,7 @@
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -34,17 +34,14 @@ class LogicalComparisonJoin : public LogicalJoin {
 
   //! The conditions of the join
   std::vector<JoinCondition> conditions;
-  //! Used for duplicate-eliminated MARK joins
+  //! The types of the correlation keys, for MARK joins of correlated subqueries
   std::vector<LogicalType> mark_types;
-  //! The set of columns that will be duplicate eliminated from the LHS and
-  //! pushed into the RHS
-  std::vector<std::unique_ptr<Expression>> duplicate_eliminated_columns;
-  //! If this is a DelimJoin, whether it has been flipped to de-duplicating the
-  //! RHS instead
-  bool delim_flipped = false;
   //! (If join_type == MARK) can this comparison join be converted from a mark
   //! join to semi
   bool convert_mark_to_semi = true;
+  bool selects_outer_rows = false;
+  bool looks_up_outer_rows = false;
+  bool computes_value_above = false;
   //! Scans where we should push generated filters into (if any)
   std::unique_ptr<JoinFilterPushdownInfo> filter_pushdown;
 
@@ -70,8 +67,8 @@ class LogicalComparisonJoin : public LogicalJoin {
     ClientContext& context, JoinType type, JoinRefType ref_type,
     std::unique_ptr<LogicalOperator>& left_child,
     std::unique_ptr<LogicalOperator>& right_child,
-    const irs::containers::NodeHashSet<TableIndex>& left_bindings,
-    const irs::containers::NodeHashSet<TableIndex>& right_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& right_bindings,
     std::vector<std::unique_ptr<Expression>>& expressions,
     std::vector<JoinCondition>& conditions);
   static void ExtractJoinConditions(

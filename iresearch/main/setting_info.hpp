@@ -77,6 +77,11 @@ struct StoredSetting {
   uint64_t number = 0;
 };
 
+struct OwnSetting {
+  Value value{};
+  bool chosen = false;
+};
+
 struct SettingCallbackInfo {
   RuntimeConfig& config;
   const ConfigurationOption& option;
@@ -114,11 +119,6 @@ struct ConfigurationOption {
   Value (*to_shown)(const Value& stored) = nullptr;
   uint32_t stored_as = 0;
   uint32_t index = 0;
-};
-
-struct ConfigurationAlias {
-  std::string_view alias;
-  std::string_view setting_name;
 };
 
 }  // namespace duckdb

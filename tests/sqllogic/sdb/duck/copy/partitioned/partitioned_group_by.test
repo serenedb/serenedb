@@ -36,3 +36,38 @@ GROUP BY partition
 ORDER BY ALL
 ----
 physical_plan	<REGEX>:.*PARTITIONED_AGGREGATE.*
+
+
+query
+EXPLAIN SELECT partition, SUM(col1) FILTER (WHERE col2 < 100), COUNT(*) FILTER (WHERE col3 = '1'), MIN(col1)
+FROM partitioned_tbl
+GROUP BY partition
+ORDER BY ALL
+----
+physical_plan	<REGEX>:.*PARTITIONED_AGGREGATE.*
+
+
+query
+SELECT partition, SUM(col1) FILTER (WHERE col2 < 100), COUNT(*) FILTER (WHERE col3 = '1'), MIN(col1)
+FROM partitioned_tbl
+GROUP BY partition
+ORDER BY ALL
+----
+0	122150	1666	0
+1	122500	1667	1
+
+
+query error
+WITH RECURSIVE rounds(n, low) AS (
+    SELECT 1, 0
+    UNION ALL
+    SELECT n + 1, parts.low::INT
+    FROM rounds, (
+        SELECT partition, MIN(1 // (9000 - col1)) AS low
+        FROM partitioned_tbl
+        GROUP BY partition
+    ) AS parts
+    WHERE n < 3 AND partition = n % 2)
+SELECT * FROM rounds
+----
+db error: ERROR: Division by zero in expression (1 // (9000 - col1)). Use TRY(...) to return NULL for this expression.

@@ -61,9 +61,8 @@ struct ByEditDistanceAllOptions {
 
 struct ByEditDistanceOptions : ByEditDistanceAllOptions {
   using FilterType = ByEditDistance;
-
-  size_t max_terms{};
   ScoreMergeType merge{ScoreMergeType::Max};
+  size_t max_terms{};
 
   bool operator==(const ByEditDistanceOptions& rhs) const noexcept {
     return term == rhs.term && prefix == rhs.prefix &&
@@ -119,8 +118,8 @@ struct LevenshteinAutomatonOptions {
   bool starts_with{false};
   TextUnit unit{TextUnit::Character};
   bool with_ties{false};
-  size_t max_terms{};
   ScoreMergeType merge{ScoreMergeType::Max};
+  size_t max_terms{};
 
   LevenshteinAutomatonOptions() = default;
   LevenshteinAutomatonOptions(const ParametricDescription& d,

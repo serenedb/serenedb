@@ -57,9 +57,9 @@ struct ListSortBindData : public FunctionData {
 
   OrderType order_type;
   OrderByNullType null_order;
+  bool is_grade_up;
   LogicalType return_type;
   LogicalType child_type;
-  bool is_grade_up;
 
   std::vector<LogicalType> types;
 
@@ -84,9 +84,9 @@ ListSortBindData::ListSortBindData(
   std::optional<std::string> default_collation_p)
   : order_type(order_type_p),
     null_order(null_order_p),
+    is_grade_up(is_grade_up_p),
     return_type(return_type_p),
     child_type(child_type_p),
-    is_grade_up(is_grade_up_p),
     context(context_p),
     default_collation(std::move(default_collation_p)) {
   // get the vector types
@@ -169,11 +169,11 @@ idx_t TasksFor(const idx_t elements) {
 
 class ListSortKeys {
  public:
-  explicit ListSortKeys(const ListSortBindData& info)
+  ListSortKeys(ClientContext& context, const ListSortBindData& info)
     : info(info),
       is_element(info.sort_key->GetExpressionClass() ==
                  ExpressionClass::BOUND_REF),
-      executor(info.context) {
+      executor(context) {
     if (!is_element) {
       executor.AddExpression(*info.sort_key);
       input.InitializeEmpty(info.types);
@@ -221,11 +221,11 @@ struct ListToSort {
 };
 
 struct ListSortLocalState : public FunctionLocalState {
-  explicit ListSortLocalState(const ListSortBindData& info)
-    : element_keys(info),
+  ListSortLocalState(ClientContext& context, const ListSortBindData& info)
+    : element_keys(context, info),
       keys(ListSortKeyTypes(info), ListSortKeyModifiers(info), 0,
            irs::KeyColumns::TextOwner::Caller) {
-    key_chunk.Initialize(info.context, ListSortKeyTypes(info), {false, true});
+    key_chunk.Initialize(context, ListSortKeyTypes(info), {false, true});
   }
 
   std::vector<ListToSort> lists;
@@ -238,9 +238,10 @@ struct ListSortLocalState : public FunctionLocalState {
 };
 
 std::unique_ptr<FunctionLocalState> ListSortInitLocalState(
-  ExpressionState&, const BoundFunctionExpression&, FunctionData* bind_data) {
+  ExpressionState& state, const BoundFunctionExpression&,
+  FunctionData* bind_data) {
   return std::make_unique<ListSortLocalState>(
-    downCast<ListSortBindData>(*bind_data));
+    state.GetContext(), downCast<ListSortBindData>(*bind_data));
 }
 
 void SortShortLists(ListSortLocalState& lstate, const Vector& child,
@@ -282,18 +283,18 @@ void SortShortLists(ListSortLocalState& lstate, const Vector& child,
   }
 }
 
-void SortLongList(const ListSortBindData& info, const Vector& child,
-                  const ListToSort& list, sel_t* order) {
+void SortLongList(ClientContext& context, const ListSortBindData& info,
+                  const Vector& child, const ListToSort& list, sel_t* order) {
   const auto types = ListSortKeyTypes(info);
   const auto modifiers = ListSortKeyModifiers(info);
   const std::array<idx_t, 1> position{1};
-  irs::ParallelSort sort(info.context, types,
-                         {{0, modifiers[0]}, {1, modifiers[1]}}, position,
-                         list.length, irs::RowSorter::Reader::PassesRowsOn);
+  irs::ParallelSort sort(context, types, {{0, modifiers[0]}, {1, modifiers[1]}},
+                         position, list.length,
+                         irs::RowSorter::Reader::PassesRowsOn);
   sort.Append(TasksFor(list.length), [&](const idx_t task, const auto& append) {
-    ListSortKeys element_keys(info);
+    ListSortKeys element_keys(context, info);
     DataChunk rows;
-    rows.Initialize(info.context, types, {false, true});
+    rows.Initialize(context, types, {false, true});
     const auto end = std::min((task + 1) * ELEMENTS_PER_TASK, list.length);
     for (auto begin = task * ELEMENTS_PER_TASK; begin < end;
          begin += rows.size()) {
@@ -402,7 +403,7 @@ static void ListSortFunction(DataChunk& args, ExpressionState& state,
   SortShortLists(lstate, child, order);
   for (const auto& list : lstate.lists) {
     if (list.IsLong()) {
-      SortLongList(info, child, list, order + list.begin);
+      SortLongList(state.GetContext(), info, child, list, order + list.begin);
     }
     const auto first =
       info.is_grade_up ? 1 : UnsafeNumericCast<sel_t>(list.offset);
@@ -412,7 +413,7 @@ static void ListSortFunction(DataChunk& args, ExpressionState& state,
   }
 
   if (!info.is_grade_up) {
-    AppendElements(info.context, result, child, order, total);
+    AppendElements(state.GetContext(), result, child, order, total);
     return;
   }
   ListVector::Reserve(result, result_offset + total);
@@ -425,7 +426,7 @@ static void ListSortFunction(DataChunk& args, ExpressionState& state,
 
 static std::unique_ptr<FunctionData> ListSortBind(
   ClientContext& context, BoundScalarFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments, OrderType order,
+  std::span<std::unique_ptr<Expression>> arguments, OrderType order,
   OrderByNullType null_order) {
   LogicalType child_type;
   if (arguments[0]->GetReturnType() == LogicalTypeId::UNKNOWN) {
@@ -453,7 +454,11 @@ static std::unique_ptr<FunctionData> ListSortBind(
 }
 
 template<typename T>
-static T GetOrder(const Value& order_value) {
+static T GetOrder(const Value& order_value, T if_true, T if_false) {
+  if (order_value.type().id() == LogicalTypeId::BOOLEAN &&
+      !order_value.IsNull()) {
+    return BooleanValue::Get(order_value) ? if_true : if_false;
+  }
   auto order_name = absl::AsciiStrToUpper(order_value.ToString());
   return EnumFromString<T>(order_name);
 }
@@ -470,10 +475,17 @@ static ListOrder TakeOrder(BindScalarFunctionInput& input) {
   D_ASSERT(!arguments.empty() && arguments.size() <= 3);
   ListOrder result;
   if (arguments.size() >= 2) {
-    result.order = GetOrder<OrderType>(input.GetConstant(1));
+    const auto order = input.GetConstant(1);
+    result.order = GetOrder(order, OrderType::DESCENDING, OrderType::ASCENDING);
+    if (order.type().id() == LogicalTypeId::BOOLEAN) {
+      result.nulls = result.order == OrderType::DESCENDING
+                       ? OrderByNullType::NULLS_FIRST
+                       : OrderByNullType::NULLS_LAST;
+    }
   }
   if (arguments.size() == 3) {
-    result.nulls = GetOrder<OrderByNullType>(input.GetConstant(2));
+    result.nulls = GetOrder(input.GetConstant(2), OrderByNullType::NULLS_FIRST,
+                            OrderByNullType::NULLS_LAST);
   }
   result.order = RuntimeConfig::ResolveOrder(context, result.order);
   result.nulls =
@@ -541,7 +553,8 @@ static std::unique_ptr<FunctionData> ListReverseSortBind(
   auto null_order = OrderByNullType::ORDER_DEFAULT;
 
   if (arguments.size() == 2) {
-    null_order = GetOrder<OrderByNullType>(input.GetConstant(1));
+    null_order = GetOrder(input.GetConstant(1), OrderByNullType::NULLS_FIRST,
+                          OrderByNullType::NULLS_LAST);
   }
   auto& config = RuntimeConfig::GetConfig(context);
   order = config.ResolveOrder(context, order);
@@ -616,33 +629,27 @@ static void SetListSortCallbacks(ScalarFunction& function) {
 }
 
 ScalarFunctionSet ListSortFun::GetFunctions() {
-  // one parameter: list
-  ScalarFunction sort({}, LogicalType::LIST(LogicalType::ANY), ListSortFunction,
-                      ListNormalSortBind);
-  sort.GetSignature().AddParameter("list", LogicalType::LIST(LogicalType::ANY));
-
-  // two parameters: list, order
-  ScalarFunction sort_order({}, LogicalType::LIST(LogicalType::ANY),
-                            ListSortFunction, ListNormalSortBind);
-  sort_order.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
-    .AddParameter("sort_order", LogicalType::VARCHAR);
-
-  // three parameters: list, order, null order
-  ScalarFunction sort_orders({}, LogicalType::LIST(LogicalType::ANY),
-                             ListSortFunction, ListNormalSortBind);
-  sort_orders.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
-    .AddParameter("sort_order", LogicalType::VARCHAR)
-    .AddParameter("null_order", LogicalType::VARCHAR);
-  SetListSortCallbacks(sort);
-  SetListSortCallbacks(sort_order);
-  SetListSortCallbacks(sort_orders);
-
   ScalarFunctionSet list_sort;
-  list_sort.AddFunction(sort);
-  list_sort.AddFunction(sort_order);
-  list_sort.AddFunction(sort_orders);
+  const auto add =
+    [&](
+      std::initializer_list<std::pair<std::string_view, LogicalType>> orders) {
+      ScalarFunction sort({}, LogicalType::LIST(LogicalType::ANY),
+                          ListSortFunction, ListNormalSortBind);
+      sort.GetSignature().AddParameter("list",
+                                       LogicalType::LIST(LogicalType::ANY));
+      for (const auto& [name, type] : orders) {
+        sort.GetSignature().AddParameter(name, type);
+      }
+      SetListSortCallbacks(sort);
+      list_sort.AddFunction(std::move(sort));
+    };
+  add({});
+  add({{"sort_order", LogicalType::VARCHAR}});
+  add({{"sort_order", LogicalType::VARCHAR},
+       {"null_order", LogicalType::VARCHAR}});
+  add({{"descending", LogicalType::BOOLEAN}});
+  add({{"descending", LogicalType::BOOLEAN},
+       {"nulls_first", LogicalType::BOOLEAN}});
   return list_sort;
 }
 

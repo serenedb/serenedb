@@ -1,0 +1,179 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A CTE read twice below a LIMIT is planned for each reader if its rows are the same in every copy
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+statement ok
+CREATE TABLE rows(id BIGINT PRIMARY KEY, grp INTEGER NOT NULL, v BIGINT, d DOUBLE, name VARCHAR);
+
+statement ok
+INSERT INTO rows SELECT i, i % 10, i, i / 8, 'n' || i FROM range(1000) t(i);
+
+statement ok
+CREATE TABLE grps(id INTEGER PRIMARY KEY, region INTEGER);
+
+statement ok
+INSERT INTO grps SELECT i, i % 3 FROM range(10) t(i);
+
+statement ok
+CREATE TABLE big AS SELECT i AS id, i % 1000 AS ref FROM range(100000) t(i);
+
+statement ok
+SET explain_output = 'optimized_only';
+
+statement ok
+SET explain_output_format = 'CLI';
+
+# Aggregates and ranks don't depend on the order among equal rows, and with a unique key in the order there are none.
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, sum(v) OVER (PARTITION BY grp) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, avg(v) OVER (ORDER BY grp) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, rank() OVER (PARTITION BY grp ORDER BY v) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, row_number() OVER (PARTITION BY grp ORDER BY id) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, lag(name) OVER (ORDER BY grp, id) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, sum(v) OVER (ORDER BY id ROWS 3 PRECEDING) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT grp, string_agg(name, ',' ORDER BY name) AS x FROM rows GROUP BY grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT grp, first(name ORDER BY id) AS x FROM rows GROUP BY grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, v AS x FROM rows ORDER BY id LIMIT 500) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+# A column that a unique key determines is unique with it, also through a join, and every row of a group shows the same value of it.
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, avg(v) OVER (ORDER BY id ROWS 6 PRECEDING) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT r.id, row_number() OVER (PARTITION BY g.region ORDER BY r.id) AS x FROM rows r JOIN grps g ON g.id = r.grp) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT r.id, lag(r.v) OVER (ORDER BY r.id) AS x FROM rows r LEFT JOIN grps g ON g.id = r.grp) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT i AS id, lag(i) OVER (ORDER BY i) AS x FROM range(1000) t(i)) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT grp, max(d) AS x FROM rows GROUP BY grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT grp, mean(v) AS x FROM rows GROUP BY grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT grp, every(v > 5) AS x FROM rows GROUP BY grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT grp, histogram(v % 5) AS x FROM rows GROUP BY grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT g.id, any_value(g.region) AS x FROM rows r JOIN grps g ON g.id = r.grp GROUP BY g.id) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT r.grp, any_value(g.region) AS x FROM rows r JOIN grps g ON g.id = r.grp GROUP BY r.grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT grp, first(name ORDER BY d, id) AS x FROM rows GROUP BY grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<!REGEX>:.*CTE Name: c\s.*
+
+# Rows that compare equal could change places, and a sum of floating-point numbers depends on their order.
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, row_number() OVER (PARTITION BY grp ORDER BY v % 3) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, sum(v) OVER (ORDER BY grp ROWS 3 PRECEDING) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, sum(d) OVER (PARTITION BY grp) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT grp, string_agg(name, ',' ORDER BY v % 3) AS x FROM rows GROUP BY grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, v AS x FROM rows ORDER BY grp LIMIT 500) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT grp, any_value(name) AS x FROM rows GROUP BY grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT r.id, row_number() OVER (ORDER BY r.id) AS x FROM rows r JOIN grps g ON g.region = r.grp) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<REGEX>:.*CTE Name: c\s.*
+
+query
+EXPLAIN WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT r.grp, first(g.region) AS x FROM rows r LEFT JOIN grps g ON g.id = r.grp AND r.v > 500 GROUP BY r.grp) w ON w.grp = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+logical_opt	<REGEX>:.*CTE Name: c\s.*
+
+query
+WITH c AS (SELECT b.id, w.x FROM big b JOIN (SELECT id, sum(v) OVER (PARTITION BY grp) AS x FROM rows) w ON w.id = b.ref) SELECT p.id, p.x, q.x FROM c p JOIN c q ON q.id = p.id + 1 WHERE p.id = 7 LIMIT 3;
+----
+7	50200	50300

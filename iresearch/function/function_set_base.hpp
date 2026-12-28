@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -103,8 +104,8 @@ class FunctionSet {
   std::vector<std::shared_ptr<const T>> functions;
   void (*no_match_error)(optional_ptr<ClientContext> context,
                          const FunctionSet& functions,
-                         const std::vector<LogicalType>& arguments,
-                         const std::vector<std::pair<Identifier, LogicalType>>&
+                         std::span<const LogicalType> arguments,
+                         std::span<const std::pair<Identifier, LogicalType>>
                            named_arguments) = nullptr;
 
  private:

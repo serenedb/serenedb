@@ -27,6 +27,7 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <iresearch/common/random_engine.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
@@ -62,6 +63,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <queue>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -88,17 +90,22 @@ enum class ScanShape : uint8_t {
   Stream,
 };
 
+constexpr bool EmitsUnits(ScanShape shape) noexcept {
+  return shape == ScanShape::ColScan || shape == ScanShape::Stream;
+}
+
+struct UnitRows {
+  uint64_t begin = 0;
+  uint64_t end = 0;
+};
+
 struct ScanUnit {
   uint32_t seg = 0;
   uint32_t rg_begin = 0;
   uint32_t rg_end = 0;
   uint32_t live = 0;
   bool whole = true;
-};
-
-struct UnitRows {
-  uint64_t begin = 0;
-  uint64_t end = 0;
+  UnitRows rows;
 };
 
 class ScanUnits {
@@ -119,22 +126,9 @@ class ScanUnits {
     };
   }
 
-  void Reserve(size_t segments) { _runs.reserve(segments); }
-  void AddSegment(uint32_t seg, const SegmentRowGroups& groups,
-                  std::span<const uint32_t> live, bool whole) {
-    const auto count = whole          ? 1U
-                       : live.empty() ? groups.Count()
-                                      : static_cast<uint32_t>(live.size());
-    _runs.push_back({
-      .seg = seg,
-      .first = _size,
-      .count = count,
-      .whole = whole,
-      .live = whole || live.empty() ? nullptr : live.data(),
-      .groups = &groups,
-    });
-    _size += count;
-  }
+  void Reserve(size_t runs) { _runs.reserve(runs); }
+  bool Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
+           std::span<const uint32_t> live, bool whole, uint64_t rows_before);
   void KeepLive(std::vector<uint32_t> live) noexcept {
     _live = std::move(live);
   }
@@ -147,13 +141,8 @@ class ScanUnits {
     if (_size > kFewUnits) {
       return;
     }
-    {
-      const absl::MutexLock lock{&_order_mutex};
-      _heap.clear();
-      _sorting = static_cast<uint32_t>(_runs.size());
-    }
-    for (uint32_t run = 0; run != _runs.size(); ++run) {
-      OrderRun(run, keys_of);
+    for (const auto& run : _sorted_runs) {
+      _orders[run.index].sorted.Call([&] { SortRun(run, keys_of); });
     }
   }
 
@@ -170,6 +159,12 @@ class ScanUnits {
   }
   uint32_t RunEnd(uint32_t run) const noexcept {
     return _runs[run].first + _runs[run].count;
+  }
+  uint64_t FirstRow(uint32_t run) const noexcept {
+    return _runs[run].rows.begin;
+  }
+  uint64_t RowsBefore(uint32_t run) const noexcept {
+    return _runs[run].rows_before;
   }
   uint64_t GroupsBefore(uint32_t i) const noexcept {
     if (i == _size) {
@@ -194,8 +189,10 @@ class ScanUnits {
            (span.whole ? 0 : static_cast<uint32_t>(last - _run_groups[run]));
   }
   uint32_t Claimed() const noexcept {
-    return _slices[std::min<size_t>(_next.load(std::memory_order_relaxed),
-                                    _slices.size() - 1)];
+    const auto next = _next.load(std::memory_order_relaxed);
+    return _slices.empty()
+             ? std::min(next, _size)
+             : _slices[std::min<size_t>(next, _slices.size() - 1)];
   }
   Range SliceOf(uint32_t slice) const noexcept {
     return slice + 1 < _slices.size()
@@ -208,41 +205,71 @@ class ScanUnits {
 
   bool Claim(Slot& own, Range& range, uint32_t& run,
              uint32_t& finished) noexcept;
-  template<typename KeysOf, typename Unknown, typename Pruned>
-  bool ClaimOrdered(Range& range, uint32_t& run, KeysOf&& keys_of,
-                    Unknown&& unknown, Pruned&& pruned) {
+  bool ClaimNext(Range& range, uint32_t& run) noexcept {
+    const auto unit = _next.fetch_add(1, std::memory_order_relaxed);
+    if (unit >= _size) {
+      return false;
+    }
+    while (RunEnd(run) <= unit) {
+      ++run;
+    }
+    range = {unit, unit + 1};
+    return true;
+  }
+  struct OrderEntry {
+    duckdb::RowGroupOrderKey key;
+    uint32_t index = 0;
+
+    auto operator<=>(const OrderEntry&) const = default;
+  };
+  struct OrderCursor {
+    std::priority_queue<OrderEntry, std::vector<OrderEntry>, std::greater<>>
+      runs;
+    size_t next_run = 0;
+  };
+  template<typename KeysOf, typename Pruned>
+  bool ClaimOrdered(OrderCursor& cursor, Range& range, uint32_t& run,
+                    KeysOf&& keys_of, Pruned&& pruned) {
+    auto& [runs, next_run] = cursor;
+    std::vector<OrderEntry> busy;
+    const auto return_busy = [&] {
+      for (const auto& entry : busy) {
+        runs.push(entry);
+      }
+      busy.clear();
+    };
     while (true) {
-      {
-        const absl::MutexLock lock{
-          &_order_mutex, absl::Condition(this, &ScanUnits::KnowsNextRun)};
-        if (!_heap.empty() && !unknown(_heap.front().key) &&
-            pruned(_heap.front().key)) {
-          std::erase_if(_heap, [&](const OrderEntry& entry) {
-            return !unknown(entry.key);
-          });
-          absl::c_make_heap(_heap, std::greater{});
-          continue;
-        }
-        if (_heap.empty()) {
+      while (next_run != _sorted_runs.size() &&
+             (runs.empty() || _sorted_runs[next_run] < runs.top())) {
+        runs.push(_sorted_runs[next_run++]);
+      }
+      if (runs.empty()) {
+        if (busy.empty()) {
           return false;
         }
-        absl::c_pop_heap(_heap, std::greater{});
-        run = _heap.back().run;
-        _heap.pop_back();
-        auto& next = _run_next[run];
-        if (next != kUnsorted) {
-          const auto& span = _runs[run];
-          const auto& order = _orders[run];
-          const auto unit = span.first + order.offsets[next];
-          range = {unit, unit + 1};
-          if (++next < span.count) {
-            Push(run, order.keys[next]);
-          }
+        _orders[busy[0].index].sorted.Call([&] { SortRun(busy[0], keys_of); });
+        return_busy();
+      }
+      const auto best = runs.top();
+      runs.pop();
+      if (pruned(best.key)) {
+        continue;
+      }
+      auto& order = _orders[best.index];
+      if (order.sorted.Done()) {
+        if (TakeUnit(best, cursor, range)) {
+          return_busy();
+          run = best.index;
           return true;
         }
-        ++_sorting;
+        continue;
       }
-      OrderRun(run, keys_of);
+      if (!order.sorted.TryCall([&] { SortRun(best, keys_of); })) {
+        busy.push_back(best);
+        continue;
+      }
+      runs.push({order.units.front().key, best.index});
+      return_busy();
     }
   }
   bool Finish(const ScanUnit& unit) noexcept {
@@ -267,21 +294,18 @@ class ScanUnits {
     uint32_t seg = 0;
     uint32_t first = 0;
     uint32_t count = 0;
+    uint32_t first_rg = 0;
     bool whole = false;
     const uint32_t* live = nullptr;
     const SegmentRowGroups* groups = nullptr;
+    UnitRows rows;
+    uint64_t rows_before = 0;
   };
-  struct RunOrder {
-    std::vector<uint32_t> offsets;
-    std::vector<duckdb::RowGroupOrderKey> keys;
+  struct ABSL_CACHELINE_ALIGNED RunOrder {
+    irs::BlockingOnce sorted;
+    std::atomic_uint32_t next{0};
+    std::vector<OrderEntry> units;
   };
-  struct OrderEntry {
-    duckdb::RowGroupOrderKey key;
-    uint32_t run = 0;
-
-    auto operator<=>(const OrderEntry&) const = default;
-  };
-  static constexpr uint32_t kUnsorted = std::numeric_limits<uint32_t>::max();
 
   static ScanUnit Unit(const Run& run, uint32_t offset) noexcept {
     if (run.whole) {
@@ -292,47 +316,39 @@ class ScanUnits {
         .rg_end = count,
         .live = count,
         .whole = true,
+        .rows = run.rows,
       };
     }
-    const auto rg = run.live ? run.live[offset] : offset;
+    const auto rg = run.live ? run.live[offset] : run.first_rg + offset;
+    const auto first = run.groups->Begin(rg);
     return {
       .seg = run.seg,
       .rg_begin = rg,
       .rg_end = rg + 1,
-      .live = 1,
+      .live = run.rows.begin <= first ? 1U : 0U,
       .whole = false,
+      .rows = {.begin = std::max(run.rows.begin, first),
+               .end = std::min(run.rows.end, run.groups->End(rg))},
     };
   }
   bool Steal(Slot& own, uint32_t& run) noexcept;
-  static void SortRun(std::span<const ScanUnit> units, RunOrder& order);
+  bool TakeUnit(const OrderEntry& expected, OrderCursor& cursor, Range& range);
   template<typename KeysOf>
-  void OrderRun(uint32_t run, KeysOf&& keys_of) {
-    const auto& span = _runs[run];
-    auto& order = _orders[run];
-    const absl::Cleanup hand_back = [&] {
-      const absl::MutexLock lock{&_order_mutex};
-      --_sorting;
-      if (!order.offsets.empty()) {
-        _run_next[run] = 0;
-        Push(run, order.keys.front());
-      }
-    };
-    std::vector<ScanUnit> units(span.count);
-    for (uint32_t i = 0; i != span.count; ++i) {
-      units[i] = Unit(span, i);
+  void SortRun(const OrderEntry& entry, KeysOf&& keys_of) {
+    const auto& run = _runs[entry.index];
+    std::vector<ScanUnit> units(run.count);
+    for (uint32_t i = 0; i != run.count; ++i) {
+      units[i] = Unit(run, i);
     }
-    order.keys.resize(span.count);
-    keys_of(_run_keys[run], std::span<const ScanUnit>{units},
-            std::span<duckdb::RowGroupOrderKey>{order.keys});
-    SortRun(units, order);
-  }
-  void Push(uint32_t run, const duckdb::RowGroupOrderKey& key)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
-    _heap.push_back({key, run});
-    absl::c_push_heap(_heap, std::greater{});
-  }
-  bool KnowsNextRun() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
-    return !_heap.empty() || _sorting == 0;
+    std::vector<duckdb::RowGroupOrderKey> keys(run.count);
+    keys_of(entry.key, std::span<const ScanUnit>{units},
+            std::span<duckdb::RowGroupOrderKey>{keys});
+    auto& sorted = _orders[entry.index].units;
+    sorted.reserve(run.count);
+    for (uint32_t i = 0; i != run.count; ++i) {
+      sorted.push_back({keys[i], run.first + i});
+    }
+    absl::c_sort(sorted);
   }
 
   std::vector<Run> _runs;
@@ -342,13 +358,9 @@ class ScanUnits {
   std::vector<uint32_t> _slices;
   std::vector<uint32_t> _slice_runs;
   std::unique_ptr<SlotCell[]> _slots;
-  std::vector<duckdb::RowGroupOrderKey> _run_keys;
+  std::vector<OrderEntry> _sorted_runs;
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
-  absl::Mutex _order_mutex;
-  std::vector<OrderEntry> _heap ABSL_GUARDED_BY(_order_mutex);
-  std::vector<uint32_t> _run_next ABSL_GUARDED_BY(_order_mutex);
-  uint32_t _sorting ABSL_GUARDED_BY(_order_mutex) = 0;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
@@ -394,10 +406,10 @@ enum class FetchedCopy : uint8_t {
 
 struct ScanSegment {
   SegmentRowGroups groups;
-  uint64_t first_row = 0;
   irs::BlockingOnce prepare;
   bool skips = false;
   bool split = false;
+  bool planned = false;
 };
 
 class ScanBarrier {
@@ -471,6 +483,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::optional<VectorScorerOptions> owned_vector_scorer;
   duckdb::ScanSamplingInfo sampling;
   duckdb::optional_idx sample_seed;
+  duckdb::optional_idx row_limit;
 
   std::vector<duckdb::idx_t> projected_columns;
   std::vector<duckdb::LogicalType> projected_types;
@@ -487,6 +500,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   int64_t tableoid_value = 0;
   duckdb::idx_t generated_pk_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t doc_address_output_idx = duckdb::DConstants::INVALID_INDEX;
+  duckdb::idx_t row_id_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t file_index_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t row_number_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t numbering_output_idx = duckdb::DConstants::INVALID_INDEX;
@@ -574,6 +588,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::unique_ptr<ScanSegment[]> segments;
   ScanUnits units;
   bool ordered = false;
+  bool in_order = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
@@ -609,6 +624,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::atomic_uint32_t claimers{0};
     std::atomic_uint32_t published{0};
     std::atomic_bool merge_taken{false};
+    uint32_t verify_first = std::numeric_limits<uint32_t>::max();
 
     struct FetchUnit {
       uint32_t seg;
@@ -617,7 +633,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     };
     std::vector<irs::ScoreDoc> answer;
     std::span<const irs::ScoreDoc> ranked;
-    uint32_t verify_first = std::numeric_limits<uint32_t>::max();
     std::vector<FetchUnit> fetch_units;
     std::atomic_uint32_t next_fetch_unit{0};
     std::vector<std::unique_ptr<duckdb::DataChunk>> fetched;
@@ -651,7 +666,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     return scan->plan_cache.deferred ? owned_index_only
                                      : scan->search.index_only;
   }
-  UnitRows RowsOf(const ScanUnit& unit) const noexcept;
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
   irs::doc_id_t UnitSpan(const ScanUnit& unit) const noexcept;
 };
@@ -680,26 +694,27 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint32_t thread_slot = std::numeric_limits<uint32_t>::max();
   irs::ColFilterStateCache filter_states;
   uint32_t classified_seg = std::numeric_limits<uint32_t>::max();
+  uint32_t checked_seg = std::numeric_limits<uint32_t>::max();
   irs::ColFilterClassification seg_cls;
   irs::ColFilterClassification column_form_cls;
-  uint32_t checked_seg = std::numeric_limits<uint32_t>::max();
   RowGroupChecks rg_checks;
   ScanUnits::Range claimed;
   uint32_t claimed_run = 0;
+  uint32_t finished = 0;
   ScanUnits::Slot* slot = nullptr;
   ScanUnits::Slot private_slot{0};
-  uint32_t finished = 0;
   duckdb::optional_ptr<duckdb::BoundKeeper> bound_keeper;
   ScanOrderBound order_bound;
   irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
+  ScanUnits::OrderCursor order_cursor;
   bool has_unit = false;
+  bool units_exhausted = false;
+  bool sample_seeded = false;
   ScanUnit unit;
   uint64_t batch = 0;
-  bool units_exhausted = false;
   uint64_t rg_units = 0;
   uint64_t produced_rows = 0;
   duckdb::RandomEngine sample_random{-1};
-  bool sample_seeded = false;
   uint64_t ahead_check = std::numeric_limits<uint64_t>::max();
   uint32_t ahead_seg = std::numeric_limits<uint32_t>::max();
   uint32_t ahead_from = 0;
@@ -728,9 +743,9 @@ struct FetchLocalState {
   std::vector<FieldEntry> offsets_entries;
   std::vector<highlight::HitRange> offsets_doc_scratch;
   uint32_t offsets_prepped_seg = std::numeric_limits<uint32_t>::max();
+  uint32_t explain_seg = std::numeric_limits<uint32_t>::max();
   std::unique_ptr<irs::explain::Explainer> explainer;
   std::vector<irs::explain::Node> explain_rows;
-  uint32_t explain_seg = std::numeric_limits<uint32_t>::max();
   std::shared_ptr<irs::IndexSource> index_source;
   duckdb::Vector* pk_column = nullptr;
 
@@ -754,6 +769,7 @@ struct ColScanLocalState final : public ScanLocalState {
   uint64_t counted_rows = 0;
   FullScanner* scanner = nullptr;
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
+  uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   bool has_mask = false;
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;

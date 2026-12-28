@@ -116,9 +116,9 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   const ColumnReader* _vectors;
   ReadContext* _ctx;
   uint32_t _d;
+  bool _normalize;
   const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
     _cluster_centroids;
-  bool _normalize;
   size_t _count;
   size_t _term_idx = 0;
   FieldMeta _meta;

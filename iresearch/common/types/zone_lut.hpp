@@ -22,6 +22,7 @@
 
 #include <limits>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/numeric_utils.hpp"
@@ -152,6 +153,7 @@ class ZoneLUT {
 
   static bool MidnightRepeats(const ZoneDay& entry, int64_t local_day);
   ZoneOffsets Offsets(int64_t first, int64_t last) const;
+  bool TryCommonOffset(int64_t first, int64_t last, int64_t& offset) const;
   bool OriginDaysSupported(int64_t origin_day, int64_t lo_day,
                            int64_t hi_day) const;
 
@@ -185,7 +187,7 @@ class ZoneLUT {
   }
 
   [[gnu::always_inline]] static inline const ZoneDay* Entry(
-    const std::vector<ZoneDay>& days, int64_t day) {
+    std::span<const ZoneDay> days, int64_t day) {
     if (day < 0 || day >= DateTruncTable::DAY_COUNT) {
       return nullptr;
     }
@@ -194,7 +196,7 @@ class ZoneLUT {
   }
 
   [[gnu::always_inline]] static inline const ZoneDay* Find(
-    const std::vector<ZoneDay>& days, int64_t micros) {
+    std::span<const ZoneDay> days, int64_t micros) {
     return Entry(days, DayIndex(micros));
   }
 

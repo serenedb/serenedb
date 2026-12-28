@@ -106,8 +106,8 @@ struct RowComparisonState final : public FunctionLocalState {
                ? ExpressionType::COMPARE_LESSTHAN
                : ExpressionType::COMPARE_GREATERTHAN),
       tied_rows(STANDARD_VECTOR_SIZE) {
-    const std::vector<LogicalType> types(3, LogicalType::BOOLEAN);
-    scratch.Initialize(context, types);
+    scratch.Initialize(context, {LogicalType::BOOLEAN, LogicalType::BOOLEAN,
+                                 LogicalType::BOOLEAN});
     const auto& children = expr.GetChildren();
     const auto width = children.size() / 2;
     for (idx_t pair = 0; pair < width; pair++) {

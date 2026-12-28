@@ -329,12 +329,11 @@ TEST_F(BufferManagerPinsTest,
   ASSERT_EQ(runtime.GetUsedSwap(), swap);
 
   const auto used = runtime.GetUsedMemory();
-  auto temporary =
-    buffers.AllocateTemporaryMemory(MemoryTag::IN_MEMORY_TABLE, kBlockSize);
+  auto temporary = MakeBlock(buffers, 1);
   {
     auto pin = buffers.Pin(temporary);
     ASSERT_TRUE(pin.IsValid());
-    std::memset(pin.GetDataMutable(), 1, kBlockSize);
+    ASSERT_EQ(pin.Ptr()[kBlockSize - 1], BlockByte(1));
     ASSERT_GT(runtime.GetUsedMemory(), used);
   }
   temporary.reset();

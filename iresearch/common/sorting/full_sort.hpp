@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort_strategy.hpp"
 
 namespace duckdb {
@@ -30,8 +32,7 @@ class FullSort : public SortStrategy {
     }
   };
 
-  FullSort(ClientContext& client,
-           const std::vector<BoundOrderByNode>& order_bys,
+  FullSort(ClientContext& client, std::span<const BoundOrderByNode> order_bys,
            const Types& payload_types, bool may_be_ordered,
            idx_t partition_key_count, idx_t estimated_cardinality);
 

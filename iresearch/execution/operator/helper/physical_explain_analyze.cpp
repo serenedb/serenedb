@@ -111,8 +111,8 @@ std::unique_ptr<GlobalSinkState> PhysicalExplainAnalyze::GetGlobalSinkState(
 //===--------------------------------------------------------------------===//
 class ExplainAnalyzeSourceState : public GlobalSourceState {
  public:
-  ColumnDataScanState scan_state;
   bool initialized = false;
+  ColumnDataScanState scan_state;
 };
 
 std::unique_ptr<GlobalSourceState> PhysicalExplainAnalyze::GetGlobalSourceState(

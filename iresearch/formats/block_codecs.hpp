@@ -28,10 +28,12 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/limits.hpp"
 
 struct z_stream_s;
 struct ZSTD_DCtx_s;
@@ -68,10 +70,30 @@ std::optional<BlockCodec> ParseBlockCodecOption(
 int ParseBlockLevelOption(std::optional<BlockCodec> codec,
                           std::optional<int64_t> level);
 
-constexpr idx_t SnappyMaxUncompressedLength(idx_t compressed_size) {
+constexpr idx_t MaxUncompressedLength(BlockCodec codec, idx_t compressed_size) {
   constexpr idx_t SNAPPY_COPY_BYTES = 3;
   constexpr idx_t SNAPPY_MAX_COPY = 64;
-  return (compressed_size / SNAPPY_COPY_BYTES + 1) * SNAPPY_MAX_COPY;
+  constexpr idx_t ZSTD_BLOCK_BYTES = 4;
+  constexpr idx_t ZSTD_MAX_BLOCK = 128 * 1024;
+  constexpr idx_t DEFLATE_MAX_EXPANSION = 1032;
+  constexpr idx_t LZ4_MAX_EXPANSION = 255;
+  switch (codec) {
+    case BlockCodec::SNAPPY:
+      return (compressed_size / SNAPPY_COPY_BYTES + 1) * SNAPPY_MAX_COPY;
+    case BlockCodec::ZSTD:
+      return (compressed_size / ZSTD_BLOCK_BYTES + 1) * ZSTD_MAX_BLOCK;
+    case BlockCodec::DEFLATE:
+    case BlockCodec::GZIP:
+    case BlockCodec::ZLIB:
+      return compressed_size * DEFLATE_MAX_EXPANSION;
+    case BlockCodec::LZ4:
+    case BlockCodec::LZ4_FRAME:
+    case BlockCodec::LZ4_HADOOP:
+      return compressed_size * LZ4_MAX_EXPANSION;
+    case BlockCodec::BROTLI:
+      return NumericLimits<idx_t>::Maximum();
+  }
+  std::unreachable();
 }
 
 data_ptr_t GrowAllocatedData(Allocator& allocator, AllocatedData& data,
@@ -245,14 +267,14 @@ class BlockStreamDecoder {
 
  private:
   const BlockCodec codec;
-  std::unique_ptr<z_stream_s> zlib;
-  ZSTD_DCtx_s* zstd = nullptr;
-  LZ4F_dctx_s* lz4f = nullptr;
-  BrotliDecoderStateStruct* brotli = nullptr;
   bool validate = true;
   bool started = false;
   bool in_stream = false;
   bool ended = false;
+  std::unique_ptr<z_stream_s> zlib;
+  ZSTD_DCtx_s* zstd = nullptr;
+  LZ4F_dctx_s* lz4f = nullptr;
+  BrotliDecoderStateStruct* brotli = nullptr;
 };
 
 class BlockStreamEncoder {
@@ -279,6 +301,7 @@ class BlockStreamEncoder {
 
  private:
   const BlockCodec codec;
+  bool lz4_started = false;
   const int level;
   BlockCompressor compressor;
   BrotliEncoderStateStruct* brotli = nullptr;
@@ -286,7 +309,6 @@ class BlockStreamEncoder {
   std::unique_ptr<data_t[]> lz4_pending;
   idx_t lz4_pending_half = 0;
   idx_t lz4_pending_size = 0;
-  bool lz4_started = false;
   std::vector<data_t> snappy_pending;
 };
 

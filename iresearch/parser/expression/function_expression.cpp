@@ -59,13 +59,6 @@ constexpr FunctionWord kFunctionWords[]{
   {"user", "current_user"},
 };
 
-struct OperatorFunction {
-  std::string_view symbol;
-  std::string_view function;
-  size_t operands = 2;
-  std::string_view flag;
-};
-
 constexpr OperatorFunction kOperatorFunctions[]{
   {.symbol = "~", .function = "regexp_matches"},
   {.symbol = "~*", .function = "regexp_matches", .flag = "i"},
@@ -124,6 +117,15 @@ std::string AsOperator(const FunctionExpression& call) {
 
 }  // namespace
 
+const OperatorFunction* FindOperatorFunction(std::string_view symbol,
+                                             size_t operands) {
+  const auto* known =
+    absl::c_find_if(kOperatorFunctions, [&](const OperatorFunction& entry) {
+      return entry.symbol == symbol && entry.operands == operands;
+    });
+  return known == std::end(kOperatorFunctions) ? nullptr : known;
+}
+
 std::string OperatorToString(const QualifiedName& function,
                              std::span<const std::string> operands) {
   const auto* known =
@@ -160,7 +162,8 @@ std::string OperatorToString(const QualifiedName& function,
 }
 
 FunctionExpression::FunctionExpression()
-  : ParsedExpression{ExpressionType::FUNCTION, ExpressionClass::FUNCTION} {}
+  : ParsedExpression{ExpressionType::FUNCTION, ExpressionClass::FUNCTION},
+    order_bys{std::make_unique<OrderModifier>()} {}
 
 FunctionExpression::FunctionExpression(QualifiedName function_name,
                                        std::vector<FunctionArgument> children,
@@ -255,11 +258,8 @@ std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
       operands.push_back(SimilarPattern(std::move(pattern)));
       return Builtin(Identifier{kSimilarFunction}, std::move(operands));
     }
-    const auto* known =
-      absl::c_find_if(kOperatorFunctions, [&](const OperatorFunction& entry) {
-        return entry.symbol == symbol && entry.operands == operands.size();
-      });
-    if (known == std::end(kOperatorFunctions)) {
+    const auto* known = FindOperatorFunction(symbol, operands.size());
+    if (!known) {
       return std::make_unique<FunctionExpression>(Identifier{symbol},
                                                   std::move(operands));
     }

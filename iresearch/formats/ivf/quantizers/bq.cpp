@@ -180,8 +180,8 @@ struct BqLloyd {
   std::array<float, 3> means{};
 };
 
-BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
-  ordering::RadixSortInPlace(std::span{col}, ordering::OneWord{[](float value) {
+BqLloyd BqLloydCuts(std::span<float> col, uint32_t levels) {
+  ordering::RadixSortInPlace(col, ordering::OneWord{[](float value) {
                                return duckdb::Radix::EncodeFloat(value);
                              }});
   const size_t n = col.size();
@@ -225,8 +225,8 @@ BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
   return out;
 }
 
-void BqFitQueryLevels(uint32_t levels, std::vector<int8_t>& q0,
-                      std::vector<int8_t>& q1) noexcept {
+void BqFitQueryLevels(uint32_t levels, std::span<int8_t> q0,
+                      std::span<int8_t> q1) noexcept {
   SDB_ASSERT(levels >= 2 && levels <= kBqMaxQueryLevels);
   std::array<uint32_t, kBqQueryBins> count{};
   for (const int8_t v : q0) {
@@ -523,6 +523,8 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
 
   BqLayout _lay;
   uint32_t _query_bits;
+  bool _ready = false;
+  bool _normalized = true;
   std::vector<float> _model;
   std::vector<double> _sum;
   std::vector<double> _sum2;
@@ -530,8 +532,6 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
   std::vector<float> _sample;
   uint64_t _seen = 0;
   absl::random_internal::pcg32_oneseq_engine _rng{kBqSampleSeed};
-  bool _ready = false;
-  bool _normalized = true;
   std::vector<double> _cell_count;
   std::vector<double> _cell_sum;
   std::vector<uint8_t> _row;
@@ -699,7 +699,7 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
 
  private:
   static void Quantize(std::span<const float> w, float scale,
-                       std::vector<int8_t>& q) noexcept {
+                       std::span<int8_t> q) noexcept {
     constexpr int64_t kTop = kBqQueryTop;
     for (size_t k = 0; k < w.size(); ++k) {
       q[k] = static_cast<int8_t>(

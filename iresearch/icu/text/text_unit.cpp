@@ -26,7 +26,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace text {
@@ -58,7 +58,7 @@ class UnitCache {
  private:
   absl::Mutex lock;
   BlockDecompressor decompressor;
-  irs::containers::NodeHashMap<const TextUnit*, std::unique_ptr<uint8_t[]>>
+  irs::containers::FlatHashMap<const TextUnit*, std::unique_ptr<uint8_t[]>>
     units;
 };
 

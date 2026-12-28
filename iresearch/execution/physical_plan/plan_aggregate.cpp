@@ -56,7 +56,7 @@ static bool CanUsePartitionedAggregate(
 
 bool PhysicalPlanGenerator::HasSingleValuePartitions(
   ClientContext& context,
-  const std::vector<std::unique_ptr<Expression>>& partitions,
+  std::span<const std::unique_ptr<Expression>> partitions,
   PhysicalOperator& child, std::vector<column_t>& partition_columns) {
   // check if the source is partitioned by the aggregate columns
   // figure out the columns we are grouping by
@@ -299,7 +299,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     break;
   }
 
-  if (op.groups.empty() && op.grouping_sets.size() <= 1) {
+  D_ASSERT(!op.groups.empty() || op.grouping_sets.size() <= 1);
+  if (op.groups.empty()) {
     // no groups: use the dedicated ungrouped aggregate path
     auto& group_by = Make<PhysicalUngroupedAggregate>(
       op.types, std::move(op.expressions), op.estimated_cardinality,
@@ -312,7 +313,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   // use a partitioned or perfect hash aggregate if possible
   std::vector<column_t> partition_columns;
   std::vector<idx_t> required_bits;
-  if (can_use_simple_aggregation &&
+  if (!op.removes_duplicates && can_use_simple_aggregation &&
       CanUsePartitionedAggregate(context, op, plan, partition_columns)) {
     auto& group_by = Make<PhysicalPartitionedAggregate>(
       context, op.types, std::move(op.expressions), std::move(op.groups),
@@ -342,8 +343,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
 }
 
 PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
-  PhysicalOperator& child, std::vector<std::unique_ptr<Expression>>& aggregates,
-  std::vector<std::unique_ptr<Expression>>& groups,
+  PhysicalOperator& child, std::span<std::unique_ptr<Expression>> aggregates,
+  std::span<std::unique_ptr<Expression>> groups,
   optional_ptr<std::vector<GroupingSet>> grouping_sets) {
   std::vector<std::unique_ptr<Expression>> expressions;
   std::vector<LogicalType> types;

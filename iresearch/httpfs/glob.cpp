@@ -310,7 +310,7 @@ void ListingGlob::ScanTop() const {
   Append(page);
 }
 
-void ListingGlob::Emit(std::vector<duckdb::OpenFileInfo>& files) const {
+void ListingGlob::Emit(std::span<duckdb::OpenFileInfo> files) const {
   for (auto& file : files) {
     const auto parts = SplitPath(file.path);
     if (!MatchGlob(parts, _parts, false)) {

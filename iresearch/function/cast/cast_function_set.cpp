@@ -91,7 +91,7 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
   }
 
   if (source.id() == LogicalTypeId::VARCHAR && source.IsNamed() &&
-      !source.IsJSONType()) {
+      !source.IsJSONType() && target.id() != LogicalTypeId::UNION) {
     return DefaultCasts::Reinterpreting(
       GetCastFunction(source.WithoutName(), target, get_input));
   }
@@ -211,16 +211,8 @@ struct MapCastInfo : public BindCastInfo {
     auto source_type_entry = source_type_entries.find(source);
     if (source_type_entry != source_type_entries.end()) {
       auto entry = GetTargetEntry(source_type_entry->second, target);
-      if (entry) {
+      if (entry || !HasFamilyKey(source.id())) {
         return entry;
-      }
-    }
-    if (!HasFamilyKey(source.id())) {
-      if (source.IsNamed() && target.IsJSONType()) {
-        return GetEntry(source.WithoutName(), target);
-      }
-      if (source_type_entry != source_type_entries.end()) {
-        return nullptr;
       }
     }
     source_type_entry = RelaxedTypeMatch(source_type_entries, source);
@@ -344,6 +336,13 @@ bool CastFunctionSet::HasExactRegisteredCast(const LogicalType& source,
   return map_info && map_info->HasExactEntry(source.Base(), target.Base());
 }
 
+bool CastFunctionSet::HasRegisteredConversion(const LogicalType& source,
+                                              const LogicalType& target) const {
+  const auto entry = map_info ? map_info->GetEntry(source, target) : nullptr;
+  return entry && (entry->bind_function || !entry->cast_info.UsesFunction(
+                                             DefaultCasts::ReinterpretCast));
+}
+
 bool CastFunctionSet::CanOverrideDefaultCast(const LogicalType& source,
                                              const LogicalType& target) const {
   if (!map_info || source.Base() == target.Base()) {
@@ -364,6 +363,9 @@ int64_t CastFunctionSet::ImplicitCastCost(const LogicalType& source,
   if ((source.HasBase() || target.HasBase()) && source != target) {
     return CastRules::WithBaseCost(
       ImplicitCastCost(source.Base(), target.Base()), source, target);
+  }
+  if (source.id() == LogicalTypeId::INTEGER_LITERAL && target.IsJSONType()) {
+    return ImplicitCastCost(IntegerLiteral::GetType(source), target);
   }
   if (registration_probe &&
       registration_probe->HasRegisteredCast(source, target)) {
@@ -387,6 +389,10 @@ static BoundCastInfo MapCastFunction(BindCastInput& input,
   D_ASSERT(input.info);
   auto& map_info = downCast<MapCastInfo>(*input.info);
   auto entry = map_info.GetEntry(source, target);
+  if (!entry && source.IsNamed() && target.IsJSONType() &&
+      !HasFamilyKey(source.id())) {
+    entry = map_info.GetEntry(source.WithoutName(), target);
+  }
   if (entry) {
     if (entry->bind_function) {
       return entry->bind_function(input, source, target);
@@ -433,10 +439,11 @@ void CastFunctionSet::RegisterCombineTypesRule(CombineTypesRule rule) {
                        rule);  // newest extension first, ahead of built-ins
 }
 
-bool CastFunctionSet::TryCombineTypes(
-  const std::vector<CombineTypesRule>& rules, LogicalTypeResolver& resolver,
-  const LogicalType& left, const LogicalType& right, LogicalType& result,
-  bool& success) {
+bool CastFunctionSet::TryCombineTypes(std::span<const CombineTypesRule> rules,
+                                      LogicalTypeResolver& resolver,
+                                      const LogicalType& left,
+                                      const LogicalType& right,
+                                      LogicalType& result, bool& success) {
   // first matching rule wins
   for (auto& rule : rules) {
     if (rule.matches(left, right)) {

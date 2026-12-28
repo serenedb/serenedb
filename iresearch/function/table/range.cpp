@@ -46,7 +46,7 @@ static void GetParameters(int64_t values[], idx_t value_count, hugeint_t& start,
 }
 
 struct RangeFunctionBindData : public TableFunctionData {
-  explicit RangeFunctionBindData(const std::vector<Value>& inputs,
+  explicit RangeFunctionBindData(std::span<const Value> inputs,
                                  bool generate_series)
     : cardinality(0) {
     int64_t values[3];
@@ -178,6 +178,7 @@ struct RangeFunctionLocalState : public LocalTableFunctionState {
   optional_ptr<RangeFunctionGlobalState> global_state;
 
   bool initialized_row = false;
+  bool empty_range = false;
   idx_t current_input_row = 0;
   idx_t current_idx = 0;
 
@@ -186,8 +187,6 @@ struct RangeFunctionLocalState : public LocalTableFunctionState {
   hugeint_t increment;
   //! The number of values generated for the current input row
   idx_t row_count = 0;
-
-  bool empty_range = false;
   idx_t morsel_end = 0;
   idx_t batch_index = 0;
 
@@ -398,7 +397,7 @@ std::unique_ptr<NodeStatistics> RangeCardinality(
 // Range (timestamp)
 //===--------------------------------------------------------------------===//
 struct RangeDateTimeBindData : public TableFunctionData {
-  RangeDateTimeBindData(const std::vector<Value>& inputs, bool generate_series)
+  RangeDateTimeBindData(std::span<const Value> inputs, bool generate_series)
     : cardinality(0) {
     timestamp_t bounds[2];
     interval_t step;
@@ -583,16 +582,15 @@ struct RangeDateTimeLocalState : public LocalTableFunctionState {
   optional_ptr<RangeDateTimeGlobalState> global_state;
 
   bool initialized_row = false;
+  bool inclusive_bound;
+  bool greater_than_check;
+  bool empty_range = false;
   idx_t current_input_row = 0;
   timestamp_t current_state;
 
   timestamp_t start;
   timestamp_t end;
   interval_t increment;
-  bool inclusive_bound;
-  bool greater_than_check;
-
-  bool empty_range = false;
 
   idx_t current_idx = 0;
   idx_t morsel_end = 0;
@@ -767,8 +765,6 @@ static OperatorPartitionData RangeDateTimeGetPartitionData(
     downCast<RangeDateTimeLocalState>(*input.local_state).batch_index);
 }
 
-static bool RangeIsRepeatable(optional_ptr<const FunctionData>) { return true; }
-
 void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
   TableFunctionSet range("range");
 
@@ -789,7 +785,7 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
   range_function.table_scan_progress = RangeFunctionProgress;
   range_function.in_out_function = RangeFunction<false>;
   range_function.cardinality = RangeCardinality;
-  range_function.is_repeatable = RangeIsRepeatable;
+  range_function.stability = FunctionStability::CONSISTENT;
   range_function.get_partition_data = RangeGetPartitionData;
   range_function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
 
@@ -806,7 +802,7 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
   range_in_out.table_scan_progress = RangeDateTimeProgress;
   range_in_out.in_out_function = RangeDateTimeFunction<false>;
   range_in_out.cardinality = RangeDateTimeCardinality;
-  range_in_out.is_repeatable = RangeIsRepeatable;
+  range_in_out.stability = FunctionStability::CONSISTENT;
   range_in_out.get_partition_data = RangeDateTimeGetPartitionData;
   range_in_out.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
   range.AddFunction(range_in_out);
@@ -842,7 +838,7 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
     RangeDateTimeLocalInit);
   generate_series_in_out.table_scan_progress = RangeDateTimeProgress;
   generate_series_in_out.in_out_function = RangeDateTimeFunction<true>;
-  generate_series_in_out.is_repeatable = RangeIsRepeatable;
+  generate_series_in_out.stability = FunctionStability::CONSISTENT;
   generate_series_in_out.get_partition_data = RangeDateTimeGetPartitionData;
   generate_series_in_out.return_type =
     TableFunctionReturnType::SET_RETURNING_FUNCTION;

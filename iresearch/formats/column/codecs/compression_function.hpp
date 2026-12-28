@@ -25,16 +25,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/common/enums/scan_vector_type.hpp>
-#include <iresearch/common/insertion_order_preserving_map.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/storage/buffer/buffer_handle.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/storage_info.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -43,15 +33,24 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/formats/column/internal/write_chunk.hpp"
-#include "iresearch/formats/column/internal/write_context.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/write_chunk.hpp"
+#include "iresearch/formats/column/write_context.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/io/buffer/block_size.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/scan_type.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs {
 
@@ -313,7 +312,6 @@ struct DecompressionFunction {
   void (*filter)(const ColumnSegment& segment, ColumnScanState& state,
                  duckdb::idx_t vector_count, duckdb::Vector& result,
                  duckdb::SelectionVector& sel, duckdb::idx_t& sel_count,
-                 const duckdb::TableFilter& filter,
                  duckdb::TableFilterState& filter_state) = nullptr;
   void (*fetch_rows)(const ColumnSegment& segment, ColumnFetchState& state,
                      const duckdb::idx_t* rows, duckdb::idx_t count,
@@ -325,7 +323,6 @@ struct DecompressionFunction {
   FrameRuns (*runs)(const ColumnSegment& segment, ColumnScanState& state,
                     duckdb::TableFilterState* filter_state) = nullptr;
   BlockEntries (*entries)(const ColumnSegment& segment, ColumnScanState& state,
-                          const duckdb::TableFilter* filter,
                           duckdb::TableFilterState* filter_state) = nullptr;
   void (*values)(const ColumnSegment& segment, ColumnScanState& state,
                  uint32_t first, std::span<const uint64_t> ended,
